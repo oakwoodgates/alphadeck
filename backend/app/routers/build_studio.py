@@ -1012,7 +1012,9 @@ def _enrich_candidates(
                 instrument_kind=sec.instrument_kind if sec is not None else None,
                 price_symbol=_s("price_symbol"),
                 listing_status=(
-                    sec.status.value if sec is not None and sec.status is not None else None
+                    (sec.status.value if hasattr(sec.status, "value") else str(sec.status))
+                    if sec is not None and sec.status is not None
+                    else None
                 ),
                 latest_price=latest_price,
                 latest_price_date=latest_price_date,
