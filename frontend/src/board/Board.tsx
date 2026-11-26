@@ -1,9 +1,12 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { Link, useInRouterContext } from "react-router";
 
+import { useInboxCounts, usePlaybooks } from "../api/buildHooks";
 import { apiErrorText } from "../api/errorText";
 import type { CallCardResponse, ThesisSummary } from "../api/hooks";
 import { useCalls, useDataFlags, useSetArchived, useSetMetaIndex, useTheses } from "../api/hooks";
+import "../build/build.css";
 import { countdownOrigin, useAppClock } from "../clock";
 import { DataFlagMark } from "../cockpit/DataFlagMark";
 import { flagsBySid } from "../cockpit/dataFlags";
@@ -17,7 +20,7 @@ import {
   tickerLabel,
   verdictLabel,
 } from "../util/format";
-import { workbenchPath } from "../nav";
+import { buildPath, playbookPath } from "../nav";
 import { ThesisCard } from "./ThesisCard";
 import { useRowCap } from "./useRowCap";
 
@@ -74,6 +77,15 @@ export function Board({ header, asof, onSelect }: Props) {
     [...flagged.values()].filter((m) => m.ticker).map((m) => [m.ticker as string, m]),
   );
 
+  const inRouter = useInRouterContext();
+  // Quiet Umbrella Playbook list & unseen Build Inbox counts (both fail open to empty when outside QueryClientProvider).
+  const playbooksQ = usePlaybooks({ includeArchived: false, asof });
+  const inboxCountsQ = useInboxCounts();
+  const playbooks = playbooksQ.data ?? [];
+  const unseenByThesis = inboxCountsQ.data?.unseen_counts ?? {};
+  const [selectedPlaybookId, setSelectedPlaybookId] = useState<string | null>(null);
+  const activePlaybook = playbooks.find((p) => p.id === selectedPlaybookId) ?? null;
+
   // pair each thesis with its resolved call — a card appears once its call computes
   const rows: Row[] = theses
     .map((thesis, i) => ({
@@ -82,6 +94,12 @@ export function Board({ header, asof, onSelect }: Props) {
       stale: Boolean(callResults[i]?.isPlaceholderData),
     }))
     .filter((r): r is Row => Boolean(r.call));
+  const activePlaybookIds = activePlaybook
+    ? new Set((activePlaybook.cards ?? []).map((c) => c.thesis_id))
+    : null;
+  const visibleRows = activePlaybookIds
+    ? rows.filter((r) => activePlaybookIds.has(r.thesis.id))
+    : rows;
   // keep-it-visible (#2 + BOARD.md "no silent loudness"): a thesis whose /call ERRORED (a 500, a
   // mid-flight delete) must NOT drop off the board with no trace — surface it as a placeholder with
   // an error affordance instead of filtering it into oblivion. Errored = isError with no data.
@@ -227,14 +245,59 @@ export function Board({ header, asof, onSelect }: Props) {
       {/* a brand-new workspace has no cards: one quiet line, not a banner (#7) */}
       {!thesesQ.isLoading && !thesesQ.error && all.length === 0 && (
         <div className="col-empty board-empty">
-          No cards yet. Create your first thesis in the{" "}
-          <a href={workbenchPath(null)}>Workbench (+ New thesis)</a>.
+          No cards yet. Create your first thesis in{" "}
+          {inRouter ? (
+            <Link to={buildPath(null, { newCard: true })}>Build (+ New thesis)</Link>
+          ) : (
+            <a href="/dashboards/cockpit?tab=build&new=1">Build (+ New thesis)</a>
+          )}
+          .
+        </div>
+      )}
+
+      {/* Quiet Umbrella Playbook filter strip — ONLY renders when the workspace has ≥1 Playbook (WB#3). */}
+      {playbooks.length > 0 && (
+        <div className="board-pb-bar" aria-label="Filter board by Playbook">
+          <span className="board-pb-lbl">Playbooks</span>
+          <button
+            type="button"
+            className={`board-pb-pill${!activePlaybook ? " on" : ""}`}
+            aria-pressed={!activePlaybook}
+            onClick={() => setSelectedPlaybookId(null)}
+          >
+            All cards
+          </button>
+          {playbooks.map((pb) => {
+            const active = activePlaybook?.id === pb.id;
+            return (
+              <button
+                key={pb.id}
+                type="button"
+                className={`board-pb-pill${active ? " on" : ""}`}
+                aria-pressed={active}
+                onClick={() => setSelectedPlaybookId(active ? null : pb.id)}
+              >
+                {pb.name}
+              </button>
+            );
+          })}
+          {activePlaybook && inRouter && (
+            <Link
+              className="board-pb-open"
+              to={playbookPath(
+                activePlaybook.id,
+                isPastAsof(asof, currentNight) ? asof : null,
+              )}
+            >
+              Open Playbook →
+            </Link>
+          )}
         </div>
       )}
 
       <div className="board">
         {COLUMNS.map((col) => {
-          const colRows = rows.filter((r) => r.call.state === col.state);
+          const colRows = visibleRows.filter((r) => r.call.state === col.state);
           return (
             <section className={`col ${col.cls}`} key={col.state}>
               <div className="col-head">
@@ -253,6 +316,7 @@ export function Board({ header, asof, onSelect }: Props) {
                       call={call}
                       onSelect={onSelect}
                       origin={countdownOrigin(call.asof, appClock)}
+                      inboxUnseen={unseenByThesis[thesis.id] ?? 0}
                       flags={
                         thesis.basket_size === 1 && thesis.ticker
                           ? (flaggedByTicker.get(thesis.ticker) ?? null)

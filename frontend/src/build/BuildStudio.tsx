@@ -1,0 +1,1977 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import {
+  useAddManualCandidate,
+  useBuildStudio,
+  useBulkTransitionCandidates,
+  useDiscoveryJob,
+  useMarkCandidatesSeen,
+  useMutateLinks,
+  useProbeTerms,
+  useReplaceTerms,
+  useRunGardenerCheck,
+  useSpinOutLink,
+  useStartDiscovery,
+  useTransitionCandidate,
+  type CandidateOut,
+  type CandidateTransitionRequest,
+  type GardenerCheckOut,
+  type TermProbeOut,
+  type TermWriteIn,
+} from "../api/buildHooks";
+import { useResolveSecurities, type ContextRole } from "../api/hooks";
+import { LIMITS } from "../api/limits";
+import { CatalystEditor, KillCriteriaEditor } from "../cockpit/SpineListEditors";
+import { ErrorToast } from "../components/ErrorToast";
+import { businessTypeLabel, errText, formatMarketCap } from "../workbench/format";
+import { BENCH, CONTEXT, DISCOVERED, ETFS, isSilentLink } from "../workbench/useChainDraft";
+import { BlueprintWizard } from "./BlueprintWizard";
+import { CandidateInspectorRail, type CandidateUndoMeta } from "./CandidateInspectorRail";
+import { ExposureMatrix } from "./ExposureMatrix";
+import { PuritySprintModal } from "./PuritySprintModal";
+import "./build.css";
+
+export interface BuildStudioProps {
+  thesisId: string;
+  asof: string;
+  onSelectThesis?: (id: string, tab?: "build" | "monitor") => void;
+  onOpenPlaybook?: (playbookId: string) => void;
+  onNewThesis?: () => void;
+}
+
+type StudioTab = "inbox" | "chain" | "exposure" | "terms";
+
+interface UndoEntry extends CandidateUndoMeta {
+  candidateId: string;
+}
+
+function makeUndoMeta(c: CandidateOut): CandidateUndoMeta {
+  return {
+    prevState: c.state,
+    prevSegments: c.segments ?? [],
+    prevSignedOff: Boolean(c.signed_off),
+    prevConviction: c.conviction ?? null,
+    prevContextRole: (c.context_role ?? null) as ContextRole | null,
+    prevFitSummary: c.fit_summary ?? "",
+  };
+}
+
+function isEditableTarget(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  const tag = el.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  return el.isContentEditable;
+}
+
+function FocusDots({ value }: { value: number | null | undefined }) {
+  if (!value) return <span className="bs-tier-sub">—</span>;
+  return (
+    <span className="bs-dots" title={`Focus weight ${value}/5 (display only)`}>
+      {[1, 2, 3, 4, 5].map((i) => (
+        <span key={i} className={`bs-dot${i <= value ? " on" : ""}`} />
+      ))}
+    </span>
+  );
+}
+
+function formatProgress(progress: Record<string, unknown> | undefined): string {
+  if (!progress) return "";
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(progress)) {
+    if (v == null || typeof v === "object") continue;
+    parts.push(`${k.replace(/_/g, " ")}: ${String(v)}`);
+  }
+  return parts.slice(0, 5).join(" · ");
+}
+
+export function BuildStudio({
+  thesisId,
+  asof,
+  onSelectThesis,
+  onOpenPlaybook,
+  onNewThesis,
+}: BuildStudioProps) {
+  const studioQ = useBuildStudio(thesisId, asof);
+  const studio = studioQ.data;
+
+  const [tab, setTab] = useState<StudioTab>("inbox");
+  const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
+
+  // Inbox disclosure state: Tier 1 & Tier 2 open by default; Tier 3, Excluded, Retired, Unresolved collapsed
+  const [tier1Open, setTier1Open] = useState(true);
+  const [tier2Open, setTier2Open] = useState(true);
+  const [tier3Open, setTier3Open] = useState(false);
+  const [excludedOpen, setExcludedOpen] = useState(false);
+  const [retiredOpen, setRetiredOpen] = useState(false);
+  const [unresolvedOpen, setUnresolvedOpen] = useState(false);
+
+  // Chain & Basket filters + multi-select + link manager + spin-out
+  const [segmentFilter, setSegmentFilter] = useState<string | null>(null);
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
+  const [bulkMoveLink, setBulkMoveLink] = useState("");
+  const [newLinkLabel, setNewLinkLabel] = useState("");
+  const [newLinkDesc, setNewLinkDesc] = useState("");
+  const [renamingLink, setRenamingLink] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [spinOutTarget, setSpinOutTarget] = useState<string | null>(null);
+  const [spinOutName, setSpinOutName] = useState("");
+  const [spinOutPlaybookName, setSpinOutPlaybookName] = useState("");
+
+  // Manual security add drawer
+  const [addSecOpen, setAddSecOpen] = useState(false);
+  const [secQuery, setSecQuery] = useState("");
+  const [secSegment, setSecSegment] = useState("");
+  const secMatchesQ = useResolveSecurities(addSecOpen ? secQuery : "");
+
+  // Modals & action feedback
+  const [puritySprintOpen, setPuritySprintOpen] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [trackedJobId, setTrackedJobId] = useState<string | null>(null);
+  const [gardenerNote, setGardenerNote] = useState<GardenerCheckOut | null>(null);
+
+  // Terms editor state
+  const [termDrafts, setTermDrafts] = useState<TermWriteIn[]>([]);
+  const [termsDirty, setTermsDirty] = useState(false);
+  const [bulkTermsRaw, setBulkTermsRaw] = useState("");
+  const [bulkTermScope, setBulkTermScope] = useState<string>("");
+  const [bulkTermTier, setBulkTermTier] = useState<"signal" | "broad">("signal");
+  const [probeMap, setProbeMap] = useState<Record<string, TermProbeOut>>({});
+
+  // Mutations
+  const startDiscovery = useStartDiscovery(thesisId);
+  const transitionMut = useTransitionCandidate(thesisId);
+  const bulkTransition = useBulkTransitionCandidates(thesisId);
+  const markSeen = useMarkCandidatesSeen(thesisId);
+  const addManual = useAddManualCandidate(thesisId);
+  const mutateLinks = useMutateLinks(thesisId);
+  const spinOut = useSpinOutLink(thesisId);
+  const gardenerCheck = useRunGardenerCheck(thesisId);
+  const replaceTerms = useReplaceTerms(thesisId);
+  const probeTerms = useProbeTerms(thesisId);
+
+  // Active discovery job polling (2s while queued/running)
+  const effectiveJobId = trackedJobId ?? studio?.active_job?.job_id ?? null;
+  const jobQ = useDiscoveryJob(thesisId, effectiveJobId);
+  const activeJob = jobQ.data ?? studio?.active_job ?? null;
+
+  // Sync term drafts from server when studio loads or thesis changes (unless user has unsaved edits)
+  useEffect(() => {
+    setSelectedCandidateId(null);
+    setUndoStack([]);
+    setCheckedIds(new Set());
+    setSegmentFilter(null);
+    setTrackedJobId(null);
+    setGardenerNote(null);
+    setTermsDirty(false);
+    setProbeMap({});
+  }, [thesisId]);
+
+  useEffect(() => {
+    if (!studio || termsDirty) return;
+    setTermDrafts(
+      (studio.terms ?? []).map((t) => ({
+        term: t.term,
+        tier: t.tier,
+        scope_segment: t.scope_segment ?? null,
+        source: t.source || "operator",
+      })),
+    );
+  }, [studio, termsDirty]);
+
+  const candidates = studio?.candidates ?? [];
+  const thesis = studio?.thesis;
+  const segments = thesis?.segments ?? [];
+  const realLinks = useMemo(
+    () => segments.filter((s) => !isSilentLink(s.label) && s.label !== DISCOVERED),
+    [segments],
+  );
+
+  // Partition candidates cleanly
+  const inboxTier1 = useMemo(
+    () => candidates.filter((c) => c.state === "inbox" && c.triage_tier === 1),
+    [candidates],
+  );
+  const inboxTier2 = useMemo(
+    () => candidates.filter((c) => c.state === "inbox" && c.triage_tier === 2),
+    [candidates],
+  );
+  const inboxTier3 = useMemo(
+    () => candidates.filter((c) => c.state === "inbox" && c.triage_tier >= 3),
+    [candidates],
+  );
+  const inboxTier3Funds = useMemo(
+    () => inboxTier3.filter((c) => c.instrument_kind === "etf"),
+    [inboxTier3],
+  );
+  const excludedList = useMemo(
+    () => candidates.filter((c) => c.state === "excluded"),
+    [candidates],
+  );
+  const retiredList = useMemo(
+    () => candidates.filter((c) => c.state === "retired"),
+    [candidates],
+  );
+  const unresolvedList = useMemo(
+    () => candidates.filter((c) => c.state === "unresolved"),
+    [candidates],
+  );
+  const basketList = useMemo(
+    () => candidates.filter((c) => c.state === "voting" || c.state === "silent"),
+    [candidates],
+  );
+
+  const filteredBasket = useMemo(() => {
+    if (!segmentFilter) return basketList;
+    return basketList.filter((c) => {
+      const segs = c.segments ?? [];
+      if (segmentFilter === DISCOVERED) {
+        return c.state === "voting" && (segs.length === 0 || segs.includes(DISCOVERED));
+      }
+      return segs.includes(segmentFilter);
+    });
+  }, [basketList, segmentFilter]);
+
+  const unconfirmedPurityCount = useMemo(
+    () =>
+      candidates.filter(
+        (c) =>
+          c.state === "voting" &&
+          c.instrument_kind !== "etf" &&
+          c.security_id != null &&
+          c.confirmed_purity_pct == null,
+      ).length,
+    [candidates],
+  );
+
+  // Ordered visible list for j/k keyboard navigation
+  const visibleNavList = useMemo(() => {
+    if (tab === "inbox") {
+      return [
+        ...(tier1Open ? inboxTier1 : []),
+        ...(tier2Open ? inboxTier2 : []),
+        ...(tier3Open ? inboxTier3 : []),
+        ...(excludedOpen ? excludedList : []),
+        ...(retiredOpen ? retiredList : []),
+      ];
+    }
+    if (tab === "chain") return filteredBasket;
+    if (tab === "exposure") return basketList;
+    return [];
+  }, [
+    tab,
+    tier1Open,
+    tier2Open,
+    tier3Open,
+    excludedOpen,
+    retiredOpen,
+    inboxTier1,
+    inboxTier2,
+    inboxTier3,
+    excludedList,
+    retiredList,
+    filteredBasket,
+    basketList,
+  ]);
+
+  const selectedCandidate = useMemo(
+    () => candidates.find((c) => c.id === selectedCandidateId) ?? visibleNavList[0] ?? null,
+    [candidates, selectedCandidateId, visibleNavList],
+  );
+
+  // Atomic transition wrapper maintaining in-memory undo stack (WB#1)
+  const handleTransition = useCallback(
+    (
+      candidateId: string,
+      body: CandidateTransitionRequest,
+      undoMeta?: CandidateUndoMeta,
+    ) => {
+      if (undoMeta) {
+        setUndoStack((prev) => [...prev.slice(-24), { candidateId, ...undoMeta }]);
+      }
+      transitionMut.mutate({ candidateId, body });
+    },
+    [transitionMut],
+  );
+
+  const handleUndo = useCallback(() => {
+    if (undoStack.length === 0) return;
+    const last = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    transitionMut.mutate({
+      candidateId: last.candidateId,
+      body: {
+        target_state: last.prevState,
+        segments: last.prevSegments,
+        signed_off: last.prevSignedOff,
+        conviction: last.prevConviction,
+        context_role: last.prevContextRole,
+        thesis_fit: last.prevFitSummary,
+      },
+    });
+  }, [undoStack, transitionMut]);
+
+  // Keyboard Triage (j/k, a, c, b, x, s, z)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (puritySprintOpen || upgradeOpen) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isEditableTarget(e.target)) return;
+
+      const key = e.key.toLowerCase();
+      if (key === "z") {
+        if (undoStack.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+        return;
+      }
+
+      if (key === "j" || key === "k") {
+        if (visibleNavList.length === 0) return;
+        e.preventDefault();
+        const curId = selectedCandidate?.id ?? null;
+        const idx = curId ? visibleNavList.findIndex((c) => c.id === curId) : -1;
+        const nextIdx =
+          key === "j"
+            ? Math.min(visibleNavList.length - 1, idx + 1)
+            : Math.max(0, idx <= 0 ? 0 : idx - 1);
+        setSelectedCandidateId(visibleNavList[nextIdx].id);
+        return;
+      }
+
+      if (tab === "terms") return;
+      if (!selectedCandidate) return;
+      const undoMeta = makeUndoMeta(selectedCandidate);
+      const isEtf = selectedCandidate.instrument_kind === "etf";
+
+      if (key === "a" && selectedCandidate.security_id) {
+        e.preventDefault();
+        const targetSegs = isEtf
+          ? [ETFS]
+          : (selectedCandidate.proposed_segments ?? []).filter((s) => !isSilentLink(s));
+        handleTransition(
+          selectedCandidate.id,
+          {
+            target_state: isEtf ? "silent" : "voting",
+            segments:
+              targetSegs.length > 0
+                ? targetSegs
+                : realLinks.length > 0 && !isEtf
+                  ? [realLinks[0].label]
+                  : [],
+          },
+          undoMeta,
+        );
+      } else if (key === "c" && selectedCandidate.security_id && !isEtf) {
+        e.preventDefault();
+        handleTransition(
+          selectedCandidate.id,
+          { target_state: "silent", segments: [CONTEXT] },
+          undoMeta,
+        );
+      } else if (key === "b" && selectedCandidate.security_id && !isEtf) {
+        e.preventDefault();
+        handleTransition(
+          selectedCandidate.id,
+          { target_state: "silent", segments: [BENCH] },
+          undoMeta,
+        );
+      } else if (key === "x" && selectedCandidate.security_id) {
+        e.preventDefault();
+        handleTransition(
+          selectedCandidate.id,
+          { target_state: "excluded" },
+          undoMeta,
+        );
+      } else if (key === "s" && selectedCandidate.security_id) {
+        e.preventDefault();
+        handleTransition(
+          selectedCandidate.id,
+          {
+            target_state: selectedCandidate.state,
+            segments: selectedCandidate.segments ?? [],
+            signed_off: !selectedCandidate.signed_off,
+          },
+          undoMeta,
+        );
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    tab,
+    puritySprintOpen,
+    upgradeOpen,
+    undoStack.length,
+    handleUndo,
+    visibleNavList,
+    selectedCandidate,
+    handleTransition,
+    realLinks,
+  ]);
+
+  const triggerDiscover = async (scopeSegment: string | null = null) => {
+    try {
+      const job = await startDiscovery.mutateAsync({
+        scope_segment: scopeSegment,
+        include_tail_sweep: true,
+        force_fresh_sweep: false,
+      });
+      if (job?.job_id) setTrackedJobId(job.job_id);
+    } catch {
+      // Error surfaced via startDiscovery.error in ErrorToast.
+    }
+  };
+
+  const handleRunGardener = async () => {
+    try {
+      const res = await gardenerCheck.mutateAsync();
+      setGardenerNote(res);
+    } catch {
+      // Error surfaced via gardenerCheck.error in ErrorToast.
+    }
+  };
+
+  const handleBulkAddTerms = () => {
+    const raw = bulkTermsRaw
+      .split(/[,\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (raw.length === 0) return;
+    const scope = bulkTermScope || null;
+    setTermDrafts((prev) => {
+      const existing = new Set(
+        prev.map((t) => `${(t.scope_segment ?? "").toLowerCase()}::${t.term.toLowerCase()}`),
+      );
+      const next = [...prev];
+      for (const term of raw) {
+        const key = `${(scope ?? "").toLowerCase()}::${term.toLowerCase()}`;
+        if (existing.has(key)) continue;
+        existing.add(key);
+        next.push({
+          term,
+          tier: bulkTermTier,
+          scope_segment: scope,
+          source: "operator",
+        });
+      }
+      return next;
+    });
+    setBulkTermsRaw("");
+    setTermsDirty(true);
+  };
+
+  const handleProbeTerms = async () => {
+    const uniqueTerms = Array.from(new Set(termDrafts.map((t) => t.term))).slice(0, 30);
+    if (uniqueTerms.length === 0) return;
+    try {
+      const res = await probeTerms.mutateAsync({ terms: uniqueTerms, persist: true });
+      const nextMap: Record<string, TermProbeOut> = { ...probeMap };
+      for (const item of res.results ?? []) {
+        nextMap[item.term.toLowerCase()] = item.probe;
+      }
+      setProbeMap(nextMap);
+    } catch {
+      // Error surfaced via probeTerms.error.
+    }
+  };
+
+  const handleSaveTerms = async () => {
+    try {
+      await replaceTerms.mutateAsync({ terms: termDrafts });
+      setTermsDirty(false);
+    } catch {
+      // Error surfaced via replaceTerms.error.
+    }
+  };
+
+  const toggleChecked = (id: string) => {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const countInLink = (label: string) =>
+    basketList.filter((c) => {
+      const segs = c.segments ?? [];
+      if (label === DISCOVERED) {
+        return c.state === "voting" && (segs.length === 0 || segs.includes(DISCOVERED));
+      }
+      return segs.includes(label);
+    }).length;
+
+  const renderInboxRow = (c: CandidateOut, opts?: { restoreOnly?: boolean }) => {
+    const sel = selectedCandidate?.id === c.id;
+    const isEtf = c.instrument_kind === "etf";
+    const undoMeta = makeUndoMeta(c);
+    return (
+      <div
+        key={c.id}
+        className={`bs-cand-row${sel ? " sel" : ""}${opts?.restoreOnly ? " dim" : ""}`}
+        data-testid={`cand-row-${c.ticker ?? c.id}`}
+        onClick={() => setSelectedCandidateId(c.id)}
+      >
+        <div>
+          <div className="bs-tk">{c.ticker || "—"}</div>
+          {!c.seen_by_user && c.state === "inbox" && (
+            <span className="bs-chip badge-new">new</span>
+          )}
+        </div>
+
+        <div style={{ minWidth: 0 }}>
+          <div className="bs-co">{c.company_name || "Unknown company"}</div>
+          <div className="bs-fit-line">
+            {c.fit_summary || c.quote || `${c.filing_hit_count} filing hits`}
+          </div>
+        </div>
+
+        <div className="bs-chips">
+          {(c.proposed_segments ?? []).slice(0, 2).map((seg) => (
+            <span key={seg} className="bs-chip link">
+              {seg}
+            </span>
+          ))}
+          {(c.badges ?? []).map((b) => (
+            <span key={b} className="bs-chip badge-new">
+              {b}
+            </span>
+          ))}
+          {c.gardener_badge && <span className="bs-chip badge-new">{c.gardener_badge}</span>}
+          {c.confirmed_purity_pct != null ? (
+            <span className="bs-chip purity-ok">{c.confirmed_purity_pct}%</span>
+          ) : c.est_purity_pct != null ? (
+            <span className="bs-chip purity-est">~est {c.est_purity_pct}%</span>
+          ) : null}
+          {c.off_thesis && <span className="bs-chip warn">off-thesis</span>}
+        </div>
+
+        <div className="bs-row-acts" onClick={(e) => e.stopPropagation()}>
+          {opts?.restoreOnly ? (
+            <button
+              type="button"
+              className="bs-btn pos sm"
+              disabled={transitionMut.isPending}
+              onClick={() =>
+                handleTransition(c.id, { target_state: "inbox" }, undoMeta)
+              }
+            >
+              Restore
+            </button>
+          ) : isEtf ? (
+            <button
+              type="button"
+              className="bs-btn primary sm"
+              disabled={transitionMut.isPending}
+              onClick={() =>
+                handleTransition(
+                  c.id,
+                  { target_state: "silent", segments: [ETFS] },
+                  undoMeta,
+                )
+              }
+            >
+              → ETFs
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="bs-btn pos sm"
+                disabled={transitionMut.isPending || !c.security_id}
+                onClick={() => {
+                  const segs = (c.proposed_segments ?? []).filter((s) => !isSilentLink(s));
+                  handleTransition(
+                    c.id,
+                    {
+                      target_state: "voting",
+                      segments:
+                        segs.length > 0 ? segs : realLinks.length > 0 ? [realLinks[0].label] : [],
+                    },
+                    undoMeta,
+                  );
+                }}
+              >
+                Accept
+              </button>
+              <button
+                type="button"
+                className="bs-btn ghost sm"
+                disabled={transitionMut.isPending || !c.security_id}
+                onClick={() =>
+                  handleTransition(c.id, { target_state: "excluded" }, undoMeta)
+                }
+              >
+                Exclude
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  if (studioQ.isLoading && !studio) {
+    return (
+      <div className="bs-wrap">
+        <div className="bs-tier-sub">Loading Build Studio…</div>
+      </div>
+    );
+  }
+
+  if (studioQ.isError || !studio || !thesis) {
+    return (
+      <div className="bs-wrap">
+        <ErrorToast>
+          Couldn&apos;t load Build Studio — {errText(studioQ.error)}.
+        </ErrorToast>
+      </div>
+    );
+  }
+
+  const readiness = studio.readiness;
+  const counts = studio.counts;
+  const termByMeta = new Map(
+    (studio.terms ?? []).map((t) => [t.term.toLowerCase(), t]),
+  );
+
+  return (
+    <div className="bs-wrap" data-testid="build-studio">
+      {/* Card Readiness & Action Bar */}
+      <div className="bs-readiness-bar" data-testid="readiness-bar">
+        <div className="bs-stat-group">
+          <span className="bs-stat">
+            <b>{readiness.voting_count}</b> voting
+          </span>
+          <span className="bs-stat-sep">·</span>
+          <span className="bs-stat quiet">
+            <b>{readiness.silent_count}</b> silent
+          </span>
+          <span className="bs-stat-sep">·</span>
+          <span className="bs-stat quiet">
+            <b>{readiness.etf_count}</b> ETFs
+          </span>
+          <span className="bs-stat-sep">·</span>
+          <span className="bs-stat">
+            <b>{readiness.priced_count}</b>/{readiness.voting_count} priced
+          </span>
+          <span className="bs-stat-sep">·</span>
+          <span className="bs-stat">
+            <b>{readiness.values_count}</b> shares &amp; runway
+          </span>
+          <span className="bs-stat-sep">·</span>
+          <span className="bs-stat">
+            <b>{readiness.purity_confirmed_count}</b> purity confirmed
+            {readiness.purity_estimated_count > 0
+              ? ` (+${readiness.purity_estimated_count} ~est)`
+              : ""}
+          </span>
+          <span className="bs-stat-sep">·</span>
+          <span className="bs-stat quiet">
+            <b>{readiness.catalysts_count}</b> catalysts
+          </span>
+          <span className="bs-stat-sep">·</span>
+          <span className="bs-stat quiet">
+            <b>{readiness.kill_criteria_count}</b> kill criteria
+          </span>
+          {readiness.onboarding_pending_count > 0 && (
+            <>
+              <span className="bs-stat-sep">·</span>
+              <span className="bs-stat warn">
+                <b>{readiness.onboarding_pending_count}</b> onboarding
+              </span>
+            </>
+          )}
+        </div>
+
+        <div className="bs-actions">
+          <button
+            type="button"
+            className="bs-btn primary"
+            disabled={
+              startDiscovery.isPending ||
+              activeJob?.status === "running" ||
+              activeJob?.status === "queued"
+            }
+            onClick={() => triggerDiscover(null)}
+          >
+            {activeJob?.status === "running" || activeJob?.status === "queued"
+              ? "Discovering…"
+              : "✦ Discover"}
+          </button>
+          <button
+            type="button"
+            className="bs-btn"
+            disabled={gardenerCheck.isPending}
+            onClick={handleRunGardener}
+          >
+            {gardenerCheck.isPending ? "Checking…" : "Check Gardener"}
+          </button>
+          <button
+            type="button"
+            className={`bs-btn ${unconfirmedPurityCount > 0 ? "warn" : ""}`}
+            onClick={() => setPuritySprintOpen(true)}
+          >
+            Purity Sprint ({unconfirmedPurityCount})
+          </button>
+          <button
+            type="button"
+            className="bs-btn"
+            onClick={() => setAddSecOpen((v) => !v)}
+          >
+            + Add security
+          </button>
+          <button
+            type="button"
+            className="bs-btn"
+            onClick={() => setUpgradeOpen(true)}
+          >
+            Upgrade Blueprint
+          </button>
+          {onNewThesis && (
+            <button type="button" className="bs-btn ghost" onClick={onNewThesis}>
+              + New card
+            </button>
+          )}
+        </div>
+
+        {(studio.playbooks ?? []).length > 0 && (
+          <div className="bs-pb-pills" style={{ width: "100%" }}>
+            <span className="bs-tier-sub">Playbooks:</span>
+            {(studio.playbooks ?? []).map((pb) => (
+              <button
+                key={pb.id}
+                type="button"
+                className="bs-pb-pill"
+                onClick={() => onOpenPlaybook?.(pb.id)}
+              >
+                {pb.name}
+                {pb.role_note ? ` · ${pb.role_note}` : ""} ({pb.card_count} cards) ↗
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Inline Manual Security Add Bar */}
+      {addSecOpen && (
+        <div className="bs-bp-card" data-testid="add-security-drawer">
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+            <input
+              className="bs-input"
+              style={{ flex: "1 1 240px" }}
+              aria-label="Search security master"
+              maxLength={LIMITS.search}
+              placeholder="Search ticker or company name in security master…"
+              value={secQuery}
+              onChange={(e) => setSecQuery(e.target.value)}
+            />
+            <select
+              className="bs-select"
+              aria-label="Target value-chain link"
+              value={secSegment}
+              onChange={(e) => setSecSegment(e.target.value)}
+            >
+              <option value="">Default link / ETFs auto-route</option>
+              {realLinks.map((l) => (
+                <option key={l.label} value={l.label}>
+                  {l.label}
+                </option>
+              ))}
+              <option value={CONTEXT}>Context (silent)</option>
+              <option value={BENCH}>Bench (silent)</option>
+            </select>
+            <button
+              type="button"
+              className="bs-btn ghost sm"
+              onClick={() => {
+                setAddSecOpen(false);
+                setSecQuery("");
+              }}
+            >
+              Close
+            </button>
+          </div>
+          {(secMatchesQ.data ?? []).length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {(secMatchesQ.data ?? []).map((m) => (
+                <button
+                  key={m.security_id}
+                  type="button"
+                  className="bs-btn sm"
+                  disabled={addManual.isPending}
+                  onClick={async () => {
+                    const isEtf = m.instrument_kind === "etf";
+                    const silent = isEtf || secSegment === CONTEXT || secSegment === BENCH;
+                    try {
+                      await addManual.mutateAsync({
+                        security_id: m.security_id,
+                        target_state: silent ? "silent" : "voting",
+                        segments: isEtf
+                          ? [ETFS]
+                          : secSegment
+                            ? [secSegment]
+                            : realLinks.length > 0
+                              ? [realLinks[0].label]
+                              : [],
+                        signed_off: true,
+                      });
+                      setSecQuery("");
+                    } catch {
+                      // Error surfaced via addManual.error.
+                    }
+                  }}
+                >
+                  <b className="bs-tk">{m.ticker}</b> {m.name}
+                  {m.instrument_kind === "etf" ? " (ETF)" : ""}
+                </button>
+              ))}
+            </div>
+          )}
+          {addManual.isError && (
+            <div className="note err">Couldn&apos;t add security — {errText(addManual.error)}.</div>
+          )}
+        </div>
+      )}
+
+      {/* Active Discovery Progress Strip */}
+      {activeJob && (activeJob.status === "queued" || activeJob.status === "running" || activeJob.status === "failed") && (
+        <div
+          className={`bs-job-strip${activeJob.status === "failed" ? " failed" : ""}`}
+          data-testid="discovery-job-strip"
+        >
+          {activeJob.status !== "failed" && <span className="bs-job-dot" />}
+          <span className="bs-job-stage">
+            {activeJob.status === "failed" ? "Discovery failed" : `Discover · ${activeJob.stage}`}
+          </span>
+          <span className="bs-job-detail">
+            {activeJob.error || formatProgress(activeJob.progress_json) || "Running multi-net discovery…"}
+          </span>
+        </div>
+      )}
+
+      {/* Gardener quiet feedback */}
+      {gardenerNote && (
+        <div className="bs-job-strip" data-testid="gardener-result">
+          <span className="bs-job-stage">Gardener check</span>
+          <span className="bs-job-detail">
+            {gardenerNote.summary ||
+              `${gardenerNote.entrants_written} entrants · ${gardenerNote.radar_matches_written} radar · ${gardenerNote.lifecycle_alerts_written} lifecycle alerts · ${gardenerNote.mention_drops_written} mention drops`}
+          </span>
+          <button
+            type="button"
+            className="bs-btn ghost sm"
+            style={{ marginLeft: "auto" }}
+            onClick={() => setGardenerNote(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {(startDiscovery.isError ||
+        transitionMut.isError ||
+        bulkTransition.isError ||
+        gardenerCheck.isError ||
+        mutateLinks.isError ||
+        spinOut.isError) && (
+        <ErrorToast>
+          Action error —{" "}
+          {errText(
+            startDiscovery.error ??
+              transitionMut.error ??
+              bulkTransition.error ??
+              gardenerCheck.error ??
+              mutateLinks.error ??
+              spinOut.error,
+          )}
+          .
+        </ErrorToast>
+      )}
+
+      {/* 4 Sub-Tabs */}
+      <div className="bs-tabs" role="tablist" aria-label="Build Studio views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "inbox"}
+          className={`bs-tab${tab === "inbox" ? " on" : ""}`}
+          onClick={() => setTab("inbox")}
+        >
+          Inbox
+          <span className={`bs-tab-ct${counts.inbox_unseen > 0 ? " unseen" : ""}`}>
+            {counts.inbox}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "chain"}
+          className={`bs-tab${tab === "chain" ? " on" : ""}`}
+          onClick={() => setTab("chain")}
+        >
+          Chain &amp; Basket
+          <span className="bs-tab-ct">{counts.voting + counts.silent}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "exposure"}
+          className={`bs-tab${tab === "exposure" ? " on" : ""}`}
+          onClick={() => setTab("exposure")}
+        >
+          Exposure
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "terms"}
+          className={`bs-tab${tab === "terms" ? " on" : ""}`}
+          onClick={() => setTab("terms")}
+        >
+          Terms &amp; Spine
+          <span className="bs-tab-ct">{(studio.terms ?? []).length}</span>
+        </button>
+      </div>
+
+      {/* Main 2-Column Body: Studio Left + Persistent Inspector Rail Right */}
+      <div className="bs-grid">
+        <div className="bs-main">
+          {/* === TAB 1: INBOX (3-TIER EVIDENCE FUNNEL) === */}
+          {tab === "inbox" && (
+            <>
+              {counts.inbox_unseen > 0 && (
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <button
+                    type="button"
+                    className="bs-btn ghost sm"
+                    disabled={markSeen.isPending}
+                    onClick={() => markSeen.mutate({})}
+                  >
+                    Mark {counts.inbox_unseen} unseen as read
+                  </button>
+                </div>
+              )}
+
+              {/* Tier 1 — Core Business Match */}
+              <section className="bs-tier" data-testid="inbox-tier-1">
+                <div className="bs-tier-head">
+                  <button
+                    type="button"
+                    className="bs-tier-toggle"
+                    onClick={() => setTier1Open((v) => !v)}
+                  >
+                    {tier1Open ? "▾" : "▸"} Tier 1 — Core Business Match ({inboxTier1.length})
+                  </button>
+                  <span className="bs-tier-sub">Item 1 / Segment hits, multi-filing SIGNAL, or ETF overlap</span>
+                  <div className="bs-tier-actions">
+                    {inboxTier1.length > 0 && (
+                      <button
+                        type="button"
+                        className="bs-btn pos sm"
+                        disabled={bulkTransition.isPending}
+                        onClick={() =>
+                          bulkTransition.mutate({
+                            candidate_ids: inboxTier1.map((c) => c.id),
+                            target_state: "voting",
+                            route_etfs_to_etfs_rail: true,
+                          })
+                        }
+                      >
+                        ✓ Accept all Tier 1 ({inboxTier1.length})
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {tier1Open && (
+                  <div className="bs-cand-list">
+                    {inboxTier1.length === 0 ? (
+                      <div className="bs-rail-empty">No Tier 1 candidates in Inbox.</div>
+                    ) : (
+                      inboxTier1.map((c) => renderInboxRow(c))
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* Tier 2 — Operating Mentions & New Entrants */}
+              <section className="bs-tier" data-testid="inbox-tier-2">
+                <div className="bs-tier-head">
+                  <button
+                    type="button"
+                    className="bs-tier-toggle"
+                    onClick={() => setTier2Open((v) => !v)}
+                  >
+                    {tier2Open ? "▾" : "▸"} Tier 2 — Operating Mentions &amp; New Entrants ({inboxTier2.length})
+                  </button>
+                  <span className="bs-tier-sub">Recent filings, IPOs, SPAC DAs, and pivots</span>
+                </div>
+                {tier2Open && (
+                  <div className="bs-cand-list">
+                    {inboxTier2.length === 0 ? (
+                      <div className="bs-rail-empty">No Tier 2 candidates in Inbox.</div>
+                    ) : (
+                      inboxTier2.map((c) => renderInboxRow(c))
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* Tier 3 — Peripheral / Noise (collapsed by default) */}
+              <section className="bs-tier" data-testid="inbox-tier-3">
+                <div className="bs-tier-head">
+                  <button
+                    type="button"
+                    className="bs-tier-toggle"
+                    onClick={() => setTier3Open((v) => !v)}
+                  >
+                    {tier3Open ? "▾" : "▸"} Tier 3 — Peripheral / Noise ({inboxTier3.length})
+                  </button>
+                  <span className="bs-tier-sub">Collapsed by default — nothing dropped</span>
+                  <div className="bs-tier-actions">
+                    {inboxTier3Funds.length > 0 && (
+                      <button
+                        type="button"
+                        className="bs-btn sm"
+                        disabled={bulkTransition.isPending}
+                        onClick={() =>
+                          bulkTransition.mutate({
+                            candidate_ids: inboxTier3Funds.map((c) => c.id),
+                            target_state: "silent",
+                            segments: [ETFS],
+                            route_etfs_to_etfs_rail: true,
+                          })
+                        }
+                      >
+                        Move funds to ETFs ({inboxTier3Funds.length})
+                      </button>
+                    )}
+                    {inboxTier3.length > 0 && (
+                      <button
+                        type="button"
+                        className="bs-btn ghost sm"
+                        disabled={bulkTransition.isPending}
+                        onClick={() =>
+                          bulkTransition.mutate({
+                            candidate_ids: inboxTier3.map((c) => c.id),
+                            target_state: "excluded",
+                            reason: "tier3_noise",
+                            route_etfs_to_etfs_rail: false,
+                          })
+                        }
+                      >
+                        Exclude all Tier 3 ({inboxTier3.length})
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {tier3Open && (
+                  <div className="bs-cand-list">
+                    {inboxTier3.length === 0 ? (
+                      <div className="bs-rail-empty">No Tier 3 candidates.</div>
+                    ) : (
+                      inboxTier3.map((c) => renderInboxRow(c))
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* Collapsed Excluded (N), Retired (N), Unresolved (N) Drawers (WB#2) */}
+              <section className="bs-tier" data-testid="drawer-excluded">
+                <div className="bs-tier-head">
+                  <button
+                    type="button"
+                    className="bs-tier-toggle"
+                    onClick={() => setExcludedOpen((v) => !v)}
+                  >
+                    {excludedOpen ? "▾" : "▸"} Excluded ({excludedList.length})
+                  </button>
+                  <span className="bs-tier-sub">Visible, reversible in one click</span>
+                </div>
+                {excludedOpen && (
+                  <div className="bs-cand-list">
+                    {excludedList.length === 0 ? (
+                      <div className="bs-rail-empty">No excluded candidates.</div>
+                    ) : (
+                      excludedList.map((c) => renderInboxRow(c, { restoreOnly: true }))
+                    )}
+                  </div>
+                )}
+              </section>
+
+              <section className="bs-tier" data-testid="drawer-retired">
+                <div className="bs-tier-head">
+                  <button
+                    type="button"
+                    className="bs-tier-toggle"
+                    onClick={() => setRetiredOpen((v) => !v)}
+                  >
+                    {retiredOpen ? "▾" : "▸"} Retired ({retiredList.length})
+                  </button>
+                  <span className="bs-tier-sub">
+                    Delisted / acquired / bankrupt — historical snapshots preserved
+                  </span>
+                </div>
+                {retiredOpen && (
+                  <div className="bs-cand-list">
+                    {retiredList.length === 0 ? (
+                      <div className="bs-rail-empty">No retired members.</div>
+                    ) : (
+                      retiredList.map((c) => renderInboxRow(c, { restoreOnly: true }))
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {unresolvedList.length > 0 && (
+                <section className="bs-tier" data-testid="drawer-unresolved">
+                  <div className="bs-tier-head">
+                    <button
+                      type="button"
+                      className="bs-tier-toggle"
+                      onClick={() => setUnresolvedOpen((v) => !v)}
+                    >
+                      {unresolvedOpen ? "▾" : "▸"} Unresolved ({unresolvedList.length})
+                    </button>
+                    <span className="bs-tier-sub">Not yet in security master (never guessed)</span>
+                  </div>
+                  {unresolvedOpen && (
+                    <div className="bs-cand-list">
+                      {unresolvedList.map((c) => renderInboxRow(c))}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Keyboard shortcut legend */}
+              <div className="bs-keybar" data-testid="keyboard-legend">
+                <span>
+                  <kbd>j</kbd>/<kbd>k</kbd> next/prev
+                </span>
+                <span>
+                  <kbd>a</kbd> accept voting
+                </span>
+                <span>
+                  <kbd>c</kbd> context
+                </span>
+                <span>
+                  <kbd>b</kbd> bench
+                </span>
+                <span>
+                  <kbd>x</kbd> exclude
+                </span>
+                <span>
+                  <kbd>s</kbd> sign off
+                </span>
+                <span>
+                  <kbd>z</kbd> undo
+                </span>
+                {undoStack.length > 0 && (
+                  <button
+                    type="button"
+                    className="bs-btn sm"
+                    style={{ marginLeft: "auto" }}
+                    onClick={handleUndo}
+                  >
+                    ↶ Undo last ({undoStack.length})
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+
+          {/* === TAB 2: CHAIN & BASKET === */}
+          {tab === "chain" && (
+            <>
+              {/* Visual Value-Chain Flow Strip */}
+              <div className="bs-chain-strip" data-testid="value-chain-strip">
+                {realLinks.map((seg, idx) => {
+                  const ct = countInLink(seg.label);
+                  const thin = ct < 2;
+                  const on = segmentFilter === seg.label;
+                  return (
+                    <div
+                      key={seg.label}
+                      className={`bs-link-card${on ? " on" : ""}${thin ? " thin" : ""}`}
+                    >
+                      <div className="bs-link-top">
+                        {renamingLink === seg.label ? (
+                          <div style={{ display: "flex", gap: 4, flex: 1 }}>
+                            <input
+                              className="bs-input"
+                              style={{ padding: "2px 6px", fontSize: 11, flex: 1 }}
+                              aria-label={`Rename link ${seg.label}`}
+                              maxLength={LIMITS.line}
+                              value={renameDraft}
+                              onChange={(e) => setRenameDraft(e.target.value)}
+                            />
+                            <button
+                              type="button"
+                              className="bs-btn sm"
+                              onClick={async () => {
+                                const nextLabel = renameDraft.trim();
+                                if (!nextLabel) {
+                                  setRenamingLink(null);
+                                  return;
+                                }
+                                try {
+                                  await mutateLinks.mutateAsync({
+                                    action: "rename",
+                                    label: seg.label,
+                                    new_label: nextLabel,
+                                  });
+                                  if (segmentFilter === seg.label) {
+                                    setSegmentFilter(nextLabel);
+                                  }
+                                  setRenamingLink(null);
+                                } catch {
+                                  // Error surfaced via mutateLinks.error; keep draft open.
+                                }
+                              }}
+                            >
+                              Save
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="bs-link-lbl"
+                            onClick={() => setSegmentFilter(on ? null : seg.label)}
+                          >
+                            {seg.label}
+                          </button>
+                        )}
+                        <span className="bs-link-ct">{ct}</span>
+                      </div>
+                      {seg.descriptor && <div className="bs-link-desc">{seg.descriptor}</div>}
+
+                      <div className="bs-link-tools">
+                        <button
+                          type="button"
+                          className={`bs-btn sm ${thin ? "warn" : "ghost"}`}
+                          disabled={startDiscovery.isPending}
+                          onClick={() => triggerDiscover(seg.label)}
+                        >
+                          Discover for link
+                        </button>
+                        <button
+                          type="button"
+                          className="bs-btn ghost sm"
+                          onClick={() => {
+                            setSpinOutTarget(seg.label);
+                            setSpinOutName(`${thesis.name}: ${seg.label}`);
+                            setSpinOutPlaybookName(
+                              studio.playbooks?.[0]?.name ?? `${thesis.name} Playbook`,
+                            );
+                          }}
+                        >
+                          Spin out →
+                        </button>
+                        <button
+                          type="button"
+                          className="bs-btn ghost sm"
+                          title="Rename link"
+                          onClick={() => {
+                            setRenamingLink(seg.label);
+                            setRenameDraft(seg.label);
+                          }}
+                        >
+                          ✎
+                        </button>
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            className="bs-btn ghost sm"
+                            aria-label={`Move ${seg.label} left`}
+                            onClick={() => {
+                              const labels = realLinks.map((l) => l.label);
+                              [labels[idx - 1], labels[idx]] = [labels[idx], labels[idx - 1]];
+                              mutateLinks.mutate({ action: "reorder", order: labels });
+                            }}
+                          >
+                            ←
+                          </button>
+                        )}
+                        {idx < realLinks.length - 1 && (
+                          <button
+                            type="button"
+                            className="bs-btn ghost sm"
+                            aria-label={`Move ${seg.label} right`}
+                            onClick={() => {
+                              const labels = realLinks.map((l) => l.label);
+                              [labels[idx], labels[idx + 1]] = [labels[idx + 1], labels[idx]];
+                              mutateLinks.mutate({ action: "reorder", order: labels });
+                            }}
+                          >
+                            →
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="bs-btn ghost sm"
+                          aria-label={`Remove ${seg.label}`}
+                          onClick={() => {
+                            if (segmentFilter === seg.label) setSegmentFilter(null);
+                            mutateLinks.mutate({ action: "remove", label: seg.label });
+                          }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* Discovered unsorted floor */}
+                {countInLink(DISCOVERED) > 0 && (
+                  <div className={`bs-link-card${segmentFilter === DISCOVERED ? " on" : ""}`}>
+                    <div className="bs-link-top">
+                      <button
+                        type="button"
+                        className="bs-link-lbl"
+                        onClick={() =>
+                          setSegmentFilter(segmentFilter === DISCOVERED ? null : DISCOVERED)
+                        }
+                      >
+                        {DISCOVERED}
+                      </button>
+                      <span className="bs-link-ct">{countInLink(DISCOVERED)}</span>
+                    </div>
+                    <div className="bs-link-desc">Unsorted voting floor</div>
+                  </div>
+                )}
+
+                {/* Fixed Silent Links: Context, ETFs, Bench */}
+                {[CONTEXT, ETFS, BENCH].map((sl) => (
+                  <div
+                    key={sl}
+                    className={`bs-link-card silent${segmentFilter === sl ? " on" : ""}`}
+                  >
+                    <div className="bs-link-top">
+                      <button
+                        type="button"
+                        className="bs-link-lbl"
+                        onClick={() => setSegmentFilter(segmentFilter === sl ? null : sl)}
+                      >
+                        {sl}
+                      </button>
+                      <span className="bs-link-ct">{countInLink(sl)}</span>
+                    </div>
+                    <div className="bs-link-desc">Silent (never counts toward call)</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Inline Add Link Bar */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                <input
+                  className="bs-input"
+                  style={{ width: 190 }}
+                  aria-label="New link label"
+                  maxLength={LIMITS.line}
+                  placeholder="+ add value-chain link"
+                  value={newLinkLabel}
+                  onChange={(e) => setNewLinkLabel(e.target.value)}
+                />
+                <input
+                  className="bs-input"
+                  style={{ flex: "1 1 200px" }}
+                  aria-label="New link descriptor"
+                  maxLength={LIMITS.prose}
+                  placeholder="Optional descriptor"
+                  value={newLinkDesc}
+                  onChange={(e) => setNewLinkDesc(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="bs-btn sm"
+                  disabled={!newLinkLabel.trim() || mutateLinks.isPending}
+                  onClick={async () => {
+                    try {
+                      await mutateLinks.mutateAsync({
+                        action: "add",
+                        label: newLinkLabel.trim(),
+                        descriptor: newLinkDesc.trim() || null,
+                      });
+                      setNewLinkLabel("");
+                      setNewLinkDesc("");
+                    } catch {
+                      // Error surfaced via mutateLinks.error.
+                    }
+                  }}
+                >
+                  + Add link
+                </button>
+                {segmentFilter && (
+                  <button
+                    type="button"
+                    className="bs-btn ghost sm"
+                    onClick={() => setSegmentFilter(null)}
+                  >
+                    Showing: {segmentFilter} · Clear filter
+                  </button>
+                )}
+              </div>
+
+              {/* Spin-Out Inline Card */}
+              {spinOutTarget && (
+                <div className="bs-bp-card" data-testid="spin-out-panel">
+                  <div className="bs-rail-h">
+                    <span>Spin out &ldquo;{spinOutTarget}&rdquo; into a focused sibling card</span>
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                    <input
+                      className="bs-input"
+                      style={{ flex: "1 1 200px" }}
+                      aria-label="Spin-out card name"
+                      maxLength={LIMITS.line}
+                      placeholder="New sibling card name"
+                      value={spinOutName}
+                      onChange={(e) => setSpinOutName(e.target.value)}
+                    />
+                    {studio.playbooks?.[0]?.id ? (
+                      <div
+                        className="bs-tier-sub"
+                        style={{
+                          flex: "1 1 200px",
+                          display: "flex",
+                          alignItems: "center",
+                          padding: "4px 8px",
+                        }}
+                      >
+                        Attaching to Playbook: <b style={{ marginLeft: 4 }}>{studio.playbooks[0].name}</b>
+                      </div>
+                    ) : (
+                      <input
+                        className="bs-input"
+                        style={{ flex: "1 1 200px" }}
+                        aria-label="Spin-out playbook name"
+                        maxLength={LIMITS.line}
+                        placeholder="Playbook name"
+                        value={spinOutPlaybookName}
+                        onChange={(e) => setSpinOutPlaybookName(e.target.value)}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className="bs-btn primary sm"
+                      disabled={!spinOutName.trim() || spinOut.isPending}
+                      onClick={async () => {
+                        try {
+                          const existingPbId = studio.playbooks?.[0]?.id ?? null;
+                          const res = await spinOut.mutateAsync({
+                            segment_label: spinOutTarget,
+                            new_card_name: spinOutName.trim(),
+                            new_card_narrative: thesis.narrative,
+                            playbook_id: existingPbId,
+                            playbook_name: existingPbId ? null : spinOutPlaybookName.trim() || null,
+                            remove_from_source: true,
+                          });
+                          setSpinOutTarget(null);
+                          if (res?.playbook_id) onOpenPlaybook?.(res.playbook_id);
+                        } catch {
+                          // Error surfaced via spinOut.error; keep panel open.
+                        }
+                      }}
+                    >
+                      {spinOut.isPending ? "Spinning out…" : "Confirm Spin-Out"}
+                    </button>
+                    <button
+                      type="button"
+                      className="bs-btn ghost sm"
+                      onClick={() => setSpinOutTarget(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Multi-Select Bulk Bar */}
+              {checkedIds.size > 0 && (
+                <div className="bs-bulk-bar" data-testid="basket-bulk-bar">
+                  <b>{checkedIds.size} selected</b>
+                  {realLinks.length > 0 && (
+                    <>
+                      <select
+                        className="bs-select"
+                        aria-label="Bulk move link"
+                        value={bulkMoveLink}
+                        onChange={(e) => setBulkMoveLink(e.target.value)}
+                      >
+                        <option value="">Move to link…</option>
+                        {realLinks.map((l) => (
+                          <option key={l.label} value={l.label}>
+                            {l.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="bs-btn sm"
+                        disabled={!bulkMoveLink || bulkTransition.isPending}
+                        onClick={async () => {
+                          try {
+                            await bulkTransition.mutateAsync({
+                              candidate_ids: Array.from(checkedIds),
+                              target_state: "voting",
+                              segments: [bulkMoveLink],
+                              route_etfs_to_etfs_rail: true,
+                            });
+                            setCheckedIds(new Set());
+                          } catch {
+                            // Error surfaced via bulkTransition.error.
+                          }
+                        }}
+                      >
+                        Move {checkedIds.size} to link
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="bs-btn sm"
+                    disabled={bulkTransition.isPending}
+                    onClick={async () => {
+                      try {
+                        await bulkTransition.mutateAsync({
+                          candidate_ids: Array.from(checkedIds),
+                          target_state: "silent",
+                          segments: [CONTEXT],
+                          route_etfs_to_etfs_rail: true,
+                        });
+                        setCheckedIds(new Set());
+                      } catch {
+                        // Error surfaced via bulkTransition.error.
+                      }
+                    }}
+                  >
+                    Send to Context
+                  </button>
+                  <button
+                    type="button"
+                    className="bs-btn sm"
+                    disabled={bulkTransition.isPending}
+                    onClick={async () => {
+                      try {
+                        await bulkTransition.mutateAsync({
+                          candidate_ids: Array.from(checkedIds),
+                          target_state: "silent",
+                          segments: [BENCH],
+                          route_etfs_to_etfs_rail: true,
+                        });
+                        setCheckedIds(new Set());
+                      } catch {
+                        // Error surfaced via bulkTransition.error.
+                      }
+                    }}
+                  >
+                    Send to Bench
+                  </button>
+                  <button
+                    type="button"
+                    className="bs-btn ghost sm"
+                    onClick={() => setCheckedIds(new Set())}
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+
+              {/* Dense Scored Basket Table */}
+              <div className="bs-table-wrap">
+                <table className="bs-table" data-testid="basket-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 28 }}>
+                        <input
+                          type="checkbox"
+                          aria-label="Select all visible basket members"
+                          checked={
+                            filteredBasket.length > 0 &&
+                            filteredBasket.every((c) => checkedIds.has(c.id))
+                          }
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setCheckedIds(new Set(filteredBasket.map((c) => c.id)));
+                            } else {
+                              setCheckedIds(new Set());
+                            }
+                          }}
+                        />
+                      </th>
+                      <th>Ticker</th>
+                      <th>Name &amp; Links</th>
+                      <th>Type</th>
+                      <th>Cap</th>
+                      <th>Runway</th>
+                      <th>Dilution</th>
+                      <th>Purity</th>
+                      <th>Focus</th>
+                      <th>Alerts</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredBasket.length === 0 ? (
+                      <tr>
+                        <td colSpan={10} className="bs-rail-empty">
+                          No basket members in this view. Accept candidates from Inbox or add a security.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredBasket.map((c) => {
+                        const sel = selectedCandidate?.id === c.id;
+                        const alert = c.lifecycle_alert;
+                        return (
+                          <tr
+                            key={c.id}
+                            className={sel ? "sel" : undefined}
+                            onClick={() => setSelectedCandidateId(c.id)}
+                          >
+                            <td onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${c.ticker ?? c.company_name}`}
+                                checked={checkedIds.has(c.id)}
+                                onChange={() => toggleChecked(c.id)}
+                              />
+                            </td>
+                            <td className="bs-tk">
+                              {c.ticker || "—"}
+                              {c.signed_off && (
+                                <span style={{ color: "var(--pos)", marginLeft: 4 }} title="Signed off">
+                                  ✓
+                                </span>
+                              )}
+                            </td>
+                            <td>
+                              <div className="bs-co">{c.company_name}</div>
+                              <div className="bs-chips" style={{ marginTop: 2 }}>
+                                {(c.segments ?? []).map((s) => (
+                                  <span key={s} className="bs-chip link">
+                                    {s}
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                            <td>{businessTypeLabel(c.business_type)}</td>
+                            <td className="bs-num">
+                              {formatMarketCap(c.market_cap_usd)}
+                              {c.cap_tier ? (
+                                <span className="bs-tier-sub"> · {c.cap_tier}</span>
+                              ) : null}
+                            </td>
+                            <td className="bs-num">
+                              {c.cash_generative
+                                ? "Cash-gen"
+                                : c.runway_months != null
+                                  ? `${Math.round(c.runway_months)} mo`
+                                  : "—"}
+                            </td>
+                            <td className="bs-num">
+                              {c.dilution_overhang_pct != null
+                                ? `${c.dilution_overhang_pct.toFixed(1)}%`
+                                : "—"}
+                            </td>
+                            <td>
+                              {c.confirmed_purity_pct != null ? (
+                                <span className="bs-chip purity-ok">
+                                  {c.confirmed_purity_pct}%
+                                </span>
+                              ) : c.est_purity_pct != null ? (
+                                <span className="bs-chip purity-est">
+                                  ~est {c.est_purity_pct}%
+                                </span>
+                              ) : (
+                                <span className="bs-tier-sub">—</span>
+                              )}
+                            </td>
+                            <td>
+                              <FocusDots value={c.conviction} />
+                            </td>
+                            <td onClick={(e) => e.stopPropagation()}>
+                              {alert ? (
+                                <div style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+                                  <span className="bs-chip danger" title={alert.detail ?? alert.event_kind}>
+                                    ⚠ Lifecycle alert
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="bs-btn danger sm"
+                                    disabled={transitionMut.isPending}
+                                    onClick={() =>
+                                      handleTransition(
+                                        c.id,
+                                        {
+                                          target_state: "retired",
+                                          reason: alert.event_kind,
+                                          retired_source_ref: alert.source_ref ?? null,
+                                        },
+                                        makeUndoMeta(c),
+                                      )
+                                    }
+                                  >
+                                    Retire
+                                  </button>
+                                </div>
+                              ) : c.mention_drop ? (
+                                <span className="bs-chip warn">○ Mention dropped</span>
+                              ) : null}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          {/* === TAB 3: EXPOSURE MATRIX === */}
+          {tab === "exposure" && (
+            <ExposureMatrix
+              candidates={candidates}
+              selectedCandidateId={selectedCandidate?.id ?? null}
+              onSelectCandidate={(id) => setSelectedCandidateId(id)}
+              onOpenPuritySprint={() => setPuritySprintOpen(true)}
+            />
+          )}
+
+          {/* === TAB 4: TERMS & SPINE === */}
+          {tab === "terms" && (
+            <>
+              <section className="bs-terms-sec" data-testid="terms-editor">
+                <div className="bs-rail-h">
+                  <span>Card-Wide Umbrella &amp; Per-Link Terms</span>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="bs-btn sm"
+                      disabled={probeTerms.isPending || termDrafts.length === 0}
+                      onClick={handleProbeTerms}
+                    >
+                      {probeTerms.isPending ? "Probing EFTS…" : "Probe EFTS"}
+                    </button>
+                    <button
+                      type="button"
+                      className="bs-btn primary sm"
+                      disabled={!termsDirty || replaceTerms.isPending}
+                      onClick={handleSaveTerms}
+                    >
+                      {replaceTerms.isPending ? "Saving…" : "Save terms"}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Bulk seed paste */}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "flex-start" }}>
+                  <textarea
+                    className="bs-textarea"
+                    style={{ flex: "1 1 260px", minHeight: 42 }}
+                    aria-label="Bulk paste terms"
+                    maxLength={LIMITS.narrative}
+                    placeholder="Paste terms separated by comma or newline…"
+                    value={bulkTermsRaw}
+                    onChange={(e) => setBulkTermsRaw(e.target.value)}
+                  />
+                  <select
+                    className="bs-select"
+                    aria-label="New terms scope"
+                    value={bulkTermScope}
+                    onChange={(e) => setBulkTermScope(e.target.value)}
+                  >
+                    <option value="">Card-wide Umbrella</option>
+                    {realLinks.map((l) => (
+                      <option key={l.label} value={l.label}>
+                        Link: {l.label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="bs-select"
+                    aria-label="New terms tier"
+                    value={bulkTermTier}
+                    onChange={(e) => setBulkTermTier(e.target.value as "signal" | "broad")}
+                  >
+                    <option value="signal">↑ signal</option>
+                    <option value="broad">↓ broad</option>
+                  </select>
+                  <button type="button" className="bs-btn sm" onClick={handleBulkAddTerms}>
+                    + Add terms
+                  </button>
+                </div>
+
+                {/* Grouped term chips: Umbrella first, then each real link */}
+                {[
+                  { scope: null as string | null, heading: "Card-Wide Umbrella Terms" },
+                  ...realLinks.map((l) => ({ scope: l.label, heading: `Link: ${l.label}` })),
+                ].map((group) => {
+                  const items = termDrafts
+                    .map((t, idx) => ({ t, idx }))
+                    .filter((x) => (x.t.scope_segment ?? null) === group.scope);
+                  return (
+                    <div key={group.heading} style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                      <div className="bs-metric-k">
+                        {group.heading} ({items.length})
+                      </div>
+                      <div className="bs-term-list">
+                        {items.length === 0 ? (
+                          <span className="bs-tier-sub">No terms attached yet.</span>
+                        ) : (
+                          items.map(({ t, idx }) => {
+                            const liveProbe = probeMap[t.term.toLowerCase()];
+                            const stored = termByMeta.get(t.term.toLowerCase());
+                            const hits = liveProbe?.total_hits ?? stored?.last_probe_hits ?? null;
+                            const opRatio =
+                              liveProbe?.operating_ratio ?? stored?.last_probe_op_ratio ?? null;
+                            const tickers =
+                              liveProbe?.sample_tickers ?? stored?.last_probe_sample_tickers ?? [];
+                            const capped = liveProbe
+                              ? t.tier === "signal"
+                                ? liveProbe.will_cap_signal
+                                : liveProbe.will_cap_broad
+                              : false;
+                            return (
+                              <div
+                                key={`${group.heading}-${t.term}-${idx}`}
+                                className={`bs-term-chip ${t.tier}${capped ? " capped" : ""}`}
+                              >
+                                <span>{t.term}</span>
+                                <button
+                                  type="button"
+                                  className="bs-btn ghost sm"
+                                  onClick={() => {
+                                    setTermDrafts((prev) =>
+                                      prev.map((x, j) =>
+                                        j === idx
+                                          ? { ...x, tier: x.tier === "signal" ? "broad" : "signal" }
+                                          : x,
+                                      ),
+                                    );
+                                    setTermsDirty(true);
+                                  }}
+                                >
+                                  {t.tier === "signal" ? "↑ signal" : "↓ broad"}
+                                </button>
+                                {hits != null && (
+                                  <span className="bs-term-probe">
+                                    {hits} hits
+                                    {opRatio != null ? ` · ${Math.round(opRatio * 100)}% op` : ""}
+                                    {capped ? " · ⚠ cap" : ""}
+                                    {tickers.length > 0 ? ` · ${tickers.slice(0, 4).join(", ")}` : ""}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  className="bs-btn ghost sm"
+                                  aria-label={`Remove term ${t.term}`}
+                                  onClick={() => {
+                                    setTermDrafts((prev) => prev.filter((_, j) => j !== idx));
+                                    setTermsDirty(true);
+                                  }}
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {(replaceTerms.isError || probeTerms.isError) && (
+                  <div className="note err">
+                    {errText(replaceTerms.error ?? probeTerms.error)}
+                  </div>
+                )}
+              </section>
+
+              {/* Inline Spine Editors (reused from Cockpit) */}
+              <section className="bs-terms-sec">
+                <div className="bs-rail-h">
+                  <span>Catalyst Calendar ({(thesis.catalysts ?? []).length})</span>
+                </div>
+                {(thesis.catalysts ?? []).length > 0 && (
+                  <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, color: "var(--txt-2)" }}>
+                    {(thesis.catalysts ?? []).map((c) => (
+                      <li key={c.id}>
+                        <b>{c.label}</b>
+                        {c.when_date || c.when_label ? ` · ${c.when_date ?? c.when_label}` : ""}
+                        {c.kind ? ` (${c.kind})` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <CatalystEditor thesisId={thesisId} catalysts={thesis.catalysts ?? []} />
+              </section>
+
+              <section className="bs-terms-sec">
+                <div className="bs-rail-h">
+                  <span>Kill Criteria ({(thesis.kill_criteria ?? []).length})</span>
+                </div>
+                {(thesis.kill_criteria ?? []).length > 0 && (
+                  <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, color: "var(--txt-2)" }}>
+                    {(thesis.kill_criteria ?? []).map((k, i) => (
+                      <li key={i}>{k.text}</li>
+                    ))}
+                  </ul>
+                )}
+                <KillCriteriaEditor thesisId={thesisId} kills={thesis.kill_criteria ?? []} />
+              </section>
+            </>
+          )}
+        </div>
+
+        {/* Persistent Right-Hand Live Inspector Rail */}
+        <CandidateInspectorRail
+          thesisId={thesisId}
+          asof={asof}
+          candidate={selectedCandidate}
+          realLinks={realLinks}
+          onTransition={handleTransition}
+          transitionPending={transitionMut.isPending}
+          onSelectThesis={onSelectThesis}
+        />
+      </div>
+
+      {/* Purity Sprint Modal */}
+      {puritySprintOpen && (
+        <PuritySprintModal
+          thesisId={thesisId}
+          asof={asof}
+          candidates={candidates}
+          onClose={() => setPuritySprintOpen(false)}
+        />
+      )}
+
+      {/* Upgrade Existing Card to Blueprint Modal */}
+      {upgradeOpen && (
+        <BlueprintWizard
+          mode="upgrade"
+          existingThesisId={thesisId}
+          initialName={thesis.name}
+          initialNarrative={thesis.narrative}
+          initialAnchorTickers={basketList
+            .filter((c) => c.state === "voting" && c.ticker)
+            .slice(0, 8)
+            .map((c) => c.ticker as string)}
+          initialAnchorEtfs={basketList
+            .filter((c) => c.instrument_kind === "etf" && c.ticker)
+            .slice(0, 20)
+            .map((c) => c.ticker as string)}
+          initialSeedTerms={(studio.terms ?? []).slice(0, 50).map((t) => t.term)}
+          onCreated={() => setUpgradeOpen(false)}
+          onClose={() => setUpgradeOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

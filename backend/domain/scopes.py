@@ -307,3 +307,17 @@ SCOPE_OF["platform_value_decision"] = Scope.DATA
 # company's share count and cash/burn, the gate's "since its last attempt") carries the data tenant's id.
 SCOPE_OF["platform_extraction_attempt"] = Scope.DATA
 # --- end V2 W3a block ----------------------------------------------------------------------------------------
+
+
+# --- Build Studio (migration 0218) ---------------------------------------------------------------------------
+# Shared DATA scope: SEC business-description corpus and append-only security lifecycle facts.
+SCOPE_OF["security_business_profile"] = Scope.DATA
+SCOPE_OF["security_business_chunk"] = Scope.DATA
+SCOPE_OF["fact_security_lifecycle"] = Scope.DATA
+# Private WORKSPACE scope: card/link terms, durable candidate pool, playbooks, and draft jobs.
+SCOPE_OF["thesis_term"] = Scope.WORKSPACE
+SCOPE_OF["thesis_candidate"] = Scope.WORKSPACE
+SCOPE_OF["thesis_playbook"] = Scope.WORKSPACE
+SCOPE_OF["thesis_playbook_card"] = Scope.WORKSPACE
+SCOPE_OF["draft_job"] = Scope.WORKSPACE
+# --- end Build Studio block ----------------------------------------------------------------------------------

@@ -9,6 +9,7 @@ export function ThesisCard({
   onSelect,
   flags = null,
   origin = null,
+  inboxUnseen = 0,
 }: {
   thesis: ThesisSummary;
   call: CallCardResponse;
@@ -17,6 +18,8 @@ export function ThesisCard({
   flags?: MemberDataFlagsOut | null;
   /** F2 countdown origin date (YYYY-MM-DD) for entry/exit clock cues; falls back to call.asof. */
   origin?: string | null;
+  /** Unseen candidates waiting in Build Studio Inbox (quiet tag only when > 0, WB#3). */
+  inboxUnseen?: number;
 }) {
   const armed = call.state === "armed";
   const managing = call.state === "managing";
@@ -38,6 +41,14 @@ export function ThesisCard({
           {thesis.meta_index && (
             <span className="meta-tag" title="Meta index: its names never count toward the call">
               meta index
+            </span>
+          )}
+          {inboxUnseen > 0 && (
+            <span
+              className="card-inbox-tag"
+              title={`${inboxUnseen} unseen candidate${inboxUnseen === 1 ? "" : "s"} in Build Inbox`}
+            >
+              Inbox {inboxUnseen}
             </span>
           )}
         </div>

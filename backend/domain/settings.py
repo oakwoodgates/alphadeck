@@ -110,11 +110,10 @@ class Settings(BaseSettings):
     # (= the web_search tool's max_uses; the search-result context is the dominant Opus input cost).
     llm_research_max_searches: int = 3
     # Cache TTL (seconds) for the research SYNTHESIS, keyed by thesis + narrative-hash (see workbench/research_runner).
-    # 0 DISABLES caching (always fresh) — the DEFAULT, precisely so the convergence gate-2 runs fresh each time (a
-    # cache hit would mask convergence). After convergence is validated, set a production TTL (e.g. 21600 = 6h) so a
-    # re-open / re-draft of the same narrative doesn't re-spend; the TTL also bounds staleness so the next rebrand
-    # isn't re-stranded. The cached text is discovery CONTEXT, not a fact/signal — never the persisted-signal layer.
-    llm_research_cache_ttl_s: float = 0.0
+    # Defaults to 21600s (6 hours) so re-drafts and Build Studio re-runs reuse recent web tail-sweeps without
+    # re-spending while bounding staleness; set 0 to disable caching (always fresh). The cached text is discovery
+    # CONTEXT, not a fact/signal — never the persisted-signal layer.
+    llm_research_cache_ttl_s: float = 21600.0
 
     # The web_search tool VERSION is a CODE-COUPLED capability contract, NOT a free-tuning dial. It lives here
     # for visibility + single-source, but flipping it via env WITHOUT the matching code change BREAKS the call:
@@ -697,6 +696,12 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = Field(
         default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY")
     )
+    # Build Studio SEC business-description corpus embedder (corpus/embedder.py):
+    # `embedding_provider` ("", "voyage", "openai", "none") — default "" auto-detects voyage -> openai -> none
+    # (FTS-only fail-open). `voyage_api_key` is declared here for the typed inventory and read late at the edge
+    # by `corpus.embedder.VoyageEmbedder` (unprefixed `VOYAGE_API_KEY`, matching the vendor convention).
+    embedding_provider: str = ""
+    voyage_api_key: str = Field(default="", validation_alias=AliasChoices("VOYAGE_API_KEY"))
     # Also secrets/deploy values, but NOT toggled by any test post-import (verified) — so these ride the
     # cached get_settings() at their edge (EdgarClient / UsaSpendingClient / sec_tickers / figi), unlike the
     # three above. user_agent maps to ALPHADECK_USER_AGENT via the prefix (alias for symmetry); openfigi_api_key

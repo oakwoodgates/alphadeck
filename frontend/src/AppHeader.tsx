@@ -10,14 +10,15 @@ import {
   ASOF,
   adminPath,
   backtestPath,
+  buildPath,
   dashboardPath,
   dashboardsPath,
   homePath,
+  playbooksPath,
   radarPath,
   scoreboardPath,
   settingsPath,
   validAsof,
-  workbenchPath,
 } from "./nav";
 
 // The ONE place a top-nav destination is declared (order = display order). Adding or removing a tab is
@@ -28,7 +29,8 @@ import {
 export type NavKey =
   | "home"
   | "dashboards"
-  | "workbench"
+  | "build"
+  | "playbooks"
   | "scoreboard"
   | "backtest"
   | "radar"
@@ -52,7 +54,8 @@ const LINKS: readonly {
   // entry in dashboards/registry.ts (each dashboard's own <slug>/entry.ts) — the menu reads the registry, so a
   // new dashboard adds no line here.
   { key: "dashboards", label: "Dashboards", to: dashboardsPath },
-  { key: "workbench", label: "Workbench", to: workbenchPath },
+  { key: "build", label: "Build", to: buildPath },
+  { key: "playbooks", label: "Playbooks", to: playbooksPath },
   { key: "scoreboard", label: "Scoreboard", to: scoreboardPath },
   // Rendered for every steward, never gated on data. The `available:false` idiom hides SECTIONS, not tabs, and
   // gating this one would cost a request on every page load to answer a question the page itself

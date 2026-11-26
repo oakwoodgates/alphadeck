@@ -776,6 +776,9 @@ _CHARGED = {
     ("POST", "/workbench/theses/{thesis_id}/draft-chain"): "chain_draft",
     ("POST", "/workbench/theses/{thesis_id}/terms"): "term_run",
     ("POST", "/workbench/theses/{thesis_id}/recommend-tiers"): "term_run",
+    ("POST", "/build/blueprint"): "term_run",
+    ("POST", "/build/theses/{thesis_id}/discover"): "chain_draft",
+    ("POST", "/build/theses/{thesis_id}/candidates/{candidate_id}/extract-purity"): "extract",
 }
 
 

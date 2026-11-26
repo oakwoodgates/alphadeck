@@ -1,0 +1,920 @@
+"""End-to-end API tests for Build Studio (`/build/*`):
+- Blueprint generation with live EFTS probing & workspace overlap check
+- Commit blueprint (single_card & playbook modes, workspace caps, non-counting draft catalysts)
+- Consolidated Build Studio read (batched DATA enrichment, confirmed vs ~est purity, overlap, readiness)
+- Scoped terms CRUD & EFTS pre-flight probing (uncounted, max 30 terms)
+- Durable Postgres-backed multi-net discovery jobs (inline execution, zero master writes for plain users)
+- Atomic candidate transitions (voting/silent/excluded/retired syncing basket_member + basket_snapshot)
+- Bulk transitions, mark-seen, manual add (auto-routing ETFs)
+- Atomic link mutations (add, rename cascade, reorder, remove recall-safe)
+- Link spin-out to sibling card + Playbook
+- Ephemeral ~est purity extraction (never writes fact_revenue_mix!)
+- Quiet Gardener check (cache-first, zero LLM)
+- Cross-workspace 404 isolation
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import allowance, auth
+from app.deps import (
+    get_conn,
+    get_decompose_client,
+    get_edgar_client,
+    get_purity_client,
+    get_research_client,
+)
+from app.main import app
+from app.routers import build_studio as bs_router
+from app.routers import workbench as wb_router
+from domain.extraction import ExtractedFact, ExtractionResult, LocatedPassage, Tier
+from domain.scopes import DATA_TENANT_ID
+from domain.settings import get_settings
+from ingest.prices.eod_loader import ingest_prices
+from ingest.revenue_mix import ingest_revenue_mix
+from llm.purity_estimate import PurityProposal
+from pipeline import onboarding
+from repositories import corpus_repo, thesis_repo
+from tests.auth_fixtures import sign_out
+
+PASSWORD = "correct horse battery"
+
+
+def _workspace(
+    db, label: str, *, cap_live_cards: int | None = None, cap_terms: int | None = None
+) -> uuid.UUID:
+    wid = uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO tenant (id, name, kind, cap_live_cards, cap_terms_per_card) "
+            "VALUES (%s, %s, 'workspace', %s, %s)",
+            (wid, label, cap_live_cards, cap_terms),
+        )
+    return wid
+
+
+def _client(email: str) -> TestClient:
+    c = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
+    r = c.post("/auth/login", json={"email": email, "password": PASSWORD})
+    assert r.status_code == 200, r.text
+    return c
+
+
+def _security(
+    db,
+    ticker: str,
+    *,
+    cik: str | None = None,
+    name: str | None = None,
+    kind: str = "equity",
+    sector: str | None = "Biotechnology",
+    exchange: str | None = "Nasdaq",
+) -> uuid.UUID:
+    sid = uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_master "
+            "(id, tenant_id, ticker, name, cik, instrument_kind, sector, exchange, valid_from) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, '2025-01-01')",
+            (sid, DATA_TENANT_ID, ticker, name or f"{ticker} Corp", cik, kind, sector, exchange),
+        )
+    db.commit()
+    return sid
+
+
+def _synthetic_bars(asof: date, n: int, *, base: float = 20.0, vol: int = 250_000) -> list[dict]:
+    days: list[date] = []
+    d = asof
+    while len(days) < n:
+        if d.weekday() < 5:
+            days.append(d)
+        d -= timedelta(days=1)
+    days.reverse()
+    return [
+        {
+            "d": day,
+            "open": base + 0.1 * i,
+            "high": base + 0.1 * i + 0.5,
+            "low": base + 0.1 * i - 0.5,
+            "close": base + 0.1 * i,
+            "volume": vol,
+        }
+        for i, day in enumerate(days)
+    ]
+
+
+class _FakeEfts:
+    allow_live = False
+
+    def __init__(self, pages: dict[str, dict[str, Any]] | None = None) -> None:
+        self._pages = pages or {}
+
+    def get_json(self, url: str, cache_key: str, **kw: Any) -> dict[str, Any]:
+        if cache_key in self._pages:
+            return self._pages[cache_key]
+        return {"hits": {"total": {"value": 0, "relation": "eq"}, "hits": []}}
+
+
+class _FakeBlueprintLLM:
+    def __init__(
+        self, structured: dict[str, Any] | None = None, research_text: str | None = None
+    ) -> None:
+        self._structured = structured
+        self._research_text = research_text
+
+    def research(self, **kw: Any) -> str | None:
+        return self._research_text
+
+    def draft_structured(self, **kw: Any) -> dict[str, Any] | None:
+        return self._structured
+
+
+def _efts_page(*hits: tuple[str, str, str, str]) -> dict[str, Any]:
+    """Build an EFTS page from tuples of ``(cik10, display_name, form, file_date)``."""
+    return {
+        "hits": {
+            "total": {"value": len(hits), "relation": "eq"},
+            "hits": [
+                {
+                    "_source": {
+                        "ciks": [cik],
+                        "display_names": [disp],
+                        "form": form,
+                        "file_date": fdate,
+                        "adsh": f"{cik}-26-{idx:06d}",
+                    }
+                }
+                for idx, (cik, disp, form, fdate) in enumerate(hits, start=1)
+            ],
+        }
+    }
+
+
+@pytest.fixture
+def env(db, pinned_today, monkeypatch):
+    """Two isolated workspaces A & B, seeded DATA securities, inline discovery executor, stubbed ingest kicks."""
+    sign_out(app)
+    app.dependency_overrides[get_conn] = lambda: db
+    with db.cursor() as cur:
+        cur.execute("TRUNCATE app_user CASCADE")
+    auth.reset_throttle()
+    monkeypatch.delenv("ALPHADECK_SYSTEM_TOKEN", raising=False)
+    monkeypatch.delenv("ALPHADECK_COOKIE_SECURE", raising=False)
+    get_settings.cache_clear()
+
+    w_a = _workspace(db, "build A")
+    w_b = _workspace(db, "build B")
+    auth.create_user(db, email="a@bs.test", display_name="A", password=PASSWORD, workspace_id=w_a)
+    auth.create_user(db, email="b@bs.test", display_name="B", password=PASSWORD, workspace_id=w_b)
+    db.commit()
+
+    # Stub fast-lane ingest so tests never spawn background price/SEC threads.
+    kicked: list[set[uuid.UUID]] = []
+
+    class _FakeJob:
+        def __init__(self, jid: str) -> None:
+            self.job_id = jid
+
+    monkeypatch.setattr(
+        wb_router,
+        "_plan_lane",
+        lambda conn, tid, tenant, ids: onboarding.PromotePlan(frozenset(ids), True),
+    )
+
+    def _kick(tid, ids, tenant_id=None):
+        kicked.append(set(ids))
+        return _FakeJob(f"ing-{len(kicked)}")
+
+    monkeypatch.setattr(wb_router, "_kick_member_ingest", _kick)
+    # Run discovery background jobs inline on the test thread.
+    monkeypatch.setattr(bs_router, "_DISCOVERY_EXECUTOR", lambda fn: fn())
+
+    s_core = _security(db, "CMPS", cik="0001816590", name="Compass Pathways plc")
+    s_peer = _security(db, "MNMD", cik="0001813814", name="MindMed Inc")
+    s_noise = _security(db, "NOIS", cik="0001999111", name="Noise Bank Trust")
+    s_etf = _security(
+        db, "PSIL", cik="0001850001", name="AdvisorShares Psychedelics ETF", kind="etf"
+    )
+
+    asof = pinned_today
+    ingest_prices(db, s_core, _synthetic_bars(asof, 30, base=10.0, vol=100_000))
+    ingest_prices(db, s_peer, _synthetic_bars(asof, 30, base=15.0, vol=200_000))
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO fact_shares_outstanding (tenant_id, security_id, shares, source, source_ref, valid_from) "
+            "VALUES (%s, %s, %s, '10-k', 'https://www.sec.gov/Archives/edgar/data/1816590/000181659026000001/', %s)",
+            (DATA_TENANT_ID, s_core, 50_000_000, asof - timedelta(days=10)),
+        )
+        cur.execute(
+            "INSERT INTO fact_cash_burn (tenant_id, security_id, cash_usd, quarterly_burn_usd, source, source_ref, valid_from) "
+            "VALUES (%s, %s, %s, %s, '10-q', 'https://www.sec.gov/Archives/edgar/data/1816590/000181659026000002/', %s)",
+            (DATA_TENANT_ID, s_core, 120_000_000, 20_000_000, asof - timedelta(days=10)),
+        )
+    db.commit()
+
+    a = _client("a@bs.test")
+    b = _client("b@bs.test")
+
+    yield {
+        "db": db,
+        "asof": asof,
+        "w_a": w_a,
+        "w_b": w_b,
+        "a": a,
+        "b": b,
+        "s_core": s_core,
+        "s_peer": s_peer,
+        "s_noise": s_noise,
+        "s_etf": s_etf,
+        "kicked": kicked,
+    }
+    app.dependency_overrides.clear()
+    auth.reset_throttle()
+    get_settings.cache_clear()
+
+
+def _commit_sample_card(
+    env, client: TestClient | None = None, name: str = "Psychedelics"
+) -> uuid.UUID:
+    c = client or env["a"]
+    r = c.post(
+        "/build/commit-blueprint",
+        json={
+            "mode": "single_card",
+            "name": name,
+            "narrative": "Psychedelics following the state-by-state cannabis legalization curve.",
+            "links": [
+                {
+                    "label": "Clinical Developers",
+                    "descriptor": "FDA drug sponsors",
+                    "role": "direct",
+                    "terms": [{"term": "psilocybin", "tier": "signal"}],
+                },
+                {
+                    "label": "GMP API Suppliers",
+                    "descriptor": "Controlled substance synthesis",
+                    "role": "bottleneck",
+                    "terms": [{"term": "cGMP psilocybin", "tier": "signal"}],
+                },
+            ],
+            "umbrella_terms": [{"term": "psychedelic therapy", "tier": "broad"}],
+            "anchor_tickers": ["CMPS"],
+            "anchor_etfs": ["PSIL"],
+            "draft_catalysts": [{"label": "FDA advisory panel readout", "when_label": "H2"}],
+            "draft_kill_criteria": ["DEA blocks Schedule II rescheduling"],
+        },
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["mode"] == "single_card"
+    assert len(body["cards"]) == 1
+    return uuid.UUID(body["cards"][0]["thesis_id"])
+
+
+def test_blueprint_and_workspace_overlap(env):
+    # First commit a card in workspace A and another in workspace B to verify overlap isolation.
+    card_a = _commit_sample_card(env, env["a"], name="Existing Psychedelics Card")
+    _commit_sample_card(env, env["b"], name="Foreign B Card")
+
+    fake_llm = _FakeBlueprintLLM(
+        structured={
+            "links": [
+                {
+                    "label": "Clinical Developers",
+                    "descriptor": "Drug sponsors",
+                    "role": "direct",
+                    "why_capital_rotates": "First wave of liquidity flows to lead trials.",
+                    "suggested_terms": [
+                        {
+                            "term": "psilocybin",
+                            "recommended_tier": "signal",
+                            "reason": "Core active molecule",
+                        },
+                    ],
+                },
+                {
+                    "label": "GMP Synthesis",
+                    "descriptor": "Picks and shovels API supply",
+                    "role": "bottleneck",
+                    "why_capital_rotates": "Supply bottlenecks tighten ahead of Phase III.",
+                    "suggested_terms": [
+                        {
+                            "term": "psychedelic API",
+                            "recommended_tier": "signal",
+                            "reason": "Manufacturing chokepoint",
+                        },
+                    ],
+                },
+                {
+                    "label": "Clinic Networks",
+                    "descriptor": "Care delivery",
+                    "role": "ecosystem",
+                    "why_capital_rotates": "Reimbursement unlocks clinic scaling.",
+                    "suggested_terms": [
+                        {
+                            "term": "ketamine clinic",
+                            "recommended_tier": "broad",
+                            "reason": "Delivery channel",
+                        },
+                    ],
+                },
+            ],
+            "umbrella_terms": [
+                {
+                    "term": "psychedelic therapy",
+                    "recommended_tier": "broad",
+                    "reason": "Theme umbrella",
+                },
+                {
+                    "term": "neuroplastogen",
+                    "recommended_tier": "signal",
+                    "reason": "Next-gen class",
+                },
+            ],
+            "suggested_etfs": [{"ticker": "PSIL", "reason": "Pure-play thematic ETF"}],
+            "draft_catalysts": [{"date_hint": "next year", "description": "FDA NDA submission"}],
+            "draft_kill_criteria": ["FDA rejects clinical trial design"],
+        },
+        research_text="Qualitative research notes on psychedelics bottlenecks.",
+    )
+    fake_efts = _FakeEfts(
+        {
+            "efts/psilocybin_0.json": _efts_page(
+                (
+                    "0001816590",
+                    "Compass Pathways plc  (CMPS)  (CIK 0001816590)",
+                    "10-K",
+                    "2026-02-20",
+                )
+            )
+        }
+    )
+    app.dependency_overrides[get_research_client] = lambda: fake_llm
+    app.dependency_overrides[get_decompose_client] = lambda: fake_llm
+    app.dependency_overrides[get_edgar_client] = lambda: fake_efts
+
+    r = env["a"].post(
+        "/build/blueprint",
+        json={
+            "name": "New Psychedelics Wave",
+            "narrative": "Next-gen psychedelic medicine approvals",
+            "anchor_tickers": ["CMPS"],
+            "anchor_etfs": ["PSIL"],
+            "seed_terms": ["psilocybin"],
+        },
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["llm_available"] is True
+    assert len(body["links"]) == 3
+    assert body["draft_catalysts"][0]["counting"] is False
+    # Probe telemetry populated for psilocybin
+    psi = next(t for t in body["umbrella_terms"] if t["term"] == "psilocybin")
+    assert psi["probe"]["total_hits"] == 1
+    assert psi["probe"]["sample_tickers"] == ["CMPS"]
+    # Workspace overlap finds A's existing card and NEVER B's foreign card!
+    overlap_ids = [o["thesis_id"] for o in body["workspace_overlaps"]]
+    assert overlap_ids == [str(card_a)]
+    assert "CMPS" in body["workspace_overlaps"][0]["matched_tickers"]
+
+
+def test_commit_blueprint_single_card_playbook_and_caps(env):
+    db = env["db"]
+    tid = _commit_sample_card(env)
+
+    # Verify draft catalysts wrote ONLY to `catalyst` (counting=False), NEVER to `fact_thesis_catalyst`.
+    with db.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM catalyst WHERE thesis_id = %s", (tid,))
+        assert cur.fetchone()["n"] == 1
+        cur.execute("SELECT count(*) AS n FROM fact_thesis_catalyst WHERE thesis_id = %s", (tid,))
+        assert cur.fetchone()["n"] == 0
+    # Verify start_member_load was kicked for the new anchors (CMPS + PSIL).
+    assert (
+        env["kicked"] and env["s_core"] in env["kicked"][-1] and env["s_etf"] in env["kicked"][-1]
+    )
+
+    # Commit in playbook mode -> creates Playbook + 2 sibling cards.
+    r_pb = env["a"].post(
+        "/build/commit-blueprint",
+        json={
+            "mode": "playbook",
+            "name": "Nuclear Power",
+            "playbook_name": "Nuclear Value Chain",
+            "narrative": "Nuclear renaissance across fuel and reactors.",
+            "links": [
+                {
+                    "label": "Uranium Fuel",
+                    "descriptor": "Enrichment and HALEU",
+                    "role": "bottleneck",
+                    "terms": [{"term": "HALEU", "tier": "signal"}],
+                },
+                {
+                    "label": "SMR Developers",
+                    "descriptor": "Next-gen reactors",
+                    "role": "direct",
+                    "terms": [{"term": "small modular reactor", "tier": "signal"}],
+                },
+            ],
+            "umbrella_terms": [{"term": "nuclear power", "tier": "broad"}],
+            "anchor_tickers": ["CMPS"],
+        },
+    )
+    assert r_pb.status_code == 200, r_pb.text
+    pb_body = r_pb.json()
+    assert pb_body["mode"] == "playbook"
+    assert pb_body["playbook_id"] is not None
+    assert len(pb_body["cards"]) == 2
+
+    # Workspace cap enforcement: cap live cards at 3 (already have 3 live cards -> 4th must 409).
+    with db.cursor() as cur:
+        cur.execute("UPDATE tenant SET cap_live_cards = 3 WHERE id = %s", (env["w_a"],))
+    db.commit()
+    r_cap = env["a"].post(
+        "/build/commit-blueprint",
+        json={
+            "mode": "single_card",
+            "name": "Over Cap Card",
+            "narrative": "Should be refused by workspace cap",
+        },
+    )
+    assert r_cap.status_code == 409, r_cap.text
+
+
+def test_studio_read_enrichment_terms_probe_and_discovery_lifecycle(env, monkeypatch):
+    db = env["db"]
+    tid = _commit_sample_card(env)
+    # Also create a second card holding CMPS to verify cross-card `other_cards` overlap.
+    other_tid = _commit_sample_card(env, name="Overlap Card")
+
+    # Ratify confirmed purity for CMPS in workspace A (private to A).
+    ingest_revenue_mix(
+        db,
+        env["s_core"],
+        segment_label="COMP360 Psilocybin",
+        mix_pct=95.0,
+        tenant_id=env["w_a"],
+        source="10-k-segment",
+        source_ref="https://www.sec.gov/Archives/edgar/data/1816590/000181659026000001/",
+        event_date=env["asof"] - timedelta(days=5),
+        ratified_by="a@bs.test",
+    )
+    db.commit()
+
+    # 1. Terms GET / PUT & EFTS probe (uncounted)
+    r_terms = env["a"].get(f"/build/theses/{tid}/terms")
+    assert r_terms.status_code == 200
+    assert len(r_terms.json()) == 3
+
+    r_put = env["a"].put(
+        f"/build/theses/{tid}/terms",
+        json={
+            "terms": [
+                {"term": "psilocybin", "tier": "signal", "scope_segment": "Clinical Developers"},
+                {"term": "psychedelic therapy", "tier": "broad", "scope_segment": None},
+            ]
+        },
+    )
+    assert r_put.status_code == 200, r_put.text
+    assert len(r_put.json()) == 2
+
+    fake_efts = _FakeEfts(
+        {
+            "efts/psilocybin_0.json": _efts_page(
+                (
+                    "0001816590",
+                    "Compass Pathways plc  (CMPS)  (CIK 0001816590)",
+                    "10-K",
+                    env["asof"].isoformat(),
+                ),
+                (
+                    "0001813814",
+                    "MindMed Inc  (MNMD)  (CIK 0001813814)",
+                    "10-K",
+                    env["asof"].isoformat(),
+                ),
+                (
+                    "0001813814",
+                    "MindMed Inc  (MNMD)  (CIK 0001813814)",
+                    "10-Q",
+                    env["asof"].isoformat(),
+                ),
+                (
+                    "0001999111",
+                    "Noise Bank Trust  (NOIS)  (CIK 0001999111)",
+                    "424B2",
+                    env["asof"].isoformat(),
+                ),
+            )
+        }
+    )
+    app.dependency_overrides[get_edgar_client] = lambda: fake_efts
+    app.dependency_overrides[get_research_client] = lambda: _FakeBlueprintLLM()
+    app.dependency_overrides[get_decompose_client] = lambda: _FakeBlueprintLLM()
+
+    with db.cursor() as cur:
+        cur.execute("DELETE FROM user_action_count")
+    db.commit()
+
+    r_probe = env["a"].post(
+        f"/build/theses/{tid}/terms/probe",
+        json={"terms": ["psilocybin"], "persist": True},
+    )
+    assert r_probe.status_code == 200, r_probe.text
+    assert r_probe.json()["results"][0]["probe"]["total_hits"] == 4
+    assert r_probe.json()["updated_terms"] == 1
+    # Probing is uncounted (zero allowance spent).
+    with db.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM user_action_count")
+        assert cur.fetchone()["n"] == 0
+
+    # 2. Multi-net discovery job (runs inline; plain user writes ZERO security_master rows).
+    # Patch connect_job to reuse the test db connection (wrapping close as no-op so fixture stays open).
+    class _ConnProxy:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __getattr__(self, name: str):
+            return getattr(self._inner, name)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(bs_router, "connect_job", lambda: _ConnProxy(db))
+
+    with db.cursor() as cur:
+        cur.execute("SELECT * FROM security_master ORDER BY id")
+        master_before = cur.fetchall()
+
+    r_disc = env["a"].post(
+        f"/build/theses/{tid}/discover",
+        json={"include_tail_sweep": False},
+    )
+    assert r_disc.status_code == 202, r_disc.text
+    job_id = r_disc.json()["job_id"]
+    assert r_disc.json()["status"] == "done"
+
+    r_job = env["a"].get(f"/build/theses/{tid}/jobs/{job_id}")
+    assert r_job.status_code == 200 and r_job.json()["status"] == "done"
+    assert env["a"].get(f"/build/theses/{tid}/jobs/active").json() is None
+
+    # Shared security_master untouched by plain user's discovery.
+    with db.cursor() as cur:
+        cur.execute("SELECT * FROM security_master ORDER BY id")
+        assert cur.fetchall() == master_before
+
+    # 3. Inbox counts across workspace
+    r_ic = env["a"].get("/build/inbox-counts")
+    assert r_ic.status_code == 200
+    assert r_ic.json()["counts"][str(tid)] == 2  # MNMD (Tier 1) + NOIS (Tier 3)
+    assert r_ic.json()["unseen_counts"][str(tid)] == 2
+    assert env["b"].get("/build/inbox-counts").json() == {"counts": {}, "unseen_counts": {}}
+
+    # 4. Consolidated Build Studio read
+    r_studio = env["a"].get(f"/build/theses/{tid}/studio", params={"asof": env["asof"].isoformat()})
+    assert r_studio.status_code == 200, r_studio.text
+    studio = r_studio.json()
+    assert studio["counts"]["voting"] == 1
+    assert studio["counts"]["silent"] == 1
+    assert studio["counts"]["inbox"] == 2
+    assert studio["counts"]["tier1"] == 1
+    assert studio["counts"]["tier3"] == 1
+    assert studio["readiness"]["voting_count"] == 1
+    assert studio["readiness"]["etf_count"] == 1
+    assert studio["readiness"]["priced_count"] == 1
+    assert studio["readiness"]["purity_confirmed_count"] == 1
+    assert studio["readiness"]["catalysts_count"] == 1
+    assert studio["readiness"]["kill_criteria_count"] == 1
+
+    by_ticker = {c["ticker"]: c for c in studio["candidates"]}
+    cmps = by_ticker["CMPS"]
+    assert cmps["latest_price"] is not None
+    assert cmps["adv_20d_usd"] is not None and cmps["adv_20d_usd"] > 0
+    assert cmps["market_cap_usd"] is not None and cmps["cap_tier"] is not None
+    assert cmps["runway_months"] == 18.0
+    assert cmps["confirmed_purity_pct"] == 95.0
+    assert [o["thesis_id"] for o in cmps["other_cards"]] == [str(other_tid)]
+
+    # 5. Mark seen clears unseen badge
+    r_seen = env["a"].post(f"/build/theses/{tid}/candidates/mark-seen", json={})
+    assert r_seen.status_code == 200 and r_seen.json()["updated_count"] == 2
+    assert env["a"].get("/build/inbox-counts").json()["unseen_counts"] == {}
+
+    # 6. Atomic transitions: MNMD inbox -> voting -> retired (preserving basket_snapshot!)
+    mnmd_id = by_ticker["MNMD"]["id"]
+    nois_id = by_ticker["NOIS"]["id"]
+
+    r_accept = env["a"].post(
+        f"/build/theses/{tid}/candidates/{mnmd_id}/transition",
+        json={
+            "target_state": "voting",
+            "segments": ["Clinical Developers"],
+            "conviction": 4,
+            "thesis_fit": "Lead LSD clinical sponsor",
+            "signed_off": True,
+        },
+    )
+    assert r_accept.status_code == 200, r_accept.text
+    assert r_accept.json()["candidate"]["state"] == "voting"
+    assert r_accept.json()["candidate"]["conviction"] == 4
+    assert r_accept.json()["ingest"] is not None
+
+    # Verify basket_member AND basket_snapshot updated.
+    reloaded = thesis_repo.get(db, tid, workspace=env["w_a"])
+    assert any(m.security_id == env["s_peer"] for m in reloaded.basket)
+    with db.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM basket_snapshot WHERE thesis_id = %s", (tid,))
+        snap_before_retire = cur.fetchone()["n"]
+        assert snap_before_retire >= 2
+
+    # Retire MNMD -> removes from basket_member while preserving all prior basket_snapshot rows!
+    r_retire = env["a"].post(
+        f"/build/theses/{tid}/candidates/{mnmd_id}/transition",
+        json={
+            "target_state": "retired",
+            "reason": "acquired",
+            "retired_source_ref": "https://www.sec.gov/Archives/edgar/data/1813814/000181381426000099/",
+        },
+    )
+    assert r_retire.status_code == 200, r_retire.text
+    assert r_retire.json()["candidate"]["state"] == "retired"
+    assert r_retire.json()["candidate"]["decision_reason"] == "acquired"
+    reloaded_after = thesis_repo.get(db, tid, workspace=env["w_a"])
+    assert not any(m.security_id == env["s_peer"] for m in reloaded_after.basket)
+    with db.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM basket_snapshot WHERE thesis_id = %s", (tid,))
+        assert cur.fetchone()["n"] >= snap_before_retire
+
+    # 7. Bulk transition: exclude NOIS
+    r_bulk = env["a"].post(
+        f"/build/theses/{tid}/candidates/bulk-transition",
+        json={"candidate_ids": [nois_id], "target_state": "excluded", "reason": "structured notes"},
+    )
+    assert r_bulk.status_code == 200, r_bulk.text
+    assert len(r_bulk.json()["updated"]) == 1
+    assert r_bulk.json()["updated"][0]["state"] == "excluded"
+
+
+def test_manual_add_links_spin_out_extract_purity_and_gardener(env, monkeypatch):
+    db = env["db"]
+    tid = _commit_sample_card(env)
+
+    # 1. Add-manual equity + ETF auto-routing
+    s_new_etf = _security(db, "BION", cik="0001850099", name="Bio Theme ETF", kind="etf")
+    r_add_eq = env["a"].post(
+        f"/build/theses/{tid}/candidates/add-manual",
+        json={
+            "security_id": str(env["s_peer"]),
+            "target_state": "voting",
+            "segments": ["GMP API Suppliers"],
+            "conviction": 5,
+        },
+    )
+    assert r_add_eq.status_code == 200, r_add_eq.text
+    mnmd_cand_id = r_add_eq.json()["candidate"]["id"]
+    assert r_add_eq.json()["candidate"]["state"] == "voting"
+    assert r_add_eq.json()["candidate"]["segments"] == ["GMP API Suppliers"]
+    assert r_add_eq.json()["candidate"]["conviction"] == 5
+
+    # Explicit null clears conviction & context_role (WB#1 reversibility); omitted fields preserve them.
+    r_ctx = env["a"].post(
+        f"/build/theses/{tid}/candidates/{mnmd_cand_id}/transition",
+        json={"target_state": "voting", "context_role": "direct_read"},
+    )
+    assert r_ctx.status_code == 200, r_ctx.text
+    assert r_ctx.json()["candidate"]["conviction"] == 5
+    assert r_ctx.json()["candidate"]["context_role"] == "direct_read"
+
+    r_clr = env["a"].post(
+        f"/build/theses/{tid}/candidates/{mnmd_cand_id}/transition",
+        json={"target_state": "voting", "conviction": None, "context_role": None},
+    )
+    assert r_clr.status_code == 200, r_clr.text
+    assert r_clr.json()["candidate"]["conviction"] is None
+    assert r_clr.json()["candidate"]["context_role"] is None
+
+    r_add_etf = env["a"].post(
+        f"/build/theses/{tid}/candidates/add-manual",
+        json={"security_id": str(s_new_etf), "target_state": "voting"},
+    )
+    assert r_add_etf.status_code == 200, r_add_etf.text
+    # Master ETF auto-routed to silent ETFs rail!
+    assert r_add_etf.json()["candidate"]["state"] == "silent"
+    assert r_add_etf.json()["candidate"]["segments"] == ["ETFs"]
+
+    # 2. Link mutations: add -> rename (cascading!) -> reorder -> remove
+    r_add_lk = env["a"].post(
+        f"/build/theses/{tid}/links",
+        json={"action": "add", "label": "Care Clinics", "descriptor": "Treatment centers"},
+    )
+    assert r_add_lk.status_code == 200
+    assert any(s["label"] == "Care Clinics" for s in r_add_lk.json()["segments"])
+
+    r_ren = env["a"].post(
+        f"/build/theses/{tid}/links",
+        json={"action": "rename", "label": "GMP API Suppliers", "new_label": "API Manufacturing"},
+    )
+    assert r_ren.status_code == 200, r_ren.text
+    assert any(
+        m["segment"] == "API Manufacturing" and m["ticker"] == "MNMD"
+        for m in r_ren.json()["basket"]
+    )
+    terms_after = env["a"].get(f"/build/theses/{tid}/terms").json()
+    assert any(t["scope_segment"] == "API Manufacturing" for t in terms_after)
+
+    r_reord = env["a"].post(
+        f"/build/theses/{tid}/links",
+        json={
+            "action": "reorder",
+            "order": ["Care Clinics", "API Manufacturing", "Clinical Developers"],
+        },
+    )
+    assert r_reord.status_code == 200
+    non_silent = [
+        s["label"]
+        for s in r_reord.json()["segments"]
+        if s["label"] not in ("Context", "ETFs", "Bench")
+    ]
+    assert non_silent == ["Care Clinics", "API Manufacturing", "Clinical Developers"]
+
+    r_rem = env["a"].post(
+        f"/build/theses/{tid}/links", json={"action": "remove", "label": "Care Clinics"}
+    )
+    assert r_rem.status_code == 200
+    assert all(s["label"] != "Care Clinics" for s in r_rem.json()["segments"])
+
+    # 3. Extract purity: writes ephemeral ~est ONLY onto thesis_candidate, NEVER fact_revenue_mix!
+    def _fake_extract(client, cik, *, include_annual=False):
+        assert include_annual is True
+        return ExtractionResult(
+            facts=[
+                ExtractedFact(
+                    fact_type="revenue_mix",
+                    tier=Tier.HUMAN,
+                    value=None,
+                    source="20-f-segment",
+                    source_ref="https://www.sec.gov/Archives/edgar/data/1813814/000181381426000010/",
+                    event_date=env["asof"] - timedelta(days=15),
+                    located_passages=[
+                        LocatedPassage(
+                            kind="segment",
+                            source_ref="https://www.sec.gov/Archives/edgar/data/1813814/000181381426000010/",
+                            anchor="segment",
+                            excerpt="Therapeutics revenue $84M of $100M total revenue.",
+                        )
+                    ],
+                )
+            ]
+        )
+
+    monkeypatch.setattr(bs_router, "extract_purity_for_security", _fake_extract)
+    monkeypatch.setattr(
+        bs_router,
+        "propose_purity",
+        lambda llm, narrative, fact: PurityProposal(
+            pct=84.0, reason="Therapeutics $84M / $100M", segment="Therapeutics"
+        ),
+    )
+    app.dependency_overrides[get_edgar_client] = lambda: _FakeEfts()
+    app.dependency_overrides[get_purity_client] = lambda: object()
+
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) AS n FROM fact_revenue_mix WHERE security_id = %s", (env["s_peer"],)
+        )
+        assert cur.fetchone()["n"] == 0
+
+    r_ext = env["a"].post(f"/build/theses/{tid}/candidates/{mnmd_cand_id}/extract-purity")
+    assert r_ext.status_code == 200, r_ext.text
+    ext_body = r_ext.json()
+    assert ext_body["candidate"]["est_purity_pct"] == 84.0
+    assert ext_body["candidate"]["est_purity_segment"] == "Therapeutics"
+    assert ext_body["candidate"]["confirmed_purity_pct"] is None
+    # Structural Invariant #3 proof: ZERO rows written to fact_revenue_mix!
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) AS n FROM fact_revenue_mix WHERE security_id = %s", (env["s_peer"],)
+        )
+        assert cur.fetchone()["n"] == 0
+
+    # 4. Spin out "API Manufacturing" into sibling card + Playbook!
+    r_spin = env["a"].post(
+        f"/build/theses/{tid}/spin-out",
+        json={
+            "segment_label": "API Manufacturing",
+            "new_card_name": "Psychedelic API Bottleneck",
+            "playbook_name": "Psychedelics Umbrella",
+        },
+    )
+    assert r_spin.status_code == 200, r_spin.text
+    spin_body = r_spin.json()
+    assert spin_body["moved_security_ids"] == [str(env["s_peer"])]
+    assert spin_body["moved_terms"] == 1
+    assert spin_body["playbook_name"] == "Psychedelics Umbrella"
+
+    # 5. Gardener check (cache-first, zero LLM): detects a new entrant from security_business_profile!
+    s_entrant = _security(db, "ATAI", cik="0001840904", name="atai Life Sciences")
+    corpus_repo.upsert_profile(
+        db,
+        security_id=s_entrant,
+        cik="0001840904",
+        form="10-K",
+        filing_accession="0001840904-26-000001",
+        filing_date=env["asof"] - timedelta(days=2),
+        source_url="https://www.sec.gov/Archives/edgar/data/1840904/000184090426000001/",
+        item1_text="We develop clinical psilocybin therapies for treatment-resistant depression.",
+    )
+    db.commit()
+
+    r_gard = env["a"].post(f"/build/theses/{tid}/gardener-check")
+    assert r_gard.status_code == 200, r_gard.text
+    g_body = r_gard.json()
+    assert g_body["theses_scanned"] == 1
+    assert g_body["entrants_detected"] >= 1
+    assert g_body["entrants_written"] >= 1
+    studio_after = env["a"].get(f"/build/theses/{tid}/studio").json()
+    assert any(c["ticker"] == "ATAI" and c["state"] == "inbox" for c in studio_after["candidates"])
+
+    # 6. Cross-workspace isolation: B gets 404 on A's card everywhere.
+    assert env["b"].get(f"/build/theses/{tid}/studio").status_code == 404
+    assert env["b"].get(f"/build/theses/{tid}/terms").status_code == 404
+    assert env["b"].post(f"/build/theses/{tid}/gardener-check").status_code == 404
+    assert (
+        env["b"].post(f"/build/theses/{tid}/candidates/{mnmd_cand_id}/extract-purity").status_code
+        == 404
+    )
+    # B spent zero extract allowance on the 404!
+    with db.cursor() as cur:
+        cur.execute("SELECT id FROM app_user WHERE lower(email) = 'b@bs.test'")
+        b_uid = cur.fetchone()["id"]
+    assert allowance.used(db, b_uid, "extract") == 0
+
+
+def test_sub_one_percent_purity_not_multiplied_and_stale_job_reaped(env, monkeypatch):
+    from repositories import draft_job_repo
+
+    db = env["db"]
+    tid = _commit_sample_card(env)
+
+    # 1. Sub-1.0% purity proposal (0.8%) stays 0.8%, never multiplied to 80.0%.
+    studio = env["a"].get(f"/build/theses/{tid}/studio").json()
+    cmps_cand_id = next(c["id"] for c in studio["candidates"] if c["ticker"] == "CMPS")
+
+    def _fake_extract(client, cik, *, include_annual=False):
+        return ExtractionResult(
+            facts=[
+                ExtractedFact(
+                    fact_type="revenue_mix",
+                    tier=Tier.HUMAN,
+                    value=None,
+                    source="10-k-segment",
+                    source_ref="https://www.sec.gov/Archives/edgar/data/1816590/000181659026000010/",
+                    event_date=env["asof"] - timedelta(days=5),
+                    located_passages=[
+                        LocatedPassage(
+                            kind="segment",
+                            source_ref="https://www.sec.gov/Archives/edgar/data/1816590/000181659026000010/",
+                            anchor="segment",
+                            excerpt="Small pilot segment $0.8M of $100M total revenue.",
+                        )
+                    ],
+                )
+            ]
+        )
+
+    monkeypatch.setattr(bs_router, "extract_purity_for_security", _fake_extract)
+    monkeypatch.setattr(
+        bs_router,
+        "propose_purity",
+        lambda llm, narrative, fact: PurityProposal(
+            pct=0.8, reason="Pilot $0.8M / $100M", segment="Pilot"
+        ),
+    )
+    app.dependency_overrides[get_edgar_client] = lambda: _FakeEfts()
+    app.dependency_overrides[get_purity_client] = lambda: object()
+
+    r_ext = env["a"].post(f"/build/theses/{tid}/candidates/{cmps_cand_id}/extract-purity")
+    assert r_ext.status_code == 200, r_ext.text
+    assert r_ext.json()["candidate"]["est_purity_pct"] == 0.8
+
+    # 2. Stale running discovery job is reaped on start_discovery instead of returning 409.
+    stale = draft_job_repo.create_job(db, thesis_id=tid, workspace=env["w_a"], job_kind="discovery")
+    with db.cursor() as cur:
+        cur.execute(
+            "UPDATE draft_job SET updated_at = now() - interval '3600 seconds' WHERE job_id = %s",
+            (stale.job_id,),
+        )
+    db.commit()
+
+    assert env["a"].get(f"/build/theses/{tid}/jobs/active").json() is None
+    app.dependency_overrides[get_research_client] = lambda: _FakeBlueprintLLM()
+    app.dependency_overrides[get_decompose_client] = lambda: _FakeBlueprintLLM()
+    r_disc = env["a"].post(f"/build/theses/{tid}/discover", json={"include_tail_sweep": False})
+    assert r_disc.status_code == 202, r_disc.text
+    reaped = draft_job_repo.get_job(db, stale.job_id, workspace=env["w_a"])
+    assert reaped is not None and reaped.status == "failed"

@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import {
   adminPath,
+  buildPath,
   dashboardPath,
   dashboardsPath,
   homePath,
+  playbookPath,
+  playbooksPath,
   scoreboardPath,
   settingsPath,
   thesisPath,
+  thesisTabFrom,
   validAsof,
   workbenchPath,
 } from "../nav";
@@ -73,5 +77,33 @@ describe("path builders", () => {
     expect(thesisPath("t 1/x", { asof: "2026-06-01", name: "BRK.A&co" })).toBe(
       "/thesis/t%201%2Fx?asof=2026-06-01&name=BRK.A%26co",
     );
+  });
+
+  it("thesisPath writes ?tab=build only for build and omits monitor to keep default URLs clean", () => {
+    expect(thesisPath("t-1", { tab: "build" })).toBe("/thesis/t-1?tab=build");
+    expect(thesisPath("t-1", { asof: "2026-06-01", tab: "build" })).toBe(
+      "/thesis/t-1?asof=2026-06-01&tab=build",
+    );
+    expect(thesisPath("t-1", { tab: "monitor" })).toBe("/thesis/t-1");
+    expect(thesisPath("t-1", { tab: null })).toBe("/thesis/t-1");
+  });
+
+  it("thesisTabFrom returns build only for exact 'build' and monitor otherwise", () => {
+    expect(thesisTabFrom("build")).toBe("build");
+    expect(thesisTabFrom("monitor")).toBe("monitor");
+    expect(thesisTabFrom(null)).toBe("monitor");
+    expect(thesisTabFrom("")).toBe("monitor");
+    expect(thesisTabFrom("BUILD")).toBe("monitor");
+    expect(thesisTabFrom("junk")).toBe("monitor");
+  });
+
+  it("buildPath, playbooksPath, and playbookPath build clean URLs and carry ?asof=", () => {
+    expect(buildPath(null)).toBe("/dashboards/cockpit?tab=build");
+    expect(buildPath("2026-06-01")).toBe("/dashboards/cockpit?asof=2026-06-01&tab=build");
+    expect(buildPath(null, { newCard: true })).toBe("/dashboards/cockpit?tab=build&new=1");
+    expect(playbooksPath()).toBe("/playbooks");
+    expect(playbooksPath("2026-06-01")).toBe("/playbooks?asof=2026-06-01");
+    expect(playbookPath("pb-1")).toBe("/playbooks/pb-1");
+    expect(playbookPath("pb 1/x", "2026-06-01")).toBe("/playbooks/pb%201%2Fx?asof=2026-06-01");
   });
 });

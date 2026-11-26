@@ -28,9 +28,53 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 from uuid import UUID
 
+from domain.settings import get_settings
 from ingest.edgar.client import InvalidBody
 
 _EFTS_URL = "https://efts.sec.gov/LATEST/search-index"
+
+# Operating filing root forms (amendments "/A" normalize to their root). Used to separate core operating
+# issuer disclosures from structured notes (424B2), mutual-fund prospectuses (497/485BPOS), holdings reports
+# (N-PORT/13F), and proxy boilerplate (DEF 14A).
+OPERATING_FORMS: frozenset[str] = frozenset(
+    {
+        "10-K",
+        "10-Q",
+        "20-F",
+        "40-F",
+        "S-1",
+        "F-1",
+        "8-K",
+        "425",
+        "S-4",
+        "10-KT",
+        "10-QT",
+        "6-K",
+    }
+)
+
+
+def _normalize_form(form: str | None) -> str:
+    """Normalize an SEC form label (collapsed whitespace, uppercase)."""
+    return " ".join((form or "").split()).upper()
+
+
+def is_operating_form(form: str | None) -> bool:
+    """True when ``form`` (or its non-amendment root) is an operating-company SEC filing."""
+    norm = _normalize_form(form)
+    if not norm:
+        return False
+    root = norm[:-2] if norm.endswith("/A") else norm
+    return root in OPERATING_FORMS
+
+
+def filing_archive_url(cik: str, accession: str) -> str:
+    """Build the standard SEC EDGAR archive index URL for ``(cik, accession)``."""
+    base = get_settings().sec_archives_base
+    cik_num = str(int(cik)) if cik.isdigit() else (cik.lstrip("0") or "0")
+    nodash = accession.replace("-", "")
+    return f"{base}/{cik_num}/{nodash}/{accession}-index.htm"
+
 
 # Scoped to the discovery path (the codebase otherwise avoids logging); WARNINGs propagate to uvicorn's root
 # handler, so a skipped page / a degraded run is VISIBLE in `docker compose logs` — never a silent gap.
@@ -107,12 +151,20 @@ class _JsonClient(Protocol):
 @dataclass
 class Filer:
     """One US filer EFTS surfaced for a theme: a stable CIK + its current name/ticker + which keywords hit it
-    (the keyword overlap the precision filter scores)."""
+    (the keyword overlap the precision filter scores), plus additive filing-level metadata parsed from EFTS
+    hits at zero extra HTTP cost."""
 
     cik: str
     name: str
     ticker: str | None
     keywords: set[str] = field(default_factory=set)
+    hit_count: int = 0
+    operating_hits: int = 0
+    non_operating_hits: int = 0
+    forms: set[str] = field(default_factory=set)
+    latest_filing_date: str | None = None
+    latest_form: str | None = None
+    sample_filings: list[dict[str, str]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -204,14 +256,56 @@ def _cache_key(keyword: str, frm: int) -> str:
     return f"efts/{re.sub(r'[^A-Za-z0-9_-]', '_', keyword)}_{frm}.json"
 
 
+class _HitRow(tuple):
+    """A 3-tuple ``(cik, name, ticker)`` that also carries additive EFTS filing metadata (``form``,
+    ``file_date``, ``accession``) while staying 100% unpack- and equality-compatible with plain 3-tuples.
+    """
+
+    form: str | None
+    file_date: str | None
+    accession: str | None
+
+    def __new__(
+        cls,
+        cik: str,
+        name: str,
+        ticker: str | None,
+        *,
+        form: str | None = None,
+        file_date: str | None = None,
+        accession: str | None = None,
+    ) -> _HitRow:
+        obj = super().__new__(cls, (cik, name, ticker))
+        obj.form = form
+        obj.file_date = file_date
+        obj.accession = accession
+        return obj
+
+
+def _extract_hit_meta(src: dict[str, Any]) -> tuple[str | None, str | None, str | None]:
+    """Read ``(form, file_date, accession)`` from one EFTS ``_source`` dict without extra HTTP requests."""
+    raw_form = src.get("form")
+    if not raw_form:
+        root_forms = src.get("root_forms")
+        if isinstance(root_forms, list) and root_forms:
+            raw_form = root_forms[0]
+    form = str(raw_form).strip() if isinstance(raw_form, str) and raw_form.strip() else None
+    raw_date = src.get("file_date")
+    file_date = str(raw_date).strip() if isinstance(raw_date, str) and raw_date.strip() else None
+    raw_adsh = src.get("adsh")
+    accession = str(raw_adsh).strip() if isinstance(raw_adsh, str) and raw_adsh.strip() else None
+    return form, file_date, accession
+
+
 def _fetch_page(
     client: _JsonClient, keyword: str, frm: int
 ) -> tuple[list[tuple[str, str, str | None]], int, int]:
     """Fetch ONE EFTS page (``&from=frm``) for ``keyword`` -> ``(rows, total, page_size)``. Each row is
-    ``(cik, name, ticker)``, paired PER ENTITY by ``_pair_hit`` (a joint filing's counterparty never wears
-    this filer's label); ``total`` is EFTS's reported hit count; ``page_size`` is this page's hit count
-    (0 = past the end). Cache-first via ``client.get_json`` with the SAME ``cache_key`` as the sequential
-    walk, so the parallel fan-out reuses the same cached pages.
+    ``(cik, name, ticker)`` (carrying additive ``form`` / ``file_date`` / ``accession`` attributes), paired PER
+    ENTITY by ``_pair_hit`` (a joint filing's counterparty never wears this filer's label); ``total`` is EFTS's
+    reported hit count; ``page_size`` is this page's hit count (0 = past the end). Cache-first via
+    ``client.get_json`` with the SAME ``cache_key`` as the sequential walk, so the parallel fan-out reuses the
+    same cached pages.
 
     The body is VALIDATED first (``_check_efts_page``): an error reply raises ``EftsErrorBody`` — the
     client rejects it before its cache write (and treats a cached copy as a miss), and the page is checked
@@ -225,9 +319,50 @@ def _fetch_page(
     hits = data.get("hits", {}).get("hits", [])
     rows: list[tuple[str, str, str | None]] = []
     for h in hits:
-        rows.extend(_pair_hit(h.get("_source", {})))
+        src = h.get("_source", {})
+        form, file_date, accession = _extract_hit_meta(src)
+        for cik, name, ticker in _pair_hit(src):
+            rows.append(
+                _HitRow(
+                    cik,
+                    name,
+                    ticker,
+                    form=form,
+                    file_date=file_date,
+                    accession=accession,
+                )
+            )
     total = data.get("hits", {}).get("total", {}).get("value", 0)
     return rows, total, len(hits)
+
+
+_SAMPLE_FILING_CAP = 3
+
+
+def _record_sample_filing(
+    f: Filer, *, form: str | None, file_date: str | None, accession: str | None
+) -> None:
+    """Keep up to ``_SAMPLE_FILING_CAP`` sample filings on ``f``, preferring operating forms and newest dates."""
+    if not (form or file_date or accession):
+        return
+    url = filing_archive_url(f.cik, accession) if (accession and f.cik) else ""
+    candidate = {
+        "form": form or "",
+        "file_date": file_date or "",
+        "accession": accession or "",
+        "url": url,
+    }
+    # Deduplicate by accession when present, else by (form, file_date)
+    for existing in f.sample_filings:
+        if accession and existing.get("accession") == accession:
+            return
+        if not accession and existing == candidate:
+            return
+    merged = [*f.sample_filings, candidate]
+    # Operating forms first (op_rank 0 < 1), then newest file_date desc, then accession desc
+    merged.sort(key=lambda e: (e.get("file_date", ""), e.get("accession", "")), reverse=True)
+    merged.sort(key=lambda e: 0 if is_operating_form(e.get("form")) else 1)
+    f.sample_filings = merged[:_SAMPLE_FILING_CAP]
 
 
 def _merge_rows(
@@ -240,16 +375,44 @@ def _merge_rows(
     best-effort DISPLAY for the un-placeable tail — placeable CIKs are relabeled from the MASTER row they
     bind to (bind-then-label, ``workbench.discovery.run_discovery``).
     """
-    for cik, name, ticker in rows:
+    for row in rows:
+        cik, name, ticker = row
+        form: str | None = getattr(row, "form", None)
+        file_date: str | None = getattr(row, "file_date", None)
+        accession: str | None = getattr(row, "accession", None)
         f = uni.get(cik)
         if f is None:
-            uni[cik] = Filer(cik=cik, name=name, ticker=ticker, keywords={keyword})
+            f = Filer(cik=cik, name=name, ticker=ticker, keywords={keyword})
+            uni[cik] = f
         else:
             f.keywords.add(keyword)
             if not f.name and name:
                 f.name = name
             if not f.ticker and ticker:
                 f.ticker = ticker
+        f.hit_count += 1
+        if form:
+            f.forms.add(form)
+            if is_operating_form(form):
+                f.operating_hits += 1
+            else:
+                f.non_operating_hits += 1
+        if file_date:
+            if f.latest_filing_date is None or file_date > f.latest_filing_date:
+                f.latest_filing_date = file_date
+                f.latest_form = form
+            elif (
+                file_date == f.latest_filing_date
+                and form
+                and (
+                    not f.latest_form
+                    or (is_operating_form(form) and not is_operating_form(f.latest_form))
+                )
+            ):
+                f.latest_form = form
+        elif form and f.latest_filing_date is None and f.latest_form is None:
+            f.latest_form = form
+        _record_sample_filing(f, form=form, file_date=file_date, accession=accession)
 
 
 def ciks_for_keyword(

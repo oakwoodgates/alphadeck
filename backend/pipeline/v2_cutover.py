@@ -80,6 +80,16 @@ CUTOVER_ACTION["platform_extraction_attempt"] = "keep"
 # child counts include them (pipeline/v2_reset._CHILD_TABLES), so the recall proof covers them -----------------
 CUTOVER_ACTION["fact_thesis_catalyst"] = "keep"
 # --- end V2 W6a block ----------------------------------------------------------------------------------------
+# --- Build Studio (migration 0218): all eight tables are kept, named explicitly ------------------------------
+CUTOVER_ACTION["security_business_profile"] = "keep"
+CUTOVER_ACTION["security_business_chunk"] = "keep"
+CUTOVER_ACTION["fact_security_lifecycle"] = "keep"
+CUTOVER_ACTION["thesis_term"] = "keep"
+CUTOVER_ACTION["thesis_candidate"] = "keep"
+CUTOVER_ACTION["thesis_playbook"] = "keep"
+CUTOVER_ACTION["thesis_playbook_card"] = "keep"
+CUTOVER_ACTION["draft_job"] = "keep"
+# --- end Build Studio block ----------------------------------------------------------------------------------
 
 # The tables with a DEDICATED rule (5-9 below): the generic owner rules (3, 4) skip them, so each finding is
 # reported once, by its most specific sentence, before and after V2 PR 3 changes their scope.

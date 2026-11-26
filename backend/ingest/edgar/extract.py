@@ -2581,29 +2581,142 @@ def extract_with_annual_fallback(
     return annual_facts_for_security(client, cik, cfg=cfg)
 
 
-def extract_purity_for_security(client: EdgarClient, cik: str | int) -> ExtractionResult:
+def _annual_purity_for_subs(
+    client: EdgarClient, cik: int, subs: dict[str, Any]
+) -> ExtractionResult:
+    """Locate segment footnote and Item 4 business passages from an annual foreign filer's latest 20-F/40-F.
+
+    Always returns a ``Tier.HUMAN`` candidate with ``value=None`` (the extractor locates evidence; the operator
+    authors the purity percentage). For 40-F wrappers whose financial statements live in an EX-99 exhibit, falls
+    back to ``statement_sources.resolve_statements`` when the primary document has no numeric segment passages.
+    """
+    best: tuple[date, str, dict[str, str]] | None = None
+    for form in _ANNUAL_FORMS:
+        hits = filings_of(subs, form)
+        if not hits:
+            continue
+        row = hits[0]
+        d = date.fromisoformat(row.get("report_date") or row["filed"])
+        if best is None or d > best[0]:
+            best = (d, form, row)
+    if best is None:
+        return ExtractionResult(facts=[], empty_reason="no-annual-filing")
+    period_end, form, row = best
+    ref, text, _ = _read_filing(client, cik, row)
+    seg_anchors = [
+        "reportable segment",
+        "operating segment",
+        "segment",
+        "revenue by",
+        "disaggregation of revenue",
+    ]
+    seg_passages = _segment_passages(text, ref, seg_anchors, _PURITY_WINDOW)
+    has_numeric_seg = any(bool(_SEG_NUM_RE.search(p.excerpt)) for p in seg_passages)
+    winning_ref = ref
+    if not has_numeric_seg:
+        # 40-F/MJDS wrapper fallback: statements & segment footnote often live in an EX-99 exhibit.
+        try:
+            from ingest.edgar.statement_sources import (
+                AnnualFiling,
+                ResolvedStatements,
+                resolve_statements,
+            )
+
+            resolved = resolve_statements(
+                client,
+                AnnualFiling(
+                    cik=cik,
+                    accession=row["accession"],
+                    primary_url=ref,
+                    primary_text=text,
+                    report_date=period_end,
+                    form=form,
+                ),
+            )
+            if isinstance(resolved, ResolvedStatements) and resolved.source_ref != ref:
+                ex_seg = _segment_passages(
+                    resolved.text, resolved.source_ref, seg_anchors, _PURITY_WINDOW
+                )
+                if ex_seg:
+                    seg_passages = ex_seg
+                    has_numeric_seg = any(bool(_SEG_NUM_RE.search(p.excerpt)) for p in seg_passages)
+                    winning_ref = resolved.source_ref
+        except Exception:  # noqa: BLE001 — fail-open to primary document passages
+            pass
+
+    biz_passage = _locate(
+        text,
+        ref,
+        "business-description",
+        ["Item 4.", "Information on the Company", "Business Overview", "Overview", "We are"],
+        window=_PURITY_WINDOW,
+    )
+    form_slug = form.lower()
+    if seg_passages and has_numeric_seg:
+        passages = [*seg_passages, *([biz_passage] if biz_passage else [])]
+        source = f"{form_slug}-segment"
+        why = (
+            f"{form} segment disclosures located — the theme % is the largest theme segment of total "
+            "revenue (segment table located)."
+        )
+    elif biz_passage is not None:
+        passages = [biz_passage, *seg_passages]
+        source = f"{form_slug}-business-description"
+        why = f"{form} business description located (Item 4 / overview)."
+    else:
+        passages = list(seg_passages)
+        source = f"{form_slug}-business-description"
+        why = f"{form} annual filing read — review filing directly to author purity."
+
+    return ExtractionResult(
+        facts=[
+            ExtractedFact(
+                fact_type="revenue_mix",
+                tier=Tier.HUMAN,
+                value=None,
+                source=source,
+                source_ref=winning_ref,
+                event_date=period_end,
+                located_passages=passages,
+                note=why
+                + " The extractor never proposes a purity number — the operator authors it from the evidence.",
+            )
+        ]
+    )
+
+
+def extract_purity_for_security(
+    client: EdgarClient, cik: str | int, *, include_annual: bool = False
+) -> ExtractionResult:
     """A plain user's extract (W7a): the purity candidate ALONE, fetching only what it needs.
 
     A share count and cash/burn are platform values (``docs/PLATFORM_VALUES.md``): extracted in the background,
-    decided by the steward, and never shown to a plain user unverified. So this entry never reads the values
-    filing, an annual (20-F/40-F) document or an exhibit. It reads the submissions index; for a company whose
-    newest periodic filing is a 20-F or 40-F (``_takes_annual_path``) it stops there with the
-    ``purity-not-covered`` empty reason (the annual path never covered purity), or ``no-annual-filing`` when the
-    company has no periodic or annual filing at all (unchanged words). Otherwise it reads companyfacts (the
-    revenue test choosing the segment table or the Item-1 passage) and ONE document: the latest 10-K, else the
-    latest 10-Q. The candidate is the same HUMAN purity candidate the full extract builds (located, never valued).
+    decided by the steward, and never shown to a plain user unverified. With ``include_annual=False`` (the
+    legacy default) this entry never reads the values filing, an annual (20-F/40-F) document or an exhibit:
+    for a company whose newest periodic filing is a 20-F or 40-F (``_takes_annual_path``) it stops after
+    submissions with ``purity-not-covered`` (or ``no-annual-filing`` when there is no periodic or annual filing
+    at all). With ``include_annual=True`` (Build Studio / ``extract_annual_purity_for_security``), 20-F/40-F
+    filers also locate Item 4 and segment passages from their cached annual document (and EX-99 exhibit fallback
+    for 40-F wrappers), always at ``Tier.HUMAN`` with ``value=None``.
     """
     cik = int(cik)
     subs = fetch_submissions(client, cik)
     if _takes_annual_path(subs):
         has_annual = any(filings_of(subs, form) for form in _ANNUAL_FORMS)
-        return ExtractionResult(
-            facts=[], empty_reason="purity-not-covered" if has_annual else "no-annual-filing"
-        )
+        if not has_annual:
+            return ExtractionResult(facts=[], empty_reason="no-annual-filing")
+        if not include_annual:
+            return ExtractionResult(facts=[], empty_reason="purity-not-covered")
+        return _annual_purity_for_subs(client, cik, subs)
     row = next(iter(filings_of(subs, "10-K")), None) or next(iter(filings_of(subs, "10-Q")))
     cf = client.get_json(companyfacts_url(cik), f"companyfacts/CIK{cik:010d}.json")
     ref, text, period_end = _read_filing(client, cik, row)
     return ExtractionResult(facts=[_purity(cf["facts"], text, ref, period_end)])
+
+
+def extract_annual_purity_for_security(client: EdgarClient, cik: str | int) -> ExtractionResult:
+    """Build Studio purity locator covering both domestic (10-K/10-Q) and foreign annual (20-F/40-F) filers."""
+    return extract_purity_for_security(client, cik, include_annual=True)
 
 
 __all__ = [
@@ -2614,6 +2727,7 @@ __all__ = [
     "RefusedCover",
     "YTD_DERIVED_ACROSS_FILINGS",
     "cover_after_filing",
+    "extract_annual_purity_for_security",
     "extract_facts",
     "extract_for_security",
     "extract_purity_for_security",

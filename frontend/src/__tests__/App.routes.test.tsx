@@ -161,12 +161,31 @@ vi.mock("../scoreboard/Scoreboard", () => ({
   ),
 }));
 
-vi.mock("../workbench/Workbench", () => ({
-  Workbench: (p: any) => (
+vi.mock("../build/PlaybooksPage", () => ({
+  PlaybooksPage: (p: any) => (
     <div>
-      {p.header}
-      <h1>WORKBENCH</h1>
-      <span data-testid="wb-asof">{p.asof}</span>
+      <h1>PLAYBOOKS</h1>
+      <span data-testid="pb-id">{p.playbookId ?? ""}</span>
+      <span data-testid="pb-asof">{p.asof ?? ""}</span>
+      <button onClick={() => p.onOpenPlaybook?.("pb-42")}>pb-open-42</button>
+      <button onClick={() => p.onOpenPlaybook?.(null)}>pb-back-all</button>
+      <button onClick={() => p.onSelectThesis?.("t-9", "monitor")}>pb-open-monitor</button>
+      <button onClick={() => p.onSelectThesis?.("t-9", "build")}>pb-open-build</button>
+    </div>
+  ),
+}));
+
+vi.mock("../build/BlueprintWizard", () => ({
+  BlueprintWizard: (p: any) => (
+    <div data-testid="blueprint-wizard">
+      <h2>BLUEPRINT WIZARD</h2>
+      <button onClick={() => p.onCreated?.({ primaryThesisId: "t-new", playbookId: null })}>
+        bw-create-card
+      </button>
+      <button onClick={() => p.onCreated?.({ primaryThesisId: "t-new", playbookId: "pb-new" })}>
+        bw-create-playbook
+      </button>
+      {p.onClose && <button onClick={() => p.onClose?.()}>bw-close</button>}
     </div>
   ),
 }));
@@ -174,11 +193,13 @@ vi.mock("../workbench/Workbench", () => ({
 vi.mock("../cockpit/Cockpit", () => ({
   Cockpit: (p: any) => (
     <div>
+      {p.header}
       <h1>COCKPIT</h1>
       <span data-testid="cp-thesis">{p.thesisId}</span>
       <span data-testid="cp-asof">{p.asof}</span>
       <span data-testid="cp-name">{p.selectedName ?? ""}</span>
       <span data-testid="cp-rail">{String(p.railOpen)}</span>
+      <span data-testid="cp-tab">{p.tab ?? "monitor"}</span>
       <span data-testid="cp-embedded">{String(Boolean(p.embedded))}</span>
       <button onClick={() => p.onBack?.()}>cp-back</button>
       <button onClick={() => p.onAsofChange("2026-06-01")}>cp-scrub</button>
@@ -186,6 +207,10 @@ vi.mock("../cockpit/Cockpit", () => ({
       <button onClick={() => p.onSelectName(null)}>cp-clear-name</button>
       <button onClick={() => p.onRailChange(false)}>cp-rail-close</button>
       <button onClick={() => p.onRailChange(true)}>cp-rail-open</button>
+      <button onClick={() => p.onTabChange?.("build")}>cp-tab-build</button>
+      <button onClick={() => p.onTabChange?.("monitor")}>cp-tab-monitor</button>
+      <button onClick={() => p.onNewThesis?.()}>cp-new-thesis</button>
+      <button onClick={() => p.onOpenPlaybook?.("pb-7")}>cp-open-pb7</button>
       <button onClick={() => p.onSwitchThesis?.("t-2")}>cp-switch-t2</button>
     </div>
   ),
@@ -253,9 +278,31 @@ describe("App routes — path → page", () => {
     expect(screen.getByText("SCOREBOARD")).toBeInTheDocument();
   });
 
-  it("/workbench renders the Workbench", () => {
-    renderAt("/workbench");
-    expect(screen.getByText("WORKBENCH")).toBeInTheDocument();
+  it("/workbench redirects to /dashboards/cockpit?tab=build preserving ?asof=", async () => {
+    h.dashboards.push(COCKPIT_DASH);
+    renderAt("/workbench?asof=2026-06-01");
+    expect(await screen.findByText("COCKPIT")).toBeInTheDocument();
+    expect(where()).toBe("/dashboards/cockpit?asof=2026-06-01&tab=build");
+    expect(screen.getByTestId("cp-tab")).toHaveTextContent("build");
+    expect(screen.getByTestId("cp-asof")).toHaveTextContent("2026-06-01");
+  });
+
+  it("/playbooks and /playbooks/:playbookId render PlaybooksPage with nav callbacks", async () => {
+    const user = userEvent.setup();
+    renderAt("/playbooks?asof=2026-06-01");
+    expect(screen.getByText("PLAYBOOKS")).toBeInTheDocument();
+    expect(screen.getByTestId("pb-id").textContent).toBe("");
+    expect(screen.getByTestId("pb-asof")).toHaveTextContent("2026-06-01");
+    expect(screen.getByText("Playbooks")).toHaveClass("on");
+
+    await user.click(screen.getByText("pb-open-42"));
+    expect(where()).toBe("/playbooks/pb-42?asof=2026-06-01");
+    expect(screen.getByTestId("pb-id")).toHaveTextContent("pb-42");
+
+    await user.click(screen.getByText("pb-open-build"));
+    expect(where()).toBe("/thesis/t-9?asof=2026-06-01&tab=build");
+    expect(screen.getByTestId("cp-tab")).toHaveTextContent("build");
+    expect(screen.getByText("Build")).toHaveClass("on");
   });
 
   it("/admin renders the Admin", () => {
@@ -320,15 +367,20 @@ describe("App routes — ?asof=", () => {
     expect(screen.getByTestId("cp-asof")).toHaveTextContent("2026-06-01");
   });
 
-  it("is carried across Board → Scoreboard → Workbench tab moves", async () => {
+  it("is carried across Board → Scoreboard → Build → Playbooks tab moves", async () => {
     const user = userEvent.setup();
+    h.dashboards.push(COCKPIT_DASH);
     renderAt("/?asof=2026-06-01");
     await user.click(screen.getByText("Scoreboard"));
     expect(screen.getByText("SCOREBOARD")).toBeInTheDocument();
     expect(screen.getByTestId("sb-asof")).toHaveTextContent("2026-06-01");
-    await user.click(screen.getByText("Workbench"));
-    expect(screen.getByText("WORKBENCH")).toBeInTheDocument();
-    expect(screen.getByTestId("wb-asof")).toHaveTextContent("2026-06-01");
+    await user.click(screen.getByText("Build"));
+    expect(await screen.findByText("COCKPIT")).toBeInTheDocument();
+    expect(screen.getByTestId("cp-tab")).toHaveTextContent("build");
+    expect(screen.getByTestId("cp-asof")).toHaveTextContent("2026-06-01");
+    await user.click(screen.getByText("Playbooks"));
+    expect(screen.getByText("PLAYBOOKS")).toBeInTheDocument();
+    expect(screen.getByTestId("pb-asof")).toHaveTextContent("2026-06-01");
   });
 });
 
@@ -343,11 +395,14 @@ describe("App routes — the Admin tab", () => {
     expect(screen.getByTestId("board-asof")).toHaveTextContent("2026-06-01");
   });
 
-  it("Admin → Workbench keeps the asof param riding", async () => {
+  it("Admin → Build keeps the asof param riding", async () => {
     const user = userEvent.setup();
+    h.dashboards.push(COCKPIT_DASH);
     renderAt("/admin?asof=2026-06-01");
-    await user.click(screen.getByText("Workbench"));
-    expect(screen.getByTestId("wb-asof")).toHaveTextContent("2026-06-01");
+    await user.click(screen.getByText("Build"));
+    expect(await screen.findByText("COCKPIT")).toBeInTheDocument();
+    expect(screen.getByTestId("cp-asof")).toHaveTextContent("2026-06-01");
+    expect(screen.getByTestId("cp-tab")).toHaveTextContent("build");
   });
 
   it("Home → Radar → Home round-trips with asof intact", async () => {
@@ -706,10 +761,12 @@ describe("App routes — guards render on any URL", () => {
     expect(screen.queryByText(/pipeline\.seed/)).toBeNull();
   });
 
-  it("an empty workspace reaches the Workbench, Scoreboard and Account on their own URLs", async () => {
+  it("an empty workspace reaches Build (BlueprintWizard), Playbooks, Scoreboard and Radar on their own URLs", async () => {
     h.theses = { isLoading: false, error: null, data: [] };
+    h.dashboards.push(COCKPIT_DASH);
     for (const [url, text] of [
-      ["/workbench", "WORKBENCH"],
+      ["/workbench", "BLUEPRINT WIZARD"],
+      ["/playbooks", "PLAYBOOKS"],
       ["/scoreboard", "SCOREBOARD"],
       ["/radar", "RADAR"],
     ] as const) {
@@ -817,5 +874,38 @@ describe("App routes — the Cockpit as a core dashboard", () => {
     expect(screen.getByTestId("cp-thesis")).toHaveTextContent("t-2");
     expect(screen.getByTestId("cp-name").textContent).toBe("");
     expect(where()).toBe("/thesis/t-2?asof=2026-06-01&rail=0");
+  });
+
+  it("/thesis/:thesisId preserves ?tab=build across thesis switches and launches BlueprintWizard on + New", async () => {
+    const user = userEvent.setup();
+    renderAt("/thesis/t-1?asof=2026-06-01&tab=build");
+    expect(screen.getByTestId("cp-tab")).toHaveTextContent("build");
+    expect(screen.getByText("Build")).toHaveClass("on");
+
+    await user.click(screen.getByText("cp-switch-t2"));
+    expect(where()).toBe("/thesis/t-2?asof=2026-06-01&tab=build");
+    expect(screen.getByTestId("cp-tab")).toHaveTextContent("build");
+
+    await user.click(screen.getByText("cp-new-thesis"));
+    expect(screen.getByTestId("blueprint-wizard")).toBeInTheDocument();
+    await user.click(screen.getByText("bw-create-playbook"));
+    expect(where()).toBe("/playbooks/pb-new?asof=2026-06-01");
+  });
+
+  it("/dashboards/cockpit switches Build | Monitor tabs cleanly and keeps default Monitor URLs free of ?tab=", async () => {
+    const user = userEvent.setup();
+    h.dashboards.push(COCKPIT_DASH);
+    renderAt("/dashboards/cockpit?asof=2026-06-01");
+    expect(await screen.findByText("COCKPIT")).toBeInTheDocument();
+    expect(screen.getByTestId("cp-tab")).toHaveTextContent("monitor");
+
+    await user.click(screen.getByText("cp-tab-build"));
+    expect(where()).toBe("/dashboards/cockpit?asof=2026-06-01&tab=build");
+    expect(screen.getByTestId("cp-tab")).toHaveTextContent("build");
+    expect(screen.getByText("Build")).toHaveClass("on");
+
+    await user.click(screen.getByText("cp-tab-monitor"));
+    expect(where()).toBe("/dashboards/cockpit?asof=2026-06-01");
+    expect(screen.getByTestId("cp-tab")).toHaveTextContent("monitor");
   });
 });

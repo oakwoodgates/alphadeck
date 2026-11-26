@@ -2555,6 +2555,1244 @@
         }
       }
     },
+    "/build/blueprint": {
+      "post": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Generate Blueprint",
+        "description": "Draft a web-grounded Thesis Blueprint + live EFTS pre-flight probes + workspace overlap check.",
+        "operationId": "generate_blueprint_build_blueprint_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlueprintRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlueprintResponseOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/commit-blueprint": {
+      "post": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Commit Blueprint",
+        "description": "Atomically commit a Blueprint as either 1 card (`single_card`) or a Playbook + N sibling cards (`playbook`).",
+        "operationId": "commit_blueprint_build_commit_blueprint_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitBlueprintRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitBlueprintOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/inbox-counts": {
+      "get": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Get Inbox Counts",
+        "description": "Return total and unseen Inbox counts per thesis_id across the caller's workspace.",
+        "operationId": "get_inbox_counts_build_inbox_counts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxCountsOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/studio": {
+      "get": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Get Build Studio",
+        "description": "Consolidated Build Studio read: thesis detail, scoped terms, batched enriched candidates,\nfunnel counts, card readiness strip, attached playbooks, and active discovery job.",
+        "operationId": "get_build_studio_build_theses__thesis_id__studio_get",
+        "parameters": [
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          },
+          {
+            "name": "asof",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "as-of date for scored/DATA facts (defaults to current market date)",
+              "title": "Asof"
+            },
+            "description": "as-of date for scored/DATA facts (defaults to current market date)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuildStudioOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/terms": {
+      "get": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Get Terms",
+        "operationId": "get_terms_build_theses__thesis_id__terms_get",
+        "parameters": [
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ThesisTermOut"
+                  },
+                  "title": "Response Get Terms Build Theses  Thesis Id  Terms Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Replace Terms",
+        "description": "Replace card-wide & per-link terms (dual-written to `thesis.term_set`), enforcing workspace caps.",
+        "operationId": "replace_terms_build_theses__thesis_id__terms_put",
+        "parameters": [
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceTermsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ThesisTermOut"
+                  },
+                  "title": "Response Replace Terms Build Theses  Thesis Id  Terms Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/terms/probe": {
+      "post": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Probe Thesis Terms",
+        "description": "Uncounted cache-first page-0 EFTS pre-flight probe (bounded max 30 terms per call).",
+        "operationId": "probe_thesis_terms_build_theses__thesis_id__terms_probe_post",
+        "parameters": [
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeTermsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeTermsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/discover": {
+      "post": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Start Discovery",
+        "description": "Start a durable Postgres-backed multi-net discovery job (202) feeding `thesis_candidate` Inbox.",
+        "operationId": "start_discovery_build_theses__thesis_id__discover_post",
+        "parameters": [
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DiscoverRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftJobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/jobs/active": {
+      "get": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Get Active Job",
+        "operationId": "get_active_job_build_theses__thesis_id__jobs_active_get",
+        "parameters": [
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DraftJobOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Active Job Build Theses  Thesis Id  Jobs Active Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/jobs/{job_id}": {
+      "get": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Get Discovery Job",
+        "operationId": "get_discovery_job_build_theses__thesis_id__jobs__job_id__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftJobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/candidates/{candidate_id}/transition": {
+      "post": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Transition One Candidate",
+        "description": "Atomically transition one candidate and sync `basket_member`, `basket_snapshot`, and `thesis_exclusion`.",
+        "operationId": "transition_one_candidate_build_theses__thesis_id__candidates__candidate_id__transition_post",
+        "parameters": [
+          {
+            "name": "candidate_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Candidate Id"
+            }
+          },
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CandidateTransitionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateTransitionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/candidates/bulk-transition": {
+      "post": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Bulk Transition Candidates",
+        "description": "Bulk transition up to 200 candidates atomically (Accept Tier 1, Exclude Tier 3, Route funds to ETFs, Move links).",
+        "operationId": "bulk_transition_candidates_build_theses__thesis_id__candidates_bulk_transition_post",
+        "parameters": [
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkTransitionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkTransitionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/candidates/mark-seen": {
+      "post": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Mark Candidates Seen",
+        "operationId": "mark_candidates_seen_build_theses__thesis_id__candidates_mark_seen_post",
+        "parameters": [
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MarkSeenRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarkSeenOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/candidates/add-manual": {
+      "post": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Add Manual Candidate",
+        "description": "Add a security from master search directly to `voting` or `silent` (auto-routing ETFs to `ETFs`).",
+        "operationId": "add_manual_candidate_build_theses__thesis_id__candidates_add_manual_post",
+        "parameters": [
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddManualCandidateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateTransitionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/links": {
+      "post": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Mutate Links",
+        "description": "Atomic link operations (`add`, `rename`, `reorder`, `remove`) cascading across `basket_member`,\n`thesis_term.scope_segment`, and `thesis_candidate.proposed_segments`.",
+        "operationId": "mutate_links_build_theses__thesis_id__links_post",
+        "parameters": [
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkMutationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThesisDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/spin-out": {
+      "post": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Spin Out Link",
+        "description": "Spin a growing value-chain link into a focused sibling card attached to a Playbook.",
+        "operationId": "spin_out_link_build_theses__thesis_id__spin_out_post",
+        "parameters": [
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpinOutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpinOutResponseOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/candidates/{candidate_id}/extract-purity": {
+      "post": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Extract Candidate Purity",
+        "description": "Run filing-grounded purity locator (including 20-F/40-F annual filers) + grounded LLM proposal,\nsaving ephemeral `~est` purity ONLY onto `thesis_candidate` (NEVER writes `fact_revenue_mix`).",
+        "operationId": "extract_candidate_purity_build_theses__thesis_id__candidates__candidate_id__extract_purity_post",
+        "parameters": [
+          {
+            "name": "candidate_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Candidate Id"
+            }
+          },
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidatePurityExtractOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/gardener-check": {
+      "post": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Run Gardener Check",
+        "description": "Run deterministic, cache-first Thesis Gardener checks for this card (zero LLM, zero Slack push).",
+        "operationId": "run_gardener_check_build_theses__thesis_id__gardener_check_post",
+        "parameters": [
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GardenerCheckOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/playbooks": {
+      "get": {
+        "tags": [
+          "playbooks"
+        ],
+        "summary": "List Playbooks",
+        "description": "List workspace playbooks with sibling card summaries.",
+        "operationId": "list_playbooks_playbooks_get",
+        "parameters": [
+          {
+            "name": "include_archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "include archived playbooks",
+              "default": false,
+              "title": "Include Archived"
+            },
+            "description": "include archived playbooks"
+          },
+          {
+            "name": "asof",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "as-of date for card call state and 1M return (defaults to current market date)",
+              "title": "Asof"
+            },
+            "description": "as-of date for card call state and 1M return (defaults to current market date)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlaybookListItemOut"
+                  },
+                  "title": "Response List Playbooks Playbooks Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "playbooks"
+        ],
+        "summary": "Create Playbook",
+        "description": "Create a new Umbrella Playbook in the caller's workspace.",
+        "operationId": "create_playbook_playbooks_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybookCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybookDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/playbooks/{playbook_id}": {
+      "get": {
+        "tags": [
+          "playbooks"
+        ],
+        "summary": "Get Playbook Detail",
+        "description": "Full Roll-Up View for one Umbrella Playbook (404 across workspaces).",
+        "operationId": "get_playbook_detail_playbooks__playbook_id__get",
+        "parameters": [
+          {
+            "name": "playbook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Playbook Id"
+            }
+          },
+          {
+            "name": "asof",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "as-of date for live calls and returns (defaults to current market date)",
+              "title": "Asof"
+            },
+            "description": "as-of date for live calls and returns (defaults to current market date)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybookDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "playbooks"
+        ],
+        "summary": "Update Playbook",
+        "description": "Update a playbook's name, narrative, and/or ordered sibling cards.",
+        "operationId": "update_playbook_playbooks__playbook_id__put",
+        "parameters": [
+          {
+            "name": "playbook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Playbook Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybookUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybookDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/playbooks/{playbook_id}/archive": {
+      "post": {
+        "tags": [
+          "playbooks"
+        ],
+        "summary": "Archive Playbook",
+        "operationId": "archive_playbook_playbooks__playbook_id__archive_post",
+        "parameters": [
+          {
+            "name": "playbook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Playbook Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybookDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/playbooks/{playbook_id}/unarchive": {
+      "post": {
+        "tags": [
+          "playbooks"
+        ],
+        "summary": "Unarchive Playbook",
+        "operationId": "unarchive_playbook_playbooks__playbook_id__unarchive_post",
+        "parameters": [
+          {
+            "name": "playbook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Playbook Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybookDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/scoreboard": {
       "get": {
         "tags": [
@@ -8923,6 +10161,85 @@
         ],
         "title": "ActivistStakeOut",
         "description": "One stored 13D/G-family filing about the episode's security (Slice B) \u2014 an overlay chip /\nledger row.\n\n``d`` = ``valid_from`` = ``filed`` (knowability \u2014 never the in-document event date). ``form`` is\nverbatim, BOTH naming eras (``SC 13D`` / ``SCHEDULE 13D`` / amendments / the 13G family).\nUnresolved identity ships null and the row is KEPT (#9): ``filer_name`` / ``filer_cik`` ``None``\n= identity unresolved; ``pct_owned`` ``None`` = pre-structured era / unparsed. 13G rows ride too \u2014\nthe fire policy (13D-family originals only) lives in the detector; the FE mirrors it as display\nweight (13G-family grayed-passive), never as an omission. ``url`` is the EDGAR filing-index URL\n(#6). Both time axes are asof-capped (no-lookahead #1). ``holder`` names a 13D-family original the\ncall's holder screen sets aside: ``\"control holder\"`` (a filer row of the filing reports 50% or more\nof the class) or ``\"insider\"`` (a filer is an officer or director of the company on its own Form 4s)\n\u2014 it stays on the ledger, grayed, and does not fire; ``None`` for every other row."
+      },
+      "AddManualCandidateRequest": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "target_state": {
+            "type": "string",
+            "enum": [
+              "voting",
+              "silent"
+            ],
+            "title": "Target State",
+            "default": "voting"
+          },
+          "segments": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segments"
+          },
+          "context_role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContextRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conviction": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conviction"
+          },
+          "thesis_fit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thesis Fit"
+          },
+          "signed_off": {
+            "type": "boolean",
+            "title": "Signed Off",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id"
+        ],
+        "title": "AddManualCandidateRequest"
       },
       "AdminAcknowledgeIn": {
         "properties": {
@@ -16745,6 +18062,175 @@
         "title": "BasketMemberIn",
         "description": "A basket row as a REQUEST sends it: ``BasketMember`` with the request limits (one-line fields 200 characters,\n``thesis_fit`` 2,000, at most 200 surfaced terms of 200 characters each). ``ticker`` is a one-line label here,\nnot the strict ticker pattern: a name with no ticker is sent under its company name. Stored rows are read as\n``BasketMember``, which carries none (security hardening PR 3)."
       },
+      "BlueprintLinkOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "descriptor": {
+            "type": "string",
+            "title": "Descriptor",
+            "default": ""
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "bottleneck",
+              "ecosystem"
+            ],
+            "title": "Role",
+            "default": "direct"
+          },
+          "why_capital_rotates": {
+            "type": "string",
+            "title": "Why Capital Rotates",
+            "default": ""
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/ProbedTermOut"
+            },
+            "type": "array",
+            "title": "Terms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "title": "BlueprintLinkOut",
+        "description": "One editable value-chain link in a Thesis Blueprint."
+      },
+      "BlueprintRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name",
+            "default": ""
+          },
+          "narrative": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Narrative"
+          },
+          "anchor_tickers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Anchor Tickers"
+          },
+          "anchor_etfs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Anchor Etfs"
+          },
+          "seed_terms": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Seed Terms"
+          },
+          "web_search": {
+            "type": "boolean",
+            "title": "Web Search",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "narrative"
+        ],
+        "title": "BlueprintRequest"
+      },
+      "BlueprintResponseOut": {
+        "properties": {
+          "narrative": {
+            "type": "string",
+            "title": "Narrative"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/BlueprintLinkOut"
+            },
+            "type": "array",
+            "title": "Links"
+          },
+          "umbrella_terms": {
+            "items": {
+              "$ref": "#/components/schemas/ProbedTermOut"
+            },
+            "type": "array",
+            "title": "Umbrella Terms"
+          },
+          "reverse_seeded_terms": {
+            "items": {
+              "$ref": "#/components/schemas/ProbedTermOut"
+            },
+            "type": "array",
+            "title": "Reverse Seeded Terms"
+          },
+          "suggested_etfs": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestedEtf"
+            },
+            "type": "array",
+            "title": "Suggested Etfs"
+          },
+          "draft_catalysts": {
+            "items": {
+              "$ref": "#/components/schemas/DraftCatalyst"
+            },
+            "type": "array",
+            "title": "Draft Catalysts"
+          },
+          "draft_kill_criteria": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Draft Kill Criteria"
+          },
+          "web_research_status": {
+            "type": "string",
+            "enum": [
+              "ran",
+              "failed",
+              "skipped"
+            ],
+            "title": "Web Research Status",
+            "default": "skipped"
+          },
+          "llm_available": {
+            "type": "boolean",
+            "title": "Llm Available",
+            "default": false
+          },
+          "workspace_overlaps": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceOverlapCardOut"
+            },
+            "type": "array",
+            "title": "Workspace Overlaps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "narrative"
+        ],
+        "title": "BlueprintResponseOut"
+      },
       "BoardCallsResponse": {
         "properties": {
           "asof": {
@@ -16775,6 +18261,177 @@
         ],
         "title": "BoardCallsResponse",
         "description": "Batched live/cached CallCards for the Board's active theses at one as-of date."
+      },
+      "BuildStudioOut": {
+        "properties": {
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          },
+          "thesis": {
+            "$ref": "#/components/schemas/ThesisDetail"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/ThesisTermOut"
+            },
+            "type": "array",
+            "title": "Terms"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateOut"
+            },
+            "type": "array",
+            "title": "Candidates"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CandidateCountsOut"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/CardReadinessOut"
+          },
+          "playbooks": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybookSummaryOut"
+            },
+            "type": "array",
+            "title": "Playbooks"
+          },
+          "active_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftJobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "asof",
+          "thesis",
+          "counts",
+          "readiness"
+        ],
+        "title": "BuildStudioOut"
+      },
+      "BulkTransitionOut": {
+        "properties": {
+          "updated": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateOut"
+            },
+            "type": "array",
+            "title": "Updated"
+          },
+          "skipped": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Skipped"
+          },
+          "ingest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromoteIngestRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "onboarding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromoteOnboardingRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "BulkTransitionOut"
+      },
+      "BulkTransitionRequest": {
+        "properties": {
+          "candidate_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Candidate Ids"
+          },
+          "target_state": {
+            "type": "string",
+            "enum": [
+              "inbox",
+              "voting",
+              "silent",
+              "excluded",
+              "retired",
+              "unresolved"
+            ],
+            "title": "Target State"
+          },
+          "segments": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segments"
+          },
+          "context_role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContextRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "route_etfs_to_etfs_rail": {
+            "type": "boolean",
+            "title": "Route Etfs To Etfs Rail",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_state"
+        ],
+        "title": "BulkTransitionRequest"
       },
       "BusinessSupersector": {
         "type": "string",
@@ -17051,6 +18708,868 @@
         "title": "CallCardResponse",
         "description": "The CallCard as served \u2014 the domain card plus resolved provenance URLs."
       },
+      "CandidateCountsOut": {
+        "properties": {
+          "inbox": {
+            "type": "integer",
+            "title": "Inbox",
+            "default": 0
+          },
+          "inbox_unseen": {
+            "type": "integer",
+            "title": "Inbox Unseen",
+            "default": 0
+          },
+          "tier1": {
+            "type": "integer",
+            "title": "Tier1",
+            "default": 0
+          },
+          "tier2": {
+            "type": "integer",
+            "title": "Tier2",
+            "default": 0
+          },
+          "tier3": {
+            "type": "integer",
+            "title": "Tier3",
+            "default": 0
+          },
+          "voting": {
+            "type": "integer",
+            "title": "Voting",
+            "default": 0
+          },
+          "silent": {
+            "type": "integer",
+            "title": "Silent",
+            "default": 0
+          },
+          "excluded": {
+            "type": "integer",
+            "title": "Excluded",
+            "default": 0
+          },
+          "retired": {
+            "type": "integer",
+            "title": "Retired",
+            "default": 0
+          },
+          "unresolved": {
+            "type": "integer",
+            "title": "Unresolved",
+            "default": 0
+          },
+          "lifecycle_alerts": {
+            "type": "integer",
+            "title": "Lifecycle Alerts",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "CandidateCountsOut"
+      },
+      "CandidateOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "security_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "company_name": {
+            "type": "string",
+            "title": "Company Name",
+            "default": ""
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "inbox",
+              "voting",
+              "silent",
+              "excluded",
+              "retired",
+              "unresolved"
+            ],
+            "title": "State"
+          },
+          "triage_tier": {
+            "type": "integer",
+            "title": "Triage Tier"
+          },
+          "proposed_segments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Proposed Segments"
+          },
+          "discovery_sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Discovery Sources"
+          },
+          "matched_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Terms"
+          },
+          "filing_hit_count": {
+            "type": "integer",
+            "title": "Filing Hit Count",
+            "default": 0
+          },
+          "operating_hits": {
+            "type": "integer",
+            "title": "Operating Hits",
+            "default": 0
+          },
+          "non_operating_hits": {
+            "type": "integer",
+            "title": "Non Operating Hits",
+            "default": 0
+          },
+          "latest_filing_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Filing Date"
+          },
+          "latest_form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Form"
+          },
+          "sample_filings": {
+            "items": {
+              "$ref": "#/components/schemas/SampleFilingOut"
+            },
+            "type": "array",
+            "title": "Sample Filings"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "badges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Badges"
+          },
+          "etf_weights": {
+            "items": {
+              "$ref": "#/components/schemas/EtfWeightOut"
+            },
+            "type": "array",
+            "title": "Etf Weights"
+          },
+          "gardener_badge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gardener Badge"
+          },
+          "mention_drop": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mention Drop"
+          },
+          "fit_summary": {
+            "type": "string",
+            "title": "Fit Summary",
+            "default": ""
+          },
+          "off_thesis": {
+            "type": "boolean",
+            "title": "Off Thesis",
+            "default": false
+          },
+          "off_thesis_reason": {
+            "type": "string",
+            "title": "Off Thesis Reason",
+            "default": ""
+          },
+          "est_purity_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Purity Pct"
+          },
+          "est_purity_segment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Purity Segment"
+          },
+          "est_purity_source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Purity Source Url"
+          },
+          "est_purity_basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Purity Basis"
+          },
+          "decision_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Reason"
+          },
+          "retired_source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired Source Url"
+          },
+          "lifecycle_alert": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LifecycleAlertOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seen_by_user": {
+            "type": "boolean",
+            "title": "Seen By User",
+            "default": false
+          },
+          "first_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Seen At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "segments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "context_role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContextRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conviction": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conviction"
+          },
+          "signed_off": {
+            "type": "boolean",
+            "title": "Signed Off",
+            "default": false
+          },
+          "authored_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Authorship"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cik"
+          },
+          "edgar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edgar Url"
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector"
+          },
+          "exchange": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "foreign_filer_form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Foreign Filer Form"
+          },
+          "business_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BusinessType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "business_supersector": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BusinessSupersector"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "instrument_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstrumentKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Symbol"
+          },
+          "listing_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listing Status"
+          },
+          "latest_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Price"
+          },
+          "latest_price_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Price Date"
+          },
+          "adv_20d_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adv 20D Usd"
+          },
+          "shares_outstanding": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares Outstanding"
+          },
+          "market_cap_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Cap Usd"
+          },
+          "cap_tier": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "nano",
+                  "micro",
+                  "small",
+                  "mid",
+                  "large",
+                  "mega"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Tier"
+          },
+          "cash_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Usd"
+          },
+          "quarterly_burn_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarterly Burn Usd"
+          },
+          "runway_months": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runway Months"
+          },
+          "runway_pips": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runway Pips"
+          },
+          "cash_generative": {
+            "type": "boolean",
+            "title": "Cash Generative",
+            "default": false
+          },
+          "dilution_overhang_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dilution Overhang Pct"
+          },
+          "dilution_pips": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dilution Pips"
+          },
+          "confirmed_purity_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Purity Pct"
+          },
+          "confirmed_purity_segment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Purity Segment"
+          },
+          "confirmed_purity_pips": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Purity Pips"
+          },
+          "confirmed_purity_source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Purity Source Url"
+          },
+          "other_cards": {
+            "items": {
+              "$ref": "#/components/schemas/OtherCardRefOut"
+            },
+            "type": "array",
+            "title": "Other Cards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "thesis_id",
+          "state",
+          "triage_tier",
+          "first_seen_at",
+          "updated_at"
+        ],
+        "title": "CandidateOut"
+      },
+      "CandidatePurityExtractOut": {
+        "properties": {
+          "candidate": {
+            "$ref": "#/components/schemas/CandidateOut"
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/ExtractionResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "candidate",
+          "extraction"
+        ],
+        "title": "CandidatePurityExtractOut"
+      },
+      "CandidateTransitionOut": {
+        "properties": {
+          "candidate": {
+            "$ref": "#/components/schemas/CandidateOut"
+          },
+          "ingest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromoteIngestRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "onboarding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromoteOnboardingRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "candidate"
+        ],
+        "title": "CandidateTransitionOut"
+      },
+      "CandidateTransitionRequest": {
+        "properties": {
+          "target_state": {
+            "type": "string",
+            "enum": [
+              "inbox",
+              "voting",
+              "silent",
+              "excluded",
+              "retired",
+              "unresolved"
+            ],
+            "title": "Target State"
+          },
+          "segments": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segments"
+          },
+          "context_role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContextRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conviction": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conviction"
+          },
+          "thesis_fit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thesis Fit"
+          },
+          "signed_off": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed Off"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "retired_source_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired Source Ref"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_state"
+        ],
+        "title": "CandidateTransitionRequest"
+      },
       "CapTier": {
         "type": "string",
         "enum": [
@@ -17062,6 +19581,62 @@
         ],
         "title": "CapTier",
         "description": "The five fixed market-cap bands, smallest first (the enum's order is the band order)."
+      },
+      "CardReadinessOut": {
+        "properties": {
+          "voting_count": {
+            "type": "integer",
+            "title": "Voting Count",
+            "default": 0
+          },
+          "silent_count": {
+            "type": "integer",
+            "title": "Silent Count",
+            "default": 0
+          },
+          "etf_count": {
+            "type": "integer",
+            "title": "Etf Count",
+            "default": 0
+          },
+          "priced_count": {
+            "type": "integer",
+            "title": "Priced Count",
+            "default": 0
+          },
+          "values_count": {
+            "type": "integer",
+            "title": "Values Count",
+            "default": 0
+          },
+          "purity_confirmed_count": {
+            "type": "integer",
+            "title": "Purity Confirmed Count",
+            "default": 0
+          },
+          "purity_estimated_count": {
+            "type": "integer",
+            "title": "Purity Estimated Count",
+            "default": 0
+          },
+          "catalysts_count": {
+            "type": "integer",
+            "title": "Catalysts Count",
+            "default": 0
+          },
+          "kill_criteria_count": {
+            "type": "integer",
+            "title": "Kill Criteria Count",
+            "default": 0
+          },
+          "onboarding_pending_count": {
+            "type": "integer",
+            "title": "Onboarding Pending Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "CardReadinessOut"
       },
       "Catalyst": {
         "properties": {
@@ -18955,6 +21530,334 @@
         ],
         "title": "ClockOut",
         "description": "The server's days, from one clock read in the market's zone."
+      },
+      "CommitBlueprintCardOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "terms_count": {
+            "type": "integer",
+            "title": "Terms Count",
+            "default": 0
+          },
+          "anchors_added": {
+            "type": "integer",
+            "title": "Anchors Added",
+            "default": 0
+          },
+          "ingest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromoteIngestRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "onboarding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromoteOnboardingRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "name"
+        ],
+        "title": "CommitBlueprintCardOut"
+      },
+      "CommitBlueprintCatalystIn": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Label"
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Kind",
+            "default": "macro"
+          },
+          "when_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "When Date"
+          },
+          "when_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "When Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "title": "CommitBlueprintCatalystIn"
+      },
+      "CommitBlueprintLinkIn": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Label"
+          },
+          "descriptor": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Descriptor",
+            "default": ""
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "bottleneck",
+              "ecosystem"
+            ],
+            "title": "Role",
+            "default": "direct"
+          },
+          "role_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Note"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/CommitBlueprintTermIn"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Terms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "title": "CommitBlueprintLinkIn"
+      },
+      "CommitBlueprintOut": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "single_card",
+              "playbook"
+            ],
+            "title": "Mode"
+          },
+          "playbook_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playbook Id"
+          },
+          "playbook_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playbook Name"
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/CommitBlueprintCardOut"
+            },
+            "type": "array",
+            "title": "Cards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "CommitBlueprintOut"
+      },
+      "CommitBlueprintRequest": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "single_card",
+              "playbook"
+            ],
+            "title": "Mode",
+            "default": "single_card"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name"
+          },
+          "narrative": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Narrative"
+          },
+          "playbook_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playbook Name"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/CommitBlueprintLinkIn"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Links"
+          },
+          "umbrella_terms": {
+            "items": {
+              "$ref": "#/components/schemas/CommitBlueprintTermIn"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Umbrella Terms"
+          },
+          "anchor_tickers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Anchor Tickers"
+          },
+          "anchor_etfs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Anchor Etfs"
+          },
+          "draft_catalysts": {
+            "items": {
+              "$ref": "#/components/schemas/CommitBlueprintCatalystIn"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Draft Catalysts"
+          },
+          "draft_kill_criteria": {
+            "items": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Draft Kill Criteria"
+          },
+          "existing_thesis_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Thesis Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "narrative"
+        ],
+        "title": "CommitBlueprintRequest"
+      },
+      "CommitBlueprintTermIn": {
+        "properties": {
+          "term": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Term"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/TermTier",
+            "default": "signal"
+          },
+          "scope_segment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Segment"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Source",
+            "default": "blueprint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "term"
+        ],
+        "title": "CommitBlueprintTermIn"
       },
       "CompanyValuesOut": {
         "properties": {
@@ -22661,6 +25564,34 @@
         "title": "DigestTriggerOut",
         "description": "A recorded insider trigger that carries the filing's accession, on one card: ``recorded_on`` = the first night\nin (P, N] the record shows it; ``live`` = it is on the card in effect (``null`` = that card could not be read)."
       },
+      "DiscoverRequest": {
+        "properties": {
+          "scope_segment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Segment"
+          },
+          "include_tail_sweep": {
+            "type": "boolean",
+            "title": "Include Tail Sweep",
+            "default": true
+          },
+          "force_fresh_sweep": {
+            "type": "boolean",
+            "title": "Force Fresh Sweep",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "DiscoverRequest"
+      },
       "DisplayBasis": {
         "properties": {
           "source": {
@@ -23049,6 +25980,31 @@
         "title": "DisplaySignalsResponse",
         "description": "Read-only per-name display indicators, re-derived from the bitemporal facts at ``asof``.\n\nDisplay-only tape context beside the call \u2014 NEVER a SignalEvent, never an input to the call,\nand never recorded: a day-varying field on the recorded domain CallCard would break the daily\ncron's ``record_if_changed`` idempotency (one appended calls row per night), so indicators ride\nthis compute-on-read endpoint instead. See ``docs/DISPLAY_SIGNALS.md``."
       },
+      "DraftCatalyst": {
+        "properties": {
+          "date_hint": {
+            "type": "string",
+            "title": "Date Hint",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "counting": {
+            "type": "boolean",
+            "title": "Counting",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "description"
+        ],
+        "title": "DraftCatalyst",
+        "description": "One draft milestone to watch \u2014 always non-counting until operator confirms."
+      },
       "DraftChainIn": {
         "properties": {
           "scope": {
@@ -23091,6 +26047,92 @@
         ],
         "title": "DraftCoverageOut",
         "description": "How much of the universe the draft's EFTS enumeration actually covered (the #9 rule-2/3 instrument on\nthe wire): a sub-threshold gap used to pass looking complete (logged only); now the pages fetched vs\nattempted \u2014 and the TERMS whose pages are still missing \u2014 ride every draft to the operator. RUN state,\ndisplay-only, never persisted."
+      },
+      "DraftJobOut": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "job_kind": {
+            "type": "string",
+            "title": "Job Kind"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage"
+          },
+          "progress_json": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Progress Json"
+          },
+          "result_json": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Json"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "thesis_id",
+          "job_kind",
+          "status",
+          "stage",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "DraftJobOut"
       },
       "DraftJobRef": {
         "properties": {
@@ -25687,6 +28729,52 @@
         ],
         "title": "EtfTrendRowOut",
         "description": "Panel 4, one fund: the Cockpit's price readings (30-day return, distance from the 50- and 200-day\naverages, 20-day relative volume, position in the 52-week range, 0 low to 100 high)."
+      },
+      "EtfWeightOut": {
+        "properties": {
+          "etf_ticker": {
+            "type": "string",
+            "title": "Etf Ticker"
+          },
+          "pct_val": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Val"
+          },
+          "report_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Date"
+          },
+          "source_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Ref"
+          }
+        },
+        "type": "object",
+        "required": [
+          "etf_ticker"
+        ],
+        "title": "EtfWeightOut"
       },
       "EtfsOut": {
         "properties": {
@@ -29055,6 +32143,67 @@
         "title": "FundTapeCountsOut",
         "description": "The whole window's counts (always the full window, whatever ``matched_only`` hides): the UI's \"N more\"."
       },
+      "GardenerCheckOut": {
+        "properties": {
+          "theses_scanned": {
+            "type": "integer",
+            "title": "Theses Scanned",
+            "default": 0
+          },
+          "lifecycle_events_detected": {
+            "type": "integer",
+            "title": "Lifecycle Events Detected",
+            "default": 0
+          },
+          "lifecycle_alerts_written": {
+            "type": "integer",
+            "title": "Lifecycle Alerts Written",
+            "default": 0
+          },
+          "mention_drops_detected": {
+            "type": "integer",
+            "title": "Mention Drops Detected",
+            "default": 0
+          },
+          "mention_drops_written": {
+            "type": "integer",
+            "title": "Mention Drops Written",
+            "default": 0
+          },
+          "entrants_detected": {
+            "type": "integer",
+            "title": "Entrants Detected",
+            "default": 0
+          },
+          "entrants_written": {
+            "type": "integer",
+            "title": "Entrants Written",
+            "default": 0
+          },
+          "radar_matches_detected": {
+            "type": "integer",
+            "title": "Radar Matches Detected",
+            "default": 0
+          },
+          "radar_matches_written": {
+            "type": "integer",
+            "title": "Radar Matches Written",
+            "default": 0
+          },
+          "skipped_cache_miss": {
+            "type": "integer",
+            "title": "Skipped Cache Miss",
+            "default": 0
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "GardenerCheckOut"
+      },
       "Grade": {
         "type": "string",
         "enum": [
@@ -30557,6 +33706,26 @@
         ],
         "title": "IdeaTimelineSegmentOut",
         "description": "One run of the same recorded state. ``verdict`` = its first night's; ``end`` is exclusive (the next\nrun's first night, or today for the current run); ``days`` = ``end - start`` in calendar days."
+      },
+      "InboxCountsOut": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "unseen_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Unseen Counts"
+          }
+        },
+        "type": "object",
+        "title": "InboxCountsOut"
       },
       "IngestJobResultOut": {
         "properties": {
@@ -33650,6 +36819,145 @@
         "title": "LeadersOut",
         "description": "The whole page in one view. ``names`` = every company on at least one list, in the several-lists order\n(the number of lists, then the 30D return); ``several`` = those on ``multi_min_lists`` or more; ``lists`` =\neach list's names in its default order and its no-reading count; ``insider_groups`` by names with buys,\nthen share; ``flagged`` = the companies in view left out of every list and group for a flagged price\nhistory, by ticker. The counts are the work shown on its quiet line; the rule dials ride along. ``cache`` /\n``compute_ms`` = whether the heavy read was served from the shared dashboard cache and how long it took\nwhen it ran."
       },
+      "LifecycleAlertOut": {
+        "properties": {
+          "event_kind": {
+            "type": "string",
+            "title": "Event Kind"
+          },
+          "form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form"
+          },
+          "accession": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accession"
+          },
+          "filed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filed"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "source_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Ref"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_kind"
+        ],
+        "title": "LifecycleAlertOut"
+      },
+      "LinkMutationRequest": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "rename",
+              "reorder",
+              "remove"
+            ],
+            "title": "Action"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "new_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Label"
+          },
+          "descriptor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Descriptor"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "LinkMutationRequest"
+      },
       "LocatedPassage": {
         "properties": {
           "kind": {
@@ -34034,6 +37342,39 @@
         ],
         "title": "MapMembershipOut",
         "description": "One basket row of a drawn company: its card, the ticker it carries there (the Cockpit's ``?name=`` key),\nits link (``null`` = Unsegmented) and whether the row is Context or Bench (``silent``: it never counts\ntoward a call; the page shows it only when asked)."
+      },
+      "MarkSeenOut": {
+        "properties": {
+          "updated_count": {
+            "type": "integer",
+            "title": "Updated Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "MarkSeenOut"
+      },
+      "MarkSeenRequest": {
+        "properties": {
+          "candidate_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Ids"
+          }
+        },
+        "type": "object",
+        "title": "MarkSeenRequest"
       },
       "MarketMapOut": {
         "properties": {
@@ -36493,6 +39834,36 @@
         ],
         "title": "OperatorSpanOut",
         "description": "An off-record take\u2192close span (answering no armed episode), with the stance FROZEN on the\ntake row at logging time. ``override`` = entered while the platform said not-armed \u2014 the\ngate's logged override, now carrying its outcome."
+      },
+      "OtherCardRefOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "thesis_name": {
+            "type": "string",
+            "title": "Thesis Name"
+          },
+          "segment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "thesis_name"
+        ],
+        "title": "OtherCardRefOut"
       },
       "OverlapCardOut": {
         "properties": {
@@ -40378,6 +43749,710 @@
         "title": "PlatformVersionOut",
         "description": "Every stored version, oldest first; ``set_aside`` = an undone approve or correct wrote it, so every read\nskips it."
       },
+      "PlaybookCardIn": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 500.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "role_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id"
+        ],
+        "title": "PlaybookCardIn"
+      },
+      "PlaybookCardSummaryOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State",
+            "default": "incubating"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/Verdict",
+            "default": "watching"
+          },
+          "grade": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Grade"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position",
+            "default": 0
+          },
+          "role_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Note"
+          },
+          "voting_count": {
+            "type": "integer",
+            "title": "Voting Count",
+            "default": 0
+          },
+          "silent_count": {
+            "type": "integer",
+            "title": "Silent Count",
+            "default": 0
+          },
+          "etf_count": {
+            "type": "integer",
+            "title": "Etf Count",
+            "default": 0
+          },
+          "inbox_count": {
+            "type": "integer",
+            "title": "Inbox Count",
+            "default": 0
+          },
+          "inbox_unseen_count": {
+            "type": "integer",
+            "title": "Inbox Unseen Count",
+            "default": 0
+          },
+          "return_1w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return 1W"
+          },
+          "return_1m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return 1M"
+          },
+          "armed_count": {
+            "type": "integer",
+            "title": "Armed Count",
+            "default": 0
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "name"
+        ],
+        "title": "PlaybookCardSummaryOut"
+      },
+      "PlaybookCatalystOut": {
+        "properties": {
+          "catalyst_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Catalyst Id"
+          },
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "thesis_name": {
+            "type": "string",
+            "title": "Thesis Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "when_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "When Date"
+          },
+          "when_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "When Label"
+          },
+          "counts": {
+            "type": "boolean",
+            "title": "Counts",
+            "default": false
+          },
+          "grade": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "core",
+                  "flip"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grade"
+          }
+        },
+        "type": "object",
+        "required": [
+          "catalyst_id",
+          "thesis_id",
+          "thesis_name",
+          "label",
+          "kind"
+        ],
+        "title": "PlaybookCatalystOut"
+      },
+      "PlaybookCompanyCardBadgeOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "thesis_name": {
+            "type": "string",
+            "title": "Thesis Name"
+          },
+          "segment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment"
+          },
+          "silent": {
+            "type": "boolean",
+            "title": "Silent",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "thesis_name"
+        ],
+        "title": "PlaybookCompanyCardBadgeOut"
+      },
+      "PlaybookCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name"
+          },
+          "narrative": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Narrative",
+            "default": ""
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybookCardIn"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Cards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "PlaybookCreateRequest"
+      },
+      "PlaybookDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "narrative": {
+            "type": "string",
+            "title": "Narrative",
+            "default": ""
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "default": false
+          },
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "total_inbox_count": {
+            "type": "integer",
+            "title": "Total Inbox Count",
+            "default": 0
+          },
+          "total_unseen_inbox": {
+            "type": "integer",
+            "title": "Total Unseen Inbox",
+            "default": 0
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybookCardSummaryOut"
+            },
+            "type": "array",
+            "title": "Cards"
+          },
+          "universe": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybookUniverseCompanyOut"
+            },
+            "type": "array",
+            "title": "Universe"
+          },
+          "etf_sleeves": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybookEtfSleeveOut"
+            },
+            "type": "array",
+            "title": "Etf Sleeves"
+          },
+          "catalysts": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybookCatalystOut"
+            },
+            "type": "array",
+            "title": "Catalysts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "asof",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PlaybookDetailOut"
+      },
+      "PlaybookEtfSleeveOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "latest_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Price"
+          },
+          "return_1w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return 1W"
+          },
+          "return_1m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return 1M"
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybookCompanyCardBadgeOut"
+            },
+            "type": "array",
+            "title": "Cards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "ticker"
+        ],
+        "title": "PlaybookEtfSleeveOut"
+      },
+      "PlaybookListItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "narrative": {
+            "type": "string",
+            "title": "Narrative",
+            "default": ""
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "default": false
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "total_inbox_count": {
+            "type": "integer",
+            "title": "Total Inbox Count",
+            "default": 0
+          },
+          "total_unseen_inbox": {
+            "type": "integer",
+            "title": "Total Unseen Inbox",
+            "default": 0
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybookCardSummaryOut"
+            },
+            "type": "array",
+            "title": "Cards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PlaybookListItemOut"
+      },
+      "PlaybookSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "narrative": {
+            "type": "string",
+            "title": "Narrative",
+            "default": ""
+          },
+          "card_count": {
+            "type": "integer",
+            "title": "Card Count",
+            "default": 0
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "role_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Note"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PlaybookSummaryOut"
+      },
+      "PlaybookUniverseCompanyOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector"
+          },
+          "business_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BusinessType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "instrument_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstrumentKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latest_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Price"
+          },
+          "return_1w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return 1W"
+          },
+          "return_1m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return 1M"
+          },
+          "confirmed_purity_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Purity Pct"
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybookCompanyCardBadgeOut"
+            },
+            "type": "array",
+            "title": "Cards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "ticker"
+        ],
+        "title": "PlaybookUniverseCompanyOut"
+      },
+      "PlaybookUpdateRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "narrative": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative"
+          },
+          "cards": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlaybookCardIn"
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cards"
+          }
+        },
+        "type": "object",
+        "title": "PlaybookUpdateRequest"
+      },
       "PooledReport": {
         "properties": {
           "n_episodes": {
@@ -40622,6 +44697,83 @@
         ],
         "title": "PriceIngestOut",
         "description": "The per-security price pull's receipt (the finalize screen's decoupled price leg): how many EOD\nbars appended (0 = already current \u2014 the ingest is incremental), how many overlap bars were\nRE-VERSIONED (a source restatement, e.g. a split re-base \u2014 the exceptional path; source-strategy\nOption A), and the latest bar now on file."
+      },
+      "ProbeTermsOut": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/TermProbeItemOut"
+            },
+            "type": "array",
+            "title": "Results"
+          },
+          "updated_terms": {
+            "type": "integer",
+            "title": "Updated Terms",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ProbeTermsOut"
+      },
+      "ProbeTermsRequest": {
+        "properties": {
+          "terms": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Terms"
+          },
+          "persist": {
+            "type": "boolean",
+            "title": "Persist",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "ProbeTermsRequest"
+      },
+      "ProbedTermOut": {
+        "properties": {
+          "term": {
+            "type": "string",
+            "title": "Term"
+          },
+          "recommended_tier": {
+            "$ref": "#/components/schemas/TermTier"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "blueprint"
+          },
+          "probe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TermProbeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "term",
+          "recommended_tier"
+        ],
+        "title": "ProbedTermOut",
+        "description": "One editable term chip inside a Thesis Blueprint, carrying live EFTS probe telemetry."
       },
       "ProduceTermsRequest": {
         "properties": {
@@ -42636,6 +46788,20 @@
         "title": "RecordedTriggerOut",
         "description": "One entry trigger the recorded card fired, cut to its identity (the sources stay on the live call)."
       },
+      "ReplaceTermsRequest": {
+        "properties": {
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/TermWriteIn"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Terms"
+          }
+        },
+        "type": "object",
+        "title": "ReplaceTermsRequest"
+      },
       "ResolveEtfRequest": {
         "properties": {
           "ticker": {
@@ -43561,6 +47727,56 @@
         ],
         "title": "RotationWindowOut",
         "description": "One return window of a group: the median over the names priced for it (``null`` when fewer than\n``min_priced`` are), ``n`` priced, ``up`` of them with a positive return, ``above_spy`` of them beating\nSPY's own return (``null`` without one). ``tone`` marks a median in the top / bottom 10% of the groups in\nthis view."
+      },
+      "SampleFilingOut": {
+        "properties": {
+          "form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form"
+          },
+          "filed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filed"
+          },
+          "accession": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accession"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "title": "SampleFilingOut"
       },
       "SavedRunSummary": {
         "properties": {
@@ -45885,6 +50101,101 @@
         "title": "SpacMatchOut",
         "description": "One thesis's term-set hits against one radar filing (SPAC Radar, slice 2) \u2014 a RECOMMENDATION\n(INVARIANTS #10): display-only provenance, it changes nothing until the operator clicks an\naction. The matched term STRINGS by tier (the ``matched_terms`` idiom); ``truncated`` = the\ndocument was capped before matching (no silent caps \u2014 a cap must never read as \"no match\")."
       },
+      "SpinOutRequest": {
+        "properties": {
+          "segment_label": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Segment Label"
+          },
+          "new_card_name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "New Card Name"
+          },
+          "new_card_narrative": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "New Card Narrative",
+            "default": ""
+          },
+          "playbook_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playbook Id"
+          },
+          "playbook_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playbook Name"
+          },
+          "remove_from_source": {
+            "type": "boolean",
+            "title": "Remove From Source",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "segment_label",
+          "new_card_name"
+        ],
+        "title": "SpinOutRequest"
+      },
+      "SpinOutResponseOut": {
+        "properties": {
+          "source_thesis": {
+            "$ref": "#/components/schemas/ThesisDetail"
+          },
+          "new_thesis": {
+            "$ref": "#/components/schemas/ThesisDetail"
+          },
+          "playbook_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Playbook Id"
+          },
+          "playbook_name": {
+            "type": "string",
+            "title": "Playbook Name"
+          },
+          "moved_security_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Moved Security Ids"
+          },
+          "moved_terms": {
+            "type": "integer",
+            "title": "Moved Terms",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_thesis",
+          "new_thesis",
+          "playbook_id",
+          "playbook_name"
+        ],
+        "title": "SpinOutResponseOut"
+      },
       "SplitTableInfo": {
         "properties": {
           "rows": {
@@ -45944,6 +50255,26 @@
         "title": "State",
         "description": "Thesis lifecycle (a loop, not a ratchet)."
       },
+      "SuggestedEtf": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ticker"
+        ],
+        "title": "SuggestedEtf",
+        "description": "One suggested thematic ETF for N-PORT overlap and monitoring."
+      },
       "TableCounts": {
         "properties": {
           "rows_in": {
@@ -46002,6 +50333,92 @@
         "title": "TermEdit",
         "description": "One operator-edited term in the manual save (``PUT .../terms/edit``). The operator owns ``term`` +\n``tier``; ``authored_by`` is NOT in the body \u2014 the server stamps it by diffing against the stored set (a\nnaive client must not be able to mark a term ``operator_edited`` and freeze it against regenerate)."
       },
+      "TermProbeItemOut": {
+        "properties": {
+          "term": {
+            "type": "string",
+            "title": "Term"
+          },
+          "probe": {
+            "$ref": "#/components/schemas/TermProbeOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "term",
+          "probe"
+        ],
+        "title": "TermProbeItemOut"
+      },
+      "TermProbeOut": {
+        "properties": {
+          "total_hits": {
+            "type": "integer",
+            "title": "Total Hits"
+          },
+          "in_master_count": {
+            "type": "integer",
+            "title": "In Master Count"
+          },
+          "operating_hits": {
+            "type": "integer",
+            "title": "Operating Hits"
+          },
+          "non_operating_hits": {
+            "type": "integer",
+            "title": "Non Operating Hits"
+          },
+          "operating_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operating Ratio"
+          },
+          "will_cap_signal": {
+            "type": "boolean",
+            "title": "Will Cap Signal",
+            "default": false
+          },
+          "will_cap_broad": {
+            "type": "boolean",
+            "title": "Will Cap Broad",
+            "default": false
+          },
+          "sample_tickers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sample Tickers"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "total_hits",
+          "in_master_count",
+          "operating_hits",
+          "non_operating_hits"
+        ],
+        "title": "TermProbeOut",
+        "description": "Serializable pre-flight EFTS metrics attached to a blueprint term."
+      },
       "TermSetEntry": {
         "properties": {
           "term": {
@@ -46044,6 +50461,42 @@
         ],
         "title": "TermTier",
         "description": "A discovery keyword's tier in the thesis's persisted term set \u2014 the precision filter's INPUT.\n\nSIGNAL = a discriminating compound / drug / mechanism token; a single EFTS hit PLACES a company.\nBROAD = a collision-prone abbreviation or disease/indication term; counts only toward the >=2-distinct\nrule, never places alone. The thesis OWNS this tiering (a deterministic guard sets the default; the\noperator overrides later) and discovery READS it \u2014 the \"is this discriminating?\" decision is OFF the LLM."
+      },
+      "TermWriteIn": {
+        "properties": {
+          "term": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Term"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/TermTier",
+            "default": "signal"
+          },
+          "scope_segment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Segment"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Source",
+            "default": "operator"
+          }
+        },
+        "type": "object",
+        "required": [
+          "term"
+        ],
+        "title": "TermWriteIn"
       },
       "ThesisDetail": {
         "properties": {
@@ -46291,6 +50744,91 @@
         ],
         "title": "ThesisSummary",
         "description": "Lightweight list item for the Board (the full thesis comes from GET /theses/{id})."
+      },
+      "ThesisTermOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "term": {
+            "type": "string",
+            "title": "Term"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/TermTier"
+          },
+          "scope_segment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Segment"
+          },
+          "authored_by": {
+            "type": "string",
+            "title": "Authored By"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "last_probe_hits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Probe Hits"
+          },
+          "last_probe_op_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Probe Op Ratio"
+          },
+          "last_probe_sample_tickers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Last Probe Sample Tickers"
+          },
+          "last_probe_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Probe At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "term",
+          "tier",
+          "authored_by",
+          "source"
+        ],
+        "title": "ThesisTermOut"
       },
       "TickerLookupCapOut": {
         "properties": {
@@ -51266,6 +55804,39 @@
         ],
         "title": "WorkbenchScored",
         "description": "The Workbench scored read for a thesis: its value-chain segments + the scored members (the UI groups\nby `member.segment`). Re-derived on read \u2014 never persisted."
+      },
+      "WorkspaceOverlapCardOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "thesis_name": {
+            "type": "string",
+            "title": "Thesis Name"
+          },
+          "matched_tickers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Tickers"
+          },
+          "matched_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Terms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "thesis_name"
+        ],
+        "title": "WorkspaceOverlapCardOut"
       }
     }
   }

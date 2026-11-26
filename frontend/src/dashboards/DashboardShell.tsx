@@ -18,9 +18,9 @@ type Props = {
   asof: string;
   onAsofChange: (v: string) => void;
   onSelectThesis: DashboardProps["onSelectThesis"];
-  /** The lit top-nav item: "home" when this is the home dashboard at `/`, else the Dashboards menu (a
-   *  dashboard at /dashboards/<slug>, the home one included). */
-  navKey?: "home" | "dashboards";
+  /** The lit top-nav item: "home" when this is the home dashboard at `/`, "build" when Cockpit is in
+   *  Build Studio mode, else the Dashboards menu. */
+  navKey?: "home" | "dashboards" | "build";
 };
 
 export function DashboardShell({

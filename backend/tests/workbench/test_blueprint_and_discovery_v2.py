@@ -1,0 +1,862 @@
+"""Pure unit tests (no DB, no network) for EFTS metadata upgrade, 20-F/40-F purity extraction,
+term_set boilerplate guard, term_probe, Thesis Blueprint, filing-grounded synthesis, and discovery_v2.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any
+from uuid import uuid4
+
+import pytest
+
+from domain.enums import InstrumentKind, TermTier
+from domain.extraction import Tier
+from domain.market_time import market_today
+from domain.scopes import DATA_TENANT_ID
+from domain.security import Security
+from domain.thesis import Segment, TermSetEntry, Thesis
+from ingest.edgar import extract as ex
+from ingest.edgar.fulltext import (
+    _cache_key,
+    discover,
+    filing_archive_url,
+    is_operating_form,
+)
+from llm.blueprint import (
+    GroundingInput,
+    draft_blueprint,
+    ground_candidates,
+    sanitize_no_numbers,
+)
+from llm.client import LLMUnavailable
+from llm.prompt_loader import load_prompt
+from workbench import blueprint as wb_blueprint
+from workbench import discovery_v2, term_probe
+from workbench.discovery_v2 import CandidateSignals, run_multinet_discovery, stratify_tier
+from workbench.research_runner import reset_state as reset_research_state
+from workbench.term_set import assign_tier
+
+# ---------------------------------------------------------------------------------------------------------
+# 1. EFTS fulltext.py metadata upgrade (zero extra HTTP requests, 100% backward-compatible)
+# ---------------------------------------------------------------------------------------------------------
+
+
+class _FakeEfts:
+    def __init__(self, pages: dict[str, dict[str, Any]], *, fail: set[str] | None = None) -> None:
+        self.pages = pages
+        self.fail = set(fail or ())
+        self.calls: list[str] = []
+        self.allow_live = False
+
+    def get_json(self, url: str, cache_key: str, *, validate: Any = None) -> dict[str, Any]:
+        self.calls.append(cache_key)
+        if cache_key in self.fail:
+            raise RuntimeError(f"boom {cache_key}")
+        return self.pages.get(cache_key, {"hits": {"total": {"value": 0}, "hits": []}})
+
+
+def test_fulltext_parses_filing_metadata_and_prefers_operating_sample_filings():
+    cik = "0001816590"
+    dn = "COMPASS Pathways plc  (CMPS)  (CIK 0001816590)"
+    pages = {
+        _cache_key("psilocybin", 0): {
+            "hits": {
+                "total": {"value": 4},
+                "hits": [
+                    {
+                        "_source": {
+                            "ciks": [cik],
+                            "display_names": [dn],
+                            "form": "424B2",
+                            "file_date": "2026-05-01",
+                            "adsh": "0001816590-26-000040",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik],
+                            "display_names": [dn],
+                            "form": "10-K",
+                            "file_date": "2026-03-15",
+                            "adsh": "0001816590-26-000010",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik],
+                            "display_names": [dn],
+                            "form": "10-Q",
+                            "file_date": "2026-04-20",
+                            "adsh": "0001816590-26-000025",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik],
+                            "display_names": [dn],
+                            "form": "8-K/A",
+                            "file_date": "2026-02-01",
+                            "adsh": "0001816590-26-000005",
+                        }
+                    },
+                ],
+            }
+        }
+    }
+    run = discover(_FakeEfts(pages), ["psilocybin"])
+    f = run.filers[cik]
+    assert f.hit_count == 4
+    assert f.operating_hits == 3
+    assert f.non_operating_hits == 1
+    assert f.forms == {"424B2", "10-K", "10-Q", "8-K/A"}
+    assert f.latest_filing_date == "2026-05-01"
+    assert f.latest_form == "424B2"
+    assert len(f.sample_filings) == 3
+    # Operating forms sort ahead of 424B2, newest first among operating forms.
+    assert [s["form"] for s in f.sample_filings] == ["10-Q", "10-K", "8-K/A"]
+    assert f.sample_filings[0]["url"] == filing_archive_url(cik, "0001816590-26-000025")
+    assert is_operating_form("10-K/A")
+    assert not is_operating_form("424B2")
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 2. 20-F / 40-F annual purity extraction (legacy default preserved + Build Studio opt-in)
+# ---------------------------------------------------------------------------------------------------------
+
+
+class _FakeAnnualEdgar:
+    def __init__(self, subs: dict[str, Any], docs: dict[str, str]) -> None:
+        self._subs = subs
+        self._docs = docs
+        self.text_reads: list[str] = []
+
+    def get_json(self, url: str, cache_key: str, *, validate: Any = None) -> dict[str, Any]:
+        if cache_key.startswith("submissions/"):
+            return self._subs
+        raise KeyError(cache_key)
+
+    def get_text(self, url: str, cache_key: str) -> str:
+        self.text_reads.append(cache_key)
+        for accn, body in self._docs.items():
+            if accn in cache_key:
+                return body
+        raise KeyError(cache_key)
+
+
+def test_annual_purity_opt_in_locates_20f_segment_and_item4_while_default_stays_not_covered():
+    cik = 1816590
+    accn = "0001816590-26-000123"
+    subs = {
+        "cik": str(cik),
+        "filings": {
+            "recent": {
+                "form": ["20-F"],
+                "accessionNumber": [accn],
+                "primaryDocument": ["cmps-20f.htm"],
+                "filingDate": ["2026-03-20"],
+                "reportDate": ["2025-12-31"],
+            }
+        },
+    }
+    doc = (
+        "<html><body>"
+        "Item 4. Information on the Company. We are a clinical-stage biotechnology company developing "
+        "synthetic psilocybin therapies for treatment-resistant depression. "
+        "Note 18 Reportable Segment Information: Psychedelic Therapeutics segment revenue was $125,000 "
+        "thousand out of $150,000 thousand total consolidated revenue."
+        "</body></html>"
+    )
+    client = _FakeAnnualEdgar(subs, {accn: doc})
+
+    legacy = ex.extract_purity_for_security(client, cik)
+    assert legacy.facts == [] and legacy.empty_reason == "purity-not-covered"
+    assert client.text_reads == []
+
+    annual = ex.extract_annual_purity_for_security(client, cik)
+    assert annual.empty_reason is None
+    assert len(annual.facts) == 1
+    pu = annual.facts[0]
+    assert pu.fact_type == "revenue_mix"
+    assert pu.tier is Tier.HUMAN and pu.value is None
+    assert pu.source == "20-f-segment"
+    assert any(p.kind == "segment" for p in pu.located_passages)
+    assert any(p.kind == "business-description" for p in pu.located_passages)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 3. term_set universal SEC boilerplate & prompt wording alignment
+# ---------------------------------------------------------------------------------------------------------
+
+
+def test_term_set_drops_universal_sec_boilerplate_and_prompts_drop_two_keyword_rule():
+    for noise in (
+        "risk factors",
+        "forward-looking statements",
+        "working capital",
+        "operating expenses",
+        "material adverse effect",
+        "securities and exchange commission",
+    ):
+        assert assign_tier(noise) is None
+    assert assign_tier("psilocybin") is TermTier.BROAD
+    assert assign_tier("small modular reactor") is TermTier.BROAD
+
+    kw_prompt = load_prompt("keyword_gen").lower()
+    tr_prompt = load_prompt("tier_recommend").lower()
+    for prompt in (kw_prompt, tr_prompt):
+        assert "at least 2 keywords" not in prompt
+        assert "2-keyword rule" not in prompt
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 4. Pre-flight EFTS term probe (shared cache key, operating ratio, caps, fail-open)
+# ---------------------------------------------------------------------------------------------------------
+
+
+def test_term_probe_uses_fulltext_cache_key_and_computes_metrics_fail_open(monkeypatch):
+    sid_a, sid_b = uuid4(), uuid4()
+    cik_a, cik_b = "0000000001", "0000000002"
+    pages = {
+        _cache_key("psilocybin", 0): {
+            "hits": {
+                "total": {"value": 6200, "relation": "eq"},
+                "hits": [
+                    {
+                        "_source": {
+                            "ciks": [cik_a],
+                            "display_names": [f"Alpha Co  (ALFA)  (CIK {cik_a})"],
+                            "form": "10-K",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik_b],
+                            "display_names": [f"Beta Co  (BETA)  (CIK {cik_b})"],
+                            "form": "424B2",
+                        }
+                    },
+                ],
+            },
+            "aggregations": {
+                "form_filter": {
+                    "buckets": [
+                        {"key": "10-K", "doc_count": 30},
+                        {"key": "10-Q", "doc_count": 50},
+                        {"key": "424B2", "doc_count": 20},
+                    ],
+                    "sum_other_doc_count": 0,
+                }
+            },
+        }
+    }
+    monkeypatch.setattr(
+        term_probe.master,
+        "ids_for_ciks",
+        lambda conn, ciks, tenant_id=DATA_TENANT_ID: {
+            c: m for c, m in {cik_a: sid_a, cik_b: sid_b}.items() if c in set(ciks)
+        },
+    )
+    monkeypatch.setattr(
+        term_probe.master,
+        "get_many",
+        lambda conn, ids, tenant_id=DATA_TENANT_ID: {
+            sid_a: Security(
+                id=sid_a, tenant_id=DATA_TENANT_ID, ticker="ALFA", name="Alpha Co", cik=cik_a
+            ),
+            sid_b: Security(
+                id=sid_b, tenant_id=DATA_TENANT_ID, ticker="BETA", name="Beta Co", cik=cik_b
+            ),
+        },
+    )
+
+    fake = _FakeEfts(pages, fail={_cache_key("broken_term", 0)})
+    results = term_probe.probe_terms(object(), fake, ["psilocybin", "broken_term"])  # type: ignore[arg-type]
+    assert fake.calls == [_cache_key("psilocybin", 0), _cache_key("broken_term", 0)]
+
+    ok, bad = results
+    assert ok.error is None
+    assert ok.total_hits == 6200
+    assert ok.in_master_count == 2
+    assert ok.operating_hits == 80 and ok.non_operating_hits == 20
+    assert ok.operating_ratio == pytest.approx(0.8)
+    assert ok.will_cap_signal is True
+    assert ok.will_cap_broad is True
+    assert ok.sample_tickers == ["ALFA", "BETA"]
+
+    assert bad.error is not None
+    assert bad.total_hits == 0
+    assert bad.operating_ratio is None
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 5. llm/blueprint.py: sanitize_no_numbers, draft_blueprint, ground_candidates
+# ---------------------------------------------------------------------------------------------------------
+
+
+def test_sanitize_no_numbers_strips_financial_figures_and_bare_digits():
+    raw = "Generates $450M revenue (72.5% margin) trading at 14.5x EBITDA with 18 months runway."
+    cleaned = sanitize_no_numbers(raw)
+    assert not any(ch.isdigit() for ch in cleaned)
+    assert "$" not in cleaned and "%" not in cleaned
+    assert "Generates" in cleaned and "EBITDA" in cleaned
+
+
+class _FakeResearchLlm:
+    def __init__(self, reply: str | Exception | None) -> None:
+        self.reply = reply
+        self.tools_seen: list[dict[str, Any]] = []
+
+    def research(self, *, system: str, user: str, tool: dict[str, Any]) -> str | None:
+        self.tools_seen.append(tool)
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
+
+
+class _FakeStructuredLlm:
+    def __init__(self, reply: dict[str, Any] | Exception | None) -> None:
+        self.reply = reply
+        self.calls: list[dict[str, Any]] = []
+
+    def draft_structured(
+        self, *, system: str, user: str, tool: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        self.calls.append({"system": system, "user": user, "tool": tool})
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
+
+
+def test_draft_blueprint_enforces_no_numbers_non_counting_and_web_budget():
+    research = _FakeResearchLlm("Key bottleneck is synthetic GMP API manufacturing.")
+    decompose = _FakeStructuredLlm(
+        {
+            "links": [
+                {
+                    "label": "Clinical Developers",
+                    "descriptor": "Drug sponsors with $500M TAM",
+                    "role": "direct",
+                    "why_capital_rotates": "First wave draws 80% of inflows on readout catalysts.",
+                    "suggested_terms": [
+                        {
+                            "term": "5-MeO-DMT",
+                            "recommended_tier": "signal",
+                            "reason": "Specific compound with 12 filers",
+                        }
+                    ],
+                },
+                {
+                    "label": "GMP API Synthesis",
+                    "descriptor": "Controlled substance contract manufacturers",
+                    "role": "bottleneck",
+                    "why_capital_rotates": "DEA quota bottleneck drives pricing power.",
+                    "suggested_terms": [
+                        {
+                            "term": "psilocybin synthesis",
+                            "recommended_tier": "signal",
+                            "reason": "Rare manufacturing disclosure",
+                        }
+                    ],
+                },
+                {
+                    "label": "Clinic Networks",
+                    "descriptor": "Interventional psychiatry clinics",
+                    "role": "ecosystem",
+                    "why_capital_rotates": "Reimbursement expands outpatient volume.",
+                    "suggested_terms": [
+                        {
+                            "term": "esketamine clinic",
+                            "recommended_tier": "broad",
+                            "reason": "Adjacent clinic infrastructure",
+                        }
+                    ],
+                },
+            ],
+            "umbrella_terms": [
+                {"term": "psilocybin", "recommended_tier": "signal", "reason": "Core molecule"},
+                {
+                    "term": "psychedelic therapy",
+                    "recommended_tier": "broad",
+                    "reason": "Category phrase",
+                },
+            ],
+            "suggested_etfs": [{"ticker": "psil", "reason": "Tracks 20 psychedelic equities"}],
+            "draft_catalysts": [
+                {
+                    "date_hint": "Upcoming review",
+                    "description": "FDA advisory committee vote worth $2B",
+                }
+            ],
+            "draft_kill_criteria": ["DEA blocks Schedule III rescheduling by 2028"],
+        }
+    )
+
+    prop = draft_blueprint(research, decompose, "Psychedelic clinical legalization wave")
+    assert prop is not None
+    assert prop.web_research_status == "ran"
+    assert research.tools_seen[0]["max_uses"] <= 3
+    assert len(prop.links) == 3
+    # Terms keep chemical digits ("5-MeO-DMT"), while all prose is stripped of numbers.
+    assert prop.links[0].suggested_terms[0].term == "5-MeO-DMT"
+    assert not any(c.isdigit() for c in prop.links[0].descriptor)
+    assert not any(c.isdigit() for c in prop.links[0].why_capital_rotates)
+    assert not any(c.isdigit() for c in prop.links[0].suggested_terms[0].reason)
+    assert prop.suggested_etfs[0].ticker == "PSIL"
+    assert not any(c.isdigit() for c in prop.suggested_etfs[0].reason)
+    assert prop.draft_catalysts[0].counting is False
+    assert not any(c.isdigit() for c in prop.draft_catalysts[0].description)
+    assert not any(c.isdigit() for c in prop.draft_kill_criteria[0])
+
+
+def test_draft_blueprint_fails_open_when_web_search_unavailable():
+    research = _FakeResearchLlm(LLMUnavailable("no key"))
+    decompose = _FakeStructuredLlm(
+        {
+            "links": [
+                {
+                    "label": "Core Link",
+                    "descriptor": "Direct operators",
+                    "role": "direct",
+                    "why_capital_rotates": "Direct leverage to adoption.",
+                    "suggested_terms": [],
+                }
+            ],
+            "umbrella_terms": [
+                {"term": "psilocybin", "recommended_tier": "signal", "reason": "Core"}
+            ],
+            "suggested_etfs": [],
+            "draft_catalysts": [],
+            "draft_kill_criteria": [],
+        }
+    )
+    prop = draft_blueprint(research, decompose, "Psychedelic legalization")
+    assert prop is not None
+    assert prop.web_research_status == "skipped"
+
+
+def test_ground_candidates_enforces_no_numbers_word_cap_and_segment_excerpt_gate():
+    llm = _FakeStructuredLlm(
+        {
+            "candidates": [
+                {
+                    "ref": 1,
+                    "fit_summary": (
+                        "Clinical developer of psilocybin therapies with $250M cash and 80% pure exposure "
+                        "targeting treatment resistant depression across multiple late stage trials worldwide today."
+                    ),
+                    "off_thesis": False,
+                    "purity_grounded": True,
+                    "est_purity_pct": 83.33,
+                    "est_purity_segment": "Psychedelic Therapeutics",
+                    "est_purity_reason": "Psychedelic Therapeutics $125M of $150M total revenue.",
+                },
+                {
+                    "ref": 2,
+                    "fit_summary": "Regulated electric utility with $10B rate base mentioning term once.",
+                    "off_thesis": True,
+                    "off_thesis_reason": "Unrelated utility with 0% theme operations.",
+                    # Model tries to supply a purity % WITHOUT any segment_excerpt — MUST be rejected!
+                    "purity_grounded": True,
+                    "est_purity_pct": 15.0,
+                    "est_purity_segment": "Hallucinated Segment",
+                    "est_purity_reason": "From memory",
+                },
+            ]
+        }
+    )
+    items = [
+        GroundingInput(
+            key="c1",
+            name="Compass Pathways",
+            ticker="CMPS",
+            matched_terms=["psilocybin"],
+            operating_hits=4,
+            item1_excerpt="We develop synthetic psilocybin therapies.",
+            segment_excerpt="Psychedelic Therapeutics $125M; Total consolidated revenue $150M.",
+        ),
+        GroundingInput(
+            key="c2",
+            name="Consolidated Utility",
+            ticker="UTIL",
+            matched_terms=["substance use disorder"],
+            operating_hits=1,
+            item1_excerpt="Regulated electric distribution utility.",
+            segment_excerpt=None,
+        ),
+    ]
+    out = ground_candidates(llm, "Psychedelic clinical legalization", items)
+    assert set(out) == {"c1", "c2"}
+    assert len(out["c1"].fit_summary.split()) <= 25
+    assert not any(ch.isdigit() for ch in out["c1"].fit_summary)
+    assert out["c1"].est_purity_pct == pytest.approx(83.33)
+    assert out["c1"].est_purity_segment == "Psychedelic Therapeutics"
+
+    # Candidate 2 had no segment_excerpt -> structural gate clears hallucinated purity!
+    assert out["c2"].off_thesis is True
+    assert out["c2"].off_thesis_reason and not any(
+        ch.isdigit() for ch in out["c2"].off_thesis_reason
+    )
+    assert out["c2"].est_purity_pct is None
+    assert out["c2"].est_purity_segment is None
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 6. workbench/blueprint.py orchestration + anchor Item 1 reverse seeding
+# ---------------------------------------------------------------------------------------------------------
+
+
+def test_build_thesis_blueprint_combines_llm_reverse_seed_and_probes(monkeypatch):
+    phrases = wb_blueprint.extract_anchor_phrases(
+        [
+            "We develop synthetic psilocybin and serotonergic agonist compounds. Synthetic psilocybin is core.",
+            "Our pipeline targets synthetic psilocybin and serotonergic agonist clinics.",
+        ]
+    )
+    assert "synthetic psilocybin" in phrases
+
+    monkeypatch.setattr(
+        wb_blueprint,
+        "_load_anchor_item1_texts",
+        lambda conn, tickers, tenant_id=DATA_TENANT_ID: [
+            "We manufacture deuterated psilocin and deuterated psilocin formulations."
+        ],
+    )
+    monkeypatch.setattr(
+        wb_blueprint,
+        "probe_terms",
+        lambda conn, edgar, terms, tenant_id=DATA_TENANT_ID: [
+            term_probe.TermProbeResult(
+                term=t,
+                total_hits=42,
+                in_master_count=12,
+                operating_hits=38,
+                non_operating_hits=4,
+                operating_ratio=0.9048,
+                will_cap_signal=False,
+                will_cap_broad=False,
+                sample_tickers=["CMPS"],
+            )
+            for t in terms
+        ],
+    )
+    decompose = _FakeStructuredLlm(
+        {
+            "links": [
+                {
+                    "label": "Sponsors",
+                    "descriptor": "Clinical developers",
+                    "role": "direct",
+                    "why_capital_rotates": "Readouts drive rotation.",
+                    "suggested_terms": [
+                        {"term": "psilocybin", "recommended_tier": "signal", "reason": "Core drug"}
+                    ],
+                }
+            ],
+            "umbrella_terms": [
+                {
+                    "term": "psychedelic medicine",
+                    "recommended_tier": "broad",
+                    "reason": "Theme phrase",
+                }
+            ],
+            "suggested_etfs": [],
+            "draft_catalysts": [],
+            "draft_kill_criteria": [],
+        }
+    )
+    out = wb_blueprint.build_thesis_blueprint(
+        None,
+        None,
+        decompose,
+        object(),
+        narrative="Psychedelics legalization wave",
+        anchor_tickers=["CMPS"],
+        anchor_etfs=["PSIL"],
+        seed_terms=["ibogaine"],
+        web_search=False,
+    )
+    assert out.llm_available is True
+    assert [t.term for t in out.umbrella_terms] == ["ibogaine", "psychedelic medicine"]
+    assert out.umbrella_terms[0].probe is not None and out.umbrella_terms[0].probe.total_hits == 42
+    assert any(t.term == "deuterated psilocin" for t in out.reverse_seeded_terms)
+    assert out.suggested_etfs[0].ticker == "PSIL"
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 7. discovery_v2.py: stratify_tier + run_multinet_discovery
+# ---------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "signals, expected",
+    [
+        # Tier 1: corpus item1/segment, >=2 operating hits on SIGNAL, or ETF holdings overlap
+        (CandidateSignals(discovery_sources={"corpus_fts"}, corpus_sections={"item1"}), 1),
+        (CandidateSignals(discovery_sources={"corpus_semantic"}, corpus_sections={"segment"}), 1),
+        (
+            CandidateSignals(
+                discovery_sources={"efts"},
+                matched_signal_terms=["psilocybin"],
+                operating_hits=2,
+                latest_filing_date=market_today(),
+            ),
+            1,
+        ),
+        (CandidateSignals(discovery_sources={"etf_holdings"}), 1),
+        # Tier 2: single operating hit, BROAD operating hit, SPAC DA, tail-sweep, recent IPO
+        (
+            CandidateSignals(
+                discovery_sources={"efts"},
+                matched_signal_terms=["psilocybin"],
+                operating_hits=1,
+                latest_filing_date=market_today(),
+            ),
+            2,
+        ),
+        (
+            CandidateSignals(
+                discovery_sources={"efts"},
+                matched_broad_terms=["psychedelic"],
+                operating_hits=1,
+                latest_filing_date=market_today(),
+            ),
+            2,
+        ),
+        (
+            CandidateSignals(
+                discovery_sources={"spac_radar"},
+                sector="Blank Checks",
+                has_spac_da=True,
+            ),
+            2,
+        ),
+        (CandidateSignals(discovery_sources={"tail_sweep"}), 2),
+        (CandidateSignals(discovery_sources={"efts"}, forms={"S-1"}, operating_hits=1), 2),
+        # Tier 3: non-operating-only, ETF/fund, blank-check without DA, stale (>24 months)
+        (
+            CandidateSignals(
+                discovery_sources={"efts"},
+                matched_signal_terms=["psilocybin"],
+                operating_hits=0,
+                non_operating_hits=4,
+                forms={"424B2", "497"},
+                latest_filing_date=market_today(),
+            ),
+            3,
+        ),
+        (
+            CandidateSignals(
+                discovery_sources={"efts", "corpus_fts"},
+                matched_signal_terms=["psilocybin"],
+                operating_hits=5,
+                instrument_kind="etf",
+            ),
+            3,
+        ),
+        (
+            CandidateSignals(
+                discovery_sources={"efts"},
+                matched_signal_terms=["psilocybin"],
+                operating_hits=3,
+                sector="Blank Checks",
+                has_spac_da=False,
+                latest_filing_date=market_today(),
+            ),
+            3,
+        ),
+        (
+            CandidateSignals(
+                discovery_sources={"efts"},
+                matched_signal_terms=["psilocybin"],
+                operating_hits=4,
+                latest_filing_date=market_today() - timedelta(days=800),
+            ),
+            3,
+        ),
+    ],
+)
+def test_stratify_tier_rules_never_drop(signals: CandidateSignals, expected: int):
+    assert stratify_tier(signals) == expected
+
+
+def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
+    reset_research_state()
+    sid_t1, sid_t2, sid_t3, sid_tail = uuid4(), uuid4(), uuid4(), uuid4()
+    cik_t1, cik_t2, cik_t3 = "0000001001", "0000001002", "0000001003"
+    today_str = market_today().isoformat()
+
+    pages = {
+        _cache_key("psilocybin", 0): {
+            "hits": {
+                "total": {"value": 4},
+                "hits": [
+                    {
+                        "_source": {
+                            "ciks": [cik_t1],
+                            "display_names": [f"CoreBio Inc  (CORE)  (CIK {cik_t1})"],
+                            "form": "10-K",
+                            "file_date": today_str,
+                            "adsh": "0000001001-26-000001",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik_t1],
+                            "display_names": [f"CoreBio Inc  (CORE)  (CIK {cik_t1})"],
+                            "form": "10-Q",
+                            "file_date": today_str,
+                            "adsh": "0000001001-26-000002",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik_t2],
+                            "display_names": [f"SingleHit Co  (SING)  (CIK {cik_t2})"],
+                            "form": "S-1",
+                            "file_date": today_str,
+                            "adsh": "0000001002-26-000001",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik_t3],
+                            "display_names": [f"NoteBank Trust  (NOTE)  (CIK {cik_t3})"],
+                            "form": "424B2",
+                            "file_date": today_str,
+                            "adsh": "0000001003-26-000001",
+                        }
+                    },
+                ],
+            }
+        }
+    }
+    secs = {
+        sid_t1: Security(
+            id=sid_t1, tenant_id=DATA_TENANT_ID, ticker="CORE", name="CoreBio Inc", cik=cik_t1
+        ),
+        sid_t2: Security(
+            id=sid_t2, tenant_id=DATA_TENANT_ID, ticker="SING", name="SingleHit Co", cik=cik_t2
+        ),
+        sid_t3: Security(
+            id=sid_t3,
+            tenant_id=DATA_TENANT_ID,
+            ticker="NOTE",
+            name="NoteBank Trust",
+            cik=cik_t3,
+            instrument_kind=InstrumentKind.EQUITY,
+        ),
+        sid_tail: Security(
+            id=sid_tail, tenant_id=DATA_TENANT_ID, ticker="ADRC", name="Foreign ADR Co"
+        ),
+    }
+
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_ciks",
+        lambda conn, ciks, tenant_id=DATA_TENANT_ID: {
+            c: m
+            for c, m in {cik_t1: sid_t1, cik_t2: sid_t2, cik_t3: sid_t3}.items()
+            if c in set(ciks)
+        },
+    )
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_tickers",
+        lambda conn, tickers, tenant_id=DATA_TENANT_ID: {
+            t: sid_tail for t in tickers if t.upper() == "ADRC"
+        },
+    )
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "get_many",
+        lambda conn, ids, tenant_id=DATA_TENANT_ID: {i: secs[i] for i in ids if i in secs},
+    )
+    monkeypatch.setattr(discovery_v2, "identities_for_ciks", lambda edgar, ciks: {})
+    monkeypatch.setattr(discovery_v2, "_run_radar_nets", lambda *a, **kw: (0, 0))
+    monkeypatch.setattr(
+        discovery_v2,
+        "_load_corpus_profiles",
+        lambda conn, sids, tenant_id=DATA_TENANT_ID: {
+            sid_t1: {
+                "item1_text": "We develop synthetic psilocybin clinical therapeutics.",
+                "segment_text": "Psilocybin segment revenue $90M of $100M total revenue.",
+                "source_url": "https://www.sec.gov/Archives/edgar/data/1001/doc.htm",
+            }
+        },
+    )
+
+    research_llm = _FakeResearchLlm(
+        "- Foreign ADR Co (ADRC) — European psilocybin clinic operator\n"
+        "- Private Unlisted Labs — Swiss GMP API supplier (PRIVATE)"
+    )
+    decompose_llm = _FakeStructuredLlm(
+        {
+            "candidates": [
+                {
+                    "ref": 1,
+                    "fit_summary": "Clinical developer focused on synthetic psilocybin therapeutics.",
+                    "off_thesis": False,
+                    "purity_grounded": True,
+                    "est_purity_pct": 90.0,
+                    "est_purity_segment": "Psilocybin",
+                    "est_purity_reason": "Psilocybin $90M of $100M total revenue.",
+                },
+                {
+                    "ref": 2,
+                    "fit_summary": "Recent IPO mentioning psilocybin pipeline.",
+                    "off_thesis": False,
+                    "purity_grounded": False,
+                },
+                {
+                    "ref": 3,
+                    "fit_summary": "European ADR operating psilocybin clinics.",
+                    "off_thesis": False,
+                    "purity_grounded": False,
+                },
+            ]
+        }
+    )
+
+    thesis = Thesis(
+        id=uuid4(),
+        name="Psychedelics",
+        narrative="Psychedelics clinical legalization curve",
+        tenant_id=DATA_TENANT_ID,
+        segments=[Segment(label="Clinical Developers", descriptor="Drug sponsors")],
+    )
+    terms = [
+        {"term": "psilocybin", "tier": TermTier.SIGNAL, "scope_segment": "Clinical Developers"},
+        TermSetEntry(term="psychedelic", tier=TermTier.BROAD),
+    ]
+    stages: list[str] = []
+
+    res = run_multinet_discovery(
+        object(),  # type: ignore[arg-type]
+        edgar=_FakeEfts(pages),
+        research_llm=research_llm,
+        decompose_llm=decompose_llm,
+        thesis=thesis,
+        terms=terms,
+        on_progress=lambda stage, detail: stages.append(stage),
+    )
+
+    assert stages == ["efts", "corpus", "radars", "enrich_and_sweep", "grounding", "done"]
+    assert res.report.tier1_count == 1
+    assert res.report.tier2_count == 2  # SING (S-1) + ADRC (tail_sweep)
+    assert res.report.tier3_count == 1  # NOTE (424B2 only — collapsed, NEVER dropped!)
+    assert res.report.unresolved_count == 1  # Private Unlisted Labs
+    assert res.report.grounded_count == 3
+
+    by_ticker = {c.ticker: c for c in res.candidates if c.ticker}
+    assert by_ticker["CORE"].triage_tier == 1
+    assert by_ticker["CORE"].proposed_segments == ["Clinical Developers"]
+    assert by_ticker["CORE"].est_purity_pct == pytest.approx(90.0)
+    assert by_ticker["SING"].triage_tier == 2
+    assert "New IPO" in by_ticker["SING"].evidence_json.get("badges", [])
+    assert by_ticker["NOTE"].triage_tier == 3
+    assert by_ticker["NOTE"].fit_summary is None  # Tier 3 skipped in initial grounding
+    assert by_ticker["ADRC"].discovery_sources == ["tail_sweep"]
+    unresolved_names = [c.name for c in res.candidates if c.state == "unresolved"]
+    assert unresolved_names == ["Private Unlisted Labs"]
+    reset_research_state()

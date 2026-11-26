@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
+import { useInboxCounts } from "../api/buildHooks";
 import type { DisplaySignal, MemberDataFlagsOut, ThesisSummary, TriggerRefOut } from "../api/hooks";
 import {
   useCall,
@@ -10,8 +11,11 @@ import {
   useUserThesisValues,
   useWorkbenchScored,
 } from "../api/hooks";
+import { BuildStudio } from "../build/BuildStudio";
+import "../build/build.css";
 import { useCountdownOrigin } from "../clock";
 import { CallCard } from "../components/CallCard";
+import type { ThesisTab } from "../nav";
 import { DataFlagMark, FlagWrap } from "./DataFlagMark";
 import { cellFlag, derivedCellFlag, factorWords, flagsBySid, stoppedFeedReason } from "./dataFlags";
 import {
@@ -85,7 +89,7 @@ interface Props {
   /** Optional workspace thesis list for the top thesis-switcher dropdown and prev/next steppers. */
   theses?: readonly ThesisSummary[];
   /** Called when the operator switches to another thesis via the top dropdown or [ / ] shortcuts. */
-  onSwitchThesis?: (thesisId: string) => void;
+  onSwitchThesis?: (thesisId: string, nextTab?: ThesisTab) => void;
   asof: string;
   onAsofChange: (asof: string) => void;
   onBack?: () => void;
@@ -100,6 +104,14 @@ interface Props {
   onRailChange: (open: boolean) => void;
   /** Optional cross-card navigation when clicking a sibling card chip inside the CompanyDrawer. */
   onSelectThesis?: (thesisId: string, nameKey?: string) => void;
+  /** Active workspace tab ("monitor" by default; "build" mounts BuildStudio in place). */
+  tab?: ThesisTab;
+  /** Called when switching between Build and Monitor tabs. */
+  onTabChange?: (next: ThesisTab) => void;
+  /** Called when clicking an Umbrella Playbook pill from Build Studio. */
+  onOpenPlaybook?: (playbookId: string) => void;
+  /** Called when clicking "+ New" to launch the Blueprint Wizard. */
+  onNewThesis?: () => void;
 }
 
 /** The Entry-by cell: the entry-window (confirmation) clock. This is the clock that actually
@@ -197,7 +209,13 @@ export function Cockpit({
   railOpen,
   onRailChange,
   onSelectThesis,
+  tab = "monitor",
+  onTabChange,
+  onOpenPlaybook,
+  onNewThesis,
 }: Props) {
+  const inboxCountsQ = useInboxCounts(Boolean(onTabChange));
+  const unseenInbox = inboxCountsQ.data?.unseen_counts?.[thesisId] ?? 0;
   const thesisQ = useThesis(thesisId);
   // F2 — the catalyst calendar below counts down from the action day on a live view (the as-of on a past one)
   const countdownFrom = useCountdownOrigin(asof);
@@ -497,9 +515,12 @@ export function Cockpit({
     return out;
   }, [basket]);
 
-  // Keyboard shortcuts for fast Cockpit review — never fires while typing in a form field or with modifiers.
+  // Keyboard shortcuts for fast Cockpit review — never fires while typing in a form field,
+  // with modifiers, or while Build Studio owns the keyboard (j/k/a/c/b/x/s/z triage).
   useEffect(() => {
+    if (tab === "build") return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const el = e.target as HTMLElement | null;
       if (
@@ -530,7 +551,7 @@ export function Cockpit({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [theses, thesisId, onSwitchThesis, onRailChange, railOpen]);
+  }, [tab, theses, thesisId, onSwitchThesis, onRailChange, railOpen]);
 
   const toggleGroup = (key: string) => {
     const apply = () =>
@@ -712,6 +733,43 @@ export function Cockpit({
             </span>
           )}
         </div>
+        {onTabChange && (
+          <div className="cp-mode-tabs" role="tablist" aria-label="Thesis workspace mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "build"}
+              className={`cp-mode-tab${tab === "build" ? " on" : ""}`}
+              onClick={() => onTabChange("build")}
+            >
+              Build
+              {unseenInbox > 0 && (
+                <span className="cp-inbox-pill" title={`${unseenInbox} unseen in Build Inbox`}>
+                  Inbox ({unseenInbox})
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "monitor"}
+              className={`cp-mode-tab${tab === "monitor" ? " on" : ""}`}
+              onClick={() => onTabChange("monitor")}
+            >
+              Monitor
+            </button>
+          </div>
+        )}
+        {onNewThesis && (
+          <button
+            type="button"
+            className="cp-new-btn"
+            title="Create a new thesis card or Playbook Blueprint"
+            onClick={onNewThesis}
+          >
+            + New
+          </button>
+        )}
         <div className="spacer" />
         {!embedded && (
           <label className="asof">
@@ -723,29 +781,49 @@ export function Cockpit({
             laptop viewport, and the table's 17 columns want all of it (MEASURED at 1091px: 610px
             of horizontal scroll -> 230px). A view dial, not a navigation: it rides ?rail=0,
             reverses in one click, and never unmounts the call from the query (the state badge
-            above and the per-name panel read the same card). */}
-        <button
-          type="button"
-          className="rail-toggle"
-          aria-expanded={railOpen}
-          aria-controls="cp-rail"
-          title={
-            railOpen
-              ? "Collapse the call rail — gives its width back to the basket table (r)"
-              : "Show the call rail (r)"
-          }
-          onClick={() => onRailChange(!railOpen)}
-        >
-          {/* the chevron is aria-hidden (the .th-sort idiom): the button's accessible NAME stays
-              exactly "Call" through both states — aria-expanded carries the state, not the label */}
-          <span className="chev" aria-hidden="true">
-            {railOpen ? "›" : "‹"}
-          </span>
-          Call
-        </button>
+            above and the per-name panel read the same card). Hidden in Build mode. */}
+        {tab === "monitor" && (
+          <button
+            type="button"
+            className="rail-toggle"
+            aria-expanded={railOpen}
+            aria-controls="cp-rail"
+            title={
+              railOpen
+                ? "Collapse the call rail — gives its width back to the basket table (r)"
+                : "Show the call rail (r)"
+            }
+            onClick={() => onRailChange(!railOpen)}
+          >
+            {/* the chevron is aria-hidden (the .th-sort idiom): the button's accessible NAME stays
+                exactly "Call" through both states — aria-expanded carries the state, not the label */}
+            <span className="chev" aria-hidden="true">
+              {railOpen ? "›" : "‹"}
+            </span>
+            Call
+          </button>
+        )}
       </header>
 
-      <div className={`cp-body${railOpen ? "" : " rail-closed"}`}>
+      {tab === "build" ? (
+        <div className="cp-build-body">
+          <BuildStudio
+            thesisId={thesisId}
+            asof={asof}
+            onSelectThesis={(id, nextTab) => {
+              if (id === thesisId) {
+                if (nextTab) onTabChange?.(nextTab);
+              } else if (onSwitchThesis) {
+                onSwitchThesis(id, nextTab);
+              }
+            }}
+            onOpenPlaybook={onOpenPlaybook}
+            onNewThesis={onNewThesis}
+          />
+        </div>
+      ) : (
+        <>
+          <div className={`cp-body${railOpen ? "" : " rail-closed"}`}>
         <main className="cp-main">
           {thesisQ.isLoading && <p className="muted">Loading thesis…</p>}
           {thesisQ.error && <p style={{ color: "var(--neg)" }}>Failed to load the thesis.</p>}
@@ -1644,6 +1722,8 @@ export function Cockpit({
             cardCatalysts: catalysts,
           }}
         />
+      )}
+        </>
       )}
     </div>
   );

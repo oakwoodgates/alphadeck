@@ -1,0 +1,763 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type {
+  BlueprintResponseOut,
+  BuildStudioOut,
+  CandidateOut,
+} from "../../api/buildHooks";
+
+const h = vi.hoisted(() => ({
+  studioData: undefined as BuildStudioOut | undefined,
+  transitionMutate: vi.fn(),
+  bulkTransitionMutate: vi.fn(),
+  bulkTransitionMutateAsync: vi.fn(),
+  markSeenMutate: vi.fn(),
+  addManualMutateAsync: vi.fn(),
+  mutateLinksMutate: vi.fn(),
+  mutateLinksMutateAsync: vi.fn(),
+  spinOutMutateAsync: vi.fn(),
+  startDiscoveryMutateAsync: vi.fn(),
+  gardenerMutateAsync: vi.fn(),
+  replaceTermsMutateAsync: vi.fn(),
+  probeTermsMutateAsync: vi.fn(),
+  extractPurityMutateAsync: vi.fn(),
+  ratifyPurityMutateAsync: vi.fn(),
+  generateBlueprintMutateAsync: vi.fn(),
+  commitBlueprintMutateAsync: vi.fn(),
+  promoteMutateAsync: vi.fn(),
+  apiPost: vi.fn(),
+}));
+
+vi.mock("../../api/client", () => ({
+  api: {
+    POST: h.apiPost,
+  },
+}));
+
+vi.mock("../../api/buildHooks", () => ({
+  useBuildStudio: () => ({ data: h.studioData, isLoading: false, isError: false, error: null }),
+  useDiscoveryJob: () => ({ data: null }),
+  useStartDiscovery: () => ({
+    mutateAsync: h.startDiscoveryMutateAsync,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useTransitionCandidate: () => ({
+    mutate: h.transitionMutate,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useBulkTransitionCandidates: () => ({
+    mutate: h.bulkTransitionMutate,
+    mutateAsync: h.bulkTransitionMutateAsync,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useMarkCandidatesSeen: () => ({
+    mutate: h.markSeenMutate,
+    isPending: false,
+  }),
+  useAddManualCandidate: () => ({
+    mutateAsync: h.addManualMutateAsync,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useMutateLinks: () => ({
+    mutate: h.mutateLinksMutate,
+    mutateAsync: h.mutateLinksMutateAsync,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useSpinOutLink: () => ({
+    mutateAsync: h.spinOutMutateAsync,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useRunGardenerCheck: () => ({
+    mutateAsync: h.gardenerMutateAsync,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useReplaceTerms: () => ({
+    mutateAsync: h.replaceTermsMutateAsync,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useProbeTerms: () => ({
+    mutateAsync: h.probeTermsMutateAsync,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useExtractCandidatePurity: () => ({
+    mutateAsync: h.extractPurityMutateAsync,
+    reset: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useRatifyBuildPurity: () => ({
+    mutateAsync: h.ratifyPurityMutateAsync,
+    reset: vi.fn(),
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useGenerateBlueprint: () => ({
+    mutateAsync: h.generateBlueprintMutateAsync,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  useCommitBlueprint: () => ({
+    mutateAsync: h.commitBlueprintMutateAsync,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+}));
+
+vi.mock("../../api/hooks", () => ({
+  useResolveSecurities: () => ({ data: [], isFetching: false }),
+  usePromoteThesis: () => ({
+    mutateAsync: h.promoteMutateAsync,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+  usePutCatalysts: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
+  usePutKillCriteria: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
+  useUserCompanyValues: () => ({ data: undefined, isLoading: false, error: null }),
+  useRaiseFlag: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
+  useWithdrawFlag: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
+}));
+
+import { BlueprintWizard } from "../BlueprintWizard";
+import { BuildStudio } from "../BuildStudio";
+import { PuritySprintModal } from "../PuritySprintModal";
+
+function makeCandidate(over: Partial<CandidateOut>): CandidateOut {
+  return {
+    id: "cand-1",
+    thesis_id: "thesis-1",
+    security_id: "sec-1",
+    ticker: "CCJ",
+    company_name: "Cameco Corp",
+    state: "inbox",
+    triage_tier: 1,
+    proposed_segments: ["Fuel & Enrichment"],
+    discovery_sources: ["efts", "corpus_fts"],
+    matched_terms: ["uranium enrichment"],
+    filing_hit_count: 6,
+    operating_hits: 5,
+    non_operating_hits: 1,
+    latest_filing_date: "2026-03-01",
+    latest_form: "10-K",
+    sample_filings: [
+      {
+        form: "10-K",
+        filed: "2026-03-01",
+        accession: "0001-26-0001",
+        url: "https://www.sec.gov/Archives/edgar/data/1/10k.htm",
+      },
+    ],
+    quote: "Uranium fuel supply represents our core operating segment.",
+    badges: [],
+    etf_weights: [],
+    gardener_badge: null,
+    mention_drop: null,
+    fit_summary: "Core uranium producer with conversion capacity.",
+    off_thesis: false,
+    off_thesis_reason: "",
+    est_purity_pct: 78,
+    est_purity_segment: "Uranium",
+    est_purity_source_url: "https://www.sec.gov/Archives/edgar/data/1/10k.htm#seg",
+    est_purity_basis: "Uranium segment $2.1B of $2.7B total revenue.",
+    decision_reason: null,
+    retired_source_url: null,
+    lifecycle_alert: null,
+    seen_by_user: false,
+    first_seen_at: "2026-05-01T00:00:00Z",
+    updated_at: "2026-05-01T00:00:00Z",
+    segments: [],
+    context_role: null,
+    conviction: null,
+    signed_off: false,
+    authored_by: "system_drafted",
+    cik: "0001009001",
+    edgar_url: "https://www.sec.gov/edgar/browse/?CIK=0001009001",
+    sector: "Metal Mining",
+    exchange: "NYSE",
+    origin: "Canada",
+    foreign_filer_form: "40-F",
+    business_type: "miner",
+    business_supersector: "materials",
+    instrument_kind: "equity",
+    price_symbol: "CCJ",
+    listing_status: "active",
+    latest_price: 52.4,
+    latest_price_date: "2026-05-10",
+    adv_20d_usd: 180_000_000,
+    shares_outstanding: 435_000_000,
+    market_cap_usd: 22_800_000_000,
+    cap_tier: "large",
+    cash_usd: 500_000_000,
+    quarterly_burn_usd: -80_000_000,
+    runway_months: null,
+    runway_pips: 4,
+    cash_generative: true,
+    dilution_overhang_pct: 2.1,
+    dilution_pips: 1,
+    confirmed_purity_pct: null,
+    confirmed_purity_segment: null,
+    confirmed_purity_pips: null,
+    confirmed_purity_source_url: null,
+    other_cards: [],
+    ...over,
+  };
+}
+
+function makeStudio(): BuildStudioOut {
+  const tier1 = makeCandidate({ id: "c-t1", ticker: "CCJ", state: "inbox", triage_tier: 1 });
+  const tier2 = makeCandidate({
+    id: "c-t2",
+    security_id: "sec-2",
+    ticker: "OKLO",
+    company_name: "Oklo Inc",
+    state: "inbox",
+    triage_tier: 2,
+    badges: ["SPAC DA"],
+    est_purity_pct: null,
+    est_purity_segment: null,
+    est_purity_basis: null,
+    foreign_filer_form: "20-F",
+    fit_summary: "Advanced fission developer via de-SPAC.",
+  });
+  const tier3Etf = makeCandidate({
+    id: "c-t3",
+    security_id: "sec-3",
+    ticker: "URA",
+    company_name: "Global X Uranium ETF",
+    state: "inbox",
+    triage_tier: 3,
+    instrument_kind: "etf",
+    fit_summary: "Thematic uranium fund.",
+  });
+  const excluded = makeCandidate({
+    id: "c-ex",
+    security_id: "sec-4",
+    ticker: "NOISE",
+    company_name: "Noise Corp",
+    state: "excluded",
+    triage_tier: 3,
+  });
+  const retired = makeCandidate({
+    id: "c-ret",
+    security_id: "sec-5",
+    ticker: "DELST",
+    company_name: "Delisted Power",
+    state: "retired",
+    triage_tier: 1,
+  });
+  const votingUnconfirmed = makeCandidate({
+    id: "c-v1",
+    security_id: "sec-6",
+    ticker: "LEU",
+    company_name: "Centrus Energy",
+    state: "voting",
+    segments: ["Fuel & Enrichment"],
+    est_purity_pct: 84,
+    est_purity_segment: "LEU",
+    confirmed_purity_pct: null,
+    market_cap_usd: 1_200_000_000,
+    adv_20d_usd: 25_000_000,
+    lifecycle_alert: {
+      event_kind: "delisting_form25",
+      form: "25",
+      filed: "2026-05-05",
+      detail: "Form 25 filed",
+      source_ref: "https://www.sec.gov/Archives/edgar/data/6/f25.htm",
+    },
+  });
+
+  return {
+    asof: "2026-05-10",
+    thesis: {
+      id: "thesis-1",
+      name: "Nuclear SMR Build-Out",
+      narrative: "Grid power demand drives uranium and SMR build-out.",
+      ticker: null,
+      segments: [
+        { label: "Fuel & Enrichment", descriptor: "Uranium miners and HALEU enrichers" },
+        { label: "SMR Developers", descriptor: "Small modular reactor designers" },
+        { label: "Context", descriptor: "Watched for context" },
+        { label: "ETFs", descriptor: "Thematic funds" },
+        { label: "Bench", descriptor: "Speculative bench" },
+      ],
+      basket: [],
+      catalysts: [],
+      kill_criteria: [],
+      exclusions: [],
+      term_set: [],
+      archived: false,
+      meta_index: false,
+      created_at: "2026-01-01T00:00:00Z",
+    },
+    terms: [
+      {
+        id: "term-1",
+        term: "HALEU",
+        tier: "signal",
+        scope_segment: "Fuel & Enrichment",
+        authored_by: "operator",
+        source: "blueprint",
+        last_probe_hits: 19,
+        last_probe_op_ratio: 0.89,
+        last_probe_sample_tickers: ["LEU", "CCJ"],
+        last_probe_at: "2026-05-09T00:00:00Z",
+      },
+    ],
+    candidates: [tier1, tier2, tier3Etf, excluded, retired, votingUnconfirmed],
+    counts: {
+      inbox: 3,
+      inbox_unseen: 2,
+      tier1: 1,
+      tier2: 1,
+      tier3: 1,
+      voting: 1,
+      silent: 0,
+      excluded: 1,
+      retired: 1,
+      unresolved: 0,
+      lifecycle_alerts: 1,
+    },
+    readiness: {
+      voting_count: 1,
+      silent_count: 0,
+      etf_count: 0,
+      priced_count: 1,
+      values_count: 1,
+      purity_confirmed_count: 0,
+      purity_estimated_count: 1,
+      catalysts_count: 0,
+      kill_criteria_count: 0,
+      onboarding_pending_count: 0,
+    },
+    playbooks: [
+      {
+        id: "pb-1",
+        name: "AI Power Playbook",
+        narrative: "Grid + nuclear rotation",
+        card_count: 3,
+        position: 0,
+        role_note: "Bottleneck",
+        archived: false,
+      },
+    ],
+    active_job: null,
+  };
+}
+
+describe("BuildStudio — 3-tier Inbox, keyboard triage, purity, and basket", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.studioData = makeStudio();
+    h.ratifyPurityMutateAsync.mockResolvedValue({});
+    h.bulkTransitionMutateAsync.mockResolvedValue({ updated: [], skipped: [] });
+    h.apiPost.mockResolvedValue({ data: { job_id: "j-1" }, error: undefined });
+  });
+
+  it("renders 3-tier Inbox funnel with Tier 1/2 open, Tier 3 & Excluded/Retired collapsed, and bulk controls", async () => {
+    const user = userEvent.setup();
+    render(<BuildStudio thesisId="thesis-1" asof="2026-05-10" />);
+
+    // Tier 1 & Tier 2 visible by default
+    expect(screen.getByTestId("cand-row-CCJ")).toBeInTheDocument();
+    expect(screen.getByTestId("cand-row-OKLO")).toBeInTheDocument();
+    expect(screen.getByText("SPAC DA")).toBeInTheDocument();
+
+    // Tier 3, Excluded, Retired collapsed by default (WB#2: counts visible, rows hidden until expanded)
+    expect(screen.queryByTestId("cand-row-URA")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("cand-row-NOISE")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("cand-row-DELST")).not.toBeInTheDocument();
+
+    // 1-click Accept all Tier 1
+    await user.click(screen.getByRole("button", { name: /Accept all Tier 1 \(1\)/i }));
+    expect(h.bulkTransitionMutate).toHaveBeenCalledWith({
+      candidate_ids: ["c-t1"],
+      target_state: "voting",
+      route_etfs_to_etfs_rail: true,
+    });
+
+    // Tier 3 offers Move funds to ETFs & Exclude all Tier 3, and expands cleanly
+    await user.click(screen.getByRole("button", { name: /Move funds to ETFs \(1\)/i }));
+    expect(h.bulkTransitionMutate).toHaveBeenCalledWith({
+      candidate_ids: ["c-t3"],
+      target_state: "silent",
+      segments: ["ETFs"],
+      route_etfs_to_etfs_rail: true,
+    });
+
+    await user.click(screen.getByRole("button", { name: /Tier 3 — Peripheral \/ Noise/i }));
+    expect(screen.getByTestId("cand-row-URA")).toBeInTheDocument();
+
+    // Expand Excluded drawer and Restore in 1 click (WB#1 & WB#2)
+    await user.click(screen.getByRole("button", { name: /Excluded \(1\)/i }));
+    const noiseRow = screen.getByTestId("cand-row-NOISE");
+    await user.click(within(noiseRow).getByRole("button", { name: /Restore/i }));
+    expect(h.transitionMutate).toHaveBeenCalledWith({
+      candidateId: "c-ex",
+      body: { target_state: "inbox" },
+    });
+  });
+
+  it("supports j/k navigation, a/x keyboard triage, and z undo (WB#1) without hijacking inputs", () => {
+    render(<BuildStudio thesisId="thesis-1" asof="2026-05-10" />);
+
+    const rail = screen.getByTestId("inspector-rail");
+    expect(within(rail).getByText("CCJ")).toBeInTheDocument();
+
+    // Press j -> advances to OKLO
+    fireEvent.keyDown(window, { key: "j" });
+    expect(within(rail).getByText("OKLO")).toBeInTheDocument();
+
+    // Press x -> excludes OKLO
+    fireEvent.keyDown(window, { key: "x" });
+    expect(h.transitionMutate).toHaveBeenLastCalledWith({
+      candidateId: "c-t2",
+      body: { target_state: "excluded" },
+    });
+
+    // Press z -> undoes back to inbox, restoring full candidate metadata (WB#1)
+    fireEvent.keyDown(window, { key: "z" });
+    expect(h.transitionMutate).toHaveBeenLastCalledWith({
+      candidateId: "c-t2",
+      body: {
+        target_state: "inbox",
+        segments: [],
+        signed_off: false,
+        conviction: null,
+        context_role: null,
+        thesis_fit: "Advanced fission developer via de-SPAC.",
+      },
+    });
+
+    // Typing inside textarea must NOT trigger shortcuts
+    const prevCalls = h.transitionMutate.mock.calls.length;
+    const fitBox = within(rail).getByLabelText("Thesis fit summary");
+    fireEvent.keyDown(fitBox, { key: "a" });
+    expect(h.transitionMutate.mock.calls.length).toBe(prevCalls);
+  });
+
+  it("displays ~est purity with 1-click confirm and allows manual 20-F purity entry", async () => {
+    const user = userEvent.setup();
+    render(<BuildStudio thesisId="thesis-1" asof="2026-05-10" />);
+
+    // CCJ has ~est 78% (unconfirmed)
+    expect(screen.getByTestId("inspector-est-purity")).toHaveTextContent("~est 78% (unconfirmed)");
+    await user.click(screen.getByRole("button", { name: /Confirm ~est 78%/i }));
+
+    await waitFor(() => expect(h.ratifyPurityMutateAsync).toHaveBeenCalledTimes(1));
+    expect(h.ratifyPurityMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fact_type: "revenue_mix",
+        security_id: "sec-1",
+        segment_label: "Uranium",
+        mix_pct: 78,
+        estimate: 78,
+      }),
+    );
+
+    // Select OKLO (20-F foreign filer with no ~est) and submit manual purity fallback
+    await user.click(screen.getByTestId("cand-row-OKLO"));
+    await user.type(screen.getByLabelText("Manual purity segment"), "Microreactors");
+    await user.type(screen.getByLabelText("Manual purity percent"), "100");
+    await user.click(screen.getByRole("button", { name: /Save \/ Override purity/i }));
+
+    await waitFor(() => expect(h.ratifyPurityMutateAsync).toHaveBeenCalledTimes(2));
+    expect(h.ratifyPurityMutateAsync).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        fact_type: "revenue_mix",
+        security_id: "sec-2",
+        segment_label: "Microreactors",
+        mix_pct: 100,
+        source: "20-f-manual",
+      }),
+    );
+  });
+
+  it("renders Chain & Basket with lifecycle alert 1-click Retire and Exposure Matrix + Purity Sprint", async () => {
+    const user = userEvent.setup();
+    render(<BuildStudio thesisId="thesis-1" asof="2026-05-10" />);
+
+    await user.click(screen.getByRole("tab", { name: /Chain & Basket/i }));
+    expect(screen.getByTestId("value-chain-strip")).toBeInTheDocument();
+    expect(screen.getByText(/⚠ Lifecycle alert/i)).toBeInTheDocument();
+
+    const table = screen.getByTestId("basket-table");
+    await user.click(within(table).getByRole("button", { name: /^Retire$/i }));
+    expect(h.transitionMutate).toHaveBeenCalledWith({
+      candidateId: "c-v1",
+      body: expect.objectContaining({ target_state: "retired", reason: "delisting_form25" }),
+    });
+
+    // Exposure matrix
+    await user.click(screen.getByRole("tab", { name: /Exposure/i }));
+    expect(screen.getByTestId("exposure-matrix")).toBeInTheDocument();
+    await user.click(screen.getByTestId("exp-dot-LEU"));
+    expect(within(screen.getByTestId("inspector-rail")).getByText("Centrus Energy")).toBeInTheDocument();
+
+    // Purity Sprint modal opens from readiness bar
+    await user.click(screen.getByRole("button", { name: /Purity Sprint \(1\)/i }));
+    expect(screen.getByRole("dialog", { name: /Purity Sprint/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Confirm \(Enter\)/i }));
+    await waitFor(() => expect(h.ratifyPurityMutateAsync).toHaveBeenCalled());
+  });
+});
+
+describe("BlueprintWizard — single-card vs Playbook commit", () => {
+  const sampleBlueprint: BlueprintResponseOut = {
+    narrative: "AI data centers drive nuclear build-out.",
+    web_research_status: "ran",
+    llm_available: true,
+    workspace_overlaps: [
+      {
+        thesis_id: "existing-1",
+        thesis_name: "Grid Equipment",
+        matched_tickers: ["CCJ"],
+        matched_terms: ["uranium"],
+      },
+    ],
+    links: [
+      {
+        label: "Uranium Fuel",
+        descriptor: "Miners and enrichers",
+        role: "bottleneck",
+        why_capital_rotates: "Supply deficit drives pricing power first.",
+        terms: [
+          {
+            term: "HALEU",
+            recommended_tier: "signal",
+            reason: "Specific enrichment bottleneck",
+            source: "blueprint",
+            probe: {
+              total_hits: 18,
+              in_master_count: 12,
+              operating_hits: 16,
+              non_operating_hits: 2,
+              operating_ratio: 0.89,
+              will_cap_signal: false,
+              will_cap_broad: false,
+              sample_tickers: ["LEU", "CCJ"],
+            },
+          },
+        ],
+      },
+      {
+        label: "SMR Reactors",
+        descriptor: "Next-gen nuclear reactor designers",
+        role: "direct",
+        why_capital_rotates: "High-torque beneficiaries once fuel is secured.",
+        terms: [
+          {
+            term: "small modular reactor",
+            recommended_tier: "signal",
+            reason: "Core business term",
+            source: "blueprint",
+            probe: {
+              total_hits: 42,
+              in_master_count: 25,
+              operating_hits: 38,
+              non_operating_hits: 4,
+              operating_ratio: 0.9,
+              will_cap_signal: false,
+              will_cap_broad: false,
+              sample_tickers: ["SMR", "OKLO"],
+            },
+          },
+        ],
+      },
+    ],
+    umbrella_terms: [],
+    reverse_seeded_terms: [],
+    suggested_etfs: [{ ticker: "URA", reason: "Uranium benchmark ETF" }],
+    draft_catalysts: [{ description: "NRC SMR design approval", date_hint: "2026 Q4", counting: false }],
+    draft_kill_criteria: ["Multi-year reactor licensing freeze"],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.generateBlueprintMutateAsync.mockResolvedValue(sampleBlueprint);
+    h.apiPost.mockResolvedValue({ data: { job_id: "job-1" }, error: undefined });
+  });
+
+  it("commits blueprint as a single card or splits into a Playbook of N sibling cards", async () => {
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+
+    h.commitBlueprintMutateAsync.mockResolvedValueOnce({
+      mode: "single_card",
+      playbook_id: null,
+      playbook_name: null,
+      cards: [{ thesis_id: "new-t1", name: "Nuclear Build-Out", terms_count: 2, anchors_added: 0 }],
+    });
+
+    const qc1 = new QueryClient();
+    const { unmount } = render(
+      <QueryClientProvider client={qc1}>
+        <BlueprintWizard mode="create" onCreated={onCreated} />
+      </QueryClientProvider>,
+    );
+
+    await user.type(screen.getByLabelText("Blueprint thesis name"), "Nuclear Build-Out");
+    await user.type(
+      screen.getByLabelText("Blueprint thesis narrative"),
+      "AI data centers drive nuclear build-out.",
+    );
+    await user.click(screen.getByRole("button", { name: /Generate Blueprint/i }));
+
+    // Step 2: overlap notice + probed term stats + non-counting catalysts visible
+    expect(await screen.findByTestId("bp-overlap-notice")).toHaveTextContent("Grid Equipment");
+    expect(screen.getByText(/18 hits · 89% op · LEU, CCJ/i)).toBeInTheDocument();
+    expect(screen.getByText("non-counting")).toBeInTheDocument();
+
+    // Commit as single_card (default)
+    await user.click(screen.getByRole("button", { name: /Create & Start Discovery/i }));
+    await waitFor(() => expect(h.commitBlueprintMutateAsync).toHaveBeenCalledTimes(1));
+    expect(h.commitBlueprintMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "single_card",
+        name: "Nuclear Build-Out",
+      }),
+    );
+    expect(onCreated).toHaveBeenCalledWith({ primaryThesisId: "new-t1", playbookId: null });
+    unmount();
+
+    // Now test Playbook split mode
+    const onCreatedPb = vi.fn();
+    h.commitBlueprintMutateAsync.mockResolvedValueOnce({
+      mode: "playbook",
+      playbook_id: "pb-new",
+      playbook_name: "Nuclear Rotation",
+      cards: [
+        { thesis_id: "sib-1", name: "Uranium Fuel", terms_count: 1, anchors_added: 0 },
+        { thesis_id: "sib-2", name: "SMR Reactors", terms_count: 1, anchors_added: 0 },
+      ],
+    });
+
+    const qc2 = new QueryClient();
+    render(
+      <QueryClientProvider client={qc2}>
+        <BlueprintWizard mode="create" onCreated={onCreatedPb} />
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByLabelText("Blueprint thesis name"), "Nuclear Build-Out");
+    await user.type(
+      screen.getByLabelText("Blueprint thesis narrative"),
+      "AI data centers drive nuclear build-out.",
+    );
+    await user.click(screen.getByRole("button", { name: /Generate Blueprint/i }));
+    await screen.findByTestId("bp-overlap-notice");
+
+    await user.click(screen.getByRole("radio", { name: /Split into a Playbook of 2 sibling cards/i }));
+    const pbNameInput = screen.getByLabelText("Playbook name");
+    await user.clear(pbNameInput);
+    await user.type(pbNameInput, "Nuclear Rotation");
+    await user.click(screen.getByRole("button", { name: /Create & Start Discovery/i }));
+
+    await waitFor(() =>
+      expect(h.commitBlueprintMutateAsync).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mode: "playbook",
+          playbook_name: "Nuclear Rotation",
+        }),
+      ),
+    );
+    expect(onCreatedPb).toHaveBeenCalledWith({ primaryThesisId: "sib-1", playbookId: "pb-new" });
+  }, 15_000);
+});
+
+describe("PuritySprintModal — reactive queue advancement", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.ratifyPurityMutateAsync.mockResolvedValue({ id: "fact-1" });
+  });
+
+  it("advances from A to B (without skipping B) when confirming A drops it from the reactive queue", async () => {
+    const user = userEvent.setup();
+    const candA = makeCandidate({
+      id: "cand-a",
+      security_id: "sec-a",
+      ticker: "AAA",
+      company_name: "Alpha Corp",
+      state: "voting",
+      est_purity_pct: 70,
+      est_purity_segment: "Core A",
+      confirmed_purity_pct: null,
+    });
+    const candB = makeCandidate({
+      id: "cand-b",
+      security_id: "sec-b",
+      ticker: "BBB",
+      company_name: "Beta Corp",
+      state: "voting",
+      est_purity_pct: 80,
+      est_purity_segment: "Core B",
+      confirmed_purity_pct: null,
+    });
+    const candC = makeCandidate({
+      id: "cand-c",
+      security_id: "sec-c",
+      ticker: "CCC",
+      company_name: "Gamma Corp",
+      state: "voting",
+      est_purity_pct: 90,
+      est_purity_segment: "Core C",
+      confirmed_purity_pct: null,
+    });
+
+    const { rerender } = render(
+      <PuritySprintModal
+        thesisId="thesis-1"
+        asof="2026-05-10"
+        candidates={[candA, candB, candC]}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("AAA")).toBeInTheDocument();
+    expect(screen.getByText(/1 of 3 unconfirmed/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Confirm \(Enter\)/i }));
+    await waitFor(() => expect(h.ratifyPurityMutateAsync).toHaveBeenCalledTimes(1));
+
+    // Simulate query invalidation dropping A from unconfirmed queue
+    rerender(
+      <PuritySprintModal
+        thesisId="thesis-1"
+        asof="2026-05-10"
+        candidates={[
+          { ...candA, confirmed_purity_pct: 70 },
+          candB,
+          candC,
+        ]}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("BBB")).toBeInTheDocument();
+    expect(screen.queryByText("CCC")).not.toBeInTheDocument();
+    expect(screen.getByText(/1 of 2 unconfirmed/i)).toBeInTheDocument();
+  });
+});

@@ -35,6 +35,7 @@ def enrich_for_ciks(
     cik_to_sid: Mapping[str, UUID],
     *,
     tenant_id: UUID = DEFAULT_TENANT_ID,
+    precomputed: Mapping[UUID, SecurityIdentity] | None = None,
 ) -> dict[str, int]:
     """Enrich the master rows for ``cik_to_sid`` (the discovered placeable CIKs → their master ids) with
     machine-parsed identity from each CIK's submissions JSON. Per-CIK isolated (commit on success, rollback on
@@ -44,7 +45,8 @@ def enrich_for_ciks(
     Only a GENUINE submissions doc enriches: the response must echo a top-level ``cik`` (a real submissions
     JSON always does). A missing / broken / non-submissions response is SKIPPED, never written — so a bad fetch
     can NEVER harden into a false ``inactive`` (the operator-note honesty bound; #9). ``edgar`` needs a
-    ``get_json(url, cache_key)`` (the real ``EdgarClient`` or a fake).
+    ``get_json(url, cache_key)`` (the real ``EdgarClient`` or a fake). When ``precomputed`` is supplied, uses
+    those parsed ``SecurityIdentity`` values directly without re-fetching submissions.
 
     NOTE: this COMMITS PER CIK on ``conn`` (right for a resumable pass — a crashed run keeps its progress;
     the draft path and ``pipeline.enrich_identity`` both want that) — a caller holding an open transaction
@@ -52,24 +54,31 @@ def enrich_for_ciks(
     """
     enriched = skipped = 0
     for cik, sid in cik_to_sid.items():
-        # network / cache miss — fail-visible, leave the row un-enriched (abstain), never abort the draft
-        try:
-            subs = fetch_submissions(edgar, cik)
-        except Exception:
-            _log.warning(
-                "enrich: submissions fetch failed for CIK %s; left un-enriched", cik, exc_info=True
-            )
-            skipped += 1
-            continue
-        # not a real submissions doc (no top-level cik) — abstain, never write a false 'inactive'
-        if not subs.get("cik"):
-            skipped += 1
-            continue
+        if precomputed is not None:
+            ident = precomputed.get(sid)
+            if ident is None:
+                skipped += 1
+                continue
+        else:
+            # network / cache miss — fail-visible, leave the row un-enriched (abstain), never abort the draft
+            try:
+                subs = fetch_submissions(edgar, cik)
+            except Exception:
+                _log.warning(
+                    "enrich: submissions fetch failed for CIK %s; left un-enriched",
+                    cik,
+                    exc_info=True,
+                )
+                skipped += 1
+                continue
+            # not a real submissions doc (no top-level cik) — abstain, never write a false 'inactive'
+            if not subs.get("cik"):
+                skipped += 1
+                continue
+            ident = parse_identity(subs)
         # a DB fault on one row must not abort the draft — roll back just this one and skip it
         try:
-            master.enrich(
-                conn, sid, parse_identity(subs), source=f"submissions:CIK{cik}", tenant_id=tenant_id
-            )
+            master.enrich(conn, sid, ident, source=f"submissions:CIK{cik}", tenant_id=tenant_id)
             conn.commit()
             enriched += 1
         except Exception:
