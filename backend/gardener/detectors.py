@@ -25,7 +25,14 @@ from uuid import UUID
 from domain.settings import get_settings
 from ingest.edgar.acceptance import parse_filing_date, resolve_public_acceptance
 from ingest.edgar.client import EdgarClient
-from ingest.edgar.form25 import FORM_25, delisted_class_is_other
+from ingest.edgar.form25 import (
+    FORM_25,
+    delisted_class_is_other,
+    fetch_form25_class,
+)
+from ingest.edgar.form25 import (
+    OTHER as FORM25_OTHER,
+)
 from ingest.edgar.submissions import (
     delisting_filings,
     deregistration,
@@ -160,10 +167,21 @@ def make_form25_checker(
     """
     by_accn = {df.accession: df for df in delisting_filings(submissions) if df.form in FORM_25}
     tag = label or str(submissions.get("cik") or "")
+    has_active_tickers = bool(edgar_tickers(submissions))
 
     def _is_other(accession: str) -> bool:
         filing = by_accn.get(accession)
         if filing is None:
+            return False
+        # In cache-only mode (`allow_live=False`), actively-listed issuers (e.g. AAPL, GM) often
+        # have uncached Form 25-NSE filings for maturing debt/warrants. Suppress uncached Form 25s
+        # when EDGAR still lists an active exchange ticker; keep fail-safe when delisted or live.
+        if has_active_tickers and not getattr(client, "allow_live", True):
+            reading = fetch_form25_class(client, filing)
+            if reading.kind == FORM25_OTHER:
+                return True
+            if reading.kind is None and "not cached" in (reading.why or ""):
+                return True
             return False
         return delisted_class_is_other(client, tag, filing)
 
@@ -212,6 +230,8 @@ def detect_lifecycle_events(
         filed = parse_filing_date(row.get("filed"))
         if filed is None:
             continue
+        if since is not None and filed < since:
+            continue
         accession = str(row.get("accession") or "")
         form = str(row.get("form") or "8-K")
         accepted = resolve_public_acceptance(row.get("accepted"), filed).at
@@ -254,6 +274,8 @@ def detect_lifecycle_events(
     # 2. Form 25 / 25-NSE delistings (suppress warrant/preferred/unit/note removals).
     for df in delisting_filings(submissions):
         if df.form not in FORM_25:
+            continue
+        if since is not None and df.filed < since:
             continue
         if form25_is_other is not None and form25_is_other(df.accession):
             continue

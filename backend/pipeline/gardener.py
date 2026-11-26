@@ -506,6 +506,7 @@ def run_gardener(
     allow_live: bool = True,
     thesis_id: UUID | None = None,
     days: int = 7,
+    lifecycle_lookback_days: int = 180,
     today: date | None = None,
     edgar_client: EdgarClient | None = None,
 ) -> GardenerRunResult:
@@ -520,6 +521,7 @@ def run_gardener(
     )
     asof = today or market_today()
     cutoff = asof - timedelta(days=max(1, days))
+    lifecycle_cutoff = asof - timedelta(days=max(1, lifecycle_lookback_days))
 
     if thesis_id is not None:
         one = thesis_repo.get(conn, thesis_id, workspace=WORKSPACE_ANY)
@@ -582,7 +584,9 @@ def run_gardener(
                 try:
                     subs = fetch_submissions(client, cik)
                     checker = make_form25_checker(client, subs, label=f"CIK {cik}")
-                    lifecycle_by_cik[cik] = detect_lifecycle_events(subs, form25_is_other=checker)
+                    lifecycle_by_cik[cik] = detect_lifecycle_events(
+                        subs, form25_is_other=checker, since=lifecycle_cutoff
+                    )
                 except CacheMiss:
                     result.skipped_cache_miss += 1
                     lifecycle_by_cik[cik] = []

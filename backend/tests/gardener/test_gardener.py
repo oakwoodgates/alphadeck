@@ -120,6 +120,32 @@ def test_detect_lifecycle_events_suppresses_active_ticker_form15_and_acquirer_20
     assert events == []
 
 
+def test_detect_lifecycle_events_skips_form25_checker_outside_since_window() -> None:
+    checked: list[str] = []
+    subs = {
+        "cik": "0000320193",
+        "tickers": ["AAPL"],
+        "filings": {
+            "recent": {
+                "form": ["25-NSE"],
+                "accessionNumber": ["0001354457-19-000001"],
+                "primaryDocument": ["primary_doc.xml"],
+                "filingDate": ["2019-05-01"],
+                "items": [""],
+                "acceptanceDateTime": [""],
+            }
+        },
+    }
+
+    def _check(accn: str) -> bool:
+        checked.append(accn)
+        return False
+
+    events = detect_lifecycle_events(subs, form25_is_other=_check, since=date(2026, 1, 1))
+    assert events == []
+    assert checked == []
+
+
 # ---------------------------------------------------------------------------
 # Mention-drop detector tests
 # ---------------------------------------------------------------------------
