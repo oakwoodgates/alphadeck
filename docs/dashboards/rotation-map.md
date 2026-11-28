@@ -4,8 +4,9 @@
 
 ## What it shows
 
-Which value-chain links, business types, sectors or cards have price moving, and where golden and death crosses
-are printing. One row per group (link, business type, sector or card); a row expands to its names.
+Which value-chain links, business types, sectors, cards or playbooks have price moving, and where golden and death
+crosses are printing. One row per group (link, business type, sector, card or playbook); a row expands to its names.
+A Playbook filter narrows the view to one Playbook's cards (display only).
 Per group, from four display members: the median return per trailing window with "x of n up", names above their
 50-day average, median 20-day RVOL, crosses in the last `CROSS_DAYS` calendar days and RS leaders (headline
 `leading`). The vs-SPY toggle subtracts SPY's return per window, one number per column, so it never changes an order

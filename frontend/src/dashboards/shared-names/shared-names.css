@@ -66,3 +66,13 @@ table.sn-pairs tbody tr:focus-visible { outline: 1px solid var(--line-2); outlin
 table.sn-pairs tbody tr.on td { background: var(--panel-2); color: var(--txt); }
 table.sn-pairs td { color: var(--txt-2); }
 table.sn-pairs .sn-tickers { font-family: var(--mono); font-size: 11px; color: var(--txt-3); }
+
+.sn-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sn-table td.tk .pb-ov-badge {
+  margin-left: 6px;
+}

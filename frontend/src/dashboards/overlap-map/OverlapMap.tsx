@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { PlaybookFilter, usePlaybookFilter } from "../PlaybookFilter";
+import type { OverlapScope } from "../playbookUtils";
 import type { DashboardProps } from "../registry";
 import MapTab from "./MapTab";
 import SectorsTab from "./SectorsTab";
@@ -25,7 +27,9 @@ export default function OverlapMap({ asof, onSelectThesis }: DashboardProps) {
   const [includeSilent, setIncludeSilent] = useState(false);
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
   const [showShared, setShowShared] = useState(false);
+  const [overlapScope, setOverlapScope] = useState<OverlapScope>("all");
   const [picks, setPicks] = useState<string[] | null>(null); // null = the default pair
+  const pb = usePlaybookFilter(asof);
   const q = useOverlapMap(asof, includeSilent);
   const data = q.data;
 
@@ -63,6 +67,7 @@ export default function OverlapMap({ asof, onSelectThesis }: DashboardProps) {
           <input type="checkbox" checked={includeSilent} onChange={(e) => setIncludeSilent(e.target.checked)} />
           Include Context, ETFs and Bench
         </label>
+        <PlaybookFilter playbooks={pb.playbooks} value={pb.selectedId} onChange={pb.setSelectedId} asof={asof} />
       </div>
       <div id="om-view" role="tabpanel" aria-labelledby={`om-tab-${tab}`}>
         {tab === "map" && (
@@ -72,6 +77,11 @@ export default function OverlapMap({ asof, onSelectThesis }: DashboardProps) {
             onThreshold={setThreshold}
             showShared={showShared}
             onShowShared={setShowShared}
+            overlapScope={overlapScope}
+            onOverlapScope={setOverlapScope}
+            hasPlaybooks={pb.playbooks.length > 0}
+            playbooksByCard={pb.byThesis}
+            playbookCardIds={pb.cardIds}
             onSelectThesis={onSelectThesis}
             onOpenVenn={openVenn}
           />

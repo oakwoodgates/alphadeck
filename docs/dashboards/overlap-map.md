@@ -7,8 +7,9 @@
 Where the cards touch, as structure only: no prices, no calls. Three tabs read one payload. Map (the default): a
 bubble per counted card, its area the card's companies, joined by a line when two cards share at least N companies.
 Venn: two or three sets (a card, a link on a card, a supersector, a business type), each region with its exact count
-and companies. Sectors: cards by supersector or business type. Never a ranking, a "related" label or a merge
-suggestion (invariant 4).
+and companies. Sectors: cards by supersector or business type. When Playbooks exist, Map distinguishes intra-Playbook
+sibling overlap from cross-Playbook overlap with badges and filter pills. Never a ranking, a "related" label or a
+merge suggestion (invariant 4).
 
 ## Who counts
 

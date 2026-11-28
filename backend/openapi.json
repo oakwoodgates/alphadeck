@@ -8008,6 +8008,131 @@
         }
       }
     },
+    "/dashboards/chain-wave/playbooks": {
+      "get": {
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "Chain Wave Playbooks",
+        "description": "The Playbook picker: active Umbrella Playbooks in the caller's workspace, A\u2192Z, with how many of\ntheir live sibling cards existed by the as-of. Display only.",
+        "operationId": "chain_wave_playbooks_dashboards_chain_wave_playbooks_get",
+        "parameters": [
+          {
+            "name": "asof",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "as-of date; card counts reflect live cards that existed by then",
+              "title": "Asof"
+            },
+            "description": "as-of date; card counts reflect live cards that existed by then"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChainWavePlaybooksOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dashboards/chain-wave/playbook/{playbook_id}": {
+      "get": {
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "Chain Wave Playbook",
+        "description": "One Umbrella Playbook's ordered sibling cards plotted week-by-week vs SPY in capital-rotation order\n(#1 -> #2 -> #3 ...), plus an umbrella summary row with each company counted once. Display only; 404\nwhen the Playbook is absent, archived, or belongs to another workspace.",
+        "operationId": "chain_wave_playbook_dashboards_chain_wave_playbook__playbook_id__get",
+        "parameters": [
+          {
+            "name": "playbook_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Playbook Id"
+            }
+          },
+          {
+            "name": "asof",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "as-of date; no price published after it is read",
+              "title": "Asof"
+            },
+            "description": "as-of date; no price published after it is read"
+          },
+          {
+            "name": "weeks",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChainWaveWeeks",
+              "description": "the window: 13 | 26 | 52 weeks",
+              "default": 26
+            },
+            "description": "the window: 13 | 26 | 52 weeks"
+          },
+          {
+            "name": "include_silent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "include Context and Bench names in each sibling card's weekly return",
+              "default": false,
+              "title": "Include Silent"
+            },
+            "description": "include Context and Bench names in each sibling card's weekly return"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChainWavePlaybookOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/dashboards/chain-wave/{thesis_id}": {
       "get": {
         "tags": [
@@ -9544,7 +9669,7 @@
           "dashboards"
         ],
         "summary": "Rotation Map",
-        "description": "Which links, business types, sectors or cards have price moving: per group, the median 1d / 7d /\n30d / 90d / 1Y return with how many names are up, the share above the 50-day SMA, the median 20-day\nRVOL, golden / death crosses in the last 30 days and RS leaders, with each group's names. A name whose\ndata flags reach its price readings is left out of every aggregate and listed. Display only; a past\nas-of reads what was public by the end of that date.",
+        "description": "Which links, business types, sectors, cards or playbooks have price moving: per group, the median\n1d / 7d / 30d / 90d / 1Y return with how many names are up, the share above the 50-day SMA, the median\n20-day RVOL, golden / death crosses in the last 30 days and RS leaders, with each group's names. A name\nwhose data flags reach its price readings is left out of every aggregate and listed. Display only; a past\nas-of reads what was public by the end of that date.",
         "operationId": "rotation_map_dashboards_rotation_map_get",
         "parameters": [
           {
@@ -9568,14 +9693,15 @@
                 "link",
                 "business_type",
                 "sector",
-                "card"
+                "card",
+                "playbook"
               ],
               "type": "string",
-              "description": "the rows: link | business_type | sector | card",
+              "description": "the rows: link | business_type | sector | card | playbook",
               "default": "link",
               "title": "Group By"
             },
-            "description": "the rows: link | business_type | sector | card"
+            "description": "the rows: link | business_type | sector | card | playbook"
           },
           {
             "name": "include_silent",
@@ -9644,14 +9770,15 @@
                 "link",
                 "business_type",
                 "sector",
-                "card"
+                "card",
+                "playbook"
               ],
               "type": "string",
-              "description": "the groups: link | business_type | sector | card",
+              "description": "the groups: link | business_type | sector | card | playbook",
               "default": "link",
               "title": "Group By"
             },
-            "description": "the groups: link | business_type | sector | card"
+            "description": "the groups: link | business_type | sector | card | playbook"
           },
           {
             "name": "include_silent",
@@ -22340,6 +22467,336 @@
         ],
         "title": "ChainWaveOut",
         "description": "One card's grid for one window: ``week_columns`` oldest first; ``spy`` = SPY's own weekly return per week;\n``rows`` in page order (the chain in today's link order, then Counting names, then one row per role set:\npayers, counter-case, direct read, participant, financier, benchmark). ``sessions`` = daily returns read\n(``first_session`` \u2192 ``last_session``); ``session_source`` = where the calendar came from (SPY's tape, or the\ncompanies' bars when SPY has none). ``roster_fallback`` = no roster snapshot by the as-of: today's roster stands\nin. ``cache`` / ``compute_ms`` = whether the 52 weeks came from the shared dashboard cache and how long they\ntook when computed."
+      },
+      "ChainWavePlaybookChoiceOut": {
+        "properties": {
+          "playbook_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Playbook Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "cards": {
+            "type": "integer",
+            "title": "Cards"
+          },
+          "total_cards": {
+            "type": "integer",
+            "title": "Total Cards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "playbook_id",
+          "name",
+          "cards",
+          "total_cards"
+        ],
+        "title": "ChainWavePlaybookChoiceOut",
+        "description": "One active Umbrella Playbook in the Chain Wave picker."
+      },
+      "ChainWavePlaybookOut": {
+        "properties": {
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          },
+          "playbook_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Playbook Id"
+          },
+          "playbook_name": {
+            "type": "string",
+            "title": "Playbook Name"
+          },
+          "weeks": {
+            "type": "integer",
+            "title": "Weeks"
+          },
+          "include_silent": {
+            "type": "boolean",
+            "title": "Include Silent"
+          },
+          "cards_total": {
+            "type": "integer",
+            "title": "Cards Total"
+          },
+          "cards_counted": {
+            "type": "integer",
+            "title": "Cards Counted"
+          },
+          "cards_not_yet_created": {
+            "type": "integer",
+            "title": "Cards Not Yet Created"
+          },
+          "roster_fallback_cards": {
+            "type": "integer",
+            "title": "Roster Fallback Cards"
+          },
+          "basket_rows": {
+            "type": "integer",
+            "title": "Basket Rows"
+          },
+          "silent_rows": {
+            "type": "integer",
+            "title": "Silent Rows"
+          },
+          "unresolved_rows": {
+            "type": "integer",
+            "title": "Unresolved Rows"
+          },
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions"
+          },
+          "first_session": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Session"
+          },
+          "last_session": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Session"
+          },
+          "session_source": {
+            "type": "string",
+            "enum": [
+              "benchmarks",
+              "companies",
+              "none"
+            ],
+            "title": "Session Source"
+          },
+          "spy_available": {
+            "type": "boolean",
+            "title": "Spy Available"
+          },
+          "week_columns": {
+            "items": {
+              "$ref": "#/components/schemas/ChainWaveWeekOut"
+            },
+            "type": "array",
+            "title": "Week Columns"
+          },
+          "spy": {
+            "items": {
+              "$ref": "#/components/schemas/ChainWaveCellOut"
+            },
+            "type": "array",
+            "title": "Spy"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ChainWavePlaybookRowOut"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "flagged": {
+            "items": {
+              "$ref": "#/components/schemas/ChainWaveFlaggedOut"
+            },
+            "type": "array",
+            "title": "Flagged"
+          },
+          "windows": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Windows"
+          },
+          "thin_below": {
+            "type": "integer",
+            "title": "Thin Below"
+          },
+          "cache": {
+            "type": "string",
+            "enum": [
+              "hit",
+              "computed"
+            ],
+            "title": "Cache"
+          },
+          "compute_ms": {
+            "type": "integer",
+            "title": "Compute Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asof",
+          "playbook_id",
+          "playbook_name",
+          "weeks",
+          "include_silent",
+          "cards_total",
+          "cards_counted",
+          "cards_not_yet_created",
+          "roster_fallback_cards",
+          "basket_rows",
+          "silent_rows",
+          "unresolved_rows",
+          "sessions",
+          "first_session",
+          "last_session",
+          "session_source",
+          "spy_available",
+          "week_columns",
+          "spy",
+          "rows",
+          "flagged",
+          "windows",
+          "thin_below",
+          "cache",
+          "compute_ms"
+        ],
+        "title": "ChainWavePlaybookOut",
+        "description": "One Umbrella Playbook's ordered sibling cards plotted week-by-week vs SPY (display only)."
+      },
+      "ChainWavePlaybookRowOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "card",
+              "all"
+            ],
+            "title": "Kind"
+          },
+          "thesis_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thesis Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order"
+          },
+          "role_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Note"
+          },
+          "roster_fallback": {
+            "type": "boolean",
+            "title": "Roster Fallback"
+          },
+          "names": {
+            "type": "integer",
+            "title": "Names"
+          },
+          "priced": {
+            "type": "integer",
+            "title": "Priced"
+          },
+          "thin": {
+            "type": "boolean",
+            "title": "Thin"
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/ChainWaveCellOut"
+            },
+            "type": "array",
+            "title": "Cells"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ChainWaveMemberOut"
+            },
+            "type": "array",
+            "title": "Members"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "kind",
+          "thesis_id",
+          "label",
+          "order",
+          "role_note",
+          "roster_fallback",
+          "names",
+          "priced",
+          "thin",
+          "cells",
+          "members"
+        ],
+        "title": "ChainWavePlaybookRowOut",
+        "description": "One row of a Playbook's wave: either a sibling card in capital-rotation order (``card``) or the\numbrella's deduped companies combined (``all``)."
+      },
+      "ChainWavePlaybooksOut": {
+        "properties": {
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          },
+          "playbooks": {
+            "items": {
+              "$ref": "#/components/schemas/ChainWavePlaybookChoiceOut"
+            },
+            "type": "array",
+            "title": "Playbooks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asof",
+          "playbooks"
+        ],
+        "title": "ChainWavePlaybooksOut",
+        "description": "The Playbook picker: active Playbooks in the caller's workspace, A\u2192Z."
       },
       "ChainWaveReadoutOut": {
         "properties": {
@@ -46356,6 +46813,29 @@
             ],
             "title": "Supersector"
           },
+          "playbook_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playbook Id"
+          },
+          "playbook_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playbook Name"
+          },
           "names": {
             "type": "integer",
             "title": "Names"
@@ -48245,6 +48725,29 @@
             ],
             "title": "Supersector"
           },
+          "playbook_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playbook Id"
+          },
+          "playbook_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playbook Name"
+          },
           "names": {
             "type": "integer",
             "title": "Names"
@@ -48344,7 +48847,8 @@
               "link",
               "business_type",
               "sector",
-              "card"
+              "card",
+              "playbook"
             ],
             "title": "Group By"
           },
@@ -48642,7 +49146,8 @@
               "link",
               "business_type",
               "sector",
-              "card"
+              "card",
+              "playbook"
             ],
             "title": "Group By"
           },

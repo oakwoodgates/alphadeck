@@ -720,6 +720,51 @@ def buckets(
 
 
 @dataclass(frozen=True)
+class PlaybookSpec:
+    """One active Umbrella Playbook for display-only dashboard grouping (never a call input, #4)."""
+
+    playbook_id: UUID
+    name: str
+    thesis_ids: frozenset[UUID]
+
+
+def playbook_buckets(
+    rows: Iterable[Membership],
+    playbooks: Sequence[PlaybookSpec],
+) -> dict[str, tuple[list[Membership], str, dict[str, object]]]:
+    """Group ``rows`` by active Umbrella Playbook (many-to-many: a card in two Playbooks counts in both).
+    Rows on cards belonging to no active Playbook land in ``"No Playbook"`` (never silently dropped, rule 5 / #9).
+    """
+    rows_list = list(rows)
+    by_thesis: dict[UUID, list[Membership]] = {}
+    for m in rows_list:
+        by_thesis.setdefault(m.thesis_id, []).append(m)
+
+    out: dict[str, tuple[list[Membership], str, dict[str, object]]] = {}
+    assigned_theses: set[UUID] = set()
+    for pb in playbooks:
+        pb_rows: list[Membership] = []
+        for tid, ms in by_thesis.items():
+            if tid in pb.thesis_ids:
+                pb_rows.extend(ms)
+                assigned_theses.add(tid)
+        if pb_rows:
+            out[f"playbook:{pb.playbook_id}"] = (
+                pb_rows,
+                pb.name,
+                {"playbook_id": pb.playbook_id, "playbook_name": pb.name},
+            )
+    unassigned = [m for m in rows_list if m.thesis_id not in assigned_theses]
+    if unassigned:
+        out["playbook:"] = (
+            unassigned,
+            "No Playbook",
+            {"playbook_id": None, "playbook_name": None},
+        )
+    return out
+
+
+@dataclass(frozen=True)
 class NameCard:
     thesis_id: UUID
     thesis_name: str

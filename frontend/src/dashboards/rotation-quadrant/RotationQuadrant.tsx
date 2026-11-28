@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { PlaybookFilter, usePlaybookFilter } from "../PlaybookFilter";
 import type { DashboardProps } from "../registry";
 import "./rotation-quadrant.css";
 import {
@@ -550,19 +551,38 @@ export default function RotationQuadrant({ asof, onSelectThesis }: DashboardProp
   const [selected, setSelected] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [scrollTo, setScrollTo] = useState<string | null>(null);
+  const pb = usePlaybookFilter(asof);
   const q = useRotationQuadrant(asof, groupBy, includeSilent);
   const data = q.data;
+
+  const groupByOptions = useMemo(
+    () =>
+      pb.playbooks.length > 0 || groupBy === "playbook"
+        ? GROUP_BY_OPTIONS
+        : GROUP_BY_OPTIONS.filter((o) => o.value !== "playbook"),
+    [pb.playbooks.length, groupBy],
+  );
 
   const shown = useMemo(() => {
     if (!data) return [];
     const needle = query.trim().toLowerCase();
+    const pbIds = pb.cardIds;
     return data.groups.filter((g) => {
+      if (pbIds) {
+        if (data.group_by === "playbook") {
+          if (g.playbook_id !== pb.selectedId) return false;
+        } else if (data.group_by === "link" || data.group_by === "card") {
+          if (!g.thesis_id || !pbIds.has(g.thesis_id)) return false;
+        } else if (!g.members.some((m) => m.cards.some((c) => pbIds.has(c.thesis_id)))) {
+          return false;
+        }
+      }
       if (changedOnly && !changedQuadrant(g)) return false;
       if (quadFilter != null && g.quadrant !== quadFilter) return false;
       if (needle && !groupLabel(g, data.group_by).toLowerCase().includes(needle)) return false;
       return true;
     });
-  }, [data, changedOnly, quadFilter, query]);
+  }, [data, pb.cardIds, pb.selectedId, changedOnly, quadFilter, query]);
   const rows = useMemo(() => (data ? sortGroups(shown, sort, data.group_by) : []), [data, shown, sort]);
   const plotted = useMemo(() => shown.filter((g) => g.status === "plotted"), [shown]);
 
@@ -610,7 +630,7 @@ export default function RotationQuadrant({ asof, onSelectThesis }: DashboardProp
       <div className="rq-controls">
         <div className="rq-seg" role="group" aria-label="Group by">
           <span className="rq-seg-label">Group by</span>
-          {GROUP_BY_OPTIONS.map((o) => (
+          {groupByOptions.map((o) => (
             <button
               key={o.value}
               type="button"
@@ -710,6 +730,16 @@ export default function RotationQuadrant({ asof, onSelectThesis }: DashboardProp
             </button>
           ))}
         </div>
+        <PlaybookFilter
+          playbooks={pb.playbooks}
+          value={pb.selectedId}
+          onChange={(id) => {
+            pb.setSelectedId(id);
+            if (id && groupBy === "playbook") setGroupBy("card");
+            resetView();
+          }}
+          asof={asof}
+        />
         <input
           type="search"
           className="rq-search"

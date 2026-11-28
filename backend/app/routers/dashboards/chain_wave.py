@@ -25,6 +25,7 @@ from app.deps import get_conn, get_workspace
 from dashboards.baskets import (  # noqa: F401  (CardChoice: re-exported under its old name)
     CardChoice,
     CardsRead,
+    cards_as_of,
     memberships_of,
     per_company,
     picker_cards,
@@ -37,15 +38,23 @@ from dashboards.chain_wave import (
     READOUT_WEEKS,
     THIN_BELOW,
     WINDOWS,
+    PlaybookCardSpec,
+    PlaybookChoice,
+    PlaybooksRead,
+    PlaybookWaveInputs,
     WaveInputs,
+    playbook_wave_inputs,
     wave_inputs,
 )
 from dashboards.chain_wave import chain_wave as compute_chain_wave
+from dashboards.chain_wave import (
+    playbook_chain_wave as compute_playbook_chain_wave,
+)
 from domain.enums import ContextRole
 from domain.market_time import serve_view
 from domain.scopes import DATA_TENANT_ID
 from domain.text_types import AsofDate
-from repositories import thesis_repo
+from repositories import playbook_repo, thesis_repo
 from signals.base import PointInTimeData
 from signals.display import trailing_returns
 from signals.horizons import display_bounds
@@ -212,6 +221,70 @@ class ChainWaveOut(_Wire):
     compute_ms: int
 
 
+class ChainWavePlaybookChoiceOut(_Wire):
+    """One active Umbrella Playbook in the Chain Wave picker."""
+
+    playbook_id: UUID
+    name: str
+    cards: int
+    total_cards: int
+
+
+class ChainWavePlaybooksOut(_Wire):
+    """The Playbook picker: active Playbooks in the caller's workspace, A→Z."""
+
+    asof: date
+    playbooks: list[ChainWavePlaybookChoiceOut]
+
+
+class ChainWavePlaybookRowOut(_Wire):
+    """One row of a Playbook's wave: either a sibling card in capital-rotation order (``card``) or the
+    umbrella's deduped companies combined (``all``)."""
+
+    key: str
+    kind: Literal["card", "all"]
+    thesis_id: UUID | None
+    label: str
+    order: int | None
+    role_note: str | None
+    roster_fallback: bool
+    names: int
+    priced: int
+    thin: bool
+    cells: list[ChainWaveCellOut]
+    members: list[ChainWaveMemberOut]
+
+
+class ChainWavePlaybookOut(_Wire):
+    """One Umbrella Playbook's ordered sibling cards plotted week-by-week vs SPY (display only)."""
+
+    asof: date
+    playbook_id: UUID
+    playbook_name: str
+    weeks: int
+    include_silent: bool
+    cards_total: int
+    cards_counted: int
+    cards_not_yet_created: int
+    roster_fallback_cards: int
+    basket_rows: int
+    silent_rows: int
+    unresolved_rows: int
+    sessions: int
+    first_session: date | None
+    last_session: date | None
+    session_source: Literal["benchmarks", "companies", "none"]
+    spy_available: bool
+    week_columns: list[ChainWaveWeekOut]
+    spy: list[ChainWaveCellOut]
+    rows: list[ChainWavePlaybookRowOut]
+    flagged: list[ChainWaveFlaggedOut]
+    windows: list[int]
+    thin_below: int
+    cache: Literal["hit", "computed"]
+    compute_ms: int
+
+
 # --- the reads (SELECT only, through the point-in-time view) -----------------------------------------------
 
 
@@ -308,6 +381,69 @@ def read_inputs(
     )
 
 
+def read_playbook_inputs(
+    conn: psycopg.Connection,
+    pb: playbook_repo.Playbook,
+    asof: date,
+    known_at: datetime | None,
+    clock: Literal["record", "public"],
+    include_silent: bool,
+    *,
+    workspace: UUID,
+) -> PlaybookWaveInputs:
+    """The heavy read for one Playbook's wave: counted sibling cards in capital-rotation order, their
+    as-of rosters (via ``cards_as_of``), every company's closes and price flags, and SPY's closes.
+    """
+    counted = cards_as_of(conn, asof, known_at, workspace=workspace)
+    counted_by_id = {c.id: c for c in counted.cards}
+    live_ids = {t.id for t in thesis_repo.list_all(conn, workspace=workspace)}
+
+    live_pb_cards = [pc for pc in pb.cards if pc.thesis_id in live_ids]
+    # track which sibling cards fell back to today's roster on a past view
+    snaps = (
+        thesis_repo.snapshots_asof_for(
+            conn, [pc.thesis_id for pc in live_pb_cards if pc.thesis_id in counted_by_id], known_at
+        )
+        if known_at is not None
+        else {}
+    )
+    specs: list[PlaybookCardSpec] = []
+    not_yet = 0
+    order = 0
+    for pc in live_pb_cards:
+        card = counted_by_id.get(pc.thesis_id)
+        if card is None:
+            not_yet += 1
+            continue
+        order += 1
+        specs.append(
+            PlaybookCardSpec(
+                thesis_id=card.id,
+                thesis_name=card.name,
+                order=order,
+                position=pc.position,
+                role_note=pc.role_note,
+                memberships=memberships_of([card]),
+                roster_fallback=known_at is not None and card.id not in snaps,
+            )
+        )
+
+    all_ms = [m for s in specs for m in s.memberships if include_silent or not m.silent]
+    sids = resolved_ids(all_ms)
+    return playbook_wave_inputs(
+        playbook_id=pb.id,
+        playbook_name=pb.name,
+        cards=specs,
+        closes=_closes(conn, sids, asof, known_at, clock, workspace=workspace),
+        spy=_spy(conn, asof, known_at, clock, workspace=workspace),
+        asof=asof,
+        include_silent=include_silent,
+        cards_total=len(live_pb_cards),
+        cards_not_yet_created=not_yet,
+        flagged=price_flags(conn, sids, asof, known_at=known_at, clock=clock, workspace=workspace),
+    )
+
+
 def _cards(
     conn: psycopg.Connection, asof: date, clock: Literal["record", "public"], *, workspace: UUID
 ) -> Cached[CardsRead]:
@@ -339,6 +475,82 @@ def chain_wave_cards(
             "live_cards": got.value.live_cards,
             "not_yet_created": got.value.not_yet_created,
             "cards": [asdict(c) for c in got.value.cards],
+            "cache": got.status,
+            "compute_ms": got.compute_ms,
+        }
+    )
+
+
+@router.get("/playbooks", response_model=ChainWavePlaybooksOut)
+def chain_wave_playbooks(
+    asof: AsofDate = Query(
+        ..., description="as-of date; card counts reflect live cards that existed by then"
+    ),
+    conn: psycopg.Connection = Depends(get_conn),
+    workspace: UUID = Depends(get_workspace),
+) -> ChainWavePlaybooksOut:
+    """The Playbook picker: active Umbrella Playbooks in the caller's workspace, A→Z, with how many of
+    their live sibling cards existed by the as-of. Display only."""
+    _, clock = serve_view(asof)
+    counted_ids = {c.thesis_id for c in _cards(conn, asof, clock, workspace=workspace).value.cards}
+    live_ids = {t.id for t in thesis_repo.list_all(conn, workspace=workspace)}
+    pbs = playbook_repo.list_playbooks(conn, workspace, include_archived=False)
+    choices = PlaybooksRead(
+        playbooks=tuple(
+            PlaybookChoice(
+                playbook_id=pb.id,
+                name=pb.name,
+                cards=sum(1 for c in pb.cards if c.thesis_id in counted_ids),
+                total_cards=sum(1 for c in pb.cards if c.thesis_id in live_ids),
+            )
+            for pb in pbs
+        )
+    )
+    return ChainWavePlaybooksOut.model_validate(
+        {
+            "asof": asof,
+            "playbooks": [asdict(c) for c in choices.playbooks],
+        }
+    )
+
+
+@router.get("/playbook/{playbook_id}", response_model=ChainWavePlaybookOut)
+def chain_wave_playbook(
+    playbook_id: UUID,
+    asof: AsofDate = Query(..., description="as-of date; no price published after it is read"),
+    weeks: ChainWaveWeeks = Query(ChainWaveWeeks.W26, description="the window: 13 | 26 | 52 weeks"),
+    include_silent: bool = Query(
+        False, description="include Context and Bench names in each sibling card's weekly return"
+    ),
+    conn: psycopg.Connection = Depends(get_conn),
+    workspace: UUID = Depends(get_workspace),
+) -> ChainWavePlaybookOut:
+    """One Umbrella Playbook's ordered sibling cards plotted week-by-week vs SPY in capital-rotation order
+    (#1 -> #2 -> #3 ...), plus an umbrella summary row with each company counted once. Display only; 404
+    when the Playbook is absent, archived, or belongs to another workspace."""
+    known_at, clock = serve_view(asof)
+    pb = playbook_repo.get_playbook(conn, playbook_id, workspace)
+    if pb is None or pb.archived_at is not None:
+        raise HTTPException(status_code=404, detail="playbook not found")
+    # Include the playbook's revision and ordered card signature in the cache key so reorders/edits
+    # immediately recompute while repeated window slices hit cache cleanly (Rule 7).
+    card_sig = tuple((str(c.thesis_id), c.position, c.role_note or "") for c in pb.cards)
+    got = cached(
+        conn,
+        SLUG,
+        ("playbook", str(playbook_id), pb.updated_at.isoformat(), card_sig, include_silent, clock),
+        asof,
+        lambda: read_playbook_inputs(
+            conn, pb, asof, known_at, clock, include_silent, workspace=workspace
+        ),
+        workspace=workspace,
+    )
+    page = compute_playbook_chain_wave(got.value, asof=asof, weeks=int(weeks))
+    return ChainWavePlaybookOut.model_validate(
+        {
+            **asdict(page),
+            "windows": list(WINDOWS),
+            "thin_below": THIN_BELOW,
             "cache": got.status,
             "compute_ms": got.compute_ms,
         }

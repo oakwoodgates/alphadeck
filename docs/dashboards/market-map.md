@@ -7,8 +7,9 @@
 Where the money is moving across everything on the cards, as a nested treemap heat map. A tile is a company: area is
 its weight (approximate market cap by default, 20-day dollar volume, or equal), color its return over a window (1d to
 1Y, or YTD), optionally minus SPY's or IWM's. Group boxes are card then link (the default), card, sector, business
-type, cap band or all companies, each headed by its median. The payload ships readings, so every control is client
-side. Not a whole-market screener (invariant 2).
+type, cap band, playbook (`Playbook › Card` or `Playbook`) or all companies, each headed by its median; a Playbook
+filter narrows the tiles client-side. The payload ships readings, so every control is client side. Not a whole-market
+screener (invariant 2).
 
 ## Who counts
 

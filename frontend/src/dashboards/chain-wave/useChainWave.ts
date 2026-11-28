@@ -15,6 +15,10 @@ export type ChainWaveMemberOut = components["schemas"]["ChainWaveMemberOut"];
 export type ChainWaveCellOut = components["schemas"]["ChainWaveCellOut"];
 export type ChainWaveWeekOut = components["schemas"]["ChainWaveWeekOut"];
 export type ChainWaveReadoutOut = components["schemas"]["ChainWaveReadoutOut"];
+export type ChainWavePlaybooksOut = components["schemas"]["ChainWavePlaybooksOut"];
+export type ChainWavePlaybookChoiceOut = components["schemas"]["ChainWavePlaybookChoiceOut"];
+export type ChainWavePlaybookOut = components["schemas"]["ChainWavePlaybookOut"];
+export type ChainWavePlaybookRowOut = components["schemas"]["ChainWavePlaybookRowOut"];
 export type WaveWeeks = components["schemas"]["ChainWaveWeeks"];
 
 /** The picker: the cards counted at the as-of, A→Z (the server's order). */
@@ -51,6 +55,47 @@ export function useChainWave(asof: string, thesisId: string | null, weeks: WaveW
       return data;
     },
     enabled: thesisId != null,
+    staleTime: MONITOR_STALE_MS,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Active Umbrella Playbooks in the caller's workspace for Chain Wave Playbook mode. */
+export function useChainWavePlaybooks(asof: string) {
+  return useQuery({
+    queryKey: ["dashboard-chain-wave-playbooks", asof] as const,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/dashboards/chain-wave/playbooks", {
+        params: { query: { asof } },
+      });
+      if (error) throw error;
+      return data;
+    },
+    staleTime: MONITOR_STALE_MS,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** One Playbook's ordered sibling cards plotted week-by-week vs SPY. */
+export function useChainWavePlaybook(
+  asof: string,
+  playbookId: string | null,
+  weeks: WaveWeeks,
+  includeSilent: boolean,
+) {
+  return useQuery({
+    queryKey: ["dashboard-chain-wave-playbook", asof, playbookId, weeks, includeSilent] as const,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/dashboards/chain-wave/playbook/{playbook_id}", {
+        params: {
+          path: { playbook_id: playbookId as string },
+          query: { asof, weeks, include_silent: includeSilent },
+        },
+      });
+      if (error) throw error;
+      return data;
+    },
+    enabled: playbookId != null,
     staleTime: MONITOR_STALE_MS,
     placeholderData: keepPreviousData,
   });

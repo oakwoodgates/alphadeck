@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 
 import { FlaggedNote, flaggedRule } from "../FlaggedNote";
+import { PlaybookFilter, usePlaybookFilter } from "../PlaybookFilter";
 import type { DashboardProps } from "../registry";
 import "./etfs.css";
 import {
@@ -553,6 +554,7 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
   const [flowMetric, setFlowMetric] = useState<FlowMetric>("1m_usd");
   const [sizeSort, setSizeSort] = useState<SizeSort>("size");
   const [query, setQuery] = useState("");
+  const pb = usePlaybookFilter(asof);
   const q = useEtfs(asof, win);
   const data = q.data;
 
@@ -560,20 +562,26 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
   const compare = useMemo(() => {
     if (!data) return [];
     const sorted = sortCompare(data.compare, sort);
-    if (!qNorm) return sorted;
-    return sorted.filter(
-      (r) =>
+    return sorted.filter((r) => {
+      if (pb.cardIds && !pb.cardIds.has(r.thesis_id)) return false;
+      if (!qNorm) return true;
+      return (
         r.ticker.toLowerCase().includes(qNorm) ||
         r.thesis_name.toLowerCase().includes(qNorm) ||
-        (r.fund_name ?? "").toLowerCase().includes(qNorm),
-    );
-  }, [data, sort, qNorm]);
+        (r.fund_name ?? "").toLowerCase().includes(qNorm)
+      );
+    });
+  }, [data, sort, qNorm, pb.cardIds]);
   const sharedDomain = useMemo(() => {
     if (!sharedScale || compare.length === 0) return null;
     const allLines = compare.flatMap((r) => [r.fund_points, r.company_points]);
     return yDomain(allLines);
   }, [sharedScale, compare]);
-  const trends = useMemo(() => (data ? sortTrends(data.trends, trendSort) : []), [data, trendSort]);
+  const trends = useMemo(() => {
+    if (!data) return [];
+    const base = pb.cardIds ? data.trends.filter((r) => r.cards.some((c) => pb.cardIds!.has(c.thesis_id))) : data.trends;
+    return sortTrends(base, trendSort);
+  }, [data, trendSort, pb.cardIds]);
 
   if (q.isLoading) {
     return (
@@ -585,11 +593,13 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
   }
   if (q.error || !data) return <div className="dash-note">Could not load the ETFs page.</div>;
 
-  const flowValues = data.flows.map((r) => flowMetricVal(r, flowMetric));
+  const scopedFlows = pb.cardIds ? data.flows.filter((r) => r.cards.some((c) => pb.cardIds!.has(c.thesis_id))) : data.flows;
+  const scopedSizes = pb.cardIds ? data.sizes.filter((r) => r.cards.some((c) => pb.cardIds!.has(c.thesis_id))) : data.sizes;
+  const flowValues = scopedFlows.map((r) => flowMetricVal(r, flowMetric));
   const flowAbsMax = Math.max(0, ...flowValues.map((v) => Math.abs(v ?? 0)));
-  const sizes = data.sizes.map((r) => r.size_usd);
-  const advs = data.sizes.map((r) => r.adv_usd_20d.value);
-  const sortedSizes = [...data.sizes].sort((a, b) => {
+  const sizes = scopedSizes.map((r) => r.size_usd);
+  const advs = scopedSizes.map((r) => r.adv_usd_20d.value);
+  const sortedSizes = [...scopedSizes].sort((a, b) => {
     const val = (r: EtfSizeRowOut) =>
       sizeSort === "adv" ? r.adv_usd_20d.value : sizeSort === "turnover" ? turnoverPct(r) : r.size_usd;
     const va = val(a);
@@ -599,7 +609,7 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
     if (vb == null) return -1;
     return vb - va || a.ticker.localeCompare(b.ticker);
   });
-  const baseFlowRows = data.flows.filter((r) => !stillFilling(r));
+  const baseFlowRows = scopedFlows.filter((r) => !stillFilling(r));
   const flowRows =
     flowMetric === "1m_usd"
       ? baseFlowRows
@@ -611,10 +621,12 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
           if (vb == null) return -1;
           return Math.abs(vb) - Math.abs(va) || a.ticker.localeCompare(b.ticker);
         });
-  const fillingRows = data.flows.filter(stillFilling);
-  const anySample = data.flows.some((r) => r.samples > 0);
+  const fillingRows = scopedFlows.filter(stillFilling);
+  const anySample = scopedFlows.some((r) => r.samples > 0);
   const flaggedAll = [...data.flagged_funds, ...data.flagged_companies];
   const cov = data.coverage;
+  const covWithout = pb.cardIds ? cov.without.filter((c) => pb.cardIds!.has(c.thesis_id)) : cov.without;
+  const covMulti = pb.cardIds ? cov.multi.filter((f) => f.cards.some((c) => pb.cardIds!.has(c.thesis_id))) : cov.multi;
   const covPct = cov.cards_counted > 0 ? Math.round((cov.cards_with_fund / cov.cards_counted) * 100) : 0;
   const flaggedRule1 = flaggedRule("they are left out of both lines and every number on this panel.");
 
@@ -632,10 +644,11 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
         id="compare"
         wide
         title="Fund vs its companies"
-        count={plural(data.compare.length, "pair", "pairs")}
+        count={plural(compare.length, "pair", "pairs")}
         note="Each pair is a fund and the card it sits on. The fund's line is its closes from 100 at the window start; the companies' line is equal weight, rebalanced daily, from 100 (the card's voting names, every fund left out). The two moves and their difference, nothing more."
       >
         <div className="et-controls">
+          <PlaybookFilter playbooks={pb.playbooks} value={pb.selectedId} onChange={pb.setSelectedId} asof={asof} />
           <div className="et-seg" role="group" aria-label="Window">
             <span className="et-seg-label">Window</span>
             {WINDOW_OPTIONS.map((o) => (
@@ -731,10 +744,10 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
         <Panel
           id="flow"
           title="Money in and out"
-          count={plural(data.flows.length, "fund", "funds")}
+          count={plural(scopedFlows.length, "fund", "funds")}
           note="Net creations minus redemptions: the change in the fund's own shares between samples, priced at the close on or before each sample, over the trailing 7 and 30 days. Shares flat means zero flow, whatever the price did. The bar scales to the active metric: left for outflow, right for inflow."
         >
-          {data.flows.length === 0 ? (
+          {scopedFlows.length === 0 ? (
             <Empty>No fund to show.</Empty>
           ) : (
             <>
@@ -780,10 +793,10 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
         <Panel
           id="size"
           title="Size and trading"
-          count={plural(data.sizes.length, "fund", "funds")}
+          count={plural(scopedSizes.length, "fund", "funds")}
           note="Approximate size is the latest shares sample times the close on or before its date, not the fund's filed net assets. The dollar volume is the 20-day average of close times volume. Both bars are on log scales."
         >
-          {data.sizes.length === 0 ? (
+          {scopedSizes.length === 0 ? (
             <Empty>No fund to show.</Empty>
           ) : (
             <>
@@ -816,10 +829,10 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
         <Panel
           id="trend"
           title="Price trend"
-          count={plural(data.trends.length, "fund", "funds")}
+          count={plural(trends.length, "fund", "funds")}
           note="The readings the Cockpit's basket table shows for any name, with the same notes on hover. The 52-week range column runs 0 at the low to 100 at the high."
         >
-          {data.trends.length === 0 ? (
+          {trends.length === 0 ? (
             <Empty>No fund to show.</Empty>
           ) : (
             <TrendTable
@@ -848,11 +861,11 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
             </div>
           )}
           <h3 className="et-sub">Cards with no fund</h3>
-          {cov.without.length === 0 ? (
+          {covWithout.length === 0 ? (
             <Empty>Every card has a fund.</Empty>
           ) : (
             <ul className="et-chips">
-              {cov.without.map((c) => (
+              {covWithout.map((c) => (
                 <li key={c.thesis_id}>
                   <button
                     type="button"
@@ -867,11 +880,11 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
             </ul>
           )}
           <h3 className="et-sub">Funds on more than one card</h3>
-          {cov.multi.length === 0 ? (
+          {covMulti.length === 0 ? (
             <Empty>No fund sits on more than one card.</Empty>
           ) : (
             <ul className="et-plain">
-              {cov.multi.map((f) => (
+              {covMulti.map((f) => (
                 <li key={f.security_id}>
                   <span className="et-tk">{f.ticker}</span>{" "}
                   {f.cards.map((c) => (

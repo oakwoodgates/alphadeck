@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.deps import get_conn, get_workspace
 from dashboards.baskets import (
-    GroupBy,
+    PlaybookSpec,
     cards_as_of,
     display_members,
     memberships_of,
@@ -33,6 +33,7 @@ from dashboards.rotation_map import (
     MEMBERS,
     MIN_PRICED,
     CompanyTape,
+    RotationGroupBy,
     RotationInputs,
     company_tape,
     returns_of,
@@ -41,6 +42,7 @@ from dashboards.rotation_map import rotation_map as compute_rotation_map
 from domain.market_time import serve_view
 from domain.scopes import DATA_TENANT_ID
 from domain.text_types import AsofDate
+from repositories import playbook_repo
 from securities import master
 from signals.base import PointInTimeData
 from signals.display import trailing_returns
@@ -119,6 +121,8 @@ class RotationGroupOut(_Wire):
     thesis_name: str | None
     business_type: str | None
     supersector: str | None
+    playbook_id: UUID | None = None
+    playbook_name: str | None = None
     names: int
     flagged: int
     windows: list[RotationWindowOut]
@@ -141,7 +145,7 @@ class RotationMapOut(_Wire):
     dashboard cache and how long it took when it ran."""
 
     asof: date
-    group_by: Literal["link", "business_type", "sector", "card"]
+    group_by: Literal["link", "business_type", "sector", "card", "playbook"]
     include_silent: bool
     live_cards: int
     cards_counted: int
@@ -243,17 +247,19 @@ def read_inputs(
 @router.get("", response_model=RotationMapOut)
 def rotation_map(
     asof: AsofDate = Query(..., description="as-of date; no price published after it is read"),
-    group_by: GroupBy = Query("link", description="the rows: link | business_type | sector | card"),
+    group_by: RotationGroupBy = Query(
+        "link", description="the rows: link | business_type | sector | card | playbook"
+    ),
     include_silent: bool = Query(
         False, description="add Context and Bench memberships (their own rows in the Link view)"
     ),
     conn: psycopg.Connection = Depends(get_conn),
     workspace: UUID = Depends(get_workspace),
 ) -> RotationMapOut:
-    """Which links, business types, sectors or cards have price moving: per group, the median 1d / 7d /
-    30d / 90d / 1Y return with how many names are up, the share above the 50-day SMA, the median 20-day
-    RVOL, golden / death crosses in the last 30 days and RS leaders, with each group's names. A name whose
-    data flags reach its price readings is left out of every aggregate and listed. Display only; a past
+    """Which links, business types, sectors, cards or playbooks have price moving: per group, the median
+    1d / 7d / 30d / 90d / 1Y return with how many names are up, the share above the 50-day SMA, the median
+    20-day RVOL, golden / death crosses in the last 30 days and RS leaders, with each group's names. A name
+    whose data flags reach its price readings is left out of every aggregate and listed. Display only; a past
     as-of reads what was public by the end of that date."""
     known_at, clock = serve_view(asof)
     # the clock is part of the key: the same date read live today and on the public clock tomorrow are two
@@ -272,8 +278,25 @@ def rotation_map(
         if group_by in ("business_type", "sector")
         else {}
     )
+    playbooks = (
+        [
+            PlaybookSpec(
+                playbook_id=pb.id,
+                name=pb.name,
+                thesis_ids=frozenset(c.thesis_id for c in pb.cards),
+            )
+            for pb in playbook_repo.list_playbooks(conn, workspace, include_archived=False)
+        ]
+        if group_by == "playbook"
+        else ()
+    )
     result = compute_rotation_map(
-        inputs, identity, asof=asof, group_by=group_by, include_silent=include_silent
+        inputs,
+        identity,
+        asof=asof,
+        group_by=group_by,
+        include_silent=include_silent,
+        playbooks=playbooks,
     )
     payload = {f.name: getattr(result, f.name) for f in fields(result)}
     return RotationMapOut.model_validate(

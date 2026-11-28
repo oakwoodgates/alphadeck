@@ -1,5 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import ChainWave from "../ChainWave";
@@ -8,19 +9,30 @@ import type {
   ChainWaveCellOut,
   ChainWaveMemberOut,
   ChainWaveOut,
+  ChainWavePlaybookOut,
+  ChainWavePlaybooksOut,
   ChainWaveRowOut,
   ChainWaveWeekOut,
 } from "../useChainWave";
 
-// The Chain Wave body with its two hooks stubbed: the rows in chain order (an old link marked, the counting names
+// The Chain Wave body with its hooks stubbed: the rows in chain order (an old link marked, the counting names
 // and role rows below), the Context/Bench toggle threading and its rows last in the chain, a row expanding into
 // its companies (a ticker chip opening the Cockpit on that name, a flagged one left out with its reason), the
 // readout only with payers, the picker (search + select) switching cards, the card name opening the Cockpit, the
-// window threading, a cell's hover readout, and the slow first-load message. The hooks' requests have their own
-// test.
+// window threading, a cell's hover readout, the slow first-load message, and Playbook mode.
 
-const h = vi.hoisted(() => ({ useChainWave: vi.fn(), useChainWaveCards: vi.fn() }));
-vi.mock("../useChainWave", () => ({ useChainWave: h.useChainWave, useChainWaveCards: h.useChainWaveCards }));
+const h = vi.hoisted(() => ({
+  useChainWave: vi.fn(),
+  useChainWaveCards: vi.fn(),
+  useChainWavePlaybooks: vi.fn(),
+  useChainWavePlaybook: vi.fn(),
+}));
+vi.mock("../useChainWave", () => ({
+  useChainWave: h.useChainWave,
+  useChainWaveCards: h.useChainWaveCards,
+  useChainWavePlaybooks: h.useChainWavePlaybooks,
+  useChainWavePlaybook: h.useChainWavePlaybook,
+}));
 
 const WEEKS: ChainWaveWeekOut[] = [
   ["2026-10-05", "2026-10-09"],
@@ -134,9 +146,101 @@ const CARDS: ChainWaveCardsOut = {
   compute_ms: 10,
 };
 
-function setup(data: ChainWaveOut | undefined = payload(), extra: Record<string, unknown> = {}) {
+const EMPTY_PLAYBOOKS: ChainWavePlaybooksOut = {
+  asof: "2026-10-28",
+  playbooks: [],
+};
+
+const PLAYBOOKS: ChainWavePlaybooksOut = {
+  asof: "2026-10-28",
+  playbooks: [
+    { playbook_id: "pb-1", name: "AI Power Stack", cards: 2 },
+  ],
+};
+
+const PLAYBOOK_WAVE: ChainWavePlaybookOut = {
+  asof: "2026-10-28",
+  playbook_id: "pb-1",
+  playbook_name: "AI Power Stack",
+  weeks: 26,
+  include_silent: false,
+  cards_total: 2,
+  cards_counted: 2,
+  cards_not_yet_created: 0,
+  roster_fallback_cards: 0,
+  basket_rows: 5,
+  silent_rows: 0,
+  unresolved_rows: 0,
+  sessions: 270,
+  first_session: "2025-10-20",
+  last_session: "2026-10-28",
+  session_source: "benchmarks",
+  spy_available: true,
+  week_columns: WEEKS,
+  spy: [
+    cell(null, { ret: 1.2, gap: null }),
+    cell(null, { ret: -0.8, gap: null }),
+    cell(null, { ret: 0.1, gap: null }),
+    cell(null, { ret: 0.4, gap: null }),
+  ],
+  rows: [
+    {
+      key: "card:t-grid",
+      kind: "card",
+      label: "Grid",
+      thesis_id: "t-grid",
+      order: 1,
+      role_note: "First wave",
+      names: 3,
+      priced: 3,
+      thin: false,
+      cells: [cell(4.2), cell(1.5), cell(-0.5), cell(2.0)],
+      members: [member("PWR")],
+    },
+    {
+      key: "card:t-nuke",
+      kind: "card",
+      label: "Nuclear",
+      thesis_id: "t-nuke",
+      order: 2,
+      role_note: null,
+      names: 2,
+      priced: 2,
+      thin: true,
+      cells: [cell(-1.0), cell(3.0), cell(5.5), cell(1.0)],
+      members: [member("OKLO")],
+    },
+    {
+      key: "all",
+      kind: "all",
+      label: "All Playbook names",
+      thesis_id: null,
+      order: null,
+      role_note: null,
+      names: 5,
+      priced: 5,
+      thin: false,
+      cells: [cell(1.8), cell(2.1), cell(2.0), cell(1.5)],
+      members: [member("PWR"), member("OKLO")],
+    },
+  ],
+  flagged: [],
+  windows: [13, 26, 52],
+  thin_below: 3,
+  cache: "hit",
+  compute_ms: 120,
+};
+
+function setup(
+  data: ChainWaveOut | undefined = payload(),
+  extra: Record<string, unknown> = {},
+  pbList: ChainWavePlaybooksOut = EMPTY_PLAYBOOKS,
+  pbWave: ChainWavePlaybookOut | undefined = undefined,
+) {
   h.useChainWaveCards.mockReturnValue({ data: CARDS, isLoading: false, error: null });
   h.useChainWave.mockReturnValue({ data, isLoading: false, isFetching: false, error: null, ...extra });
+  h.useChainWavePlaybooks.mockReturnValue({ data: pbList, isLoading: false, error: null });
+  h.useChainWavePlaybook.mockReturnValue({ data: pbWave, isLoading: false, isFetching: false, error: null });
   const onSelectThesis = vi.fn();
   const view = render(<ChainWave asof="2026-10-28" onSelectThesis={onSelectThesis} />);
   return { onSelectThesis, ...view };
@@ -154,6 +258,8 @@ const gridRow = (key: string) => screen.getAllByRole("row").find((r) => r.getAtt
 beforeEach(() => {
   h.useChainWave.mockReset();
   h.useChainWaveCards.mockReset();
+  h.useChainWavePlaybooks.mockReset();
+  h.useChainWavePlaybook.mockReset();
 });
 
 describe("ChainWave", () => {
@@ -329,5 +435,52 @@ describe("ChainWave", () => {
     unmount();
     setup(payload({ weeks: 13 }));
     expect(within(gridRow("link:Fuel")).getAllByTestId("cw-cell")[2].querySelector(".cw-cell-num")).toHaveTextContent("+12");
+  });
+
+  it("hides Mode toggle with 0 Playbooks and renders ordered sibling cards in Playbook mode when >= 1 Playbook exists", async () => {
+    const { unmount } = setup();
+    expect(screen.queryByRole("group", { name: "Mode" })).toBeNull();
+    unmount();
+
+    h.useChainWaveCards.mockReturnValue({ data: CARDS, isLoading: false, error: null });
+    h.useChainWave.mockReturnValue({ data: payload(), isLoading: false, isFetching: false, error: null });
+    h.useChainWavePlaybooks.mockReturnValue({ data: PLAYBOOKS, isLoading: false, error: null });
+    h.useChainWavePlaybook.mockReturnValue({
+      data: PLAYBOOK_WAVE,
+      isLoading: false,
+      isFetching: false,
+      error: null,
+    });
+    const onSelectThesis = vi.fn();
+    render(
+      <MemoryRouter>
+        <ChainWave asof="2026-10-28" onSelectThesis={onSelectThesis} />
+      </MemoryRouter>,
+    );
+
+    const modeGroup = screen.getByRole("group", { name: "Mode" });
+    expect(within(modeGroup).getByRole("button", { name: "Card" })).toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.click(within(modeGroup).getByRole("button", { name: "Playbook" }));
+    expect(h.useChainWavePlaybook).toHaveBeenLastCalledWith("2026-10-28", "pb-1", 26, false);
+
+    // Sibling cards rendered in rotation order (#1 -> #2) + All Playbook names
+    expect(screen.getByText("#1")).toBeInTheDocument();
+    expect(screen.getByText("#2")).toBeInTheDocument();
+    expect(screen.getByText("First wave")).toBeInTheDocument();
+    expect(screen.getByText("All Playbook names")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Playbook →" })).toHaveAttribute(
+      "href",
+      "/playbooks/pb-1?asof=2026-10-28",
+    );
+
+    // Clicking a sibling card name opens the Cockpit on that card
+    await userEvent.click(screen.getByRole("button", { name: "Grid" }));
+    expect(onSelectThesis).toHaveBeenCalledWith("t-grid");
+
+    // Expanding a sibling card row shows its companies and opens Cockpit on ticker click
+    await userEvent.click(screen.getByRole("button", { name: "Expand Grid companies" }));
+    await userEvent.click(screen.getByTitle("Open Grid on PWR"));
+    expect(onSelectThesis).toHaveBeenLastCalledWith("t-grid", "PWR");
   });
 });

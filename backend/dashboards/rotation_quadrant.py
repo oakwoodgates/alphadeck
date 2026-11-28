@@ -40,7 +40,7 @@ methodology.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Literal
 from uuid import UUID
@@ -50,16 +50,20 @@ from dashboards.baskets import (
     GroupBy,
     Membership,
     NameCard,
+    PlaybookSpec,
     buckets,
     companies_in,
     counted_rows,
     display_ticker,
+    playbook_buckets,
 )
 from dashboards.series import YEAR_SESSIONS, Chain, SessionSource, aligned, chain, session_calendar
 
 # the line's start: moved to the shared line math (``dashboards/series.py``) with the Chain Wave, re-exported here
 # under its old name
 from dashboards.series import line_start as line_start
+
+QuadrantGroupBy = Literal["link", "business_type", "sector", "card", "playbook"]
 
 NEUTRAL = 100.0
 # x: the RS ratio vs its own trailing average over this many sessions (13 weeks)
@@ -208,6 +212,8 @@ class QuadrantGroup:
     thesis_name: str | None = None
     business_type: str | None = None  # Business type view (None = Unclassified)
     supersector: str | None = None  # Sector view (None = Unclassified)
+    playbook_id: UUID | None = None  # Playbook view (None = No Playbook)
+    playbook_name: str | None = None
     names: int = 0  # companies in the group, each once; flagged ones included
     priced: int = 0  # of those, names priced (never a flagged one)
     status: Status = "too_small"
@@ -326,6 +332,12 @@ class QuadrantInputs:
     )
     flagged_companies: int  # of those, left out of every line for a flagged price history
     groupings: Mapping[GroupBy, tuple[QuadrantGroup, ...]]  # each in the default order
+    # cached per-company series so live Playbook grouping derives on demand without re-reading prices
+    rows_in_view: tuple[Membership, ...] = ()
+    aligned_closes: Mapping[UUID, tuple[float | None, ...]] = field(default_factory=dict)
+    priced_ids: frozenset[UUID] = frozenset()
+    flags: Mapping[UUID, str] = field(default_factory=dict)
+    spy_chain: Chain | None = None
 
 
 def quadrant_inputs(
@@ -358,8 +370,8 @@ def quadrant_inputs(
     n = len(sessions)
     spy_closes = aligned(spy, sessions)
     spy_chain = chain([spy_closes], n) if any(c is not None for c in spy_closes) else None
-    aligned_closes = {sid: aligned(closes.get(sid, {}), sessions) for sid in read}
-    priced_ids = {sid for sid, cl in aligned_closes.items() if priced(cl, n - 1)}
+    aligned_closes = {sid: tuple(aligned(closes.get(sid, {}), sessions)) for sid in read}
+    priced_ids = frozenset(sid for sid, cl in aligned_closes.items() if priced(cl, n - 1))
 
     groupings: dict[GroupBy, tuple[QuadrantGroup, ...]] = {}
     for group_by in GROUP_BYS:
@@ -388,6 +400,11 @@ def quadrant_inputs(
         priced_companies=len(priced_ids),
         flagged_companies=len(in_view) - len(read),
         groupings=groupings,
+        rows_in_view=tuple(counted.rows),
+        aligned_closes=aligned_closes,
+        priced_ids=priced_ids,
+        flags=flags,
+        spy_chain=spy_chain,
     )
 
 
@@ -397,7 +414,7 @@ def quadrant_inputs(
 @dataclass(frozen=True)
 class RotationQuadrant:
     asof: date
-    group_by: GroupBy
+    group_by: QuadrantGroupBy
     include_silent: bool
     live_cards: int
     cards_counted: int
@@ -420,9 +437,33 @@ class RotationQuadrant:
     groups: tuple[QuadrantGroup, ...]
 
 
-def rotation_quadrant(inputs: QuadrantInputs, *, asof: date, group_by: GroupBy) -> RotationQuadrant:
+def rotation_quadrant(
+    inputs: QuadrantInputs,
+    *,
+    asof: date,
+    group_by: QuadrantGroupBy,
+    playbooks: Sequence[PlaybookSpec] = (),
+) -> RotationQuadrant:
     """The page for one grouping, groups in the default order, with the counts its quiet line shows."""
-    groups = inputs.groupings[group_by]
+    if group_by == "playbook":
+        pb_groups = [
+            measure_group(
+                key,
+                label,
+                rows,
+                inputs.aligned_closes,
+                inputs.priced_ids,
+                inputs.flags,
+                inputs.spy_chain,
+                inputs.sessions,
+                **meta,
+            )
+            for key, (rows, label, meta) in playbook_buckets(inputs.rows_in_view, playbooks).items()
+        ]
+        pb_groups.sort(key=group_sort_key)
+        groups: tuple[QuadrantGroup, ...] = tuple(pb_groups)
+    else:
+        groups = inputs.groupings[group_by]
 
     def count(status: Status) -> int:
         return sum(1 for g in groups if g.status == status)

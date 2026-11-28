@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 
 import { fmtDate } from "../../util/format";
 import { FlaggedNote, leftOutWords } from "../FlaggedNote";
+import { PlaybookFilter, usePlaybookFilter } from "../PlaybookFilter";
 import type { DashboardProps } from "../registry";
 import "./rotation-map.css";
 import {
@@ -333,20 +334,40 @@ export default function RotationMap({ asof, onSelectThesis }: DashboardProps) {
   const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState("");
+  const pb = usePlaybookFilter(asof);
   const q = useRotationMap(asof, groupBy, includeSilent);
   const data = q.data;
+
+  const groupByOptions = useMemo(
+    () =>
+      pb.playbooks.length > 0 || groupBy === "playbook"
+        ? GROUP_BY_OPTIONS
+        : GROUP_BY_OPTIONS.filter((o) => o.value !== "playbook"),
+    [pb.playbooks.length, groupBy],
+  );
 
   const qNorm = query.trim().toLowerCase();
   const groups = useMemo(() => {
     if (!data) return [];
     const sorted = sortGroups(data.groups, sort, data.group_by, data.min_priced);
-    if (!qNorm) return sorted;
-    return sorted.filter(
-      (g) =>
+    const pbIds = pb.cardIds;
+    return sorted.filter((g) => {
+      if (pbIds) {
+        if (data.group_by === "playbook") {
+          if (g.playbook_id !== pb.selectedId) return false;
+        } else if (data.group_by === "link" || data.group_by === "card") {
+          if (!g.thesis_id || !pbIds.has(g.thesis_id)) return false;
+        } else if (!g.members.some((m) => m.cards.some((c) => pbIds.has(c.thesis_id)))) {
+          return false;
+        }
+      }
+      if (!qNorm) return true;
+      return (
         groupLabel(g, data.group_by).toLowerCase().includes(qNorm) ||
-        g.members.some((m) => m.ticker.toLowerCase().includes(qNorm)),
-    );
-  }, [data, sort, qNorm]);
+        g.members.some((m) => m.ticker.toLowerCase().includes(qNorm))
+      );
+    });
+  }, [data, sort, qNorm, pb.cardIds, pb.selectedId]);
 
   if (q.isLoading) {
     return (
@@ -373,7 +394,7 @@ export default function RotationMap({ asof, onSelectThesis }: DashboardProps) {
       <div className="rm-controls">
         <div className="rm-seg" role="group" aria-label="Group by">
           <span className="rm-seg-label">Group by</span>
-          {GROUP_BY_OPTIONS.map((o) => (
+          {groupByOptions.map((o) => (
             <button
               key={o.value}
               type="button"
@@ -388,6 +409,15 @@ export default function RotationMap({ asof, onSelectThesis }: DashboardProps) {
             </button>
           ))}
         </div>
+        <PlaybookFilter
+          playbooks={pb.playbooks}
+          value={pb.selectedId}
+          onChange={(id) => {
+            pb.setSelectedId(id);
+            setOpen(new Set());
+          }}
+          asof={asof}
+        />
         <div className="rm-seg" role="group" aria-label="Returns">
           <span className="rm-seg-label">Returns</span>
           <button

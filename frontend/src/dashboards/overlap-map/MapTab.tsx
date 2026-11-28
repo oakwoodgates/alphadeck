@@ -1,5 +1,12 @@
 import { useMemo, useState } from "react";
 
+import type { PlaybookListItemOut } from "../../api/buildHooks";
+import {
+  companyOverlap,
+  matchesPairScope,
+  pairOverlap,
+  type OverlapScope,
+} from "../playbookUtils";
 import type { DashboardProps } from "../registry";
 import {
   THRESHOLDS,
@@ -25,21 +32,49 @@ const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en
 
 const linkWords = (links: readonly (string | null)[]) => links.map((l) => l ?? "no link").join(", ");
 
+const SCOPE_OPTIONS: readonly { value: OverlapScope; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "cross", label: "Cross-Playbook" },
+  { value: "intra", label: "Intra-Playbook" },
+];
+
 function DotDetail({
   d,
   co,
   pinned,
+  hasPlaybooks,
+  playbooksByCard,
   onSelect,
 }: {
   d: OverlapMapOut;
   co: OverlapCompanyOut;
   pinned: boolean;
+  hasPlaybooks: boolean;
+  playbooksByCard: ReadonlyMap<string, readonly PlaybookListItemOut[]>;
   onSelect: DashboardProps["onSelectThesis"];
 }) {
+  const ov = hasPlaybooks
+    ? companyOverlap(
+        co.rows.map((r) => d.cards[r.card].thesis_id),
+        playbooksByCard,
+      )
+    : null;
   return (
     <div className="om-readout om-dot-detail" data-testid="om-readout">
       <span className="om-readout-name">{co.ticker}</span>
       {co.name && <span>{co.name}</span>}
+      {ov && (
+        <span
+          className={`pb-ov-badge ${ov.kind}`}
+          title={
+            ov.shared.length > 0
+              ? `Shared inside ${ov.shared.map((p) => p.name).join(", ")}${ov.kind === "both" ? " and across outside cards" : ""}`
+              : "Shared across cards in different Playbooks or outside any shared Playbook"
+          }
+        >
+          {ov.kind === "intra" ? "intra-playbook" : ov.kind === "cross" ? "cross-playbook" : "cross + intra"}
+        </span>
+      )}
       {co.rows.map((r) =>
         pinned ? (
           <button
@@ -63,16 +98,29 @@ function DotDetail({
 function Panel({
   d,
   card,
+  overlapScope,
+  hasPlaybooks,
+  playbooksByCard,
   onSelect,
   onOpenVenn,
 }: {
   d: OverlapMapOut;
   card: number;
+  overlapScope: OverlapScope;
+  hasPlaybooks: boolean;
+  playbooksByCard: ReadonlyMap<string, readonly PlaybookListItemOut[]>;
   onSelect: DashboardProps["onSelectThesis"];
   onOpenVenn: (a: number, b: number) => void;
 }) {
   const c = d.cards[card];
-  const nbs = useMemo(() => neighborsOf(d, card), [d, card]);
+  const nbs = useMemo(() => {
+    const all = neighborsOf(d, card);
+    if (!hasPlaybooks || overlapScope === "all") return all;
+    return all.filter((nb) => {
+      const ov = pairOverlap(c.thesis_id, d.cards[nb.card].thesis_id, playbooksByCard);
+      return matchesPairScope(overlapScope, ov.kind);
+    });
+  }, [d, card, c.thesis_id, hasPlaybooks, overlapScope, playbooksByCard]);
   return (
     <aside className="om-panel" data-testid="om-panel" aria-label={`${c.name}: shared names`}>
       <div className="om-panel-head">
@@ -82,19 +130,36 @@ function Panel({
         <span className="om-dim">{plural(c.companies, "company", "companies")}</span>
       </div>
       {nbs.length === 0 ? (
-        <div className="om-dim">Shares no names with any other card in view.</div>
+        <div className="om-dim">
+          {hasPlaybooks && overlapScope !== "all"
+            ? "No matching overlap under this Playbook filter."
+            : "Shares no names with any other card in view."}
+        </div>
       ) : (
         <>
           <div className="om-panel-title">Shares names with:</div>
           <ul className="om-nbs">
             {nbs.map((nb) => {
               const other = d.cards[nb.card];
+              const ov = hasPlaybooks ? pairOverlap(c.thesis_id, other.thesis_id, playbooksByCard) : null;
               return (
                 <li key={nb.card} className="om-nb" data-testid={`om-nb-${nb.card}`}>
                   <div className="om-nb-head">
                     <button type="button" className="om-link" onClick={() => onSelect(other.thesis_id)}>
                       {other.name}
                     </button>
+                    {ov && (
+                      <span
+                        className={`pb-ov-badge ${ov.kind}`}
+                        title={
+                          ov.kind === "intra"
+                            ? `Sibling cards in ${ov.shared.map((p) => p.name).join(", ")}`
+                            : "Cards do not share a Playbook"
+                        }
+                      >
+                        {ov.kind === "intra" ? "intra-playbook" : "cross-playbook"}
+                      </span>
+                    )}
                     <span className="om-num">{plural(nb.shared, "name", "names")}</span>
                     <button type="button" className="om-btn" onClick={() => onOpenVenn(card, nb.card)}>
                       Open in Venn
@@ -133,6 +198,11 @@ export default function MapTab({
   onThreshold,
   showShared,
   onShowShared,
+  overlapScope = "all",
+  onOverlapScope,
+  hasPlaybooks = false,
+  playbooksByCard = new Map(),
+  playbookCardIds = null,
   onSelectThesis,
   onOpenVenn,
 }: {
@@ -141,6 +211,11 @@ export default function MapTab({
   onThreshold: (n: number) => void;
   showShared: boolean;
   onShowShared: (v: boolean) => void;
+  overlapScope?: OverlapScope;
+  onOverlapScope?: (s: OverlapScope) => void;
+  hasPlaybooks?: boolean;
+  playbooksByCard?: ReadonlyMap<string, readonly PlaybookListItemOut[]>;
+  playbookCardIds?: ReadonlySet<string> | null;
   onSelectThesis: DashboardProps["onSelectThesis"];
   onOpenVenn: (a: number, b: number) => void;
 }) {
@@ -154,25 +229,38 @@ export default function MapTab({
   const [pinned, setPinned] = useState<number | null>(null);
   const [query, setQuery] = useState("");
 
-  const lines = useMemo(() => visiblePairs(d, threshold), [d, threshold]);
+  const lines = useMemo(() => {
+    const base = visiblePairs(d, threshold);
+    if (!hasPlaybooks || overlapScope === "all") return base;
+    return base.filter((p) => {
+      const ov = pairOverlap(d.cards[p.a].thesis_id, d.cards[p.b].thesis_id, playbooksByCard);
+      return matchesPairScope(overlapScope, ov.kind);
+    });
+  }, [d, threshold, hasPlaybooks, overlapScope, playbooksByCard]);
   const dots = useMemo<Dot[]>(() => (showShared ? sharedDots(d) : []), [d, showShared]);
   const placed = useMemo(() => d.cards.map((c, i) => ({ c, i })).filter(({ c }) => c.x != null), [d]);
   const strip = useMemo(() => d.cards.map((c, i) => ({ c, i })).filter(({ c }) => c.shares_nothing), [d]);
 
   const qNorm = query.trim().toLowerCase();
   const matchedCards = useMemo(() => {
-    if (!qNorm) return null;
+    if (!qNorm && !playbookCardIds) return null;
     const set = new Set<number>();
     d.cards.forEach((c, i) => {
-      if (c.name.toLowerCase().includes(qNorm)) set.add(i);
+      const pbOk = !playbookCardIds || playbookCardIds.has(c.thesis_id);
+      if (!pbOk) return;
+      if (!qNorm || c.name.toLowerCase().includes(qNorm)) set.add(i);
     });
-    for (const co of d.companies) {
-      if (co.ticker.toLowerCase().includes(qNorm) || (co.name ?? "").toLowerCase().includes(qNorm)) {
-        for (const r of co.rows) set.add(r.card);
+    if (qNorm) {
+      for (const co of d.companies) {
+        if (co.ticker.toLowerCase().includes(qNorm) || (co.name ?? "").toLowerCase().includes(qNorm)) {
+          for (const r of co.rows) {
+            if (!playbookCardIds || playbookCardIds.has(d.cards[r.card].thesis_id)) set.add(r.card);
+          }
+        }
       }
     }
     return set;
-  }, [d, qNorm]);
+  }, [d, qNorm, playbookCardIds]);
 
   const focusNode = hoverCard ?? selected;
   const connected = useMemo(() => {
@@ -188,14 +276,31 @@ export default function MapTab({
   const dotCompany = pinned ?? hoverDot;
   const dotShown = dotCompany != null ? dots.find((x) => x.company === dotCompany) : undefined;
   const linkOn = hoverPair != null ? lines.find((p) => `${p.a}-${p.b}` === hoverPair) : undefined;
+  const linkOv =
+    linkOn && hasPlaybooks
+      ? pairOverlap(d.cards[linkOn.a].thesis_id, d.cards[linkOn.b].thesis_id, playbooksByCard)
+      : null;
   const cardOn = hoverCard ?? focus;
 
   const readout = dotShown ? (
-    <DotDetail d={d} co={d.companies[dotShown.company]} pinned={pinned === dotShown.company} onSelect={onSelectThesis} />
+    <DotDetail
+      d={d}
+      co={d.companies[dotShown.company]}
+      pinned={pinned === dotShown.company}
+      hasPlaybooks={hasPlaybooks}
+      playbooksByCard={playbooksByCard}
+      onSelect={onSelectThesis}
+    />
   ) : (
     <div className="om-readout" data-testid="om-readout">
       {linkOn
-        ? pairWords(d, linkOn)
+        ? `${pairWords(d, linkOn)}${
+            linkOv
+              ? linkOv.kind === "intra"
+                ? ` · intra-playbook (${linkOv.shared.map((p) => p.name).join(", ")})`
+                : " · cross-playbook"
+              : ""
+          }`
         : cardOn != null
           ? `${d.cards[cardOn].name}: ${plural(d.cards[cardOn].companies, "company", "companies")}`
           : "Hover a bubble, line or dot for its numbers; click a bubble to see who it shares names with."}
@@ -238,6 +343,22 @@ export default function MapTab({
           ))}
           <span className="om-seg-label">shared names</span>
         </div>
+        {hasPlaybooks && onOverlapScope && (
+          <div className="om-seg" role="group" aria-label="Playbook overlap">
+            <span className="om-seg-label">Overlap</span>
+            {SCOPE_OPTIONS.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                className={`om-seg-btn${overlapScope === o.value ? " on" : ""}`}
+                aria-pressed={overlapScope === o.value}
+                onClick={() => onOverlapScope(o.value)}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        )}
         <label className="om-check" title="A small dot for each company on 2+ cards, at the center of its cards">
           <input type="checkbox" checked={showShared} onChange={(e) => onShowShared(e.target.checked)} />
           Show shared companies
@@ -281,6 +402,7 @@ export default function MapTab({
                   const key = `${p.a}-${p.b}`;
                   const pairActive = hoverPair === key;
                   const touchesFocus = focusNode != null && (p.a === focusNode || p.b === focusNode);
+                  const ov = hasPlaybooks ? pairOverlap(a.thesis_id, b.thesis_id, playbooksByCard) : null;
                   const lineDim =
                     (hoverPair != null && !pairActive) ||
                     (focusNode != null && !touchesFocus) ||
@@ -288,8 +410,9 @@ export default function MapTab({
                   return (
                     <g
                       key={key}
-                      className={`om-line-g${pairActive ? " hover" : ""}${touchesFocus ? " hi" : ""}${lineDim ? " dim" : ""}`}
+                      className={`om-line-g${ov?.kind === "intra" ? " intra" : ""}${pairActive ? " hover" : ""}${touchesFocus ? " hi" : ""}${lineDim ? " dim" : ""}`}
                       data-testid={`om-line-${key}`}
+                      data-overlap={ov?.kind ?? undefined}
                       onMouseEnter={() => setHoverPair(key)}
                       onMouseLeave={() => setHoverPair(null)}
                       onClick={(e) => {
@@ -404,7 +527,15 @@ export default function MapTab({
           )}
         </div>
         {selected != null ? (
-          <Panel d={d} card={selected} onSelect={onSelectThesis} onOpenVenn={onOpenVenn} />
+          <Panel
+            d={d}
+            card={selected}
+            overlapScope={overlapScope}
+            hasPlaybooks={hasPlaybooks}
+            playbooksByCard={playbooksByCard}
+            onSelect={onSelectThesis}
+            onOpenVenn={onOpenVenn}
+          />
         ) : (
           <aside className="om-panel om-dim" data-testid="om-panel">
             Click a bubble to list the cards it shares names with.

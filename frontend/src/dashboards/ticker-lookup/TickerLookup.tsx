@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyEvent } from "react";
 import { useSearchParams } from "react-router";
 
+import { usePlaybooks } from "../../api/buildHooks";
 import { useResolveSecurities, type DecisionOut, type TriggerRefOut } from "../../api/hooks";
+import { playbooksByThesis } from "../playbookUtils";
 import { EventLedger } from "../../scoreboard/EventLedger";
 import { buildMemberOverlayEvents, type ChartSpan } from "../../scoreboard/overlay";
 import type { DashboardProps } from "../registry";
@@ -167,6 +169,8 @@ export default function TickerLookup({ asof, onSelectThesis }: DashboardProps) {
   const securityId = company?.security_id ?? null;
   const q = useTickerLookup(asof, securityId);
   const priceWindowQ = useTickerLookupPriceWindow(asof, securityId);
+  const playbooksQ = usePlaybooks({ includeArchived: false, asof });
+  const cardPlaybooks = useMemo(() => playbooksByThesis(playbooksQ.data ?? []), [playbooksQ.data]);
   const data = q.data;
   const stale = data != null && (data.identity.security_id !== securityId || data.asof !== asof);
 
@@ -369,7 +373,7 @@ export default function TickerLookup({ asof, onSelectThesis }: DashboardProps) {
             </div>
           </div>
           <FundamentalsSection d={data} />
-          <CardsSection d={data} onSelectThesis={onSelectThesis} />
+          <CardsSection d={data} onSelectThesis={onSelectThesis} playbooksByCard={cardPlaybooks} />
           <TriggersSection d={data} onSelectThesis={onSelectThesis} />
           <FilingsSection
             d={data}

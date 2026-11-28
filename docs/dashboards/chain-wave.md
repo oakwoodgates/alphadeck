@@ -7,7 +7,9 @@
 One card: its links in chain order down the side, calendar weeks across, each cell that row's weekly return minus
 SPY's in percentage points, so a move along the chain reads as a diagonal. Below the chain: the card's counting
 names as one row, and one row per context role set (`ROLE_ORDER`, payers first). With payers, one line gives
-payers' and counting names' return minus SPY over the last `READOUT_WEEKS` weeks: numbers only.
+payers' and counting names' return minus SPY over the last `READOUT_WEEKS` weeks: numbers only. When Umbrella
+Playbooks exist, Playbook mode plots a Playbook's ordered sibling cards (`#1 -> #2 -> #3`) week-by-week vs SPY plus
+an umbrella summary row (display only, invariant 4).
 
 ## Who counts
 
@@ -23,10 +25,10 @@ payers' and counting names' return minus SPY over the last `READOUT_WEEKS` weeks
 
 | Piece | Where |
 |---|---|
-| Compute | `backend/dashboards/chain_wave.py` (`wave_inputs` builds all `WEEKS` once; `chain_wave` slices per request) |
-| Route | `GET /dashboards/chain-wave/cards`, `.../{thesis_id}?weeks=&include_silent=` (404: card not counted) |
+| Compute | `backend/dashboards/chain_wave.py` (`wave_inputs` / `playbook_wave_inputs` build `WEEKS` once; sliced per request) |
+| Route | `GET /dashboards/chain-wave/cards`, `.../{thesis_id}`, `.../playbooks`, `.../playbook/{playbook_id}` (404 if absent) |
 | Shared readers | `baskets`, `series` |
-| Cache key | `(str(thesis_id), clock)`, Context and Bench included; `("cards", clock)` for the picker (warmed) |
+| Cache key | `(str(thesis_id), clock)`; `("cards", clock)` warmed; Playbook mode keys on `(playbook_id, updated_at, cards, toggle, clock)` |
 | Frontend | `frontend/src/dashboards/chain-wave/` (`waveView.ts`) |
 | Tests | `backend/tests/dashboards/test_chain_wave.py`, `chain-wave/__tests__/` |
 

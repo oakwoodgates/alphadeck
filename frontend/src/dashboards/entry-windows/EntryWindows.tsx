@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState, type KeyboardEvent, type MouseEvent } from
 
 import { STATE_LABEL } from "../../util/format";
 import { FlaggedNote, flaggedRule } from "../FlaggedNote";
+import { PlaybookFilter, usePlaybookFilter } from "../PlaybookFilter";
 import type { DashboardProps } from "../registry";
 import "./entry-windows.css";
 import type {
@@ -470,8 +471,13 @@ function Page({
   const [active, setActive] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
+  const pb = usePlaybookFilter(data.asof);
 
-  const rows = useMemo(() => sortRows(shownRows(data.rows, showManaging), sort), [data.rows, showManaging, sort]);
+  const rows = useMemo(() => {
+    const base = shownRows(data.rows, showManaging);
+    const filtered = pb.cardIds ? base.filter((r) => pb.cardIds!.has(r.thesis_id)) : base;
+    return sortRows(filtered, sort);
+  }, [data.rows, showManaging, pb.cardIds, sort]);
   const axis = useMemo(() => {
     const bounds = visibleAxisBounds(rows, data.asof, data.axis_start, data.axis_end);
     return bounds ? makeAxis(bounds.start, bounds.end) : null;
@@ -512,6 +518,7 @@ function Page({
     <div className="ew">
       <RecordStartNote empty={data.rows.length === 0} />
       <div className="ew-controls">
+        <PlaybookFilter playbooks={pb.playbooks} value={pb.selectedId} onChange={pb.setSelectedId} asof={data.asof} />
         {c.managing > 0 && (
           <label className="ew-check" title="A Managing card's hold horizon still runs; its window is drawn from the Armed run before the position">
             <input type="checkbox" checked={showManaging} onChange={(e) => setShowManaging(e.target.checked)} />
@@ -543,9 +550,11 @@ function Page({
 
       {rows.length === 0 || !axis ? (
         <div className="dash-note" data-testid="ew-empty">
-          {c.armed === 0 && c.managing === 0
-            ? "No card is Armed at this as-of."
-            : "No Armed row at this as-of; the Managing rows are behind the toggle above."}
+          {pb.selectedId
+            ? "No card in this Playbook matches the active filter at this as-of."
+            : c.armed === 0 && c.managing === 0
+              ? "No card is Armed at this as-of."
+              : "No Armed row at this as-of; the Managing rows are behind the toggle above."}
         </div>
       ) : (
         <div className="ew-scroll">
