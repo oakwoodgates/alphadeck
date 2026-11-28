@@ -57,7 +57,12 @@ _UNIT_NUM_RE = re.compile(
     r"\b\d[\d,]*(?:\.\d+)?\s*(?:billion|million|trillion|thousand|[BMKT])\b",
     re.IGNORECASE,
 )
-_BARE_NUM_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# Preserve digits embedded inside alphanumeric technical/chemical/filing codes (e.g. "5-MeO-DMT",
+# "5-HT2A", "COMP360", "BPL-003", "H100", "10-K", "S-1", "5G") while stripping all standalone numbers,
+# dates, and counts.
+_BARE_NUM_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?<![A-Za-z]-)(?<!\d[.,])\d[\d,]*(?:\.\d+)?(?![A-Za-z0-9]|-[A-Za-z])"
+)
 _EMPTY_PARENS_RE = re.compile(r"\(\s*[,;:/\-–—]*\s*\)")
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,.;:!?])")
 _DUP_PUNCT_RE = re.compile(r"([,;:])(?:\s*[,;:])+")
@@ -67,8 +72,9 @@ _MULTI_SPACE_RE = re.compile(r"\s+")
 def sanitize_no_numbers(text: str) -> str:
     """Deterministically strip numeric figures (prices, %, multiples, counts, dates) from prose fields.
 
-    Guarantees Invariant #3 as a hard code boundary behind the prompt instruction: zero digits remain in
-    returned prose, while collapsing residual spacing and empty parentheticals cleanly.
+    Guarantees Invariant #3 as a hard code boundary behind the prompt instruction: financial figures and
+    standalone numbers are removed while alphanumeric technical/chemical codes (``5-MeO-DMT``, ``5-HT2A``,
+    ``COMP360``, ``10-K``) remain legible.
     """
     if not text:
         return ""
@@ -513,6 +519,7 @@ class GroundingOutput(DomainModel):
     fit_summary: str
     off_thesis: bool = False
     off_thesis_reason: str | None = None
+    proposed_segment: str | None = None
     est_purity_pct: float | None = None
     est_purity_segment: str | None = None
     est_purity_reason: str | None = None
@@ -521,9 +528,9 @@ class GroundingOutput(DomainModel):
 FILING_GROUND_TOOL: dict[str, Any] = {
     "name": "ground_candidates",
     "description": (
-        "Return filing-grounded thesis-fit summaries, off-thesis recommendations, and (strictly when supported "
-        "by explicit segment and total revenue figures in the provided segment excerpt) unverified purity "
-        "estimates for each numbered candidate."
+        "Return filing-grounded thesis-fit summaries, best-fit value-chain link proposals, off-thesis "
+        "recommendations, and (strictly when supported by explicit segment and total revenue figures in "
+        "the provided segment excerpt) unverified purity estimates for each numbered candidate."
     ),
     "input_schema": {
         "type": "object",
@@ -540,7 +547,14 @@ FILING_GROUND_TOOL: dict[str, Any] = {
                         "fit_summary": {
                             "type": "string",
                             "description": (
-                                "At most 25 words grounded in the provided filing evidence. ZERO numbers."
+                                "At most 25 words grounded in the provided filing evidence. ZERO financial numbers."
+                            ),
+                        },
+                        "proposed_segment": {
+                            "type": "string",
+                            "description": (
+                                "Exact label of the single best-fit link from Available value-chain links, "
+                                "or empty string if off_thesis or none clearly fits."
                             ),
                         },
                         "off_thesis": {
@@ -549,7 +563,7 @@ FILING_GROUND_TOOL: dict[str, Any] = {
                         },
                         "off_thesis_reason": {
                             "type": "string",
-                            "description": "Short qualitative reason when off_thesis is true (ZERO numbers).",
+                            "description": "Short qualitative reason when off_thesis is true (ZERO financial numbers).",
                         },
                         "purity_grounded": {
                             "type": "boolean",
@@ -617,11 +631,20 @@ def _ground_one_batch(
     batch: list[GroundingInput],
     start: int,
     total: int,
+    available_segments: Sequence[str] = (),
 ) -> dict[str, GroundingOutput]:
     blocks = [_format_grounding_item(i, item) for i, item in enumerate(batch, start=1)]
+    seg_lookup = {s.strip().casefold(): s.strip() for s in available_segments if s and s.strip()}
+    seg_line = (
+        f"Available value-chain links (pick exact label for `proposed_segment` when on-thesis): "
+        f"{', '.join(seg_lookup.values())}\n\n"
+        if seg_lookup
+        else ""
+    )
     user = (
         f"Thesis narrative:\n{narrative.strip()}\n\n"
-        "Candidates (return one structured entry per `ref`; ZERO numbers in `fit_summary` or "
+        f"{seg_line}"
+        "Candidates (return one structured entry per `ref`; ZERO financial numbers in `fit_summary` or "
         "`off_thesis_reason`; set `purity_grounded=true` ONLY if the candidate's Segment Footnote excerpt "
         "prints explicit segment and total revenue figures):\n\n" + "\n\n".join(blocks)
     )
@@ -682,10 +705,16 @@ def _ground_one_batch(
                 est_seg = raw_seg
                 est_reason = raw_reason or None
 
+        raw_seg_prop = str(row.get("proposed_segment") or "").strip()
+        proposed_segment = (
+            seg_lookup.get(raw_seg_prop.casefold()) if (not off_thesis and raw_seg_prop) else None
+        )
+
         res[src_item.key] = GroundingOutput(
             fit_summary=fit_summary,
             off_thesis=off_thesis,
             off_thesis_reason=off_reason,
+            proposed_segment=proposed_segment,
             est_purity_pct=est_pct,
             est_purity_segment=est_seg,
             est_purity_reason=est_reason,
@@ -697,6 +726,8 @@ def ground_candidates(
     llm: Any,
     narrative: str,
     items: list[GroundingInput],
+    *,
+    available_segments: Sequence[str] = (),
 ) -> dict[str, GroundingOutput]:
     """Run a single batched, bounded-parallel filing-grounded synthesis pass over ``items``.
 
@@ -709,10 +740,11 @@ def ground_candidates(
     if not clean:
         return {}
 
+    segs = tuple(s.strip() for s in available_segments if s and s.strip())
     batches = [clean[i : i + _GROUND_BATCH_SIZE] for i in range(0, len(clean), _GROUND_BATCH_SIZE)]
     result: dict[str, GroundingOutput] = {}
     if len(batches) == 1:
-        result.update(_ground_one_batch(llm, system, narrative, batches[0], 0, len(clean)))
+        result.update(_ground_one_batch(llm, system, narrative, batches[0], 0, len(clean), segs))
     else:
         workers = min(_GROUND_MAX_WORKERS, len(batches))
         with ThreadPoolExecutor(max_workers=workers) as ex:
@@ -724,6 +756,7 @@ def ground_candidates(
                     idx_batch[1],
                     idx_batch[0] * _GROUND_BATCH_SIZE,
                     len(clean),
+                    segs,
                 ),
                 list(enumerate(batches)),
             ):

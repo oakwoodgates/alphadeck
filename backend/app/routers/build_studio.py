@@ -394,9 +394,13 @@ class CandidateOut(BaseModel):
     company_name: str = ""
     state: CandidateState
     triage_tier: int
+    sub_tier: discovery_v2.SubTier | None = None
     proposed_segments: list[str] = Field(default_factory=list)
     discovery_sources: list[str] = Field(default_factory=list)
     matched_terms: list[str] = Field(default_factory=list)
+    matched_signal_terms: list[str] = Field(default_factory=list)
+    matched_broad_terms: list[str] = Field(default_factory=list)
+    grounded: bool = False
     filing_hit_count: int = 0
     operating_hits: int = 0
     non_operating_hits: int = 0
@@ -818,11 +822,14 @@ def _enrich_candidates(
     purity_map = _batch_confirmed_purity(conn, workspace, all_sids, asof)
     other_cards_map = _batch_other_cards(conn, workspace, thesis.id, all_sids)
 
-    # Index basket_member rows by security_id.
+    # Index basket_member rows by security_id and thesis term tiers for live sub-tier classification.
     members_by_sid: dict[UUID, list[BasketMember]] = {}
     for m in thesis.basket:
         if m.security_id is not None:
             members_by_sid.setdefault(m.security_id, []).append(m)
+    term_tier_by_key: dict[str, TermTier] = {
+        e.term.strip().casefold(): e.tier for e in thesis.term_set if e.term.strip()
+    }
 
     scored_map = scored_by_sid or {}
     out: list[CandidateOut] = []
@@ -963,18 +970,75 @@ def _enrich_candidates(
             v = ident.get(key)
             return v if isinstance(v, str) else None
 
+        ticker_val = sec.ticker if sec and sec.ticker else c.ticker
+        company_name_val = sec.name if sec and sec.name else c.company_name
+        listing_status_val = (
+            (sec.status.value if hasattr(sec.status, "value") else str(sec.status))
+            if sec is not None and sec.status is not None
+            else None
+        )
+
+        raw_sig_terms = ev.get("matched_signal_terms")
+        raw_broad_terms = ev.get("matched_broad_terms")
+        if isinstance(raw_sig_terms, list) or isinstance(raw_broad_terms, list):
+            matched_signal_terms = [str(t) for t in (raw_sig_terms or []) if str(t).strip()]
+            matched_broad_terms = [str(t) for t in (raw_broad_terms or []) if str(t).strip()]
+        else:
+            # Backfill split from the thesis's current term_set for candidates discovered pre-upgrade.
+            matched_signal_terms = [
+                t
+                for t in c.matched_terms
+                if term_tier_by_key.get(t.strip().casefold()) is TermTier.SIGNAL
+            ]
+            matched_broad_terms = [
+                t
+                for t in c.matched_terms
+                if term_tier_by_key.get(t.strip().casefold()) is not TermTier.SIGNAL
+            ]
+
+        grounded_flag = bool(ev.get("grounded")) or bool(c.fit_summary.strip()) or c.off_thesis
+        sub_tier_val: discovery_v2.SubTier | None = None
+        if c.state == "inbox":
+            forms_for_sub = [sf.form for sf in sample_filings if sf.form] + (
+                [c.latest_form] if c.latest_form else []
+            )
+            sub_tier_val = discovery_v2.classify_inbox_sub_tier(
+                discovery_v2.CandidateSignals(
+                    discovery_sources=c.discovery_sources,
+                    matched_signal_terms=matched_signal_terms,
+                    matched_broad_terms=matched_broad_terms,
+                    operating_hits=c.operating_hits,
+                    non_operating_hits=c.non_operating_hits,
+                    forms=forms_for_sub,
+                    latest_filing_date=c.latest_filing_date,
+                    instrument_kind=sec.instrument_kind if sec is not None else None,
+                    sector=_s("sector"),
+                    has_spac_da=("SPAC DA" in badges) or (gardener_badge == "SPAC DA"),
+                    asof=asof,
+                    listing_status=listing_status_val,
+                    ticker=(ticker_val or ""),
+                    market_cap_usd=market_cap_usd,
+                    off_thesis=c.off_thesis,
+                    company_name=company_name_val,
+                )
+            )
+
         out.append(
             CandidateOut(
                 id=c.id,
                 thesis_id=c.thesis_id,
                 security_id=sid,
-                ticker=(sec.ticker if sec and sec.ticker else c.ticker),
-                company_name=(sec.name if sec and sec.name else c.company_name),
+                ticker=ticker_val,
+                company_name=company_name_val,
                 state=c.state,
                 triage_tier=c.triage_tier,
+                sub_tier=sub_tier_val,
                 proposed_segments=list(c.proposed_segments),
                 discovery_sources=list(c.discovery_sources),
                 matched_terms=list(c.matched_terms),
+                matched_signal_terms=matched_signal_terms,
+                matched_broad_terms=matched_broad_terms,
+                grounded=grounded_flag,
                 filing_hit_count=c.filing_hit_count,
                 operating_hits=c.operating_hits,
                 non_operating_hits=c.non_operating_hits,

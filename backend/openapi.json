@@ -18825,6 +18825,26 @@
             "type": "integer",
             "title": "Triage Tier"
           },
+          "sub_tier": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "1a",
+                  "1b",
+                  "2a",
+                  "2b",
+                  "3a",
+                  "3b",
+                  "3c"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub Tier"
+          },
           "proposed_segments": {
             "items": {
               "type": "string"
@@ -18845,6 +18865,25 @@
             },
             "type": "array",
             "title": "Matched Terms"
+          },
+          "matched_signal_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Signal Terms"
+          },
+          "matched_broad_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Matched Broad Terms"
+          },
+          "grounded": {
+            "type": "boolean",
+            "title": "Grounded",
+            "default": false
           },
           "filing_hit_count": {
             "type": "integer",

@@ -987,12 +987,222 @@ def test_off_thesis_demoted_to_tier3_and_secondary_s1_not_badged_new_ipo(monkeyp
     )
 
     by_ticker = {c.ticker: c for c in res.candidates if c.ticker}
-    # Off-thesis Tier 1 candidate is demoted to Tier 3 so "Accept all Tier 1" stays pure-play.
+    # Off-thesis strong SIGNAL candidate goes to 2b (Conflict — Signal Hit, LLM Disagrees; coarse Tier 2)
+    # so it NEVER pollutes Tier 1 ("Accept all Tier 1") while staying auditable above boilerplate 3c.
     assert by_ticker["BIGP"].off_thesis is True
-    assert by_ticker["BIGP"].triage_tier == 3
+    assert by_ticker["BIGP"].evidence_json.get("sub_tier") == "2b"
+    assert by_ticker["BIGP"].triage_tier == 2
     # Established 20-F filer doing a secondary F-1 shelf is NOT badged "New IPO".
     assert by_ticker["SHLF"].triage_tier == 1
+    assert by_ticker["SHLF"].evidence_json.get("sub_tier") == "1a"
     assert "New IPO" not in by_ticker["SHLF"].evidence_json.get("badges", [])
     assert res.report.tier1_count == 1
-    assert res.report.tier3_count == 1
+    assert res.report.tier2_count == 1
+    assert res.report.tier3_count == 0
     reset_research_state()
+
+
+def test_classify_inbox_sub_tier_full_8_tier_matrix():
+    today = market_today()
+    # 1a: Core Pure-Play (<$25B, >=2 op hits on SIGNAL, LLM agrees)
+    assert (
+        discovery_v2.classify_inbox_sub_tier(
+            CandidateSignals(
+                discovery_sources=["efts"],
+                matched_signal_terms=["psilocybin"],
+                operating_hits=4,
+                latest_filing_date=today,
+                ticker="CMPS",
+                market_cap_usd=1_300_000_000,
+                off_thesis=False,
+                company_name="COMPASS Pathways plc",
+            )
+        )
+        == "1a"
+    )
+    # 1b: Large-Cap / Context Proxy (>=$25B, strong match, LLM agrees)
+    assert (
+        discovery_v2.classify_inbox_sub_tier(
+            CandidateSignals(
+                discovery_sources=["efts"],
+                matched_signal_terms=["esketamine"],
+                operating_hits=10,
+                latest_filing_date=today,
+                ticker="JNJ",
+                market_cap_usd=380_000_000_000,
+                off_thesis=False,
+                company_name="Johnson & Johnson",
+            )
+        )
+        == "1b"
+    )
+    # 2a: Verify — BROAD-only + LLM agrees
+    assert (
+        discovery_v2.classify_inbox_sub_tier(
+            CandidateSignals(
+                discovery_sources=["efts"],
+                matched_broad_terms=["psychedelic"],
+                operating_hits=2,
+                latest_filing_date=today,
+                ticker="SMAL",
+                market_cap_usd=120_000_000,
+                off_thesis=False,
+                company_name="Small Biotech Inc",
+            )
+        )
+        == "2a"
+    )
+    # 2a: Verify — SIGNAL=1 operating hit + LLM agrees
+    assert (
+        discovery_v2.classify_inbox_sub_tier(
+            CandidateSignals(
+                discovery_sources=["efts"],
+                matched_signal_terms=["ibogaine"],
+                operating_hits=1,
+                latest_filing_date=today,
+                ticker="ERLY",
+                off_thesis=False,
+                company_name="Early Pivot Corp",
+            )
+        )
+        == "2a"
+    )
+    # 2b: Conflict — SIGNAL hit + LLM disagrees (not junk tell)
+    assert (
+        discovery_v2.classify_inbox_sub_tier(
+            CandidateSignals(
+                discovery_sources=["efts"],
+                matched_signal_terms=["psilocybin"],
+                operating_hits=3,
+                latest_filing_date=today,
+                ticker="CONF",
+                off_thesis=True,
+                company_name="Conflict Pharma Inc",
+            )
+        )
+        == "2b"
+    )
+    # 3a: ETFs & Funds
+    assert (
+        discovery_v2.classify_inbox_sub_tier(
+            CandidateSignals(
+                discovery_sources=["efts"],
+                instrument_kind="etf",
+                ticker="PSIL",
+                company_name="AdvisorShares Psychedelics ETF",
+            )
+        )
+        == "3a"
+    )
+    # 3b: Inactive listing / no ticker / stale
+    assert (
+        discovery_v2.classify_inbox_sub_tier(
+            CandidateSignals(
+                discovery_sources=["efts"],
+                matched_signal_terms=["psilocybin"],
+                operating_hits=5,
+                latest_filing_date=today,
+                ticker="DEAD",
+                listing_status="inactive",
+                company_name="Delisted Bio",
+            )
+        )
+        == "3b"
+    )
+    assert (
+        discovery_v2.classify_inbox_sub_tier(
+            CandidateSignals(
+                discovery_sources=["efts"],
+                matched_signal_terms=["psilocybin"],
+                operating_hits=5,
+                latest_filing_date=today,
+                ticker="",
+                company_name="No Ticker Filer",
+            )
+        )
+        == "3b"
+    )
+    # 3c: BROAD-only + LLM disagrees
+    assert (
+        discovery_v2.classify_inbox_sub_tier(
+            CandidateSignals(
+                discovery_sources=["efts"],
+                matched_broad_terms=["service center"],
+                operating_hits=50,
+                latest_filing_date=today,
+                ticker="AIT",
+                off_thesis=True,
+                company_name="Applied Industrial Technologies",
+            )
+        )
+        == "3c"
+    )
+    # 3c: Off-thesis + sole acronym junk tell (e.g. CMC)
+    assert (
+        discovery_v2.classify_inbox_sub_tier(
+            CandidateSignals(
+                discovery_sources=["efts"],
+                matched_signal_terms=["CMC"],
+                operating_hits=200,
+                latest_filing_date=today,
+                ticker="CMC",
+                off_thesis=True,
+                company_name="Commercial Metals Co",
+            )
+        )
+        == "3c"
+    )
+
+
+def test_sanitize_no_numbers_preserves_chemical_codes_and_strips_financials():
+    from llm.blueprint import sanitize_no_numbers
+
+    out = sanitize_no_numbers(
+        "Develops 5-MeO-DMT, BPL-003, and COMP360 targeting 5-HT2A with $1.2B revenue, 72% margin, 14.5x EBITDA in 2026 (10-K, S-1)."
+    )
+    assert "5-MeO-DMT" in out
+    assert "BPL-003" in out
+    assert "COMP360" in out
+    assert "5-HT2A" in out
+    assert "10-K" in out
+    assert "S-1" in out
+    assert "1.2" not in out
+    assert "72" not in out
+    assert "14.5" not in out
+    assert "2026" not in out
+
+
+def test_blueprint_term_gate_enforces_drop_acronym_and_300_hit_cap():
+    from workbench.blueprint import TermProbeOut, _gate_blueprint_term
+
+    # Generic boilerplate dropped
+    assert _gate_blueprint_term("clinical trial", TermTier.SIGNAL, None) is None
+    # Short bare acronym never defaults to SIGNAL
+    assert _gate_blueprint_term("CMC", TermTier.SIGNAL, None) is TermTier.BROAD
+    # Hyphenated compound code stays SIGNAL when <= 300 hits
+    low_probe = TermProbeOut(
+        total_hits=45,
+        in_master_count=30,
+        operating_hits=40,
+        non_operating_hits=5,
+        operating_ratio=0.9,
+    )
+    assert _gate_blueprint_term("5-MeO-DMT", TermTier.SIGNAL, low_probe) is TermTier.SIGNAL
+    # High-volume term (>300 hits) auto-demotes from SIGNAL to BROAD
+    high_probe = TermProbeOut(
+        total_hits=850,
+        in_master_count=200,
+        operating_hits=680,
+        non_operating_hits=170,
+        operating_ratio=0.8,
+    )
+    assert _gate_blueprint_term("Drug Master File", TermTier.SIGNAL, high_probe) is TermTier.BROAD
+    # Capped term auto-demotes from SIGNAL to BROAD
+    cap_probe = TermProbeOut(
+        total_hits=200,
+        in_master_count=80,
+        operating_hits=100,
+        non_operating_hits=100,
+        will_cap_broad=True,
+    )
+    assert _gate_blueprint_term("service center", TermTier.SIGNAL, cap_probe) is TermTier.BROAD

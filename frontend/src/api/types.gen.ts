@@ -8879,12 +8879,23 @@ export interface components {
             state: "inbox" | "voting" | "silent" | "excluded" | "retired" | "unresolved";
             /** Triage Tier */
             triage_tier: number;
+            /** Sub Tier */
+            sub_tier?: ("1a" | "1b" | "2a" | "2b" | "3a" | "3b" | "3c") | null;
             /** Proposed Segments */
             proposed_segments?: string[];
             /** Discovery Sources */
             discovery_sources?: string[];
             /** Matched Terms */
             matched_terms?: string[];
+            /** Matched Signal Terms */
+            matched_signal_terms?: string[];
+            /** Matched Broad Terms */
+            matched_broad_terms?: string[];
+            /**
+             * Grounded
+             * @default false
+             */
+            grounded: boolean;
             /**
              * Filing Hit Count
              * @default 0

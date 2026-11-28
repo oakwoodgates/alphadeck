@@ -392,16 +392,16 @@ describe("BuildStudio — 3-tier Inbox, keyboard triage, purity, and basket", ()
     expect(screen.queryByTestId("cand-row-NOISE")).not.toBeInTheDocument();
     expect(screen.queryByTestId("cand-row-DELST")).not.toBeInTheDocument();
 
-    // 1-click Accept all Tier 1
-    await user.click(screen.getByRole("button", { name: /Accept all Tier 1 \(1\)/i }));
+    // 1-click Accept all Tier 1A
+    await user.click(screen.getByRole("button", { name: /Accept all Tier 1A \(1\)/i }));
     expect(h.bulkTransitionMutate).toHaveBeenCalledWith({
       candidate_ids: ["c-t1"],
       target_state: "voting",
       route_etfs_to_etfs_rail: true,
     });
 
-    // Tier 3 offers Move funds to ETFs & Exclude all Tier 3, and expands cleanly
-    await user.click(screen.getByRole("button", { name: /Move funds to ETFs \(1\)/i }));
+    // Tier 3A (ETFs & Funds) offers Move all to ETFs & expands cleanly
+    await user.click(screen.getByRole("button", { name: /Move all to ETFs \(1\)/i }));
     expect(h.bulkTransitionMutate).toHaveBeenCalledWith({
       candidate_ids: ["c-t3"],
       target_state: "silent",
@@ -409,7 +409,7 @@ describe("BuildStudio — 3-tier Inbox, keyboard triage, purity, and basket", ()
       route_etfs_to_etfs_rail: true,
     });
 
-    await user.click(screen.getByRole("button", { name: /Tier 3 — Peripheral \/ Noise/i }));
+    await user.click(screen.getByRole("button", { name: /Tier 3A — ETFs & Funds/i }));
     expect(screen.getByTestId("cand-row-URA")).toBeInTheDocument();
 
     // Expand Excluded drawer and Restore in 1 click (WB#1 & WB#2)

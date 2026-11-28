@@ -78,14 +78,15 @@ const ROLE_LABEL: Record<EditableLink["role"], string> = {
 function toEditableTerms(items: ProbedTermOut[] | undefined): EditableTerm[] {
   return (items ?? []).map((t) => {
     const p = t.probe ?? null;
-    // Auto-uncheck terms whose live SEC filing probe succeeded with 0 hits so dead phrases don't
-    // crowd out real filing matches; operator can still re-check any term with one click.
-    const zeroHitProbed = p != null && !p.error && p.total_hits === 0;
+    // Auto-uncheck terms whose live SEC filing probe returned 0 hits OR exceeded the broad collision
+    // cap (e.g. "service center", "CMC"); operator can still re-check any term with one click.
+    const autoUncheck =
+      p != null && !p.error && (p.total_hits === 0 || Boolean(p.will_cap_broad));
     return {
       term: t.term,
       tier: t.recommended_tier === "broad" ? "broad" : "signal",
       source: t.source || "blueprint",
-      included: !zeroHitProbed,
+      included: !autoUncheck,
       probe: p,
     };
   });
@@ -385,7 +386,7 @@ export function BlueprintWizard({
             <div className="bs-tier-sub">
               {step === 1
                 ? "Step 1 of 2 · Describe your hunch — optional tickers, ETFs, and seed terms sharpen the web-grounded blueprint."
-                : "Step 2 of 2 · Review value-chain links, live SEC filing probes (0-hit terms auto-unchecked), ETFs, and draft spine before creating."}
+                : "Step 2 of 2 · Review value-chain links, live SEC filing probes (0-hit and high-collision capped terms auto-unchecked), ETFs, and draft spine before creating."}
             </div>
           </div>
           {onClose && (

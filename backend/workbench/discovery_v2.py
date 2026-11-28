@@ -40,7 +40,7 @@ from domain.market_time import market_today
 from domain.scopes import DATA_TENANT_ID
 from domain.security import Security, SecurityIdentity
 from domain.settings import get_settings
-from domain.thesis import Thesis
+from domain.thesis import Thesis, reserved_label
 from ingest.edgar import fulltext, nport
 from ingest.edgar.fulltext import DiscoveryCoverage, DiscoveryRun
 from llm.blueprint import GroundingInput, GroundingOutput, ground_candidates
@@ -58,24 +58,60 @@ _log = logging.getLogger("alphadeck.discovery")
 
 _STALE_DAYS = 730  # > 24 months before market_today()
 _DEFAULT_TAIL_SWEEP_CACHE_TTL_S = 21600.0  # 6 hours when Settings.llm_research_cache_ttl_s == 0
+LARGE_CAP_CONTEXT_USD = 25_000_000_000.0  # >= $25B -> Tier 1B (Large-Cap / Context Proxies)
+_MAX_ENRICH_CIKS = 200  # Bound live SEC submissions fetches per discovery run (< 60s target)
+_MAX_GROUND_CANDIDATES = 150  # Bound LLM grounding batch per discovery run
 _IPO_FORMS = frozenset({"S-1", "S-1/A", "F-1", "F-1/A"})
 _ESTABLISHED_PERIODIC_FORMS = frozenset(
     {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-Q", "10-Q/A"}
 )
 _SPAC_DA_FORMS = frozenset({"425", "S-4", "S-4/A", "DEFM14A", "PREM14A"})
+_ACRONYM_TERM_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
+_JUNK_NAME_TOKEN_PAIRS: tuple[tuple[str, ...], ...] = (
+    ("blackrock", "trust"),
+    ("royce", "trust"),
+)
 _TAIL_LINE_RE = re.compile(
     r"^\s*(?:[-*•]|\d+[.)])\s+\**([^(\n*]+?)\**\s*(?:\(([A-Z0-9.\-]{1,8})\))?(?:\s*[-—:]\s*(.+))?$"
 )
 
+SubTier = Literal["1a", "1b", "2a", "2b", "3a", "3b", "3c"]
+
+
+def _name_tokens(name: str) -> set[str]:
+    return {tok for tok in re.split(r"[^a-z0-9]+", name.lower()) if tok}
+
+
+def matches_junk_tell(
+    *,
+    matched_terms: Sequence[str],
+    company_name: str,
+) -> bool:
+    """Mirror `frontend/src/workbench/junkTells.ts` predicates (AND-gated with `off_thesis`).
+
+    Returns True for:
+    - Sole match on an all-caps acronym term (e.g. ``CMC``, ``HBM``, ``DRAM``).
+    - Closed-end trust/fund name-token pairs (``blackrock + trust``, ``royce + trust``).
+    """
+    clean_terms = [t.strip() for t in matched_terms if t and t.strip()]
+    if len(clean_terms) == 1 and _ACRONYM_TERM_RE.match(clean_terms[0]):
+        return True
+    if company_name:
+        tokens = _name_tokens(company_name)
+        for pair in _JUNK_NAME_TOKEN_PAIRS:
+            if all(tok in tokens for tok in pair):
+                return True
+    return False
+
 
 # ---------------------------------------------------------------------------------------------------------
-# Deterministic 3-Tier Funnel Stratification (100% Recall-Sacred — NEVER drops a candidate)
+# Deterministic Multi-Tier Decision Matrix (100% Recall-Sacred — NEVER drops a candidate)
 # ---------------------------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class CandidateSignals:
-    """Pure input signals for deterministic 3-tier triage stratification."""
+    """Pure input signals for deterministic triage stratification and 8-tier sub-classification."""
 
     discovery_sources: Sequence[str] | set[str] = ()
     corpus_sections: Sequence[str] | set[str] = ()
@@ -89,6 +125,11 @@ class CandidateSignals:
     sector: str | None = None
     has_spac_da: bool = False
     asof: date | None = None
+    listing_status: str | None = None
+    ticker: str | None = None
+    market_cap_usd: float | None = None
+    off_thesis: bool = False
+    company_name: str = ""
 
 
 def _parse_iso_date(val: date | str | None) -> date | None:
@@ -162,8 +203,14 @@ def stratify_tier(candidate_signals: CandidateSignals | Mapping[str, Any]) -> in
         return 3
 
     # --- Tier 1: Core Business ---
-    has_corpus_core = bool(sources & {"corpus_fts", "corpus_semantic"}) and (
-        not sections or bool(sections & {"item1", "segment"})
+    has_corpus_core = (
+        bool(sources & {"corpus_fts", "corpus_semantic"})
+        and (not sections or bool(sections & {"item1", "segment"}))
+    ) or (
+        "gardener" in sources
+        and not has_da
+        and "spac_radar" not in sources
+        and len(sig.matched_signal_terms) >= 1
     )
     if has_corpus_core:
         return 1
@@ -182,6 +229,116 @@ def stratify_tier(candidate_signals: CandidateSignals | Mapping[str, Any]) -> in
         return 2
 
     # --- Tier 3: Peripheral / Noise ---
+    return 3
+
+
+def classify_inbox_sub_tier(candidate_signals: CandidateSignals) -> SubTier:
+    """Classify one Inbox candidate into the deterministic 8-tier decision matrix (``1a``..``3c``).
+
+    See ``docs/BUILD_STUDIO.md`` ("Inbox decision matrix") for the full specification:
+    - ``1a``: Core Pure-Plays (Item 1/Segment corpus, >=2 op hits on SIGNAL, or 2+ nets; LLM agrees; <$25B)
+    - ``1b``: Large-Cap / Context Proxies (same strong evidence + LLM agrees; market_cap >= $25B)
+    - ``2a``: Verify — Broad & Early-Signal Winners (BROAD-only, SIGNAL=1, ETF-only, New IPO, SPAC DA,
+              tail-sweep; LLM agrees)
+    - ``2b``: Conflict — Signal Hit, LLM Disagrees (SIGNAL / ETF / corpus / >=2 BROAD op hit, off_thesis=True,
+              not a junk-tell collision)
+    - ``3a``: ETFs & Funds
+    - ``3b``: Shells, Stale (>24m) & Uninvestable (Blank Checks no DA, inactive listing, no ticker)
+    - ``3c``: Noise & Collisions (BROAD-only + LLM disagrees, non-operating boilerplate, off-thesis + junk tell)
+    """
+    sig = candidate_signals
+    sources = {str(s).lower() for s in sig.discovery_sources}
+    sections = {str(s).lower() for s in sig.corpus_sections}
+    forms_upper = {" ".join(str(f).split()).upper() for f in sig.forms if f}
+    today = sig.asof or market_today()
+    latest_dt = _parse_iso_date(sig.latest_filing_date)
+    is_stale = latest_dt is not None and (today - latest_dt).days > _STALE_DAYS
+
+    # 3a — ETFs & Funds
+    if str(sig.instrument_kind or "").lower() == "etf" or (
+        "fund_radar" in sources and not (sources - {"fund_radar"})
+    ):
+        return "3a"
+
+    # 3b — Shells (no DA), inactive listings, ticker-less filers, stale (>24m) EFTS-only mentions
+    has_da = sig.has_spac_da or ("spac_radar" in sources) or bool(forms_upper & _SPAC_DA_FORMS)
+    has_non_efts_evidence = bool(
+        sources & {"corpus_fts", "corpus_semantic", "etf_holdings", "spac_radar", "tail_sweep"}
+    )
+    if (sig.sector or "").strip() == BLANK_CHECKS and not has_da:
+        return "3b"
+    if (sig.listing_status or "").strip().lower() == "inactive":
+        return "3b"
+    if sig.ticker is not None and not sig.ticker.strip():
+        return "3b"
+    if is_stale and not has_non_efts_evidence:
+        return "3b"
+
+    # 3c — Non-operating-only EFTS boilerplate (424B2 / 497 / 13F / DEF 14A)
+    if not has_non_efts_evidence and sig.operating_hits == 0 and sig.non_operating_hits > 0:
+        return "3c"
+
+    has_corpus_core = (
+        bool(sources & {"corpus_fts", "corpus_semantic"})
+        and (not sections or bool(sections & {"item1", "segment"}))
+    ) or (
+        "gardener" in sources
+        and not has_da
+        and "spac_radar" not in sources
+        and len(sig.matched_signal_terms) >= 1
+    )
+    has_etf = "etf_holdings" in sources
+    has_signal = len(sig.matched_signal_terms) >= 1
+    has_multi_broad = len(sig.matched_broad_terms) >= 2 and sig.operating_hits >= 1
+    independent_nets = sum(
+        [
+            bool(sources & {"efts"}) and sig.operating_hits >= 1,
+            has_corpus_core,
+            has_etf,
+            bool(sources & {"spac_radar", "tail_sweep"}),
+        ]
+    )
+    all_matched = list(dict.fromkeys([*sig.matched_signal_terms, *sig.matched_broad_terms]))
+    is_junk_tell = matches_junk_tell(matched_terms=all_matched, company_name=sig.company_name)
+
+    # Off-thesis split: Conflict (2b) vs. Noise & Collisions (3c)
+    if sig.off_thesis:
+        has_strong_signal = (
+            has_corpus_core
+            or has_etf
+            or (has_signal and (sig.operating_hits >= 1 or sig.non_operating_hits == 0))
+            or has_multi_broad
+        )
+        if has_strong_signal and not is_junk_tell:
+            return "2b"
+        return "3c"
+
+    # LLM agrees (off_thesis=False): Core (1a/1b) vs. Verify (2a)
+    is_core = has_corpus_core or (sig.operating_hits >= 2 and has_signal) or independent_nets >= 2
+    if is_core:
+        if sig.market_cap_usd is not None and sig.market_cap_usd >= LARGE_CAP_CONTEXT_USD:
+            return "1b"
+        return "1a"
+
+    if (
+        sig.operating_hits >= 1
+        or has_etf
+        or has_da
+        or "tail_sweep" in sources
+        or bool(forms_upper & _IPO_FORMS)
+        or (has_signal and sig.non_operating_hits == 0)
+    ):
+        return "2a"
+
+    return "3c"
+
+
+def sub_tier_to_coarse(sub_tier: SubTier) -> int:
+    """Map an 8-tier sub-bucket (``1a``..``3c``) to its coarse integer ``triage_tier`` (1, 2, or 3)."""
+    if sub_tier in ("1a", "1b"):
+        return 1
+    if sub_tier in ("2a", "2b"):
+        return 2
     return 3
 
 
@@ -854,12 +1011,15 @@ def run_multinet_discovery(
     report.fund_hits = fund_hits
 
     # ------------------------------------------------------------------
-    # Net 5: Parallel Identity Enrichment + Cached Tail-Sweep
+    # Net 5: Pre-Stratify + Bounded Parallel Identity Enrichment + Cached Tail-Sweep
+    # Pre-stratifying before SEC submissions fetches avoids spending minutes enriching hundreds of
+    # obvious Tier 3 boilerplate/stale/ETF rows when a broad term runs wide.
     # ------------------------------------------------------------------
+    today = market_today()
     existing_secs: dict[UUID, Security] = (
         master.get_many(conn, accums.keys(), tenant_id=data_tenant_id) if accums else {}
     )
-    cik_for_enrich: dict[str, UUID] = {}
+    pre_ranked: list[tuple[int, int, int, UUID, _CandidateAccum]] = []
     found_names: list[str] = []
     for sid, acc in accums.items():
         sec = existing_secs.get(sid)
@@ -873,8 +1033,32 @@ def run_multinet_discovery(
                 acc.cik = sec.cik
         elif acc.name:
             found_names.append(acc.name)
-        if acc.cik:
-            cik_for_enrich[acc.cik] = sid
+        pre_tier = stratify_tier(
+            CandidateSignals(
+                discovery_sources=acc.discovery_sources,
+                corpus_sections=acc.corpus_sections,
+                matched_signal_terms=sorted(acc.matched_signal_terms),
+                matched_broad_terms=sorted(acc.matched_broad_terms),
+                operating_hits=acc.operating_hits,
+                non_operating_hits=acc.non_operating_hits,
+                forms=acc.forms,
+                latest_filing_date=acc.latest_filing_date,
+                instrument_kind=sec.instrument_kind if sec is not None else None,
+                sector=sec.sector if sec is not None else None,
+                has_spac_da=acc.has_spac_da,
+                asof=today,
+            )
+        )
+        pre_ranked.append((pre_tier, -acc.operating_hits, -len(acc.matched_signal_terms), sid, acc))
+
+    pre_ranked.sort(key=lambda r: (r[0], r[1], r[2], (r[4].ticker or r[4].name or "").upper()))
+    cik_for_enrich: dict[str, UUID] = {}
+    for pre_tier, _, _, sid, acc in pre_ranked:
+        if pre_tier not in (1, 2) or not acc.cik:
+            continue
+        if len(cik_for_enrich) >= _MAX_ENRICH_CIKS:
+            break
+        cik_for_enrich[acc.cik] = sid
 
     _emit(
         "enrich_and_sweep",
@@ -981,9 +1165,8 @@ def run_multinet_discovery(
     }
 
     # ------------------------------------------------------------------
-    # Deterministic 3-Tier Stratification (Zero Drops)
+    # Deterministic Pre-Grounding Stratification (Zero Drops)
     # ------------------------------------------------------------------
-    today = market_today()
     tiered: list[tuple[int, _CandidateAccum, Security | None]] = []
     for sid, acc in accums.items():
         sec = effective_secs.get(sid)
@@ -1010,18 +1193,40 @@ def run_multinet_discovery(
         )
         tiered.append((tier, acc, sec))
 
-    tier1_sids = [acc.security_id for tier, acc, _ in tiered if tier == 1]
-    tier2_sids = [acc.security_id for tier, acc, _ in tiered if tier == 2]
-    tier3_sids = [acc.security_id for tier, acc, _ in tiered if tier == 3]
-    report.tier1_count = len(tier1_sids)
-    report.tier2_count = len(tier2_sids)
-    report.tier3_count = len(tier3_sids)
+    # ------------------------------------------------------------------
+    # Single Batched Filing-Grounded LLM Pass (Bounded top Tier 1 & Tier 2)
+    # Prioritize SIGNAL / corpus / ETF hits first, then BROAD-only operating hits by hit count.
+    # ------------------------------------------------------------------
+    ground_candidates_pool = [
+        (tier, acc, sec)
+        for tier, acc, sec in tiered
+        if tier in (1, 2) and (sec is None or (str(sec.status or "").lower() != "inactive"))
+    ]
+    ground_candidates_pool.sort(
+        key=lambda item: (
+            item[0],
+            (
+                0
+                if (
+                    item[1].matched_signal_terms
+                    or (
+                        item[1].discovery_sources
+                        & {"corpus_fts", "corpus_semantic", "etf_holdings"}
+                    )
+                )
+                else 1
+            ),
+            -item[1].operating_hits,
+            (item[1].ticker or item[1].name or "").upper(),
+        )
+    )
+    to_ground = ground_candidates_pool[:_MAX_GROUND_CANDIDATES]
+    to_ground_sids = [acc.security_id for _, acc, _ in to_ground]
+    report.tier1_count = sum(1 for tier, _, _ in tiered if tier == 1)
+    report.tier2_count = sum(1 for tier, _, _ in tiered if tier == 2)
+    report.tier3_count = sum(1 for tier, _, _ in tiered if tier == 3)
     report.unresolved_count = len(unresolved)
 
-    # ------------------------------------------------------------------
-    # Single Batched Filing-Grounded LLM Pass (Tier 1 & Tier 2)
-    # ------------------------------------------------------------------
-    to_ground_sids = [*tier1_sids, *tier2_sids]
     _emit(
         "grounding",
         {
@@ -1032,10 +1237,15 @@ def run_multinet_discovery(
         },
     )
     profiles = _load_corpus_profiles(conn, to_ground_sids, tenant_id=data_tenant_id)
+    available_segments = [
+        s.label
+        for s in thesis.segments
+        if s.label
+        and reserved_label(s.label) is None
+        and s.label.strip().casefold() != "discovered"
+    ]
     ground_inputs: list[GroundingInput] = []
-    for tier, acc, sec in tiered:
-        if tier not in (1, 2):
-            continue
+    for _, acc, sec in to_ground:
         prof = profiles.get(acc.security_id) or {}
         origin_val: str | None = None
         btype_val: str | None = None
@@ -1073,35 +1283,65 @@ def run_multinet_discovery(
         )
 
     grounded_map: dict[str, GroundingOutput] = (
-        ground_candidates(decompose_llm, thesis.narrative, ground_inputs) if ground_inputs else {}
+        ground_candidates(
+            decompose_llm,
+            thesis.narrative,
+            ground_inputs,
+            available_segments=available_segments,
+        )
+        if ground_inputs
+        else {}
     )
     report.grounded_count = len(grounded_map)
 
     # ------------------------------------------------------------------
-    # Assemble CandidatePayloads (ordered Tier 1 -> Tier 2 -> Tier 3 -> Unresolved)
-    # Demote filing-grounded off-thesis candidates (e.g. big-pharma ETF filler) to Tier 3 so
-    # "Accept all Tier 1" stays focused on genuine thesis matches while never dropping a row.
+    # Assemble CandidatePayloads using the 8-Tier Decision Matrix (1a..3c -> coarse 1/2/3)
     # ------------------------------------------------------------------
-    adjusted_tiered: list[tuple[int, _CandidateAccum, Security | None]] = []
-    for tier, acc, sec in tiered:
+    classified: list[tuple[int, SubTier, _CandidateAccum, Security | None]] = []
+    for _, acc, sec in tiered:
         g = grounded_map.get(str(acc.security_id))
-        effective_tier = 3 if (g is not None and g.off_thesis) else tier
-        adjusted_tiered.append((effective_tier, acc, sec))
+        listing_status = (
+            (sec.status.value if hasattr(sec.status, "value") else str(sec.status))
+            if sec is not None and sec.status is not None
+            else None
+        )
+        sub_tier = classify_inbox_sub_tier(
+            CandidateSignals(
+                discovery_sources=acc.discovery_sources,
+                corpus_sections=acc.corpus_sections,
+                matched_signal_terms=sorted(acc.matched_signal_terms),
+                matched_broad_terms=sorted(acc.matched_broad_terms),
+                operating_hits=acc.operating_hits,
+                non_operating_hits=acc.non_operating_hits,
+                forms=acc.forms,
+                latest_filing_date=acc.latest_filing_date,
+                instrument_kind=sec.instrument_kind if sec is not None else None,
+                sector=sec.sector if sec is not None else None,
+                has_spac_da=acc.has_spac_da,
+                asof=today,
+                listing_status=listing_status,
+                ticker=(acc.ticker or ""),
+                off_thesis=bool(g.off_thesis) if g is not None else False,
+                company_name=acc.name or (sec.name if sec and sec.name else ""),
+            )
+        )
+        classified.append((sub_tier_to_coarse(sub_tier), sub_tier, acc, sec))
 
-    report.tier1_count = sum(1 for t, _, _ in adjusted_tiered if t == 1)
-    report.tier2_count = sum(1 for t, _, _ in adjusted_tiered if t == 2)
-    report.tier3_count = sum(1 for t, _, _ in adjusted_tiered if t == 3)
+    report.tier1_count = sum(1 for t, _, _, _ in classified if t == 1)
+    report.tier2_count = sum(1 for t, _, _, _ in classified if t == 2)
+    report.tier3_count = sum(1 for t, _, _, _ in classified if t == 3)
 
     candidates: list[CandidatePayload] = []
-    adjusted_tiered.sort(
+    classified.sort(
         key=lambda item: (
             item[0],
-            -item[1].operating_hits,
-            -len(item[1].matched_signal_terms),
-            (item[1].ticker or item[1].name or "").upper(),
+            item[1],
+            -item[2].operating_hits,
+            -len(item[2].matched_signal_terms),
+            (item[2].ticker or item[2].name or "").upper(),
         )
     )
-    for tier, acc, sec in adjusted_tiered:
+    for tier, sub_tier, acc, sec in classified:
         g = grounded_map.get(str(acc.security_id))
         prof = profiles.get(acc.security_id) or {}
         badges: list[str] = []
@@ -1115,7 +1355,19 @@ def run_multinet_discovery(
         if sec is not None and sec.instrument_kind == InstrumentKind.ETF:
             badges.append("ETF")
 
-        evidence: dict[str, Any] = {}
+        # Auto-assign best-fit value-chain link proposed by grounding when no link-scoped term matched.
+        proposed_segs = list(acc.proposed_segments)
+        if not proposed_segs and g is not None and g.proposed_segment:
+            proposed_segs = [g.proposed_segment]
+
+        # Always write `badges` (even empty) so re-discovery clears stale badges from earlier runs.
+        evidence: dict[str, Any] = {
+            "badges": badges,
+            "sub_tier": sub_tier,
+            "matched_signal_terms": sorted(acc.matched_signal_terms),
+            "matched_broad_terms": sorted(acc.matched_broad_terms),
+            "grounded": g is not None,
+        }
         if acc.sample_filings:
             evidence["sample_filings"] = acc.sample_filings[:3]
         if acc.corpus_snippet:
@@ -1128,8 +1380,6 @@ def run_multinet_discovery(
             evidence["fund_source_ref"] = acc.fund_source_ref
         if acc.tail_role:
             evidence["tail_sweep_role"] = acc.tail_role
-        if badges:
-            evidence["badges"] = badges
 
         est_purity_source_ref: str | None = None
         est_purity_basis: str | None = None
@@ -1146,7 +1396,7 @@ def run_multinet_discovery(
                 name=acc.name or (acc.ticker or str(acc.security_id)),
                 state="inbox",
                 triage_tier=tier,
-                proposed_segments=list(acc.proposed_segments),
+                proposed_segments=proposed_segs,
                 discovery_sources=sorted(acc.discovery_sources),
                 matched_terms=sorted(acc.matched_terms),
                 filing_hit_count=acc.filing_hit_count,
@@ -1180,10 +1430,15 @@ def run_multinet_discovery(
 
 
 __all__ = [
+    "LARGE_CAP_CONTEXT_USD",
     "CandidatePayload",
     "CandidateSignals",
     "MultiNetDiscoveryResult",
     "MultiNetRunReport",
+    "SubTier",
+    "classify_inbox_sub_tier",
+    "matches_junk_tell",
     "run_multinet_discovery",
     "stratify_tier",
+    "sub_tier_to_coarse",
 ]

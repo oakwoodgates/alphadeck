@@ -1,0 +1,124 @@
+# Build Studio
+
+Build Studio is the unified front half of a thesis card: draft a Thesis Blueprint, tune card-wide and per-link SEC
+filing terms, run multi-net discovery into a durable Inbox, triage candidates in bulk across an 8-tier decision
+matrix, inspect filing evidence and survival metrics, confirm revenue purity, track long-horizon thesis maintenance
+through the Thesis Gardener, and link sibling cards in Umbrella Playbooks. A signed-in user works on cards and
+playbooks inside their own workspace (`require_user`); shared platform data (SEC business corpus profiles and
+`security_master` enrichment) is written only by the steward (`require_super_admin`) or batch pipelines under
+`DATA_TENANT_ID`. Read this alongside [WORKBENCH](WORKBENCH.md) and [DISCOVERY](DISCOVERY.md) before changing
+Build Studio routes, tiering rules, or term gates.
+
+## Code
+
+| Piece | Module |
+|---|---|
+| Schema and lossless backfill | `backend/db/migrations/0218_build_studio.sql` |
+| Durable Inbox, terms, jobs, playbooks | `backend/repositories/candidate_repo.py`, `term_repo.py`, `draft_job_repo.py`, `playbook_repo.py` |
+| Local SEC business corpus | `backend/corpus/extract_sections.py`, `embedder.py`, `search.py`, `backend/repositories/corpus_repo.py` |
+| Blueprint drafting and term gate | `backend/llm/blueprint.py`, `backend/workbench/blueprint.py`, `backend/workbench/term_probe.py` |
+| Multi-net discovery and 8-tier matrix | `backend/workbench/discovery_v2.py` (`classify_inbox_sub_tier`, `stratify_tier`, `matches_junk_tell`) |
+| 10-year Thesis Gardener | `backend/gardener/detectors.py`, `backend/pipeline/gardener.py`, `backend/pipeline/business_corpus.py` |
+| REST routes (Build Studio and Playbooks) | `backend/app/routers/build_studio.py`, `backend/app/routers/playbooks.py` |
+| Unified Build Studio and Playbooks UI | `frontend/src/build/BuildStudio.tsx`, `BlueprintWizard.tsx`, `CandidateInspectorRail.tsx`, `ExposureMatrix.tsx`, `PuritySprintModal.tsx`, `PlaybooksPage.tsx` |
+| Prompts | `backend/llm/prompts/thesis_blueprint.md`, `backend/llm/prompts/filing_ground.md` |
+
+## How it works
+
+### Blueprint term gate
+
+`build_thesis_blueprint` combines web-grounded Blueprint drafting, anchor Item 1 reverse seeding, and a live
+page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every LLM-proposed term passes through
+`_gate_blueprint_term` in `backend/workbench/blueprint.py` (operator-entered seeds bypass the gate):
+
+- **Boilerplate drop:** Terms in `workbench.term_set._DROP_TERMS` (universal SEC and generic clinical or regulatory
+  phrases) are dropped.
+- **Short bare acronym cap:** Bare 2 to 5 character alphanumeric tokens matching `workbench.term_set._SHORT_ABBREV_RE`
+  (such as `CMC`, `LSD`, `DMT`) never default to `SIGNAL`; they demote to `BROAD`. Hyphenated chemical or technical
+  codes (`5-MeO-DMT`, `5-HT2A`, `COMP360`) remain eligible for `SIGNAL`.
+- **Measured SEC hit gate:** When the live EFTS probe succeeds, terms with `1` to `BLUEPRINT_SIGNAL_MAX_HITS`
+  (`300`) filings keep `SIGNAL`; terms above `300` filings or hitting cap flags (`will_cap_signal`,
+  `will_cap_broad`) auto-demote to `BROAD`.
+- **Step 2 defaults:** `BlueprintWizard.tsx` starts `0`-hit probed terms and `will_cap_broad` collision terms
+  unchecked (reversible in one click) and persists probe hit counts, operating ratios, and sample tickers onto
+  `thesis_term` during `POST /build/commit-blueprint`.
+
+### Multi-net discovery and grounding
+
+`run_multinet_discovery` fuses five recall-preserving nets into `thesis_candidate` (`state='inbox'`, or
+`state='unresolved'` when unbound in `security_master`, preserving Invariant #11):
+
+1. Link-scoped SEC EFTS (`ingest.edgar.fulltext.discover`) splitting operating filings (`10-K`, `10-Q`, `20-F`,
+   `40-F`, `8-K`) from non-operating boilerplate (`424B2`, `497`, `N-PORT`, `13F`, `DEF 14A`).
+2. Local SEC Business Corpus hybrid search (`corpus.search.hybrid_search` over Postgres FTS and optional float16
+   Voyage embeddings; fails open to FTS when `VOYAGE_API_KEY` is unset).
+3. Attached thematic ETF N-PORT holdings (`workbench.etf_overlap`).
+4. Persisted SPAC DA and Fund Launch radar matches (`radar.fund_repo`, `radar.matcher`).
+5. Bounded SEC submissions enrichment (`_MAX_ENRICH_CIKS`) and cached directed web tail-sweep.
+
+Obvious Tier 3 boilerplate, shell, stale, and fund candidates are pre-stratified before live SEC enrichment so wide
+terms stay fast. A single batched filing-grounded LLM pass (`llm.blueprint.ground_candidates`, capped at
+`_MAX_GROUND_CANDIDATES` prioritized by `SIGNAL`, corpus, and ETF provenance) writes a concise `fit_summary`,
+evaluates `off_thesis`, proposes the single best-fit value-chain link from the card's existing links when no
+link-scoped term matched, and records ephemeral `~est` purity strictly on `thesis_candidate` when explicit segment
+and total revenue figures appear in the supplied segment excerpt. `sanitize_no_numbers` strips all financial figures
+and standalone numbers (Invariant #3) while preserving alphanumeric chemical, hardware, and form identifiers such as
+`5-MeO-DMT`, `5-HT2A`, `COMP360`, and `10-K`.
+
+Nothing enters live `voting` or `fact_revenue_mix` during discovery or Gardener runs.
+
+### Inbox decision matrix
+
+Every `inbox` candidate is classified deterministically by `classify_inbox_sub_tier` in
+`backend/workbench/discovery_v2.py` (re-evaluated live with `market_cap_usd` and `listing_status` in
+`build_studio._enrich_candidates`). No candidate is silently dropped (Invariant #9); each tier maps to a single
+operator decision and carries its own bulk controls (WB#1, WB#2).
+
+| Tier | Sub-tier | Name | Deterministic and LLM rule | Default state | Bulk actions |
+|---|---|---|---|---|---|
+| 0 | — | Active Basket Alerts | Existing `voting` or `silent` members with a recent lifecycle alert (bankruptcy, delisting, deregistration, merger close) or 10-K mention drop. | Open when non-empty | Per-row Retire |
+| 1A | `1a` | Core Pure-Plays | Item 1 or Segment corpus match (including Gardener Item 1 entrant), or `>= 2` operating hits on `SIGNAL`, or `>= 2` independent nets corroborating; `off_thesis = false`; active ticker; `market_cap_usd < LARGE_CAP_CONTEXT_USD` (`$25B`) or unpriced. | Open | Accept all (auto-places into proposed link) |
+| 1B | `1b` | Large-Cap / Context Proxies | Same core evidence as `1a` with `off_thesis = false` and `market_cap_usd >= LARGE_CAP_CONTEXT_USD` (`$25B`). | Open when non-empty | Accept all, Context all |
+| 2A | `2a` | Verify: Broad & Early-Signal Winners | `BROAD`-only operating hit, single `SIGNAL` operating hit, ETF-only holding (0 filing hits), genuine New IPO (`S-1`/`F-1` with no `10-K`/`20-F`/`10-Q`), SPAC DA, or tail-sweep find; `off_thesis = false`. Primary manual verification queue. | Open | Accept all, Context all, Exclude all |
+| 2B | `2b` | Conflict: Signal Hit, LLM Disagrees | Strong evidence (`SIGNAL` hit, corpus, ETF holding, or `>= 2` distinct `BROAD` terms) with `off_thesis = true`, excluding junk-tell collisions. Sorted by operating hits descending for fast stealth-pivot audit. | Collapsed | Context all, Exclude all |
+| 3A | `3a` | ETFs & Funds | `instrument_kind == 'etf'` or `fund_radar`-only match. | Collapsed | Move all to ETFs, Exclude all |
+| 3B | `3b` | Shells, Stale & Uninvestable | Blank-check SPAC without DA, `listing_status == 'inactive'`, missing ticker, or stale EFTS-only mention (`> 24` months old). | Collapsed | Exclude all |
+| 3C | `3c` | Noise & Collisions | `BROAD`-only with `off_thesis = true`, non-operating-only forms (`424B2`, `497`, `13F`, `DEF 14A`), or `off_thesis = true` paired with `matches_junk_tell` (sole all-caps acronym match or closed-end trust name-token pair). | Collapsed | Exclude all |
+
+### Thesis Gardener and Retired state
+
+`pipeline.gardener` runs deterministically with zero LLM calls and zero Slack notifications (Invariant #7). It checks
+basket members over a 180-day lifecycle lookback (`8-K` Item 1.03 bankruptcy, `8-K` Item 2.01/5.01 merger close,
+`Form 25`/`25-NSE` delisting via `form25.delisted_class_is_other`, `Form 15`/`15F` deregistration with active-ticker
+suppression), detects 10-K Item 1 mention drops, and routes new corpus entrants and SPAC/Fund radar matches quietly
+into Inbox. Retiring a member (`state = 'retired'`) removes it from live `basket_member` while preserving every
+historical `basket_snapshot` row.
+
+### Umbrella Playbooks
+
+`thesis_playbook` and `thesis_playbook_card` link focused sibling cards many-to-many in capital-rotation order.
+`PlaybooksPage.tsx` presents a Cross-Card Rotation Strip with split-adjusted 1W/1M returns and rolled-up Inbox
+badges, a deduplicated combined universe, combined ETF sleeves, and a combined catalyst calendar. Any value-chain
+link on a card can be spun out into a sibling card and linked into a Playbook via `POST /build/theses/{id}/spin-out`.
+
+## Guards and tests
+
+- Schema, scopes, and cutover: `backend/tests/db/test_0218_build_studio.py`, `backend/tests/db/test_scopes.py`,
+  `backend/tests/pipeline/test_v2_cutover_plan.py`.
+- Blueprint term gate, number sanitizer, and 8-tier matrix:
+  `backend/tests/workbench/test_blueprint_and_discovery_v2.py`.
+- API auth, bounds, URL validation, and tenant isolation: `backend/tests/app/test_build_studio_api.py`,
+  `backend/tests/app/test_playbooks_api.py`, `backend/tests/app/test_auth_gate.py`,
+  `backend/tests/app/test_request_bounds_guard.py`, `backend/tests/app/test_url_fields_guard.py`,
+  `backend/tests/app/test_workspace_isolation.py`, `backend/tests/app/test_shared_master_writes.py`.
+- Gardener determinism and zero-LLM/Slack invariant: `backend/tests/gardener/test_gardener.py`.
+- Frontend triage, Purity Sprint, Playbooks, and link safety:
+  `frontend/src/build/__tests__/BuildStudio.test.tsx`, `frontend/src/build/__tests__/PlaybooksPage.test.tsx`,
+  `frontend/src/components/__tests__/externalLinkGuard.test.ts`.
+
+## Known limits
+
+- Ephemeral `~est` purity requires a stored `security_business_profile` segment excerpt (populated by running
+  `python -m pipeline.business_corpus --backfill --apply` or on-demand extraction per candidate).
+- Semantic vector search in `corpus.search` activates only when `VOYAGE_API_KEY` is configured; otherwise it falls
+  back cleanly to Postgres full-text search.

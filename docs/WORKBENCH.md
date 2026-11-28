@@ -4,8 +4,10 @@ The Workbench is where a user builds a thesis card: create it, draft its compani
 draft down, save the basket (which starts loading the new companies' data), arrange the value chain, set purity and
 sign off the names they endorse. A plain user works on the cards in their own workspace; a steward has the same
 screen plus a few controls that write shared platform data (listed under "Who can do what"). How the draft finds
-its names is [DISCOVERY](DISCOVERY.md); how a member is scored is [WORKBENCH_SCORING](WORKBENCH_SCORING.md). Read
-this before you change the editor, the scored view, the save route or authorship.
+its names is [DISCOVERY](DISCOVERY.md); how a member is scored is [WORKBENCH_SCORING](WORKBENCH_SCORING.md); the
+unified Build Studio Inbox decision matrix, Blueprint term gate, Thesis Gardener, and Playbooks live in
+[BUILD_STUDIO](BUILD_STUDIO.md). Read this before you change the editor, the scored view, the save route or
+authorship.
 
 ## Code
 

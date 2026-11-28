@@ -34,10 +34,13 @@ from llm.blueprint import (
 )
 from securities import master
 from workbench.term_probe import TermProbeResult, probe_terms
-from workbench.term_set import assign_tier
+from workbench.term_set import _DROP_TERMS, _SHORT_ABBREV_RE, assign_tier
 
 _log = logging.getLogger("alphadeck.workbench")
 
+# Measured live-EFTS precision threshold: LLM-proposed Blueprint terms hitting >300 SEC filings
+# (or flagging cap) auto-demote from SIGNAL to BROAD; bare 2-5 char acronyms never default to SIGNAL.
+BLUEPRINT_SIGNAL_MAX_HITS = 300
 _REVERSE_SEED_CAP = 6
 _TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9\-]{2,}")
 _STOPWORDS: frozenset[str] = frozenset(
@@ -304,6 +307,34 @@ def extract_anchor_phrases(
     return candidates[:limit]
 
 
+def _gate_blueprint_term(
+    term: str,
+    proposed_tier: TermTier,
+    probe: TermProbeOut | None,
+) -> TermTier | None:
+    """Deterministic Blueprint term precision gate (combines `term_set` guards + live SEC probe).
+
+    - Returns ``None`` to drop universal SEC / generic regulatory boilerplate (`_DROP_TERMS`).
+    - Bare 2–5 char acronyms (`_SHORT_ABBREV_RE`, e.g. CMC, LSD, DMT) never default to SIGNAL.
+    - When the live SEC probe succeeded and hit volume exceeds ``BLUEPRINT_SIGNAL_MAX_HITS`` (300)
+      or triggers cap flags, demotes SIGNAL to BROAD (operator can still override in Step 2).
+    """
+    raw = term.strip()
+    if not raw or raw.lower() in _DROP_TERMS:
+        return None
+    tier = proposed_tier
+    if tier is TermTier.SIGNAL and _SHORT_ABBREV_RE.match(raw):
+        tier = TermTier.BROAD
+    if probe is not None and probe.error is None and tier is TermTier.SIGNAL:
+        if (
+            probe.will_cap_signal
+            or probe.will_cap_broad
+            or probe.total_hits > BLUEPRINT_SIGNAL_MAX_HITS
+        ):
+            tier = TermTier.BROAD
+    return tier
+
+
 def build_thesis_blueprint(
     conn: psycopg.Connection | None,
     research_llm: Any,
@@ -391,30 +422,39 @@ def build_thesis_blueprint(
             k = ut.term.casefold()
             if k in seen_umbrella:
                 continue
+            probe = probe_by_key.get(k)
+            gated_tier = _gate_blueprint_term(ut.term, ut.recommended_tier, probe)
+            if gated_tier is None:
+                continue
             seen_umbrella.add(k)
             umbrella_out.append(
                 ProbedTermOut(
                     term=ut.term,
-                    recommended_tier=ut.recommended_tier,
+                    recommended_tier=gated_tier,
                     reason=ut.reason,
                     source="blueprint",
-                    probe=probe_by_key.get(k),
+                    probe=probe,
                 )
             )
 
     links_out: list[BlueprintLinkOut] = []
     if proposal is not None:
         for link in proposal.links:
-            link_terms = [
-                ProbedTermOut(
-                    term=lt.term,
-                    recommended_tier=lt.recommended_tier,
-                    reason=lt.reason,
-                    source="blueprint",
-                    probe=probe_by_key.get(lt.term.casefold()),
+            link_terms: list[ProbedTermOut] = []
+            for lt in link.suggested_terms:
+                probe = probe_by_key.get(lt.term.casefold())
+                gated_tier = _gate_blueprint_term(lt.term, lt.recommended_tier, probe)
+                if gated_tier is None:
+                    continue
+                link_terms.append(
+                    ProbedTermOut(
+                        term=lt.term,
+                        recommended_tier=gated_tier,
+                        reason=lt.reason,
+                        source="blueprint",
+                        probe=probe,
+                    )
                 )
-                for lt in link.suggested_terms
-            ]
             links_out.append(
                 BlueprintLinkOut(
                     label=link.label,
@@ -459,6 +499,7 @@ def build_thesis_blueprint(
 
 
 __all__ = [
+    "BLUEPRINT_SIGNAL_MAX_HITS",
     "BlueprintLinkOut",
     "BlueprintOut",
     "ProbedTermOut",

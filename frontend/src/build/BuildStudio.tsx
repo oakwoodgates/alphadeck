@@ -98,11 +98,15 @@ export function BuildStudio({
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
 
-  // Inbox disclosure state: Alerts, Tier 1 & Tier 2 open by default; Tier 3, Excluded, Retired, Unresolved collapsed
+  // Inbox disclosure state (8-tier Decision Matrix): Alerts, 1A, 1B, 2A open by default; 2B, 3A, 3B, 3C, Excluded, Retired, Unresolved collapsed
   const [alertsOpen, setAlertsOpen] = useState(true);
-  const [tier1Open, setTier1Open] = useState(true);
-  const [tier2Open, setTier2Open] = useState(true);
-  const [tier3Open, setTier3Open] = useState(false);
+  const [tier1aOpen, setTier1aOpen] = useState(true);
+  const [tier1bOpen, setTier1bOpen] = useState(true);
+  const [tier2aOpen, setTier2aOpen] = useState(true);
+  const [tier2bOpen, setTier2bOpen] = useState(false);
+  const [tier3aOpen, setTier3aOpen] = useState(false);
+  const [tier3bOpen, setTier3bOpen] = useState(false);
+  const [tier3cOpen, setTier3cOpen] = useState(false);
   const [excludedOpen, setExcludedOpen] = useState(false);
   const [retiredOpen, setRetiredOpen] = useState(false);
   const [unresolvedOpen, setUnresolvedOpen] = useState(false);
@@ -188,22 +192,50 @@ export function BuildStudio({
     [segments],
   );
 
-  // Partition candidates cleanly
-  const inboxTier1 = useMemo(
-    () => candidates.filter((c) => c.state === "inbox" && c.triage_tier === 1),
+  // Partition Inbox candidates cleanly using the 8-tier Decision Matrix (docs/BUILD_STUDIO.md).
+  const resolveSubTier = useCallback((c: CandidateOut): "1a" | "1b" | "2a" | "2b" | "3a" | "3b" | "3c" => {
+    if (c.sub_tier) return c.sub_tier;
+    if (c.instrument_kind === "etf") return "3a";
+    if (c.listing_status === "inactive" || !c.ticker) return "3b";
+    if (c.off_thesis) return c.triage_tier <= 2 ? "2b" : "3c";
+    if (c.triage_tier === 1) {
+      return c.market_cap_usd != null && c.market_cap_usd >= 25_000_000_000 ? "1b" : "1a";
+    }
+    if (c.triage_tier === 2) return "2a";
+    return "3c";
+  }, []);
+
+  const inboxCandidates = useMemo(
+    () => candidates.filter((c) => c.state === "inbox"),
     [candidates],
   );
-  const inboxTier2 = useMemo(
-    () => candidates.filter((c) => c.state === "inbox" && c.triage_tier === 2),
-    [candidates],
+  const inbox1a = useMemo(
+    () => inboxCandidates.filter((c) => resolveSubTier(c) === "1a"),
+    [inboxCandidates, resolveSubTier],
   );
-  const inboxTier3 = useMemo(
-    () => candidates.filter((c) => c.state === "inbox" && c.triage_tier >= 3),
-    [candidates],
+  const inbox1b = useMemo(
+    () => inboxCandidates.filter((c) => resolveSubTier(c) === "1b"),
+    [inboxCandidates, resolveSubTier],
   );
-  const inboxTier3Funds = useMemo(
-    () => inboxTier3.filter((c) => c.instrument_kind === "etf"),
-    [inboxTier3],
+  const inbox2a = useMemo(
+    () => inboxCandidates.filter((c) => resolveSubTier(c) === "2a"),
+    [inboxCandidates, resolveSubTier],
+  );
+  const inbox2b = useMemo(
+    () => inboxCandidates.filter((c) => resolveSubTier(c) === "2b"),
+    [inboxCandidates, resolveSubTier],
+  );
+  const inbox3a = useMemo(
+    () => inboxCandidates.filter((c) => resolveSubTier(c) === "3a"),
+    [inboxCandidates, resolveSubTier],
+  );
+  const inbox3b = useMemo(
+    () => inboxCandidates.filter((c) => resolveSubTier(c) === "3b"),
+    [inboxCandidates, resolveSubTier],
+  );
+  const inbox3c = useMemo(
+    () => inboxCandidates.filter((c) => resolveSubTier(c) === "3c"),
+    [inboxCandidates, resolveSubTier],
   );
   const excludedList = useMemo(
     () => candidates.filter((c) => c.state === "excluded"),
@@ -254,9 +286,13 @@ export function BuildStudio({
     if (tab === "inbox") {
       return [
         ...(alertsOpen ? activeAlertsList : []),
-        ...(tier1Open ? inboxTier1 : []),
-        ...(tier2Open ? inboxTier2 : []),
-        ...(tier3Open ? inboxTier3 : []),
+        ...(tier1aOpen ? inbox1a : []),
+        ...(tier1bOpen ? inbox1b : []),
+        ...(tier2aOpen ? inbox2a : []),
+        ...(tier2bOpen ? inbox2b : []),
+        ...(tier3aOpen ? inbox3a : []),
+        ...(tier3bOpen ? inbox3b : []),
+        ...(tier3cOpen ? inbox3c : []),
         ...(excludedOpen ? excludedList : []),
         ...(retiredOpen ? retiredList : []),
       ];
@@ -268,14 +304,22 @@ export function BuildStudio({
     tab,
     alertsOpen,
     activeAlertsList,
-    tier1Open,
-    tier2Open,
-    tier3Open,
+    tier1aOpen,
+    tier1bOpen,
+    tier2aOpen,
+    tier2bOpen,
+    tier3aOpen,
+    tier3bOpen,
+    tier3cOpen,
     excludedOpen,
     retiredOpen,
-    inboxTier1,
-    inboxTier2,
-    inboxTier3,
+    inbox1a,
+    inbox1b,
+    inbox2a,
+    inbox2b,
+    inbox3a,
+    inbox3b,
+    inbox3c,
     excludedList,
     retiredList,
     filteredBasket,
@@ -285,10 +329,10 @@ export function BuildStudio({
   const selectedCandidate = useMemo(
     () =>
       candidates.find((c) => c.id === selectedCandidateId) ??
-      (tab === "inbox" ? inboxTier1[0] : null) ??
+      (tab === "inbox" ? inbox1a[0] ?? inbox1b[0] ?? inbox2a[0] : null) ??
       visibleNavList[0] ??
       null,
-    [candidates, selectedCandidateId, tab, inboxTier1, visibleNavList],
+    [candidates, selectedCandidateId, tab, inbox1a, inbox1b, inbox2a, visibleNavList],
   );
 
   // Atomic transition wrapper maintaining in-memory undo stack (WB#1)
@@ -555,6 +599,28 @@ export function BuildStudio({
             </span>
           ))}
           {c.gardener_badge && <span className="bs-chip badge-new">{c.gardener_badge}</span>}
+          {c.state === "inbox" &&
+            (c.matched_signal_terms ?? []).length === 0 &&
+            (c.matched_broad_terms ?? []).length > 0 && (
+              <span className="bs-chip" title="Matched BROAD terms only">
+                Broad-only
+              </span>
+            )}
+          {c.state === "inbox" &&
+            (c.matched_signal_terms ?? []).length >= 1 &&
+            c.operating_hits === 1 && (
+              <span className="bs-chip" title="Single operating-filing SIGNAL match">
+                1 Signal hit
+              </span>
+            )}
+          {c.state === "inbox" &&
+            (c.discovery_sources ?? []).length === 1 &&
+            (c.discovery_sources ?? [])[0] === "etf_holdings" && (
+              <span className="bs-chip" title="Held in anchor ETF (0 SEC term hits)">
+                ETF-only
+              </span>
+            )}
+          {c.listing_status === "inactive" && <span className="bs-chip warn">Inactive</span>}
           {c.confirmed_purity_pct != null ? (
             <span className="bs-chip purity-ok">{c.confirmed_purity_pct}%</span>
           ) : c.est_purity_pct != null ? (
@@ -1071,124 +1137,365 @@ export function BuildStudio({
                 </section>
               )}
 
-              {/* Tier 1 — Core Business Match */}
-              <section className="bs-tier" data-testid="inbox-tier-1">
+              {/* Tier 1A — Core Pure-Plays */}
+              <section className="bs-tier" data-testid="inbox-tier-1a">
                 <div className="bs-tier-head">
                   <button
                     type="button"
                     className="bs-tier-toggle"
-                    onClick={() => setTier1Open((v) => !v)}
+                    onClick={() => setTier1aOpen((v) => !v)}
                   >
-                    {tier1Open ? "▾" : "▸"} Tier 1 — Core Business Match ({inboxTier1.length})
+                    {tier1aOpen ? "▾" : "▸"} Tier 1A — Core Pure-Plays ({inbox1a.length})
                   </button>
-                  <span className="bs-tier-sub">Item 1 / Segment hits, multi-filing SIGNAL, or ETF overlap</span>
+                  <span className="bs-tier-sub">
+                    Item 1 / Segment, ≥2 SIGNAL op hits, or 2+ nets · LLM agrees · &lt;$25B
+                  </span>
                   <div className="bs-tier-actions">
-                    {inboxTier1.length > 0 && (
+                    {inbox1a.length > 0 && (
                       <button
                         type="button"
                         className="bs-btn pos sm"
                         disabled={bulkTransition.isPending}
                         onClick={() =>
                           bulkTransition.mutate({
-                            candidate_ids: inboxTier1.map((c) => c.id),
+                            candidate_ids: inbox1a.map((c) => c.id),
                             target_state: "voting",
                             route_etfs_to_etfs_rail: true,
                           })
                         }
                       >
-                        ✓ Accept all Tier 1 ({inboxTier1.length})
+                        ✓ Accept all Tier 1A ({inbox1a.length})
                       </button>
                     )}
                   </div>
                 </div>
-                {tier1Open && (
+                {tier1aOpen && (
                   <div className="bs-cand-list">
-                    {inboxTier1.length === 0 ? (
-                      <div className="bs-rail-empty">No Tier 1 candidates in Inbox.</div>
+                    {inbox1a.length === 0 ? (
+                      <div className="bs-rail-empty">No Tier 1A pure-play candidates in Inbox.</div>
                     ) : (
-                      inboxTier1.map((c) => renderInboxRow(c))
+                      inbox1a.map((c) => renderInboxRow(c))
                     )}
                   </div>
                 )}
               </section>
 
-              {/* Tier 2 — Operating Mentions & New Entrants */}
-              <section className="bs-tier" data-testid="inbox-tier-2">
-                <div className="bs-tier-head">
-                  <button
-                    type="button"
-                    className="bs-tier-toggle"
-                    onClick={() => setTier2Open((v) => !v)}
-                  >
-                    {tier2Open ? "▾" : "▸"} Tier 2 — Operating Mentions &amp; New Entrants ({inboxTier2.length})
-                  </button>
-                  <span className="bs-tier-sub">Recent filings, IPOs, SPAC DAs, and pivots</span>
-                </div>
-                {tier2Open && (
-                  <div className="bs-cand-list">
-                    {inboxTier2.length === 0 ? (
-                      <div className="bs-rail-empty">No Tier 2 candidates in Inbox.</div>
-                    ) : (
-                      inboxTier2.map((c) => renderInboxRow(c))
-                    )}
-                  </div>
-                )}
-              </section>
-
-              {/* Tier 3 — Peripheral / Noise (collapsed by default) */}
-              <section className="bs-tier" data-testid="inbox-tier-3">
-                <div className="bs-tier-head">
-                  <button
-                    type="button"
-                    className="bs-tier-toggle"
-                    onClick={() => setTier3Open((v) => !v)}
-                  >
-                    {tier3Open ? "▾" : "▸"} Tier 3 — Peripheral / Noise ({inboxTier3.length})
-                  </button>
-                  <span className="bs-tier-sub">Collapsed by default — nothing dropped</span>
-                  <div className="bs-tier-actions">
-                    {inboxTier3Funds.length > 0 && (
+              {/* Tier 1B — Large-Cap / Context Proxies (>=$25B) */}
+              {inbox1b.length > 0 && (
+                <section className="bs-tier" data-testid="inbox-tier-1b">
+                  <div className="bs-tier-head">
+                    <button
+                      type="button"
+                      className="bs-tier-toggle"
+                      onClick={() => setTier1bOpen((v) => !v)}
+                    >
+                      {tier1bOpen ? "▾" : "▸"} Tier 1B — Large-Cap / Context Proxies ({inbox1b.length})
+                    </button>
+                    <span className="bs-tier-sub">
+                      Strong filing/ETF match · LLM agrees · ≥$25B market cap
+                    </span>
+                    <div className="bs-tier-actions">
+                      <button
+                        type="button"
+                        className="bs-btn pos sm"
+                        disabled={bulkTransition.isPending}
+                        onClick={() =>
+                          bulkTransition.mutate({
+                            candidate_ids: inbox1b.map((c) => c.id),
+                            target_state: "voting",
+                            route_etfs_to_etfs_rail: true,
+                          })
+                        }
+                      >
+                        ✓ Accept all ({inbox1b.length})
+                      </button>
                       <button
                         type="button"
                         className="bs-btn sm"
                         disabled={bulkTransition.isPending}
                         onClick={() =>
                           bulkTransition.mutate({
-                            candidate_ids: inboxTier3Funds.map((c) => c.id),
+                            candidate_ids: inbox1b.map((c) => c.id),
                             target_state: "silent",
-                            segments: [ETFS],
+                            segments: [CONTEXT],
                             route_etfs_to_etfs_rail: true,
                           })
                         }
                       >
-                        Move funds to ETFs ({inboxTier3Funds.length})
+                        → Context all ({inbox1b.length})
                       </button>
+                    </div>
+                  </div>
+                  {tier1bOpen && (
+                    <div className="bs-cand-list">
+                      {inbox1b.map((c) => renderInboxRow(c))}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Tier 2A — Verify: Broad & Early-Signal Winners */}
+              <section className="bs-tier" data-testid="inbox-tier-2a">
+                <div className="bs-tier-head">
+                  <button
+                    type="button"
+                    className="bs-tier-toggle"
+                    onClick={() => setTier2aOpen((v) => !v)}
+                  >
+                    {tier2aOpen ? "▾" : "▸"} Tier 2A — Verify: Broad &amp; Early-Signal Winners ({inbox2a.length})
+                  </button>
+                  <span className="bs-tier-sub">
+                    Broad-only, 1 Signal hit, ETF-only, IPO, SPAC DA, or tail-sweep · LLM agrees
+                  </span>
+                  <div className="bs-tier-actions">
+                    {inbox2a.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          className="bs-btn pos sm"
+                          disabled={bulkTransition.isPending}
+                          onClick={() =>
+                            bulkTransition.mutate({
+                              candidate_ids: inbox2a.map((c) => c.id),
+                              target_state: "voting",
+                              route_etfs_to_etfs_rail: true,
+                            })
+                          }
+                        >
+                          ✓ Accept all ({inbox2a.length})
+                        </button>
+                        <button
+                          type="button"
+                          className="bs-btn sm"
+                          disabled={bulkTransition.isPending}
+                          onClick={() =>
+                            bulkTransition.mutate({
+                              candidate_ids: inbox2a.map((c) => c.id),
+                              target_state: "silent",
+                              segments: [CONTEXT],
+                              route_etfs_to_etfs_rail: true,
+                            })
+                          }
+                        >
+                          → Context all
+                        </button>
+                        <button
+                          type="button"
+                          className="bs-btn ghost sm"
+                          disabled={bulkTransition.isPending}
+                          onClick={() =>
+                            bulkTransition.mutate({
+                              candidate_ids: inbox2a.map((c) => c.id),
+                              target_state: "excluded",
+                              reason: "tier2a_excluded",
+                              route_etfs_to_etfs_rail: false,
+                            })
+                          }
+                        >
+                          Exclude all
+                        </button>
+                      </>
                     )}
-                    {inboxTier3.length > 0 && (
+                  </div>
+                </div>
+                {tier2aOpen && (
+                  <div className="bs-cand-list">
+                    {inbox2a.length === 0 ? (
+                      <div className="bs-rail-empty">No Tier 2A candidates to verify.</div>
+                    ) : (
+                      inbox2a.map((c) => renderInboxRow(c))
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* Tier 2B — Conflict: Signal Hit, LLM Disagrees */}
+              {inbox2b.length > 0 && (
+                <section className="bs-tier" data-testid="inbox-tier-2b">
+                  <div className="bs-tier-head">
+                    <button
+                      type="button"
+                      className="bs-tier-toggle"
+                      onClick={() => setTier2bOpen((v) => !v)}
+                    >
+                      {tier2bOpen ? "▾" : "▸"} Tier 2B — Conflict: Signal Hit, LLM Disagrees ({inbox2b.length})
+                    </button>
+                    <span className="bs-tier-sub">
+                      Strong filing/ETF match flagged off-thesis · quick stealth-pivot audit
+                    </span>
+                    <div className="bs-tier-actions">
+                      <button
+                        type="button"
+                        className="bs-btn sm"
+                        disabled={bulkTransition.isPending}
+                        onClick={() =>
+                          bulkTransition.mutate({
+                            candidate_ids: inbox2b.map((c) => c.id),
+                            target_state: "silent",
+                            segments: [CONTEXT],
+                            route_etfs_to_etfs_rail: true,
+                          })
+                        }
+                      >
+                        → Context all
+                      </button>
                       <button
                         type="button"
                         className="bs-btn ghost sm"
                         disabled={bulkTransition.isPending}
                         onClick={() =>
                           bulkTransition.mutate({
-                            candidate_ids: inboxTier3.map((c) => c.id),
+                            candidate_ids: inbox2b.map((c) => c.id),
+                            target_state: "excluded",
+                            reason: "off_thesis_conflict",
+                            route_etfs_to_etfs_rail: false,
+                          })
+                        }
+                      >
+                        Exclude all ({inbox2b.length})
+                      </button>
+                    </div>
+                  </div>
+                  {tier2bOpen && (
+                    <div className="bs-cand-list">
+                      {inbox2b.map((c) => renderInboxRow(c))}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Tier 3A — ETFs & Funds */}
+              {inbox3a.length > 0 && (
+                <section className="bs-tier" data-testid="inbox-tier-3a">
+                  <div className="bs-tier-head">
+                    <button
+                      type="button"
+                      className="bs-tier-toggle"
+                      onClick={() => setTier3aOpen((v) => !v)}
+                    >
+                      {tier3aOpen ? "▾" : "▸"} Tier 3A — ETFs &amp; Funds ({inbox3a.length})
+                    </button>
+                    <span className="bs-tier-sub">Thematic funds routed to silent ETFs rail</span>
+                    <div className="bs-tier-actions">
+                      <button
+                        type="button"
+                        className="bs-btn sm"
+                        disabled={bulkTransition.isPending}
+                        onClick={() =>
+                          bulkTransition.mutate({
+                            candidate_ids: inbox3a.map((c) => c.id),
+                            target_state: "silent",
+                            segments: [ETFS],
+                            route_etfs_to_etfs_rail: true,
+                          })
+                        }
+                      >
+                        → Move all to ETFs ({inbox3a.length})
+                      </button>
+                      <button
+                        type="button"
+                        className="bs-btn ghost sm"
+                        disabled={bulkTransition.isPending}
+                        onClick={() =>
+                          bulkTransition.mutate({
+                            candidate_ids: inbox3a.map((c) => c.id),
+                            target_state: "excluded",
+                            reason: "etf_excluded",
+                            route_etfs_to_etfs_rail: false,
+                          })
+                        }
+                      >
+                        Exclude all
+                      </button>
+                    </div>
+                  </div>
+                  {tier3aOpen && (
+                    <div className="bs-cand-list">
+                      {inbox3a.map((c) => renderInboxRow(c))}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Tier 3B — Shells, Stale & Uninvestable */}
+              {inbox3b.length > 0 && (
+                <section className="bs-tier" data-testid="inbox-tier-3b">
+                  <div className="bs-tier-head">
+                    <button
+                      type="button"
+                      className="bs-tier-toggle"
+                      onClick={() => setTier3bOpen((v) => !v)}
+                    >
+                      {tier3bOpen ? "▾" : "▸"} Tier 3B — Shells, Stale &amp; Uninvestable ({inbox3b.length})
+                    </button>
+                    <span className="bs-tier-sub">
+                      SPAC shells (no DA), inactive/delisted, no-ticker, or &gt;24m stale mentions
+                    </span>
+                    <div className="bs-tier-actions">
+                      <button
+                        type="button"
+                        className="bs-btn ghost sm"
+                        disabled={bulkTransition.isPending}
+                        onClick={() =>
+                          bulkTransition.mutate({
+                            candidate_ids: inbox3b.map((c) => c.id),
+                            target_state: "excluded",
+                            reason: "shell_stale_inactive",
+                            route_etfs_to_etfs_rail: false,
+                          })
+                        }
+                      >
+                        Exclude all ({inbox3b.length})
+                      </button>
+                    </div>
+                  </div>
+                  {tier3bOpen && (
+                    <div className="bs-cand-list">
+                      {inbox3b.map((c) => renderInboxRow(c))}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Tier 3C — Noise & Collisions (collapsed by default) */}
+              <section className="bs-tier" data-testid="inbox-tier-3c">
+                <div className="bs-tier-head">
+                  <button
+                    type="button"
+                    className="bs-tier-toggle"
+                    onClick={() => setTier3cOpen((v) => !v)}
+                  >
+                    {tier3cOpen ? "▾" : "▸"} Tier 3C — Noise &amp; Collisions ({inbox3c.length})
+                  </button>
+                  <span className="bs-tier-sub">
+                    Broad-only off-thesis, 424B2/boilerplate, and acronym/trust collisions — nothing dropped
+                  </span>
+                  <div className="bs-tier-actions">
+                    {inbox3c.length > 0 && (
+                      <button
+                        type="button"
+                        className="bs-btn ghost sm"
+                        disabled={bulkTransition.isPending}
+                        onClick={() =>
+                          bulkTransition.mutate({
+                            candidate_ids: inbox3c.map((c) => c.id),
                             target_state: "excluded",
                             reason: "tier3_noise",
                             route_etfs_to_etfs_rail: false,
                           })
                         }
                       >
-                        Exclude all Tier 3 ({inboxTier3.length})
+                        Exclude all ({inbox3c.length})
                       </button>
                     )}
                   </div>
                 </div>
-                {tier3Open && (
+                {tier3cOpen && (
                   <div className="bs-cand-list">
-                    {inboxTier3.length === 0 ? (
-                      <div className="bs-rail-empty">No Tier 3 candidates.</div>
+                    {inbox3c.length === 0 ? (
+                      <div className="bs-rail-empty">No Tier 3C noise candidates.</div>
                     ) : (
-                      inboxTier3.map((c) => renderInboxRow(c))
+                      inbox3c.map((c) => renderInboxRow(c))
                     )}
                   </div>
                 )}
