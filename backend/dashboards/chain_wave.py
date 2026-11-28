@@ -582,3 +582,312 @@ def chain_wave(
         flagged=inputs.flagged,
         roles_set=sum(1 for r in inputs.rows if r.kind == "role"),
     )
+
+
+# --- Playbook mode: sibling cards in capital-rotation order, week by week vs SPY ----------------------------
+
+PlaybookRowKind = Literal["card", "all"]
+PLAYBOOK_ALL_LABEL = "All Playbook names"
+
+
+@dataclass(frozen=True)
+class PlaybookChoice:
+    """One active Playbook in the Chain Wave picker: how many of its sibling cards existed by the as-of."""
+
+    playbook_id: UUID
+    name: str
+    cards: int  # sibling cards counted at the as-of
+    total_cards: int  # live sibling cards on the Playbook today
+
+
+@dataclass(frozen=True)
+class PlaybooksRead:
+    """The Playbook picker read."""
+
+    playbooks: tuple[PlaybookChoice, ...]
+
+
+@dataclass(frozen=True)
+class PlaybookCardSpec:
+    """One ordered sibling card of a Playbook counted at the as-of."""
+
+    thesis_id: UUID
+    thesis_name: str
+    order: int  # 1-based capital-rotation order (#1, #2, #3, ...)
+    position: int  # stored position in thesis_playbook_card
+    role_note: str | None
+    memberships: tuple[Membership, ...]
+    roster_fallback: bool = False
+
+
+@dataclass(frozen=True)
+class PlaybookWaveRow:
+    key: str
+    kind: PlaybookRowKind
+    thesis_id: UUID | None
+    label: str
+    order: int | None
+    role_note: str | None
+    roster_fallback: bool
+    members: tuple[WaveMember, ...]
+    cells: tuple[Cell, ...]
+
+
+@dataclass(frozen=True)
+class PlaybookWaveInputs:
+    """Everything the heavy read produces for one Playbook: cached per (playbook, cards, toggle, clock, as-of),
+    every window (13/26/52w) sliced per request."""
+
+    playbook_id: UUID
+    playbook_name: str
+    include_silent: bool
+    cards_total: int  # live sibling cards on the Playbook today
+    cards_counted: int  # of those, existed by the as-of
+    cards_not_yet_created: int
+    roster_fallback_cards: int
+    basket_rows: int
+    silent_rows: int
+    unresolved_rows: int
+    sessions: tuple[date, ...]
+    session_source: SessionSource
+    spy_available: bool
+    weeks: tuple[Week, ...]
+    spy: tuple[Cell, ...]
+    rows: tuple[PlaybookWaveRow, ...]
+    flagged: tuple[FlaggedCompany, ...]
+
+
+@dataclass(frozen=True)
+class PlaybookRowView:
+    key: str
+    kind: PlaybookRowKind
+    thesis_id: UUID | None
+    label: str
+    order: int | None
+    role_note: str | None
+    roster_fallback: bool
+    names: int
+    priced: int
+    thin: bool
+    cells: tuple[Cell, ...]
+    members: tuple[MemberView, ...]
+
+
+@dataclass(frozen=True)
+class PlaybookChainWave:
+    asof: date
+    playbook_id: UUID
+    playbook_name: str
+    weeks: int
+    include_silent: bool
+    cards_total: int
+    cards_counted: int
+    cards_not_yet_created: int
+    roster_fallback_cards: int
+    basket_rows: int
+    silent_rows: int
+    unresolved_rows: int
+    sessions: int
+    first_session: date | None
+    last_session: date | None
+    session_source: SessionSource
+    spy_available: bool
+    week_columns: tuple[Week, ...]
+    spy: tuple[Cell, ...]
+    rows: tuple[PlaybookRowView, ...]
+    flagged: tuple[FlaggedCompany, ...]
+
+
+def playbook_wave_inputs(
+    *,
+    playbook_id: UUID,
+    playbook_name: str,
+    cards: Sequence[PlaybookCardSpec],
+    closes: Mapping[UUID, Mapping[date, float]],
+    spy: Mapping[date, float],
+    asof: date,
+    include_silent: bool = False,
+    cards_total: int | None = None,
+    cards_not_yet_created: int = 0,
+    flagged: Mapping[UUID, str] | None = None,
+) -> PlaybookWaveInputs:
+    """Every sibling card's weekly cells vs SPY in capital-rotation order, plus one deduped summary row."""
+    flags = dict(flagged or {})
+    all_rows_raw = [m for c in cards for m in c.memberships]
+    rows_in_view = [m for m in all_rows_raw if include_silent or not m.silent]
+    resolved = {m.security_id for m in rows_in_view if m.security_id is not None}
+    read = {sid for sid in resolved if sid not in flags}
+
+    lo = read_start(asof)
+    sessions, source = session_calendar(
+        (d for d in spy if d >= lo),
+        (d for sid in read for d in closes.get(sid, {}) if d >= lo),
+        asof,
+        (WEEKS + 1) * 7,
+    )
+    n = len(sessions)
+    spans = week_spans(sessions, asof)
+
+    spy_closes = aligned(spy, sessions)
+    spy_chain = chain([spy_closes], n) if any(c is not None for c in spy_closes) else None
+    aligned_closes = {sid: aligned(closes.get(sid, {}), sessions) for sid in read}
+
+    member_cells: dict[UUID, tuple[Cell, ...]] = {}
+    for sid in sorted(read, key=str):
+        ch, start = line_of([aligned_closes[sid]], n)
+        names = [1 if stepped(ch, s.base, s.end) else 0 for s in spans]
+        member_cells[sid] = row_cells(ch, start, spy_chain, spans, names)
+
+    def _member(m: Membership) -> WaveMember:
+        sid = m.security_id
+        return WaveMember(
+            key=_company_key(m),
+            ticker=m.ticker,
+            security_id=sid,
+            flag=flags.get(sid) if sid is not None else None,
+            cells=member_cells.get(sid, ()) if sid is not None else (),
+        )
+
+    def _build_row(
+        key: str,
+        kind: PlaybookRowKind,
+        thesis_id: UUID | None,
+        label: str,
+        order: int | None,
+        role_note: str | None,
+        roster_fallback: bool,
+        ms: Sequence[Membership],
+    ) -> PlaybookWaveRow:
+        members = tuple(_member(m) for m in companies_once(ms))
+        read_ids = [m.security_id for m in members if m.security_id is not None and m.cells]
+        ch, start = line_of([aligned_closes[sid] for sid in read_ids], n)
+        names = [
+            sum(1 for sid in read_ids if member_cells[sid][k].names) for k in range(len(spans))
+        ]
+        return PlaybookWaveRow(
+            key=key,
+            kind=kind,
+            thesis_id=thesis_id,
+            label=label,
+            order=order,
+            role_note=role_note,
+            roster_fallback=roster_fallback,
+            members=members,
+            cells=row_cells(ch, start, spy_chain, spans, names),
+        )
+
+    rows: list[PlaybookWaveRow] = []
+    for c in cards:
+        card_ms = [m for m in c.memberships if include_silent or not m.silent]
+        rows.append(
+            _build_row(
+                key=f"card:{c.thesis_id}",
+                kind="card",
+                thesis_id=c.thesis_id,
+                label=c.thesis_name,
+                order=c.order,
+                role_note=c.role_note,
+                roster_fallback=c.roster_fallback,
+                ms=card_ms,
+            )
+        )
+    if cards:
+        rows.append(
+            _build_row(
+                key="all",
+                kind="all",
+                thesis_id=None,
+                label=PLAYBOOK_ALL_LABEL,
+                order=None,
+                role_note=None,
+                roster_fallback=False,
+                ms=rows_in_view,
+            )
+        )
+
+    return PlaybookWaveInputs(
+        playbook_id=playbook_id,
+        playbook_name=playbook_name,
+        include_silent=include_silent,
+        cards_total=cards_total if cards_total is not None else len(cards),
+        cards_counted=len(cards),
+        cards_not_yet_created=cards_not_yet_created,
+        roster_fallback_cards=sum(1 for c in cards if c.roster_fallback),
+        basket_rows=len(all_rows_raw),
+        silent_rows=sum(1 for m in all_rows_raw if m.silent),
+        unresolved_rows=sum(1 for m in rows_in_view if m.security_id is None),
+        sessions=sessions,
+        session_source=source,
+        spy_available=spy_chain is not None,
+        weeks=tuple(s.week for s in spans),
+        spy=spy_cells(spy_chain, spans),
+        rows=tuple(rows),
+        flagged=flagged_in_view([m for m in rows_in_view if m.security_id is not None], flags),
+    )
+
+
+def playbook_chain_wave(
+    inputs: PlaybookWaveInputs, *, asof: date, weeks: int = DEFAULT_WEEKS
+) -> PlaybookChainWave:
+    """Slice one Playbook's cached 52-week wave to the requested window (13/26/52 weeks)."""
+    if weeks not in WINDOWS:
+        raise ValueError(f"weeks must be one of {WINDOWS}, not {weeks}")
+    w = min(weeks, len(inputs.weeks))
+    cut = len(inputs.weeks) - w
+
+    def view(r: PlaybookWaveRow) -> PlaybookRowView:
+        members = tuple(
+            sorted(
+                (
+                    MemberView(
+                        key=m.key,
+                        ticker=m.ticker,
+                        security_id=m.security_id,
+                        flag=m.flag,
+                        priced=any(c.names for c in m.cells[cut:]),
+                        cells=m.cells[cut:],
+                    )
+                    for m in r.members
+                ),
+                key=_member_sort_key,
+            )
+        )
+        priced = sum(1 for m in members if m.priced)
+        return PlaybookRowView(
+            key=r.key,
+            kind=r.kind,
+            thesis_id=r.thesis_id,
+            label=r.label,
+            order=r.order,
+            role_note=r.role_note,
+            roster_fallback=r.roster_fallback,
+            names=len(members),
+            priced=priced,
+            thin=priced < THIN_BELOW,
+            cells=r.cells[cut:],
+            members=members,
+        )
+
+    return PlaybookChainWave(
+        asof=asof,
+        playbook_id=inputs.playbook_id,
+        playbook_name=inputs.playbook_name,
+        weeks=w,
+        include_silent=inputs.include_silent,
+        cards_total=inputs.cards_total,
+        cards_counted=inputs.cards_counted,
+        cards_not_yet_created=inputs.cards_not_yet_created,
+        roster_fallback_cards=inputs.roster_fallback_cards,
+        basket_rows=inputs.basket_rows,
+        silent_rows=inputs.silent_rows,
+        unresolved_rows=inputs.unresolved_rows,
+        sessions=max(0, len(inputs.sessions) - 1),
+        first_session=inputs.sessions[0] if inputs.sessions else None,
+        last_session=inputs.sessions[-1] if inputs.sessions else None,
+        session_source=inputs.session_source,
+        spy_available=inputs.spy_available,
+        week_columns=inputs.weeks[cut:],
+        spy=inputs.spy[cut:],
+        rows=tuple(view(r) for r in inputs.rows),
+        flagged=inputs.flagged,
+    )

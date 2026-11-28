@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Link, useInRouterContext } from "react-router";
+import { Link, useInRouterContext, useSearchParams } from "react-router";
 
 import { useInboxCounts, usePlaybooks } from "../api/buildHooks";
 import { apiErrorText } from "../api/errorText";
@@ -10,6 +10,7 @@ import "../build/build.css";
 import { countdownOrigin, useAppClock } from "../clock";
 import { DataFlagMark } from "../cockpit/DataFlagMark";
 import { flagsBySid } from "../cockpit/dataFlags";
+import { playbooksByThesis } from "../dashboards/playbookUtils";
 import {
   daysFrom,
   fmtDate,
@@ -20,7 +21,7 @@ import {
   tickerLabel,
   verdictLabel,
 } from "../util/format";
-import { buildPath, playbookPath } from "../nav";
+import { PLAYBOOK, buildPath, playbookPath, playbooksPath } from "../nav";
 import { ThesisCard } from "./ThesisCard";
 import { useRowCap } from "./useRowCap";
 
@@ -52,7 +53,63 @@ interface Row {
   stale: boolean;
 }
 
-export function Board({ header, asof, onSelect }: Props) {
+export function Board(props: Props) {
+  const inRouter = useInRouterContext();
+  if (inRouter) return <BoardWithRouter {...props} />;
+  return <BoardLocal {...props} />;
+}
+
+function BoardWithRouter(props: Props) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedPlaybookId = searchParams.get(PLAYBOOK);
+  const setSelectedPlaybookId = useCallback(
+    (next: string | null) => {
+      setSearchParams(
+        (prev) => {
+          const p = new URLSearchParams(prev);
+          if (next) p.set(PLAYBOOK, next);
+          else p.delete(PLAYBOOK);
+          return p;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  return (
+    <BoardInner
+      {...props}
+      inRouter
+      selectedPlaybookId={selectedPlaybookId}
+      setSelectedPlaybookId={setSelectedPlaybookId}
+    />
+  );
+}
+
+function BoardLocal(props: Props) {
+  const [selectedPlaybookId, setSelectedPlaybookId] = useState<string | null>(null);
+  return (
+    <BoardInner
+      {...props}
+      inRouter={false}
+      selectedPlaybookId={selectedPlaybookId}
+      setSelectedPlaybookId={setSelectedPlaybookId}
+    />
+  );
+}
+
+function BoardInner({
+  header,
+  asof,
+  onSelect,
+  inRouter,
+  selectedPlaybookId,
+  setSelectedPlaybookId,
+}: Props & {
+  inRouter: boolean;
+  selectedPlaybookId: string | null;
+  setSelectedPlaybookId: (next: string | null) => void;
+}) {
   // the Board is the ONE consumer that asks for archived theses — they render in the collapsed
   // section below (visible + restorable, never vanished); their calls are NOT computed (no cost)
   const thesesQ = useTheses(true);
@@ -77,14 +134,14 @@ export function Board({ header, asof, onSelect }: Props) {
     [...flagged.values()].filter((m) => m.ticker).map((m) => [m.ticker as string, m]),
   );
 
-  const inRouter = useInRouterContext();
   // Quiet Umbrella Playbook list & unseen Build Inbox counts (both fail open to empty when outside QueryClientProvider).
   const playbooksQ = usePlaybooks({ includeArchived: false, asof });
   const inboxCountsQ = useInboxCounts();
-  const playbooks = playbooksQ.data ?? [];
+  const playbooks = useMemo(() => playbooksQ.data ?? [], [playbooksQ.data]);
   const unseenByThesis = inboxCountsQ.data?.unseen_counts ?? {};
-  const [selectedPlaybookId, setSelectedPlaybookId] = useState<string | null>(null);
   const activePlaybook = playbooks.find((p) => p.id === selectedPlaybookId) ?? null;
+  const cardPlaybooksMap = useMemo(() => playbooksByThesis(playbooks), [playbooks]);
+  const pastAsofParam = isPastAsof(asof, currentNight) ? asof : null;
 
   // pair each thesis with its resolved call — a card appears once its call computes
   const rows: Row[] = theses
@@ -269,6 +326,7 @@ export function Board({ header, asof, onSelect }: Props) {
           </button>
           {playbooks.map((pb) => {
             const active = activePlaybook?.id === pb.id;
+            const count = pb.cards?.length ?? 0;
             return (
               <button
                 key={pb.id}
@@ -278,19 +336,26 @@ export function Board({ header, asof, onSelect }: Props) {
                 onClick={() => setSelectedPlaybookId(active ? null : pb.id)}
               >
                 {pb.name}
+                <span className="board-pb-ct" aria-label={`${count} cards`}>
+                  {count}
+                </span>
               </button>
             );
           })}
-          {activePlaybook && inRouter && (
-            <Link
-              className="board-pb-open"
-              to={playbookPath(
-                activePlaybook.id,
-                isPastAsof(asof, currentNight) ? asof : null,
+          {inRouter && (
+            <span className="board-pb-links">
+              {activePlaybook && (
+                <Link
+                  className="board-pb-open"
+                  to={playbookPath(activePlaybook.id, pastAsofParam)}
+                >
+                  Open Playbook →
+                </Link>
               )}
-            >
-              Open Playbook →
-            </Link>
+              <Link className="board-pb-open quiet" to={playbooksPath(pastAsofParam)}>
+                All playbooks →
+              </Link>
+            </span>
           )}
         </div>
       )}
@@ -307,7 +372,9 @@ export function Board({ header, asof, onSelect }: Props) {
                 <span className="n">{colRows.length}</span>
               </div>
               <div className="col-body">
-                {colRows.map(({ thesis, call, stale }) => (
+                {colRows.map(({ thesis, call, stale }) => {
+                  const cardPbs = cardPlaybooksMap.get(thesis.id) ?? [];
+                  return (
                   // the archive control is a SIBLING of the card (the card is itself a <button> —
                   // nesting one inside would be the nested-button trap), hover-quiet
                   <div className={`card-wrap${stale ? " recomputing" : ""}`} key={thesis.id}>
@@ -323,6 +390,29 @@ export function Board({ header, asof, onSelect }: Props) {
                           : null
                       }
                     />
+                    {cardPbs.length > 0 && (
+                      <div className="card-pbs" aria-label={`Playbooks for ${thesis.name}`}>
+                        {cardPbs.map((pb) => {
+                          const on = activePlaybook?.id === pb.id;
+                          return (
+                            <button
+                              key={pb.id}
+                              type="button"
+                              className={`card-pb-tag${on ? " on" : ""}`}
+                              aria-pressed={on}
+                              title={
+                                on
+                                  ? `Clear ${pb.name} filter`
+                                  : `Filter board by ${pb.name}`
+                              }
+                              onClick={() => setSelectedPlaybookId(on ? null : pb.id)}
+                            >
+                              {pb.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                     {/* C2 honest rendering: a kept previous-as-of card is dimmed AND says which
                         date it is for — the scrub keeps context instead of blanking the board, and
                         the card never passes itself off as the dial's answer. */}
@@ -366,7 +456,8 @@ export function Board({ header, asof, onSelect }: Props) {
                       meta
                     </button>
                   </div>
-                ))}
+                  );
+                })}
                 {colRows.length === 0 && <div className="col-empty">{computing ? "…" : "—"}</div>}
               </div>
             </section>

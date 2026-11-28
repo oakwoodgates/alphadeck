@@ -39,6 +39,7 @@ export const GROUP_BY_OPTIONS: readonly { value: GroupBy; label: string }[] = [
   { value: "business_type", label: "Business type" },
   { value: "sector", label: "Sector" },
   { value: "card", label: "Card" },
+  { value: "playbook", label: "Playbook" },
 ];
 
 /** A group's row label in the current view. */
@@ -52,6 +53,8 @@ export function groupLabel(g: RotationGroupOut, groupBy: GroupBy): string {
       return g.business_type ? businessTypeLabel(g.business_type) : "Unclassified";
     case "sector":
       return supersectorLabel(g.supersector);
+    case "playbook":
+      return g.playbook_name ?? "No Playbook";
   }
 }
 

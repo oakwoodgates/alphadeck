@@ -1,4 +1,6 @@
+import type { PlaybookListItemOut } from "../../api/buildHooks";
 import { businessTypeLabel, supersectorLabel } from "../../util/format";
+import { playbooksByThesis } from "../playbookUtils";
 import { squarify, type Rect } from "./squarify";
 import type { MapCompany, MapMembership, MarketMapOut } from "./useMarketMap";
 
@@ -28,6 +30,8 @@ export const windowLabel = (k: WindowKey): string => WINDOWS.find((w) => w.key =
 export const GROUP_BYS = [
   { value: "card_link", label: "Card › Link" },
   { value: "card", label: "Card" },
+  { value: "playbook_card", label: "Playbook › Card" },
+  { value: "playbook", label: "Playbook" },
   { value: "sector_type", label: "Sector › Business type" },
   { value: "sector", label: "Sector" },
   { value: "type", label: "Business type" },
@@ -296,6 +300,7 @@ function entriesFor(
   opts: ViewOpts,
   companies: MapCompany[],
   memberships: MapMembership[],
+  playbooks: readonly PlaybookListItemOut[] = [],
 ): Entry[] {
   const byId = new Map(companies.map((c) => [c.security_id, c]));
   const cardName = new Map(data.cards.map((c) => [c.thesis_id, c.name]));
@@ -331,6 +336,34 @@ function entriesFor(
         out.push({ path: [cardSeg(m)], company: c, cardId: m.thesis_id });
       }
       return out;
+    case "playbook_card":
+    case "playbook": {
+      const pbsByCard = playbooksByThesis(playbooks);
+      const unassignedSeg = { key: "playbook:", label: "No Playbook" };
+      for (const m of memberships) {
+        const c = byId.get(m.security_id);
+        if (!c) continue;
+        const pbs = pbsByCard.get(m.thesis_id);
+        const targets =
+          pbs && pbs.length > 0
+            ? pbs.map((pb) => ({ key: `playbook:${pb.id}`, label: pb.name }))
+            : [unassignedSeg];
+        for (const pbSeg of targets) {
+          if (opts.groupBy === "playbook_card") {
+            const id = `${pbSeg.key}|${m.thesis_id}|${m.security_id}`;
+            if (seen.has(id)) continue;
+            seen.add(id);
+            out.push({ path: [pbSeg, cardSeg(m)], company: c, cardId: m.thesis_id });
+          } else {
+            const id = `${pbSeg.key}|${m.security_id}`;
+            if (seen.has(id)) continue;
+            seen.add(id);
+            out.push({ path: [pbSeg], company: c, cardId: null });
+          }
+        }
+      }
+      return out;
+    }
     default:
       // once in total
       for (const c of companies) {
@@ -361,7 +394,11 @@ function entriesFor(
 
 /** The hierarchy for a Group-by, with every weight, median and count. A company appears once per group it
  *  belongs to: once per card-and-link in `card_link`, once per card in `card`, once in total otherwise. */
-export function buildTree(data: MarketMapOut, opts: ViewOpts): Tree {
+export function buildTree(
+  data: MarketMapOut,
+  opts: ViewOpts,
+  playbooks: readonly PlaybookListItemOut[] = [],
+): Tree {
   const { companies, memberships } = inView(data, opts.includeSilent);
   const bench = opts.compare === "none" ? undefined : benchReturn(data, opts.compare, opts.window);
   const valueOf = (c: MapCompany): number | null => shown(c.returns[opts.window], bench);
@@ -372,7 +409,7 @@ export function buildTree(data: MarketMapOut, opts: ViewOpts): Tree {
 
   // the nested accumulation
   const root = newAcc("", "");
-  for (const e of entriesFor(data, opts, companies, memberships)) {
+  for (const e of entriesFor(data, opts, companies, memberships, playbooks)) {
     let at = root;
     for (const seg of e.path) {
       let next = at.kids.get(seg.key);

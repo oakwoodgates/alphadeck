@@ -5,7 +5,8 @@
 ## What it shows
 
 Each group's strength against SPY as one dot with a tail, so a group turning up shows before it leads. Groups are
-links, business types, sectors or cards (`group_by`). Our own simple measures, not a published method:
+links, business types, sectors, cards or playbooks (`group_by`). A Playbook filter zooms the 8-week tails onto one
+Playbook's sibling cards (display only). Our own simple measures, not a published method:
 
 - **x, RS level**: 100 times today's RS ratio (the group's line over SPY's) over its mean across the last
   `LEVEL_SESSIONS`, today included.

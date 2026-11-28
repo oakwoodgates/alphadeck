@@ -2,6 +2,14 @@ import { useMemo, useRef, useState } from "react";
 
 import { CONTEXT_ROLE_DESCRIPTION, contextRoleTag } from "../../workbench/format";
 import { SILENT_DESCRIPTORS, isSilentLink } from "../../workbench/useChainDraft";
+import { PlaybookFilter, usePlaybookFilter } from "../PlaybookFilter";
+import {
+  companyOverlap,
+  matchesCompanyScope,
+  matchesPairScope,
+  pairOverlap,
+  type OverlapScope,
+} from "../playbookUtils";
 import type { DashboardProps } from "../registry";
 import "./shared-names.css";
 import {
@@ -93,15 +101,24 @@ type MainSortCol = "ticker" | "name" | "card_count";
 type PairSortCol = "card_a" | "card_b" | "shared_count";
 type SortDir = "asc" | "desc";
 
+const OVERLAP_SCOPES: readonly { value: OverlapScope; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "cross", label: "Cross-Playbook" },
+  { value: "intra", label: "Intra-Playbook" },
+];
+
 export default function SharedNames({ onSelectThesis }: DashboardProps) {
   const [countingOnly, setCountingOnly] = useState(false);
   const [oppositeOnly, setOppositeOnly] = useState(false);
+  const [overlapScope, setOverlapScope] = useState<OverlapScope>("all");
   const [pair, setPair] = useState<Pair | null>(null);
   const [query, setQuery] = useState("");
   const [cardFilter, setCardFilter] = useState<string>("");
   const [mainSort, setMainSort] = useState<{ col: MainSortCol; dir: SortDir }>({ col: "card_count", dir: "desc" });
   const [pairSort, setPairSort] = useState<{ col: PairSortCol; dir: SortDir }>({ col: "shared_count", dir: "desc" });
   const mainRef = useRef<HTMLElement>(null);
+  const pb = usePlaybookFilter();
+  const hasPlaybooks = pb.playbooks.length > 0;
   const q = useSharedNames(countingOnly);
   const data = q.data;
 
@@ -126,6 +143,21 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
       .sort((a, b) => a.name.localeCompare(b.name, "en-US", { sensitivity: "base" }));
   }, [data]);
 
+  const companyOvMap = useMemo(() => {
+    const out = new Map<string, ReturnType<typeof companyOverlap>>();
+    if (!hasPlaybooks || !data) return out;
+    for (const r of data.names) {
+      out.set(
+        r.security_id,
+        companyOverlap(
+          r.cards.map((c) => c.thesis_id),
+          pb.byThesis,
+        ),
+      );
+    }
+    return out;
+  }, [data, hasPlaybooks, pb.byThesis]);
+
   if (q.isLoading) return <div className="dash-note">Loading…</div>;
   if (q.error || !data) {
     return <div className="dash-note">Could not load Shared Names.</div>;
@@ -137,6 +169,11 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
     if (oppositeOnly && !r.opposite_sides) return false;
     if (pairIds && !pairIds.has(r.security_id)) return false;
     if (cardFilter && !r.cards.some((c) => c.thesis_id === cardFilter)) return false;
+    if (pb.cardIds && !r.cards.some((c) => pb.cardIds!.has(c.thesis_id))) return false;
+    if (hasPlaybooks && overlapScope !== "all") {
+      const ov = companyOvMap.get(r.security_id);
+      if (ov && !matchesCompanyScope(overlapScope, ov.kind)) return false;
+    }
     if (qNorm) {
       const hit =
         r.ticker.toLowerCase().includes(qNorm) ||
@@ -164,6 +201,11 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
 
   const filteredPairs = data.pairs.filter((p) => {
     if (cardFilter && p.card_a.thesis_id !== cardFilter && p.card_b.thesis_id !== cardFilter) return false;
+    if (pb.cardIds && !pb.cardIds.has(p.card_a.thesis_id) && !pb.cardIds.has(p.card_b.thesis_id)) return false;
+    if (hasPlaybooks && overlapScope !== "all") {
+      const ov = pairOverlap(p.card_a.thesis_id, p.card_b.thesis_id, pb.byThesis);
+      if (!matchesPairScope(overlapScope, ov.kind)) return false;
+    }
     if (qNorm) {
       const hit =
         p.card_a.thesis_name.toLowerCase().includes(qNorm) ||
@@ -237,6 +279,22 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
             Opposite sides only · {oppositeCount}
           </button>
         )}
+        {hasPlaybooks && (
+          <div className="sn-seg" role="group" aria-label="Playbook overlap">
+            {OVERLAP_SCOPES.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                className={`sn-toggle${overlapScope === o.value ? " on" : ""}`}
+                aria-pressed={overlapScope === o.value}
+                onClick={() => setOverlapScope(o.value)}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        )}
+        <PlaybookFilter playbooks={pb.playbooks} value={pb.selectedId} onChange={pb.setSelectedId} />
         <input
           type="search"
           className="sn-search"
@@ -260,13 +318,15 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
             ))}
           </select>
         )}
-        {(query.trim() || cardFilter) && (
+        {(query.trim() || cardFilter || pb.selectedId || overlapScope !== "all") && (
           <button
             type="button"
             className="sn-clear"
             onClick={() => {
               setQuery("");
               setCardFilter("");
+              pb.setSelectedId(null);
+              setOverlapScope("all");
             }}
           >
             clear search
@@ -333,13 +393,27 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {rows.map((r) => {
+                  const ov = hasPlaybooks ? companyOvMap.get(r.security_id) : undefined;
+                  return (
                   <tr key={r.security_id} className={r.opposite_sides ? "is-opp" : undefined}>
                     <td className="tk">
                       {r.ticker}
                       {r.opposite_sides && (
                         <span className="sn-opp" title={sidesTitle(r)}>
                           opposite sides
+                        </span>
+                      )}
+                      {ov && (
+                        <span
+                          className={`pb-ov-badge ${ov.kind}`}
+                          title={
+                            ov.shared.length > 0
+                              ? `Shared inside ${ov.shared.map((p) => p.name).join(", ")}${ov.kind === "both" ? " and across outside cards" : ""}`
+                              : "Shared across cards in different Playbooks or outside any shared Playbook"
+                          }
+                        >
+                          {ov.kind === "intra" ? "intra-playbook" : ov.kind === "cross" ? "cross-playbook" : "cross + intra"}
                         </span>
                       )}
                     </td>
@@ -364,7 +438,8 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -411,6 +486,7 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
                 {sortedPairs.map((p) => {
                   const on = isPair(pair, p.card_a.thesis_id, p.card_b.thesis_id);
                   const select = () => choosePair({ a: p.card_a, b: p.card_b });
+                  const ov = hasPlaybooks ? pairOverlap(p.card_a.thesis_id, p.card_b.thesis_id, pb.byThesis) : null;
                   return (
                     <tr
                       key={`${p.card_a.thesis_id}:${p.card_b.thesis_id}`}
@@ -427,7 +503,24 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
                       }}
                     >
                       <td>{p.card_a.thesis_name}</td>
-                      <td>{p.card_b.thesis_name}</td>
+                      <td>
+                        {p.card_b.thesis_name}
+                        {ov && (
+                          <>
+                            {" "}
+                            <span
+                              className={`pb-ov-badge ${ov.kind}`}
+                              title={
+                                ov.kind === "intra"
+                                  ? `Sibling cards in ${ov.shared.map((x) => x.name).join(", ")}`
+                                  : "Cards do not share a Playbook"
+                              }
+                            >
+                              {ov.kind === "intra" ? "intra-playbook" : "cross-playbook"}
+                            </span>
+                          </>
+                        )}
+                      </td>
                       <td className="sn-num">
                         <span>{p.shared_count}</span>
                         <CountBar value={p.shared_count} max={maxShared} />

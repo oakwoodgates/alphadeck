@@ -46,6 +46,7 @@ this file ([DASHBOARDS](DASHBOARDS.md), "The Board is the home dashboard").
   card shows its verdict. Others show two readiness pips, conviction then confirmation, so a
   confirmation-only card never reads as "conviction fired".
 - **During a scrub** a card keeps its previous call dimmed and dated, and is barred from the queue.
+- **Playbook filter strip.** Renders only when the workspace has at least one active Umbrella Playbook (WB#3). Shows `All cards`, each Playbook pill with its card count, and links to `/playbooks`. Selection persists in `?playbook=<id>` and filters the four columns reversibly (WB#1); member cards carry quiet clickable Playbook tags. Display only (invariant 4).
 
 ### The Decision Queue
 

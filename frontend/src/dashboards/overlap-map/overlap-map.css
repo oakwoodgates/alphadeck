@@ -110,3 +110,9 @@
 .om-cell-n.inside { fill: var(--bg); stroke: none; }
 .om-cell-list { width: auto; max-width: none; flex: 1 1 100%; position: sticky; bottom: 8px; z-index: 4; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel); box-shadow: 0 6px 20px color-mix(in srgb, var(--bg) 70%, transparent); }
 .om-cell-close { margin-left: auto; }
+
+/* Intra-Playbook sibling overlap line: subtle dashed stroke to distinguish from cross-Playbook overlap */
+.om-line-g.intra .om-line {
+  stroke-dasharray: 4 3;
+  stroke: color-mix(in srgb, var(--leader) 55%, var(--txt-3));
+}

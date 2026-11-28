@@ -34,6 +34,7 @@ export const NAME = "name";
 export const RAIL = "rail";
 export const TAB = "tab";
 export const THESIS = "thesis";
+export const PLAYBOOK = "playbook";
 
 export type ThesisTab = "build" | "monitor";
 

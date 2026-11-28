@@ -3893,6 +3893,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dashboards/chain-wave/playbooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chain Wave Playbooks
+         * @description The Playbook picker: active Umbrella Playbooks in the caller's workspace, A→Z, with how many of
+         *     their live sibling cards existed by the as-of. Display only.
+         */
+        get: operations["chain_wave_playbooks_dashboards_chain_wave_playbooks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboards/chain-wave/playbook/{playbook_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chain Wave Playbook
+         * @description One Umbrella Playbook's ordered sibling cards plotted week-by-week vs SPY in capital-rotation order
+         *     (#1 -> #2 -> #3 ...), plus an umbrella summary row with each company counted once. Display only; 404
+         *     when the Playbook is absent, archived, or belongs to another workspace.
+         */
+        get: operations["chain_wave_playbook_dashboards_chain_wave_playbook__playbook_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dashboards/chain-wave/{thesis_id}": {
         parameters: {
             query?: never;
@@ -4518,10 +4561,10 @@ export interface paths {
         };
         /**
          * Rotation Map
-         * @description Which links, business types, sectors or cards have price moving: per group, the median 1d / 7d /
-         *     30d / 90d / 1Y return with how many names are up, the share above the 50-day SMA, the median 20-day
-         *     RVOL, golden / death crosses in the last 30 days and RS leaders, with each group's names. A name whose
-         *     data flags reach its price readings is left out of every aggregate and listed. Display only; a past
+         * @description Which links, business types, sectors, cards or playbooks have price moving: per group, the median
+         *     1d / 7d / 30d / 90d / 1Y return with how many names are up, the share above the 50-day SMA, the median
+         *     20-day RVOL, golden / death crosses in the last 30 days and RS leaders, with each group's names. A name
+         *     whose data flags reach its price readings is left out of every aggregate and listed. Display only; a past
          *     as-of reads what was public by the end of that date.
          */
         get: operations["rotation_map_dashboards_rotation_map_get"];
@@ -10319,6 +10362,138 @@ export interface components {
             cache: "hit" | "computed";
             /** Compute Ms */
             compute_ms: number;
+        };
+        /**
+         * ChainWavePlaybookChoiceOut
+         * @description One active Umbrella Playbook in the Chain Wave picker.
+         */
+        ChainWavePlaybookChoiceOut: {
+            /**
+             * Playbook Id
+             * Format: uuid
+             */
+            playbook_id: string;
+            /** Name */
+            name: string;
+            /** Cards */
+            cards: number;
+            /** Total Cards */
+            total_cards: number;
+        };
+        /**
+         * ChainWavePlaybookOut
+         * @description One Umbrella Playbook's ordered sibling cards plotted week-by-week vs SPY (display only).
+         */
+        ChainWavePlaybookOut: {
+            /**
+             * Asof
+             * Format: date
+             */
+            asof: string;
+            /**
+             * Playbook Id
+             * Format: uuid
+             */
+            playbook_id: string;
+            /** Playbook Name */
+            playbook_name: string;
+            /** Weeks */
+            weeks: number;
+            /** Include Silent */
+            include_silent: boolean;
+            /** Cards Total */
+            cards_total: number;
+            /** Cards Counted */
+            cards_counted: number;
+            /** Cards Not Yet Created */
+            cards_not_yet_created: number;
+            /** Roster Fallback Cards */
+            roster_fallback_cards: number;
+            /** Basket Rows */
+            basket_rows: number;
+            /** Silent Rows */
+            silent_rows: number;
+            /** Unresolved Rows */
+            unresolved_rows: number;
+            /** Sessions */
+            sessions: number;
+            /** First Session */
+            first_session: string | null;
+            /** Last Session */
+            last_session: string | null;
+            /**
+             * Session Source
+             * @enum {string}
+             */
+            session_source: "benchmarks" | "companies" | "none";
+            /** Spy Available */
+            spy_available: boolean;
+            /** Week Columns */
+            week_columns: components["schemas"]["ChainWaveWeekOut"][];
+            /** Spy */
+            spy: components["schemas"]["ChainWaveCellOut"][];
+            /** Rows */
+            rows: components["schemas"]["ChainWavePlaybookRowOut"][];
+            /** Flagged */
+            flagged: components["schemas"]["ChainWaveFlaggedOut"][];
+            /** Windows */
+            windows: number[];
+            /** Thin Below */
+            thin_below: number;
+            /**
+             * Cache
+             * @enum {string}
+             */
+            cache: "hit" | "computed";
+            /** Compute Ms */
+            compute_ms: number;
+        };
+        /**
+         * ChainWavePlaybookRowOut
+         * @description One row of a Playbook's wave: either a sibling card in capital-rotation order (``card``) or the
+         *     umbrella's deduped companies combined (``all``).
+         */
+        ChainWavePlaybookRowOut: {
+            /** Key */
+            key: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "card" | "all";
+            /** Thesis Id */
+            thesis_id: string | null;
+            /** Label */
+            label: string;
+            /** Order */
+            order: number | null;
+            /** Role Note */
+            role_note: string | null;
+            /** Roster Fallback */
+            roster_fallback: boolean;
+            /** Names */
+            names: number;
+            /** Priced */
+            priced: number;
+            /** Thin */
+            thin: boolean;
+            /** Cells */
+            cells: components["schemas"]["ChainWaveCellOut"][];
+            /** Members */
+            members: components["schemas"]["ChainWaveMemberOut"][];
+        };
+        /**
+         * ChainWavePlaybooksOut
+         * @description The Playbook picker: active Playbooks in the caller's workspace, A→Z.
+         */
+        ChainWavePlaybooksOut: {
+            /**
+             * Asof
+             * Format: date
+             */
+            asof: string;
+            /** Playbooks */
+            playbooks: components["schemas"]["ChainWavePlaybookChoiceOut"][];
         };
         /**
          * ChainWaveReadoutOut
@@ -20102,6 +20277,10 @@ export interface components {
             business_type: string | null;
             /** Supersector */
             supersector: string | null;
+            /** Playbook Id */
+            playbook_id?: string | null;
+            /** Playbook Name */
+            playbook_name?: string | null;
             /** Names */
             names: number;
             /** Priced */
@@ -20985,6 +21164,10 @@ export interface components {
             business_type: string | null;
             /** Supersector */
             supersector: string | null;
+            /** Playbook Id */
+            playbook_id?: string | null;
+            /** Playbook Name */
+            playbook_name?: string | null;
             /** Names */
             names: number;
             /** Flagged */
@@ -21028,7 +21211,7 @@ export interface components {
              * Group By
              * @enum {string}
              */
-            group_by: "link" | "business_type" | "sector" | "card";
+            group_by: "link" | "business_type" | "sector" | "card" | "playbook";
             /** Include Silent */
             include_silent: boolean;
             /** Live Cards */
@@ -21139,7 +21322,7 @@ export interface components {
              * Group By
              * @enum {string}
              */
-            group_by: "link" | "business_type" | "sector" | "card";
+            group_by: "link" | "business_type" | "sector" | "card" | "playbook";
             /** Include Silent */
             include_silent: boolean;
             /** Live Cards */
@@ -29619,6 +29802,76 @@ export interface operations {
             };
         };
     };
+    chain_wave_playbooks_dashboards_chain_wave_playbooks_get: {
+        parameters: {
+            query: {
+                /** @description as-of date; card counts reflect live cards that existed by then */
+                asof: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainWavePlaybooksOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chain_wave_playbook_dashboards_chain_wave_playbook__playbook_id__get: {
+        parameters: {
+            query: {
+                /** @description as-of date; no price published after it is read */
+                asof: string;
+                /** @description the window: 13 | 26 | 52 weeks */
+                weeks?: components["schemas"]["ChainWaveWeeks"];
+                /** @description include Context and Bench names in each sibling card's weekly return */
+                include_silent?: boolean;
+            };
+            header?: never;
+            path: {
+                playbook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainWavePlaybookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     chain_wave_dashboards_chain_wave__thesis_id__get: {
         parameters: {
             query: {
@@ -30498,8 +30751,8 @@ export interface operations {
             query: {
                 /** @description as-of date; no price published after it is read */
                 asof: string;
-                /** @description the rows: link | business_type | sector | card */
-                group_by?: "link" | "business_type" | "sector" | "card";
+                /** @description the rows: link | business_type | sector | card | playbook */
+                group_by?: "link" | "business_type" | "sector" | "card" | "playbook";
                 /** @description add Context and Bench memberships (their own rows in the Link view) */
                 include_silent?: boolean;
             };
@@ -30534,8 +30787,8 @@ export interface operations {
             query: {
                 /** @description as-of date; no price published after it is read */
                 asof: string;
-                /** @description the groups: link | business_type | sector | card */
-                group_by?: "link" | "business_type" | "sector" | "card";
+                /** @description the groups: link | business_type | sector | card | playbook */
+                group_by?: "link" | "business_type" | "sector" | "card" | "playbook";
                 /** @description add Context and Bench memberships (their own groups in the Link view) */
                 include_silent?: boolean;
             };

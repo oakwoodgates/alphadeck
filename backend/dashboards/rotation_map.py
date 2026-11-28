@@ -46,11 +46,13 @@ from uuid import UUID
 from dashboards.baskets import GROUP_BYS as GROUP_BYS
 from dashboards.baskets import (
     FlaggedCompany,
+    PlaybookSpec,
     buckets,
     companies_in,
     counted_rows,
     display_ticker,
     flagged_in_view,
+    playbook_buckets,
 )
 from dashboards.baskets import GroupBy as GroupBy
 from dashboards.baskets import Membership as Membership
@@ -58,6 +60,8 @@ from dashboards.baskets import NameCard as NameCard
 from dashboards.baskets import cards_that_existed as cards_that_existed
 from dashboards.baskets import memberships_of as memberships_of
 from signals.display.base import DisplaySignal
+
+RotationGroupBy = Literal["link", "business_type", "sector", "card", "playbook"]
 
 # the Cockpit's own windows and keys (the trailing_returns member: 1/7/30/90/252 trading bars)
 WINDOWS: tuple[str, ...] = ("ret_1d", "ret_7d", "ret_30d", "ret_90d", "ret_1y")
@@ -199,6 +203,8 @@ class GroupRow:
     thesis_name: str | None = None
     business_type: str | None = None  # Business type view (None = Unclassified)
     supersector: str | None = None  # Sector view (None = Unclassified)
+    playbook_id: UUID | None = None  # Playbook view (None = No Playbook)
+    playbook_name: str | None = None
     names: int = 0  # companies in the group, each once (flagged ones included)
     flagged: int = 0  # of those, left out of every aggregate for a flagged price history
     windows: tuple[WindowStat, ...] = ()
@@ -217,7 +223,7 @@ class GroupRow:
 @dataclass(frozen=True)
 class RotationMap:
     asof: date
-    group_by: GroupBy
+    group_by: RotationGroupBy
     include_silent: bool
     live_cards: int
     cards_counted: int
@@ -355,8 +361,9 @@ def rotation_map(
     identity: Mapping[UUID, Mapping[str, object]],
     *,
     asof: date,
-    group_by: GroupBy = "link",
+    group_by: RotationGroupBy = "link",
     include_silent: bool = False,
+    playbooks: Sequence[PlaybookSpec] = (),
 ) -> RotationMap:
     """The Rotation Map payload for one view. ``identity`` maps a security to its ``business_type`` and
     ``business_supersector`` (``securities.master.identity_for``); only the type and sector views read it.
@@ -364,9 +371,14 @@ def rotation_map(
     counted = counted_rows(inputs.memberships, include_silent)
     rows = counted.rows
     flagged = inputs.flagged
+    grouped = (
+        playbook_buckets(rows, playbooks)
+        if group_by == "playbook"
+        else buckets(rows, group_by, identity)
+    )
     groups = [
         _group(key, members, inputs.tapes, inputs.spy, asof, label, flagged, **meta)
-        for key, (members, label, meta) in buckets(rows, group_by, identity).items()
+        for key, (members, label, meta) in grouped.items()
     ]
     groups = _tones(groups)
     groups.sort(key=group_sort_key)

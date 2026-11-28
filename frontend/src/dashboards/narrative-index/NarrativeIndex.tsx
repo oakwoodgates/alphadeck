@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ColorType, LineStyle, createChart, type IChartApi, type Time } from "lightweight-charts";
 
 import { STATE_CLASS, STATE_LABEL } from "../../util/format";
+import { PlaybookFilter, usePlaybookFilter } from "../PlaybookFilter";
 import type { DashboardProps } from "../registry";
 import "./narrative-index.css";
 import {
@@ -582,6 +583,7 @@ export default function NarrativeIndex({ asof, onSelectThesis }: DashboardProps)
   const [stateFilter, setStateFilter] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const pb = usePlaybookFilter(asof);
   const q = useNarrativeIndex(asof, win, includeSilent);
   const data = q.data;
 
@@ -599,12 +601,13 @@ export default function NarrativeIndex({ asof, onSelectThesis }: DashboardProps)
     if (!data) return [];
     const needle = query.trim().toLowerCase();
     const filtered = data.cards.filter((c) => {
+      if (pb.cardIds && !pb.cardIds.has(c.thesis_id)) return false;
       if (stateFilter != null && c.state !== stateFilter) return false;
       if (needle && !c.thesis_name.toLowerCase().includes(needle)) return false;
       return true;
     });
     return sortCards(filtered, sort);
-  }, [data, sort, stateFilter, query]);
+  }, [data, sort, pb.cardIds, stateFilter, query]);
 
   const presentStates = useMemo(() => {
     if (!data) return [];
@@ -739,6 +742,7 @@ export default function NarrativeIndex({ asof, onSelectThesis }: DashboardProps)
             ))}
           </div>
         )}
+        <PlaybookFilter playbooks={pb.playbooks} value={pb.selectedId} onChange={pb.setSelectedId} asof={asof} />
         <input
           type="search"
           className="ni-search"

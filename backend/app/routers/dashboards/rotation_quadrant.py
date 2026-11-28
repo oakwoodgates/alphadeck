@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.deps import get_conn, get_workspace
 from dashboards.baskets import (
-    GroupBy,
+    PlaybookSpec,
     cards_as_of,
     counted_rows,
     memberships_of,
@@ -39,6 +39,7 @@ from dashboards.rotation_quadrant import (
     PRICED_SESSIONS,
     TAIL_POINTS,
     TAIL_STEP,
+    QuadrantGroupBy,
     QuadrantInputs,
     RotationQuadrant,
     quadrant_inputs,
@@ -47,6 +48,7 @@ from dashboards.rotation_quadrant import rotation_quadrant as compute_rotation_q
 from domain.market_time import serve_view
 from domain.scopes import DATA_TENANT_ID
 from domain.text_types import AsofDate
+from repositories import playbook_repo
 from securities import master
 from signals.base import PointInTimeData
 from signals.display import trailing_returns
@@ -124,6 +126,8 @@ class QuadrantGroupOut(_Wire):
     thesis_name: str | None
     business_type: str | None
     supersector: str | None
+    playbook_id: UUID | None = None
+    playbook_name: str | None = None
     names: int
     priced: int
     status: Literal["plotted", "too_small", "no_history"]
@@ -146,7 +150,7 @@ class RotationQuadrantOut(_Wire):
     whether the groups came from the shared dashboard cache and how long they took when computed."""
 
     asof: date
-    group_by: Literal["link", "business_type", "sector", "card"]
+    group_by: Literal["link", "business_type", "sector", "card", "playbook"]
     include_silent: bool
     live_cards: int
     cards_counted: int
@@ -287,8 +291,8 @@ def _page_dict(page: RotationQuadrant) -> dict[str, Any]:
 @router.get("", response_model=RotationQuadrantOut)
 def rotation_quadrant(
     asof: AsofDate = Query(..., description="as-of date; no price published after it is read"),
-    group_by: GroupBy = Query(
-        "link", description="the groups: link | business_type | sector | card"
+    group_by: QuadrantGroupBy = Query(
+        "link", description="the groups: link | business_type | sector | card | playbook"
     ),
     include_silent: bool = Query(
         False, description="add Context and Bench memberships (their own groups in the Link view)"
@@ -313,7 +317,19 @@ def rotation_quadrant(
         lambda: read_inputs(conn, asof, known_at, clock, include_silent, workspace=workspace),
         workspace=workspace,
     )
-    page = compute_rotation_quadrant(got.value, asof=asof, group_by=group_by)
+    playbooks = (
+        [
+            PlaybookSpec(
+                playbook_id=pb.id,
+                name=pb.name,
+                thesis_ids=frozenset(c.thesis_id for c in pb.cards),
+            )
+            for pb in playbook_repo.list_playbooks(conn, workspace, include_archived=False)
+        ]
+        if group_by == "playbook"
+        else ()
+    )
+    page = compute_rotation_quadrant(got.value, asof=asof, group_by=group_by, playbooks=playbooks)
     return RotationQuadrantOut.model_validate(
         {
             **_page_dict(page),

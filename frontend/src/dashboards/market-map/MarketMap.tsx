@@ -12,6 +12,7 @@ import {
 import { NO_SHARED_SHARES } from "../../components/valueWords";
 import { businessTypeLabel, supersectorLabel } from "../../util/format";
 import { FlaggedNote } from "../FlaggedNote";
+import { PlaybookFilter, usePlaybookFilter } from "../PlaybookFilter";
 import type { DashboardProps } from "../registry";
 import "./market-map.css";
 import {
@@ -597,9 +598,34 @@ function MapBody({
   const [fullscreen, setFullscreen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<HTMLDivElement>(null);
+  const pb = usePlaybookFilter(asof);
+
+  // Filter the payload client-side when a Playbook is picked (reversible WB#1, zero refetch).
+  const scopedData = useMemo<MarketMapOut>(() => {
+    const ids = pb.cardIds;
+    if (!ids) return data;
+    const memberships = data.memberships.filter((m) => ids.has(m.thesis_id));
+    const sids = new Set(memberships.map((m) => m.security_id));
+    const companies = data.companies.filter((c) => sids.has(c.security_id));
+    const cards = data.cards.filter((c) => ids.has(c.thesis_id));
+    return {
+      ...data,
+      cards,
+      memberships,
+      companies,
+    };
+  }, [data, pb.cardIds]);
+
+  const groupByOptions = useMemo(
+    () =>
+      pb.playbooks.length > 0 || picked.groupBy === "playbook" || picked.groupBy === "playbook_card"
+        ? GROUP_BYS
+        : GROUP_BYS.filter((g) => g.value !== "playbook" && g.value !== "playbook_card"),
+    [pb.playbooks.length, picked.groupBy],
+  );
 
   // A benchmark that cannot be subtracted (no tape, or no reading for this window) falls back to raw and says so.
-  const avail = compareAvailability(data, picked.compare, picked.window);
+  const avail = compareAvailability(scopedData, picked.compare, picked.window);
   const opts: ViewOpts = avail.ok ? picked : { ...picked, compare: "none" };
   const benchNote = avail.ok ? null : avail.reason;
   const setOpt = <K extends keyof ViewOpts>(k: K, v: ViewOpts[K]) => {
@@ -609,9 +635,9 @@ function MapBody({
   };
 
   const tree = useMemo(
-    () => buildTree(data, opts),
+    () => buildTree(scopedData, opts, pb.playbooks),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, opts.groupBy, opts.window, opts.compare, opts.sizeBy, opts.tiles, opts.includeSilent],
+    [scopedData, pb.playbooks, opts.groupBy, opts.window, opts.compare, opts.sizeBy, opts.tiles, opts.includeSilent],
   );
   const zoomed = useMemo(() => resolveZoom(tree.roots, zoom), [tree, zoom]);
   const placed = useMemo(
@@ -622,7 +648,7 @@ function MapBody({
   const searchQuery = search.trim().toLocaleLowerCase();
   const rows = useMemo(() => {
     if (view !== "table") return [];
-    const base = tableRows(data, zoomed.roots, opts);
+    const base = tableRows(scopedData, zoomed.roots, opts);
     if (!searchQuery) return base;
     return base.filter(
       (r) =>
@@ -632,9 +658,12 @@ function MapBody({
         r.cards.toLocaleLowerCase().includes(searchQuery),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, data, zoomed, opts.compare, opts.includeSilent, searchQuery]);
+  }, [view, scopedData, zoomed, opts.compare, opts.includeSilent, searchQuery]);
   const sort = sortPick ?? DEFAULT_SORT(opts.window);
-  const inViewCount = useMemo(() => inView(data, opts.includeSilent).companies.length, [data, opts.includeSilent]);
+  const inViewCount = useMemo(
+    () => inView(scopedData, opts.includeSilent).companies.length,
+    [scopedData, opts.includeSilent],
+  );
 
   const measure = useCallback(() => {
     const el = mapRef.current;
@@ -709,7 +738,7 @@ function MapBody({
       if ((e.target as HTMLElement).closest(".mm-head, .mm-info") == null) setPinned(null);
       return;
     }
-    const act = clickAction(node, data, opts.includeSilent);
+    const act = clickAction(node, scopedData, opts.includeSilent);
     if (act.kind === "open") open(act.thesisId, act.ticker);
     else setPinned(spotOf(e, node.key));
   };
@@ -717,18 +746,32 @@ function MapBody({
   const hoverNode = !pinned && hover ? byKey.get(hover.key) : undefined;
   const pinnedNode = pinned ? byKey.get(pinned.key) : undefined;
   const activeSecurityId = (pinnedNode ?? hoverNode)?.company?.security_id ?? null;
-  const spyRet = benchReturn(data, "spy", opts.window);
-  const iwmRet = benchReturn(data, "iwm", opts.window);
-  const groups = opts.groupBy === "card_link" || opts.groupBy === "card";
+  const spyRet = benchReturn(scopedData, "spy", opts.window);
+  const iwmRet = benchReturn(scopedData, "iwm", opts.window);
+  const groups =
+    opts.groupBy === "card_link" ||
+    opts.groupBy === "card" ||
+    opts.groupBy === "playbook_card" ||
+    opts.groupBy === "playbook";
 
   return (
     <div className={`mm${fullscreen ? " full" : ""}`} ref={rootRef}>
       <div className="mm-controls">
         <Seg<GroupBy>
           label="Group by"
-          options={GROUP_BYS}
+          options={groupByOptions}
           value={picked.groupBy}
           onPick={(v) => setOpt("groupBy", v)}
+        />
+        <PlaybookFilter
+          playbooks={pb.playbooks}
+          value={pb.selectedId}
+          onChange={(id) => {
+            pb.setSelectedId(id);
+            setZoom([]);
+            setPinned(null);
+          }}
+          asof={asof}
         />
         <Seg<WindowKey>
           label="Window"
@@ -867,7 +910,7 @@ function MapBody({
               spot={hover}
               size={size}
               pinned={false}
-              data={data}
+              data={scopedData}
               opts={opts}
               onOpen={open}
               onClose={() => undefined}
@@ -879,7 +922,7 @@ function MapBody({
               spot={pinned}
               size={size}
               pinned
-              data={data}
+              data={scopedData}
               opts={opts}
               onOpen={open}
               onClose={() => setPinned(null)}
@@ -891,7 +934,7 @@ function MapBody({
           rows={rows}
           window={opts.window}
           compare={opts.compare}
-          data={data}
+          data={scopedData}
           includeSilent={opts.includeSilent}
           sort={sort}
           onSort={(c) => setSortPick(nextSort(sort, c))}

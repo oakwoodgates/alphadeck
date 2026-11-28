@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { PlaybookFilter, usePlaybookFilter } from "../PlaybookFilter";
 import type { DashboardProps } from "../registry";
 import "./catalyst-calendar.css";
 import {
@@ -338,6 +339,7 @@ const toggled = (set: ReadonlySet<string>, key: string): ReadonlySet<string> => 
 export default function CatalystCalendar({ onSelectThesis }: DashboardProps) {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const pb = usePlaybookFilter();
   const q = useCatalystCalendar();
   const data = q.data;
 
@@ -346,14 +348,16 @@ export default function CatalystCalendar({ onSelectThesis }: DashboardProps) {
     return <div className="dash-note">Could not load the Catalyst Calendar.</div>;
   }
 
-  const filtered = isFiltered(filters);
+  const inPlaybook = (thesisId: string) => !pb.cardIds || pb.cardIds.has(thesisId);
+  const filtered = isFiltered(filters) || pb.selectedId != null;
   const none = (empty: string) => (filtered ? "Nothing here matches these filters." : empty);
   const buckets = data.buckets
-    .map((b) => ({ bucket: b, items: b.items.filter((i) => keepItem(i, filters)) }))
+    .map((b) => ({ bucket: b, items: b.items.filter((i) => inPlaybook(i.thesis_id) && keepItem(i, filters)) }))
     .filter((b) => b.items.length > 0);
   const upcoming = buckets.reduce((n, b) => n + b.items.length, 0);
-  const passed = data.passed.filter((i) => keepItem(i, filters));
+  const passed = data.passed.filter((i) => inPlaybook(i.thesis_id) && keepItem(i, filters));
   const groups = data.undated_groups
+    .filter((g) => inPlaybook(g.thesis_id))
     .map((g) => keepGroup(g, filters))
     .filter((g): g is CatalystCalendarUndatedGroupOut => g !== null);
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
@@ -362,6 +366,7 @@ export default function CatalystCalendar({ onSelectThesis }: DashboardProps) {
     <div className="ccal">
     <RecordStartNote empty={data.live_cards > 0 && data.cards_without_calls >= data.live_cards} />
       <div className="ccal-controls">
+        <PlaybookFilter playbooks={pb.playbooks} value={pb.selectedId} onChange={pb.setSelectedId} />
         <input
           type="search"
           className="ccal-text"
@@ -382,7 +387,10 @@ export default function CatalystCalendar({ onSelectThesis }: DashboardProps) {
           <button
             type="button"
             className="ccal-clear"
-            onClick={() => set({ kinds: new Set(), states: new Set(), text: "" })}
+            onClick={() => {
+              set({ kinds: new Set(), states: new Set(), text: "" });
+              pb.setSelectedId(null);
+            }}
           >
             Clear filters
           </button>

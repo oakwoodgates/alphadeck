@@ -1,10 +1,13 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useInRouterContext } from "react-router";
 import { ColorType, LineStyle, createChart, type IChartApi, type SeriesMarker, type Time } from "lightweight-charts";
 
+import type { PlaybookListItemOut } from "../../api/buildHooks";
 import { useAppClock, useCountdownOrigin } from "../../clock";
 import { ExternalLink, isSecLink } from "../../components/ExternalLink";
 import { ProvenanceSources } from "../../components/ProvenanceSources";
 import { lowerFirst, reasonClause } from "../../components/valueWords";
+import { playbookPath } from "../../nav";
 import { PriceSparkline } from "../../scoreboard/PriceSparkline";
 import type { ChartSpan, OverlayEvent } from "../../scoreboard/overlay";
 import {
@@ -207,7 +210,19 @@ export function IdentitySection({ d }: { d: TickerLookupOut }) {
 
 // --- 2. cards ----------------------------------------------------------------------------------------------------
 
-function CardLine({ r, onSelectThesis }: { r: LookupCard; onSelectThesis: OpenThesis }) {
+function CardLine({
+  r,
+  playbooks,
+  asof,
+  inRouter,
+  onSelectThesis,
+}: {
+  r: LookupCard;
+  playbooks: readonly PlaybookListItemOut[];
+  asof?: string | null;
+  inRouter: boolean;
+  onSelectThesis: OpenThesis;
+}) {
   const place = placeWords(r.place);
   const many = r.links.length > 1;
   const weight = weightWords(r.links);
@@ -223,6 +238,30 @@ function CardLine({ r, onSelectThesis }: { r: LookupCard; onSelectThesis: OpenTh
         >
           {r.thesis_name}
         </button>
+        {playbooks.length > 0 && (
+          <span className="tl-pb-list" aria-label={`Playbooks for ${r.thesis_name}`}>
+            {playbooks.map((pb) =>
+              inRouter ? (
+                <Link
+                  key={pb.id}
+                  className="tl-pb-badge"
+                  to={playbookPath(pb.id, asof ?? null)}
+                  title={`Open ${pb.name} Playbook`}
+                >
+                  {pb.name}
+                </Link>
+              ) : (
+                <span
+                  key={pb.id}
+                  className="tl-pb-badge"
+                  title={`Open ${pb.name} Playbook`}
+                >
+                  {pb.name}
+                </span>
+              ),
+            )}
+          </span>
+        )}
       </td>
       <td>{r.links.map((k) => k.link ?? "No link").join(" · ")}</td>
       <td className="tl-quiet">
@@ -257,7 +296,16 @@ function CardLine({ r, onSelectThesis }: { r: LookupCard; onSelectThesis: OpenTh
   );
 }
 
-export function CardsSection({ d, onSelectThesis }: { d: TickerLookupOut; onSelectThesis: OpenThesis }) {
+export function CardsSection({
+  d,
+  onSelectThesis,
+  playbooksByCard,
+}: {
+  d: TickerLookupOut;
+  onSelectThesis: OpenThesis;
+  playbooksByCard?: ReadonlyMap<string, readonly PlaybookListItemOut[]>;
+}) {
+  const inRouter = useInRouterContext();
   const c = d.cards;
   return (
     <Section id="tl-sec-cards" title="Cards" n={`on ${c.rows.length} of ${plural(c.counted, "counted card", "counted cards")}`}>
@@ -282,7 +330,14 @@ export function CardsSection({ d, onSelectThesis }: { d: TickerLookupOut; onSele
             </thead>
             <tbody>
               {c.rows.map((r) => (
-                <CardLine key={r.thesis_id} r={r} onSelectThesis={onSelectThesis} />
+                <CardLine
+                  key={r.thesis_id}
+                  r={r}
+                  playbooks={playbooksByCard?.get(r.thesis_id) ?? []}
+                  asof={d.asof}
+                  inRouter={inRouter}
+                  onSelectThesis={onSelectThesis}
+                />
               ))}
             </tbody>
           </table>

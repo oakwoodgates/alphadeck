@@ -12,7 +12,8 @@ Which companies sit on more than one of the workspace's live cards, and which ca
 - **Card pairs**: every pair of cards sharing a company, with the shared tickers, most shared first. A pair narrows
   the company table to its names.
 
-The "opposite sides" mark and filter render only when a row qualifies.
+The "opposite sides" mark and filter render only when a row qualifies. When Playbooks exist, badges and filters
+distinguish intra-Playbook sibling overlap from cross-Playbook overlap.
 
 ## Who counts
 
