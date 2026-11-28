@@ -4,7 +4,7 @@ term_set boilerplate guard, term_probe, Thesis Blueprint, filing-grounded synthe
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -599,7 +599,8 @@ def test_build_thesis_blueprint_combines_llm_reverse_seed_and_probes(monkeypatch
                 discovery_sources={"efts"},
                 matched_signal_terms=["psilocybin"],
                 operating_hits=2,
-                latest_filing_date=market_today(),
+                latest_filing_date=date(2026, 6, 1),
+                asof=date(2026, 6, 1),
             ),
             1,
         ),
@@ -610,7 +611,8 @@ def test_build_thesis_blueprint_combines_llm_reverse_seed_and_probes(monkeypatch
                 discovery_sources={"efts"},
                 matched_signal_terms=["psilocybin"],
                 operating_hits=1,
-                latest_filing_date=market_today(),
+                latest_filing_date=date(2026, 6, 1),
+                asof=date(2026, 6, 1),
             ),
             2,
         ),
@@ -619,7 +621,8 @@ def test_build_thesis_blueprint_combines_llm_reverse_seed_and_probes(monkeypatch
                 discovery_sources={"efts"},
                 matched_broad_terms=["psychedelic"],
                 operating_hits=1,
-                latest_filing_date=market_today(),
+                latest_filing_date=date(2026, 6, 1),
+                asof=date(2026, 6, 1),
             ),
             2,
         ),
@@ -641,7 +644,8 @@ def test_build_thesis_blueprint_combines_llm_reverse_seed_and_probes(monkeypatch
                 operating_hits=0,
                 non_operating_hits=4,
                 forms={"424B2", "497"},
-                latest_filing_date=market_today(),
+                latest_filing_date=date(2026, 6, 1),
+                asof=date(2026, 6, 1),
             ),
             3,
         ),
@@ -661,7 +665,8 @@ def test_build_thesis_blueprint_combines_llm_reverse_seed_and_probes(monkeypatch
                 operating_hits=3,
                 sector="Blank Checks",
                 has_spac_da=False,
-                latest_filing_date=market_today(),
+                latest_filing_date=date(2026, 6, 1),
+                asof=date(2026, 6, 1),
             ),
             3,
         ),
@@ -670,7 +675,8 @@ def test_build_thesis_blueprint_combines_llm_reverse_seed_and_probes(monkeypatch
                 discovery_sources={"efts"},
                 matched_signal_terms=["psilocybin"],
                 operating_hits=4,
-                latest_filing_date=market_today() - timedelta(days=800),
+                latest_filing_date=date(2026, 6, 1) - timedelta(days=800),
+                asof=date(2026, 6, 1),
             ),
             3,
         ),
