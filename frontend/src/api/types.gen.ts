@@ -10054,6 +10054,12 @@ export interface components {
              * @default blueprint
              */
             source: string;
+            /** Probe Hits */
+            probe_hits?: number | null;
+            /** Probe Op Ratio */
+            probe_op_ratio?: number | null;
+            /** Probe Sample Tickers */
+            probe_sample_tickers?: string[];
         };
         /**
          * CompanyValuesOut

@@ -860,3 +860,139 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
     unresolved_names = [c.name for c in res.candidates if c.state == "unresolved"]
     assert unresolved_names == ["Private Unlisted Labs"]
     reset_research_state()
+
+
+def test_off_thesis_demoted_to_tier3_and_secondary_s1_not_badged_new_ipo(monkeypatch):
+    reset_research_state()
+    sid_filler, sid_shelf = uuid4(), uuid4()
+    cik_filler, cik_shelf = "0000002001", "0000002002"
+    today_str = market_today().isoformat()
+
+    pages = {
+        _cache_key("psilocybin", 0): {
+            "hits": {
+                "total": {"value": 3},
+                "hits": [
+                    {
+                        "_source": {
+                            "ciks": [cik_filler],
+                            "display_names": [f"BigPharma Co (BIGP) (CIK {cik_filler})"],
+                            "form": "10-K",
+                            "file_date": today_str,
+                            "adsh": "0000002001-26-000001",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik_filler],
+                            "display_names": [f"BigPharma Co (BIGP) (CIK {cik_filler})"],
+                            "form": "10-Q",
+                            "file_date": today_str,
+                            "adsh": "0000002001-26-000002",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik_shelf],
+                            "display_names": [f"ShelfBio Inc (SHLF) (CIK {cik_shelf})"],
+                            "form": "F-1",
+                            "file_date": today_str,
+                            "adsh": "0000002002-26-000001",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik_shelf],
+                            "display_names": [f"ShelfBio Inc (SHLF) (CIK {cik_shelf})"],
+                            "form": "20-F",
+                            "file_date": today_str,
+                            "adsh": "0000002002-26-000002",
+                        }
+                    },
+                ],
+            }
+        }
+    }
+    secs = {
+        sid_filler: Security(
+            id=sid_filler,
+            tenant_id=DATA_TENANT_ID,
+            ticker="BIGP",
+            name="BigPharma Co",
+            cik=cik_filler,
+        ),
+        sid_shelf: Security(
+            id=sid_shelf,
+            tenant_id=DATA_TENANT_ID,
+            ticker="SHLF",
+            name="ShelfBio Inc",
+            cik=cik_shelf,
+        ),
+    }
+
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_ciks",
+        lambda conn, ciks, tenant_id=DATA_TENANT_ID: {
+            c: m
+            for c, m in {cik_filler: sid_filler, cik_shelf: sid_shelf}.items()
+            if c in set(ciks)
+        },
+    )
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "get_many",
+        lambda conn, ids, tenant_id=DATA_TENANT_ID: {i: secs[i] for i in ids if i in secs},
+    )
+    monkeypatch.setattr(discovery_v2, "identities_for_ciks", lambda edgar, ciks: {})
+    monkeypatch.setattr(discovery_v2, "_run_radar_nets", lambda *a, **kw: (0, 0))
+    monkeypatch.setattr(
+        discovery_v2, "_load_corpus_profiles", lambda conn, sids, tenant_id=DATA_TENANT_ID: {}
+    )
+
+    decompose_llm = _FakeStructuredLlm(
+        {
+            "candidates": [
+                {
+                    "ref": 1,
+                    "fit_summary": "Diversified pharma with no psychedelic pipeline.",
+                    "off_thesis": True,
+                    "off_thesis_reason": "ETF filler — no psychedelic drug program.",
+                    "purity_grounded": False,
+                },
+                {
+                    "ref": 2,
+                    "fit_summary": "Clinical psilocybin developer with established 20-F history.",
+                    "off_thesis": False,
+                    "purity_grounded": False,
+                },
+            ]
+        }
+    )
+
+    thesis = Thesis(
+        id=uuid4(),
+        name="Psychedelics",
+        narrative="Psilocybin legalization",
+        tenant_id=DATA_TENANT_ID,
+    )
+    res = run_multinet_discovery(
+        object(),  # type: ignore[arg-type]
+        edgar=_FakeEfts(pages),
+        research_llm=None,
+        decompose_llm=decompose_llm,
+        thesis=thesis,
+        terms=[TermSetEntry(term="psilocybin", tier=TermTier.SIGNAL)],
+        include_tail_sweep=False,
+    )
+
+    by_ticker = {c.ticker: c for c in res.candidates if c.ticker}
+    # Off-thesis Tier 1 candidate is demoted to Tier 3 so "Accept all Tier 1" stays pure-play.
+    assert by_ticker["BIGP"].off_thesis is True
+    assert by_ticker["BIGP"].triage_tier == 3
+    # Established 20-F filer doing a secondary F-1 shelf is NOT badged "New IPO".
+    assert by_ticker["SHLF"].triage_tier == 1
+    assert "New IPO" not in by_ticker["SHLF"].evidence_json.get("badges", [])
+    assert res.report.tier1_count == 1
+    assert res.report.tier3_count == 1
+    reset_research_state()

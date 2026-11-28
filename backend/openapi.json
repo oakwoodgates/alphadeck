@@ -21851,6 +21851,41 @@
             "maxLength": 200,
             "title": "Source",
             "default": "blueprint"
+          },
+          "probe_hits": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probe Hits"
+          },
+          "probe_op_ratio": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probe Op Ratio"
+          },
+          "probe_sample_tickers": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Probe Sample Tickers"
           }
         },
         "type": "object",

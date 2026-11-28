@@ -98,7 +98,8 @@ export function BuildStudio({
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
 
-  // Inbox disclosure state: Tier 1 & Tier 2 open by default; Tier 3, Excluded, Retired, Unresolved collapsed
+  // Inbox disclosure state: Alerts, Tier 1 & Tier 2 open by default; Tier 3, Excluded, Retired, Unresolved collapsed
+  const [alertsOpen, setAlertsOpen] = useState(true);
   const [tier1Open, setTier1Open] = useState(true);
   const [tier2Open, setTier2Open] = useState(true);
   const [tier3Open, setTier3Open] = useState(false);
@@ -220,6 +221,10 @@ export function BuildStudio({
     () => candidates.filter((c) => c.state === "voting" || c.state === "silent"),
     [candidates],
   );
+  const activeAlertsList = useMemo(
+    () => basketList.filter((c) => c.lifecycle_alert != null || c.mention_drop != null),
+    [basketList],
+  );
 
   const filteredBasket = useMemo(() => {
     if (!segmentFilter) return basketList;
@@ -248,6 +253,7 @@ export function BuildStudio({
   const visibleNavList = useMemo(() => {
     if (tab === "inbox") {
       return [
+        ...(alertsOpen ? activeAlertsList : []),
         ...(tier1Open ? inboxTier1 : []),
         ...(tier2Open ? inboxTier2 : []),
         ...(tier3Open ? inboxTier3 : []),
@@ -260,6 +266,8 @@ export function BuildStudio({
     return [];
   }, [
     tab,
+    alertsOpen,
+    activeAlertsList,
     tier1Open,
     tier2Open,
     tier3Open,
@@ -275,8 +283,12 @@ export function BuildStudio({
   ]);
 
   const selectedCandidate = useMemo(
-    () => candidates.find((c) => c.id === selectedCandidateId) ?? visibleNavList[0] ?? null,
-    [candidates, selectedCandidateId, visibleNavList],
+    () =>
+      candidates.find((c) => c.id === selectedCandidateId) ??
+      (tab === "inbox" ? inboxTier1[0] : null) ??
+      visibleNavList[0] ??
+      null,
+    [candidates, selectedCandidateId, tab, inboxTier1, visibleNavList],
   );
 
   // Atomic transition wrapper maintaining in-memory undo stack (WB#1)
@@ -693,6 +705,7 @@ export function BuildStudio({
           <button
             type="button"
             className="bs-btn primary"
+            title="Run 5-net discovery (SEC filings, local Item 1 corpus, ETF holdings, IPO/SPAC radar, tail sweep) into Inbox"
             disabled={
               startDiscovery.isPending ||
               activeJob?.status === "running" ||
@@ -707,6 +720,7 @@ export function BuildStudio({
           <button
             type="button"
             className="bs-btn"
+            title="Run deterministic Thesis Gardener on this card: check basket members for bankruptcy/delisting/M&A alerts and scan new filings & radar for entrants"
             disabled={gardenerCheck.isPending}
             onClick={handleRunGardener}
           >
@@ -715,6 +729,7 @@ export function BuildStudio({
           <button
             type="button"
             className={`bs-btn ${unconfirmedPurityCount > 0 ? "warn" : ""}`}
+            title="Rapid-fire modal to confirm or enter revenue purity for voting members missing confirmed purity"
             onClick={() => setPuritySprintOpen(true)}
           >
             Purity Sprint ({unconfirmedPurityCount})
@@ -722,6 +737,7 @@ export function BuildStudio({
           <button
             type="button"
             className="bs-btn"
+            title="Search Security Master to manually add a stock or ETF directly to this card"
             onClick={() => setAddSecOpen((v) => !v)}
           >
             + Add security
@@ -729,12 +745,18 @@ export function BuildStudio({
           <button
             type="button"
             className="bs-btn"
+            title="Re-blueprint this existing card to add missing value-chain links, SEC filing terms, ETFs, and draft spine without losing your basket"
             onClick={() => setUpgradeOpen(true)}
           >
             Upgrade Blueprint
           </button>
           {onNewThesis && (
-            <button type="button" className="bs-btn ghost" onClick={onNewThesis}>
+            <button
+              type="button"
+              className="bs-btn ghost"
+              title="Open the Thesis Blueprint Wizard from scratch to create a new card or Umbrella Playbook"
+              onClick={onNewThesis}
+            >
               + New card
             </button>
           )}
@@ -956,6 +978,97 @@ export function BuildStudio({
                     Mark {counts.inbox_unseen} unseen as read
                   </button>
                 </div>
+              )}
+
+              {/* Active Basket Alerts — lifecycle / mention-drop items surfaced directly in Inbox */}
+              {activeAlertsList.length > 0 && (
+                <section className="bs-tier" data-testid="inbox-basket-alerts">
+                  <div className="bs-tier-head">
+                    <button
+                      type="button"
+                      className="bs-tier-toggle"
+                      onClick={() => setAlertsOpen((v) => !v)}
+                    >
+                      {alertsOpen ? "▾" : "▸"} Active Basket Alerts ({activeAlertsList.length})
+                    </button>
+                    <span className="bs-tier-sub">
+                      Existing basket members with recent bankruptcy, delisting, M&amp;A, or 10-K mention-drop signals
+                    </span>
+                  </div>
+                  {alertsOpen && (
+                    <div className="bs-cand-list">
+                      {activeAlertsList.map((c) => {
+                        const sel = selectedCandidate?.id === c.id;
+                        const alert = c.lifecycle_alert;
+                        return (
+                          <div
+                            key={c.id}
+                            className={`bs-cand-row${sel ? " sel" : ""}`}
+                            data-testid={`alert-row-${c.ticker ?? c.id}`}
+                            onClick={() => setSelectedCandidateId(c.id)}
+                          >
+                            <div>
+                              <div className="bs-tk">{c.ticker || "—"}</div>
+                              <span className="bs-chip">
+                                {c.state === "voting" ? "Voting" : "Silent"}
+                              </span>
+                            </div>
+
+                            <div style={{ minWidth: 0 }}>
+                              <div className="bs-co">{c.company_name || "Unknown company"}</div>
+                              <div className="bs-fit-line">
+                                {alert
+                                  ? [alert.form, alert.filed, alert.detail]
+                                      .filter(Boolean)
+                                      .join(" · ")
+                                  : "Mention dropped in latest annual filing — review thesis fit."}
+                              </div>
+                            </div>
+
+                            <div className="bs-chips">
+                              {alert && (
+                                <span className="bs-chip danger" title={alert.detail ?? alert.event_kind}>
+                                  ⚠ {alert.event_kind.replace(/_/g, " ")}
+                                </span>
+                              )}
+                              {c.mention_drop && (
+                                <span className="bs-chip warn">○ Mention dropped</span>
+                              )}
+                              {(c.segments ?? []).slice(0, 2).map((seg) => (
+                                <span key={seg} className="bs-chip link">
+                                  {seg}
+                                </span>
+                              ))}
+                            </div>
+
+                            <div className="bs-row-acts" onClick={(e) => e.stopPropagation()}>
+                              {alert && c.security_id && (
+                                <button
+                                  type="button"
+                                  className="bs-btn danger sm"
+                                  disabled={transitionMut.isPending}
+                                  onClick={() =>
+                                    handleTransition(
+                                      c.id,
+                                      {
+                                        target_state: "retired",
+                                        reason: alert.event_kind,
+                                        retired_source_ref: alert.source_ref ?? null,
+                                      },
+                                      makeUndoMeta(c),
+                                    )
+                                  }
+                                >
+                                  Retire
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
               )}
 
               {/* Tier 1 — Core Business Match */}
@@ -1246,7 +1359,17 @@ export function BuildStudio({
                             {seg.label}
                           </button>
                         )}
-                        <span className="bs-link-ct">{ct}</span>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                          {thin && (
+                            <span
+                              className="bs-chip warn"
+                              title="Fewer than 2 companies in this value-chain link — run Discover for link to fill coverage"
+                            >
+                              Thin link (&lt;2)
+                            </span>
+                          )}
+                          <span className="bs-link-ct">{ct}</span>
+                        </div>
                       </div>
                       {seg.descriptor && <div className="bs-link-desc">{seg.descriptor}</div>}
 
@@ -1753,10 +1876,11 @@ export function BuildStudio({
                     <button
                       type="button"
                       className="bs-btn sm"
+                      title="Test terms against SEC EDGAR Full-Text Search (EFTS) to check hit counts and operating-filing ratios"
                       disabled={probeTerms.isPending || termDrafts.length === 0}
                       onClick={handleProbeTerms}
                     >
-                      {probeTerms.isPending ? "Probing EFTS…" : "Probe EFTS"}
+                      {probeTerms.isPending ? "Testing SEC Filings…" : "Test SEC Filings"}
                     </button>
                     <button
                       type="button"

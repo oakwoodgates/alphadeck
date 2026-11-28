@@ -59,6 +59,9 @@ _log = logging.getLogger("alphadeck.discovery")
 _STALE_DAYS = 730  # > 24 months before market_today()
 _DEFAULT_TAIL_SWEEP_CACHE_TTL_S = 21600.0  # 6 hours when Settings.llm_research_cache_ttl_s == 0
 _IPO_FORMS = frozenset({"S-1", "S-1/A", "F-1", "F-1/A"})
+_ESTABLISHED_PERIODIC_FORMS = frozenset(
+    {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-Q", "10-Q/A"}
+)
 _SPAC_DA_FORMS = frozenset({"425", "S-4", "S-4/A", "DEFM14A", "PREM14A"})
 _TAIL_LINE_RE = re.compile(
     r"^\s*(?:[-*•]|\d+[.)])\s+\**([^(\n*]+?)\**\s*(?:\(([A-Z0-9.\-]{1,8})\))?(?:\s*[-—:]\s*(.+))?$"
@@ -1076,9 +1079,21 @@ def run_multinet_discovery(
 
     # ------------------------------------------------------------------
     # Assemble CandidatePayloads (ordered Tier 1 -> Tier 2 -> Tier 3 -> Unresolved)
+    # Demote filing-grounded off-thesis candidates (e.g. big-pharma ETF filler) to Tier 3 so
+    # "Accept all Tier 1" stays focused on genuine thesis matches while never dropping a row.
     # ------------------------------------------------------------------
+    adjusted_tiered: list[tuple[int, _CandidateAccum, Security | None]] = []
+    for tier, acc, sec in tiered:
+        g = grounded_map.get(str(acc.security_id))
+        effective_tier = 3 if (g is not None and g.off_thesis) else tier
+        adjusted_tiered.append((effective_tier, acc, sec))
+
+    report.tier1_count = sum(1 for t, _, _ in adjusted_tiered if t == 1)
+    report.tier2_count = sum(1 for t, _, _ in adjusted_tiered if t == 2)
+    report.tier3_count = sum(1 for t, _, _ in adjusted_tiered if t == 3)
+
     candidates: list[CandidatePayload] = []
-    tiered.sort(
+    adjusted_tiered.sort(
         key=lambda item: (
             item[0],
             -item[1].operating_hits,
@@ -1086,12 +1101,14 @@ def run_multinet_discovery(
             (item[1].ticker or item[1].name or "").upper(),
         )
     )
-    for tier, acc, sec in tiered:
+    for tier, acc, sec in adjusted_tiered:
         g = grounded_map.get(str(acc.security_id))
         prof = profiles.get(acc.security_id) or {}
         badges: list[str] = []
         forms_upper = {" ".join(f.split()).upper() for f in acc.forms}
-        if forms_upper & _IPO_FORMS:
+        # Only tag "New IPO" when an S-1/F-1 filer has no established periodic reports (10-K/20-F/10-Q);
+        # small biotechs routinely file S-1/F-1 resale/secondary shelves years after IPO.
+        if (forms_upper & _IPO_FORMS) and not (forms_upper & _ESTABLISHED_PERIODIC_FORMS):
             badges.append("New IPO")
         if acc.has_spac_da:
             badges.append("SPAC DA")

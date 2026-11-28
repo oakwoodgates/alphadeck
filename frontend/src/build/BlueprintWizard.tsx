@@ -76,13 +76,19 @@ const ROLE_LABEL: Record<EditableLink["role"], string> = {
 };
 
 function toEditableTerms(items: ProbedTermOut[] | undefined): EditableTerm[] {
-  return (items ?? []).map((t) => ({
-    term: t.term,
-    tier: t.recommended_tier === "broad" ? "broad" : "signal",
-    source: t.source || "blueprint",
-    included: true,
-    probe: t.probe ?? null,
-  }));
+  return (items ?? []).map((t) => {
+    const p = t.probe ?? null;
+    // Auto-uncheck terms whose live SEC filing probe succeeded with 0 hits so dead phrases don't
+    // crowd out real filing matches; operator can still re-check any term with one click.
+    const zeroHitProbed = p != null && !p.error && p.total_hits === 0;
+    return {
+      term: t.term,
+      tier: t.recommended_tier === "broad" ? "broad" : "signal",
+      source: t.source || "blueprint",
+      included: !zeroHitProbed,
+      probe: p,
+    };
+  });
 }
 
 export function BlueprintWizard({
@@ -232,6 +238,13 @@ export function BlueprintWizard({
           tier: t.tier,
           scope_segment: l.label.trim(),
           source: t.source || "blueprint",
+          ...(t.probe && !t.probe.error
+            ? {
+                probe_hits: t.probe.total_hits,
+                probe_op_ratio: t.probe.operating_ratio,
+                probe_sample_tickers: (t.probe.sample_tickers ?? []).slice(0, 20),
+              }
+            : {}),
         })),
     }));
 
@@ -242,6 +255,13 @@ export function BlueprintWizard({
         tier: t.tier,
         scope_segment: null,
         source: t.source || "blueprint",
+        ...(t.probe && !t.probe.error
+          ? {
+              probe_hits: t.probe.total_hits,
+              probe_op_ratio: t.probe.operating_ratio,
+              probe_sample_tickers: (t.probe.sample_tickers ?? []).slice(0, 20),
+            }
+          : {}),
       }));
 
     const anchorTickers = parseList(anchorTickersRaw).map((t) => t.toUpperCase()).slice(0, 20);
@@ -365,7 +385,7 @@ export function BlueprintWizard({
             <div className="bs-tier-sub">
               {step === 1
                 ? "Step 1 of 2 · Describe your hunch — optional tickers, ETFs, and seed terms sharpen the web-grounded blueprint."
-                : "Step 2 of 2 · Review value-chain links, live EFTS probes, ETFs, and draft spine before creating."}
+                : "Step 2 of 2 · Review value-chain links, live SEC filing probes (0-hit terms auto-unchecked), ETFs, and draft spine before creating."}
             </div>
           </div>
           {onClose && (

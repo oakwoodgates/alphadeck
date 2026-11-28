@@ -158,6 +158,9 @@ class CommitBlueprintTermIn(BaseModel):
     tier: TermTier = TermTier.SIGNAL
     scope_segment: Line | None = None
     source: Line = "blueprint"
+    probe_hits: int | None = Field(default=None, ge=0, le=1_000_000)
+    probe_op_ratio: float | None = Field(default=None, ge=0.0, le=1.0, allow_inf_nan=False)
+    probe_sample_tickers: Annotated[list[Line], MaxLen(20)] = Field(default_factory=list)
 
 
 class CommitBlueprintLinkIn(BaseModel):
@@ -1405,6 +1408,19 @@ def commit_blueprint(
             draft_kill_criteria=req.draft_kill_criteria,
             user=user,
         )
+        probe_stats = [
+            term_repo.TermProbeStat(
+                term=t.term,
+                match_all_scopes=True,
+                hits=t.probe_hits,
+                op_ratio=t.probe_op_ratio,
+                sample_tickers=list(t.probe_sample_tickers),
+            )
+            for t in [*req.umbrella_terms, *(lt for lk in req.links for lt in lk.terms)]
+            if t.probe_hits is not None
+        ]
+        if probe_stats:
+            term_repo.update_probe_stats(conn, thesis_obj.id, workspace, probe_stats)
         conn.commit()
         ingest_ref, onboarding_ref = start_member_load(conn, user, thesis_obj.id, set(added_sids))
         return CommitBlueprintOut(
@@ -1468,6 +1484,19 @@ def commit_blueprint(
             draft_kill_criteria=req.draft_kill_criteria,
             user=user,
         )
+        card_probe_stats = [
+            term_repo.TermProbeStat(
+                term=t.term,
+                match_all_scopes=True,
+                hits=t.probe_hits,
+                op_ratio=t.probe_op_ratio,
+                sample_tickers=list(t.probe_sample_tickers),
+            )
+            for t in [*req.umbrella_terms, *lk.terms]
+            if t.probe_hits is not None
+        ]
+        if card_probe_stats:
+            term_repo.update_probe_stats(conn, thesis_obj.id, workspace, card_probe_stats)
         created_cards.append(
             (thesis_obj, added_sids, terms_count, lk.role_note or lk.label.strip())
         )

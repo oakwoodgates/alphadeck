@@ -420,6 +420,15 @@ describe("BuildStudio — 3-tier Inbox, keyboard triage, purity, and basket", ()
       candidateId: "c-ex",
       body: { target_state: "inbox" },
     });
+
+    // Active Basket Alerts also surface directly in Inbox with 1-click Retire
+    const alertsBox = screen.getByTestId("inbox-basket-alerts");
+    expect(within(alertsBox).getByText("LEU")).toBeInTheDocument();
+    await user.click(within(alertsBox).getByRole("button", { name: /^Retire$/i }));
+    expect(h.transitionMutate).toHaveBeenLastCalledWith({
+      candidateId: "c-v1",
+      body: expect.objectContaining({ target_state: "retired", reason: "delisting_form25" }),
+    });
   });
 
   it("supports j/k navigation, a/x keyboard triage, and z undo (WB#1) without hijacking inputs", () => {
@@ -503,6 +512,7 @@ describe("BuildStudio — 3-tier Inbox, keyboard triage, purity, and basket", ()
 
     await user.click(screen.getByRole("tab", { name: /Chain & Basket/i }));
     expect(screen.getByTestId("value-chain-strip")).toBeInTheDocument();
+    expect(screen.getAllByText(/Thin link \(<2\)/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/⚠ Lifecycle alert/i)).toBeInTheDocument();
 
     const table = screen.getByTestId("basket-table");
@@ -589,7 +599,24 @@ describe("BlueprintWizard — single-card vs Playbook commit", () => {
         ],
       },
     ],
-    umbrella_terms: [],
+    umbrella_terms: [
+      {
+        term: "overly long zero hit phrase",
+        recommended_tier: "signal",
+        reason: "Dead phrase",
+        source: "blueprint",
+        probe: {
+          total_hits: 0,
+          in_master_count: 0,
+          operating_hits: 0,
+          non_operating_hits: 0,
+          operating_ratio: 0,
+          will_cap_signal: false,
+          will_cap_broad: false,
+          sample_tickers: [],
+        },
+      },
+    ],
     reverse_seeded_terms: [],
     suggested_etfs: [{ ticker: "URA", reason: "Uranium benchmark ETF" }],
     draft_catalysts: [{ description: "NRC SMR design approval", date_hint: "2026 Q4", counting: false }],
@@ -631,6 +658,9 @@ describe("BlueprintWizard — single-card vs Playbook commit", () => {
     expect(await screen.findByTestId("bp-overlap-notice")).toHaveTextContent("Grid Equipment");
     expect(screen.getByText(/18 hits · 89% op · LEU, CCJ/i)).toBeInTheDocument();
     expect(screen.getByText("non-counting")).toBeInTheDocument();
+    // 0-hit probed term is auto-unchecked while >0-hit term stays checked
+    expect(screen.getByLabelText("Include term overly long zero hit phrase")).not.toBeChecked();
+    expect(screen.getByLabelText("Include term HALEU")).toBeChecked();
 
     // Commit as single_card (default)
     await user.click(screen.getByRole("button", { name: /Create & Start Discovery/i }));
