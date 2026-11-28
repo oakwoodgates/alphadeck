@@ -303,3 +303,31 @@ def active_job_for_thesis(
         )
         row = cur.fetchone()
     return _row_to_job(row) if row is not None else None
+
+
+def latest_completed_job_for_thesis(
+    conn: psycopg.Connection,
+    thesis_id: UUID,
+    *,
+    workspace: WorkspaceScope,
+    job_kind: JobKind = "discovery",
+) -> DraftJobRecord | None:
+    """Return the newest completed (``status = 'done'``) job for ``thesis_id`` in ``workspace``."""
+    if job_kind not in VALID_JOB_KINDS:
+        raise ValueError(f"invalid job_kind: {job_kind!r}")
+    clause, w_params = workspace_filter(workspace)
+    with conn.cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT *
+            FROM draft_job
+            WHERE thesis_id = %s
+              AND status = 'done'
+              AND job_kind = %s{clause}
+            ORDER BY finished_at DESC NULLS LAST, created_at DESC
+            LIMIT 1
+            """,  # noqa: S608 — static parameterized clause
+            (thesis_id, job_kind, *w_params),
+        )
+        row = cur.fetchone()
+    return _row_to_job(row) if row is not None else None

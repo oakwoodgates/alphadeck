@@ -8714,6 +8714,7 @@ export interface components {
             /** Playbooks */
             playbooks?: components["schemas"]["PlaybookSummaryOut"][];
             active_job?: components["schemas"]["DraftJobOut"] | null;
+            latest_job?: components["schemas"]["DraftJobOut"] | null;
         };
         /** BulkTransitionOut */
         BulkTransitionOut: {

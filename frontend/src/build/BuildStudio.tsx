@@ -1025,6 +1025,63 @@ export function BuildStudio({
         </div>
       )}
 
+      {/* Last Completed Discovery Honesty Report Strip (Invariant #9 + WB#3 Honest Loudness) */}
+      {!discovering && (() => {
+        const doneJob =
+          (activeJob?.status === "done" ? activeJob : null) ?? studio?.latest_job ?? null;
+        const r = doneJob?.result_json as Record<string, unknown> | null | undefined;
+        if (!doneJob || !r) return null;
+        const pagesOk = typeof r.efts_pages_ok === "number" ? r.efts_pages_ok : null;
+        const pagesAttempted = typeof r.efts_pages_attempted === "number" ? r.efts_pages_attempted : null;
+        const groundedCount = typeof r.grounded_count === "number" ? r.grounded_count : null;
+        const tailStatus = typeof r.tail_sweep_status === "string" ? r.tail_sweep_status : null;
+        const cappedTerms = Array.isArray(r.capped_terms) ? (r.capped_terms as string[]) : [];
+        const emptyTerms = Array.isArray(r.empty_terms) ? (r.empty_terms as string[]) : [];
+        const failedTerms = Array.isArray(r.efts_failed_terms) ? (r.efts_failed_terms as string[]) : [];
+        const hasGap =
+          cappedTerms.length > 0 ||
+          emptyTerms.length > 0 ||
+          failedTerms.length > 0 ||
+          tailStatus === "failed" ||
+          (pagesOk !== null && pagesAttempted !== null && pagesOk < pagesAttempted);
+        const summaryParts: string[] = [];
+        if (pagesOk !== null && pagesAttempted !== null) {
+          summaryParts.push(`${pagesOk}/${pagesAttempted} EFTS pages`);
+        }
+        if (groundedCount !== null) {
+          summaryParts.push(`${groundedCount} LLM-screened`);
+        }
+        if (tailStatus) {
+          summaryParts.push(`tail-sweep ${tailStatus}`);
+        }
+        if (!hasGap && summaryParts.length === 0) return null;
+        return (
+          <div
+            className={`bs-job-strip${hasGap ? " warn" : " quiet"}`}
+            data-testid="discovery-honesty-strip"
+          >
+            <span className="bs-job-stage">
+              {hasGap ? "⚠ Discovery gaps" : "Last discovery"}
+            </span>
+            <span className="bs-job-detail">
+              {summaryParts.join(" · ")}
+              {cappedTerms.length > 0 && (
+                <> · <strong>Capped ({cappedTerms.length}):</strong> {cappedTerms.join(", ")}</>
+              )}
+              {emptyTerms.length > 0 && (
+                <> · <strong>0-hit ({emptyTerms.length}):</strong> {emptyTerms.join(", ")}</>
+              )}
+              {failedTerms.length > 0 && (
+                <> · <strong>Failed ({failedTerms.length}):</strong> {failedTerms.join(", ")}</>
+              )}
+              {tailStatus === "failed" && (
+                <> · <strong>Tail-sweep failed</strong></>
+              )}
+            </span>
+          </div>
+        );
+      })()}
+
       {/* Gardener quiet feedback */}
       {gardenerNote && (
         <div className="bs-job-strip" data-testid="gardener-result">

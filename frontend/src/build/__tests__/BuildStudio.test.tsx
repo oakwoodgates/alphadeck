@@ -969,4 +969,78 @@ describe("PuritySprintModal — reactive queue advancement", () => {
     expect(screen.queryByText("CCC")).not.toBeInTheDocument();
     expect(screen.getByText(/1 of 2 unconfirmed/i)).toBeInTheDocument();
   });
+
+  it("renders quiet Last discovery strip when clean and loud warning strip on capped/empty/failed gaps", () => {
+    const base = makeStudio([makeCandidate({ id: "c1", state: "inbox", sub_tier: "1a" })]);
+    h.studioData = {
+      ...base,
+      latest_job: {
+        job_id: "job-clean",
+        thesis_id: "thesis-1",
+        job_kind: "discovery",
+        status: "done",
+        stage: "done",
+        progress_json: {},
+        result_json: {
+          efts_pages_ok: 24,
+          efts_pages_attempted: 24,
+          grounded_count: 80,
+          tail_sweep_status: "ran",
+          capped_terms: [],
+          empty_terms: [],
+          efts_failed_terms: [],
+        },
+        error: null,
+        created_at: "2026-05-10T00:00:00Z",
+        updated_at: "2026-05-10T00:01:00Z",
+        finished_at: "2026-05-10T00:01:00Z",
+      },
+    };
+    const { rerender } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BuildStudio thesisId="thesis-1" asof="2026-05-10" />
+      </QueryClientProvider>,
+    );
+    const cleanStrip = screen.getByTestId("discovery-honesty-strip");
+    expect(cleanStrip.className).toContain("quiet");
+    expect(cleanStrip).toHaveTextContent(/Last discovery/i);
+    expect(cleanStrip).toHaveTextContent(/24\/24 EFTS pages/i);
+
+    h.studioData = {
+      ...base,
+      latest_job: {
+        job_id: "job-gap",
+        thesis_id: "thesis-1",
+        job_kind: "discovery",
+        status: "done",
+        stage: "done",
+        progress_json: {},
+        result_json: {
+          efts_pages_ok: 18,
+          efts_pages_attempted: 20,
+          grounded_count: 120,
+          tail_sweep_status: "failed",
+          capped_terms: ["service center"],
+          empty_terms: ["dead phrase"],
+          efts_failed_terms: ["flaky term"],
+        },
+        error: null,
+        created_at: "2026-05-10T00:00:00Z",
+        updated_at: "2026-05-10T00:01:00Z",
+        finished_at: "2026-05-10T00:01:00Z",
+      },
+    };
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <BuildStudio thesisId="thesis-1" asof="2026-05-10" />
+      </QueryClientProvider>,
+    );
+    const warnStrip = screen.getByTestId("discovery-honesty-strip");
+    expect(warnStrip.className).toContain("warn");
+    expect(warnStrip).toHaveTextContent(/Discovery gaps/i);
+    expect(warnStrip).toHaveTextContent(/service center/i);
+    expect(warnStrip).toHaveTextContent(/dead phrase/i);
+    expect(warnStrip).toHaveTextContent(/flaky term/i);
+    expect(warnStrip).toHaveTextContent(/Tail-sweep failed/i);
+  });
 });

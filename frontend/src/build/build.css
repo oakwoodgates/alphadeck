@@ -198,6 +198,17 @@
   border-color: color-mix(in srgb, var(--neg) 40%, var(--line));
 }
 
+.bs-job-strip.warn {
+  background: color-mix(in srgb, var(--warn, #e5a00d) 10%, var(--panel));
+  border-color: color-mix(in srgb, var(--warn, #e5a00d) 45%, var(--line));
+}
+
+.bs-job-strip.quiet {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--txt-2);
+}
+
 .bs-job-dot {
   width: 7px;
   height: 7px;

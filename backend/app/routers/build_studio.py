@@ -547,6 +547,7 @@ class BuildStudioOut(BaseModel):
     readiness: CardReadinessOut
     playbooks: list[PlaybookSummaryOut] = Field(default_factory=list)
     active_job: DraftJobOut | None = None
+    latest_job: DraftJobOut | None = None
 
 
 class CandidateTransitionOut(BaseModel):
@@ -1747,6 +1748,12 @@ def get_build_studio(
         workspace=workspace,
         running_ttl_s=get_settings().draft_job_running_ttl_s,
     )
+    latest = draft_job_repo.latest_completed_job_for_thesis(
+        conn,
+        thesis.id,
+        workspace=workspace,
+        job_kind="discovery",
+    )
     return BuildStudioOut(
         asof=effective_asof,
         thesis=detail,
@@ -1756,6 +1763,7 @@ def get_build_studio(
         readiness=readiness,
         playbooks=pb_summaries,
         active_job=DraftJobOut.from_record(active, user=user) if active is not None else None,
+        latest_job=DraftJobOut.from_record(latest, user=user) if latest is not None else None,
     )
 
 
