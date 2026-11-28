@@ -3609,6 +3609,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/radar/send-to-inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Radar Send To Inbox
+         * @description Queue a matched Radar row (SPAC DA, Fund Launch, or New IPO) into a card's Build Studio Inbox
+         *     without mutating the live basket (Invariant #10: operator-clicked; WB#1: reversible via
+         *     ``POST /radar/remove-from-inbox``). Foreign workspace ``thesis_id`` answers 404.
+         */
+        post: operations["radar_send_to_inbox_radar_send_to_inbox_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radar/remove-from-inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Radar Remove From Inbox
+         * @description Reversible inverse of ``POST /radar/send-to-inbox`` (WB#1): removes the candidate ONLY when it
+         *     still sits in ``inbox`` or ``unresolved``, never touching live basket or human-decided states.
+         */
+        post: operations["radar_remove_from_inbox_radar_remove_from_inbox_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radar/ipos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ipo Tape
+         * @description New IPOs tape: stored S-1 / S-1/A / F-1 / F-1/A filings in the window with secondary-offering
+         *     suppression (excludes issuers with a prior 10-K / 20-F / 10-Q) and blank-check/ETF exclusion,
+         *     matched deterministically against the caller workspace's live cards. ZERO live SEC calls.
+         */
+        get: operations["ipo_tape_radar_ipos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/radar/lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lifecycle Alerts
+         * @description Cross-card roll-up of Thesis Gardener lifecycle alerts (Form 25 delisting, 8-K bankruptcy /
+         *     merger close, Form 15 deregistration, 10-K mention drops) across all live cards in the caller's
+         *     workspace. Display-only, ZERO live SEC calls.
+         */
+        get: operations["lifecycle_alerts_radar_lifecycle_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/radar/funds": {
         parameters: {
             query?: never;
@@ -14661,6 +14748,16 @@ export interface components {
             broad_terms?: string[];
             /** Name Hits */
             name_hits?: components["schemas"]["FundNameHitOut"][];
+            /**
+             * In Etfs
+             * @default false
+             */
+            in_etfs: boolean;
+            /**
+             * In Inbox
+             * @default false
+             */
+            in_inbox: boolean;
         };
         /**
          * FundNameHitOut
@@ -15854,6 +15951,75 @@ export interface components {
          * @enum {string}
          */
         InstrumentKind: "equity" | "etf";
+        /**
+         * IpoEventOut
+         * @description One genuine S-1/F-1 New IPO row (secondary offerings, shells, and ETFs suppressed).
+         */
+        IpoEventOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Cik */
+            cik?: string | null;
+            /** Ticker */
+            ticker?: string | null;
+            /** Company Name */
+            company_name: string;
+            /** Sector */
+            sector?: string | null;
+            /** Form */
+            form: string;
+            /**
+             * Filed
+             * Format: date
+             */
+            filed: string;
+            /** Accession */
+            accession: string;
+            /** Url */
+            url: string | null;
+            /** Snippet */
+            snippet?: string | null;
+            /** In Basket Of */
+            in_basket_of?: string[];
+            /** In Inbox Of */
+            in_inbox_of?: string[];
+            /** Matches */
+            matches?: components["schemas"]["IpoMatchOut"][];
+        };
+        /**
+         * IpoMatchOut
+         * @description One live card's term-set hits against a New IPO issuer (Signal vs. Broad kept separate).
+         */
+        IpoMatchOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Thesis Name */
+            thesis_name: string;
+            /** Signal Terms */
+            signal_terms?: string[];
+            /** Broad Terms */
+            broad_terms?: string[];
+        };
+        /**
+         * IpoTapeCountsOut
+         * @description Whole-window counts for ``GET /radar/ipos`` (unchanged when ``matched_only=true``).
+         */
+        IpoTapeCountsOut: {
+            /** Total */
+            total: number;
+            /** Matched */
+            matched: number;
+            /** Signal Matched */
+            signal_matched: number;
+            /** Unmatched */
+            unmatched: number;
+        };
         /**
          * KeyState
          * @description One of the two keys (Conviction / Confirmation) rendered on the call card.
@@ -20032,6 +20198,162 @@ export interface components {
             matched_only: boolean;
         };
         /**
+         * RadarInboxOut
+         * @description Receipt for ``POST /radar/send-to-inbox`` and ``POST /radar/remove-from-inbox``.
+         */
+        RadarInboxOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Candidate Id */
+            candidate_id?: string | null;
+            /** Security Id */
+            security_id?: string | null;
+            /** State */
+            state?: string | null;
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "2A" | "2B" | "3A";
+            /** Badge */
+            badge: string;
+            /**
+             * Added
+             * @default false
+             */
+            added: boolean;
+            /**
+             * Already
+             * @default false
+             */
+            already: boolean;
+            /**
+             * Removed
+             * @default false
+             */
+            removed: boolean;
+        };
+        /**
+         * RadarInboxRequest
+         * @description Body for ``POST /radar/send-to-inbox`` and ``POST /radar/remove-from-inbox``.
+         *
+         *     Queues (or removes) a Radar row into a card's Build Studio Inbox without mutating the live basket
+         *     (Invariant #10: operator-clicked; WB#1: reversible).
+         */
+        RadarInboxRequest: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "spac" | "fund" | "ipo";
+            /** Security Id */
+            security_id?: string | null;
+            /** Cik */
+            cik?: string | null;
+            /** Ticker */
+            ticker?: string | null;
+            /** Company Name */
+            company_name: string;
+            /** Accession */
+            accession?: string | null;
+            /** Form */
+            form?: string | null;
+            /** Filed */
+            filed?: string | null;
+            /** Url */
+            url?: string | null;
+            /** Signal Terms */
+            signal_terms?: string[];
+            /** Broad Terms */
+            broad_terms?: string[];
+        };
+        /**
+         * RadarIposOut
+         * @description ``GET /radar/ipos``: genuine recent IPOs matched against live cards in the caller's workspace.
+         */
+        RadarIposOut: {
+            /** Events */
+            events: components["schemas"]["IpoEventOut"][];
+            counts: components["schemas"]["IpoTapeCountsOut"];
+            /** Window Days */
+            window_days: number;
+            /** Matched Only */
+            matched_only: boolean;
+        };
+        /**
+         * RadarLifecycleAlertOut
+         * @description One cross-card Thesis Gardener lifecycle or 10-K mention-drop alert.
+         */
+        RadarLifecycleAlertOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Thesis Name */
+            thesis_name: string;
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Company Name */
+            company_name: string;
+            /** Segment */
+            segment?: string | null;
+            /**
+             * Event Kind
+             * @enum {string}
+             */
+            event_kind: "bankruptcy_8k" | "delisting_form25" | "deregistration_form15" | "merger_close_8k" | "feed_stopped" | "mention_drop";
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "high" | "medium" | "low";
+            /** Form */
+            form?: string | null;
+            /** Accession */
+            accession?: string | null;
+            /**
+             * Detected Date
+             * Format: date
+             */
+            detected_date: string;
+            /** Summary */
+            summary: string;
+            /** Url */
+            url?: string | null;
+            /** Build Path */
+            build_path: string;
+        };
+        /**
+         * RadarLifecycleOut
+         * @description ``GET /radar/lifecycle``: cross-card roll-up of Thesis Gardener alerts in the caller's workspace.
+         */
+        RadarLifecycleOut: {
+            /** Alerts */
+            alerts: components["schemas"]["RadarLifecycleAlertOut"][];
+            /** Counts By Kind */
+            counts_by_kind?: {
+                [key: string]: number;
+            };
+            /** Total */
+            total: number;
+            /** Window Days */
+            window_days: number;
+        };
+        /**
          * RadarSpacOut
          * @description The SPAC Radar tape (``GET /radar/spac``): the latest version of each transition filing in
          *     the window, newest first, with per-CIK deal state and per-thesis term matches. Pull-only and
@@ -21881,6 +22203,8 @@ export interface components {
             deal_state: "searching" | "announced" | "terminated" | "completed";
             /** In Basket Of */
             in_basket_of?: string[];
+            /** In Inbox Of */
+            in_inbox_of?: string[];
             /** Matches */
             matches?: components["schemas"]["SpacMatchOut"][];
         };
@@ -28894,6 +29218,139 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpacAttachOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    radar_send_to_inbox_radar_send_to_inbox_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RadarInboxRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadarInboxOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    radar_remove_from_inbox_radar_remove_from_inbox_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RadarInboxRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadarInboxOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ipo_tape_radar_ipos_get: {
+        parameters: {
+            query?: {
+                /** @description tape window (filed within the last N days) */
+                days?: number;
+                /** @description keep only IPOs matching at least one live card (counts stay whole) */
+                matched_only?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadarIposOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lifecycle_alerts_radar_lifecycle_get: {
+        parameters: {
+            query?: {
+                /** @description alert lookback window in days */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadarLifecycleOut"];
                 };
             };
             /** @description Validation Error */

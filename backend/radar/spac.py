@@ -18,6 +18,7 @@ date/CIK/doc is recorded in the result's errors, never silently dropped (#9). Ne
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -45,12 +46,25 @@ BLANK_CHECKS = repo.BLANK_CHECKS
 # Merger-specific, low-volume forms: an UNKNOWN filer of one of these earns an on-demand
 # submissions fetch (the accretion trigger). Deliberately excludes 8-K and DEF 14A — whole-market
 # volume (hundreds to thousands a day) would turn "a handful of fetches" into a crawl.
-ACCRETE_FORMS = frozenset({"425", "S-4", "S-4/A", "DEFM14A", "PREM14A"})
+ACCRETE_FORMS = frozenset({"425", "S-4", "S-4/A", "F-4", "F-4/A", "DEFM14A", "PREM14A"})
 # Recorded for KNOWN shells only (the deepening events: votes, terminations, completions).
 KNOWN_ONLY_FORMS = frozenset({"8-K", "8-K/A", "DEF 14A", "DEFA14A", "25", "25-NSE"})
 WATCH_FORMS = ACCRETE_FORMS | KNOWN_ONLY_FORMS
 # DA-class events get term-set matching (slice 2); an 8-K joins when its items include 1.01.
-DA_MATCH_FORMS = frozenset({"425", "S-4", "S-4/A", "DEFM14A", "PREM14A"})
+DA_MATCH_FORMS = frozenset({"425", "S-4", "S-4/A", "F-4", "F-4/A", "DEFM14A", "PREM14A"})
+
+# Non-Blank-Checks SPAC name matcher: catches FGII-style SPACs filing merger/DA forms even when
+# EDGAR lists a non-6770 SIC, without touching normal operating companies or falsifying master.sector.
+_SPAC_NAME_RE = re.compile(
+    r"\b(?:acquisition\s+(?:corp(?:oration)?|holdings?|company|co\.?)|spac)\b",
+    re.IGNORECASE,
+)
+
+
+def is_spac_name(company_name: str | None) -> bool:
+    """True when an issuer's name clearly identifies a SPAC / acquisition vehicle."""
+    name = (company_name or "").strip()
+    return bool(name and _SPAC_NAME_RE.search(name))
 
 
 @dataclass
@@ -215,15 +229,21 @@ def run_spac_radar(
             seen_accessions.add(f.accession)
             cik10 = f.cik.zfill(10)
             result.filings_seen += 1
+            name_matched_da = False
             if cik10 not in shells and f.form in ACCRETE_FORMS:
                 try:
                     if _resolve_shell(client, cik10, submissions_by_cik):
                         shells.add(cik10)
                         admitted.add(cik10)
+                    else:
+                        subs = submissions_by_cik.get(cik10)
+                        subs_name = subs.get("name") if isinstance(subs, dict) else None
+                        if is_spac_name(f.company) or is_spac_name(subs_name):
+                            name_matched_da = True
                 except Exception as e:  # noqa: BLE001
                     result.errors.append(f"{d} {f.form} CIK {cik10}: submissions: {e}")
                     continue
-            if cik10 in shells:
+            if cik10 in shells or name_matched_da:
                 collected.append(f)
 
     # canonical master join for every event CIK (padded keys in and out)

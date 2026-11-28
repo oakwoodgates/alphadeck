@@ -7607,6 +7607,210 @@
         }
       }
     },
+    "/radar/send-to-inbox": {
+      "post": {
+        "tags": [
+          "radar"
+        ],
+        "summary": "Radar Send To Inbox",
+        "description": "Queue a matched Radar row (SPAC DA, Fund Launch, or New IPO) into a card's Build Studio Inbox\nwithout mutating the live basket (Invariant #10: operator-clicked; WB#1: reversible via\n``POST /radar/remove-from-inbox``). Foreign workspace ``thesis_id`` answers 404.",
+        "operationId": "radar_send_to_inbox_radar_send_to_inbox_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RadarInboxRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RadarInboxOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/radar/remove-from-inbox": {
+      "post": {
+        "tags": [
+          "radar"
+        ],
+        "summary": "Radar Remove From Inbox",
+        "description": "Reversible inverse of ``POST /radar/send-to-inbox`` (WB#1): removes the candidate ONLY when it\nstill sits in ``inbox`` or ``unresolved``, never touching live basket or human-decided states.",
+        "operationId": "radar_remove_from_inbox_radar_remove_from_inbox_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RadarInboxRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RadarInboxOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/radar/ipos": {
+      "get": {
+        "tags": [
+          "radar"
+        ],
+        "summary": "Ipo Tape",
+        "description": "New IPOs tape: stored S-1 / S-1/A / F-1 / F-1/A filings in the window with secondary-offering\nsuppression (excludes issuers with a prior 10-K / 20-F / 10-Q) and blank-check/ETF exclusion,\nmatched deterministically against the caller workspace's live cards. ZERO live SEC calls.",
+        "operationId": "ipo_tape_radar_ipos_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 365,
+              "minimum": 1,
+              "description": "tape window (filed within the last N days)",
+              "default": 90,
+              "title": "Days"
+            },
+            "description": "tape window (filed within the last N days)"
+          },
+          {
+            "name": "matched_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "keep only IPOs matching at least one live card (counts stay whole)",
+              "default": true,
+              "title": "Matched Only"
+            },
+            "description": "keep only IPOs matching at least one live card (counts stay whole)"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RadarIposOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/radar/lifecycle": {
+      "get": {
+        "tags": [
+          "radar"
+        ],
+        "summary": "Lifecycle Alerts",
+        "description": "Cross-card roll-up of Thesis Gardener lifecycle alerts (Form 25 delisting, 8-K bankruptcy /\nmerger close, Form 15 deregistration, 10-K mention drops) across all live cards in the caller's\nworkspace. Display-only, ZERO live SEC calls.",
+        "operationId": "lifecycle_alerts_radar_lifecycle_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 730,
+              "minimum": 1,
+              "description": "alert lookback window in days",
+              "default": 90,
+              "title": "Days"
+            },
+            "description": "alert lookback window in days"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RadarLifecycleOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/radar/funds": {
       "get": {
         "tags": [
@@ -33037,6 +33241,16 @@
             },
             "type": "array",
             "title": "Name Hits"
+          },
+          "in_etfs": {
+            "type": "boolean",
+            "title": "In Etfs",
+            "default": false
+          },
+          "in_inbox": {
+            "type": "boolean",
+            "title": "In Inbox",
+            "default": false
           }
         },
         "type": "object",
@@ -35895,6 +36109,184 @@
         ],
         "title": "InstrumentKind",
         "description": "What an instrument IS on the security master \u2014 the modular foundation brick (ETF Sleeve, Slice 1).\n\n``EQUITY`` = a common-stock operating company (the default; every existing master row). ``ETF`` = a fund\nthe operator SURFACES as the low-torque ``fund`` sleeve expression of a thesis. Operator-DECLARED, never\nauto-detected. Descriptive IDENTITY (like ``sector`` / ``category``): it never feeds a number on a call\ncard and never gates the call path \u2014 the sleeve is an EXPRESSION, never a call input (#4/#6). Future\ncallable kinds (``spac``, \u2026) extend this enum WITHOUT another migration+backfill."
+      },
+      "IpoEventOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "cik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cik"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "company_name": {
+            "type": "string",
+            "title": "Company Name"
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector"
+          },
+          "form": {
+            "type": "string",
+            "title": "Form"
+          },
+          "filed": {
+            "type": "string",
+            "format": "date",
+            "title": "Filed"
+          },
+          "accession": {
+            "type": "string",
+            "title": "Accession"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snippet"
+          },
+          "in_basket_of": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "In Basket Of"
+          },
+          "in_inbox_of": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "In Inbox Of"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/IpoMatchOut"
+            },
+            "type": "array",
+            "title": "Matches"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "company_name",
+          "form",
+          "filed",
+          "accession",
+          "url"
+        ],
+        "title": "IpoEventOut",
+        "description": "One genuine S-1/F-1 New IPO row (secondary offerings, shells, and ETFs suppressed)."
+      },
+      "IpoMatchOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "thesis_name": {
+            "type": "string",
+            "title": "Thesis Name"
+          },
+          "signal_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Signal Terms"
+          },
+          "broad_terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Broad Terms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "thesis_name"
+        ],
+        "title": "IpoMatchOut",
+        "description": "One live card's term-set hits against a New IPO issuer (Signal vs. Broad kept separate)."
+      },
+      "IpoTapeCountsOut": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "matched": {
+            "type": "integer",
+            "title": "Matched"
+          },
+          "signal_matched": {
+            "type": "integer",
+            "title": "Signal Matched"
+          },
+          "unmatched": {
+            "type": "integer",
+            "title": "Unmatched"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "matched",
+          "signal_matched",
+          "unmatched"
+        ],
+        "title": "IpoTapeCountsOut",
+        "description": "Whole-window counts for ``GET /radar/ipos`` (unchanged when ``matched_only=true``)."
       },
       "KeyState": {
         "properties": {
@@ -46663,6 +47055,409 @@
         "title": "RadarFundsOut",
         "description": "``GET /radar/funds``: one row per FILING, newest first by public date, each with its funds and every card\neach fund fits. Pull-only and quiet; every row links its filing (#6)."
       },
+      "RadarInboxOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "security_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Id"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "2A",
+              "2B",
+              "3A"
+            ],
+            "title": "Tier"
+          },
+          "badge": {
+            "type": "string",
+            "title": "Badge"
+          },
+          "added": {
+            "type": "boolean",
+            "title": "Added",
+            "default": false
+          },
+          "already": {
+            "type": "boolean",
+            "title": "Already",
+            "default": false
+          },
+          "removed": {
+            "type": "boolean",
+            "title": "Removed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "tier",
+          "badge"
+        ],
+        "title": "RadarInboxOut",
+        "description": "Receipt for ``POST /radar/send-to-inbox`` and ``POST /radar/remove-from-inbox``."
+      },
+      "RadarInboxRequest": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "spac",
+              "fund",
+              "ipo"
+            ],
+            "title": "Source"
+          },
+          "security_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Id"
+          },
+          "cik": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cik"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "company_name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Company Name"
+          },
+          "accession": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accession"
+          },
+          "form": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form"
+          },
+          "filed": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filed"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "signal_terms": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Signal Terms"
+          },
+          "broad_terms": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Broad Terms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "source",
+          "company_name"
+        ],
+        "title": "RadarInboxRequest",
+        "description": "Body for ``POST /radar/send-to-inbox`` and ``POST /radar/remove-from-inbox``.\n\nQueues (or removes) a Radar row into a card's Build Studio Inbox without mutating the live basket\n(Invariant #10: operator-clicked; WB#1: reversible)."
+      },
+      "RadarIposOut": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/IpoEventOut"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/IpoTapeCountsOut"
+          },
+          "window_days": {
+            "type": "integer",
+            "title": "Window Days"
+          },
+          "matched_only": {
+            "type": "boolean",
+            "title": "Matched Only"
+          }
+        },
+        "type": "object",
+        "required": [
+          "events",
+          "counts",
+          "window_days",
+          "matched_only"
+        ],
+        "title": "RadarIposOut",
+        "description": "``GET /radar/ipos``: genuine recent IPOs matched against live cards in the caller's workspace."
+      },
+      "RadarLifecycleAlertOut": {
+        "properties": {
+          "thesis_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Thesis Id"
+          },
+          "thesis_name": {
+            "type": "string",
+            "title": "Thesis Name"
+          },
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "company_name": {
+            "type": "string",
+            "title": "Company Name"
+          },
+          "segment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment"
+          },
+          "event_kind": {
+            "type": "string",
+            "enum": [
+              "bankruptcy_8k",
+              "delisting_form25",
+              "deregistration_form15",
+              "merger_close_8k",
+              "feed_stopped",
+              "mention_drop"
+            ],
+            "title": "Event Kind"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Severity"
+          },
+          "form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form"
+          },
+          "accession": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accession"
+          },
+          "detected_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Detected Date"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "build_path": {
+            "type": "string",
+            "title": "Build Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thesis_id",
+          "thesis_name",
+          "security_id",
+          "company_name",
+          "event_kind",
+          "severity",
+          "detected_date",
+          "summary",
+          "build_path"
+        ],
+        "title": "RadarLifecycleAlertOut",
+        "description": "One cross-card Thesis Gardener lifecycle or 10-K mention-drop alert."
+      },
+      "RadarLifecycleOut": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/RadarLifecycleAlertOut"
+            },
+            "type": "array",
+            "title": "Alerts"
+          },
+          "counts_by_kind": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts By Kind"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "window_days": {
+            "type": "integer",
+            "title": "Window Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "alerts",
+          "total",
+          "window_days"
+        ],
+        "title": "RadarLifecycleOut",
+        "description": "``GET /radar/lifecycle``: cross-card roll-up of Thesis Gardener alerts in the caller's workspace."
+      },
       "RadarSpacOut": {
         "properties": {
           "events": {
@@ -51202,6 +51997,14 @@
             },
             "type": "array",
             "title": "In Basket Of"
+          },
+          "in_inbox_of": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "In Inbox Of"
           },
           "matches": {
             "items": {

@@ -4,12 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FundLaunches } from "../FundLaunches";
 
-// The fund tape with the API layer stubbed: the batch collapse, the two toggles (and the args they send), the
-// quiet rendering of tier and name hits. Made-up funds, cards and trusts throughout.
+// The fund tape with the API layer stubbed: the batch collapse, the two toggles (and the args they send),
+// quiet Signal/Broad rendering, reversible Add/Remove from ETFs, and reversible Send to Build Studio (Tier 3A).
 
 const h = vi.hoisted(() => ({
   calls: [] as { includePrivate?: boolean; matchedOnly?: boolean }[],
   data: null as unknown,
+  attach: { isPending: false, error: null as unknown, mutate: vi.fn() },
+  sendInbox: { isPending: false, error: null as unknown, mutate: vi.fn() },
 }));
 
 vi.mock("../../api/hooks", () => ({
@@ -17,6 +19,8 @@ vi.mock("../../api/hooks", () => ({
     h.calls.push(opts);
     return { isLoading: false, error: null, data: h.data };
   },
+  useFundAttach: () => h.attach,
+  useRadarSendToInbox: () => h.sendInbox,
 }));
 
 const STAGE_FILED = { filed: "2026-11-03", effective: null, ticker: null, listed: null, current: "filed" };
@@ -34,7 +38,7 @@ const SINGLE = {
       series_id: "S1",
       name: "Test Uranium ETF",
       stage: { ...STAGE_FILED, effective: "2026-11-04", current: "effective" },
-      symbols: [],
+      symbols: ["TSTX"],
       in_etfs: false,
       matches: [
         {
@@ -44,6 +48,8 @@ const SINGLE = {
           signal_terms: [],
           broad_terms: ["nuclear"],
           name_hits: [],
+          in_etfs: false,
+          in_inbox: false,
         },
       ],
     },
@@ -73,6 +79,8 @@ const BATCH = {
           signal_terms: [],
           broad_terms: [],
           name_hits: [{ ticker: "ZRBX", link: "Core", token: "ZRBX", via: "ticker" }],
+          in_etfs: false,
+          in_inbox: false,
         },
       ],
     },
@@ -99,6 +107,8 @@ const COUNTS = {
 
 beforeEach(() => {
   h.calls = [];
+  h.attach.mutate.mockClear();
+  h.sendInbox.mutate.mockClear();
   h.data = {
     filings: [SINGLE, BATCH],
     counts: COUNTS,
@@ -116,10 +126,66 @@ describe("FundLaunches", () => {
     expect(screen.getByText("effective")).toBeInTheDocument();
     expect(screen.getByText("filed")).toBeInTheDocument();
     expect(screen.getByText("nuclear")).toBeInTheDocument();
-    expect(screen.getByText("broad")).toBeInTheDocument(); // the quiet tier tag
+    expect(screen.getByText("broad")).toBeInTheDocument();
     const links = screen.getAllByText("filing ↗");
     expect(links[0]).toHaveAttribute("href", "https://example.test/A-1");
     expect(screen.getByText(/2 filings · 5 funds/)).toBeInTheDocument();
+  });
+
+  it("offers reversible Add to ETFs (when tickered) and Send to Build Studio (Tier 3A) on matched rows", async () => {
+    const user = userEvent.setup();
+    render(<FundLaunches />);
+    await user.click(screen.getByRole("button", { name: "+ add TSTX to ETFs" }));
+    expect(h.attach.mutate).toHaveBeenCalledWith(
+      { thesis_id: "t-1", symbol: "TSTX", detach: false },
+      expect.any(Object),
+    );
+    await user.click(screen.getByRole("button", { name: "Send to Build Studio (Tier 3A)" }));
+    expect(h.sendInbox.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        thesis_id: "t-1",
+        source: "fund",
+        ticker: "TSTX",
+        company_name: "Test Uranium ETF",
+        remove: false,
+      }),
+    );
+  });
+
+  it("toggles to reversible Remove from ETFs and Undo Build Studio when already attached/queued", async () => {
+    const user = userEvent.setup();
+    h.data = {
+      filings: [
+        {
+          ...SINGLE,
+          funds: [
+            {
+              ...SINGLE.funds[0],
+              matches: [{ ...SINGLE.funds[0].matches[0], in_etfs: true, in_inbox: true }],
+            },
+          ],
+        },
+      ],
+      counts: COUNTS,
+      window_days: 90,
+      include_private: false,
+      matched_only: true,
+    };
+    render(<FundLaunches />);
+    await user.click(screen.getByRole("button", { name: "✓ in ETFs — remove" }));
+    expect(h.attach.mutate).toHaveBeenCalledWith({
+      thesis_id: "t-1",
+      symbol: "TSTX",
+      detach: true,
+    });
+    await user.click(screen.getByRole("button", { name: "✓ in Build Studio — undo" }));
+    expect(h.sendInbox.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        thesis_id: "t-1",
+        source: "fund",
+        remove: true,
+      }),
+    );
   });
 
   it("a batch filing is ONE collapsed row, opened on click, showing each fund's name hit", async () => {
@@ -127,12 +193,12 @@ describe("FundLaunches", () => {
     render(<FundLaunches />);
     expect(screen.getByRole("button", { name: /2 funds/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Test 2X Long ZRBX Daily ETF")).not.toBeInTheDocument();
-    expect(screen.getByText(/fits Test Card A/)).toBeInTheDocument(); // the collapsed summary
+    expect(screen.getByText(/fits Test Card A/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /2 funds/ }));
     expect(screen.getByText("Test 2X Long ZRBX Daily ETF")).toBeInTheDocument();
-    expect(screen.getByText("Test 2X Long QPLX Daily ETF")).toBeInTheDocument(); // unmatched fund of the batch
-    expect(screen.getByText("ZRBX · Core")).toBeInTheDocument(); // the name hit: ticker and its link
+    expect(screen.getByText("Test 2X Long QPLX Daily ETF")).toBeInTheDocument();
+    expect(screen.getByText("ZRBX · Core")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /2 funds/ })).toHaveAttribute("aria-expanded", "true");
   });
 
@@ -154,6 +220,8 @@ describe("FundLaunches", () => {
             signal_terms: tier === "signal" ? ["x"] : [],
             broad_terms: tier === "broad" ? ["y"] : [],
             name_hits: tier ? [] : [{ ticker: "ZZ", link: null, token: "ZZ", via: "ticker" }],
+            in_etfs: false,
+            in_inbox: false,
           },
         ],
       }));
@@ -161,7 +229,6 @@ describe("FundLaunches", () => {
       filings: [
         {
           ...BATCH,
-          // name-only cards 1 (1 fund) and 2 (3 funds); broad cards 3 and 4; signal card 5; two more name-only
           funds: [
             ...mk(1, null, 1),
             ...mk(2, null, 3),
@@ -180,11 +247,10 @@ describe("FundLaunches", () => {
     };
     render(<FundLaunches />);
     const fits = screen.getByText(/^fits /);
-    // signal (5), then broad by hits (4, 3), then name-only by hits (2, then 1 by name); 6 and 7 are the rest
     expect(fits).toHaveTextContent("fits Card 5 · Card 4 · Card 3 · Card 2 · Card 1");
     expect(fits).toHaveTextContent("+2 more cards");
     await user.click(screen.getByRole("button", { name: /funds/ }));
-    expect(screen.getByText("Test Wrapper 7-0 ETF")).toBeInTheDocument(); // opening shows every fund's own lines
+    expect(screen.getByText("Test Wrapper 7-0 ETF")).toBeInTheDocument();
   });
 
   it("defaults to matched only; the show-all toggle (with its unmatched count) flips the query", async () => {

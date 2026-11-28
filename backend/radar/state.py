@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-ANNOUNCE_FORMS = frozenset({"425", "S-4", "S-4/A", "DEFM14A", "PREM14A"})
+ANNOUNCE_FORMS = frozenset({"425", "S-4", "S-4/A", "F-4", "F-4/A", "DEFM14A", "PREM14A"})
 
 
 @dataclass(frozen=True)

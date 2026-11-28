@@ -97,7 +97,7 @@ def select_unenriched_candidates(
                    JOIN cur m2 ON m2.cik = m1.cik AND m2.ticker = m1.ticker || 'U'
                    WHERE m1.ticker IS NOT NULL
                ),
-               acq  AS (SELECT DISTINCT cik FROM cur WHERE name ~* 'acquisition corp'),
+               acq  AS (SELECT DISTINCT cik FROM cur WHERE name ~* 'acquisition (corp|holdings|company)'),
                cand AS (SELECT cik FROM units UNION SELECT cik FROM acq),
                sect AS (SELECT cik, max(sector) AS sector FROM cur GROUP BY cik)
                SELECT c.cik FROM cand c JOIN sect s USING (cik)

@@ -5,6 +5,7 @@ from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from annotated_types import MaxLen
 from pydantic import BaseModel, ConfigDict, Field
 
 from backtest.manifest import BacktestManifest
@@ -3362,6 +3363,7 @@ class SpacEventOut(BaseModel):
     url: HttpUrlOut  # None when the stored link is not a safe http(s) URL
     deal_state: Literal["searching", "announced", "terminated", "completed"]
     in_basket_of: list[UUID] = Field(default_factory=list)
+    in_inbox_of: list[UUID] = Field(default_factory=list)
     matches: list[SpacMatchOut] = Field(default_factory=list)
 
 
@@ -3426,6 +3428,8 @@ class FundMatchOut(BaseModel):
     signal_terms: list[str] = Field(default_factory=list)
     broad_terms: list[str] = Field(default_factory=list)
     name_hits: list[FundNameHitOut] = Field(default_factory=list)
+    in_etfs: bool = False
+    in_inbox: bool = False
 
 
 class FundStageOut(BaseModel):
@@ -3540,6 +3544,123 @@ class FundAttachOut(BaseModel):
     # an idempotent attach, a detach, or when the kick failed open.
     ingest: PromoteIngestRef | None = None
     onboarding: PromoteOnboardingRef | None = None
+
+
+# --- Radar V2: Send to Build Studio Inbox, New IPOs, and Lifecycle Alerts ----------------------------
+
+
+class RadarInboxRequest(BaseModel):
+    """Body for ``POST /radar/send-to-inbox`` and ``POST /radar/remove-from-inbox``.
+
+    Queues (or removes) a Radar row into a card's Build Studio Inbox without mutating the live basket
+    (Invariant #10: operator-clicked; WB#1: reversible)."""
+
+    thesis_id: UUID
+    source: Literal["spac", "fund", "ipo"]
+    security_id: UUID | None = None
+    cik: CikIn | None = None
+    ticker: TickerIn | None = None
+    company_name: Line
+    accession: Line | None = None
+    form: Line | None = None
+    filed: RequestDate | None = None
+    url: UrlText | None = None
+    signal_terms: Annotated[list[Term], MaxLen(100)] = Field(default_factory=list)
+    broad_terms: Annotated[list[Term], MaxLen(100)] = Field(default_factory=list)
+
+
+class RadarInboxOut(BaseModel):
+    """Receipt for ``POST /radar/send-to-inbox`` and ``POST /radar/remove-from-inbox``."""
+
+    thesis_id: UUID
+    candidate_id: UUID | None = None
+    security_id: UUID | None = None
+    state: str | None = None
+    tier: Literal["2A", "2B", "3A"]
+    badge: str
+    added: bool = False
+    already: bool = False
+    removed: bool = False
+
+
+class IpoMatchOut(BaseModel):
+    """One live card's term-set hits against a New IPO issuer (Signal vs. Broad kept separate)."""
+
+    thesis_id: UUID
+    thesis_name: str
+    signal_terms: list[str] = Field(default_factory=list)
+    broad_terms: list[str] = Field(default_factory=list)
+
+
+class IpoEventOut(BaseModel):
+    """One genuine S-1/F-1 New IPO row (secondary offerings, shells, and ETFs suppressed)."""
+
+    security_id: UUID
+    cik: str | None = None
+    ticker: str | None = None
+    company_name: str
+    sector: str | None = None
+    form: str
+    filed: date
+    accession: str
+    url: HttpUrlOut
+    snippet: str | None = None
+    in_basket_of: list[UUID] = Field(default_factory=list)
+    in_inbox_of: list[UUID] = Field(default_factory=list)
+    matches: list[IpoMatchOut] = Field(default_factory=list)
+
+
+class IpoTapeCountsOut(BaseModel):
+    """Whole-window counts for ``GET /radar/ipos`` (unchanged when ``matched_only=true``)."""
+
+    total: int
+    matched: int
+    signal_matched: int
+    unmatched: int
+
+
+class RadarIposOut(BaseModel):
+    """``GET /radar/ipos``: genuine recent IPOs matched against live cards in the caller's workspace."""
+
+    events: list[IpoEventOut]
+    counts: IpoTapeCountsOut
+    window_days: int
+    matched_only: bool
+
+
+class RadarLifecycleAlertOut(BaseModel):
+    """One cross-card Thesis Gardener lifecycle or 10-K mention-drop alert."""
+
+    thesis_id: UUID
+    thesis_name: str
+    security_id: UUID
+    ticker: str | None = None
+    company_name: str
+    segment: str | None = None
+    event_kind: Literal[
+        "bankruptcy_8k",
+        "delisting_form25",
+        "deregistration_form15",
+        "merger_close_8k",
+        "feed_stopped",
+        "mention_drop",
+    ]
+    severity: Literal["high", "medium", "low"]
+    form: str | None = None
+    accession: str | None = None
+    detected_date: date
+    summary: str
+    url: HttpUrlOut = None
+    build_path: str
+
+
+class RadarLifecycleOut(BaseModel):
+    """``GET /radar/lifecycle``: cross-card roll-up of Thesis Gardener alerts in the caller's workspace."""
+
+    alerts: list[RadarLifecycleAlertOut]
+    counts_by_kind: dict[str, int] = Field(default_factory=dict)
+    total: int
+    window_days: int
 
 
 # --- /backtest (B6) — the research surface's wire shapes --------------------------------------------

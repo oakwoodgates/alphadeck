@@ -615,3 +615,57 @@ def test_attach_detach_404_and_blank_symbol(client, db):
     # detaching a symbol the master has never seen is a quiet no-op
     ok = {"thesis_id": str(t.id), "symbol": "NOPE"}
     assert client.post("/radar/funds/detach", json=ok).json()["removed"] is False
+
+
+def test_fund_tape_exposes_in_etfs_and_in_inbox_per_matched_card(client, db, pinned_today):
+    """Radar V2: FundMatchOut carries in_etfs (attach/detach) and in_inbox (send/remove) on GET /radar/funds."""
+    _security(db, "TSTX", name="Test Uranium ETF", kind="etf")
+    t = _card(db)
+    _filing(
+        db,
+        "V2-1",
+        "485APOS",
+        pinned_today - timedelta(days=2),
+        funds=[("S1", "Test Uranium ETF", "new")],
+    )
+    _symbol(db, "S1", "TSTX", "sec_ticker_file", pinned_today - timedelta(days=1))
+
+    m0 = client.get("/radar/funds").json()["filings"][0]["funds"][0]["matches"][0]
+    assert m0["in_etfs"] is False and m0["in_inbox"] is False
+
+    # Send to Build Studio (Tier 3A) -> in_inbox flips True immediately (cache invalidated)
+    send_body = {
+        "thesis_id": str(t.id),
+        "source": "fund",
+        "ticker": "TSTX",
+        "company_name": "Test Uranium ETF",
+        "accession": "V2-1",
+        "form": "485APOS",
+        "filed": (pinned_today - timedelta(days=2)).isoformat(),
+        "url": "https://example.test/V2-1",
+        "signal_terms": ["uranium"],
+    }
+    assert client.post("/radar/send-to-inbox", json=send_body).json()["added"] is True
+    m1 = client.get("/radar/funds").json()["filings"][0]["funds"][0]["matches"][0]
+    assert m1["in_inbox"] is True and m1["in_etfs"] is False
+
+    # Attach to ETFs -> in_etfs flips True immediately
+    assert (
+        client.post("/radar/funds/attach", json={"thesis_id": str(t.id), "symbol": "TSTX"}).json()[
+            "added"
+        ]
+        is True
+    )
+    m2 = client.get("/radar/funds").json()["filings"][0]["funds"][0]["matches"][0]
+    assert m2["in_etfs"] is True
+
+    # Detach and remove-from-inbox -> both flip back False
+    assert (
+        client.post("/radar/funds/detach", json={"thesis_id": str(t.id), "symbol": "TSTX"}).json()[
+            "removed"
+        ]
+        is True
+    )
+    assert client.post("/radar/remove-from-inbox", json=send_body).json()["removed"] is True
+    m3 = client.get("/radar/funds").json()["filings"][0]["funds"][0]["matches"][0]
+    assert m3["in_etfs"] is False and m3["in_inbox"] is False
