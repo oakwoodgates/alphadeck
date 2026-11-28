@@ -195,7 +195,7 @@ def test_the_radar_never_imports_the_call_machinery():
     not pull `calls`, `signals` or the LLM seam in (not even transitively)."""
     code = (
         "import sys, radar.funds, radar.fund_match, radar.fund_stage, radar.fund_repo,"
-        " radar.fund_header, pipeline.fund_radar\n"
+        " radar.fund_header, radar.spac, radar.ipos, radar.lifecycle, pipeline.fund_radar\n"
         "bad = sorted(m for m in sys.modules if m.split('.')[0] in ('calls', 'signals', 'llm'))\n"
         "print(','.join(bad))\n"
         "sys.exit(1 if bad else 0)\n"
@@ -327,13 +327,36 @@ def test_s1_filer_filter_uses_word_boundaries():
     from ingest.edgar.dailyindex import IndexFiling
     from radar.funds import keep_filing
 
-    def _s1(company: str):
+    def _filing(company: str, form: str = "S-1"):
         return IndexFiling(
-            "1", company, "S-1", date(2026, 11, 3), "edgar/data/1/0000000001-26-000001.txt"
+            "1", company, form, date(2026, 11, 3), "edgar/data/1/0000000001-26-000001.txt"
         )
 
-    assert keep_filing(_s1("Canary Staked INJ ETF"))
-    assert keep_filing(_s1("Example Digital Trust"))
-    assert keep_filing(_s1("Test Commodity Fund, LP"))
-    for bad in ("Refund Holdings Inc", "Fundamental Software Corp", "Trustmark Bancorp"):
-        assert not keep_filing(_s1(bad))
+    # Spot crypto/commodity ETPs & grantor trusts on S-1, S-1/A, F-1, F-1/A are kept
+    for good, form in (
+        ("Canary Staked INJ ETF", "S-1"),
+        ("Grayscale Solana Trust", "S-1"),
+        ("Bitwise Bitcoin ETF", "S-1/A"),
+        ("iShares Silver Trust", "S-1"),
+        ("Example Digital Trust", "S-1"),
+        ("Test Commodity Fund, LP", "S-1"),
+        ("Global Uranium Spot ETF", "F-1"),
+        ("Nordic Physical Copper Trust", "F-1/A"),
+    ):
+        assert keep_filing(_filing(good, form)), (good, form)
+
+    # Non-fund operating companies and REITs are excluded across S-1 and F-1
+    for bad, form in (
+        ("Refund Holdings Inc", "S-1"),
+        ("Fundamental Software Corp", "S-1"),
+        ("Trustmark Bancorp", "S-1"),
+        ("Annaly Mortgage Trust", "S-1"),
+        ("Digital Realty Trust REIT", "S-1"),
+        ("AvalonBay Real Estate Investment Trust", "S-1/A"),
+        ("Simon Property Trust", "S-1"),
+        ("Boston Equity Trust", "S-1"),
+        ("Prime Realty Income Trust", "S-1"),
+        ("Acme Foreign Robotics Corp", "F-1"),
+        ("Euro Mortgage Trust", "F-1/A"),
+    ):
+        assert not keep_filing(_filing(bad, form)), (bad, form)

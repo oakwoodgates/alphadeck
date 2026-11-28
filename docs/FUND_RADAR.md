@@ -30,8 +30,10 @@ the scan, its tables, the matching or the fund routes and screens.
 | Nasdaq Trader `nasdaqtraded.txt`, `otherlisted.txt` | which symbols trade, with ETF and test-issue flags | a polite GET; not an SEC host |
 
 Forms kept (`FUND_FORMS`, `S1_FORMS` in `radar/funds.py`): 485APOS (a new fund in an existing trust, the main
-source), 485BPOS (a fund going effective), N-1A and N-1A/A (a new trust), and S-1 or S-1/A only when the filer's
-name matches trust, ETF or fund. Crypto and commodity funds register that way; their header names no series, so the
+source), 485BPOS (a fund going effective), N-1A and N-1A/A (a new trust), and S-1, S-1/A, F-1, or F-1/A only when the
+filer's name matches an ETP or grantor trust (`is_fund_or_etp_name`: `\bETF\b` or `\b(trust|fund)\b` while excluding
+REITs such as real estate investment trusts, mortgage trusts, property trusts, equity trusts, realty trusts, and
+real-estate income trusts). Crypto and commodity funds register that way; their header names no series, so the
 filer's name is the fund name and the row is name-only. The index has one row per co-registrant, so rows are
 de-duplicated by accession.
 
@@ -114,9 +116,12 @@ Bodies: `backend/openapi.json`.
 
 | Route | Who | Does |
 |---|---|---|
-| `GET /radar/funds` | anyone signed in | the tape: one row per filing, newest first by public date, each fund with its stages and every live card it fits in the caller's workspace |
+| `GET /radar/funds` | anyone signed in | the tape: one row per filing, newest first by public date, each fund with its stages and every live card it fits in the caller's workspace (including per-card `in_etfs` and `in_inbox` flags) |
 | `GET /theses/{thesis_id}/fund-launches` | anyone signed in, own workspace | one card's matches as of a night |
 | `POST /radar/funds/attach`, `/detach` | anyone signed in, own workspace | add a fund to the card's ETFs link, or remove it |
+| `POST /radar/send-to-inbox`, `/remove-from-inbox` | anyone signed in, own workspace | queue a matched SPAC DA (Tier 2A), New IPO (Tier 2B), or Fund Launch (Tier 3A) into a card's Build Studio Inbox without mutating the live basket, or undo |
+| `GET /radar/ipos` | anyone signed in | genuine recent S-1/F-1 IPO filings (secondary offerings, blank-check shells, and ETFs suppressed) matched against the caller workspace's live cards |
+| `GET /radar/lifecycle` | anyone signed in | cross-card roll-up of Thesis Gardener lifecycle alerts (`fact_security_lifecycle`) and 10-K mention drops across the caller workspace's live cards |
 
 - **The tape's counts** (filings, funds, matched, unmatched, old filings held back) always cover the whole window,
   so the screen can say "N more"; `matched_only` trims only the rows.
@@ -139,9 +144,11 @@ Bodies: `backend/openapi.json`.
   there answers `already`. After the commit it starts the fund's data load as a promote does (`start_member_load`,
   [PLATFORM_VALUES](PLATFORM_VALUES.md)). Detach removes only that fund's ETFs row.
 
-**The Radar page** has a "Fund launches" tab, chosen by `?tab=funds` so it links and survives a reload: one row per
-filing with its stages, matched cards, name hits and filing link. By default it shows only filings that fit a live
-card; the unmatched and the old released filings are one click away and their counts stay visible.
+**The Radar page** (`/radar`) carries four quiet tabs — SPAC (default), Fund launches (`?tab=funds`), New IPOs
+(`?tab=ipos`), and Lifecycle alerts (`?tab=lifecycle`) — plus a workspace Playbook filter (`?playbook=<id>`). On Fund
+launches, each matched fund offers reversible 1-click Add/Remove from ETFs (when tickered) and Send to Build Studio
+(Tier 3A) for both pre-ticker S-1/485 filings and listed ETPs. By default it shows only filings that fit a live card;
+the unmatched and the old released filings are one click away and their counts stay visible.
 
 **The Cockpit line** sits between the basket table and the evidence: collapsed, its own query at the Cockpit's
 as-of, and not rendered when the count is 0 (invariant 7). Expanded, each matched fund at the ticker stage or later

@@ -1,13 +1,31 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 
-import { useRadarSpac, useSpacAttach, useSpacCatalyst, type SpacEventOut } from "../api/hooks";
+import { usePlaybooks } from "../api/buildHooks";
+import {
+  useRadarLifecycle,
+  useRadarSendToInbox,
+  useRadarSpac,
+  useSpacAttach,
+  useSpacCatalyst,
+  type SpacEventOut,
+} from "../api/hooks";
 import { errText } from "../workbench/format";
-import { FundLaunches } from "./FundLaunches";
 import { ExternalLink } from "../components/ExternalLink";
+import { FundLaunches } from "./FundLaunches";
+import { TermBadges } from "./fundParts";
+import { LifecycleAlerts } from "./LifecycleAlerts";
+import { NewIpos } from "./NewIpos";
 
 interface Props {
   header?: ReactNode;
+}
+
+type RadarTab = "spac" | "funds" | "ipos" | "lifecycle";
+
+function parseTab(raw: string | null): RadarTab {
+  if (raw === "funds" || raw === "ipos" || raw === "lifecycle") return raw;
+  return "spac";
 }
 
 // The deal-state chip copy — the honest frame (Rev 2): a DA is a LEAD to watch, not a live name.
@@ -19,19 +37,43 @@ const STATE_LABEL: Record<SpacEventOut["deal_state"], string> = {
   completed: "combination completed",
 };
 
-/** The SPAC Radar (the nightly leg: docs/FEED_LOOP.md): the blank-check transition tape —
- *  quiet, pull-only (#7), every row linked to its filing (#6). Matches are recommendations (#10):
- *  nothing changes until the operator clicks; add ⇄ remove is a reversible pair (#1). */
+/** Radar V2 (/radar): quiet, pull-only (#7) cross-card discovery & maintenance tapes — SPAC,
+ *  Fund launches, New IPOs, and Lifecycle alerts — with a workspace Playbook filter (?playbook=).
+ *  Every match is a recommendation (#10); every write is operator-clicked and reversible (WB#1). */
 export function Radar({ header }: Props) {
-  // The tab rides the URL (?tab=funds) so it links and survives a reload; absent = the SPAC tape, unchanged.
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = searchParams.get("tab") === "funds" ? "funds" : "spac";
-  const setTab = (t: "spac" | "funds") =>
+  const tab = parseTab(searchParams.get("tab"));
+  const selectedPlaybookId = searchParams.get("playbook");
+
+  const playbooksQ = usePlaybooks({ includeArchived: false });
+  const playbooks = playbooksQ.data ?? [];
+  const activePlaybook = playbooks.find((p) => p.id === selectedPlaybookId) ?? null;
+  const allowedThesisIds = activePlaybook
+    ? new Set((activePlaybook.cards ?? []).map((c) => c.thesis_id))
+    : null;
+
+  const lifecycleQ = useRadarLifecycle(90);
+  const lifecycleCount = (lifecycleQ.data?.alerts ?? []).filter(
+    (a) => !allowedThesisIds || allowedThesisIds.has(a.thesis_id),
+  ).length;
+
+  const setTab = (t: RadarTab) =>
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        if (t === "funds") next.set("tab", "funds");
-        else next.delete("tab");
+        if (t === "spac") next.delete("tab");
+        else next.set("tab", t);
+        return next;
+      },
+      { replace: true },
+    );
+
+  const setPlaybook = (id: string | null) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (id) next.set("playbook", id);
+        else next.delete("playbook");
         return next;
       },
       { replace: true },
@@ -42,6 +84,51 @@ export function Radar({ header }: Props) {
       {header}
 
       <main className="radar-main">
+        {playbooks.length > 0 && (
+          <div className="radar-pb-wrap">
+            <div className="board-pb-bar radar-pb-bar" aria-label="Filter radar by Playbook">
+              <span className="board-pb-lbl">Playbook</span>
+              <button
+                type="button"
+                className={`board-pb-pill${!activePlaybook ? " on" : ""}`}
+                aria-pressed={!activePlaybook}
+                onClick={() => setPlaybook(null)}
+              >
+                All cards
+              </button>
+              {playbooks.map((pb) => {
+                const active = activePlaybook?.id === pb.id;
+                return (
+                  <button
+                    key={pb.id}
+                    type="button"
+                    className={`board-pb-pill${active ? " on" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => setPlaybook(active ? null : pb.id)}
+                  >
+                    {pb.name}
+                  </button>
+                );
+              })}
+            </div>
+            {activePlaybook && (
+              <div className="note radar-pb-note">
+                Filtered to Playbook <strong>{activePlaybook.name}</strong> (
+                {(activePlaybook.cards ?? []).length} card
+                {(activePlaybook.cards ?? []).length === 1 ? "" : "s"})
+                {" · "}
+                <button
+                  type="button"
+                  className="wb-mini ghost"
+                  onClick={() => setPlaybook(null)}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="radar-tabs" role="tablist" aria-label="radar tapes">
           <button
             type="button"
@@ -61,72 +148,152 @@ export function Radar({ header }: Props) {
           >
             Fund launches
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "ipos"}
+            className={`radar-tab${tab === "ipos" ? " on" : ""}`}
+            onClick={() => setTab("ipos")}
+          >
+            New IPOs
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "lifecycle"}
+            className={`radar-tab${tab === "lifecycle" ? " on" : ""}`}
+            onClick={() => setTab("lifecycle")}
+          >
+            Lifecycle alerts
+            {lifecycleCount > 0 && <span className="radar-tab-n">{lifecycleCount}</span>}
+          </button>
         </div>
-        {tab === "funds" ? <FundLaunches /> : <SpacTape />}
+
+        {tab === "funds" ? (
+          <FundLaunches allowedThesisIds={allowedThesisIds} />
+        ) : tab === "ipos" ? (
+          <NewIpos allowedThesisIds={allowedThesisIds} />
+        ) : tab === "lifecycle" ? (
+          <LifecycleAlerts allowedThesisIds={allowedThesisIds} />
+        ) : (
+          <SpacTape allowedThesisIds={allowedThesisIds} />
+        )}
       </main>
     </div>
   );
 }
 
-function SpacTape() {
+function SpacTape({ allowedThesisIds }: { allowedThesisIds: Set<string> | null }) {
+  const [signalOnly, setSignalOnly] = useState(false);
   const q = useRadarSpac(90);
   const attach = useSpacAttach();
+  const sendInbox = useRadarSendToInbox();
   const catalyst = useSpacCatalyst();
-  const events = q.data?.events ?? [];
+  const rawEvents = q.data?.events ?? [];
+
+  const playbookScoped = rawEvents
+    .map((e) => ({
+      ...e,
+      matches: allowedThesisIds
+        ? (e.matches ?? []).filter((m) => allowedThesisIds.has(m.thesis_id))
+        : (e.matches ?? []),
+    }))
+    .filter((e) => (!allowedThesisIds ? true : e.matches.length > 0));
+
+  const matchedCount = playbookScoped.filter((e) => e.matches.length > 0).length;
+  const signalCount = playbookScoped.filter((e) =>
+    e.matches.some((m) => (m.signal_terms ?? []).length > 0),
+  ).length;
+  const broadOnlyCount = matchedCount - signalCount;
+
+  const events = signalOnly
+    ? playbookScoped
+        .map((e) => ({
+          ...e,
+          matches: e.matches.filter((m) => (m.signal_terms ?? []).length > 0),
+        }))
+        .filter((e) => e.matches.length > 0)
+    : playbookScoped;
 
   return (
-    <>
-      <div>
-        <div className="sect">
-          <div className="sect-h">
-            SPAC Radar{" "}
-            <em>
-              · blank-check transition filings — a deal announcement is a lead to watch, not a live
-              name (pre-liquidity target; deals can die before close)
-            </em>
+    <div>
+      <div className="sect">
+        <div className="sect-h">
+          SPAC Radar{" "}
+          <em>
+            · blank-check transition filings — a deal announcement is a lead to watch, not a live
+            name (pre-liquidity target; deals can die before close)
+          </em>
+        </div>
+        {q.data && (
+          <div className="note">
+            {q.data.shells_known} shells known · filings from the last {q.data.window_days} days ·
+            fed nightly by the cron (backfill: <code>python -m pipeline.spac_radar --days 30</code>)
           </div>
-          {q.data && (
-            <div className="note">
-              {q.data.shells_known} shells known · filings from the last {q.data.window_days} days ·
-              fed nightly by the cron (backfill: <code>python -m pipeline.spac_radar --days 30</code>
-              )
-            </div>
-          )}
-          {q.isLoading && <div className="note">Loading…</div>}
-          {q.error != null && <div className="note err">radar unreachable: {errText(q.error)}</div>}
-          {!q.isLoading && !q.error && events.length === 0 && (
-            <div className="note">
-              No transition filings in the window yet — the tape fills as the nightly scan runs.
-            </div>
-          )}
-          {attach.error != null && (
-            <div className="note err">add/remove failed: {errText(attach.error)}</div>
-          )}
-          {catalyst.error != null && (
-            <div className="note err">catalyst prefill failed: {errText(catalyst.error)}</div>
-          )}
-          <div className="radar-tape">
-            {events.map((e) => (
-              <RadarRow key={e.accession} e={e} attach={attach} catalyst={catalyst} />
-            ))}
+        )}
+        {q.data && matchedCount > 0 && (
+          <div className="fl-toggles">
+            <label>
+              <input
+                type="checkbox"
+                checked={signalOnly}
+                onChange={(e) => setSignalOnly(e.target.checked)}
+              />{" "}
+              Signal matches only ({matchedCount} matched · {signalCount} signal · {broadOnlyCount}{" "}
+              broad-only)
+            </label>
           </div>
+        )}
+        {q.isLoading && <div className="note">Loading…</div>}
+        {q.error != null && <div className="note err">radar unreachable: {errText(q.error)}</div>}
+        {!q.isLoading && !q.error && events.length === 0 && (
+          <div className="note">
+            {allowedThesisIds
+              ? "No SPAC transition filing in the window matches a card in this Playbook."
+              : signalOnly
+                ? "No SPAC filing in the window hit a SIGNAL term."
+                : "No transition filings in the window yet — the tape fills as the nightly scan runs."}
+          </div>
+        )}
+        {attach.error != null && (
+          <div className="note err">add/remove failed: {errText(attach.error)}</div>
+        )}
+        {sendInbox.error != null && (
+          <div className="note err">send to Build Studio failed: {errText(sendInbox.error)}</div>
+        )}
+        {catalyst.error != null && (
+          <div className="note err">catalyst prefill failed: {errText(catalyst.error)}</div>
+        )}
+        <div className="radar-tape">
+          {events.map((e) => (
+            <RadarRow
+              key={e.accession}
+              e={e}
+              attach={attach}
+              sendInbox={sendInbox}
+              catalyst={catalyst}
+            />
+          ))}
         </div>
       </div>
-    </>
+    </div>
   );
 }
 
 function RadarRow({
   e,
   attach,
+  sendInbox,
   catalyst,
 }: {
   e: SpacEventOut;
   attach: ReturnType<typeof useSpacAttach>;
+  sendInbox: ReturnType<typeof useRadarSendToInbox>;
   catalyst: ReturnType<typeof useSpacCatalyst>;
 }) {
   const matches = e.matches ?? [];
   const holders = e.in_basket_of ?? [];
+  const inInbox = e.in_inbox_of ?? [];
   return (
     <div className="radar-row">
       <div className="radar-top">
@@ -148,13 +315,48 @@ function RadarRow({
         <div className="radar-matches">
           {matches.map((m) => {
             const inBasket = holders.includes(m.thesis_id);
+            const queued = inInbox.includes(m.thesis_id);
             return (
               <div className="radar-match" key={m.thesis_id}>
                 <span className="rm-th">matches {m.thesis_name}</span>
-                <span className="rm-terms">
-                  {[...m.signal_terms, ...m.broad_terms].join(" · ")}
-                  {m.truncated ? " · (doc capped before matching)" : ""}
-                </span>
+                <TermBadges
+                  signalTerms={m.signal_terms}
+                  broadTerms={m.broad_terms}
+                  truncated={m.truncated}
+                />
+                {!inBasket && (
+                  <button
+                    type="button"
+                    className="wb-mini"
+                    disabled={sendInbox.isPending}
+                    title={
+                      queued
+                        ? `remove from ${m.thesis_name}'s Build Studio Inbox (reversible)`
+                        : `queue in ${m.thesis_name}'s Build Studio Inbox (Tier 2A · SPAC DA) without mutating the live basket`
+                    }
+                    onClick={() =>
+                      sendInbox.mutate({
+                        thesis_id: m.thesis_id,
+                        source: "spac",
+                        security_id: e.security_id ?? null,
+                        cik: e.cik,
+                        ticker: e.ticker ?? null,
+                        company_name: e.company_name,
+                        accession: e.accession,
+                        form: e.form,
+                        filed: e.filed,
+                        url: e.url ?? null,
+                        signal_terms: m.signal_terms ?? [],
+                        broad_terms: m.broad_terms ?? [],
+                        remove: queued,
+                      })
+                    }
+                  >
+                    {queued
+                      ? "✓ in Build Studio — undo"
+                      : "Send to Build Studio (Tier 2A · SPAC DA)"}
+                  </button>
+                )}
                 {e.security_id != null && (
                   <button
                     type="button"

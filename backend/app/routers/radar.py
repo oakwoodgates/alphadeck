@@ -5,6 +5,7 @@ outside the call path)."""
 
 from __future__ import annotations
 
+from typing import Literal
 from uuid import UUID
 
 import psycopg
@@ -15,6 +16,14 @@ from app.auth import CurrentUser, require_user
 from app.deps import get_conn, get_workspace
 from app.routers.workbench import start_member_load
 from app.schemas_api import (
+    IpoEventOut,
+    IpoMatchOut,
+    IpoTapeCountsOut,
+    RadarInboxOut,
+    RadarInboxRequest,
+    RadarIposOut,
+    RadarLifecycleAlertOut,
+    RadarLifecycleOut,
     RadarSpacOut,
     SpacAttachOut,
     SpacAttachRequest,
@@ -22,8 +31,11 @@ from app.schemas_api import (
     SpacMatchOut,
 )
 from domain.enums import Authorship
+from domain.links import source_url
 from domain.scopes import DATA_TENANT_ID
 from domain.thesis import BasketMember, Thesis
+from radar import ipos as ipos_radar
+from radar import lifecycle as lifecycle_radar
 from radar import repo
 from radar.state import StateEvent, deal_state
 from repositories import candidate_repo, thesis_repo
@@ -31,6 +43,44 @@ from repositories.candidate_repo import CandidateUpsert
 from securities import master
 
 router = APIRouter(prefix="/radar", tags=["radar"])
+
+_INBOX_SPEC: dict[str, tuple[int, Literal["2A", "2B", "3A"], str, str]] = {
+    "spac": (2, "2A", "SPAC DA", "spac_radar"),
+    "ipo": (2, "2B", "New IPO", "ipo_radar"),
+    "fund": (3, "3A", "Fund Launch", "fund_radar"),
+}
+
+
+def _inbox_map_for_workspace(
+    conn: psycopg.Connection, workspace: UUID
+) -> tuple[dict[UUID, list[UUID]], dict[str, list[UUID]]]:
+    """Return ``(by_security_id, by_lower_company_name)`` mapping to thesis_ids currently holding
+    a candidate in ``state IN ('inbox', 'unresolved')`` in ``workspace``."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT thesis_id, security_id, company_name
+            FROM thesis_candidate
+            WHERE tenant_id = %s
+              AND state IN ('inbox', 'unresolved')
+            """,
+            (workspace,),
+        )
+        by_sid: dict[UUID, list[UUID]] = {}
+        by_name: dict[str, list[UUID]] = {}
+        for row in cur.fetchall():
+            tid = row["thesis_id"]
+            sid = row["security_id"]
+            if sid is not None:
+                lst = by_sid.setdefault(sid, [])
+                if tid not in lst:
+                    lst.append(tid)
+            cname = (row.get("company_name") or "").strip().lower()
+            if cname:
+                nlst = by_name.setdefault(cname, [])
+                if tid not in nlst:
+                    nlst.append(tid)
+    return by_sid, by_name
 
 
 @router.get("/spac", response_model=RadarSpacOut)
@@ -82,6 +132,7 @@ def spac_tape(
             )
         )
     ticker_by_sid = repo.tickers_for(conn, [r["security_id"] for r in rows if r["security_id"]])
+    inbox_by_sid, inbox_by_name = _inbox_map_for_workspace(conn, workspace)
 
     events = [
         SpacEventOut(
@@ -96,6 +147,11 @@ def spac_tape(
             url=r["source_ref"],
             deal_state=state_by_cik.get(r["cik"], "searching"),
             in_basket_of=holders_by_sid.get(r["security_id"], []) if r["security_id"] else [],
+            in_inbox_of=(
+                inbox_by_sid.get(r["security_id"], [])
+                if r["security_id"]
+                else inbox_by_name.get((r["company_name"] or "").strip().lower(), [])
+            ),
             matches=sorted(
                 matches_by_accession.get(r["accession"], []),
                 key=lambda m: (-len(m.signal_terms), -len(m.broad_terms), m.thesis_name),
@@ -242,3 +298,329 @@ def spac_detach(
         )
     conn.commit()
     return SpacAttachOut(thesis_id=thesis.id, security_id=sid, ticker=ticker, removed=True)
+
+
+def _resolve_inbox_security(
+    conn: psycopg.Connection, req: RadarInboxRequest
+) -> tuple[UUID | None, str | None, str]:
+    """Read-only lookup of the canonical master row for a Radar -> Build Studio inbox write.
+
+    Never creates or mutates ``security_master`` (shared DATA scope). Pre-ticker filings (e.g., an S-1
+    fund launch) legitimately resolve to ``security_id=None`` and land as ``state='unresolved'`` in
+    Build Studio until bound (Invariant #11)."""
+    company = req.company_name.strip()
+    if not company:
+        raise HTTPException(status_code=422, detail="company_name must not be blank")
+    sid: UUID | None = None
+    if req.security_id is not None:
+        sec = master.get(conn, req.security_id, tenant_id=DATA_TENANT_ID)
+        if sec is None:
+            raise HTTPException(status_code=422, detail="security_id not found in security master")
+        sid = sec.id
+        return sid, sec.ticker or req.ticker, sec.name or company
+    if req.cik:
+        cik10 = req.cik.zfill(10)
+        sid = master.ids_for_ciks(conn, [cik10], tenant_id=DATA_TENANT_ID).get(cik10)
+    if sid is None and req.ticker:
+        sid = master.ids_for_tickers(conn, [req.ticker], tenant_id=DATA_TENANT_ID).get(req.ticker)
+    if sid is not None:
+        sec = master.get(conn, sid, tenant_id=DATA_TENANT_ID)
+        if sec is not None:
+            return sid, sec.ticker or req.ticker, sec.name or company
+    return None, req.ticker, company
+
+
+def _find_existing_inbox_candidate(
+    conn: psycopg.Connection,
+    thesis_id: UUID,
+    workspace: UUID,
+    sid: UUID | None,
+    ticker: str | None,
+    company_name: str,
+) -> dict | None:
+    with conn.cursor() as cur:
+        if sid is not None:
+            cur.execute(
+                """
+                SELECT id, security_id, state, discovery_sources
+                FROM thesis_candidate
+                WHERE thesis_id = %s AND tenant_id = %s AND security_id = %s
+                LIMIT 1
+                """,
+                (thesis_id, workspace, sid),
+            )
+        else:
+            cur.execute(
+                """
+                SELECT id, security_id, state, discovery_sources
+                FROM thesis_candidate
+                WHERE thesis_id = %s
+                  AND tenant_id = %s
+                  AND security_id IS NULL
+                  AND lower(coalesce(ticker, '')) = lower(%s)
+                  AND lower(company_name) = lower(%s)
+                ORDER BY first_seen_at ASC
+                LIMIT 1
+                """,
+                (thesis_id, workspace, ticker or "", company_name.strip()),
+            )
+        return cur.fetchone()
+
+
+@router.post("/send-to-inbox", response_model=RadarInboxOut)
+def radar_send_to_inbox(
+    req: RadarInboxRequest,
+    conn: psycopg.Connection = Depends(get_conn),
+    workspace: UUID = Depends(get_workspace),
+) -> RadarInboxOut:
+    """Queue a matched Radar row (SPAC DA, Fund Launch, or New IPO) into a card's Build Studio Inbox
+    without mutating the live basket (Invariant #10: operator-clicked; WB#1: reversible via
+    ``POST /radar/remove-from-inbox``). Foreign workspace ``thesis_id`` answers 404."""
+    thesis = thesis_repo.get(conn, req.thesis_id, workspace=workspace)
+    if thesis is None:
+        raise HTTPException(status_code=404, detail="thesis not found")
+
+    triage_tier, tier_label, badge, discovery_source = _INBOX_SPEC[req.source]
+    sid, resolved_ticker, resolved_name = _resolve_inbox_security(conn, req)
+    existing = _find_existing_inbox_candidate(
+        conn, thesis.id, workspace, sid, resolved_ticker, resolved_name
+    )
+
+    sig_terms = sorted({t.strip() for t in req.signal_terms if t.strip()})
+    brd_terms = sorted({t.strip() for t in req.broad_terms if t.strip()})
+    all_terms = sorted(set([*sig_terms, *brd_terms]))
+
+    # If the row already exists and is already in inbox/unresolved from this source, or already in a
+    # human-decided state (voting/silent/excluded/retired), never clobber human decisions.
+    if existing is not None:
+        existing_sources = set(existing.get("discovery_sources") or [])
+        if existing["state"] in candidate_repo.HUMAN_STATES or (
+            existing["state"] in ("inbox", "unresolved") and discovery_source in existing_sources
+        ):
+            return RadarInboxOut(
+                thesis_id=thesis.id,
+                candidate_id=existing["id"],
+                security_id=existing["security_id"],
+                state=existing["state"],
+                tier=tier_label,
+                badge=badge,
+                added=False,
+                already=True,
+                removed=False,
+            )
+
+    sample_filings: list[dict[str, str | None]] = []
+    if req.accession or req.url:
+        sample_filings.append(
+            {
+                "form": req.form,
+                "filed": req.filed.isoformat() if req.filed is not None else None,
+                "accession": req.accession,
+                "url": req.url,
+            }
+        )
+
+    evidence: dict = {
+        "badges": [badge],
+        "radar_tier": tier_label,
+        "matched_signal_terms": sig_terms,
+        "matched_broad_terms": brd_terms,
+    }
+    if sample_filings:
+        evidence["sample_filings"] = sample_filings
+    if req.url:
+        evidence["source_ref"] = req.url
+    if req.accession:
+        evidence["accession"] = req.accession
+
+    (cand,) = candidate_repo.upsert_candidates(
+        conn,
+        thesis.id,
+        workspace,
+        [
+            CandidateUpsert(
+                security_id=sid,
+                ticker=resolved_ticker,
+                company_name=resolved_name,
+                state="inbox",
+                triage_tier=triage_tier,
+                discovery_sources=[discovery_source],
+                matched_terms=all_terms,
+                latest_filing_date=req.filed,
+                latest_form=req.form,
+                evidence_json=evidence,
+                seen_by_user=False,
+            )
+        ],
+    )
+    conn.commit()
+    return RadarInboxOut(
+        thesis_id=thesis.id,
+        candidate_id=cand.id,
+        security_id=cand.security_id,
+        state=cand.state,
+        tier=tier_label,
+        badge=badge,
+        added=existing is None,
+        already=existing is not None,
+        removed=False,
+    )
+
+
+@router.post("/remove-from-inbox", response_model=RadarInboxOut)
+def radar_remove_from_inbox(
+    req: RadarInboxRequest,
+    conn: psycopg.Connection = Depends(get_conn),
+    workspace: UUID = Depends(get_workspace),
+) -> RadarInboxOut:
+    """Reversible inverse of ``POST /radar/send-to-inbox`` (WB#1): removes the candidate ONLY when it
+    still sits in ``inbox`` or ``unresolved``, never touching live basket or human-decided states.
+    """
+    thesis = thesis_repo.get(conn, req.thesis_id, workspace=workspace)
+    if thesis is None:
+        raise HTTPException(status_code=404, detail="thesis not found")
+
+    _, tier_label, badge, _ = _INBOX_SPEC[req.source]
+    sid, resolved_ticker, resolved_name = _resolve_inbox_security(conn, req)
+    existing = _find_existing_inbox_candidate(
+        conn, thesis.id, workspace, sid, resolved_ticker, resolved_name
+    )
+    if existing is None or existing["state"] not in ("inbox", "unresolved"):
+        return RadarInboxOut(
+            thesis_id=thesis.id,
+            candidate_id=existing["id"] if existing else None,
+            security_id=existing["security_id"] if existing else sid,
+            state=existing["state"] if existing else None,
+            tier=tier_label,
+            badge=badge,
+            added=False,
+            already=False,
+            removed=False,
+        )
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM thesis_candidate
+            WHERE id = %s
+              AND thesis_id = %s
+              AND tenant_id = %s
+              AND state IN ('inbox', 'unresolved')
+            """,
+            (existing["id"], thesis.id, workspace),
+        )
+    conn.commit()
+    return RadarInboxOut(
+        thesis_id=thesis.id,
+        candidate_id=existing["id"],
+        security_id=existing["security_id"],
+        state=existing["state"],
+        tier=tier_label,
+        badge=badge,
+        added=False,
+        already=False,
+        removed=True,
+    )
+
+
+@router.get("/ipos", response_model=RadarIposOut)
+def ipo_tape(
+    days: int = Query(90, ge=1, le=365, description="tape window (filed within the last N days)"),
+    matched_only: bool = Query(
+        True, description="keep only IPOs matching at least one live card (counts stay whole)"
+    ),
+    limit: int = Query(200, ge=1, le=1000),
+    conn: psycopg.Connection = Depends(get_conn),
+    workspace: UUID = Depends(get_workspace),
+) -> RadarIposOut:
+    """New IPOs tape: stored S-1 / S-1/A / F-1 / F-1/A filings in the window with secondary-offering
+    suppression (excludes issuers with a prior 10-K / 20-F / 10-Q) and blank-check/ETF exclusion,
+    matched deterministically against the caller workspace's live cards. ZERO live SEC calls."""
+    theses = thesis_repo.list_all(conn, workspace=workspace)
+    holders_by_sid: dict[UUID, list[UUID]] = {}
+    for t in theses:
+        for m in t.basket:
+            if m.security_id is not None:
+                lst = holders_by_sid.setdefault(m.security_id, [])
+                if t.id not in lst:
+                    lst.append(t.id)
+
+    inbox_by_sid, _ = _inbox_map_for_workspace(conn, workspace)
+    res = ipos_radar.read_new_ipos(conn, theses, days=days, limit=limit)
+    rows = [r for r in res.rows if r.matches] if matched_only else res.rows
+
+    events = [
+        IpoEventOut(
+            security_id=r.security_id,
+            cik=r.cik,
+            ticker=r.ticker,
+            company_name=r.company_name,
+            sector=r.sector,
+            form=r.form,
+            filed=r.filed,
+            accession=r.accession,
+            url=source_url(r.source_ref, r.cik),
+            snippet=r.snippet,
+            in_basket_of=holders_by_sid.get(r.security_id, []),
+            in_inbox_of=inbox_by_sid.get(r.security_id, []),
+            matches=[
+                IpoMatchOut(
+                    thesis_id=m.thesis_id,
+                    thesis_name=m.thesis_name,
+                    signal_terms=list(m.signal_terms),
+                    broad_terms=list(m.broad_terms),
+                )
+                for m in r.matches
+            ],
+        )
+        for r in rows
+    ]
+    return RadarIposOut(
+        events=events,
+        counts=IpoTapeCountsOut(
+            total=res.total,
+            matched=res.matched,
+            signal_matched=res.signal_matched,
+            unmatched=res.unmatched,
+        ),
+        window_days=days,
+        matched_only=matched_only,
+    )
+
+
+@router.get("/lifecycle", response_model=RadarLifecycleOut)
+def lifecycle_alerts(
+    days: int = Query(90, ge=1, le=730, description="alert lookback window in days"),
+    conn: psycopg.Connection = Depends(get_conn),
+    workspace: UUID = Depends(get_workspace),
+) -> RadarLifecycleOut:
+    """Cross-card roll-up of Thesis Gardener lifecycle alerts (Form 25 delisting, 8-K bankruptcy /
+    merger close, Form 15 deregistration, 10-K mention drops) across all live cards in the caller's
+    workspace. Display-only, ZERO live SEC calls."""
+    theses = thesis_repo.list_all(conn, workspace=workspace)
+    rollup = lifecycle_radar.read_lifecycle_alerts(conn, theses, workspace=workspace, days=days)
+    alerts = [
+        RadarLifecycleAlertOut(
+            thesis_id=a.thesis_id,
+            thesis_name=a.thesis_name,
+            security_id=a.security_id,
+            ticker=a.ticker,
+            company_name=a.company_name,
+            segment=a.segment,
+            event_kind=a.event_kind,
+            severity=a.severity,
+            form=a.form,
+            accession=a.accession,
+            detected_date=a.detected_date,
+            summary=a.summary,
+            url=source_url(a.source_ref, a.cik) if a.source_ref else None,
+            build_path=f"/thesis/{a.thesis_id}?tab=build",
+        )
+        for a in rollup.alerts
+    ]
+    return RadarLifecycleOut(
+        alerts=alerts,
+        counts_by_kind=rollup.counts_by_kind,
+        total=len(alerts),
+        window_days=days,
+    )
