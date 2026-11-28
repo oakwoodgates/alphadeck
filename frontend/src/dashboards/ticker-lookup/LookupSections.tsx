@@ -251,14 +251,13 @@ function CardLine({
                   {pb.name}
                 </Link>
               ) : (
-                <a
+                <span
                   key={pb.id}
                   className="tl-pb-badge"
-                  href={playbookPath(pb.id, asof ?? null)}
                   title={`Open ${pb.name} Playbook`}
                 >
                   {pb.name}
-                </a>
+                </span>
               ),
             )}
           </span>
