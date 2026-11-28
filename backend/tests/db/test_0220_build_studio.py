@@ -1,7 +1,7 @@
-"""Migration 0218 (Clean-Slate Thesis Build Studio) + scopes, cutover, corpus, terms, and draft jobs.
+"""Migration 0220 (Clean-Slate Thesis Build Studio) + scopes, cutover, corpus, terms, and draft jobs.
 
 Covers:
-- Pure checks: every table in ``0218_build_studio.sql`` is registered in ``domain.scopes.SCOPE_OF``
+- Pure checks: every table in ``0220_build_studio.sql`` is registered in ``domain.scopes.SCOPE_OF``
   and ``pipeline.v2_cutover.CUTOVER_ACTION`` and matches ``test_scopes.py``'s table-parser regex.
 - DB checks: ``fact_security_lifecycle`` ``no_update`` trigger, generated ``tsvector`` FTS +
   ``corpus_repo`` tenant enforcement, idempotent lossless backfill from ``thesis.term_set`` /
@@ -26,7 +26,7 @@ from pipeline.v2_cutover import CUTOVER_ACTION
 from repositories import corpus_repo, draft_job_repo, term_repo, thesis_repo
 from tests.workspaces import new_workspace
 
-_MIGRATION_0218 = MIGRATIONS_DIR / "0218_build_studio.sql"
+_MIGRATION_0218 = MIGRATIONS_DIR / "0220_build_studio.sql"
 _DATA_TABLES = frozenset(
     {
         "security_business_profile",

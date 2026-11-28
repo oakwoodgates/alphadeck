@@ -33,7 +33,7 @@ describe("Board — an empty workspace", () => {
     );
     expect(screen.getByText(/No cards yet\./)).toBeInTheDocument();
     const link = screen.getByRole("link", { name: /Build/ });
-    expect(link).toHaveAttribute("href", "/dashboards/cockpit?tab=build&new=1");
+    expect(link).toHaveAttribute("href", "/thesis/new");
     expect(screen.queryByText(/API not reachable/)).toBeNull();
     expect(screen.getByText("Decision Queue")).toBeInTheDocument();
   });

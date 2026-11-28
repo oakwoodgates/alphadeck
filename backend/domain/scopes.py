@@ -309,7 +309,15 @@ SCOPE_OF["platform_extraction_attempt"] = Scope.DATA
 # --- end V2 W3a block ----------------------------------------------------------------------------------------
 
 
-# --- Build Studio (migration 0218) ---------------------------------------------------------------------------
+# --- Framework completion F1-2: the steward's split-filing dismissals (migration 0218) ------------------------
+# Additive block. ``split_filing_dismissal`` (the steward's append-only dismiss / undo of a split filing the
+# nightly could not place; display only, never a call input) carries the data tenant's id, like
+# ``split_jump_dismissal``.
+SCOPE_OF["split_filing_dismissal"] = Scope.DATA
+# --- end F1-2 block ------------------------------------------------------------------------------------------
+
+
+# --- Build Studio (migration 0220) ---------------------------------------------------------------------------
 # Shared DATA scope: SEC business-description corpus and append-only security lifecycle facts.
 SCOPE_OF["security_business_profile"] = Scope.DATA
 SCOPE_OF["security_business_chunk"] = Scope.DATA

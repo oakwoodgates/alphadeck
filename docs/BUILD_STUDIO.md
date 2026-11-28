@@ -13,7 +13,7 @@ Build Studio routes, tiering rules, or term gates.
 
 | Piece | Module |
 |---|---|
-| Schema and lossless backfill | `backend/db/migrations/0218_build_studio.sql` |
+| Schema and lossless backfill | `backend/db/migrations/0220_build_studio.sql` |
 | Durable Inbox, terms, jobs, playbooks | `backend/repositories/candidate_repo.py`, `term_repo.py`, `draft_job_repo.py`, `playbook_repo.py` |
 | Local SEC business corpus | `backend/corpus/extract_sections.py`, `embedder.py`, `search.py`, `backend/repositories/corpus_repo.py` |
 | Blueprint drafting and term gate | `backend/llm/blueprint.py`, `backend/workbench/blueprint.py`, `backend/workbench/term_probe.py` |
@@ -123,7 +123,7 @@ link on a card can be spun out into a sibling card and linked into a Playbook vi
 
 ## Guards and tests
 
-- Schema, scopes, and cutover: `backend/tests/db/test_0218_build_studio.py`, `backend/tests/db/test_scopes.py`,
+- Schema, scopes, and cutover: `backend/tests/db/test_0220_build_studio.py`, `backend/tests/db/test_scopes.py`,
   `backend/tests/pipeline/test_v2_cutover_plan.py`.
 - Blueprint term gate, number sanitizer, and 8-tier matrix:
   `backend/tests/workbench/test_blueprint_and_discovery_v2.py`.
