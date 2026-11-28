@@ -483,3 +483,77 @@ def test_terminated_and_completed_do_NOT_page_announced_only(db, tmp_path, item,
 
     assert deal_state(_state_events(db, "0000005555")) == expected  # the move really happened …
     assert notifier.spac_status == [] and r.status_notifications == 0  # … just not one we page on
+
+
+def test_non_blank_checks_acquisition_corp_merger_filings_are_caught_without_operating_noise(
+    db, tmp_path
+):
+    """Radar V2: catch FGII-style SPACs carrying a non-Blank-Checks SIC when they file a merger/DA
+    form (425 / S-4 / F-4 / DEFM14A / PREM14A), without grabbing normal operating companies or
+    falsifying security_master.sector."""
+    from radar.spac import is_spac_name
+
+    for positive in (
+        "FGII Acquisition Corp",
+        "Apex Acquisition Holdings",
+        "Alpha Acquisition Company",
+        "Nova SPAC I",
+    ):
+        assert is_spac_name(positive), positive
+    for negative in (
+        "Ordinary Pharma Inc",
+        "Acme Aerospace Corp",
+        "SpaceX Holdings",
+        "Global Tech",
+    ):
+        assert not is_spac_name(negative), negative
+
+    fgii_sid = _seed_master(db, "0000007701", "FGII", "Services-Business Services")
+    _seed_master(db, "0000007702", "OPER", "Pharmaceutical Preparations")
+    _seed_master(db, "0000007703", "ACQ8", "Services-Business Services")
+    _seed_master(db, "0000007704", "BLNK", "Blank Checks")
+    _seed_thesis(db)
+
+    cache = _cache_for(
+        tmp_path,
+        index_rows=[
+            ("7701", "FGII Acquisition Corp", "F-4", "0007701000-26-000001"),
+            ("7702", "Ordinary Pharma Inc", "F-4", "0007702000-26-000001"),
+            ("7703", "Non-Blank Acquisition Holdings", "8-K", "0007703000-26-000001"),
+            ("7704", "Classic Blank Shell", "425", "0007704000-26-000001"),
+        ],
+        subs={
+            "0000007701": _submissions("7701", "Services-Business Services"),
+            "0000007702": _submissions("7702", "Pharmaceutical Preparations"),
+            "0000007703": _submissions("7703", "Services-Business Services"),
+            "0000007704": _submissions("7704", "Blank Checks"),
+        },
+        forms={
+            "0007701000-26-000001": "<html>Combination with a psilocybin therapeutics biotech.</html>",
+            "0007704000-26-000001": "<html>Merger agreement for uranium enrichment plant.</html>",
+        },
+    )
+    client = EdgarClient(cache_dir=cache, allow_live=False)
+    r = run_spac_radar(db, until=D, days=1, edgar_client=client, workspace=WORKSPACE_ANY)
+
+    assert r.errors == []
+    with db.cursor() as cur:
+        cur.execute("SELECT cik, form FROM fact_spac_event ORDER BY cik")
+        evs = [(row["cik"], row["form"]) for row in cur.fetchall()]
+        cur.execute("SELECT cik, matched_signal, matched_broad FROM fact_spac_match ORDER BY cik")
+        matches = [
+            (row["cik"], row["matched_signal"], row["matched_broad"]) for row in cur.fetchall()
+        ]
+        cur.execute("SELECT sector FROM security_master WHERE id = %s", (fgii_sid,))
+        fgii_sector = cur.fetchone()["sector"]
+
+    # Caught: non-Blank-Checks FGII Acquisition Corp (F-4) AND Blank Checks shell (425)
+    # Ignored: Ordinary Pharma Inc (F-4) AND non-Blank-Checks Acquisition Holdings routine 8-K
+    assert evs == [("0000007701", "F-4"), ("0000007704", "425")]
+    assert matches == [
+        ("0000007701", ["psilocybin"], []),
+        ("0000007704", [], ["uranium enrichment"]),
+    ]
+    assert deal_state(_state_events(db, "0000007701")) == "announced"
+    # Facts-only invariant: security_master.sector was NOT falsified
+    assert fgii_sector == "Services-Business Services"

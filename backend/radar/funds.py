@@ -45,9 +45,21 @@ from radar.fund_header import (
 FUND_FORMS = frozenset({"485APOS", "485BPOS", "N-1A", "N-1A/A"})
 _KIND_RANK = {KIND_NEW: 0, KIND_NEW_CLASSES: 1, KIND_EXISTING: 2}
 S1_FORMS = frozenset(
-    {"S-1", "S-1/A"}
-)  # crypto / commodity funds register this way (name-only rows)
-_FUND_NAME = re.compile(r"\b(?:trust|etf|fund)\b", re.IGNORECASE)
+    {"S-1", "S-1/A", "F-1", "F-1/A"}
+)  # 1933 Act spot crypto / commodity ETPs and foreign ETFs register this way (name-only rows)
+_ETF_NAME = re.compile(r"\bETF\b", re.IGNORECASE)
+_TRUST_OR_FUND_NAME = re.compile(r"\b(?:trust|fund)\b", re.IGNORECASE)
+_REIT_EXCLUDE = re.compile(
+    r"\b(?:reit|real\s+estate\s+investment\s+trust|mortgage\s+trust|property\s+trust|"
+    r"equity\s+trust|realty\s+trust)\b",
+    re.IGNORECASE,
+)
+_INCOME_TRUST_RE = re.compile(r"\bincome\s+trust\b", re.IGNORECASE)
+_REAL_ESTATE_HINT_RE = re.compile(
+    r"\b(?:realty|real\s+estate|property|properties|mortgage|housing|hospitality|"
+    r"retail|healthcare|industrial|residential|commercial|reit)\b",
+    re.IGNORECASE,
+)
 
 NASDAQ_TRADED_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqtraded.txt"
 NASDAQ_OTHER_URL = "https://www.nasdaqtrader.com/dynamic/SymDir/otherlisted.txt"
@@ -94,11 +106,29 @@ def _is_no_index_day(e: Exception) -> bool:
     return getattr(getattr(e, "response", None), "status_code", None) in (403, 404)
 
 
+def is_fund_or_etp_name(company: str | None) -> bool:
+    """True for 1933 Act ETP / grantor trust / ETF filer names, excluding REITs.
+
+    Aligned with ``discovery_v2.is_etf_or_etp`` without importing ``workbench`` or ``llm``:
+    matches ``\\bETF\\b`` or ``\\b(trust|fund)\\b`` while excluding real-estate trusts
+    (REIT, Real Estate Investment Trust, Mortgage Trust, Property Trust, Equity Trust,
+    Realty Trust, and real-estate Income Trusts).
+    """
+    name = (company or "").strip()
+    if not name:
+        return False
+    if _REIT_EXCLUDE.search(name):
+        return False
+    if _INCOME_TRUST_RE.search(name) and _REAL_ESTATE_HINT_RE.search(name):
+        return False
+    return _ETF_NAME.search(name) is not None or _TRUST_OR_FUND_NAME.search(name) is not None
+
+
 def keep_filing(f: IndexFiling) -> bool:
-    """The forms the radar reads: the four fund-registration forms, and an S-1 only from a filer named like a fund."""
+    """The forms the radar reads: the four fund-registration forms, and an S-1/F-1 only from an ETP/grantor-trust filer."""
     if f.form in FUND_FORMS:
         return True
-    return f.form in S1_FORMS and _FUND_NAME.search(f.company) is not None
+    return f.form in S1_FORMS and is_fund_or_etp_name(f.company)
 
 
 def public_date_of(h: FundHeader, *, index_filed: date | None = None) -> date:

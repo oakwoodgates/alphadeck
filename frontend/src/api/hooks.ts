@@ -1501,6 +1501,13 @@ export type RadarSpacOut = components["schemas"]["RadarSpacOut"];
 export type SpacEventOut = components["schemas"]["SpacEventOut"];
 export type SpacMatchOut = components["schemas"]["SpacMatchOut"];
 export type SpacAttachOut = components["schemas"]["SpacAttachOut"];
+export type RadarInboxRequest = components["schemas"]["RadarInboxRequest"];
+export type RadarInboxOut = components["schemas"]["RadarInboxOut"];
+export type RadarIposOut = components["schemas"]["RadarIposOut"];
+export type IpoEventOut = components["schemas"]["IpoEventOut"];
+export type IpoMatchOut = components["schemas"]["IpoMatchOut"];
+export type RadarLifecycleOut = components["schemas"]["RadarLifecycleOut"];
+export type RadarLifecycleAlertOut = components["schemas"]["RadarLifecycleAlertOut"];
 
 // The blank-check transition tape: latest version per filing + read-time deal state + per-thesis
 // term matches. Pull-only (#7 — the radar never notifies); the cron feeds it nightly.
@@ -1614,6 +1621,60 @@ export function useFundAttach() {
       qc.invalidateQueries({ queryKey: ["call", v.thesis_id] });
       qc.invalidateQueries({ queryKey: ["display-signals", v.thesis_id] });
       invalidateDashboards(qc);
+    },
+  });
+}
+
+// --- Radar V2: Send to Build Studio Inbox (reversible), New IPOs, and Lifecycle Alerts ---
+
+export function useRadarSendToInbox() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: RadarInboxRequest & { remove?: boolean }) => {
+      const { remove, ...body } = v;
+      const path = remove ? "/radar/remove-from-inbox" : "/radar/send-to-inbox";
+      const { data, error } = await api.POST(path, { body });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (_d, v) => {
+      qc.invalidateQueries({ queryKey: ["radar-spac"] });
+      qc.invalidateQueries({ queryKey: ["radar-funds"] });
+      qc.invalidateQueries({ queryKey: ["fund-launches", v.thesis_id] });
+      qc.invalidateQueries({ queryKey: ["radar-ipos"] });
+      qc.invalidateQueries({ queryKey: ["build-studio", v.thesis_id] });
+      qc.invalidateQueries({ queryKey: ["inbox-counts"] });
+    },
+  });
+}
+
+export function useRadarIpos(opts: { days?: number; matchedOnly?: boolean } = {}) {
+  const days = opts.days ?? 90;
+  const matched_only = opts.matchedOnly ?? true;
+  return useQuery({
+    queryKey: ["radar-ipos", days, matched_only] as const,
+    staleTime: MONITOR_STALE_MS,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/radar/ipos", {
+        params: { query: { days, matched_only } },
+      });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+export function useRadarLifecycle(days = 90) {
+  return useQuery({
+    queryKey: ["radar-lifecycle", days] as const,
+    staleTime: MONITOR_STALE_MS,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/radar/lifecycle", {
+        params: { query: { days } },
+      });
+      if (error) throw error;
+      return data;
     },
   });
 }

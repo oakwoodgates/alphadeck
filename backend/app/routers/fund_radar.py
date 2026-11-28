@@ -68,7 +68,13 @@ def _stage_out(st: fund_stage.FundStage) -> FundStageOut:
     )
 
 
-def _match_out(card: fund_match.CardInput, cm: fund_match.CardMatch) -> FundMatchOut:
+def _match_out(
+    card: fund_match.CardInput,
+    cm: fund_match.CardMatch,
+    *,
+    in_etfs: bool = False,
+    in_inbox: bool = False,
+) -> FundMatchOut:
     th = cm.theme
     return FundMatchOut(
         thesis_id=UUID(card.thesis_id),
@@ -80,6 +86,8 @@ def _match_out(card: fund_match.CardInput, cm: fund_match.CardMatch) -> FundMatc
             FundNameHitOut(ticker=h.ticker, link=h.link, token=h.token, via=h.via)  # type: ignore[arg-type]
             for h in cm.names
         ],
+        in_etfs=in_etfs,
+        in_inbox=in_inbox,
     )
 
 
@@ -168,13 +176,57 @@ def _facts_token(conn: psycopg.Connection) -> tuple:
     return (r["a"], r["b"], r["c"])
 
 
-def _cards_token(conn: psycopg.Connection) -> tuple:
+def _cards_token(conn: psycopg.Connection, workspace: UUID) -> tuple:
     with conn.cursor() as cur:
-        cur.execute("""SELECT (SELECT count(*) FROM thesis) AS n,
-                      (SELECT max(updated_at) FROM thesis) AS u,
-                      (SELECT max(taken_at) FROM basket_snapshot) AS s""")
+        cur.execute(
+            """SELECT (SELECT count(*) FROM thesis WHERE tenant_id = %s) AS n,
+                      (SELECT max(updated_at) FROM thesis WHERE tenant_id = %s) AS u,
+                      (SELECT max(taken_at) FROM basket_snapshot WHERE tenant_id = %s) AS s,
+                      (SELECT count(*) FROM thesis_candidate WHERE tenant_id = %s) AS cn,
+                      (SELECT max(updated_at) FROM thesis_candidate WHERE tenant_id = %s) AS cu""",
+            (workspace, workspace, workspace, workspace, workspace),
+        )
         r = cur.fetchone()
-    return (r["n"], r["u"], r["s"])
+    return (r["n"], r["u"], r["s"], r["cn"], r["cu"])
+
+
+def _inbox_index_for_workspace(
+    conn: psycopg.Connection, workspace: UUID
+) -> dict[UUID, tuple[set[str], set[str]]]:
+    """Per-thesis ``(upper_tickers, lower_company_names)`` currently queued in Build Studio Inbox
+    (``state IN ('inbox', 'unresolved')``) so each matched fund row reflects live toggle state."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT thesis_id, ticker, company_name
+            FROM thesis_candidate
+            WHERE tenant_id = %s
+              AND state IN ('inbox', 'unresolved')
+            """,
+            (workspace,),
+        )
+        out: dict[UUID, tuple[set[str], set[str]]] = {}
+        for row in cur.fetchall():
+            tickers, names = out.setdefault(row["thesis_id"], (set(), set()))
+            t = (row.get("ticker") or "").strip().upper()
+            if t:
+                tickers.add(t)
+            n = (row.get("company_name") or "").strip().lower()
+            if n:
+                names.add(n)
+    return out
+
+
+def _fund_is_in_inbox(
+    launch: fund_stage.FundLaunch,
+    inbox_entry: tuple[set[str], set[str]] | None,
+) -> bool:
+    if inbox_entry is None:
+        return False
+    tickers, names = inbox_entry
+    if any(s.strip().upper() in tickers for s in launch.symbols):
+        return True
+    return launch.name.strip().lower() in names
 
 
 def _facts(
@@ -197,8 +249,8 @@ def _tape(
 ) -> tuple[list[FundFilingOut], FundTapeCountsOut]:
     """The whole-window tape (every filing, matched or not) and its counts; the route trims to matched_only."""
     today = market_today()
-    key = (today, days, include_private)
-    token = (_facts_token(conn), _cards_token(conn))
+    key = (workspace, today, days, include_private)
+    token = (_facts_token(conn), _cards_token(conn, workspace))
     with _CACHE_LOCK:
         hit = _TAPES.get(key)
         if hit is not None and hit[0] == token:
@@ -210,10 +262,23 @@ def _tape(
     held = [lc for lc in window if lc.private_to_public]
     shown = window if include_private else [lc for lc in window if not lc.private_to_public]
 
+    theses = thesis_repo.list_all(conn, workspace=workspace)
+    etfs_by_tid = {t.id: _etfs_symbols(conn, t) for t in theses}
+    inbox_by_tid = _inbox_index_for_workspace(conn, workspace)
+
     matches: dict[str, list[FundMatchOut]] = {}
-    for card in card_inputs(conn, thesis_repo.list_all(conn, workspace=workspace)):
+    for card in card_inputs(conn, theses):
+        tid = UUID(card.thesis_id)
+        card_etfs = etfs_by_tid.get(tid, set())
+        card_inbox = inbox_by_tid.get(tid)
         for cm in fund_match.match_launches(shown, card):
-            matches.setdefault(cm.launch.key, []).append(_match_out(card, cm))
+            in_etfs = bool(
+                card_etfs and any(s.strip().upper() in card_etfs for s in cm.launch.symbols)
+            )
+            in_inbox = _fund_is_in_inbox(cm.launch, card_inbox)
+            matches.setdefault(cm.launch.key, []).append(
+                _match_out(card, cm, in_etfs=in_etfs, in_inbox=in_inbox)
+            )
 
     filings = _filings(shown, matches)
     matched_funds = sum(1 for lc in shown if matches.get(lc.key))
@@ -312,14 +377,26 @@ def read_fund_launches(
             activity[lc.key] = max(inside)
             window.append(lc)
     card = card_inputs(conn, [thesis])[0]
+    card_etfs = _etfs_symbols(conn, thesis)
+    card_inbox = (
+        _inbox_index_for_workspace(conn, thesis.tenant_id).get(thesis.id)
+        if thesis.tenant_id is not None
+        else None
+    )
     matches: dict[str, list[FundMatchOut]] = {}
     for cm in fund_match.match_launches(window, card):
-        matches.setdefault(cm.launch.key, []).append(_match_out(card, cm))
+        in_etfs_m = bool(
+            card_etfs and any(s.strip().upper() in card_etfs for s in cm.launch.symbols)
+        )
+        in_inbox_m = _fund_is_in_inbox(cm.launch, card_inbox)
+        matches.setdefault(cm.launch.key, []).append(
+            _match_out(card, cm, in_etfs=in_etfs_m, in_inbox=in_inbox_m)
+        )
 
     filings = _filings(
         window,
         matches,
-        in_etfs=_etfs_symbols(conn, thesis),
+        in_etfs=card_etfs,
         only_matched_funds=True,
         activity=activity,
     )
