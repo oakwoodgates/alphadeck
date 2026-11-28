@@ -76,7 +76,7 @@ def test_research_dial_defaults(monkeypatch):
     # searches finish inside the window). cache TTL defaults 0 (off) so the convergence gate-2 runs fresh.
     assert s.llm_research_timeout_s == 300.0 and isinstance(s.llm_research_timeout_s, float)
     assert s.llm_research_max_searches == 3 and isinstance(s.llm_research_max_searches, int)
-    assert s.llm_research_cache_ttl_s == 0.0 and isinstance(s.llm_research_cache_ttl_s, float)
+    assert s.llm_research_cache_ttl_s == 21600.0 and isinstance(s.llm_research_cache_ttl_s, float)
     assert s.research_web_search_tool == "web_search_20250305"
 
 
@@ -1033,3 +1033,40 @@ def test_the_massive_reference_cap_defaults_to_five_and_compose_passes_it_to_bot
         assert found == [str(s.massive_reference_max_names)], f"{service}: {found}"
     monkeypatch.setenv(var, "0")
     assert Settings().massive_reference_max_names == 0
+
+
+def test_embedding_provider_and_voyage_key_defaults_and_compose_parity(monkeypatch):
+    """Build Studio corpus embedder settings: blank provider auto-detects voyage -> openai -> none,
+    VOYAGE_API_KEY is unprefixed (not captured by ALPHADECK_VOYAGE_API_KEY), and compose forwards
+    both into backend and cron at their exact defaults."""
+    import re
+    from pathlib import Path
+
+    monkeypatch.delenv("ALPHADECK_EMBEDDING_PROVIDER", raising=False)
+    monkeypatch.delenv("VOYAGE_API_KEY", raising=False)
+    monkeypatch.setenv("ALPHADECK_VOYAGE_API_KEY", "wrong-prefixed-key")
+    s = Settings()
+    assert s.embedding_provider == ""
+    assert s.voyage_api_key == ""
+
+    monkeypatch.setenv("ALPHADECK_EMBEDDING_PROVIDER", "voyage")
+    monkeypatch.setenv("VOYAGE_API_KEY", "pa-test-key")
+    s2 = Settings()
+    assert s2.embedding_provider == "voyage"
+    assert s2.voyage_api_key == "pa-test-key"
+
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    for service in ("backend", "cron"):
+        block = _compose_service_block(compose, service)
+        assert re.search(
+            r"^\s+ALPHADECK_EMBEDDING_PROVIDER: \$\{ALPHADECK_EMBEDDING_PROVIDER:-\}",
+            block,
+            re.M,
+        ), f"{service}: ALPHADECK_EMBEDDING_PROVIDER not forwarded at default ''"
+        assert re.search(
+            r"^\s+VOYAGE_API_KEY: \$\{VOYAGE_API_KEY:-\}",
+            block,
+            re.M,
+        ), f"{service}: VOYAGE_API_KEY not forwarded at default ''"

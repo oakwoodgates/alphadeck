@@ -1,16 +1,34 @@
-import { Link, useSearchParams } from "react-router";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { useTheses } from "../../api/hooks";
+import { BlueprintWizard } from "../../build/BlueprintWizard";
 import { Cockpit } from "../../cockpit/Cockpit";
-import { ASOF, NAME, RAIL, THESIS, railOpenFrom, workbenchPath } from "../../nav";
+import {
+  ASOF,
+  NAME,
+  RAIL,
+  TAB,
+  THESIS,
+  homePath,
+  newThesisPath,
+  playbookPath,
+  railOpenFrom,
+  thesisTabFrom,
+  upgradeThesisPath,
+  validAsof,
+  type ThesisTab,
+} from "../../nav";
 import type { DashboardProps } from "../registry";
 
 // The Cockpit as a core dashboard (docs/DASHBOARDS.md, docs/dashboards/cockpit.md, docs/BOARD.md):
 // a thin wrapper matching BoardDashboard.tsx so Cockpit itself stays router-free in frontend/src/cockpit/
 // with its own tests. DashboardShell draws AppHeader (nav + as-of dial); this wrapper owns the URL-backed
-// view dials (?thesis=, ?name=, ?rail=0) and feeds the active thesis list to the top switcher dropdown.
+// view dials (?thesis=, ?name=, ?rail=0, ?tab=build) and feeds the active thesis list to the top switcher.
 
 export default function CockpitDashboard({ asof }: DashboardProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const here = location.pathname + location.search;
   const thesesQ = useTheses();
   const theses = thesesQ.data ?? [];
   const [searchParams, setSearchParams] = useSearchParams();
@@ -20,8 +38,11 @@ export default function CockpitDashboard({ asof }: DashboardProps) {
   // the first active thesis in workspace list order (never ranks theses, invariant #4).
   const activeThesisId = rawThesis || theses[0]?.id || "";
 
+  const asofParam = validAsof(searchParams.get(ASOF));
   const selectedName = searchParams.get(NAME);
   const railOpen = railOpenFrom(searchParams.get(RAIL));
+  const tab = thesisTabFrom(searchParams.get(TAB));
+  const creating = searchParams.get("new") === "1";
 
   const setAsof = (v: string) =>
     setSearchParams(
@@ -55,25 +76,62 @@ export default function CockpitDashboard({ asof }: DashboardProps) {
       { replace: true },
     );
 
-  const onSwitchThesis = (id: string, nameKey?: string | null) =>
+  const onTabChange = (nextTab: ThesisTab) =>
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        next.set(THESIS, id);
-        if (nameKey) next.set(NAME, nameKey);
-        else next.delete(NAME);
+        if (nextTab === "build") {
+          next.set(TAB, "build");
+        } else {
+          next.delete(TAB);
+          next.delete("new");
+        }
         return next;
       },
       { replace: true },
     );
 
+  const onSwitchThesis = (id: string, opts?: { nameKey?: string | null; nextTab?: ThesisTab }) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set(THESIS, id);
+        if (opts?.nameKey) next.set(NAME, opts.nameKey);
+        else next.delete(NAME);
+        if (opts?.nextTab === "build") next.set(TAB, "build");
+        else if (opts?.nextTab === "monitor") next.delete(TAB);
+        next.delete("new");
+        return next;
+      },
+      { replace: true },
+    );
+
+  const onNewThesis = () => navigate(newThesisPath(asofParam), { state: { from: here } });
+
+  const onOpenPlaybook = (playbookId: string) => navigate(playbookPath(playbookId, asofParam));
+
+  const handleCreated = (result: { primaryThesisId: string; playbookId?: string | null }) => {
+    if (result.playbookId) {
+      navigate(playbookPath(result.playbookId, asofParam));
+      return;
+    }
+    if (result.primaryThesisId) {
+      onSwitchThesis(result.primaryThesisId, { nextTab: "build" });
+      return;
+    }
+    navigate(homePath(asofParam));
+  };
+
+  if (creating) return <Navigate to={newThesisPath(asofParam)} replace />;
   if (thesesQ.isLoading) return <div className="dash-note">Loading theses…</div>;
   if (!activeThesisId) {
     return (
-      <div className="col-empty board-empty">
-        No cards yet. Create your first thesis in the{" "}
-        <Link to={workbenchPath(null)}>Workbench (+ New thesis)</Link>.
-      </div>
+      <BlueprintWizard
+        layout="page"
+        mode="create"
+        onCreated={handleCreated}
+        onClose={() => navigate(homePath(asofParam))}
+      />
     );
   }
 
@@ -88,8 +146,15 @@ export default function CockpitDashboard({ asof }: DashboardProps) {
       onSelectName={onSelectName}
       railOpen={railOpen}
       onRailChange={onRailChange}
-      onSwitchThesis={(id) => onSwitchThesis(id)}
-      onSelectThesis={(id, nameKey) => onSwitchThesis(id, nameKey)}
+      tab={tab}
+      onTabChange={onTabChange}
+      onOpenPlaybook={onOpenPlaybook}
+      onNewThesis={onNewThesis}
+      onUpgradeBlueprint={() =>
+        navigate(upgradeThesisPath(activeThesisId, asofParam), { state: { from: here } })
+      }
+      onSwitchThesis={(id, nextTab) => onSwitchThesis(id, { nextTab })}
+      onSelectThesis={(id, nameKey) => onSwitchThesis(id, { nameKey })}
     />
   );
 }

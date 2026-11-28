@@ -14,11 +14,14 @@ import { Admin } from "./admin/Admin";
 import { CompanyFacts } from "./admin/CompanyFacts";
 import { AppHeader } from "./AppHeader";
 import { onUnauthorized } from "./api/authEvents";
+import { useBuildStudio } from "./api/buildHooks";
 import { useClock, useMe, useTheses } from "./api/hooks";
 import { LoginPage } from "./auth/LoginPage";
 import { MeProvider, StewardsOnly, useIsSteward } from "./auth/me";
 import { loginPath } from "./auth/next";
 import { Backtest } from "./backtest/Backtest";
+import { BlueprintWizard } from "./build/BlueprintWizard";
+import { PlaybooksPage } from "./build/PlaybooksPage";
 import { browserClock, clockFromServer, ClockProvider, useAppClock } from "./clock";
 import { Cockpit } from "./cockpit/Cockpit";
 import { DashboardShell } from "./dashboards/DashboardShell";
@@ -30,20 +33,28 @@ import {
   NAME,
   RAIL,
   RUN,
+  TAB,
+  buildPath,
   dashboardsPath,
   editionFrom,
   homePath,
+  newThesisPath,
+  playbookPath,
+  playbooksPath,
   railOpenFrom,
   settingsPath,
   thesisPath,
+  thesisTabFrom,
+  upgradeThesisPath,
   validAsof,
+  type ThesisTab,
 } from "./nav";
 import { ConsentPage } from "./oauth/ConsentPage";
 import { Radar } from "./radar/Radar";
 import { Scoreboard } from "./scoreboard/Scoreboard";
 import { isSettingsTab, SETTINGS_DEFAULT_TAB } from "./settings/registry";
 import { SettingsPage } from "./settings/SettingsPage";
-import { Workbench } from "./workbench/Workbench";
+import { ETFS, isSilentLink } from "./workbench/useChainDraft";
 
 // App is the routing shell: each route wrapper below translates the URL (path + params) into the
 // pages' existing callback-prop contracts, so the pages themselves stay router-free. The history
@@ -146,12 +157,31 @@ function BacktestRoute() {
 }
 
 function WorkbenchRoute() {
-  const { asof, setAsof } = useAsof();
+  const { asofParam } = useAsof();
+  return <Navigate to={buildPath(asofParam)} replace />;
+}
+
+function PlaybooksRoute() {
+  const navigate = useNavigate();
+  const here = useHere();
+  const { playbookId } = useParams();
+  const { asof, asofParam, setAsof } = useAsof();
   return (
-    <Workbench
-      header={<AppHeader current="workbench" asof={asof} onAsofChange={setAsof} />}
-      asof={asof}
-    />
+    <div className="dash-shell">
+      <AppHeader current="playbooks" asof={asof} onAsofChange={setAsof} />
+      <PlaybooksPage
+        playbookId={playbookId ?? null}
+        asof={asof}
+        onOpenPlaybook={(id) =>
+          navigate(id ? playbookPath(id, asofParam) : playbooksPath(asofParam))
+        }
+        onSelectThesis={(id, nextTab) =>
+          navigate(thesisPath(id, { asof: asofParam, tab: nextTab ?? null }), {
+            state: { from: here },
+          })
+        }
+      />
+    </div>
   );
 }
 
@@ -225,16 +255,18 @@ function DashboardRoute({ home = false }: { home?: boolean }) {
   const navigate = useNavigate();
   const here = useHere();
   const params = useParams();
+  const [searchParams] = useSearchParams();
   const slug = home ? HOME_DASHBOARD : params.slug;
   const { asof, asofParam, setAsof } = useAsof();
   // The registry (dashboards/registry.ts) is the only list: a slug it does not name (a cut dashboard, a
   // typo) lands on the index, keeping the operator's as-of.
   const entry = DASHBOARDS.find((d) => d.slug === slug);
   if (!entry) return <Navigate to={dashboardsPath(asofParam)} replace />;
+  const isCockpitBuild = slug === "cockpit" && thesisTabFrom(searchParams.get(TAB)) === "build";
   return (
     <DashboardShell
       entry={entry}
-      navKey={home ? "home" : "dashboards"}
+      navKey={home ? "home" : isCockpitBuild ? "build" : "dashboards"}
       asof={asof}
       onAsofChange={setAsof}
       onSelectThesis={(id, nameKey) =>
@@ -246,9 +278,140 @@ function DashboardRoute({ home = false }: { home?: boolean }) {
   );
 }
 
+function NewThesisRoute() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { asof, asofParam, setAsof } = useAsof();
+  const from = (location.state as { from?: string } | null)?.from;
+
+  const handleCreated = (result: { primaryThesisId: string; playbookId?: string | null }) => {
+    if (result.playbookId) {
+      navigate(playbookPath(result.playbookId, asofParam));
+      return;
+    }
+    if (result.primaryThesisId) {
+      navigate(thesisPath(result.primaryThesisId, { asof: asofParam, tab: "build" }));
+      return;
+    }
+    navigate(homePath(asofParam));
+  };
+
+  return (
+    <div className="dash-shell">
+      <AppHeader current="build" asof={asof} onAsofChange={setAsof} />
+      <BlueprintWizard
+        layout="page"
+        mode="create"
+        onCreated={handleCreated}
+        onClose={() => navigate(from ?? homePath(asofParam))}
+      />
+    </div>
+  );
+}
+
+function UpgradeThesisRoute() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { thesisId } = useParams();
+  const { asof, asofParam, setAsof } = useAsof();
+  const from = (location.state as { from?: string } | null)?.from;
+  const studioQ = useBuildStudio(thesisId ?? "", asof);
+
+  if (!thesisId) return <Navigate to={homePath(asofParam)} replace />;
+
+  const backTarget = from ?? thesisPath(thesisId, { asof: asofParam, tab: "build" });
+
+  if (studioQ.isLoading && !studioQ.data) {
+    return (
+      <div className="dash-shell">
+        <AppHeader current="build" asof={asof} onAsofChange={setAsof} />
+        <div className="center-note">Loading thesis blueprint…</div>
+      </div>
+    );
+  }
+
+  const studio = studioQ.data;
+  const thesis = studio?.thesis;
+  if (studioQ.isError || !studio || !thesis) {
+    return (
+      <div className="dash-shell">
+        <AppHeader current="build" asof={asof} onAsofChange={setAsof} />
+        <div className="center-note err">
+          Couldn&apos;t load thesis for blueprint upgrade.{" "}
+          <button type="button" className="bs-btn ghost sm" onClick={() => navigate(backTarget)}>
+            ← Back
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const candidates = studio.candidates ?? [];
+  const basketCandidates = candidates.filter(
+    (c) => c.state === "voting" || c.state === "silent",
+  );
+  const votingTickers = Array.from(
+    new Set(
+      basketCandidates.length > 0
+        ? basketCandidates
+            .filter((c) => c.state === "voting" && c.ticker)
+            .map((c) => c.ticker as string)
+        : (thesis.basket ?? [])
+            .filter((m) => m.ticker && !isSilentLink(m.segment))
+            .map((m) => m.ticker),
+    ),
+  ).slice(0, 20);
+
+  const etfTickers = Array.from(
+    new Set(
+      basketCandidates.length > 0
+        ? basketCandidates
+            .filter(
+              (c) =>
+                c.ticker &&
+                (c.instrument_kind === "etf" || (c.segments ?? []).includes(ETFS)),
+            )
+            .map((c) => c.ticker as string)
+        : (thesis.basket ?? [])
+            .filter((m) => m.ticker && m.segment === ETFS)
+            .map((m) => m.ticker),
+    ),
+  ).slice(0, 20);
+
+  const seedTerms = (studio.terms ?? []).slice(0, 50).map((t) => t.term);
+
+  const handleCreated = (result: { primaryThesisId: string; playbookId?: string | null }) => {
+    if (result.playbookId) {
+      navigate(playbookPath(result.playbookId, asofParam));
+      return;
+    }
+    navigate(thesisPath(result.primaryThesisId || thesisId, { asof: asofParam, tab: "build" }));
+  };
+
+  return (
+    <div className="dash-shell">
+      <AppHeader current="build" asof={asof} onAsofChange={setAsof} />
+      <BlueprintWizard
+        key={thesisId}
+        layout="page"
+        mode="upgrade"
+        existingThesisId={thesisId}
+        initialName={thesis.name}
+        initialNarrative={thesis.narrative}
+        initialAnchorTickers={votingTickers}
+        initialAnchorEtfs={etfTickers}
+        initialSeedTerms={seedTerms}
+        onCreated={handleCreated}
+        onClose={() => navigate(backTarget)}
+      />
+    </div>
+  );
+}
+
 function CockpitRoute() {
   const navigate = useNavigate();
   const location = useLocation();
+  const here = useHere();
   const { thesisId } = useParams();
   const { asof, asofParam, setAsof } = useAsof();
   const thesesQ = useTheses();
@@ -258,6 +421,8 @@ function CockpitRoute() {
   // still walks pages, and browsing names never spams history).
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedName = searchParams.get(NAME);
+  const tab = thesisTabFrom(searchParams.get(TAB));
+  const creating = searchParams.get("new") === "1";
   const onSelectName = (key: string | null) =>
     setSearchParams(
       (prev) => {
@@ -282,16 +447,46 @@ function CockpitRoute() {
       },
       { replace: true },
     );
+  const onTabChange = (nextTab: ThesisTab) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (nextTab === "build") {
+          next.set(TAB, "build");
+        } else {
+          next.delete(TAB);
+          next.delete("new");
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  if (creating) return <Navigate to={newThesisPath(asofParam)} replace />;
   if (!thesisId) return <Navigate to="/" replace />;
   const from = (location.state as { from?: string } | null)?.from;
-  const switchTo = (id: string, nameKey?: string | null) => {
-    const base = thesisPath(id, { asof: asofParam, name: nameKey ?? null });
+  const switchTo = (id: string, opts?: { nameKey?: string | null; nextTab?: ThesisTab }) => {
+    const effectiveTab = opts?.nextTab ?? tab;
+    const base = thesisPath(id, {
+      asof: asofParam,
+      name: opts?.nameKey ?? null,
+      tab: effectiveTab,
+    });
     const url = railOpen ? base : `${base}${base.includes("?") ? "&" : "?"}${RAIL}=0`;
     navigate(url, { state: { from } });
   };
+  const onOpenPlaybook = (playbookId: string) => navigate(playbookPath(playbookId, asofParam));
+  const onNewThesis = () => navigate(newThesisPath(asofParam), { state: { from: here } });
+  const onUpgradeBlueprint = () =>
+    navigate(upgradeThesisPath(thesisId, asofParam), { state: { from: here } });
   return (
     <Cockpit
-      header={<AppHeader current="dashboards" asof={asof} onAsofChange={setAsof} />}
+      header={
+        <AppHeader
+          current={tab === "build" ? "build" : "dashboards"}
+          asof={asof}
+          onAsofChange={setAsof}
+        />
+      }
       embedded
       thesisId={thesisId}
       theses={theses}
@@ -302,8 +497,13 @@ function CockpitRoute() {
       onSelectName={onSelectName}
       railOpen={railOpen}
       onRailChange={onRailChange}
-      onSwitchThesis={(id) => switchTo(id)}
-      onSelectThesis={(id, nameKey) => switchTo(id, nameKey)}
+      tab={tab}
+      onTabChange={onTabChange}
+      onOpenPlaybook={onOpenPlaybook}
+      onNewThesis={onNewThesis}
+      onUpgradeBlueprint={onUpgradeBlueprint}
+      onSwitchThesis={(id, nextTab) => switchTo(id, { nextTab })}
+      onSelectThesis={(id, nameKey) => switchTo(id, { nameKey })}
     />
   );
 }
@@ -373,6 +573,8 @@ function AppRoutes() {
     <Routes>
       <Route path="/" element={<DashboardRoute home />} />
       <Route path="/workbench" element={<WorkbenchRoute />} />
+      <Route path="/playbooks" element={<PlaybooksRoute />} />
+      <Route path="/playbooks/:playbookId" element={<PlaybooksRoute />} />
       <Route path="/scoreboard" element={<ScoreboardRoute />} />
       <Route path="/backtest" element={<BacktestRoute />} />
       <Route path="/admin" element={<AdminRoute />} />
@@ -384,6 +586,8 @@ function AppRoutes() {
       <Route path="/oauth/consent/:consentId" element={<ConsentRoute />} />
       <Route path="/dashboards" element={<DashboardsIndexRoute />} />
       <Route path="/dashboards/:slug" element={<DashboardRoute />} />
+      <Route path="/thesis/new" element={<NewThesisRoute />} />
+      <Route path="/thesis/:thesisId/upgrade" element={<UpgradeThesisRoute />} />
       <Route path="/thesis/:thesisId" element={<CockpitRoute />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

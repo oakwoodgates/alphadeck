@@ -22,10 +22,12 @@ from app.schemas_api import (
     SpacMatchOut,
 )
 from domain.enums import Authorship
+from domain.scopes import DATA_TENANT_ID
 from domain.thesis import BasketMember, Thesis
 from radar import repo
 from radar.state import StateEvent, deal_state
-from repositories import thesis_repo
+from repositories import candidate_repo, thesis_repo
+from repositories.candidate_repo import CandidateUpsert
 from securities import master
 
 router = APIRouter(prefix="/radar", tags=["radar"])
@@ -151,13 +153,14 @@ def spac_attach(
     thesis, sid, ticker = _resolve_attach_target(conn, req, workspace=workspace)
     if any(m.security_id == sid for m in thesis.basket):
         return SpacAttachOut(thesis_id=thesis.id, security_id=sid, ticker=ticker, already=True)
+    surfaced = repo.matched_terms_for(
+        conn, req.cik.zfill(10), thesis.id, tenant_id=thesis.tenant_id
+    )
     member = BasketMember(
         ticker=ticker,
         role="—",
         security_id=sid,
-        surfaced_terms=repo.matched_terms_for(
-            conn, req.cik.zfill(10), thesis.id, tenant_id=thesis.tenant_id
-        ),
+        surfaced_terms=surfaced,
         authored_by=Authorship.OPERATOR_SET,
     )
     updated = thesis.model_copy(update={"basket": [*thesis.basket, member]})
@@ -169,6 +172,35 @@ def spac_attach(
         company_ids_after={m.security_id for m in updated.basket if m.security_id},
     )
     thesis_repo.upsert(conn, updated)
+    # Keep Build Studio's durable thesis_candidate table in sync with Radar attach clicks.
+    sec = master.get_many(conn, [sid], tenant_id=DATA_TENANT_ID).get(sid)
+    candidate_repo.upsert_candidates(
+        conn,
+        thesis.id,
+        workspace,
+        [
+            CandidateUpsert(
+                security_id=sid,
+                ticker=ticker,
+                company_name=(sec.name if sec is not None and sec.name else ticker),
+                state="voting",
+                triage_tier=2,
+                discovery_sources=["spac_radar"],
+                matched_terms=surfaced,
+                evidence_json={"badges": ["SPAC DA"]},
+                seen_by_user=True,
+            )
+        ],
+    )
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE thesis_candidate
+            SET state = 'voting', seen_by_user = true, updated_at = now()
+            WHERE thesis_id = %s AND tenant_id = %s AND security_id = %s AND state <> 'voting'
+            """,
+            (thesis.id, workspace, sid),
+        )
     conn.commit()
     ingest, onboarding = start_member_load(conn, user, thesis.id, {sid})
     return SpacAttachOut(
@@ -195,5 +227,18 @@ def spac_detach(
     if len(kept) == len(thesis.basket):
         return SpacAttachOut(thesis_id=thesis.id, security_id=sid, ticker=ticker, removed=False)
     thesis_repo.upsert(conn, thesis.model_copy(update={"basket": kept}))
+    # Mirror detach onto Build Studio's durable candidate row (reversible: back to Inbox).
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE thesis_candidate
+            SET state = 'inbox', seen_by_user = true, updated_at = now()
+            WHERE thesis_id = %s
+              AND tenant_id = %s
+              AND security_id = %s
+              AND state IN ('voting', 'silent')
+            """,
+            (thesis.id, workspace, sid),
+        )
     conn.commit()
     return SpacAttachOut(thesis_id=thesis.id, security_id=sid, ticker=ticker, removed=True)

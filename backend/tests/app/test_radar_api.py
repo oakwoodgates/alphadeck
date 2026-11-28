@@ -11,7 +11,7 @@ from db.session import DEFAULT_TENANT_ID
 from domain.scopes import WORKSPACE_ANY
 from domain.thesis import Thesis
 from radar import repo
-from repositories import thesis_repo
+from repositories import candidate_repo, thesis_repo
 
 # Option (b), INVARIANTS.md §13: "today" is the `pinned_today` fixture (tests/conftest.py), the PRODUCTION
 # clock pinned for the test, so these test dates and the tape's request-time window
@@ -130,6 +130,12 @@ def test_attach_is_operator_set_idempotent_and_reversible(client, db, pinned_tod
     assert member.segment is None  # un-characterized all the way through the spine (item F)
     assert member.authored_by.value == "operator_set"  # the CLICK is the operator's decision (#10)
     assert member.surfaced_terms == ["psilocybin"]  # provenance frozen from the stored match
+    # Build Studio's durable thesis_candidate row stays in sync with Radar attach
+    cand = candidate_repo.get_candidate_by_security(db, t.id, sid, DEFAULT_TENANT_ID)
+    assert cand is not None
+    assert cand.state == "voting"
+    assert "spac_radar" in cand.discovery_sources
+    assert "psilocybin" in cand.matched_terms
 
     # idempotent second attach — no duplicate member
     r2 = client.post("/radar/spac/attach", json=payload).json()
@@ -140,10 +146,17 @@ def test_attach_is_operator_set_idempotent_and_reversible(client, db, pinned_tod
     body = client.get("/radar/spac").json()
     assert body["events"][0]["in_basket_of"] == [str(t.id)]
 
-    # detach = the visible inverse (#1) — back to the prior state
+    # detach = the visible inverse (#1) — back to the prior state (and Build Studio Inbox)
     r3 = client.post("/radar/spac/detach", json=payload).json()
     assert r3["removed"] is True
     assert thesis_repo.get(db, t.id, workspace=WORKSPACE_ANY).basket == []
+    cand_after = candidate_repo.get_candidate_by_security(db, t.id, sid, DEFAULT_TENANT_ID)
+    assert cand_after is not None and cand_after.state == "inbox"
+    studio_after = client.get(f"/build/theses/{t.id}/studio").json()
+    assert studio_after["counts"]["voting"] == 0
+    assert studio_after["counts"]["inbox"] == 1
+    assert studio_after["candidates"][0]["sub_tier"] == "2a"
+    assert "SPAC DA" in studio_after["candidates"][0]["badges"]
     # detach again: idempotent no-op
     assert client.post("/radar/spac/detach", json=payload).json()["removed"] is False
 

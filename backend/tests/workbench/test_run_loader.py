@@ -7,7 +7,8 @@ from __future__ import annotations
 import json
 from uuid import uuid4
 
-from workbench.run_loader import list_runs, read_run
+from workbench.draft_run_log import write_build_discovery_run_log
+from workbench.run_loader import list_build_runs, list_runs, read_build_run, read_run
 
 
 def _write(base, tid, run_id, *, placements=1, segments=1, written_at="2026-07-06T12:00:00+00:00"):
@@ -67,3 +68,52 @@ def test_read_run_traversal_is_none(tmp_path):
     )
     assert read_run(tid, "../secret", base_dir=tmp_path) is None
     assert read_run(tid, "../../etc/passwd", base_dir=tmp_path) is None
+
+
+def test_build_run_loader_lists_v1_and_v2_while_legacy_skips_v2(tmp_path):
+    from domain.enums import TermTier
+    from domain.thesis import TermSetEntry, Thesis
+
+    tid = uuid4()
+    _write(tmp_path, tid, "20260706T100000Z-v1a", placements=3, segments=2)
+
+    thesis = Thesis(
+        id=tid,
+        name="Crypto Infra",
+        narrative="Crypto infrastructure",
+        term_set=[TermSetEntry(term="staking", tier=TermTier.SIGNAL)],
+    )
+    v2_path = write_build_discovery_run_log(
+        thesis,
+        job_id="v2job",
+        terms=thesis.term_set,
+        candidates=[{"security_id": str(uuid4()), "ticker": "COIN", "state": "inbox"}],
+        report={"tier1_count": 1},
+        scope_segment="Custody",
+        base_dir=tmp_path,
+    )
+    assert v2_path is not None
+    v2_id = v2_path.stem
+
+    # Legacy list_runs / read_run skip build_studio_v2 cleanly
+    legacy_runs = list_runs(tid, base_dir=tmp_path)
+    assert [r["run_id"] for r in legacy_runs] == ["20260706T100000Z-v1a"]
+    assert read_run(tid, v2_id, base_dir=tmp_path) is None
+
+    # Build Studio list_build_runs sees BOTH v2 and v1 newest-first
+    all_runs = list_build_runs(tid, base_dir=tmp_path)
+    assert [r["run_id"] for r in all_runs] == [v2_id, "20260706T100000Z-v1a"]
+    assert all_runs[0]["format"] == "v2"
+    assert all_runs[0]["candidate_count"] == 1
+    assert all_runs[0]["term_count"] == 1
+    assert all_runs[0]["scope_segment"] == "Custody"
+    assert all_runs[1]["format"] == "v1"
+    assert all_runs[1]["candidate_count"] == 3
+    assert all_runs[1]["scope_segment"] is None
+
+    # read_build_run normalizes format and blocks traversal
+    v2_data = read_build_run(tid, v2_id, base_dir=tmp_path)
+    assert v2_data is not None and v2_data["format"] == "v2"
+    v1_data = read_build_run(tid, "20260706T100000Z-v1a", base_dir=tmp_path)
+    assert v1_data is not None and v1_data["format"] == "v1"
+    assert read_build_run(tid, "../secret", base_dir=tmp_path) is None

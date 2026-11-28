@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("mcp")
 
 from agent_tools.errors import ToolFailure  # noqa: E402
-from agent_tools.resolve import check_asof, match_thesis  # noqa: E402
+from agent_tools.resolve import check_asof, match_playbook, match_thesis  # noqa: E402
 from tests.agent_tools import fixtures as fx  # noqa: E402
 
 THESES = [
@@ -72,3 +72,22 @@ def test_asof_passes_through_as_given_and_rejects_a_bad_date():
         with pytest.raises(ToolFailure) as exc:
             check_asof(bad)
         assert code(exc) == "invalid_arguments"
+
+
+def test_match_playbook_resolves_uuid_or_exact_name_and_lists_available_on_miss():
+    pbs = [
+        {"id": fx.uid("pb", 0), "name": "Playbook 01 Alpha"},
+        {"id": fx.uid("pb", 1), "name": "Playbook 02 Beta"},
+    ]
+    assert match_playbook(pbs, pbs[0]["id"].upper()) == pbs[0]
+    assert match_playbook(pbs, "  playbook 02 beta ") == pbs[1]
+    with pytest.raises(ToolFailure) as exc:
+        match_playbook(pbs, "Playbook 99")
+    assert code(exc) == "invalid_arguments"
+    assert "Playbook 01 Alpha" in exc.value.message
+    with pytest.raises(ToolFailure) as exc:
+        match_playbook(pbs, fx.uid("pb", 99))
+    assert code(exc) == "invalid_arguments"
+    with pytest.raises(ToolFailure) as exc:
+        match_playbook([], "any")
+    assert code(exc) == "invalid_arguments" and "No playbooks exist" in exc.value.message

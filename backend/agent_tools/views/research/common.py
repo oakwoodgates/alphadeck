@@ -34,6 +34,10 @@ class ResearchRequest:
     fact: str | None = None
     reason: str | None = None
     pen: str | None = None
+    sub_tier: str | None = None
+    state: str | None = None
+    playbook: str | None = None
+    include_archived: bool = False
 
 
 def header(req: ResearchRequest) -> dict[str, Any]:

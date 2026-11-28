@@ -65,6 +65,8 @@ Each tool's description (served at `tools/list`) is its contract; this is the in
 | `get_discovery` | `thesis`, `run`, `section`, `status`, `segment`, `t`, `cursor` | `/workbench/theses/{id}/runs[/{run}]` | `read` |
 | `get_extract` | `t`, `thesis`, `section`, `fact`, `cursor` | `/workbench/securities/{id}/extract` | `read` |
 | `get_onboarding` | `thesis`, `section`, `cursor` | `/workbench/theses/{id}/onboarding` | `read` |
+| `get_build_studio` | `thesis`, `asof`, `section`, `sub_tier`, `state`, `t`, `cursor` | `/build/theses/{id}/studio`, `/build/theses/{id}/runs` | `read` |
+| `get_playbooks` | `playbook`, `asof`, `include_archived`, `section`, `t`, `cursor` | `/playbooks[/{id}]` | `read` |
 | `get_recipe` | `name`, `arguments`, `cursor` | the package's prompt files (no API request) | `read` |
 | `get_splits` | `section`, `t`, `reason`, `cursor` | `/admin/splits`, `/admin/splits/{id}/tape` | `steward` |
 | `get_admin_status` | `section`, `cursor` | `/admin/status` | `steward` |
@@ -88,7 +90,10 @@ only (a 20-F or 40-F filer answers `purity-not-covered`); a steward's token also
 candidates, a fresh parse that is not the shared value. `get_extract` costs EDGAR requests when the filings are not
 cached (its description gives the count) and spends the allowance unit above; `get_triage` recomputes the scored
 view on every read, so a review reads it once. `get_discovery`, `get_extract` and `get_onboarding` take no `asof`
-and answer `asof: null`.
+and answer `asof: null`. `get_build_studio` reads a card's Build Studio state at `asof` (readiness, funnel counts,
+8-tier Inbox with Active Basket Alerts and `1a`–`3c` sub-tiers, scoped terms with probe stats, and `v1`/`v2` saved
+runs). `get_playbooks` lists Umbrella Playbooks or reads one playbook's rotation strip, combined universe, ETF
+sleeves and catalysts (display only).
 
 **Admin reads.** The steward's five tools read one Admin panel each, live and undated, over the panel's own GET
 (`views/admin/`): `get_splits` (Admin > Splits; `section=unplaced` pages the split filings the list could not place,
@@ -120,8 +125,8 @@ need `steward`. Three layers hold the line:
    its user is a super admin, and both are refused every write ([CONNECTORS](CONNECTORS.md)).
 3. The API: `/admin/*` is `require_super_admin`, and its 403 answers the tool as `forbidden` too.
 
-So a steward's session or a connector granted `read steward` lists 20 tools and 12 prompts; a plain user, or a
-steward's app granted `read` only, lists 15 and 7. The stdio server learns its scopes once, from `GET /auth/me`
+So a steward's session or a connector granted `read steward` lists 22 tools and 12 prompts; a plain user, or a
+steward's app granted `read` only, lists 17 and 7. The stdio server learns its scopes once, from `GET /auth/me`
 with its token. Nothing under `agent_tools/` names a tenant: the API scopes every read to the token's workspace.
 
 ## Prompts, recipes and the Claude Code skill
@@ -265,7 +270,7 @@ added or removed, or a description whose meaning changes, bumps the MINOR.
 
 | Action | Who | Enforced by |
 |---|---|---|
-| The 15 `read` tools (`get_recipe` included) and 7 prompts | anyone signed in (session, token or OAuth app), on their own workspace | the API gate; `server.SCOPES` |
+| The 17 `read` tools (`get_recipe` included) and 7 prompts | anyone signed in (session, token or OAuth app), on their own workspace | the API gate; `server.SCOPES` |
 | The 5 steward tools, the 5 steward prompts and their recipes | the steward, or an app the steward granted `steward` | the registry (`SCOPES`, `prompt_held`), the OAuth role cap, `require_super_admin` |
 | Mint an MCP token (read-only) | the user (Settings > Agents) or the operator (CLI) | `/account/tokens`; `pipeline.users` |
 | Read prod from a builder agent | nobody | `.claude/agents/builder.md` |

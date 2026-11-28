@@ -56,7 +56,11 @@ COVERAGE_KEYS = (
 
 
 class ViewError(Exception):
-    """A request the payload cannot answer (an unknown group key): the server reports it as invalid_arguments."""
+    """A request the payload cannot answer: the server reports it as ``code`` (default ``invalid_arguments``)."""
+
+    def __init__(self, message: str, *, code: str = "invalid_arguments") -> None:
+        self.code = code
+        super().__init__(message)
 
 
 @dataclass(frozen=True)

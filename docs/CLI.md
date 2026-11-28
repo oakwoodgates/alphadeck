@@ -54,6 +54,8 @@ doc. Run from `backend/` with the checkout's own venv (`bash scripts/ensure-venv
 | `pipeline.fund_radar` | scans EDGAR for new fund filings; also prints a read-only report | operator (the nightly runs the same scan) | DB; the report no | [FUND_RADAR](FUND_RADAR.md#errors-cost-and-the-cli) |
 | `pipeline.spac_radar` | scans EDGAR for SPAC events and matches them to term sets | operator (a nightly passenger leg) | DB | [FEED_LOOP](FEED_LOOP.md#the-pass-in-order) |
 | `pipeline.spac_sweep` | enriches SPAC-structured companies' SIC so blank checks flag | operator (a nightly passenger leg) | DB | [FEED_LOOP](FEED_LOOP.md#the-pass-in-order) |
+| `pipeline.business_corpus` | extracts SEC Item 1 and Segment business profiles and optional embeddings into the local corpus | operator | DB on apply | [BUILD_STUDIO](BUILD_STUDIO.md#multi-net-discovery-and-grounding) |
+| `pipeline.gardener` | runs deterministic Thesis Gardener lifecycle alerts, mention drops, and quiet Inbox entrants | operator | DB on apply | [BUILD_STUDIO](BUILD_STUDIO.md#thesis-gardener-and-retired-state) |
 | `pipeline.audit_identity` | audits master health and basket identity coherence | operator | no | [INVARIANTS](INVARIANTS.md#11-entity-resolution-is-an-exact-allowlist) |
 
 ## People and purity

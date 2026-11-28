@@ -1392,6 +1392,465 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/build/blueprint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate Blueprint
+         * @description Draft a web-grounded Thesis Blueprint + live EFTS pre-flight probes + workspace overlap check.
+         */
+        post: operations["generate_blueprint_build_blueprint_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/commit-blueprint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Commit Blueprint
+         * @description Atomically commit a Blueprint as either 1 card (`single_card`) or a Playbook + N sibling cards (`playbook`).
+         */
+        post: operations["commit_blueprint_build_commit_blueprint_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/inbox-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Inbox Counts
+         * @description Return total and unseen Inbox counts per thesis_id across the caller's workspace.
+         */
+        get: operations["get_inbox_counts_build_inbox_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/studio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Build Studio
+         * @description Consolidated Build Studio read: thesis detail, scoped terms, batched enriched candidates,
+         *     funnel counts, card readiness strip, attached playbooks, and active discovery job.
+         */
+        get: operations["get_build_studio_build_theses__thesis_id__studio_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Terms */
+        get: operations["get_terms_build_theses__thesis_id__terms_get"];
+        /**
+         * Replace Terms
+         * @description Replace card-wide & per-link terms (dual-written to `thesis.term_set`), enforcing workspace caps.
+         */
+        put: operations["replace_terms_build_theses__thesis_id__terms_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/terms/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Probe Thesis Terms
+         * @description Uncounted cache-first page-0 EFTS pre-flight probe (bounded max 30 terms per call).
+         */
+        post: operations["probe_thesis_terms_build_theses__thesis_id__terms_probe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Discovery
+         * @description Start a durable Postgres-backed multi-net discovery job (202) feeding `thesis_candidate` Inbox.
+         */
+        post: operations["start_discovery_build_theses__thesis_id__discover_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/jobs/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Active Job */
+        get: operations["get_active_job_build_theses__thesis_id__jobs_active_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Discovery Job */
+        get: operations["get_discovery_job_build_theses__thesis_id__jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/candidates/{candidate_id}/transition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transition One Candidate
+         * @description Atomically transition one candidate and sync `basket_member`, `basket_snapshot`, and `thesis_exclusion`.
+         */
+        post: operations["transition_one_candidate_build_theses__thesis_id__candidates__candidate_id__transition_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/candidates/bulk-transition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Transition Candidates
+         * @description Bulk transition up to 200 candidates atomically (Accept Tier 1, Exclude Tier 3, Route funds to ETFs, Move links).
+         */
+        post: operations["bulk_transition_candidates_build_theses__thesis_id__candidates_bulk_transition_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/candidates/mark-seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Candidates Seen */
+        post: operations["mark_candidates_seen_build_theses__thesis_id__candidates_mark_seen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/candidates/add-manual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Manual Candidate
+         * @description Add a security from master search directly to `voting` or `silent` (auto-routing ETFs to `ETFs`).
+         */
+        post: operations["add_manual_candidate_build_theses__thesis_id__candidates_add_manual_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mutate Links
+         * @description Atomic link operations (`add`, `rename`, `reorder`, `remove`) cascading across `basket_member`,
+         *     `thesis_term.scope_segment`, and `thesis_candidate.proposed_segments`.
+         */
+        post: operations["mutate_links_build_theses__thesis_id__links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/spin-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Spin Out Link
+         * @description Spin a growing value-chain link into a focused sibling card attached to a Playbook.
+         */
+        post: operations["spin_out_link_build_theses__thesis_id__spin_out_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/candidates/{candidate_id}/extract-purity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extract Candidate Purity
+         * @description Run filing-grounded purity locator (including 20-F/40-F annual filers) + grounded LLM proposal,
+         *     saving ephemeral `~est` purity ONLY onto `thesis_candidate` (NEVER writes `fact_revenue_mix`).
+         */
+        post: operations["extract_candidate_purity_build_theses__thesis_id__candidates__candidate_id__extract_purity_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/gardener-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Gardener Check
+         * @description Run deterministic, cache-first Thesis Gardener checks for this card (zero LLM, zero Slack push).
+         */
+        post: operations["run_gardener_check_build_theses__thesis_id__gardener_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Saved Runs
+         * @description List saved Build Studio (`v2`) and legacy Workbench (`v1`) discovery runs for this thesis.
+         */
+        get: operations["list_saved_runs_build_theses__thesis_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/runs/{run_id}/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Load Saved Run
+         * @description Load a saved Build Studio (`v2`) or legacy Workbench (`v1`) discovery run into Inbox.
+         *
+         *     Human-decided states (`voting`, `silent`, `excluded`, `retired`) are NEVER overwritten or cleared.
+         */
+        post: operations["load_saved_run_build_theses__thesis_id__runs__run_id__load_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/playbooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Playbooks
+         * @description List workspace playbooks with sibling card summaries.
+         */
+        get: operations["list_playbooks_playbooks_get"];
+        put?: never;
+        /**
+         * Create Playbook
+         * @description Create a new Umbrella Playbook in the caller's workspace.
+         */
+        post: operations["create_playbook_playbooks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/playbooks/{playbook_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Playbook Detail
+         * @description Full Roll-Up View for one Umbrella Playbook (404 across workspaces).
+         */
+        get: operations["get_playbook_detail_playbooks__playbook_id__get"];
+        /**
+         * Update Playbook
+         * @description Update a playbook's name, narrative, and/or ordered sibling cards.
+         */
+        put: operations["update_playbook_playbooks__playbook_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/playbooks/{playbook_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Playbook */
+        post: operations["archive_playbook_playbooks__playbook_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/playbooks/{playbook_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unarchive Playbook */
+        post: operations["unarchive_playbook_playbooks__playbook_id__unarchive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scoreboard": {
         parameters: {
             query?: never;
@@ -4406,6 +4865,32 @@ export interface components {
             ingested: string;
             /** Holder */
             holder?: ("control holder" | "insider") | null;
+        };
+        /** AddManualCandidateRequest */
+        AddManualCandidateRequest: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /**
+             * Target State
+             * @default voting
+             * @enum {string}
+             */
+            target_state: "voting" | "silent";
+            /** Segments */
+            segments?: string[] | null;
+            context_role?: components["schemas"]["ContextRole"] | null;
+            /** Conviction */
+            conviction?: number | null;
+            /** Thesis Fit */
+            thesis_fit?: string | null;
+            /**
+             * Signed Off
+             * @default true
+             */
+            signed_off: boolean;
         };
         /**
          * AdminAcknowledgeIn
@@ -8430,6 +8915,83 @@ export interface components {
             context_role?: components["schemas"]["ContextRole"] | null;
         };
         /**
+         * BlueprintLinkOut
+         * @description One editable value-chain link in a Thesis Blueprint.
+         */
+        BlueprintLinkOut: {
+            /** Label */
+            label: string;
+            /**
+             * Descriptor
+             * @default
+             */
+            descriptor: string;
+            /**
+             * Role
+             * @default direct
+             * @enum {string}
+             */
+            role: "direct" | "bottleneck" | "ecosystem";
+            /**
+             * Why Capital Rotates
+             * @default
+             */
+            why_capital_rotates: string;
+            /** Terms */
+            terms?: components["schemas"]["ProbedTermOut"][];
+        };
+        /** BlueprintRequest */
+        BlueprintRequest: {
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /** Narrative */
+            narrative: string;
+            /** Anchor Tickers */
+            anchor_tickers?: string[];
+            /** Anchor Etfs */
+            anchor_etfs?: string[];
+            /** Seed Terms */
+            seed_terms?: string[];
+            /**
+             * Web Search
+             * @default true
+             */
+            web_search: boolean;
+        };
+        /** BlueprintResponseOut */
+        BlueprintResponseOut: {
+            /** Narrative */
+            narrative: string;
+            /** Links */
+            links?: components["schemas"]["BlueprintLinkOut"][];
+            /** Umbrella Terms */
+            umbrella_terms?: components["schemas"]["ProbedTermOut"][];
+            /** Reverse Seeded Terms */
+            reverse_seeded_terms?: components["schemas"]["ProbedTermOut"][];
+            /** Suggested Etfs */
+            suggested_etfs?: components["schemas"]["SuggestedEtf"][];
+            /** Draft Catalysts */
+            draft_catalysts?: components["schemas"]["DraftCatalyst"][];
+            /** Draft Kill Criteria */
+            draft_kill_criteria?: string[];
+            /**
+             * Web Research Status
+             * @default skipped
+             * @enum {string}
+             */
+            web_research_status: "ran" | "failed" | "skipped";
+            /**
+             * Llm Available
+             * @default false
+             */
+            llm_available: boolean;
+            /** Workspace Overlaps */
+            workspace_overlaps?: components["schemas"]["WorkspaceOverlapCardOut"][];
+        };
+        /**
          * BoardCallsResponse
          * @description Batched live/cached CallCards for the Board's active theses at one as-of date.
          */
@@ -8443,6 +9005,74 @@ export interface components {
             calls: components["schemas"]["CallCardResponse"][];
             /** Missing Ids */
             missing_ids?: string[];
+        };
+        /** BuildSavedRunOut */
+        BuildSavedRunOut: {
+            /** Run Id */
+            run_id: string;
+            /** Written At */
+            written_at?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "v1" | "v2";
+            /** Candidate Count */
+            candidate_count: number;
+            /** Term Count */
+            term_count: number;
+            /** Scope Segment */
+            scope_segment?: string | null;
+        };
+        /** BuildStudioOut */
+        BuildStudioOut: {
+            /**
+             * Asof
+             * Format: date
+             */
+            asof: string;
+            thesis: components["schemas"]["ThesisDetail"];
+            /** Terms */
+            terms?: components["schemas"]["ThesisTermOut"][];
+            /** Candidates */
+            candidates?: components["schemas"]["CandidateOut"][];
+            counts: components["schemas"]["CandidateCountsOut"];
+            readiness: components["schemas"]["CardReadinessOut"];
+            /** Playbooks */
+            playbooks?: components["schemas"]["PlaybookSummaryOut"][];
+            active_job?: components["schemas"]["DraftJobOut"] | null;
+            latest_job?: components["schemas"]["DraftJobOut"] | null;
+        };
+        /** BulkTransitionOut */
+        BulkTransitionOut: {
+            /** Updated */
+            updated?: components["schemas"]["CandidateOut"][];
+            /** Skipped */
+            skipped?: string[];
+            ingest?: components["schemas"]["PromoteIngestRef"] | null;
+            onboarding?: components["schemas"]["PromoteOnboardingRef"] | null;
+        };
+        /** BulkTransitionRequest */
+        BulkTransitionRequest: {
+            /** Candidate Ids */
+            candidate_ids?: string[];
+            /**
+             * Target State
+             * @enum {string}
+             */
+            target_state: "inbox" | "voting" | "silent" | "excluded" | "retired" | "unresolved";
+            /** Segments */
+            segments?: string[] | null;
+            context_role?: components["schemas"]["ContextRole"] | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Route Etfs To Etfs Rail
+             * @default false
+             */
+            route_etfs_to_etfs_rail: boolean;
         };
         /**
          * BusinessSupersector
@@ -8555,12 +9185,346 @@ export interface components {
              */
             watch_members: components["schemas"]["MemberCallOut"][];
         };
+        /** CandidateCountsOut */
+        CandidateCountsOut: {
+            /**
+             * Inbox
+             * @default 0
+             */
+            inbox: number;
+            /**
+             * Inbox Unseen
+             * @default 0
+             */
+            inbox_unseen: number;
+            /**
+             * Tier1
+             * @default 0
+             */
+            tier1: number;
+            /**
+             * Tier2
+             * @default 0
+             */
+            tier2: number;
+            /**
+             * Tier3
+             * @default 0
+             */
+            tier3: number;
+            /**
+             * Voting
+             * @default 0
+             */
+            voting: number;
+            /**
+             * Silent
+             * @default 0
+             */
+            silent: number;
+            /**
+             * Excluded
+             * @default 0
+             */
+            excluded: number;
+            /**
+             * Retired
+             * @default 0
+             */
+            retired: number;
+            /**
+             * Unresolved
+             * @default 0
+             */
+            unresolved: number;
+            /**
+             * Lifecycle Alerts
+             * @default 0
+             */
+            lifecycle_alerts: number;
+        };
+        /** CandidateOut */
+        CandidateOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Security Id */
+            security_id?: string | null;
+            /** Ticker */
+            ticker?: string | null;
+            /**
+             * Company Name
+             * @default
+             */
+            company_name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "inbox" | "voting" | "silent" | "excluded" | "retired" | "unresolved";
+            /** Triage Tier */
+            triage_tier: number;
+            /** Sub Tier */
+            sub_tier?: ("1a" | "1b" | "2a" | "2b" | "3a" | "3b" | "3c") | null;
+            /** Proposed Segments */
+            proposed_segments?: string[];
+            /** Discovery Sources */
+            discovery_sources?: string[];
+            /** Matched Terms */
+            matched_terms?: string[];
+            /** Matched Signal Terms */
+            matched_signal_terms?: string[];
+            /** Matched Broad Terms */
+            matched_broad_terms?: string[];
+            /**
+             * Grounded
+             * @default false
+             */
+            grounded: boolean;
+            /**
+             * Filing Hit Count
+             * @default 0
+             */
+            filing_hit_count: number;
+            /**
+             * Operating Hits
+             * @default 0
+             */
+            operating_hits: number;
+            /**
+             * Non Operating Hits
+             * @default 0
+             */
+            non_operating_hits: number;
+            /** Latest Filing Date */
+            latest_filing_date?: string | null;
+            /** Latest Form */
+            latest_form?: string | null;
+            /** Sample Filings */
+            sample_filings?: components["schemas"]["SampleFilingOut"][];
+            /** Quote */
+            quote?: string | null;
+            /** Badges */
+            badges?: string[];
+            /** Etf Weights */
+            etf_weights?: components["schemas"]["EtfWeightOut"][];
+            /** Gardener Badge */
+            gardener_badge?: string | null;
+            /** Mention Drop */
+            mention_drop?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Fit Summary
+             * @default
+             */
+            fit_summary: string;
+            /**
+             * Off Thesis
+             * @default false
+             */
+            off_thesis: boolean;
+            /**
+             * Off Thesis Reason
+             * @default
+             */
+            off_thesis_reason: string;
+            /** Est Purity Pct */
+            est_purity_pct?: number | null;
+            /** Est Purity Segment */
+            est_purity_segment?: string | null;
+            /** Est Purity Source Url */
+            est_purity_source_url?: string | null;
+            /** Est Purity Basis */
+            est_purity_basis?: string | null;
+            /** Decision Reason */
+            decision_reason?: string | null;
+            /** Retired Source Url */
+            retired_source_url?: string | null;
+            lifecycle_alert?: components["schemas"]["LifecycleAlertOut"] | null;
+            /**
+             * Seen By User
+             * @default false
+             */
+            seen_by_user: boolean;
+            /**
+             * First Seen At
+             * Format: date-time
+             */
+            first_seen_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Segments */
+            segments?: string[];
+            context_role?: components["schemas"]["ContextRole"] | null;
+            /** Conviction */
+            conviction?: number | null;
+            /**
+             * Signed Off
+             * @default false
+             */
+            signed_off: boolean;
+            authored_by?: components["schemas"]["Authorship"] | null;
+            /** Cik */
+            cik?: string | null;
+            /** Edgar Url */
+            edgar_url?: string | null;
+            /** Sector */
+            sector?: string | null;
+            /** Exchange */
+            exchange?: string | null;
+            /** Origin */
+            origin?: string | null;
+            /** Foreign Filer Form */
+            foreign_filer_form?: string | null;
+            business_type?: components["schemas"]["BusinessType"] | null;
+            business_supersector?: components["schemas"]["BusinessSupersector"] | null;
+            instrument_kind?: components["schemas"]["InstrumentKind"] | null;
+            /** Price Symbol */
+            price_symbol?: string | null;
+            /** Listing Status */
+            listing_status?: string | null;
+            /** Latest Price */
+            latest_price?: number | null;
+            /** Latest Price Date */
+            latest_price_date?: string | null;
+            /** Adv 20D Usd */
+            adv_20d_usd?: number | null;
+            /** Shares Outstanding */
+            shares_outstanding?: number | null;
+            /** Market Cap Usd */
+            market_cap_usd?: number | null;
+            /** Cap Tier */
+            cap_tier?: ("nano" | "micro" | "small" | "mid" | "large" | "mega") | null;
+            /** Cash Usd */
+            cash_usd?: number | null;
+            /** Quarterly Burn Usd */
+            quarterly_burn_usd?: number | null;
+            /** Runway Months */
+            runway_months?: number | null;
+            /** Runway Pips */
+            runway_pips?: number | null;
+            /**
+             * Cash Generative
+             * @default false
+             */
+            cash_generative: boolean;
+            /** Dilution Overhang Pct */
+            dilution_overhang_pct?: number | null;
+            /** Dilution Pips */
+            dilution_pips?: number | null;
+            /** Confirmed Purity Pct */
+            confirmed_purity_pct?: number | null;
+            /** Confirmed Purity Segment */
+            confirmed_purity_segment?: string | null;
+            /** Confirmed Purity Pips */
+            confirmed_purity_pips?: number | null;
+            /** Confirmed Purity Source Url */
+            confirmed_purity_source_url?: string | null;
+            /** Other Cards */
+            other_cards?: components["schemas"]["OtherCardRefOut"][];
+        };
+        /** CandidatePurityExtractOut */
+        CandidatePurityExtractOut: {
+            candidate: components["schemas"]["CandidateOut"];
+            extraction: components["schemas"]["ExtractionResult"];
+        };
+        /** CandidateTransitionOut */
+        CandidateTransitionOut: {
+            candidate: components["schemas"]["CandidateOut"];
+            ingest?: components["schemas"]["PromoteIngestRef"] | null;
+            onboarding?: components["schemas"]["PromoteOnboardingRef"] | null;
+        };
+        /** CandidateTransitionRequest */
+        CandidateTransitionRequest: {
+            /**
+             * Target State
+             * @enum {string}
+             */
+            target_state: "inbox" | "voting" | "silent" | "excluded" | "retired" | "unresolved";
+            /** Segments */
+            segments?: string[] | null;
+            context_role?: components["schemas"]["ContextRole"] | null;
+            /** Conviction */
+            conviction?: number | null;
+            /** Thesis Fit */
+            thesis_fit?: string | null;
+            /** Signed Off */
+            signed_off?: boolean | null;
+            /** Reason */
+            reason?: string | null;
+            /** Retired Source Ref */
+            retired_source_ref?: string | null;
+        };
         /**
          * CapTier
          * @description The five fixed market-cap bands, smallest first (the enum's order is the band order).
          * @enum {string}
          */
         CapTier: "nano" | "micro" | "small" | "mid" | "large";
+        /** CardReadinessOut */
+        CardReadinessOut: {
+            /**
+             * Voting Count
+             * @default 0
+             */
+            voting_count: number;
+            /**
+             * Silent Count
+             * @default 0
+             */
+            silent_count: number;
+            /**
+             * Etf Count
+             * @default 0
+             */
+            etf_count: number;
+            /**
+             * Priced Count
+             * @default 0
+             */
+            priced_count: number;
+            /**
+             * Values Count
+             * @default 0
+             */
+            values_count: number;
+            /**
+             * Purity Confirmed Count
+             * @default 0
+             */
+            purity_confirmed_count: number;
+            /**
+             * Purity Estimated Count
+             * @default 0
+             */
+            purity_estimated_count: number;
+            /**
+             * Catalysts Count
+             * @default 0
+             */
+            catalysts_count: number;
+            /**
+             * Kill Criteria Count
+             * @default 0
+             */
+            kill_criteria_count: number;
+            /**
+             * Onboarding Pending Count
+             * @default 0
+             */
+            onboarding_pending_count: number;
+        };
         /** Catalyst */
         Catalyst: {
             /**
@@ -9380,6 +10344,125 @@ export interface components {
              * @description the market's zone, e.g. America/New_York
              */
             market_tz: string;
+        };
+        /** CommitBlueprintCardOut */
+        CommitBlueprintCardOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Terms Count
+             * @default 0
+             */
+            terms_count: number;
+            /**
+             * Anchors Added
+             * @default 0
+             */
+            anchors_added: number;
+            ingest?: components["schemas"]["PromoteIngestRef"] | null;
+            onboarding?: components["schemas"]["PromoteOnboardingRef"] | null;
+        };
+        /** CommitBlueprintCatalystIn */
+        CommitBlueprintCatalystIn: {
+            /** Label */
+            label: string;
+            /**
+             * Kind
+             * @default macro
+             */
+            kind: string;
+            /** When Date */
+            when_date?: string | null;
+            /** When Label */
+            when_label?: string | null;
+        };
+        /** CommitBlueprintLinkIn */
+        CommitBlueprintLinkIn: {
+            /** Label */
+            label: string;
+            /**
+             * Descriptor
+             * @default
+             */
+            descriptor: string;
+            /**
+             * Role
+             * @default direct
+             * @enum {string}
+             */
+            role: "direct" | "bottleneck" | "ecosystem";
+            /** Role Note */
+            role_note?: string | null;
+            /** Terms */
+            terms?: components["schemas"]["CommitBlueprintTermIn"][];
+        };
+        /** CommitBlueprintOut */
+        CommitBlueprintOut: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "single_card" | "playbook";
+            /** Playbook Id */
+            playbook_id?: string | null;
+            /** Playbook Name */
+            playbook_name?: string | null;
+            /** Cards */
+            cards?: components["schemas"]["CommitBlueprintCardOut"][];
+        };
+        /** CommitBlueprintRequest */
+        CommitBlueprintRequest: {
+            /**
+             * Mode
+             * @default single_card
+             * @enum {string}
+             */
+            mode: "single_card" | "playbook";
+            /** Name */
+            name: string;
+            /** Narrative */
+            narrative: string;
+            /** Playbook Name */
+            playbook_name?: string | null;
+            /** Links */
+            links?: components["schemas"]["CommitBlueprintLinkIn"][];
+            /** Umbrella Terms */
+            umbrella_terms?: components["schemas"]["CommitBlueprintTermIn"][];
+            /** Anchor Tickers */
+            anchor_tickers?: string[];
+            /** Anchor Etfs */
+            anchor_etfs?: string[];
+            /** Draft Catalysts */
+            draft_catalysts?: components["schemas"]["CommitBlueprintCatalystIn"][];
+            /** Draft Kill Criteria */
+            draft_kill_criteria?: string[];
+            /** Existing Thesis Id */
+            existing_thesis_id?: string | null;
+        };
+        /** CommitBlueprintTermIn */
+        CommitBlueprintTermIn: {
+            /** Term */
+            term: string;
+            /** @default signal */
+            tier: components["schemas"]["TermTier"];
+            /** Scope Segment */
+            scope_segment?: string | null;
+            /**
+             * Source
+             * @default blueprint
+             */
+            source: string;
+            /** Probe Hits */
+            probe_hits?: number | null;
+            /** Probe Op Ratio */
+            probe_op_ratio?: number | null;
+            /** Probe Sample Tickers */
+            probe_sample_tickers?: string[];
         };
         /**
          * CompanyValuesOut
@@ -10795,6 +11878,21 @@ export interface components {
             /** Live */
             live: boolean | null;
         };
+        /** DiscoverRequest */
+        DiscoverRequest: {
+            /** Scope Segment */
+            scope_segment?: string | null;
+            /**
+             * Include Tail Sweep
+             * @default true
+             */
+            include_tail_sweep: boolean;
+            /**
+             * Force Fresh Sweep
+             * @default false
+             */
+            force_fresh_sweep: boolean;
+        };
         /**
          * DisplayBasis
          * @description Show-the-work for a computed indicator (#6): the fact table it read, the parameters, and the
@@ -10948,6 +12046,24 @@ export interface components {
             members: components["schemas"]["MemberDisplaySignalsOut"][];
         };
         /**
+         * DraftCatalyst
+         * @description One draft milestone to watch — always non-counting until operator confirms.
+         */
+        DraftCatalyst: {
+            /**
+             * Date Hint
+             * @default
+             */
+            date_hint: string;
+            /** Description */
+            description: string;
+            /**
+             * Counting
+             * @default false
+             */
+            counting: boolean;
+        };
+        /**
          * DraftChainIn
          * @description The OPTIONAL draft kick-off body — the draft SCOPE. ``full`` (the default; an ABSENT body or field
          *     means full, so today's no-body FE kick-off is untouched) runs the whole pipeline; ``seeds_only`` is the
@@ -10980,6 +12096,44 @@ export interface components {
              * @default []
              */
             failed_terms: string[];
+        };
+        /** DraftJobOut */
+        DraftJobOut: {
+            /** Job Id */
+            job_id: string;
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Job Kind */
+            job_kind: string;
+            /** Status */
+            status: string;
+            /** Stage */
+            stage: string;
+            /** Progress Json */
+            progress_json?: {
+                [key: string]: unknown;
+            };
+            /** Result Json */
+            result_json?: {
+                [key: string]: unknown;
+            } | null;
+            /** Error */
+            error?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Finished At */
+            finished_at?: string | null;
         };
         /**
          * DraftJobRef
@@ -12135,6 +13289,17 @@ export interface components {
             vs_200d: components["schemas"]["EtfReadingOut"];
             rvol20: components["schemas"]["EtfReadingOut"];
             range_pos: components["schemas"]["EtfReadingOut"];
+        };
+        /** EtfWeightOut */
+        EtfWeightOut: {
+            /** Etf Ticker */
+            etf_ticker: string;
+            /** Pct Val */
+            pct_val?: number | null;
+            /** Report Date */
+            report_date?: string | null;
+            /** Source Ref */
+            source_ref?: string | null;
         };
         /**
          * EtfsOut
@@ -13583,6 +14748,64 @@ export interface components {
              */
             private_held_back_filings: number;
         };
+        /** GardenerCheckOut */
+        GardenerCheckOut: {
+            /**
+             * Theses Scanned
+             * @default 0
+             */
+            theses_scanned: number;
+            /**
+             * Lifecycle Events Detected
+             * @default 0
+             */
+            lifecycle_events_detected: number;
+            /**
+             * Lifecycle Alerts Written
+             * @default 0
+             */
+            lifecycle_alerts_written: number;
+            /**
+             * Mention Drops Detected
+             * @default 0
+             */
+            mention_drops_detected: number;
+            /**
+             * Mention Drops Written
+             * @default 0
+             */
+            mention_drops_written: number;
+            /**
+             * Entrants Detected
+             * @default 0
+             */
+            entrants_detected: number;
+            /**
+             * Entrants Written
+             * @default 0
+             */
+            entrants_written: number;
+            /**
+             * Radar Matches Detected
+             * @default 0
+             */
+            radar_matches_detected: number;
+            /**
+             * Radar Matches Written
+             * @default 0
+             */
+            radar_matches_written: number;
+            /**
+             * Skipped Cache Miss
+             * @default 0
+             */
+            skipped_cache_miss: number;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+        };
         /**
          * Grade
          * @enum {string}
@@ -14130,6 +15353,17 @@ export interface components {
             hatches: components["schemas"]["IdeaTimelineHatchOut"][];
             /** Multi Row Nights */
             multi_row_nights: components["schemas"]["IdeaTimelineMultiRowNightOut"][];
+        };
+        /** InboxCountsOut */
+        InboxCountsOut: {
+            /** Counts */
+            counts?: {
+                [key: string]: number;
+            };
+            /** Unseen Counts */
+            unseen_counts?: {
+                [key: string]: number;
+            };
         };
         /**
          * IngestJobResultOut
@@ -15410,6 +16644,67 @@ export interface components {
             /** Compute Ms */
             compute_ms: number;
         };
+        /** LifecycleAlertOut */
+        LifecycleAlertOut: {
+            /** Event Kind */
+            event_kind: string;
+            /** Form */
+            form?: string | null;
+            /** Accession */
+            accession?: string | null;
+            /** Filed */
+            filed?: string | null;
+            /** Detail */
+            detail?: string | null;
+            /** Source Ref */
+            source_ref?: string | null;
+        };
+        /** LinkMutationRequest */
+        LinkMutationRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "add" | "rename" | "reorder" | "remove";
+            /** Label */
+            label?: string | null;
+            /** New Label */
+            new_label?: string | null;
+            /** Descriptor */
+            descriptor?: string | null;
+            /** Order */
+            order?: string[] | null;
+        };
+        /** LoadSavedRunOut */
+        LoadSavedRunOut: {
+            /** Run Id */
+            run_id: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "v1" | "v2";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "replace_inbox" | "merge";
+            /** Loaded Count */
+            loaded_count: number;
+            /** Cleared Inbox Count */
+            cleared_inbox_count: number;
+            /** Skipped Decided Count */
+            skipped_decided_count: number;
+        };
+        /** LoadSavedRunRequest */
+        LoadSavedRunRequest: {
+            /**
+             * Mode
+             * @default replace_inbox
+             * @enum {string}
+             */
+            mode: "replace_inbox" | "merge";
+        };
         /**
          * LocatedPassage
          * @description A deterministically-retrieved passage that backs a fact — the evidence put in front of the operator
@@ -15562,6 +16857,19 @@ export interface components {
             link: string | null;
             /** Silent */
             silent: boolean;
+        };
+        /** MarkSeenOut */
+        MarkSeenOut: {
+            /**
+             * Updated Count
+             * @default 0
+             */
+            updated_count: number;
+        };
+        /** MarkSeenRequest */
+        MarkSeenRequest: {
+            /** Candidate Ids */
+            candidate_ids?: string[] | null;
         };
         /**
          * MarketMapOut
@@ -16574,6 +17882,18 @@ export interface components {
             operator_return?: number | null;
             /** Reason */
             reason?: string | null;
+        };
+        /** OtherCardRefOut */
+        OtherCardRefOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Thesis Name */
+            thesis_name: string;
+            /** Segment */
+            segment?: string | null;
         };
         /**
          * OverlapCardOut
@@ -17926,6 +19246,323 @@ export interface components {
              */
             set_aside: boolean;
         };
+        /** PlaybookCardIn */
+        PlaybookCardIn: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Position */
+            position?: number | null;
+            /** Role Note */
+            role_note?: string | null;
+        };
+        /** PlaybookCardSummaryOut */
+        PlaybookCardSummaryOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Name */
+            name: string;
+            /** @default incubating */
+            state: components["schemas"]["State"];
+            /** @default watching */
+            verdict: components["schemas"]["Verdict"];
+            grade?: components["schemas"]["Grade"] | null;
+            /**
+             * Position
+             * @default 0
+             */
+            position: number;
+            /** Role Note */
+            role_note?: string | null;
+            /**
+             * Voting Count
+             * @default 0
+             */
+            voting_count: number;
+            /**
+             * Silent Count
+             * @default 0
+             */
+            silent_count: number;
+            /**
+             * Etf Count
+             * @default 0
+             */
+            etf_count: number;
+            /**
+             * Inbox Count
+             * @default 0
+             */
+            inbox_count: number;
+            /**
+             * Inbox Unseen Count
+             * @default 0
+             */
+            inbox_unseen_count: number;
+            /** Return 1W */
+            return_1w?: number | null;
+            /** Return 1M */
+            return_1m?: number | null;
+            /**
+             * Armed Count
+             * @default 0
+             */
+            armed_count: number;
+            /**
+             * Archived
+             * @default false
+             */
+            archived: boolean;
+        };
+        /** PlaybookCatalystOut */
+        PlaybookCatalystOut: {
+            /**
+             * Catalyst Id
+             * Format: uuid
+             */
+            catalyst_id: string;
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Thesis Name */
+            thesis_name: string;
+            /** Label */
+            label: string;
+            /** Kind */
+            kind: string;
+            /** When Date */
+            when_date?: string | null;
+            /** When Label */
+            when_label?: string | null;
+            /**
+             * Counts
+             * @default false
+             */
+            counts: boolean;
+            /** Grade */
+            grade?: ("core" | "flip") | null;
+        };
+        /** PlaybookCompanyCardBadgeOut */
+        PlaybookCompanyCardBadgeOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Thesis Name */
+            thesis_name: string;
+            /** Segment */
+            segment?: string | null;
+            /**
+             * Silent
+             * @default false
+             */
+            silent: boolean;
+        };
+        /** PlaybookCreateRequest */
+        PlaybookCreateRequest: {
+            /** Name */
+            name: string;
+            /**
+             * Narrative
+             * @default
+             */
+            narrative: string;
+            /** Cards */
+            cards?: components["schemas"]["PlaybookCardIn"][];
+        };
+        /** PlaybookDetailOut */
+        PlaybookDetailOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Narrative
+             * @default
+             */
+            narrative: string;
+            /**
+             * Archived
+             * @default false
+             */
+            archived: boolean;
+            /**
+             * Asof
+             * Format: date
+             */
+            asof: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Total Inbox Count
+             * @default 0
+             */
+            total_inbox_count: number;
+            /**
+             * Total Unseen Inbox
+             * @default 0
+             */
+            total_unseen_inbox: number;
+            /** Cards */
+            cards?: components["schemas"]["PlaybookCardSummaryOut"][];
+            /** Universe */
+            universe?: components["schemas"]["PlaybookUniverseCompanyOut"][];
+            /** Etf Sleeves */
+            etf_sleeves?: components["schemas"]["PlaybookEtfSleeveOut"][];
+            /** Catalysts */
+            catalysts?: components["schemas"]["PlaybookCatalystOut"][];
+        };
+        /** PlaybookEtfSleeveOut */
+        PlaybookEtfSleeveOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /** Latest Price */
+            latest_price?: number | null;
+            /** Return 1W */
+            return_1w?: number | null;
+            /** Return 1M */
+            return_1m?: number | null;
+            /** Cards */
+            cards?: components["schemas"]["PlaybookCompanyCardBadgeOut"][];
+        };
+        /** PlaybookListItemOut */
+        PlaybookListItemOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Narrative
+             * @default
+             */
+            narrative: string;
+            /**
+             * Archived
+             * @default false
+             */
+            archived: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Total Inbox Count
+             * @default 0
+             */
+            total_inbox_count: number;
+            /**
+             * Total Unseen Inbox
+             * @default 0
+             */
+            total_unseen_inbox: number;
+            /** Cards */
+            cards?: components["schemas"]["PlaybookCardSummaryOut"][];
+        };
+        /** PlaybookSummaryOut */
+        PlaybookSummaryOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Narrative
+             * @default
+             */
+            narrative: string;
+            /**
+             * Card Count
+             * @default 0
+             */
+            card_count: number;
+            /** Position */
+            position?: number | null;
+            /** Role Note */
+            role_note?: string | null;
+            /**
+             * Archived
+             * @default false
+             */
+            archived: boolean;
+        };
+        /** PlaybookUniverseCompanyOut */
+        PlaybookUniverseCompanyOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /** Sector */
+            sector?: string | null;
+            business_type?: components["schemas"]["BusinessType"] | null;
+            instrument_kind?: components["schemas"]["InstrumentKind"] | null;
+            /** Latest Price */
+            latest_price?: number | null;
+            /** Return 1W */
+            return_1w?: number | null;
+            /** Return 1M */
+            return_1m?: number | null;
+            /** Confirmed Purity Pct */
+            confirmed_purity_pct?: number | null;
+            /** Cards */
+            cards?: components["schemas"]["PlaybookCompanyCardBadgeOut"][];
+        };
+        /** PlaybookUpdateRequest */
+        PlaybookUpdateRequest: {
+            /** Name */
+            name?: string | null;
+            /** Narrative */
+            narrative?: string | null;
+            /** Cards */
+            cards?: components["schemas"]["PlaybookCardIn"][] | null;
+        };
         /**
          * PooledReport
          * @description The whole pooled view. Deliberately carries NO thesis identifier of any kind — see the module
@@ -18043,6 +19680,46 @@ export interface components {
             bars_appended: number;
             /** Latest Bar */
             latest_bar?: string | null;
+        };
+        /** ProbeTermsOut */
+        ProbeTermsOut: {
+            /** Results */
+            results?: components["schemas"]["TermProbeItemOut"][];
+            /**
+             * Updated Terms
+             * @default 0
+             */
+            updated_terms: number;
+        };
+        /** ProbeTermsRequest */
+        ProbeTermsRequest: {
+            /** Terms */
+            terms?: string[];
+            /**
+             * Persist
+             * @default true
+             */
+            persist: boolean;
+        };
+        /**
+         * ProbedTermOut
+         * @description One editable term chip inside a Thesis Blueprint, carrying live EFTS probe telemetry.
+         */
+        ProbedTermOut: {
+            /** Term */
+            term: string;
+            recommended_tier: components["schemas"]["TermTier"];
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Source
+             * @default blueprint
+             */
+            source: string;
+            probe?: components["schemas"]["TermProbeOut"] | null;
         };
         /**
          * ProduceTermsRequest
@@ -18838,6 +20515,11 @@ export interface components {
             /** Event Date */
             event_date?: string | null;
         };
+        /** ReplaceTermsRequest */
+        ReplaceTermsRequest: {
+            /** Terms */
+            terms?: components["schemas"]["TermWriteIn"][];
+        };
         /**
          * ResolveEtfRequest
          * @description Body for ``POST /workbench/securities/resolve-etf`` (ETF Sleeve, Slice 1; steward only) — the ETF ticker
@@ -19221,6 +20903,17 @@ export interface components {
             above_spy: number | null;
             /** Tone */
             tone: ("pos" | "neg") | null;
+        };
+        /** SampleFilingOut */
+        SampleFilingOut: {
+            /** Form */
+            form?: string | null;
+            /** Filed */
+            filed?: string | null;
+            /** Accession */
+            accession?: string | null;
+            /** Url */
+            url?: string | null;
         };
         /**
          * SavedRunSummary
@@ -20216,6 +21909,46 @@ export interface components {
              */
             truncated: boolean;
         };
+        /** SpinOutRequest */
+        SpinOutRequest: {
+            /** Segment Label */
+            segment_label: string;
+            /** New Card Name */
+            new_card_name: string;
+            /**
+             * New Card Narrative
+             * @default
+             */
+            new_card_narrative: string;
+            /** Playbook Id */
+            playbook_id?: string | null;
+            /** Playbook Name */
+            playbook_name?: string | null;
+            /**
+             * Remove From Source
+             * @default true
+             */
+            remove_from_source: boolean;
+        };
+        /** SpinOutResponseOut */
+        SpinOutResponseOut: {
+            source_thesis: components["schemas"]["ThesisDetail"];
+            new_thesis: components["schemas"]["ThesisDetail"];
+            /**
+             * Playbook Id
+             * Format: uuid
+             */
+            playbook_id: string;
+            /** Playbook Name */
+            playbook_name: string;
+            /** Moved Security Ids */
+            moved_security_ids?: string[];
+            /**
+             * Moved Terms
+             * @default 0
+             */
+            moved_terms: number;
+        };
         /**
          * SplitTableInfo
          * @description The mirror's split list file (S2): the exporter wrote ``security_split.parquet`` with this many rows.
@@ -20245,6 +21978,19 @@ export interface components {
          * @enum {string}
          */
         State: "incubating" | "warming" | "armed" | "managing";
+        /**
+         * SuggestedEtf
+         * @description One suggested thematic ETF for N-PORT overlap and monitoring.
+         */
+        SuggestedEtf: {
+            /** Ticker */
+            ticker: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /**
          * TableCounts
          * @description One fact table's accounting through the export. Four numbers because they answer four different
@@ -20294,6 +22040,42 @@ export interface components {
             term: string;
             tier: components["schemas"]["TermTier"];
         };
+        /** TermProbeItemOut */
+        TermProbeItemOut: {
+            /** Term */
+            term: string;
+            probe: components["schemas"]["TermProbeOut"];
+        };
+        /**
+         * TermProbeOut
+         * @description Serializable pre-flight EFTS metrics attached to a blueprint term.
+         */
+        TermProbeOut: {
+            /** Total Hits */
+            total_hits: number;
+            /** In Master Count */
+            in_master_count: number;
+            /** Operating Hits */
+            operating_hits: number;
+            /** Non Operating Hits */
+            non_operating_hits: number;
+            /** Operating Ratio */
+            operating_ratio?: number | null;
+            /**
+             * Will Cap Signal
+             * @default false
+             */
+            will_cap_signal: boolean;
+            /**
+             * Will Cap Broad
+             * @default false
+             */
+            will_cap_broad: boolean;
+            /** Sample Tickers */
+            sample_tickers?: string[];
+            /** Error */
+            error?: string | null;
+        };
         /**
          * TermSetEntry
          * @description One discovery keyword in the thesis's persisted, tiered term set — the SIGNAL/BROAD input the EDGAR
@@ -20324,6 +22106,20 @@ export interface components {
          * @enum {string}
          */
         TermTier: "signal" | "broad";
+        /** TermWriteIn */
+        TermWriteIn: {
+            /** Term */
+            term: string;
+            /** @default signal */
+            tier: components["schemas"]["TermTier"];
+            /** Scope Segment */
+            scope_segment?: string | null;
+            /**
+             * Source
+             * @default operator
+             */
+            source: string;
+        };
         /**
          * ThesisDetail
          * @description The full thesis for the Cockpit — a wire model (no tenant_id) so generated FE types never bind
@@ -20454,6 +22250,31 @@ export interface components {
              */
             meta_index: boolean;
             call?: components["schemas"]["RecordedCallSummary"] | null;
+        };
+        /** ThesisTermOut */
+        ThesisTermOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Term */
+            term: string;
+            tier: components["schemas"]["TermTier"];
+            /** Scope Segment */
+            scope_segment?: string | null;
+            /** Authored By */
+            authored_by: string;
+            /** Source */
+            source: string;
+            /** Last Probe Hits */
+            last_probe_hits?: number | null;
+            /** Last Probe Op Ratio */
+            last_probe_op_ratio?: number | null;
+            /** Last Probe Sample Tickers */
+            last_probe_sample_tickers?: string[];
+            /** Last Probe At */
+            last_probe_at?: string | null;
         };
         /**
          * TickerLookupCapOut
@@ -22262,6 +24083,20 @@ export interface components {
              */
             members: components["schemas"]["ScoredMemberOut"][];
         };
+        /** WorkspaceOverlapCardOut */
+        WorkspaceOverlapCardOut: {
+            /**
+             * Thesis Id
+             * Format: uuid
+             */
+            thesis_id: string;
+            /** Thesis Name */
+            thesis_name: string;
+            /** Matched Tickers */
+            matched_tickers?: string[];
+            /** Matched Terms */
+            matched_terms?: string[];
+        };
     };
     responses: never;
     parameters: never;
@@ -23952,6 +25787,864 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RatifiedFactOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_blueprint_build_blueprint_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlueprintRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlueprintResponseOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    commit_blueprint_build_commit_blueprint_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommitBlueprintRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitBlueprintOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_inbox_counts_build_inbox_counts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxCountsOut"];
+                };
+            };
+        };
+    };
+    get_build_studio_build_theses__thesis_id__studio_get: {
+        parameters: {
+            query?: {
+                /** @description as-of date for scored/DATA facts (defaults to current market date) */
+                asof?: string | null;
+            };
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildStudioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_terms_build_theses__thesis_id__terms_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThesisTermOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_terms_build_theses__thesis_id__terms_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceTermsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThesisTermOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    probe_thesis_terms_build_theses__thesis_id__terms_probe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeTermsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProbeTermsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_discovery_build_theses__thesis_id__discover_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DiscoverRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_active_job_build_theses__thesis_id__jobs_active_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftJobOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_discovery_job_build_theses__thesis_id__jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transition_one_candidate_build_theses__thesis_id__candidates__candidate_id__transition_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                candidate_id: string;
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CandidateTransitionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateTransitionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bulk_transition_candidates_build_theses__thesis_id__candidates_bulk_transition_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkTransitionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkTransitionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_candidates_seen_build_theses__thesis_id__candidates_mark_seen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MarkSeenRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkSeenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_manual_candidate_build_theses__thesis_id__candidates_add_manual_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddManualCandidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateTransitionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mutate_links_build_theses__thesis_id__links_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkMutationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThesisDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    spin_out_link_build_theses__thesis_id__spin_out_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpinOutRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpinOutResponseOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extract_candidate_purity_build_theses__thesis_id__candidates__candidate_id__extract_purity_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                candidate_id: string;
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidatePurityExtractOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_gardener_check_build_theses__thesis_id__gardener_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GardenerCheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_saved_runs_build_theses__thesis_id__runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildSavedRunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    load_saved_run_build_theses__thesis_id__runs__run_id__load_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LoadSavedRunRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoadSavedRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_playbooks_playbooks_get: {
+        parameters: {
+            query?: {
+                /** @description include archived playbooks */
+                include_archived?: boolean;
+                /** @description as-of date for card call state and 1M return (defaults to current market date) */
+                asof?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybookListItemOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_playbook_playbooks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaybookCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybookDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_playbook_detail_playbooks__playbook_id__get: {
+        parameters: {
+            query?: {
+                /** @description as-of date for live calls and returns (defaults to current market date) */
+                asof?: string | null;
+            };
+            header?: never;
+            path: {
+                playbook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybookDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_playbook_playbooks__playbook_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playbook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaybookUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybookDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_playbook_playbooks__playbook_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playbook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybookDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_playbook_playbooks__playbook_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                playbook_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybookDetailOut"];
                 };
             };
             /** @description Validation Error */

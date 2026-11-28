@@ -63,6 +63,10 @@ services:
       # skipped. DATABASE_URL stays the in-network address on purpose (a `.env` DATABASE_URL is for the
       # local dev loop only; the container must always reach postgres:5432).
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Build Studio SEC business-description corpus embedder (corpus/embedder.py): blank provider auto-detects
+      # voyage -> openai -> none (FTS-only fail-open); both match Settings defaults identically.
+      ALPHADECK_EMBEDDING_PROVIDER: ${ALPHADECK_EMBEDDING_PROVIDER:-}
+      VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
       ALPHADECK_USER_AGENT: ${ALPHADECK_USER_AGENT:-}
       # Massive.com key (ETF net flow): with it, ETF sleeve shares-outstanding samples come from Massive.com
       # FIRST (exact counts + the historical backfill CLI); without it, the free scrapers keep covering
@@ -304,6 +308,9 @@ services:
     environment:
       DATABASE_URL: postgresql://alphadeck:alphadeck@postgres:5432/alphadeck
       ALPHADECK_USER_AGENT: ${ALPHADECK_USER_AGENT:-} # the daily run does LIVE EDGAR/Yahoo pulls
+      # Build Studio SEC business-description corpus embedder (same as backend; fail-open to FTS-only when unset).
+      ALPHADECK_EMBEDDING_PROVIDER: ${ALPHADECK_EMBEDDING_PROVIDER:-}
+      VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
       # The X2 / X7 / fetch-ahead dials, the SAME three as the backend's (see there): a `.env` change reaches the
       # nightly through `scripts/deploy.sh --env-only cron`. ALPHADECK_INGEST_FETCH_CONCURRENCY=1 = the serial
       # walk (the kill switch). Numeric fallbacks equal to the Settings defaults (pinned by test).

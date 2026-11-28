@@ -1,0 +1,1501 @@
+"""Multi-net Link Discovery & Single Filing-Grounded Synthesis (Build Studio).
+
+Orchestrates five recall-sacred discovery nets, deterministic 3-tier funnel stratification (zero silent drops,
+Invariant #9), parallel identity enrichment + cached web tail-sweep, and a single batched filing-grounded LLM
+synthesis pass over Tier 1 and Tier 2 candidates:
+
+1. **Net 1 — Link-Scoped EFTS**: upgraded ``ingest.edgar.fulltext.discover`` carrying operating/non-operating
+   hit counts, forms, latest filing date, and up to 3 sample SEC filing links per CIK.
+2. **Net 2 — Local SEC Business Corpus Hybrid Search**: queries ``corpus.search.hybrid_search`` over Item 1 /
+   Item 4 / Segment chunks (fail-open when the corpus module or table is empty).
+3. **Net 3 — ETF N-PORT Holdings**: resolves attached thematic ETFs via ``fund_tickers`` + ``nport`` +
+   OpenFIGI + ``etf_overlap`` (fail-open per ETF).
+4. **Net 4 — SPAC & Fund Radar Matches**: reads persisted SPAC DA matches and fund launches (fail-open).
+5. **Net 5 — Parallel Identity Enrichment + Cached Tail-Sweep**: runs EDGAR submissions identity reads and
+   the directed web tail-sweep concurrently via ``ThreadPoolExecutor(max_workers=2)`` without sharing a
+   database connection across threads.
+
+Nothing is auto-placed into live voting or written to ``fact_revenue_mix``: every returned payload lands in
+``state='inbox'`` (or ``state='unresolved'`` for unbound foreign/private names — Invariant #11).
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, Literal
+from uuid import UUID
+
+import psycopg
+from pydantic import Field
+
+from domain.base import DomainModel
+from domain.enums import InstrumentKind, TermTier
+from domain.market_time import market_today
+from domain.scopes import DATA_TENANT_ID
+from domain.security import Security, SecurityIdentity
+from domain.settings import get_settings
+from domain.thesis import Thesis, reserved_label
+from ingest.edgar import fulltext, nport
+from ingest.edgar.fulltext import DiscoveryCoverage, DiscoveryRun
+from llm.blueprint import GroundingInput, GroundingOutput, ground_candidates
+from llm.chain_decomposition import TailSweep, TailSweepStatus, research_tail_sweep
+from radar import fund_repo, matcher
+from radar.repo import BLANK_CHECKS
+from securities import figi, fund_tickers, master
+from securities.business_type import resolve_business_type
+from securities.origin import resolve_origin
+from workbench import etf_overlap
+from workbench.enrichment import enrich_for_ciks, identities_for_ciks, overlay_identity
+from workbench.research_runner import ResearchInFlight, run_research
+
+_log = logging.getLogger("alphadeck.discovery")
+
+_STALE_DAYS = 730  # > 24 months before market_today()
+_DEFAULT_TAIL_SWEEP_CACHE_TTL_S = 21600.0  # 6 hours when Settings.llm_research_cache_ttl_s == 0
+LARGE_CAP_CONTEXT_USD = 25_000_000_000.0  # >= $25B -> Tier 1B (Large-Cap / Context Proxies)
+_MAX_ENRICH_CIKS = 200  # Bound live SEC submissions fetches per discovery run (< 60s target)
+_MAX_GROUND_CANDIDATES = 250  # Bound LLM grounding batch per discovery run
+_IPO_FORMS = frozenset({"S-1", "S-1/A", "F-1", "F-1/A"})
+_ESTABLISHED_PERIODIC_FORMS = frozenset(
+    {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-Q", "10-Q/A"}
+)
+_SPAC_DA_FORMS = frozenset({"425", "S-4", "S-4/A", "DEFM14A", "PREM14A"})
+_ETF_NAME_RE = re.compile(r"\bETF\b", re.IGNORECASE)
+_GRANTOR_TRUST_NAME_RE = re.compile(r"\b(?:Trust|Fund)\s*$", re.IGNORECASE)
+_COMMODITY_TRUST_SECTOR = "Commodity Contracts Brokers & Dealers"
+_ACRONYM_TERM_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
+_JUNK_NAME_TOKEN_PAIRS: tuple[tuple[str, ...], ...] = (
+    ("blackrock", "trust"),
+    ("royce", "trust"),
+)
+_TAIL_LINE_RE = re.compile(
+    r"^\s*(?:[-*•]|\d+[.)])\s+\**([^(\n*]+?)\**\s*(?:\(([A-Z0-9.\-]{1,8})\))?(?:\s*[-—:]\s*(.+))?$"
+)
+
+SubTier = Literal["1a", "1b", "2a", "2b", "3a", "3b", "3c"]
+
+
+def _name_tokens(name: str) -> set[str]:
+    return {tok for tok in re.split(r"[^a-z0-9]+", name.lower()) if tok}
+
+
+def matches_junk_tell(
+    *,
+    matched_terms: Sequence[str],
+    company_name: str,
+) -> bool:
+    """Mirror `frontend/src/workbench/junkTells.ts` predicates (AND-gated with `off_thesis`).
+
+    Returns True for:
+    - Sole match on an all-caps acronym term (e.g. ``CMC``, ``HBM``, ``DRAM``).
+    - Closed-end trust/fund name-token pairs (``blackrock + trust``, ``royce + trust``).
+    """
+    clean_terms = [t.strip() for t in matched_terms if t and t.strip()]
+    if len(clean_terms) == 1 and _ACRONYM_TERM_RE.match(clean_terms[0]):
+        return True
+    if company_name:
+        tokens = _name_tokens(company_name)
+        for pair in _JUNK_NAME_TOKEN_PAIRS:
+            if all(tok in tokens for tok in pair):
+                return True
+    return False
+
+
+def is_etf_or_etp(
+    *,
+    instrument_kind: InstrumentKind | str | None,
+    company_name: str | None,
+    sector: str | None,
+    discovery_sources: Iterable[str],
+) -> bool:
+    """Return True for ETFs, spot crypto/commodity ETPs, and 1933 Act commodity grantor trusts.
+
+    - ``instrument_kind == "etf"`` (enum or string, case-insensitive), OR
+    - ``"fund_radar"`` is the sole discovery source, OR
+    - ``company_name`` matches ``\\bETF\\b`` (case-insensitive), OR
+    - ``sector == "Commodity Contracts Brokers & Dealers"`` AND ``company_name`` ends with
+      ``Trust`` or ``Fund`` (catches 1933 Act grantor trusts such as SPDR Gold Trust / Franklin
+      Ethereum Trust without catching REITs whose sector is ``Real Estate Investment Trusts``).
+    """
+    kind_val = (
+        instrument_kind.value if hasattr(instrument_kind, "value") else str(instrument_kind or "")
+    )
+    if str(kind_val).strip().lower() == "etf":
+        return True
+    sources = {str(s).lower() for s in discovery_sources}
+    if "fund_radar" in sources and not (sources - {"fund_radar"}):
+        return True
+    name = (company_name or "").strip()
+    if name and _ETF_NAME_RE.search(name):
+        return True
+    if (
+        (sector or "").strip() == _COMMODITY_TRUST_SECTOR
+        and name
+        and _GRANTOR_TRUST_NAME_RE.search(name)
+    ):
+        return True
+    return False
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Deterministic Multi-Tier Decision Matrix (100% Recall-Sacred — NEVER drops a candidate)
+# ---------------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CandidateSignals:
+    """Pure input signals for deterministic triage stratification and 8-tier sub-classification."""
+
+    discovery_sources: Sequence[str] | set[str] = ()
+    corpus_sections: Sequence[str] | set[str] = ()
+    matched_signal_terms: Sequence[str] = ()
+    matched_broad_terms: Sequence[str] = ()
+    operating_hits: int = 0
+    non_operating_hits: int = 0
+    forms: Sequence[str] | set[str] = ()
+    latest_filing_date: date | str | None = None
+    instrument_kind: str | None = None
+    sector: str | None = None
+    has_spac_da: bool = False
+    asof: date | None = None
+    listing_status: str | None = None
+    ticker: str | None = None
+    market_cap_usd: float | None = None
+    off_thesis: bool = False
+    company_name: str = ""
+
+
+def _parse_iso_date(val: date | str | None) -> date | None:
+    if isinstance(val, date):
+        return val
+    if isinstance(val, str) and val.strip():
+        try:
+            return date.fromisoformat(val.strip()[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def stratify_tier(candidate_signals: CandidateSignals | Mapping[str, Any]) -> int:
+    """Deterministically stratify one candidate into Tier 1, Tier 2, or Tier 3 (NEVER drops).
+
+    - **Tier 1 (Core Business):** matched in ``corpus_fts``/``corpus_semantic`` (``item1``/``segment``), OR
+      ``operating_hits >= 2`` on SIGNAL terms, OR ``etf_holdings`` overlap.
+    - **Tier 2 (Operating Mention / New Entrant):** ``operating_hits >= 1`` (SIGNAL or BROAD with an operating
+      filing), OR ``spac_radar`` / ``tail_sweep`` / recent IPO (``S-1``/``F-1``).
+    - **Tier 3 (Peripheral / Noise — collapsed, never dropped):** ETFs/ETPs/commodity grantor trusts
+      (``is_etf_or_etp``), blank-check shells without a DA, stale EFTS-only mentions (>24 months before
+      ``market_today()``), or non-operating-only forms (``424B2``/``497``/``N-PORT``/``13F``/``DEF 14A``).
+    """
+    if isinstance(candidate_signals, Mapping):
+        sig = CandidateSignals(
+            discovery_sources=candidate_signals.get("discovery_sources", ()),
+            corpus_sections=candidate_signals.get("corpus_sections", ()),
+            matched_signal_terms=candidate_signals.get("matched_signal_terms", ()),
+            matched_broad_terms=candidate_signals.get("matched_broad_terms", ()),
+            operating_hits=int(candidate_signals.get("operating_hits", 0) or 0),
+            non_operating_hits=int(candidate_signals.get("non_operating_hits", 0) or 0),
+            forms=candidate_signals.get("forms", ()),
+            latest_filing_date=candidate_signals.get("latest_filing_date"),
+            instrument_kind=candidate_signals.get("instrument_kind"),
+            sector=candidate_signals.get("sector"),
+            has_spac_da=bool(candidate_signals.get("has_spac_da", False)),
+            asof=candidate_signals.get("asof"),
+            company_name=str(candidate_signals.get("company_name") or ""),
+        )
+    else:
+        sig = candidate_signals
+
+    sources = {str(s).lower() for s in sig.discovery_sources}
+    sections = {str(s).lower() for s in sig.corpus_sections}
+    forms_upper = {" ".join(str(f).split()).upper() for f in sig.forms if f}
+    today = sig.asof or market_today()
+    latest_dt = _parse_iso_date(sig.latest_filing_date)
+    is_stale = latest_dt is not None and (today - latest_dt).days > _STALE_DAYS
+
+    # --- Tier 3 structural noise gates (collapsed visibly, NEVER dropped) ---
+    # 1. Funds / ETFs / spot commodity & crypto grantor trusts route to ETFs rail (and skip grounding).
+    if is_etf_or_etp(
+        instrument_kind=sig.instrument_kind,
+        company_name=sig.company_name,
+        sector=sig.sector,
+        discovery_sources=sources,
+    ):
+        return 3
+
+    # 2. Blank-check shells without an announced DA belong in Tier 3; shells WITH a DA go to Tier 2.
+    has_da = sig.has_spac_da or ("spac_radar" in sources) or bool(forms_upper & _SPAC_DA_FORMS)
+    if (sig.sector or "").strip() == BLANK_CHECKS and not has_da:
+        return 3
+
+    # 3. Non-operating-only EFTS mentions with no corpus / ETF / SPAC / tail-sweep corroboration.
+    has_non_efts_evidence = bool(
+        sources & {"corpus_fts", "corpus_semantic", "etf_holdings", "spac_radar", "tail_sweep"}
+    )
+    if not has_non_efts_evidence and sig.operating_hits == 0 and sig.non_operating_hits > 0:
+        return 3
+
+    # 4. Stale EFTS-only mention (> 24 months old) without current corpus / ETF / SPAC / tail-sweep support.
+    if is_stale and not has_non_efts_evidence:
+        return 3
+
+    # --- Tier 1: Core Business ---
+    has_corpus_core = (
+        bool(sources & {"corpus_fts", "corpus_semantic"})
+        and (not sections or bool(sections & {"item1", "segment"}))
+    ) or (
+        "gardener" in sources
+        and not has_da
+        and "spac_radar" not in sources
+        and len(sig.matched_signal_terms) >= 1
+    )
+    if has_corpus_core:
+        return 1
+    if "etf_holdings" in sources:
+        return 1
+    if sig.operating_hits >= 2 and len(sig.matched_signal_terms) >= 1:
+        return 1
+
+    # --- Tier 2: Operating Mention / New Entrant ---
+    if sig.operating_hits >= 1:
+        return 2
+    if has_da or "tail_sweep" in sources or bool(forms_upper & _IPO_FORMS):
+        return 2
+    # Recall-safe fallback when an EFTS hit carried no form metadata (e.g. minimal fixtures):
+    if len(sig.matched_signal_terms) >= 1 and sig.non_operating_hits == 0:
+        return 2
+
+    # --- Tier 3: Peripheral / Noise ---
+    return 3
+
+
+def classify_inbox_sub_tier(candidate_signals: CandidateSignals) -> SubTier:
+    """Classify one Inbox candidate into the deterministic 8-tier decision matrix (``1a``..``3c``).
+
+    See ``docs/BUILD_STUDIO.md`` ("Inbox decision matrix") for the full specification:
+    - ``1a``: Core Pure-Plays (Item 1/Segment corpus, >=2 op hits on SIGNAL, or 2+ nets; LLM agrees; <$25B)
+    - ``1b``: Large-Cap / Context Proxies (same strong evidence + LLM agrees; market_cap >= $25B)
+    - ``2a``: Verify — Broad & Early-Signal Winners (BROAD-only, SIGNAL=1, ETF-only, New IPO, SPAC DA,
+              tail-sweep; LLM agrees)
+    - ``2b``: Conflict — Signal Hit, LLM Disagrees (SIGNAL / ETF / corpus / >=2 BROAD op hit, off_thesis=True,
+              not a junk-tell collision)
+    - ``3a``: ETFs & Funds (including spot crypto/commodity ETPs and 1933 Act commodity grantor trusts)
+    - ``3b``: Shells, Stale (>24m) & Uninvestable (Blank Checks no DA, inactive listing, no ticker)
+    - ``3c``: Noise & Collisions (BROAD-only + LLM disagrees, non-operating boilerplate, off-thesis + junk tell)
+    """
+    sig = candidate_signals
+    sources = {str(s).lower() for s in sig.discovery_sources}
+    sections = {str(s).lower() for s in sig.corpus_sections}
+    forms_upper = {" ".join(str(f).split()).upper() for f in sig.forms if f}
+    today = sig.asof or market_today()
+    latest_dt = _parse_iso_date(sig.latest_filing_date)
+    is_stale = latest_dt is not None and (today - latest_dt).days > _STALE_DAYS
+
+    # 3a — ETFs, Funds & Spot Commodity/Crypto Grantor Trusts
+    if is_etf_or_etp(
+        instrument_kind=sig.instrument_kind,
+        company_name=sig.company_name,
+        sector=sig.sector,
+        discovery_sources=sources,
+    ):
+        return "3a"
+
+    # 3b — Shells (no DA), inactive listings, ticker-less filers, stale (>24m) EFTS-only mentions
+    is_blank_check = (sig.sector or "").strip() == BLANK_CHECKS
+    has_da = sig.has_spac_da or ("spac_radar" in sources) or bool(forms_upper & _SPAC_DA_FORMS)
+    has_non_efts_evidence = bool(
+        sources & {"corpus_fts", "corpus_semantic", "etf_holdings", "spac_radar", "tail_sweep"}
+    )
+    if is_blank_check and not has_da:
+        return "3b"
+    if (sig.listing_status or "").strip().lower() == "inactive":
+        return "3b"
+    if sig.ticker is not None and not sig.ticker.strip():
+        return "3b"
+    if is_stale and not has_non_efts_evidence:
+        return "3b"
+
+    # 3c — Non-operating-only EFTS boilerplate (424B2 / 497 / 13F / DEF 14A)
+    if not has_non_efts_evidence and sig.operating_hits == 0 and sig.non_operating_hits > 0:
+        return "3c"
+
+    has_corpus_core = (
+        bool(sources & {"corpus_fts", "corpus_semantic"})
+        and (not sections or bool(sections & {"item1", "segment"}))
+    ) or (
+        "gardener" in sources
+        and not has_da
+        and "spac_radar" not in sources
+        and len(sig.matched_signal_terms) >= 1
+    )
+    has_etf = "etf_holdings" in sources
+    has_signal = len(sig.matched_signal_terms) >= 1
+    has_multi_broad = len(sig.matched_broad_terms) >= 2 and sig.operating_hits >= 1
+    independent_nets = sum(
+        [
+            bool(sources & {"efts"}) and sig.operating_hits >= 1,
+            has_corpus_core,
+            has_etf,
+            bool(sources & {"spac_radar", "tail_sweep"}),
+        ]
+    )
+    all_matched = list(dict.fromkeys([*sig.matched_signal_terms, *sig.matched_broad_terms]))
+    is_junk_tell = matches_junk_tell(matched_terms=all_matched, company_name=sig.company_name)
+
+    # Off-thesis split: Conflict (2b) vs. Noise & Collisions (3c)
+    if sig.off_thesis:
+        has_strong_signal = (
+            has_corpus_core
+            or has_etf
+            or (has_signal and (sig.operating_hits >= 1 or sig.non_operating_hits == 0))
+            or has_multi_broad
+        )
+        if has_strong_signal and not is_junk_tell:
+            return "2b"
+        return "3c"
+
+    # LLM agrees (off_thesis=False): Core (1a/1b) vs. Verify (2a).
+    # Blank Checks SPACs with an announced DA always stay in Verify (2a), never auto-promoted to 1a/1b.
+    is_core = not (is_blank_check and has_da) and (
+        has_corpus_core or (sig.operating_hits >= 2 and has_signal) or independent_nets >= 2
+    )
+    if is_core:
+        if sig.market_cap_usd is not None and sig.market_cap_usd >= LARGE_CAP_CONTEXT_USD:
+            return "1b"
+        return "1a"
+
+    if (
+        sig.operating_hits >= 1
+        or has_etf
+        or has_da
+        or "tail_sweep" in sources
+        or bool(forms_upper & _IPO_FORMS)
+        or (has_signal and sig.non_operating_hits == 0)
+    ):
+        return "2a"
+
+    return "3c"
+
+
+def sub_tier_to_coarse(sub_tier: SubTier) -> int:
+    """Map an 8-tier sub-bucket (``1a``..``3c``) to its coarse integer ``triage_tier`` (1, 2, or 3)."""
+    if sub_tier in ("1a", "1b"):
+        return 1
+    if sub_tier in ("2a", "2b"):
+        return 2
+    return 3
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Discovery payloads & run report
+# ---------------------------------------------------------------------------------------------------------
+
+
+class CandidatePayload(DomainModel):
+    """Structured candidate upsert payload ready for ``thesis_candidate`` persistence."""
+
+    security_id: UUID | None = None
+    ticker: str | None = None
+    name: str
+    state: Literal["inbox", "unresolved"] = "inbox"
+    triage_tier: int = 2
+    proposed_segments: list[str] = Field(default_factory=list)
+    discovery_sources: list[str] = Field(default_factory=list)
+    matched_terms: list[str] = Field(default_factory=list)
+    filing_hit_count: int = 0
+    operating_hits: int = 0
+    non_operating_hits: int = 0
+    latest_filing_date: date | None = None
+    latest_form: str | None = None
+    evidence_json: dict[str, Any] = Field(default_factory=dict)
+    fit_summary: str | None = None
+    off_thesis: bool = False
+    off_thesis_reason: str | None = None
+    est_purity_pct: float | None = None
+    est_purity_segment: str | None = None
+    est_purity_source_ref: str | None = None
+    est_purity_basis: str | None = None
+
+
+class MultiNetRunReport(DomainModel):
+    """Honesty report for one multi-net discovery run."""
+
+    tier1_count: int = 0
+    tier2_count: int = 0
+    tier3_count: int = 0
+    unresolved_count: int = 0
+    efts_pages_ok: int = 0
+    efts_pages_attempted: int = 0
+    efts_failed_terms: list[str] = Field(default_factory=list)
+    capped_terms: list[str] = Field(default_factory=list)
+    empty_terms: list[str] = Field(default_factory=list)
+    corpus_hits: int = 0
+    etf_hits: int = 0
+    spac_hits: int = 0
+    fund_hits: int = 0
+    tail_sweep_status: TailSweepStatus = "skipped"
+    enriched_count: int = 0
+    grounded_count: int = 0
+
+
+class MultiNetDiscoveryResult(DomainModel):
+    """Complete output of ``run_multinet_discovery``."""
+
+    candidates: list[CandidatePayload] = Field(default_factory=list)
+    report: MultiNetRunReport = Field(default_factory=MultiNetRunReport)
+
+
+@dataclass
+class _NormalizedTerm:
+    term: str
+    tier: TermTier
+    scope_segment: str | None = None
+
+
+def _normalize_terms(terms: Sequence[Any], scope_segment: str | None) -> list[_NormalizedTerm]:
+    """Normalize ``TermSetEntry``, ``ThesisTerm``, or dict inputs, optionally scoped to one link."""
+    all_norm: list[_NormalizedTerm] = []
+    for raw in terms:
+        if isinstance(raw, Mapping):
+            t_str = str(raw.get("term") or "").strip()
+            t_tier = raw.get("tier")
+            t_seg = raw.get("scope_segment")
+        else:
+            t_str = str(getattr(raw, "term", "") or "").strip()
+            t_tier = getattr(raw, "tier", TermTier.BROAD)
+            t_seg = getattr(raw, "scope_segment", None)
+        if not t_str:
+            continue
+        tier = (
+            t_tier
+            if isinstance(t_tier, TermTier)
+            else (TermTier.SIGNAL if str(t_tier).lower() == "signal" else TermTier.BROAD)
+        )
+        seg = str(t_seg).strip() if isinstance(t_seg, str) and t_seg.strip() else None
+        all_norm.append(_NormalizedTerm(term=t_str, tier=tier, scope_segment=seg))
+
+    if scope_segment is None:
+        return all_norm
+    scoped = [t for t in all_norm if t.scope_segment == scope_segment]
+    if scoped:
+        return scoped
+    # Fall back to card-wide umbrella terms if the link has no link-specific terms yet.
+    return [t for t in all_norm if t.scope_segment is None] or all_norm
+
+
+@dataclass
+class _CandidateAccum:
+    security_id: UUID
+    cik: str | None = None
+    name: str = ""
+    ticker: str | None = None
+    discovery_sources: set[str] = field(default_factory=set)
+    corpus_sections: set[str] = field(default_factory=set)
+    proposed_segments: list[str] = field(default_factory=list)
+    matched_terms: set[str] = field(default_factory=set)
+    matched_signal_terms: set[str] = field(default_factory=set)
+    matched_broad_terms: set[str] = field(default_factory=set)
+    filing_hit_count: int = 0
+    operating_hits: int = 0
+    non_operating_hits: int = 0
+    forms: set[str] = field(default_factory=set)
+    latest_filing_date: str | None = None
+    latest_form: str | None = None
+    sample_filings: list[dict[str, str]] = field(default_factory=list)
+    corpus_snippet: str | None = None
+    etf_weights: list[dict[str, Any]] = field(default_factory=list)
+    has_spac_da: bool = False
+    spac_source_ref: str | None = None
+    fund_source_ref: str | None = None
+    tail_role: str | None = None
+
+    def add_segment(self, seg: str | None) -> None:
+        if seg and seg not in self.proposed_segments:
+            self.proposed_segments.append(seg)
+
+
+def _merge_efts_into_accum(
+    accums: dict[UUID, _CandidateAccum],
+    run: DiscoveryRun,
+    cik_to_sid: Mapping[str, UUID],
+    *,
+    signal_set: set[str],
+    broad_set: set[str],
+    term_to_segments: Mapping[str, set[str]],
+) -> None:
+    for cik, filer in run.filers.items():
+        sid = cik_to_sid.get(cik)
+        if sid is None:
+            continue
+        acc = accums.get(sid)
+        if acc is None:
+            acc = _CandidateAccum(security_id=sid, cik=cik, name=filer.name, ticker=filer.ticker)
+            accums[sid] = acc
+        elif not acc.cik:
+            acc.cik = cik
+        acc.discovery_sources.add("efts")
+        acc.matched_terms.update(filer.keywords)
+        acc.matched_signal_terms.update(filer.keywords & signal_set)
+        acc.matched_broad_terms.update(filer.keywords & broad_set)
+        acc.filing_hit_count += filer.hit_count
+        acc.operating_hits += filer.operating_hits
+        acc.non_operating_hits += filer.non_operating_hits
+        acc.forms.update(filer.forms)
+        if filer.latest_filing_date and (
+            acc.latest_filing_date is None or filer.latest_filing_date > acc.latest_filing_date
+        ):
+            acc.latest_filing_date = filer.latest_filing_date
+            acc.latest_form = filer.latest_form
+        elif acc.latest_form is None and filer.latest_form:
+            acc.latest_form = filer.latest_form
+        for sf in filer.sample_filings:
+            if sf not in acc.sample_filings and len(acc.sample_filings) < 3:
+                acc.sample_filings.append(sf)
+        for kw in sorted(filer.keywords):
+            for seg in sorted(term_to_segments.get(kw.casefold(), ())):
+                acc.add_segment(seg)
+
+
+def _run_corpus_net(
+    conn: psycopg.Connection,
+    thesis: Thesis,
+    active_terms: Sequence[_NormalizedTerm],
+    *,
+    scope_segment: str | None,
+    data_tenant_id: UUID,
+    accums: dict[UUID, _CandidateAccum],
+) -> int:
+    """Net 2: Local SEC business corpus hybrid search (fail-open if corpus module/table missing or empty)."""
+    try:
+        search_mod = importlib.import_module("corpus.search")
+        hybrid_search = getattr(search_mod, "hybrid_search", None)
+    except Exception:  # noqa: BLE001 — corpus module may not be present in isolated unit tests
+        return 0
+    if not callable(hybrid_search):
+        return 0
+
+    # Build one query per target link (or one narrative query when the card has no links yet).
+    queries: list[tuple[str | None, str]] = []
+    segs = [s for s in (thesis.segments or []) if scope_segment is None or s.label == scope_segment]
+    terms_by_seg: dict[str | None, list[str]] = {}
+    for t in active_terms:
+        terms_by_seg.setdefault(t.scope_segment, []).append(t.term)
+
+    if segs:
+        for seg in segs:
+            parts = [seg.label]
+            if seg.descriptor:
+                parts.append(seg.descriptor)
+            parts.extend(terms_by_seg.get(seg.label, []))
+            queries.append((seg.label, " ".join(parts)))
+    else:
+        queries.append(
+            (
+                scope_segment,
+                f"{thesis.narrative} {' '.join(t.term for t in active_terms[:10])}".strip(),
+            )
+        )
+
+    hits_count = 0
+    for seg_label, query_text in queries:
+        if not query_text.strip():
+            continue
+        try:
+            hits = hybrid_search(conn, query_text, tenant_id=data_tenant_id)
+        except TypeError:
+            try:
+                hits = hybrid_search(conn, query_text)
+            except Exception as exc:  # noqa: BLE001
+                _log.warning("discovery_v2: corpus search failed (fail-open): %s", exc)
+                continue
+        except Exception as exc:  # noqa: BLE001
+            _log.warning("discovery_v2: corpus search failed (fail-open): %s", exc)
+            continue
+
+        for h in hits or []:
+            sid = (
+                h.get("security_id") if isinstance(h, Mapping) else getattr(h, "security_id", None)
+            )
+            if not isinstance(sid, UUID):
+                continue
+            hits_count += 1
+            acc = accums.setdefault(sid, _CandidateAccum(security_id=sid))
+            source_kind = h.get("source") if isinstance(h, Mapping) else getattr(h, "source", None)
+            fts_score = (
+                h.get("fts_score") if isinstance(h, Mapping) else getattr(h, "fts_score", None)
+            )
+            sem_score = (
+                h.get("semantic_score")
+                if isinstance(h, Mapping)
+                else getattr(h, "semantic_score", None)
+            )
+            if source_kind in ("corpus_fts", "corpus_semantic"):
+                acc.discovery_sources.add(str(source_kind))
+            else:
+                if fts_score:
+                    acc.discovery_sources.add("corpus_fts")
+                if sem_score:
+                    acc.discovery_sources.add("corpus_semantic")
+                if not fts_score and not sem_score:
+                    acc.discovery_sources.add("corpus_fts")
+            section = h.get("section") if isinstance(h, Mapping) else getattr(h, "section", None)
+            if section:
+                acc.corpus_sections.add(str(section).lower())
+            snippet = (
+                h.get("snippet") or h.get("chunk_text")
+                if isinstance(h, Mapping)
+                else (getattr(h, "snippet", None) or getattr(h, "chunk_text", None))
+            )
+            if isinstance(snippet, str) and snippet.strip() and not acc.corpus_snippet:
+                acc.corpus_snippet = snippet.strip()[:400]
+            acc.add_segment(seg_label)
+    return hits_count
+
+
+def _run_etf_net(
+    conn: psycopg.Connection,
+    edgar: Any,
+    etf_ids: Sequence[UUID],
+    *,
+    data_tenant_id: UUID,
+    accums: dict[UUID, _CandidateAccum],
+) -> tuple[int, list[CandidatePayload]]:
+    """Net 3: ETF N-PORT holdings overlap for attached thematic ETFs (fail-open per ETF)."""
+    if not etf_ids or edgar is None:
+        return 0, []
+    allow_live = bool(getattr(edgar, "allow_live", False))
+    etf_secs = master.get_many(conn, etf_ids, tenant_id=data_tenant_id)
+    hits_count = 0
+    unresolved_out: list[CandidatePayload] = []
+    seen_unresolved: set[str] = set()
+
+    for etf_sid, sec in etf_secs.items():
+        if not sec.ticker:
+            continue
+        try:
+            ident = fund_tickers.resolve(sec.ticker, allow_live=allow_live)
+            if ident is None:
+                continue
+            ref = nport.latest_nport_accession(edgar, ident.series_id)
+            if ref is None:
+                continue
+            xml = nport.fetch_nport(edgar, ref.trust_cik, ref.accession)
+            report = nport.parse_nport_holdings(xml)
+            if report.series_id != ident.series_id:
+                continue
+            cusips = [h.cusip for h in report.holdings if not h.ticker and h.cusip]
+            cusip_tickers: dict[str, str] = {}
+            if cusips:
+                try:
+                    cusip_tickers = figi.map_cusip(cusips, allow_live=allow_live)
+                except (
+                    Exception
+                ) as exc:  # noqa: BLE001 — keep ticker-bearing holdings on FIGI fault
+                    _log.warning(
+                        "discovery_v2: OpenFIGI CUSIP map failed for %s: %s", sec.ticker, exc
+                    )
+            tickers = [h.ticker for h in report.holdings if h.ticker] + list(cusip_tickers.values())
+            master_ids = (
+                master.ids_for_tickers(conn, tickers, tenant_id=data_tenant_id) if tickers else {}
+            )
+            overlap = etf_overlap.classify(
+                report.holdings, master_ids, set(), cusip_tickers=cusip_tickers
+            )
+        except Exception as exc:  # noqa: BLE001 — fail-open per ETF
+            _log.warning(
+                "discovery_v2: ETF N-PORT net failed for %s (%s): %s", sec.ticker, etf_sid, exc
+            )
+            continue
+
+        for holding, sid in (*overlap.held, *overlap.available):
+            hits_count += 1
+            acc = accums.setdefault(sid, _CandidateAccum(security_id=sid))
+            acc.discovery_sources.add("etf_holdings")
+            acc.etf_weights.append(
+                {
+                    "etf_ticker": sec.ticker,
+                    "pct_val": holding.pct_val,
+                    "report_date": report.report_date.isoformat() if report.report_date else None,
+                    "source_ref": ref.index_url,
+                }
+            )
+        for holding in overlap.unresolved:
+            h_name = (holding.name or "").strip()
+            if not h_name:
+                continue
+            ukey = h_name.casefold()
+            if ukey in seen_unresolved:
+                continue
+            seen_unresolved.add(ukey)
+            unresolved_out.append(
+                CandidatePayload(
+                    security_id=None,
+                    ticker=holding.ticker,
+                    name=h_name,
+                    state="unresolved",
+                    triage_tier=2,
+                    discovery_sources=["etf_holdings"],
+                    evidence_json={
+                        "etf_weights": [
+                            {
+                                "etf_ticker": sec.ticker,
+                                "pct_val": holding.pct_val,
+                                "cusip": holding.cusip,
+                                "isin": holding.isin,
+                                "source_ref": ref.index_url,
+                            }
+                        ]
+                    },
+                )
+            )
+    return hits_count, unresolved_out
+
+
+def _run_radar_nets(
+    conn: psycopg.Connection,
+    thesis: Thesis,
+    active_terms: Sequence[_NormalizedTerm],
+    *,
+    data_tenant_id: UUID,
+    workspace_tenant_id: UUID,
+    accums: dict[UUID, _CandidateAccum],
+) -> tuple[int, int]:
+    """Net 4: SPAC Radar DA matches and Fund Radar launches (DB-only, fail-open)."""
+    spac_hits = 0
+    fund_hits = 0
+
+    # --- SPAC Radar matches persisted for this thesis ---
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT DISTINCT ON (accession) cik, accession, matched_signal, matched_broad, source_ref, valid_from "
+                "FROM fact_spac_match "
+                "WHERE tenant_id = %s AND thesis_id = %s "
+                "ORDER BY accession, recorded_at DESC",
+                (workspace_tenant_id, thesis.id),
+            )
+            spac_rows = list(cur.fetchall())
+        if spac_rows:
+            spac_ciks = [r["cik"] for r in spac_rows if r.get("cik")]
+            cik_ids = master.ids_for_ciks(conn, spac_ciks, tenant_id=data_tenant_id)
+            for r in spac_rows:
+                cik = r.get("cik")
+                sid = cik_ids.get(cik) if cik else None
+                if sid is None:
+                    continue
+                spac_hits += 1
+                acc = accums.setdefault(sid, _CandidateAccum(security_id=sid, cik=cik))
+                acc.discovery_sources.add("spac_radar")
+                acc.has_spac_da = True
+                acc.spac_source_ref = r.get("source_ref") or acc.spac_source_ref
+                for t in r.get("matched_signal") or []:
+                    acc.matched_terms.add(t)
+                    acc.matched_signal_terms.add(t)
+                for t in r.get("matched_broad") or []:
+                    acc.matched_terms.add(t)
+                    acc.matched_broad_terms.add(t)
+                vf = r.get("valid_from")
+                if isinstance(vf, date):
+                    ds = vf.isoformat()
+                    if acc.latest_filing_date is None or ds > acc.latest_filing_date:
+                        acc.latest_filing_date = ds
+    except Exception as exc:  # noqa: BLE001 — fail-open
+        _log.warning("discovery_v2: SPAC radar net skipped (%s: %s)", type(exc).__name__, exc)
+
+    # --- Fund Radar launches matching the card's active terms ---
+    try:
+        sig_list = [t.term for t in active_terms if t.tier is TermTier.SIGNAL]
+        brd_list = [t.term for t in active_terms if t.tier is TermTier.BROAD]
+        if sig_list or brd_list:
+            views = fund_repo.series_views(conn, tenant_id=data_tenant_id, launches_only=True)
+            symbols = fund_repo.symbol_rows(conn, tenant_id=data_tenant_id)
+            sym_by_series: dict[str, list[str]] = {}
+            for sr in symbols:
+                if sr.series_id and sr.symbol:
+                    sym_by_series.setdefault(sr.series_id, []).append(sr.symbol.upper())
+
+            matched_tickers: dict[str, tuple[list[str], list[str], str]] = {}
+            for v in views:
+                sig_hit, brd_hit = matcher.match_term_set(v.series_name, sig_list, brd_list)
+                if not sig_hit and not brd_hit:
+                    continue
+                tkrs = sym_by_series.get(v.series_id or "", [])
+                for tkr in tkrs:
+                    matched_tickers.setdefault(tkr, (list(sig_hit), list(brd_hit), v.source_ref))
+            if matched_tickers:
+                tkr_ids = master.ids_for_tickers(
+                    conn, matched_tickers.keys(), tenant_id=data_tenant_id
+                )
+                for tkr, sid in tkr_ids.items():
+                    sig_hit, brd_hit, sref = matched_tickers[tkr]
+                    fund_hits += 1
+                    acc = accums.setdefault(sid, _CandidateAccum(security_id=sid, ticker=tkr))
+                    acc.discovery_sources.add("fund_radar")
+                    acc.fund_source_ref = sref
+                    acc.matched_terms.update(sig_hit)
+                    acc.matched_terms.update(brd_hit)
+                    acc.matched_signal_terms.update(sig_hit)
+                    acc.matched_broad_terms.update(brd_hit)
+    except Exception as exc:  # noqa: BLE001 — fail-open
+        _log.warning("discovery_v2: Fund radar net skipped (%s: %s)", type(exc).__name__, exc)
+
+    return spac_hits, fund_hits
+
+
+def _parse_tail_sweep_entries(synthesis: str | None) -> list[tuple[str, str | None, str | None]]:
+    """Extract ``(name, ticker_or_none, role_note_or_none)`` bullets from tail-sweep synthesis text."""
+    if not synthesis or not synthesis.strip():
+        return []
+    out: list[tuple[str, str | None, str | None]] = []
+    seen: set[str] = set()
+    for line in synthesis.splitlines():
+        m = _TAIL_LINE_RE.match(line)
+        if not m:
+            continue
+        name = m.group(1).strip(" -—:*")
+        ticker = m.group(2).strip().upper() if m.group(2) else None
+        role = m.group(3).strip() if m.group(3) else None
+        if not name or len(name) < 2:
+            continue
+        key = (ticker or name).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((name, ticker, role))
+    return out
+
+
+def _load_corpus_profiles(
+    conn: psycopg.Connection,
+    security_ids: Iterable[UUID],
+    *,
+    tenant_id: UUID,
+) -> dict[UUID, dict[str, Any]]:
+    """Load latest stored ``item1_text``, ``segment_text``, and ``source_url`` from Postgres (fail-open)."""
+    ids = list(dict.fromkeys(security_ids))
+    if not ids:
+        return {}
+    # Prefer repositories.corpus_repo if available; fall back to direct read guarded by to_regclass.
+    try:
+        corpus_repo = importlib.import_module("repositories.corpus_repo")
+        getter = getattr(corpus_repo, "get_profiles_for_securities", None) or getattr(
+            corpus_repo, "profiles_for", None
+        )
+        if callable(getter):
+            raw = getter(conn, ids, tenant_id=tenant_id)
+            if isinstance(raw, Mapping):
+                out: dict[UUID, dict[str, Any]] = {}
+                for sid, prof in raw.items():
+                    if isinstance(prof, Mapping):
+                        out[sid] = dict(prof)
+                    else:
+                        out[sid] = {
+                            "item1_text": getattr(prof, "item1_text", None),
+                            "segment_text": getattr(prof, "segment_text", None),
+                            "source_url": getattr(prof, "source_url", None),
+                            "form": getattr(prof, "form", None),
+                        }
+                return out
+    except Exception:  # noqa: BLE001 — fall through to direct guarded SQL read
+        pass
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('security_business_profile') AS tbl")
+            row = cur.fetchone()
+            tbl = row["tbl"] if isinstance(row, dict) else (row[0] if row else None)
+            if not tbl:
+                return {}
+            cur.execute(
+                "SELECT DISTINCT ON (security_id) security_id, item1_text, segment_text, source_url, form "
+                "FROM security_business_profile "
+                "WHERE tenant_id = %s AND security_id = ANY(%s) "
+                "ORDER BY security_id, filing_date DESC NULLS LAST, extracted_at DESC",
+                (tenant_id, ids),
+            )
+            return {
+                r["security_id"]: {
+                    "item1_text": r.get("item1_text"),
+                    "segment_text": r.get("segment_text"),
+                    "source_url": r.get("source_url"),
+                    "form": r.get("form"),
+                }
+                for r in cur.fetchall()
+            }
+    except Exception as exc:  # noqa: BLE001 — fail-open
+        _log.warning(
+            "discovery_v2: corpus profile lookup skipped (%s: %s)", type(exc).__name__, exc
+        )
+        return {}
+
+
+def run_multinet_discovery(
+    conn: psycopg.Connection,
+    *,
+    edgar: Any,
+    research_llm: Any,
+    decompose_llm: Any,
+    thesis: Thesis,
+    terms: Sequence[Any],
+    scope_segment: str | None = None,
+    etf_ids: Sequence[UUID] = (),
+    include_tail_sweep: bool = True,
+    steward: bool = False,
+    on_progress: Callable[[str, dict[str, Any]], None] | None = None,
+    force_fresh_sweep: bool = False,
+    data_tenant_id: UUID = DATA_TENANT_ID,
+    workspace_tenant_id: UUID | None = None,
+) -> MultiNetDiscoveryResult:
+    """Run all five discovery nets, stratify into Tier 1/2/3 (zero drops), and ground Tier 1 & Tier 2."""
+
+    def _emit(stage: str, detail: dict[str, Any]) -> None:
+        if on_progress is None:
+            return
+        try:
+            on_progress(stage, detail)
+        except Exception:  # noqa: BLE001 — progress hook must never abort discovery
+            _log.debug(
+                "discovery_v2: on_progress callback raised for stage=%s", stage, exc_info=True
+            )
+
+    ws_tenant = workspace_tenant_id or thesis.tenant_id or DATA_TENANT_ID
+    active_terms = _normalize_terms(terms, scope_segment)
+    signal_terms = list(dict.fromkeys(t.term for t in active_terms if t.tier is TermTier.SIGNAL))
+    broad_terms = list(dict.fromkeys(t.term for t in active_terms if t.tier is TermTier.BROAD))
+    signal_set = set(signal_terms)
+    broad_set = set(broad_terms)
+    shallow_broad = broad_set - signal_set
+
+    term_to_segments: dict[str, set[str]] = {}
+    for t in active_terms:
+        if t.scope_segment:
+            term_to_segments.setdefault(t.term.casefold(), set()).add(t.scope_segment)
+
+    accums: dict[UUID, _CandidateAccum] = {}
+    unresolved: list[CandidatePayload] = []
+    report = MultiNetRunReport()
+    settings = get_settings()
+
+    # ------------------------------------------------------------------
+    # Net 1: Link-Scoped EFTS
+    # ------------------------------------------------------------------
+    _emit(
+        "efts",
+        {
+            "terms": len(signal_terms) + len(broad_terms),
+            "signal": len(signal_terms),
+            "broad": len(broad_terms),
+            "scope_segment": scope_segment,
+        },
+    )
+    if edgar is not None and (signal_terms or broad_terms):
+        efts_run = fulltext.discover(
+            edgar,
+            [*signal_terms, *broad_terms],
+            hit_cap=settings.discovery_hit_cap,
+            broad=shallow_broad,
+            broad_hit_cap=settings.discovery_broad_hit_cap,
+            max_workers=settings.discovery_max_workers,
+            degraded_ratio=settings.discovery_degraded_ratio,
+        )
+        cov: DiscoveryCoverage = efts_run.coverage
+        report.efts_pages_ok = cov.pages_ok
+        report.efts_pages_attempted = cov.pages_attempted
+        report.efts_failed_terms = list(cov.failed_terms)
+        report.capped_terms = list(efts_run.capped_terms)
+        report.empty_terms = list(efts_run.empty_terms)
+
+        cik_to_sid = master.ids_for_ciks(conn, efts_run.filers.keys(), tenant_id=data_tenant_id)
+        _merge_efts_into_accum(
+            accums,
+            efts_run,
+            cik_to_sid,
+            signal_set=signal_set,
+            broad_set=broad_set,
+            term_to_segments=term_to_segments,
+        )
+
+    # ------------------------------------------------------------------
+    # Net 2: Local SEC Business Corpus Hybrid Search (fail-open)
+    # ------------------------------------------------------------------
+    _emit("corpus", {"scope_segment": scope_segment})
+    report.corpus_hits = _run_corpus_net(
+        conn,
+        thesis,
+        active_terms,
+        scope_segment=scope_segment,
+        data_tenant_id=data_tenant_id,
+        accums=accums,
+    )
+
+    # ------------------------------------------------------------------
+    # Net 3: ETF N-PORT Holdings Overlap (if ETFs attached)
+    # ------------------------------------------------------------------
+    if etf_ids:
+        _emit("etf_holdings", {"etf_count": len(etf_ids)})
+        etf_hits, etf_unresolved = _run_etf_net(
+            conn, edgar, etf_ids, data_tenant_id=data_tenant_id, accums=accums
+        )
+        report.etf_hits = etf_hits
+        unresolved.extend(etf_unresolved)
+
+    # ------------------------------------------------------------------
+    # Net 4: SPAC & Fund Radar Matches (DB-only, fail-open)
+    # ------------------------------------------------------------------
+    _emit("radars", {})
+    spac_hits, fund_hits = _run_radar_nets(
+        conn,
+        thesis,
+        active_terms,
+        data_tenant_id=data_tenant_id,
+        workspace_tenant_id=ws_tenant,
+        accums=accums,
+    )
+    report.spac_hits = spac_hits
+    report.fund_hits = fund_hits
+
+    # ------------------------------------------------------------------
+    # Net 5: Pre-Stratify + Bounded Parallel Identity Enrichment + Cached Tail-Sweep
+    # Pre-stratifying before SEC submissions fetches avoids spending minutes enriching hundreds of
+    # obvious Tier 3 boilerplate/stale/ETF rows when a broad term runs wide.
+    # ------------------------------------------------------------------
+    today = market_today()
+    existing_secs: dict[UUID, Security] = (
+        master.get_many(conn, accums.keys(), tenant_id=data_tenant_id) if accums else {}
+    )
+    pre_ranked: list[tuple[int, int, int, UUID, _CandidateAccum]] = []
+    found_names: list[str] = []
+    for sid, acc in accums.items():
+        sec = existing_secs.get(sid)
+        if sec is not None:
+            if sec.name:
+                acc.name = sec.name
+                found_names.append(sec.name)
+            if sec.ticker:
+                acc.ticker = sec.ticker
+            if sec.cik and not acc.cik:
+                acc.cik = sec.cik
+        elif acc.name:
+            found_names.append(acc.name)
+        pre_tier = stratify_tier(
+            CandidateSignals(
+                discovery_sources=acc.discovery_sources,
+                corpus_sections=acc.corpus_sections,
+                matched_signal_terms=sorted(acc.matched_signal_terms),
+                matched_broad_terms=sorted(acc.matched_broad_terms),
+                operating_hits=acc.operating_hits,
+                non_operating_hits=acc.non_operating_hits,
+                forms=acc.forms,
+                latest_filing_date=acc.latest_filing_date,
+                instrument_kind=sec.instrument_kind if sec is not None else None,
+                sector=sec.sector if sec is not None else None,
+                has_spac_da=acc.has_spac_da,
+                asof=today,
+                company_name=acc.name or (sec.name if sec and sec.name else ""),
+            )
+        )
+        pre_ranked.append((pre_tier, -acc.operating_hits, -len(acc.matched_signal_terms), sid, acc))
+
+    pre_ranked.sort(key=lambda r: (r[0], r[1], r[2], (r[4].ticker or r[4].name or "").upper()))
+    cik_for_enrich: dict[str, UUID] = {}
+    for pre_tier, _, _, sid, acc in pre_ranked:
+        if pre_tier not in (1, 2) or not acc.cik:
+            continue
+        if len(cik_for_enrich) >= _MAX_ENRICH_CIKS:
+            break
+        cik_for_enrich[acc.cik] = sid
+
+    _emit(
+        "enrich_and_sweep",
+        {
+            "candidate_count": len(accums),
+            "ciks_to_enrich": len(cik_for_enrich),
+            "include_tail_sweep": include_tail_sweep,
+        },
+    )
+
+    # Both legs are strictly DB-free inside the worker pool (psycopg connections are never shared).
+    def _run_enrich_leg() -> dict[UUID, SecurityIdentity]:
+        if edgar is None or not cik_for_enrich:
+            return {}
+        return identities_for_ciks(edgar, cik_for_enrich)
+
+    def _run_sweep_leg() -> TailSweep:
+        if not include_tail_sweep or research_llm is None:
+            return TailSweep(None, "skipped")
+        ttl_s = (
+            0.0
+            if force_fresh_sweep
+            else (
+                settings.llm_research_cache_ttl_s
+                if settings.llm_research_cache_ttl_s > 0
+                else _DEFAULT_TAIL_SWEEP_CACHE_TTL_S
+            )
+        )
+        holder: dict[str, TailSweep] = {}
+
+        def _invoke() -> str | None:
+            ts = research_tail_sweep(research_llm, thesis.narrative, found_names)
+            holder["result"] = ts
+            return ts.synthesis
+
+        try:
+            cached_or_fresh = run_research(thesis.id, thesis.narrative, ttl_s=ttl_s, run=_invoke)
+        except ResearchInFlight:
+            return TailSweep(None, "skipped")
+        if "result" in holder:
+            return holder["result"]
+        return TailSweep(cached_or_fresh, "ran")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_enrich = pool.submit(_run_enrich_leg)
+        f_sweep = pool.submit(_run_sweep_leg)
+        fetched_identities = f_enrich.result()
+        tail_sweep = f_sweep.result()
+
+    report.tail_sweep_status = tail_sweep.status
+
+    # Persist enriched identities sequentially on the caller thread when steward=True (via the single
+    # allowlisted enrichment writer so plain-user paths never touch shared security_master).
+    if steward and fetched_identities:
+        res_enrich = enrich_for_ciks(
+            conn,
+            edgar,
+            cik_for_enrich,
+            tenant_id=data_tenant_id,
+            precomputed=fetched_identities,
+        )
+        report.enriched_count = res_enrich["enriched"]
+    else:
+        report.enriched_count = len(fetched_identities)
+
+    # Resolve tail-sweep names strictly via exact ticker allowlist (Invariant #11 — never fuzzy bind).
+    if tail_sweep.synthesis:
+        tail_entries = _parse_tail_sweep_entries(tail_sweep.synthesis)
+        tail_tickers = [tkr for _, tkr, _ in tail_entries if tkr]
+        tail_ticker_ids = (
+            master.ids_for_tickers(conn, tail_tickers, tenant_id=data_tenant_id)
+            if tail_tickers
+            else {}
+        )
+        seen_unres = {u.name.casefold() for u in unresolved}
+        for name, tkr, role_note in tail_entries:
+            sid = tail_ticker_ids.get(tkr) if tkr else None
+            if sid is not None:
+                acc = accums.setdefault(
+                    sid, _CandidateAccum(security_id=sid, name=name, ticker=tkr)
+                )
+                acc.discovery_sources.add("tail_sweep")
+                if role_note and not acc.tail_role:
+                    acc.tail_role = role_note
+            elif name.casefold() not in seen_unres:
+                seen_unres.add(name.casefold())
+                unresolved.append(
+                    CandidatePayload(
+                        security_id=None,
+                        ticker=tkr,
+                        name=name,
+                        state="unresolved",
+                        triage_tier=2,
+                        discovery_sources=["tail_sweep"],
+                        evidence_json={"tail_sweep_role": role_note} if role_note else {},
+                    )
+                )
+
+    # Refresh master map for any newly bound tail-sweep security_ids and apply identity overlays.
+    all_secs = master.get_many(conn, accums.keys(), tenant_id=data_tenant_id) if accums else {}
+    effective_secs: dict[UUID, Security] = {
+        sid: (overlay_identity(sec, fetched_identities[sid]) if sid in fetched_identities else sec)
+        for sid, sec in all_secs.items()
+    }
+
+    # ------------------------------------------------------------------
+    # Deterministic Pre-Grounding Stratification (Zero Drops)
+    # ------------------------------------------------------------------
+    tiered: list[tuple[int, _CandidateAccum, Security | None]] = []
+    for sid, acc in accums.items():
+        sec = effective_secs.get(sid)
+        if sec is not None:
+            if sec.name:
+                acc.name = sec.name
+            if sec.ticker:
+                acc.ticker = sec.ticker
+        tier = stratify_tier(
+            CandidateSignals(
+                discovery_sources=acc.discovery_sources,
+                corpus_sections=acc.corpus_sections,
+                matched_signal_terms=sorted(acc.matched_signal_terms),
+                matched_broad_terms=sorted(acc.matched_broad_terms),
+                operating_hits=acc.operating_hits,
+                non_operating_hits=acc.non_operating_hits,
+                forms=acc.forms,
+                latest_filing_date=acc.latest_filing_date,
+                instrument_kind=sec.instrument_kind if sec is not None else None,
+                sector=sec.sector if sec is not None else None,
+                has_spac_da=acc.has_spac_da,
+                asof=today,
+                company_name=acc.name or (sec.name if sec and sec.name else ""),
+            )
+        )
+        tiered.append((tier, acc, sec))
+
+    # ------------------------------------------------------------------
+    # Single Batched Filing-Grounded LLM Pass (Bounded top Tier 1 & Tier 2)
+    # Prioritize SIGNAL / corpus / ETF hits first, then BROAD-only operating hits by hit count.
+    # ------------------------------------------------------------------
+    ground_candidates_pool = [
+        (tier, acc, sec)
+        for tier, acc, sec in tiered
+        if tier in (1, 2) and (sec is None or (str(sec.status or "").lower() != "inactive"))
+    ]
+    ground_candidates_pool.sort(
+        key=lambda item: (
+            item[0],
+            (
+                0
+                if (
+                    item[1].matched_signal_terms
+                    or (
+                        item[1].discovery_sources
+                        & {"corpus_fts", "corpus_semantic", "etf_holdings"}
+                    )
+                )
+                else 1
+            ),
+            -item[1].operating_hits,
+            (item[1].ticker or item[1].name or "").upper(),
+        )
+    )
+    to_ground = ground_candidates_pool[:_MAX_GROUND_CANDIDATES]
+    to_ground_sids = [acc.security_id for _, acc, _ in to_ground]
+    report.tier1_count = sum(1 for tier, _, _ in tiered if tier == 1)
+    report.tier2_count = sum(1 for tier, _, _ in tiered if tier == 2)
+    report.tier3_count = sum(1 for tier, _, _ in tiered if tier == 3)
+    report.unresolved_count = len(unresolved)
+
+    _emit(
+        "grounding",
+        {
+            "tier1": report.tier1_count,
+            "tier2": report.tier2_count,
+            "tier3": report.tier3_count,
+            "grounding_count": len(to_ground_sids),
+        },
+    )
+    profiles = _load_corpus_profiles(conn, to_ground_sids, tenant_id=data_tenant_id)
+    available_segments = [
+        s.label
+        for s in thesis.segments
+        if s.label
+        and reserved_label(s.label) is None
+        and s.label.strip().casefold() != "discovered"
+    ]
+    ground_inputs: list[GroundingInput] = []
+    for _, acc, sec in to_ground:
+        prof = profiles.get(acc.security_id) or {}
+        origin_val: str | None = None
+        btype_val: str | None = None
+        if sec is not None:
+            origin_val = resolve_origin(
+                business_country=sec.business_country,
+                business_city=sec.business_city,
+                incorporation=sec.incorporation,
+            )
+            bt = resolve_business_type(
+                sector=sec.sector,
+                name=sec.name,
+                ticker=sec.ticker,
+                override=sec.business_type,
+            )
+            btype_val = bt.business_type.value if bt.business_type is not None else None
+        ground_inputs.append(
+            GroundingInput(
+                key=str(acc.security_id),
+                name=acc.name
+                or (sec.name if sec and sec.name else (acc.ticker or str(acc.security_id))),
+                ticker=acc.ticker,
+                segment=acc.proposed_segments[0] if acc.proposed_segments else scope_segment,
+                sector=sec.sector if sec is not None else None,
+                business_type=btype_val,
+                origin=origin_val,
+                category=sec.category if sec is not None else None,
+                matched_terms=sorted(acc.matched_terms),
+                operating_hits=acc.operating_hits,
+                latest_form=acc.latest_form,
+                latest_filing_date=acc.latest_filing_date,
+                item1_excerpt=prof.get("item1_text") or acc.corpus_snippet,
+                segment_excerpt=prof.get("segment_text"),
+            )
+        )
+
+    grounded_map: dict[str, GroundingOutput] = (
+        ground_candidates(
+            decompose_llm,
+            thesis.narrative,
+            ground_inputs,
+            available_segments=available_segments,
+        )
+        if ground_inputs
+        else {}
+    )
+    report.grounded_count = len(grounded_map)
+
+    # ------------------------------------------------------------------
+    # Assemble CandidatePayloads using the 8-Tier Decision Matrix (1a..3c -> coarse 1/2/3)
+    # ------------------------------------------------------------------
+    classified: list[tuple[int, SubTier, _CandidateAccum, Security | None]] = []
+    for _, acc, sec in tiered:
+        g = grounded_map.get(str(acc.security_id))
+        listing_status = (
+            (sec.status.value if hasattr(sec.status, "value") else str(sec.status))
+            if sec is not None and sec.status is not None
+            else None
+        )
+        sub_tier = classify_inbox_sub_tier(
+            CandidateSignals(
+                discovery_sources=acc.discovery_sources,
+                corpus_sections=acc.corpus_sections,
+                matched_signal_terms=sorted(acc.matched_signal_terms),
+                matched_broad_terms=sorted(acc.matched_broad_terms),
+                operating_hits=acc.operating_hits,
+                non_operating_hits=acc.non_operating_hits,
+                forms=acc.forms,
+                latest_filing_date=acc.latest_filing_date,
+                instrument_kind=sec.instrument_kind if sec is not None else None,
+                sector=sec.sector if sec is not None else None,
+                has_spac_da=acc.has_spac_da,
+                asof=today,
+                listing_status=listing_status,
+                ticker=(acc.ticker or ""),
+                off_thesis=bool(g.off_thesis) if g is not None else False,
+                company_name=acc.name or (sec.name if sec and sec.name else ""),
+            )
+        )
+        classified.append((sub_tier_to_coarse(sub_tier), sub_tier, acc, sec))
+
+    report.tier1_count = sum(1 for t, _, _, _ in classified if t == 1)
+    report.tier2_count = sum(1 for t, _, _, _ in classified if t == 2)
+    report.tier3_count = sum(1 for t, _, _, _ in classified if t == 3)
+
+    candidates: list[CandidatePayload] = []
+    classified.sort(
+        key=lambda item: (
+            item[0],
+            item[1],
+            -item[2].operating_hits,
+            -len(item[2].matched_signal_terms),
+            (item[2].ticker or item[2].name or "").upper(),
+        )
+    )
+    for tier, sub_tier, acc, sec in classified:
+        g = grounded_map.get(str(acc.security_id))
+        prof = profiles.get(acc.security_id) or {}
+        badges: list[str] = []
+        forms_upper = {" ".join(f.split()).upper() for f in acc.forms}
+        # Only tag "New IPO" when an S-1/F-1 filer has no established periodic reports (10-K/20-F/10-Q);
+        # small biotechs routinely file S-1/F-1 resale/secondary shelves years after IPO.
+        if (forms_upper & _IPO_FORMS) and not (forms_upper & _ESTABLISHED_PERIODIC_FORMS):
+            badges.append("New IPO")
+        if acc.has_spac_da or (
+            sec is not None
+            and (sec.sector or "").strip() == BLANK_CHECKS
+            and bool(forms_upper & _SPAC_DA_FORMS)
+        ):
+            badges.append("SPAC DA")
+        if sec is not None and sec.instrument_kind == InstrumentKind.ETF:
+            badges.append("ETF")
+
+        # Auto-assign best-fit value-chain link proposed by grounding when no link-scoped term matched.
+        proposed_segs = list(acc.proposed_segments)
+        if not proposed_segs and g is not None and g.proposed_segment:
+            proposed_segs = [g.proposed_segment]
+
+        # Always write `badges` (even empty) so re-discovery clears stale badges from earlier runs.
+        evidence: dict[str, Any] = {
+            "badges": badges,
+            "sub_tier": sub_tier,
+            "matched_signal_terms": sorted(acc.matched_signal_terms),
+            "matched_broad_terms": sorted(acc.matched_broad_terms),
+            "grounded": g is not None,
+        }
+        if acc.sample_filings:
+            evidence["sample_filings"] = acc.sample_filings[:3]
+        if acc.corpus_snippet:
+            evidence["quote"] = acc.corpus_snippet
+        if acc.etf_weights:
+            evidence["etf_weights"] = acc.etf_weights[:5]
+        if acc.spac_source_ref:
+            evidence["spac_source_ref"] = acc.spac_source_ref
+        if acc.fund_source_ref:
+            evidence["fund_source_ref"] = acc.fund_source_ref
+        if acc.tail_role:
+            evidence["tail_sweep_role"] = acc.tail_role
+
+        est_purity_source_ref: str | None = None
+        est_purity_basis: str | None = None
+        if g is not None and g.est_purity_pct is not None:
+            est_purity_source_ref = prof.get("source_url") or (
+                acc.sample_filings[0].get("url") if acc.sample_filings else None
+            )
+            est_purity_basis = g.est_purity_reason
+
+        candidates.append(
+            CandidatePayload(
+                security_id=acc.security_id,
+                ticker=acc.ticker,
+                name=acc.name or (acc.ticker or str(acc.security_id)),
+                state="inbox",
+                triage_tier=tier,
+                proposed_segments=proposed_segs,
+                discovery_sources=sorted(acc.discovery_sources),
+                matched_terms=sorted(acc.matched_terms),
+                filing_hit_count=acc.filing_hit_count,
+                operating_hits=acc.operating_hits,
+                non_operating_hits=acc.non_operating_hits,
+                latest_filing_date=_parse_iso_date(acc.latest_filing_date),
+                latest_form=acc.latest_form,
+                evidence_json=evidence,
+                fit_summary=g.fit_summary if g is not None else None,
+                off_thesis=g.off_thesis if g is not None else False,
+                off_thesis_reason=g.off_thesis_reason if g is not None else None,
+                est_purity_pct=g.est_purity_pct if g is not None else None,
+                est_purity_segment=g.est_purity_segment if g is not None else None,
+                est_purity_source_ref=est_purity_source_ref,
+                est_purity_basis=est_purity_basis,
+            )
+        )
+
+    candidates.extend(unresolved)
+    _emit(
+        "done",
+        {
+            "tier1": report.tier1_count,
+            "tier2": report.tier2_count,
+            "tier3": report.tier3_count,
+            "unresolved": report.unresolved_count,
+            "grounded": report.grounded_count,
+        },
+    )
+    return MultiNetDiscoveryResult(candidates=candidates, report=report)
+
+
+__all__ = [
+    "LARGE_CAP_CONTEXT_USD",
+    "CandidatePayload",
+    "CandidateSignals",
+    "MultiNetDiscoveryResult",
+    "MultiNetRunReport",
+    "SubTier",
+    "classify_inbox_sub_tier",
+    "is_etf_or_etp",
+    "matches_junk_tell",
+    "run_multinet_discovery",
+    "stratify_tier",
+    "sub_tier_to_coarse",
+]

@@ -1,4 +1,4 @@
-"""The data-first Alpha Deck MCP server: fifteen read-only tools (five more for a steward) and twelve prompts (five a steward's), over stdio or hosted
+"""The data-first Alpha Deck MCP server: seventeen read-only tools (five more for a steward) and twelve prompts (five a steward's), over stdio or hosted
 (``hosted.py``).
 
 Each tool composes ``client -> resolve -> view -> fit``: it asks ``client_for()`` for the API client of the running
@@ -47,7 +47,13 @@ from .principal import (
 )
 from .principal import current as current_principal
 from .prompt_args import PROMPT_NAMES, PROMPT_SCOPES, PROMPTS, PromptSpec, bind_values
-from .resolve import match_thesis, resolve_asof, resolve_thesis, resolve_ticker
+from .resolve import (
+    match_thesis,
+    resolve_asof,
+    resolve_playbook,
+    resolve_thesis,
+    resolve_ticker,
+)
 from .views import recipe as recipe_view
 from .views.admin import CONTRACTS as ADMIN
 from .views.admin import insider_holds as insider_holds_view
@@ -62,9 +68,11 @@ from .views.dashboards.listing import view_list_dashboards
 from .views.decisions import view_decisions
 from .views.flags import view_data_flags
 from .views.research import CONTRACTS as RESEARCH
+from .views.research import build_studio as build_studio_view
 from .views.research import discovery as discovery_view
 from .views.research import extract as extract_view
 from .views.research import onboarding as onboarding_view
+from .views.research import playbooks as playbooks_view
 from .views.research import triage as triage_view
 from .views.research.common import ResearchRequest
 from .views.signals import view_display_signals
@@ -73,10 +81,11 @@ from .views.thesis import view_thesis
 from .views.ticker import view_ticker
 
 NAME = "alphadeck"
-VERSION = "2.13.0"
+VERSION = "2.14.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
+_RUNS_NOT_FOUND = "__build_runs_404__"
 
 INSTRUCTIONS = (
     "Read-only tools over Alpha Deck, a decision-support platform for one discretionary trader. Work moves "
@@ -85,7 +94,8 @@ INSTRUCTIONS = (
     "get_thesis, get_data_flags, get_display_signals, get_decisions, lookup_ticker and get_clock, and the "
     "cross-card dashboards by list_dashboards and read_dashboard. The research stages are read by get_triage, "
     "get_discovery, get_extract (one name's purity candidate: it spends EDGAR requests and, with "
-    "thesis, an LLM call) and get_onboarding. A steward "
+    "thesis, an LLM call), get_onboarding, get_build_studio (8-tier Inbox, alerts, terms, saved runs) and "
+    "get_playbooks (Umbrella Playbooks). A steward "
     "(super_admin) also reads the Admin readouts: get_splits (the split list with both sources' evidence), "
     "get_admin_status, get_shared_facts (the share-count and cash queue), get_insider_holds and "
     "get_admin_onboarding, and the prompts splits-review, admin-triage, facts-review, insider-review and "
@@ -1081,6 +1091,167 @@ def build_server(
             return _result(onboarding_view.view(payload, req))
         except ViewError as error:
             raise ToolFailure("invalid_arguments", str(error)) from None
+
+    @tool(
+        "get_build_studio",
+        "The Build Studio read for a card at asof (GET /build/theses/{id}/studio and /build/theses/{id}/runs): "
+        "readiness strip, candidate funnel counts, 8-tier Inbox breakdown (Active Basket Alerts plus 1a-3c "
+        "sub-tiers), attached playbooks, active discovery job, saved run count, and paged candidates in API "
+        "order (default state=inbox; sub_tier narrows inbox candidates to 1a..3c; state narrows to inbox, "
+        "voting, silent, excluded, retired or unresolved). section=candidate (needs t, a ticker or company "
+        "name) reads one candidate in full (including ~est purity basis, off_thesis_reason, lifecycle_alert, "
+        "mention_drop, sample_filings, etf_weights and other_cards); section=alerts pages Active Basket Alerts "
+        "(voting/silent members with a lifecycle_alert or mention_drop); section=terms pages scoped and "
+        "umbrella terms with probe stats; section=runs pages saved v1/v2 discovery runs. Read-only: transitions, "
+        "discovery runs and purity confirmation stay in Build Studio.",
+    )
+    async def get_build_studio(
+        thesis: ThesisArg,
+        asof: AsofArg = None,
+        section: Annotated[
+            str | None,
+            Field(
+                description="candidate (needs t), alerts, terms or runs.",
+                max_length=40,
+            ),
+        ] = None,
+        sub_tier: Annotated[
+            str | None,
+            Field(
+                description="Narrow default inbox candidates to one sub-tier: 1a, 1b, 2a, 2b, 3a, 3b or 3c.",
+                max_length=10,
+            ),
+        ] = None,
+        state: Annotated[
+            str | None,
+            Field(
+                description="Narrow default candidates to one state: inbox, voting, silent, excluded, retired or unresolved.",
+                max_length=20,
+            ),
+        ] = None,
+        t: Annotated[
+            str | None,
+            Field(
+                description="A candidate's ticker or company name (section=candidate only).",
+                max_length=200,
+            ),
+        ] = None,
+        cursor: CursorArg = 0,
+    ) -> Annotated[types.CallToolResult, ResearchReply]:
+        client = client_for()
+        tool_args.check(
+            RESEARCH["get_build_studio"],
+            asof=asof,
+            section=section,
+            narrows={"t": t},
+            given={"sub_tier": sub_tier, "state": state},
+        )
+        if t is not None and section != "candidate":
+            raise ToolFailure("invalid_arguments", build_studio_view.T_RULE)
+        if sub_tier is not None and state is not None and state != "inbox":
+            raise ToolFailure("invalid_arguments", build_studio_view.SUB_TIER_STATE_RULE)
+        night, _ = await resolve_asof(client, asof)
+        ref = await resolve_thesis(client, thesis)
+        base = f"/build/theses/{path_seg(ref['id'])}"
+        runs: list[dict[str, Any]] = []
+        if section in (None, "runs"):
+            try:
+                runs, _ = await client.get(
+                    f"{base}/runs",
+                    not_found=ToolFailure("api_rejected", _RUNS_NOT_FOUND),
+                )
+            except ToolFailure as failure:
+                if failure.message == _RUNS_NOT_FOUND:
+                    runs = []
+                else:
+                    raise
+        studio = None
+        if section != "runs":
+            studio, _ = await client.get(
+                f"{base}/studio",
+                {"asof": night},
+                not_found=ToolFailure("unknown_thesis", "No thesis has this id."),
+            )
+        req = ResearchRequest(
+            thesis=ref,
+            asof=night,
+            section=section,
+            cursor=cursor,
+            t=t,
+            sub_tier=sub_tier,
+            state=state,
+        )
+        try:
+            return _result(build_studio_view.view(studio, runs, req))
+        except ViewError as error:
+            raise ToolFailure(error.code, str(error)) from None
+
+    @tool(
+        "get_playbooks",
+        "Umbrella Playbooks at asof (GET /playbooks and /playbooks/{id}): display-only grouping of sibling "
+        "thesis cards in capital-rotation order (never a call input). Omit playbook for the workspace index "
+        "(include_archived=true adds archived playbooks). Pass playbook (UUID or exact case-insensitive name) "
+        "for one playbook's metadata, ordered sibling cards (Cross-Card Rotation Strip), counts "
+        "(universe_count, etf_sleeves_count, catalysts_count), and paged combined universe. section=company "
+        "(needs t, a ticker or company name) reads one company from the universe in full; section=etfs pages "
+        "ETF sleeves; section=catalysts pages combined catalysts.",
+    )
+    async def get_playbooks(
+        playbook: Annotated[
+            str | None,
+            Field(
+                description="A playbook id (UUID) or exact name (case-insensitive); omit for the index.",
+                max_length=200,
+            ),
+        ] = None,
+        asof: AsofArg = None,
+        include_archived: bool = False,
+        section: Annotated[
+            str | None,
+            Field(
+                description="company (needs t), etfs or catalysts (requires playbook).",
+                max_length=40,
+            ),
+        ] = None,
+        t: Annotated[
+            str | None,
+            Field(
+                description="A company's ticker or name in the playbook universe (section=company only).",
+                max_length=200,
+            ),
+        ] = None,
+        cursor: CursorArg = 0,
+    ) -> Annotated[types.CallToolResult, ResearchReply]:
+        client = client_for()
+        tool_args.check(
+            RESEARCH["get_playbooks"],
+            asof=asof,
+            section=section,
+            narrows={"playbook": playbook, "t": t},
+            given={"include_archived": include_archived},
+        )
+        if playbook is None and section is not None:
+            raise ToolFailure("invalid_arguments", playbooks_view.SECTION_NEEDS_PLAYBOOK_RULE)
+        if t is not None and (playbook is None or section != "company"):
+            raise ToolFailure("invalid_arguments", playbooks_view.T_RULE)
+        night, _ = await resolve_asof(client, asof)
+        if playbook is None:
+            items, _ = await client.get(
+                "/playbooks", {"include_archived": include_archived, "asof": night}
+            )
+            req = ResearchRequest(asof=night, cursor=cursor, include_archived=include_archived)
+            return _result(playbooks_view.view_index(items, req))
+        ref = await resolve_playbook(client, playbook)
+        detail, _ = await client.get(
+            f"/playbooks/{path_seg(ref['id'])}",
+            {"asof": night},
+            not_found=ToolFailure("invalid_arguments", "No playbook has this id."),
+        )
+        req = ResearchRequest(asof=night, section=section, cursor=cursor, t=t, playbook=ref["id"])
+        try:
+            return _result(playbooks_view.view_detail(detail, req))
+        except ViewError as error:
+            raise ToolFailure(error.code, str(error)) from None
 
     @tool(
         "get_recipe",

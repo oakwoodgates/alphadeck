@@ -87,7 +87,29 @@ describe("AppHeader — the Dashboards menu", () => {
     expect(trigger()).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     const order = Array.from(screen.getByRole("navigation").children).map((c) => c.textContent);
-    expect(order.slice(0, 3)).toEqual(["Home", "Dashboards ▾", "Workbench"]);
+    expect(order.slice(0, 4)).toEqual(["Home", "Dashboards ▾", "Build", "Playbooks"]);
+  });
+
+  it("Build and Playbooks tabs navigate with ?asof= carried and light up when active", async () => {
+    const user = userEvent.setup();
+    renderAt("/?asof=2026-06-01", "home");
+    await user.click(screen.getByText("Build"));
+    expect(screen.getByTestId("where").textContent).toBe(
+      "/dashboards/cockpit?asof=2026-06-01&tab=build",
+    );
+    await user.click(screen.getByText("Playbooks"));
+    expect(screen.getByTestId("where").textContent).toBe("/playbooks?asof=2026-06-01");
+  });
+
+  it("lights Build when current='build' and Playbooks when current='playbooks'", () => {
+    const { unmount } = renderAt("/dashboards/cockpit?tab=build", "build");
+    expect(screen.getByText("Build")).toHaveClass("on");
+    expect(trigger()).not.toHaveClass("on");
+    unmount();
+
+    renderAt("/playbooks", "playbooks");
+    expect(screen.getByText("Playbooks")).toHaveClass("on");
+    expect(screen.getByText("Build")).not.toHaveClass("on");
   });
 
   it("with the real registry, lists the Board first, right after All dashboards", async () => {

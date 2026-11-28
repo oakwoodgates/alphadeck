@@ -21,12 +21,14 @@ from app.routers import (
     admin_splits,
     auth,
     backtest,
+    build_studio,
     clock,
     dashboards,
     data_flags,
     fund_radar,
     oauth_consent,
     platform_values,
+    playbooks,
     radar,
     record,
     scoreboard,
@@ -102,6 +104,8 @@ app.include_router(theses.router, dependencies=_USER)
 # F1 — the server's current night / action day / today: the app's default as-of, never the browser's date
 app.include_router(clock.router, dependencies=_USER)
 app.include_router(workbench.router, dependencies=_USER)
+app.include_router(build_studio.router, dependencies=_USER)
+app.include_router(playbooks.router, dependencies=_USER)
 app.include_router(scoreboard.router, dependencies=_USER)
 app.include_router(record.router, dependencies=_USER)  # V2 W8a: the workspace's record start
 app.include_router(admin.router, dependencies=_STEWARD)

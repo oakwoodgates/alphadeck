@@ -114,7 +114,7 @@ Frame new work by stage (README, Core concepts: SEED, DISCOVER, SURFACE, TRIAGE,
 | A detector, verdict, grade or `exit_by` | `docs/CALL_LOGIC.md`, `docs/DETECTORS.md`, `docs/DISPLAY_SIGNALS.md` |
 | A filing family, fetch client, cache or vendor call | `docs/FILINGS.md`, `docs/DATA_SOURCES.md`, `docs/INGEST.md` |
 | The nightly pass, the cron sidecar, monitors | `docs/FEED_LOOP.md`, `docs/FEED_MONITORS.md`, `docs/CRON_SIDECAR.md` |
-| Discovery, the Workbench, member scoring, filing extraction | `docs/DISCOVERY.md`, `docs/WORKBENCH.md`, `docs/WORKBENCH_SCORING.md`, `docs/EXTRACTOR.md` |
+| Discovery, Build Studio, the Workbench, Playbooks, extraction | `docs/BUILD_STUDIO.md`, `docs/DISCOVERY.md`, `docs/WORKBENCH.md`, `docs/WORKBENCH_SCORING.md`, `docs/EXTRACTOR.md` |
 | Share counts, cash and burn, value flags | `docs/PLATFORM_VALUES.md`, `docs/PLATFORM_EXTRACTION.md`, `docs/VALUE_FLAGS.md` |
 | The Board, the Cockpit, a cross-card dashboard | `docs/BOARD.md`, `docs/DASHBOARDS.md`, `docs/dashboards/<slug>.md` |
 | The Scoreboard, editions, backtests, replay | `docs/SCOREBOARD.md`, `docs/EDITIONS.md`, `docs/BACKTEST.md`, `docs/REPLAY.md` (skill `backtest`) |

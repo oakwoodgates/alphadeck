@@ -3,20 +3,25 @@
 //   /                    Home: the home dashboard (HOME_DASHBOARD in dashboards/registry.ts; today the
 //                        Board), rendered in place, never a redirect, so `/` bookmarks and ?asof= links work
 //   /scoreboard          the Scoreboard (the API's own /scoreboard lives behind /api — see api/client.ts)
-//   /workbench           the Workbench
+//   /workbench           redirects to /dashboards/cockpit?tab=build (keeping ?asof=)
+//   /playbooks           Umbrella Playbooks index
+//   /playbooks/:id       one Umbrella Playbook roll-up view
 //   /admin               the Operator Admin (ops: record freshness, cron health, run-now)
 //   /admin/facts/:securityId  the steward's company page: its share count and cash/burn, evidence, actions
 //   /radar               the SPAC Radar (the blank-check transition tape)
 //   /dashboards          the Dashboards index (cross-card views, the Board first; docs/DASHBOARDS.md)
 //   /dashboards/:slug    one dashboard (its dashboards/<slug>/entry.ts, collected by dashboards/registry.ts);
 //                        /dashboards/board is the Board
+//   /thesis/new          dedicated full-page Blueprint Wizard for creating a new card or Playbook
 //   /thesis/:thesisId    the Cockpit (singular, deliberately outside the API's /theses namespace)
+//   /thesis/:thesisId/upgrade  dedicated full-page Blueprint Wizard to upgrade an existing card
 //   /settings/:tab       the signed-in user's Settings page, one tab per settings/registry.ts entry
 //                        (/settings/profile, /settings/notifications); /settings and an unknown tab go to
 //                        /settings/profile; the old /account redirects there too. Reached from the user menu
 //   ?asof=YYYY-MM-DD     any view; absent or malformed = today
 //   ?name=<key>          Cockpit only; the NamePanel open on that member (ticker or security_id)
 //   ?rail=0              Cockpit only; the call rail collapsed (absent = open, the default)
+//   ?tab=build           Cockpit / /dashboards/cockpit; Build Studio mode (absent = Monitor, the default)
 //   ?thesis=<id>         Cockpit dashboard (/dashboards/cockpit); the selected thesis id
 //   ?edition=N           Scoreboard only; the edition shown (0 = the original record; absent = the server's
 //                        default: the newest published edition)
@@ -27,7 +32,16 @@
 export const ASOF = "asof";
 export const NAME = "name";
 export const RAIL = "rail";
+export const TAB = "tab";
 export const THESIS = "thesis";
+
+export type ThesisTab = "build" | "monitor";
+
+/** The Cockpit workspace tab from ?tab=. Only the exact string "build" enters Build Studio;
+ *  absent and every other value read as "monitor" (the default). */
+export function thesisTabFrom(raw: string | null): ThesisTab {
+  return raw === "build" ? "build" : "monitor";
+}
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -107,11 +121,32 @@ export const dashboardsPath = (asof: string | null) => withParams("/dashboards",
 export const dashboardPath = (slug: string, asof: string | null) =>
   withParams(`/dashboards/${encodeURIComponent(slug)}`, { [ASOF]: asof });
 
+export const newThesisPath = (asof?: string | null): string =>
+  withParams("/thesis/new", { [ASOF]: asof ?? null });
+
+export const upgradeThesisPath = (id: string, asof?: string | null): string =>
+  withParams(`/thesis/${encodeURIComponent(id)}/upgrade`, { [ASOF]: asof ?? null });
+
+export const buildPath = (asof: string | null, opts?: { newCard?: boolean }) =>
+  opts?.newCard
+    ? newThesisPath(asof)
+    : withParams("/dashboards/cockpit", {
+        [ASOF]: asof,
+        [TAB]: "build",
+      });
+
+export const playbooksPath = (asof?: string | null): string =>
+  withParams("/playbooks", { [ASOF]: asof ?? null });
+
+export const playbookPath = (id: string, asof?: string | null): string =>
+  withParams(`/playbooks/${encodeURIComponent(id)}`, { [ASOF]: asof ?? null });
+
 export const thesisPath = (
   id: string,
-  opts: { asof?: string | null; name?: string | null } = {},
+  opts: { asof?: string | null; name?: string | null; tab?: ThesisTab | null } = {},
 ): string =>
   withParams(`/thesis/${encodeURIComponent(id)}`, {
     [ASOF]: opts.asof ?? null,
     [NAME]: opts.name ?? null,
+    [TAB]: opts.tab === "build" ? "build" : null,
   });
