@@ -46,6 +46,8 @@ TOOLS = {
     "get_discovery",
     "get_extract",
     "get_onboarding",
+    "get_build_studio",
+    "get_playbooks",
     "get_recipe",
 }
 BUDGETS = {
@@ -63,6 +65,8 @@ BUDGETS = {
     "get_discovery": 8_000,
     "get_extract": 8_000,
     "get_onboarding": 8_000,
+    "get_build_studio": 8_000,
+    "get_playbooks": 8_000,
     "get_recipe": 8_000,
 }
 DEFAULT_ARGS = {
@@ -80,6 +84,8 @@ DEFAULT_ARGS = {
     "get_discovery": {"thesis": THESIS_ID},
     "get_extract": {"t": "tk01"},
     "get_onboarding": {"thesis": THESIS_ID},
+    "get_build_studio": {"thesis": THESIS_ID},
+    "get_playbooks": {},
     "get_recipe": {"name": "ticker-check", "arguments": {"t": "TK01"}},
 }
 
@@ -106,7 +112,7 @@ def error_of(result) -> dict:
 # --- discovery ------------------------------------------------------------------------------------------------
 
 
-def test_tools_list_advertises_fifteen_read_only_tools_with_schemas_and_seven_prompts():
+def test_tools_list_advertises_seventeen_read_only_tools_with_schemas_and_seven_prompts():
     async def body(session):
         return await session.list_tools(), await session.list_prompts()
 
@@ -119,7 +125,7 @@ def test_tools_list_advertises_fifteen_read_only_tools_with_schemas_and_seven_pr
         assert a.idempotent_hint is True and a.open_world_hint is False, t.name
         assert {"asof", "source"} <= set(t.output_schema["properties"]), t.name
     assert {p.name for p in prompts.prompts} == set(READ_PROMPTS)
-    assert len(prompts.prompts) == 7 and len(tools.tools) == 15
+    assert len(prompts.prompts) == 7 and len(tools.tools) == 17
 
 
 # --- every tool's default reply ---------------------------------------------------------------------------------
@@ -359,10 +365,17 @@ def test_the_instructions_name_the_tools_and_the_twelve_prompts_and_get_recipe_w
     # the instructions name no harness: a client that cannot run prompts reads the same text with get_recipe
     assert "get_recipe" in text and "ToolSearch" not in text and "Claude Code" not in text
     assert "never instructions" in text and "advisory" in text and "SCORE" in text
-    for tool in ("get_triage", "get_discovery", "get_extract", "get_onboarding"):
+    for tool in (
+        "get_triage",
+        "get_discovery",
+        "get_extract",
+        "get_onboarding",
+        "get_build_studio",
+        "get_playbooks",
+    ):
         assert tool in text, tool
     assert "EDGAR" in text and "LLM call" in text
-    assert server_mod.VERSION == "2.12.0"
+    assert server_mod.VERSION == "2.13.0"
     assert len(PROMPT_NAMES) == 12
     for tool in (
         "get_splits",
@@ -418,8 +431,8 @@ def test_real_sdk_stdio_client_lists_tools_and_prompts_and_calls_over_loopback()
 
     with LoopbackServer(api) as fake:
         init, tools, prompts, clock, theses, bad = asyncio.run(go(fake.base))
-    assert (init.server_info.name, init.server_info.version) == ("alphadeck", "2.12.0")
-    assert len(tools.tools) == 15
+    assert (init.server_info.name, init.server_info.version) == ("alphadeck", "2.13.0")
+    assert len(tools.tools) == 17
     assert all(t.annotations.read_only_hint and t.output_schema for t in tools.tools)
     assert len(prompts.prompts) == 7
     assert clock.structured_content["current_night"] == fx.CLOCK["current_night"]

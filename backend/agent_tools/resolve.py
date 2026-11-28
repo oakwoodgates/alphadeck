@@ -62,6 +62,56 @@ async def resolve_thesis(client: ApiClient, text: str) -> dict[str, Any]:
     return match_thesis(theses, text)
 
 
+def match_playbook(playbooks: list[dict[str, Any]], text: str) -> dict[str, Any]:
+    """Pick ``{"id", "name"}`` from the API's playbook list for ``text`` (pure; raises ``ToolFailure``)."""
+    wanted = (text or "").strip()
+    if not wanted:
+        raise ToolFailure("invalid_arguments", "playbook must be a UUID or a playbook name.")
+    available = [str(p.get("name")) for p in playbooks if p.get("name")]
+    hint = (
+        " Available playbooks: " + ", ".join(available[:MAX_CANDIDATES]) + "."
+        if available
+        else " No playbooks exist in this workspace."
+    )
+    as_uuid = parse_uuid(wanted)
+    if as_uuid is not None:
+        for p in playbooks:
+            if str(p.get("id")) == str(as_uuid):
+                return {"id": str(p["id"]), "name": p.get("name")}
+        raise ToolFailure(
+            "invalid_arguments",
+            f"No playbook has id {wanted!r}." + hint,
+            extra={
+                "candidates": [
+                    {"id": str(p["id"]), "name": p.get("name")} for p in playbooks[:MAX_CANDIDATES]
+                ]
+            },
+        )
+    folded = wanted.casefold()
+    exact = [p for p in playbooks if (p.get("name") or "").strip().casefold() == folded]
+    if len(exact) == 1:
+        return {"id": str(exact[0]["id"]), "name": exact[0].get("name")}
+    if len(exact) > 1:
+        raise ToolFailure(
+            "invalid_arguments",
+            "More than one playbook has this exact name; pass its id.",
+            extra={"candidates": [{"id": str(p["id"]), "name": p.get("name")} for p in exact]},
+        )
+    near = [p for p in playbooks if folded in (p.get("name") or "").casefold()][:MAX_CANDIDATES]
+    candidates = near or playbooks[:MAX_CANDIDATES]
+    raise ToolFailure(
+        "invalid_arguments",
+        f"No playbook has exact name {wanted!r} (names match whole, case-insensitively)." + hint,
+        extra={"candidates": [{"id": str(p["id"]), "name": p.get("name")} for p in candidates]},
+    )
+
+
+async def resolve_playbook(client: ApiClient, text: str) -> dict[str, Any]:
+    """``{"id", "name"}`` for a UUID or an exact playbook name, over ``GET /playbooks?include_archived=true``."""
+    playbooks, _ = await client.get("/playbooks", {"include_archived": True})
+    return match_playbook(playbooks, text)
+
+
 def check_asof(asof: str | None) -> str | None:
     """A ``YYYY-MM-DD`` as-of, passed through as given (the server never derives a date)."""
     if asof is None:

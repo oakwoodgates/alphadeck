@@ -134,6 +134,38 @@ def _onboarding(api: FakeApi, query: dict[str, str], thesis_id: str):
     return 200, rfx.onboarding()
 
 
+def _build_studio(api: FakeApi, query: dict[str, str], thesis_id: str):
+    if not _known(thesis_id):
+        return 404, {"detail": "thesis not found"}
+    return 200, api.build_studio if api.build_studio is not None else rfx.build_studio()
+
+
+def _build_runs(api: FakeApi, query: dict[str, str], thesis_id: str):
+    if not _known(thesis_id):
+        return 404, {"detail": "thesis not found"}
+    if api.build_runs_404:
+        return 404, {"detail": "run loader is disabled"}
+    if api.build_runs is not None:
+        return 200, api.build_runs
+    return 200, rfx.build_runs() if thesis_id == rfx.THESIS_ID else []
+
+
+def _playbooks(api: FakeApi, query: dict[str, str]):
+    include_archived = query.get("include_archived") == "true"
+    if api.playbooks is not None:
+        return 200, api.playbooks
+    return 200, rfx.playbooks_list(include_archived=include_archived)
+
+
+def _playbook_detail(api: FakeApi, query: dict[str, str], playbook_id: str):
+    if api.playbook_details and playbook_id in api.playbook_details:
+        return 200, api.playbook_details[playbook_id]
+    known_ids = {p["id"] for p in (api.playbooks or rfx.playbooks_list(include_archived=True))}
+    if playbook_id not in known_ids:
+        return 404, {"detail": "playbook not found"}
+    return 200, rfx.playbook_detail(playbook_id)
+
+
 def _auth_me(api: FakeApi, query: dict[str, str]):
     if (
         api.me_role is None
@@ -234,6 +266,10 @@ ROUTES: tuple[tuple[str, str | re.Pattern[str], Callable[..., tuple[int, object]
         _run,
     ),
     ("GET", re.compile(r"^/*workbench/securities/(?P<security_id>[^/]+)/extract$"), _extract),
+    ("GET", re.compile(r"^/*build/theses/(?P<thesis_id>[^/]+)/studio$"), _build_studio),
+    ("GET", re.compile(r"^/*build/theses/(?P<thesis_id>[^/]+)/runs$"), _build_runs),
+    ("GET", "/playbooks", _playbooks),
+    ("GET", re.compile(r"^/*playbooks/(?P<playbook_id>[^/]+)$"), _playbook_detail),
     ("GET", re.compile(r"^/*dashboards/(?P<slug>[^/]+)/*$"), _dashboard),
     ("GET", re.compile(r"^/*theses/(?P<thesis_id>[^/]+)(?:/(?P<tail>.*))?$"), _thesis),
 )
@@ -255,6 +291,11 @@ class FakeApi:
         holds: dict | None = None,
         admin_onboarding: dict | None = None,
         tape_status: int | None = None,
+        build_studio: dict | None = None,
+        build_runs: list[dict] | None = None,
+        build_runs_404: bool = False,
+        playbooks: list[dict] | None = None,
+        playbook_details: dict[str, dict] | None = None,
     ) -> None:
         # GET /auth/me answers this role (None = 404): what a stdio server learns its scopes from
         self.me_role = me_role
@@ -279,6 +320,11 @@ class FakeApi:
         self.calls = (
             calls or {}
         )  # thesis id -> its /call payload (default: fx.call_payload for every card)
+        self.build_studio = build_studio
+        self.build_runs = build_runs
+        self.build_runs_404 = build_runs_404
+        self.playbooks = playbooks
+        self.playbook_details = playbook_details or {}
         self.requests: list[tuple[str, str, dict]] = []
 
     def route(self, method: str, path: str, query: dict[str, str]) -> tuple[int, object]:

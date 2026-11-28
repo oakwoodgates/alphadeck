@@ -300,17 +300,21 @@ def test_b_sees_only_b(world):
             await session.call_tool("get_call", {"thesis": b["id"]}),
             await session.call_tool("get_data_flags", {"thesis": b["id"]}),
             await session.call_tool("lookup_ticker", {"t": "TK01"}),
+            await session.call_tool("get_build_studio", {"thesis": b["id"]}),
+            await session.call_tool("get_playbooks", {}),
         ]
         foreign = await session.call_tool("get_thesis", {"thesis": a["id"]})
         return init, tools, replies, foreign
 
     init, tools, replies, foreign = run_as(world["tokens"]["b"], body)
-    assert (init.server_info.name, init.server_info.version) == ("alphadeck", "2.12.0")
-    assert {t.name for t in tools.tools} == TOOLS and len(tools.tools) == 15
-    listed, thesis, call, flags, ticker = replies
+    assert (init.server_info.name, init.server_info.version) == ("alphadeck", "2.13.0")
+    assert {t.name for t in tools.tools} == TOOLS and len(tools.tools) == 17
+    listed, thesis, call, flags, ticker, studio, playbooks = replies
     for r in replies:
         assert not r.is_error, _text(r)
         assert a["id"] not in _text(r) and a["name"] not in _text(r)
+    assert studio.structured_content["thesis_id"] == b["id"]
+    assert playbooks.structured_content["playbooks"] == []
     assert [c["id"] for c in listed.structured_content["cards"]] == [b["id"]]
     assert thesis.structured_content["id"] == b["id"]
     assert (
@@ -390,12 +394,12 @@ def _seed_needs_review_split(db, sid) -> uuid.UUID:
     return seeded.id
 
 
-def test_the_steward_lists_twenty_tools_and_a_plain_user_fifteen(world):
+def test_the_steward_lists_twenty_two_tools_and_a_plain_user_seventeen(world):
     async def names(session, init):
         return sorted(t.name for t in (await session.list_tools()).tools)
 
     steward = run_as(world["tokens"]["s"], names)
-    assert len(steward) == 20
+    assert len(steward) == 22
     assert sorted(set(steward) - TOOLS) == [
         "get_admin_onboarding",
         "get_admin_status",
@@ -405,7 +409,7 @@ def test_the_steward_lists_twenty_tools_and_a_plain_user_fifteen(world):
     ]
     for who in ("a", "b"):
         listed = run_as(world["tokens"][who], names)
-        assert len(listed) == 15 and set(listed) == TOOLS
+        assert len(listed) == 17 and set(listed) == TOOLS
 
 
 def test_the_steward_reads_the_split_list_and_the_status_the_api_serves(world, db):

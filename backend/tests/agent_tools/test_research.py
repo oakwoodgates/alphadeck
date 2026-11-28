@@ -22,9 +22,11 @@ from agent_tools import server as server_mod  # noqa: E402
 from agent_tools.budget import size  # noqa: E402
 from agent_tools.client import ApiClient  # noqa: E402
 from agent_tools.views import research as research_pkg  # noqa: E402
+from agent_tools.views.research import build_studio as build_studio_view  # noqa: E402
 from agent_tools.views.research import discovery as discovery_view  # noqa: E402
 from agent_tools.views.research import extract as extract_view  # noqa: E402
 from agent_tools.views.research import onboarding as onboarding_view  # noqa: E402
+from agent_tools.views.research import playbooks as playbooks_view  # noqa: E402
 from agent_tools.views.research import triage as triage_view  # noqa: E402
 from agent_tools.views.research.common import ResearchRequest, ViewError  # noqa: E402
 from domain.thesis import BENCH_LABEL, CONTEXT_LABEL, ETFS_LABEL  # noqa: E402
@@ -872,11 +874,21 @@ def test_the_research_contracts_are_declared_and_registered():
     from agent_tools.tool_args import CONTRACTS
 
     declared = research_pkg.CONTRACTS
-    assert set(declared) == {"get_triage", "get_discovery", "get_extract", "get_onboarding"}
+    assert set(declared) == {
+        "get_triage",
+        "get_discovery",
+        "get_extract",
+        "get_onboarding",
+        "get_build_studio",
+        "get_playbooks",
+    }
     for contract in declared.values():
         assert contract in CONTRACTS
     assert declared["get_triage"].dated and not declared["get_onboarding"].dated
+    assert declared["get_build_studio"].dated and declared["get_playbooks"].dated
     assert dict(declared["get_triage"].needs) == {"member": "t", "segment": "segment"}
+    assert dict(declared["get_build_studio"].needs) == {"candidate": "t"}
+    assert dict(declared["get_playbooks"].needs) == {"company": "t"}
 
 
 # --- the views read only fields the API's wire models declare (a drift guard) -----------------------------------------
@@ -887,12 +899,16 @@ def _fields(module: str, model: str) -> set[str]:
 
 
 def _key_checks():
+    from agent_tools.views.research import build_studio as bs
     from agent_tools.views.research import discovery as ds
     from agent_tools.views.research import extract as ex
     from agent_tools.views.research import onboarding as ob
+    from agent_tools.views.research import playbooks as pb
     from agent_tools.views.research import triage as tr
 
     schemas = "app.schemas_api"
+    bs_router = "app.routers.build_studio"
+    pb_router = "app.routers.playbooks"
     return [
         (tr.IDENTITY_KEYS, schemas, "ScoredMemberOut"),
         (tr.ROW_KEYS, schemas, "ScoredMemberOut"),
@@ -919,6 +935,26 @@ def _key_checks():
         (ob.NAME_KEYS, schemas, "OnboardingNameOut"),
         (ob.BODY_KEYS, schemas, "OnboardingReadoutOut"),
         (ob.RUN_KEYS, schemas, "OnboardingRunOut"),
+        (bs.BODY_KEYS, bs_router, "BuildStudioOut"),
+        (bs.READINESS_KEYS, bs_router, "CardReadinessOut"),
+        (bs.COUNTS_KEYS, bs_router, "CandidateCountsOut"),
+        (bs.PLAYBOOK_SUMMARY_KEYS, bs_router, "PlaybookSummaryOut"),
+        (bs.JOB_KEYS, bs_router, "DraftJobOut"),
+        (bs.CANDIDATE_ROW_KEYS, bs_router, "CandidateOut"),
+        (bs.CANDIDATE_FULL_KEYS, bs_router, "CandidateOut"),
+        (bs.SAMPLE_FILING_KEYS, bs_router, "SampleFilingOut"),
+        (bs.ETF_WEIGHT_KEYS, bs_router, "EtfWeightOut"),
+        (bs.LIFECYCLE_ALERT_KEYS, bs_router, "LifecycleAlertOut"),
+        (bs.OTHER_CARD_KEYS, bs_router, "OtherCardRefOut"),
+        (bs.TERM_KEYS, bs_router, "ThesisTermOut"),
+        (bs.RUN_KEYS, bs_router, "BuildSavedRunOut"),
+        (pb.LIST_ITEM_KEYS, pb_router, "PlaybookListItemOut"),
+        (pb.DETAIL_KEYS, pb_router, "PlaybookDetailOut"),
+        (pb.CARD_KEYS, pb_router, "PlaybookCardSummaryOut"),
+        (pb.BADGE_KEYS, pb_router, "PlaybookCompanyCardBadgeOut"),
+        (pb.UNIVERSE_KEYS, pb_router, "PlaybookUniverseCompanyOut"),
+        (pb.ETF_KEYS, pb_router, "PlaybookEtfSleeveOut"),
+        (pb.CATALYST_KEYS, pb_router, "PlaybookCatalystOut"),
     ]
 
 
@@ -1029,3 +1065,282 @@ def test_a_triage_row_says_when_runway_does_not_apply_and_only_then():
         {"ticker": "BIO", "runway": {"pips": 2, "value": 9.0, "provenance": []}}
     )
     assert "runway_not_applicable" not in plain
+
+
+# --- get_build_studio --------------------------------------------------------------------------------------------------
+
+STUDIO = rfx.build_studio()
+STUDIO_CANDS = STUDIO["candidates"]
+STUDIO_RUNS = rfx.build_runs()
+BS_ARGS = {"thesis": rfx.THESIS_ID, "asof": rfx.ASOF}
+
+
+def test_build_studio_default_carries_readiness_counts_8_tier_breakdown_and_pages_inbox():
+    reply = call("get_build_studio", **BS_ARGS)
+    assert reply["thesis_id"] == rfx.THESIS_ID and reply["thesis_name"] == THESIS["name"]
+    assert reply["asof"] == rfx.ASOF and reply["source"] == "live"
+    assert reply["readiness"] == STUDIO["readiness"]
+    assert reply["counts"] == STUDIO["counts"]
+    assert reply["inbox_by_sub_tier"] == {
+        "alerts": 4,
+        "1a": 5,
+        "1b": 5,
+        "2a": 5,
+        "2b": 5,
+        "3a": 5,
+        "3b": 5,
+        "3c": 5,
+    }
+    assert len(reply["playbooks"]) == 2
+    assert len(reply["playbooks"][0]["narrative"]) == 120
+    assert reply["playbooks"][0]["narrative_total_chars"] > 120
+    assert reply["active_job"]["job_id"] == "build-job-01"
+    assert reply["saved_runs_count"] == 3
+    assert reply["candidates_total"] == 35
+    assert reply["sections"] == {
+        "candidate": "t",
+        "alerts": None,
+        "terms": None,
+        "runs": None,
+    }
+    rows, pages = walk("get_build_studio", "candidates", **BS_ARGS)
+    assert pages >= 2
+    inbox_source = [c for c in STUDIO_CANDS if c["state"] == "inbox"]
+    assert [r["ticker"] for r in rows] == [c["ticker"] for c in inbox_source]
+    # term capping and string cuts hold on compact rows
+    assert len(rows[0]["matched_signal_terms"]) == 4 and rows[0]["matched_signal_terms_total"] == 6
+    assert len(rows[0]["matched_broad_terms"]) == 4 and rows[0]["matched_broad_terms_total"] == 5
+    assert len(rows[0]["company_name"]) == 40 and rows[0]["company_name_total_chars"] > 40
+    assert len(rows[0]["fit_summary"]) == 120 and rows[0]["fit_summary_total_chars"] > 120
+
+
+def test_build_studio_filters_by_sub_tier_and_state_keeping_api_order():
+    sub = call("get_build_studio", **BS_ARGS, sub_tier="2b")
+    assert sub["narrowed"] == {"state": "inbox", "sub_tier": "2b"}
+    assert sub["candidates_total"] == 5
+    assert all(r["state"] == "inbox" and r["sub_tier"] == "2b" for r in sub["candidates"])
+
+    voting = call("get_build_studio", **BS_ARGS, state="voting")
+    assert voting["narrowed"] == {"state": "voting"}
+    assert voting["candidates_total"] == 6
+    expected_voting = [c["ticker"] for c in STUDIO_CANDS if c["state"] == "voting"]
+    assert [r["ticker"] for r in voting["candidates"]] == expected_voting
+
+    retired = call("get_build_studio", **BS_ARGS, state="retired")
+    assert retired["candidates_total"] == 2
+    assert all(r["state"] == "retired" for r in retired["candidates"])
+
+
+def test_build_studio_candidate_section_matches_ticker_or_company_name_and_returns_full_fields():
+    by_ticker = call("get_build_studio", **BS_ARGS, section="candidate", t="bs01")
+    (full,) = by_ticker["candidates"]
+    assert full["ticker"] == "BS01"
+    for key in (
+        "est_purity_pct",
+        "est_purity_basis",
+        "est_purity_segment",
+        "sample_filings",
+        "etf_weights",
+        "other_cards",
+        "runway_pips",
+        "dilution_pips",
+        "cash_generative",
+        "off_thesis_reason",
+    ):
+        assert key in full, key
+    assert len(full["sample_filings"]) == 1 and len(full["etf_weights"]) == 1
+
+    by_name = call(
+        "get_build_studio", **BS_ARGS, section="candidate", t="private target synthetic llc"
+    )
+    assert by_name["candidates"][0]["ticker"] is None
+    assert by_name["candidates"][0]["company_name"] == "Private Target Synthetic LLC"
+
+    miss = failure("get_build_studio", **BS_ARGS, section="candidate", t="NOPE99")
+    assert miss["code"] == "unknown_ticker"
+
+
+def test_build_studio_alerts_terms_and_runs_sections_page_completely():
+    alerts, _ = walk("get_build_studio", "alerts", **BS_ARGS, section="alerts")
+    assert len(alerts) == 4
+    assert {a["state"] for a in alerts} == {"voting", "silent"}
+    assert all(a["lifecycle_alert"] is not None or a["mention_drop"] is not None for a in alerts)
+    assert len(alerts[0]["lifecycle_alert"]["detail"]) == 200
+    assert alerts[0]["lifecycle_alert"]["detail_total_chars"] > 200
+
+    terms, term_pages = walk("get_build_studio", "terms", **BS_ARGS, section="terms")
+    assert len(terms) == 40 and term_pages >= 2
+    assert [t["term"] for t in terms] == [t["term"] for t in STUDIO["terms"]]
+    assert len(terms[0]["last_probe_sample_tickers"]) == 8
+    assert terms[0]["last_probe_sample_tickers_total"] == 12
+
+    runs, _ = walk("get_build_studio", "runs", **BS_ARGS, section="runs")
+    assert len(runs) == 3
+    assert [r["format"] for r in runs] == ["v2", "v2", "v1"]
+    assert runs[1]["scope_segment"] == "Segment 01"
+
+
+def test_build_studio_runs_404_fails_soft_and_omitted_asof_uses_clock():
+    api = FakeApi(build_runs_404=True)
+
+    async def body(session):
+        default = await session.call_tool("get_build_studio", {"thesis": rfx.THESIS_ID})
+        runs_sec = await session.call_tool(
+            "get_build_studio", {"thesis": rfx.THESIS_ID, "section": "runs"}
+        )
+        return default, runs_sec
+
+    default, runs_sec = run(api, body)
+    assert not default.is_error and default.structured_content["saved_runs_count"] == 0
+    assert default.structured_content["asof"] == rfx.ASOF
+    assert not runs_sec.is_error and runs_sec.structured_content["runs"] == []
+    assert [r[1] for r in api.requests][0] == "/clock"
+
+
+@pytest.mark.parametrize(
+    ("args", "expect"),
+    [
+        ({"section": "candidate"}, "section=candidate of `get_build_studio` needs t"),
+        ({"section": "nope"}, "Unknown section 'nope'; `get_build_studio` has:"),
+        ({"sub_tier": "9z"}, "sub_tier must be one of: 1a, 1b, 2a, 2b, 3a, 3b, 3c."),
+        (
+            {"state": "draft"},
+            "state must be one of: inbox, voting, silent, excluded, retired, unresolved.",
+        ),
+        ({"sub_tier": "1a", "state": "voting"}, "sub_tier applies to inbox candidates only"),
+        ({"t": "BS01"}, "t goes with section=candidate only."),
+        ({"asof": "2026-02-30"}, "asof is not a real calendar date."),
+    ],
+)
+def test_build_studio_rejections_happen_before_any_api_request(args, expect):
+    api = FakeApi()
+    err = failure("get_build_studio", api, thesis=rfx.THESIS_ID, **args)
+    assert err["code"] == "invalid_arguments" and expect in err["message"]
+    assert api.requests == [], api.requests
+
+
+def test_build_studio_output_too_large_when_budget_is_tiny(monkeypatch):
+    monkeypatch.setattr(build_studio_view, "BUDGET", 300)
+    err = failure("get_build_studio", **BS_ARGS)
+    assert err["code"] == "output_too_large" and "cursor" in err["message"]
+
+
+# --- get_playbooks -----------------------------------------------------------------------------------------------------
+
+PB_DETAIL = rfx.playbook_detail()
+
+
+def test_playbooks_index_lists_active_and_include_archived_and_passes_asof():
+    api = FakeApi()
+
+    async def body(session):
+        active = await session.call_tool("get_playbooks", {"asof": rfx.ASOF})
+        with_arch = await session.call_tool(
+            "get_playbooks", {"asof": rfx.ASOF, "include_archived": True}
+        )
+        return active, with_arch
+
+    active, with_arch = run(api, body)
+    assert not active.is_error and active.structured_content["playbooks_total"] == 2
+    assert active.structured_content["asof"] == rfx.ASOF
+    assert active.structured_content["source"] == "live"
+    assert not with_arch.is_error and with_arch.structured_content["playbooks_total"] == 3
+    pb_calls = [q for _, p, q in api.requests if p == "/playbooks"]
+    assert pb_calls == [
+        {"include_archived": "false", "asof": rfx.ASOF},
+        {"include_archived": "true", "asof": rfx.ASOF},
+    ]
+
+
+def test_playbooks_detail_by_uuid_or_name_carries_rotation_strip_counts_and_pages_universe():
+    by_name = call("get_playbooks", playbook="playbook 01 synthetic chain", asof=rfx.ASOF)
+    assert by_name["id"] == rfx.PLAYBOOK_ID
+    assert by_name["name"] == "Playbook 01 Synthetic Chain"
+    assert by_name["archived"] is False
+    assert [c["position"] for c in by_name["cards"]] == [0, 1, 2]
+    assert by_name["universe_count"] == 35
+    assert by_name["etf_sleeves_count"] == 12
+    assert by_name["catalysts_count"] == 20
+    assert by_name["sections"] == {"company": "t", "etfs": None, "catalysts": None}
+
+    rows, pages = walk("get_playbooks", "universe", playbook=rfx.PLAYBOOK_ID, asof=rfx.ASOF)
+    assert len(rows) == 35 and pages >= 2
+    assert [r["ticker"] for r in rows] == [u["ticker"] for u in PB_DETAIL["universe"]]
+    assert rows[2]["instrument_kind"] == "etf" and "instrument_kind" not in rows[0]
+
+
+def test_playbooks_sections_company_etfs_and_catalysts():
+    comp = call(
+        "get_playbooks",
+        playbook=rfx.PLAYBOOK_ID,
+        asof=rfx.ASOF,
+        section="company",
+        t="pb01",
+    )
+    (got,) = comp["companies"]
+    assert got["ticker"] == "PB01" and got["security_id"] == PB_DETAIL["universe"][0]["security_id"]
+    assert len(got["cards"]) == 2
+
+    by_name = call(
+        "get_playbooks",
+        playbook=rfx.PLAYBOOK_ID,
+        asof=rfx.ASOF,
+        section="company",
+        t=PB_DETAIL["universe"][1]["name"].lower(),
+    )
+    assert by_name["companies"][0]["ticker"] == "PB02"
+
+    miss = failure(
+        "get_playbooks",
+        playbook=rfx.PLAYBOOK_ID,
+        asof=rfx.ASOF,
+        section="company",
+        t="ZZZZ",
+    )
+    assert miss["code"] == "unknown_ticker"
+
+    etfs, _ = walk(
+        "get_playbooks", "etf_sleeves", playbook=rfx.PLAYBOOK_ID, asof=rfx.ASOF, section="etfs"
+    )
+    assert len(etfs) == 12 and [e["ticker"] for e in etfs] == [
+        e["ticker"] for e in PB_DETAIL["etf_sleeves"]
+    ]
+
+    cats, _ = walk(
+        "get_playbooks", "catalysts", playbook=rfx.PLAYBOOK_ID, asof=rfx.ASOF, section="catalysts"
+    )
+    assert len(cats) == 20
+    assert len(cats[0]["label"]) == 120 and cats[0]["label_total_chars"] > 120
+
+
+def test_playbooks_unknown_name_lists_available_and_bad_args_reject_before_api():
+    err = failure("get_playbooks", playbook="No Such Playbook", asof=rfx.ASOF)
+    assert err["code"] == "invalid_arguments"
+    assert "Playbook 01 Synthetic Chain" in err["message"]
+
+    for args, expect in (
+        ({"section": "etfs"}, "section requires playbook"),
+        ({"t": "PB01"}, "t goes with playbook and section=company only."),
+        (
+            {"playbook": rfx.PLAYBOOK_ID, "section": "company"},
+            "section=company of `get_playbooks` needs t",
+        ),
+        (
+            {"playbook": rfx.PLAYBOOK_ID, "section": "nope"},
+            "Unknown section 'nope'; `get_playbooks` has:",
+        ),
+        (
+            {"playbook": rfx.PLAYBOOK_ID, "t": "PB01"},
+            "t goes with playbook and section=company only.",
+        ),
+    ):
+        api = FakeApi()
+        bad = failure("get_playbooks", api, **args)
+        assert bad["code"] == "invalid_arguments" and expect in bad["message"]
+        assert api.requests == [], api.requests
+
+
+def test_playbooks_output_too_large_when_budget_is_tiny(monkeypatch):
+    monkeypatch.setattr(playbooks_view, "BUDGET", 250)
+    err = failure("get_playbooks", playbook=rfx.PLAYBOOK_ID, asof=rfx.ASOF)
+    assert err["code"] == "output_too_large" and "cursor" in err["message"]
