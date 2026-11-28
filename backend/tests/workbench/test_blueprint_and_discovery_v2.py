@@ -1206,3 +1206,333 @@ def test_blueprint_term_gate_enforces_drop_acronym_and_300_hit_cap():
         will_cap_broad=True,
     )
     assert _gate_blueprint_term("service center", TermTier.SIGNAL, cap_probe) is TermTier.BROAD
+
+
+def test_is_etf_or_etp_catches_spot_etfs_and_commodity_grantor_trusts_not_reits():
+    # 1. Explicit instrument_kind == 'etf'
+    assert discovery_v2.is_etf_or_etp(
+        instrument_kind=InstrumentKind.ETF,
+        company_name="Some Operating Name",
+        sector=None,
+        discovery_sources=["efts"],
+    )
+    # 2. Sole fund_radar source
+    assert discovery_v2.is_etf_or_etp(
+        instrument_kind=InstrumentKind.EQUITY,
+        company_name="New Thematic Vehicle",
+        sector=None,
+        discovery_sources=["fund_radar"],
+    )
+    # 3. Spot crypto/commodity ETPs carrying \bETF\b in company_name (even if master says equity)
+    for name in (
+        "Canary Staked TRX ETF",
+        "Grayscale Chainlink Trust ETF",
+        "iShares Bitcoin Trust ETF",
+        "VanEck Solana ETF",
+    ):
+        assert discovery_v2.is_etf_or_etp(
+            instrument_kind=InstrumentKind.EQUITY,
+            company_name=name,
+            sector="Commodity Contracts Brokers & Dealers",
+            discovery_sources=["efts"],
+        )
+    # 4. 1933 Act commodity grantor trusts in Commodity Contracts Brokers & Dealers ending in Trust/Fund
+    for name in (
+        "SPDR GOLD TRUST",
+        "Franklin Ethereum Trust",
+        "Franklin XRP Trust",
+        "Teucrium Corn Fund",
+    ):
+        assert discovery_v2.is_etf_or_etp(
+            instrument_kind=InstrumentKind.EQUITY,
+            company_name=name,
+            sector="Commodity Contracts Brokers & Dealers",
+            discovery_sources=["efts"],
+        )
+    # 5. REITs (Real Estate Investment Trusts) MUST NOT be caught as ETPs!
+    for name in (
+        "Digital Realty Trust, Inc.",
+        "Alpine Income Property Trust, Inc.",
+        "Equinix Trust",
+    ):
+        assert not discovery_v2.is_etf_or_etp(
+            instrument_kind=InstrumentKind.EQUITY,
+            company_name=name,
+            sector="Real Estate Investment Trusts",
+            discovery_sources=["efts"],
+        )
+
+
+def test_spot_etp_stratifies_to_tier3_before_grounding_and_reit_stays_tier1(monkeypatch):
+    reset_research_state()
+    assert discovery_v2._MAX_GROUND_CANDIDATES == 250
+
+    today = market_today()
+    # Spot crypto grantor trust with many SIGNAL hits -> stratify_tier=3 AND sub_tier="3a"
+    etp_sig = CandidateSignals(
+        discovery_sources=["efts"],
+        matched_signal_terms=["ethereum staking"],
+        operating_hits=10,
+        latest_filing_date=today,
+        instrument_kind="equity",
+        sector="Commodity Contracts Brokers & Dealers",
+        ticker="EZET",
+        company_name="Franklin Ethereum Trust",
+        off_thesis=False,
+    )
+    assert stratify_tier(etp_sig) == 3
+    assert discovery_v2.classify_inbox_sub_tier(etp_sig) == "3a"
+
+    # REIT with Trust in name -> stays Tier 1 / 1a
+    reit_sig = CandidateSignals(
+        discovery_sources=["efts"],
+        matched_signal_terms=["hyperscale data center"],
+        operating_hits=5,
+        latest_filing_date=today,
+        instrument_kind="equity",
+        sector="Real Estate Investment Trusts",
+        ticker="DLR",
+        company_name="Digital Realty Trust, Inc.",
+        off_thesis=False,
+    )
+    assert stratify_tier(reit_sig) == 1
+    assert discovery_v2.classify_inbox_sub_tier(reit_sig) == "1a"
+
+    # End-to-end: verify spot ETF is excluded BEFORE LLM grounding (never passed to ground_candidates)
+    sid_etp, sid_op = uuid4(), uuid4()
+    cik_etp, cik_op = "0000003001", "0000003002"
+    today_str = today.isoformat()
+    pages = {
+        _cache_key("solana staking", 0): {
+            "hits": {
+                "total": {"value": 4},
+                "hits": [
+                    {
+                        "_source": {
+                            "ciks": [cik_etp],
+                            "display_names": [f"VanEck Solana ETF (VSOL) (CIK {cik_etp})"],
+                            "form": "10-K",
+                            "file_date": today_str,
+                            "adsh": "0000003001-26-000001",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik_etp],
+                            "display_names": [f"VanEck Solana ETF (VSOL) (CIK {cik_etp})"],
+                            "form": "10-Q",
+                            "file_date": today_str,
+                            "adsh": "0000003001-26-000002",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik_op],
+                            "display_names": [f"Solana Validator Inc (SOLV) (CIK {cik_op})"],
+                            "form": "10-K",
+                            "file_date": today_str,
+                            "adsh": "0000003002-26-000001",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik_op],
+                            "display_names": [f"Solana Validator Inc (SOLV) (CIK {cik_op})"],
+                            "form": "10-Q",
+                            "file_date": today_str,
+                            "adsh": "0000003002-26-000002",
+                        }
+                    },
+                ],
+            }
+        }
+    }
+    secs = {
+        sid_etp: Security(
+            id=sid_etp,
+            tenant_id=DATA_TENANT_ID,
+            ticker="VSOL",
+            name="VanEck Solana ETF",
+            cik=cik_etp,
+            instrument_kind=InstrumentKind.EQUITY,
+            sector="Commodity Contracts Brokers & Dealers",
+        ),
+        sid_op: Security(
+            id=sid_op,
+            tenant_id=DATA_TENANT_ID,
+            ticker="SOLV",
+            name="Solana Validator Inc",
+            cik=cik_op,
+            instrument_kind=InstrumentKind.EQUITY,
+            sector="Services-Prepackaged Software",
+        ),
+    }
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_ciks",
+        lambda conn, ciks, tenant_id=DATA_TENANT_ID: {
+            c: m for c, m in {cik_etp: sid_etp, cik_op: sid_op}.items() if c in set(ciks)
+        },
+    )
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "get_many",
+        lambda conn, ids, tenant_id=DATA_TENANT_ID: {i: secs[i] for i in ids if i in secs},
+    )
+    monkeypatch.setattr(discovery_v2, "identities_for_ciks", lambda edgar, ciks: {})
+    monkeypatch.setattr(discovery_v2, "_run_radar_nets", lambda *a, **kw: (0, 0))
+    monkeypatch.setattr(
+        discovery_v2, "_load_corpus_profiles", lambda conn, sids, tenant_id=DATA_TENANT_ID: {}
+    )
+    grounded_keys: list[str] = []
+
+    def _capture_ground(llm, narrative, inputs, available_segments=()):
+        grounded_keys.extend(i.key for i in inputs)
+        return {}
+
+    monkeypatch.setattr(discovery_v2, "ground_candidates", _capture_ground)
+    thesis = Thesis(
+        id=uuid4(),
+        name="Crypto Infra",
+        narrative="Crypto infrastructure and staking",
+        tenant_id=DATA_TENANT_ID,
+    )
+    res = run_multinet_discovery(
+        object(),  # type: ignore[arg-type]
+        edgar=_FakeEfts(pages),
+        research_llm=None,
+        decompose_llm=None,
+        thesis=thesis,
+        terms=[TermSetEntry(term="solana staking", tier=TermTier.SIGNAL)],
+        include_tail_sweep=False,
+    )
+    # Only SOLV was sent to LLM grounding; VSOL was excluded into Tier 3A BEFORE grounding!
+    assert grounded_keys == [str(sid_op)]
+    by_tkr = {c.ticker: c for c in res.candidates if c.ticker}
+    assert by_tkr["VSOL"].triage_tier == 3
+    assert by_tkr["VSOL"].evidence_json.get("sub_tier") == "3a"
+    assert by_tkr["SOLV"].triage_tier == 1
+    assert by_tkr["SOLV"].evidence_json.get("sub_tier") == "1a"
+
+
+def test_blank_checks_spac_with_da_stays_2a_and_gets_spac_da_badge(monkeypatch):
+    reset_research_state()
+    today = market_today()
+
+    # Blank Checks SPAC with 425 / S-4 DA and strong SIGNAL hits stays 2a (never promoted to 1a/1b).
+    spac_sig = CandidateSignals(
+        discovery_sources=["efts"],
+        matched_signal_terms=["stablecoin custody"],
+        operating_hits=6,
+        forms={"425", "10-K", "10-Q"},
+        latest_filing_date=today,
+        sector="Blank Checks",
+        ticker="SPAC",
+        company_name="Apex Blank Check Acquisition Corp",
+        off_thesis=False,
+    )
+    assert discovery_v2.classify_inbox_sub_tier(spac_sig) == "2a"
+
+    # Multi-BROAD operating company (like COIN/HOOD) stays in 2a (no auto-promotion to 1a).
+    multi_broad = CandidateSignals(
+        discovery_sources=["efts"],
+        matched_broad_terms=["digital asset", "crypto custody", "blockchain"],
+        operating_hits=12,
+        latest_filing_date=today,
+        sector="Finance Services",
+        ticker="COIN",
+        company_name="Coinbase Global, Inc.",
+        off_thesis=False,
+    )
+    assert discovery_v2.classify_inbox_sub_tier(multi_broad) == "2a"
+
+    # End-to-end discovery: Blank Checks filer with Form 425 gets "SPAC DA" badge and sub_tier "2a".
+    sid_spac = uuid4()
+    cik_spac = "0000004001"
+    today_str = today.isoformat()
+    pages = {
+        _cache_key("stablecoin custody", 0): {
+            "hits": {
+                "total": {"value": 3},
+                "hits": [
+                    {
+                        "_source": {
+                            "ciks": [cik_spac],
+                            "display_names": [f"Apex Acquisition Corp (APEX) (CIK {cik_spac})"],
+                            "form": "425",
+                            "file_date": today_str,
+                            "adsh": "0000004001-26-000001",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik_spac],
+                            "display_names": [f"Apex Acquisition Corp (APEX) (CIK {cik_spac})"],
+                            "form": "10-K",
+                            "file_date": today_str,
+                            "adsh": "0000004001-26-000002",
+                        }
+                    },
+                    {
+                        "_source": {
+                            "ciks": [cik_spac],
+                            "display_names": [f"Apex Acquisition Corp (APEX) (CIK {cik_spac})"],
+                            "form": "10-Q",
+                            "file_date": today_str,
+                            "adsh": "0000004001-26-000003",
+                        }
+                    },
+                ],
+            }
+        }
+    }
+    secs = {
+        sid_spac: Security(
+            id=sid_spac,
+            tenant_id=DATA_TENANT_ID,
+            ticker="APEX",
+            name="Apex Acquisition Corp",
+            cik=cik_spac,
+            instrument_kind=InstrumentKind.EQUITY,
+            sector="Blank Checks",
+        )
+    }
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_ciks",
+        lambda conn, ciks, tenant_id=DATA_TENANT_ID: (
+            {cik_spac: sid_spac} if cik_spac in set(ciks) else {}
+        ),
+    )
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "get_many",
+        lambda conn, ids, tenant_id=DATA_TENANT_ID: {i: secs[i] for i in ids if i in secs},
+    )
+    monkeypatch.setattr(discovery_v2, "identities_for_ciks", lambda edgar, ciks: {})
+    monkeypatch.setattr(discovery_v2, "_run_radar_nets", lambda *a, **kw: (0, 0))
+    monkeypatch.setattr(
+        discovery_v2, "_load_corpus_profiles", lambda conn, sids, tenant_id=DATA_TENANT_ID: {}
+    )
+    monkeypatch.setattr(discovery_v2, "ground_candidates", lambda *a, **kw: {})
+
+    thesis = Thesis(
+        id=uuid4(),
+        name="Stablecoins",
+        narrative="Stablecoin issuers and custody",
+        tenant_id=DATA_TENANT_ID,
+    )
+    res = run_multinet_discovery(
+        object(),  # type: ignore[arg-type]
+        edgar=_FakeEfts(pages),
+        research_llm=None,
+        decompose_llm=None,
+        thesis=thesis,
+        terms=[TermSetEntry(term="stablecoin custody", tier=TermTier.SIGNAL)],
+        include_tail_sweep=False,
+    )
+    assert len(res.candidates) == 1
+    cand = res.candidates[0]
+    assert cand.triage_tier == 2
+    assert cand.evidence_json.get("sub_tier") == "2a"
+    assert "SPAC DA" in cand.evidence_json.get("badges", [])

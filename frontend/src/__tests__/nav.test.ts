@@ -6,12 +6,14 @@ import {
   dashboardPath,
   dashboardsPath,
   homePath,
+  newThesisPath,
   playbookPath,
   playbooksPath,
   scoreboardPath,
   settingsPath,
   thesisPath,
   thesisTabFrom,
+  upgradeThesisPath,
   validAsof,
   workbenchPath,
 } from "../nav";
@@ -97,10 +99,17 @@ describe("path builders", () => {
     expect(thesisTabFrom("junk")).toBe("monitor");
   });
 
-  it("buildPath, playbooksPath, and playbookPath build clean URLs and carry ?asof=", () => {
+  it("buildPath, newThesisPath, upgradeThesisPath, playbooksPath, and playbookPath build clean URLs and carry ?asof=", () => {
     expect(buildPath(null)).toBe("/dashboards/cockpit?tab=build");
     expect(buildPath("2026-06-01")).toBe("/dashboards/cockpit?asof=2026-06-01&tab=build");
-    expect(buildPath(null, { newCard: true })).toBe("/dashboards/cockpit?tab=build&new=1");
+    expect(buildPath(null, { newCard: true })).toBe("/thesis/new");
+    expect(buildPath("2026-06-01", { newCard: true })).toBe("/thesis/new?asof=2026-06-01");
+    expect(newThesisPath()).toBe("/thesis/new");
+    expect(newThesisPath("2026-06-01")).toBe("/thesis/new?asof=2026-06-01");
+    expect(upgradeThesisPath("t-1")).toBe("/thesis/t-1/upgrade");
+    expect(upgradeThesisPath("t 1/x", "2026-06-01")).toBe(
+      "/thesis/t%201%2Fx/upgrade?asof=2026-06-01",
+    );
     expect(playbooksPath()).toBe("/playbooks");
     expect(playbooksPath("2026-06-01")).toBe("/playbooks?asof=2026-06-01");
     expect(playbookPath("pb-1")).toBe("/playbooks/pb-1");

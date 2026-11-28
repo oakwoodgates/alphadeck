@@ -939,3 +939,24 @@ def clear_lifecycle_alert(
         )
         row = cur.fetchone()
     return _row_to_candidate(row) if row is not None else None
+
+
+def delete_inbox_candidates(
+    conn: psycopg.Connection,
+    thesis_id: UUID,
+    tenant_id: UUID,
+) -> int:
+    """Delete ONLY ``state = 'inbox'`` candidates for ``thesis_id`` in ``tenant_id``.
+
+    NEVER touches human-decided states (``voting``, ``silent``, ``excluded``, ``retired``) or
+    ``unresolved`` rows. Returns the number of deleted rows.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            DELETE FROM thesis_candidate
+            WHERE thesis_id = %s AND tenant_id = %s AND state = 'inbox'
+            """,
+            (thesis_id, tenant_id),
+        )
+        return cur.rowcount

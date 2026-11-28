@@ -19,6 +19,7 @@ import "./build.css";
 
 export interface BlueprintWizardProps {
   mode: "create" | "upgrade";
+  layout?: "page" | "modal";
   existingThesisId?: string;
   initialName?: string;
   initialNarrative?: string;
@@ -94,6 +95,7 @@ function toEditableTerms(items: ProbedTermOut[] | undefined): EditableTerm[] {
 
 export function BlueprintWizard({
   mode,
+  layout = "page",
   existingThesisId,
   initialName = "",
   initialNarrative = "",
@@ -375,27 +377,15 @@ export function BlueprintWizard({
     );
   };
 
-  return (
-    <div className="bs-modal-backdrop" role="dialog" aria-modal="true" aria-label="Thesis Blueprint Wizard">
-      <div className="bs-modal">
-        <div className="bs-modal-head">
-          <div>
-            <h2>
-              {mode === "upgrade" ? "Upgrade Card to Thesis Blueprint" : "New Thesis Blueprint"}
-            </h2>
-            <div className="bs-tier-sub">
-              {step === 1
-                ? "Step 1 of 2 · Describe your hunch — optional tickers, ETFs, and seed terms sharpen the web-grounded blueprint."
-                : "Step 2 of 2 · Review value-chain links, live SEC filing probes (0-hit and high-collision capped terms auto-unchecked), ETFs, and draft spine before creating."}
-            </div>
-          </div>
-          {onClose && (
-            <button type="button" className="bs-btn ghost sm" onClick={onClose}>
-              ✕ Close
-            </button>
-          )}
-        </div>
+  const headingTitle =
+    mode === "upgrade" ? "Upgrade Card to Thesis Blueprint" : "New Thesis Blueprint";
+  const stepSubtitle =
+    step === 1
+      ? "Step 1 of 2 · Describe your hunch — optional tickers, ETFs, and seed terms sharpen the web-grounded blueprint."
+      : "Step 2 of 2 · Review value-chain links, live SEC filing probes (0-hit and high-collision capped terms auto-unchecked), ETFs, and draft spine before creating.";
 
+  const wizardBody = (
+    <>
         {step === 1 && (
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -945,7 +935,57 @@ export function BlueprintWizard({
             </div>
           </>
         )}
+    </>
+  );
+
+  if (layout === "modal") {
+    return (
+      <div className="bs-modal-backdrop" role="dialog" aria-modal="true" aria-label="Thesis Blueprint Wizard">
+        <div className="bs-modal">
+          <div className="bs-modal-head">
+            <div>
+              <h2>{headingTitle}</h2>
+              <div className="bs-tier-sub">{stepSubtitle}</div>
+            </div>
+            {onClose && (
+              <button type="button" className="bs-btn ghost sm" onClick={onClose}>
+                ✕ Close
+              </button>
+            )}
+          </div>
+          {wizardBody}
+        </div>
       </div>
-    </div>
+    );
+  }
+
+  return (
+    <main className="bs-wizard-page" aria-label="Thesis Blueprint Wizard">
+      <div className="bs-wizard-head">
+        <div className="bs-wizard-head-row">
+          {onClose && (
+            <button type="button" className="bs-btn ghost sm" onClick={onClose}>
+              ← Back
+            </button>
+          )}
+          <div className="bs-wizard-steps" aria-label="Blueprint wizard steps">
+            <span className={`bs-wizard-step${step === 1 ? " on" : " done"}`}>
+              1. Narrative &amp; Seeds
+            </span>
+            <span className="bs-wizard-step-arrow" aria-hidden="true">
+              →
+            </span>
+            <span className={`bs-wizard-step${step === 2 ? " on" : ""}`}>
+              2. Blueprint &amp; SEC Probes
+            </span>
+          </div>
+        </div>
+        <div className="bs-wizard-title-row">
+          <h1>{headingTitle}</h1>
+          <div className="bs-tier-sub">{stepSubtitle}</div>
+        </div>
+      </div>
+      <div className="bs-wizard-card">{wizardBody}</div>
+    </main>
   );
 }

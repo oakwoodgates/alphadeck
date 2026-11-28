@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   useAddManualCandidate,
+  useBuildRuns,
   useBuildStudio,
   useBulkTransitionCandidates,
   useDiscoveryJob,
+  useLoadBuildRun,
   useMarkCandidatesSeen,
   useMutateLinks,
   useProbeTerms,
@@ -13,9 +15,12 @@ import {
   useSpinOutLink,
   useStartDiscovery,
   useTransitionCandidate,
+  type BuildSavedRunOut,
   type CandidateOut,
   type CandidateTransitionRequest,
   type GardenerCheckOut,
+  type LoadRunMode,
+  type LoadSavedRunOut,
   type TermProbeOut,
   type TermWriteIn,
 } from "../api/buildHooks";
@@ -37,6 +42,7 @@ export interface BuildStudioProps {
   onSelectThesis?: (id: string, tab?: "build" | "monitor") => void;
   onOpenPlaybook?: (playbookId: string) => void;
   onNewThesis?: () => void;
+  onUpgradeBlueprint?: () => void;
 }
 
 type StudioTab = "inbox" | "chain" | "exposure" | "terms";
@@ -84,15 +90,38 @@ function formatProgress(progress: Record<string, unknown> | undefined): string {
   return parts.slice(0, 5).join(" · ");
 }
 
+function formatRunLabel(r: BuildSavedRunOut): string {
+  let ts = r.run_id;
+  if (r.written_at) {
+    const d = new Date(r.written_at);
+    if (!Number.isNaN(d.getTime())) {
+      const yyyy = d.getUTCFullYear();
+      const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+      const dd = String(d.getUTCDate()).padStart(2, "0");
+      const hh = String(d.getUTCHours()).padStart(2, "0");
+      const min = String(d.getUTCMinutes()).padStart(2, "0");
+      ts = `${yyyy}-${mm}-${dd} ${hh}:${min} UTC`;
+    } else {
+      ts = r.written_at;
+    }
+  }
+  const parts = [ts, `${r.candidate_count} names`, `${r.term_count} terms`, r.format];
+  if (r.scope_segment) parts.push(r.scope_segment);
+  return parts.join(" · ");
+}
+
 export function BuildStudio({
   thesisId,
   asof,
   onSelectThesis,
   onOpenPlaybook,
   onNewThesis,
+  onUpgradeBlueprint,
 }: BuildStudioProps) {
   const studioQ = useBuildStudio(thesisId, asof);
   const studio = studioQ.data;
+  const runsQ = useBuildRuns(thesisId);
+  const savedRuns = runsQ.data ?? [];
 
   const [tab, setTab] = useState<StudioTab>("inbox");
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
@@ -103,6 +132,7 @@ export function BuildStudio({
   const [tier1aOpen, setTier1aOpen] = useState(true);
   const [tier1bOpen, setTier1bOpen] = useState(true);
   const [tier2aOpen, setTier2aOpen] = useState(true);
+  const [tier2aUngroundedOpen, setTier2aUngroundedOpen] = useState(false);
   const [tier2bOpen, setTier2bOpen] = useState(false);
   const [tier3aOpen, setTier3aOpen] = useState(false);
   const [tier3bOpen, setTier3bOpen] = useState(false);
@@ -110,6 +140,11 @@ export function BuildStudio({
   const [excludedOpen, setExcludedOpen] = useState(false);
   const [retiredOpen, setRetiredOpen] = useState(false);
   const [unresolvedOpen, setUnresolvedOpen] = useState(false);
+
+  // Saved past runs picker & load confirmation modal
+  const [selectedRunId, setSelectedRunId] = useState<string>("");
+  const [loadConfirmOpen, setLoadConfirmOpen] = useState(false);
+  const [loadRunNote, setLoadRunNote] = useState<LoadSavedRunOut | null>(null);
 
   // Chain & Basket filters + multi-select + link manager + spin-out
   const [segmentFilter, setSegmentFilter] = useState<string | null>(null);
@@ -145,6 +180,7 @@ export function BuildStudio({
 
   // Mutations
   const startDiscovery = useStartDiscovery(thesisId);
+  const loadRun = useLoadBuildRun(thesisId);
   const transitionMut = useTransitionCandidate(thesisId);
   const bulkTransition = useBulkTransitionCandidates(thesisId);
   const markSeen = useMarkCandidatesSeen(thesisId);
@@ -159,6 +195,13 @@ export function BuildStudio({
   const effectiveJobId = trackedJobId ?? studio?.active_job?.job_id ?? null;
   const jobQ = useDiscoveryJob(thesisId, effectiveJobId);
   const activeJob = jobQ.data ?? studio?.active_job ?? null;
+  const discovering =
+    startDiscovery.isPending ||
+    activeJob?.status === "running" ||
+    activeJob?.status === "queued";
+  const chosenRunId = savedRuns.some((r) => r.run_id === selectedRunId)
+    ? selectedRunId
+    : (savedRuns[0]?.run_id ?? "");
 
   // Sync term drafts from server when studio loads or thesis changes (unless user has unsaved edits)
   useEffect(() => {
@@ -168,6 +211,10 @@ export function BuildStudio({
     setSegmentFilter(null);
     setTrackedJobId(null);
     setGardenerNote(null);
+    setLoadRunNote(null);
+    setLoadConfirmOpen(false);
+    setSelectedRunId("");
+    setTier2aUngroundedOpen(false);
     setTermsDirty(false);
     setProbeMap({});
   }, [thesisId]);
@@ -220,6 +267,14 @@ export function BuildStudio({
   const inbox2a = useMemo(
     () => inboxCandidates.filter((c) => resolveSubTier(c) === "2a"),
     [inboxCandidates, resolveSubTier],
+  );
+  const tier2aGrounded = useMemo(
+    () => inbox2a.filter((c) => c.grounded !== false),
+    [inbox2a],
+  );
+  const tier2aUngrounded = useMemo(
+    () => inbox2a.filter((c) => c.grounded === false),
+    [inbox2a],
   );
   const inbox2b = useMemo(
     () => inboxCandidates.filter((c) => resolveSubTier(c) === "2b"),
@@ -288,7 +343,8 @@ export function BuildStudio({
         ...(alertsOpen ? activeAlertsList : []),
         ...(tier1aOpen ? inbox1a : []),
         ...(tier1bOpen ? inbox1b : []),
-        ...(tier2aOpen ? inbox2a : []),
+        ...(tier2aOpen ? tier2aGrounded : []),
+        ...(tier2aOpen && tier2aUngroundedOpen ? tier2aUngrounded : []),
         ...(tier2bOpen ? inbox2b : []),
         ...(tier3aOpen ? inbox3a : []),
         ...(tier3bOpen ? inbox3b : []),
@@ -307,6 +363,7 @@ export function BuildStudio({
     tier1aOpen,
     tier1bOpen,
     tier2aOpen,
+    tier2aUngroundedOpen,
     tier2bOpen,
     tier3aOpen,
     tier3bOpen,
@@ -315,7 +372,8 @@ export function BuildStudio({
     retiredOpen,
     inbox1a,
     inbox1b,
-    inbox2a,
+    tier2aGrounded,
+    tier2aUngrounded,
     inbox2b,
     inbox3a,
     inbox3b,
@@ -329,10 +387,10 @@ export function BuildStudio({
   const selectedCandidate = useMemo(
     () =>
       candidates.find((c) => c.id === selectedCandidateId) ??
-      (tab === "inbox" ? inbox1a[0] ?? inbox1b[0] ?? inbox2a[0] : null) ??
+      (tab === "inbox" ? inbox1a[0] ?? inbox1b[0] ?? tier2aGrounded[0] ?? tier2aUngrounded[0] : null) ??
       visibleNavList[0] ??
       null,
-    [candidates, selectedCandidateId, tab, inbox1a, inbox1b, inbox2a, visibleNavList],
+    [candidates, selectedCandidateId, tab, inbox1a, inbox1b, tier2aGrounded, tier2aUngrounded, visibleNavList],
   );
 
   // Atomic transition wrapper maintaining in-memory undo stack (WB#1)
@@ -370,7 +428,7 @@ export function BuildStudio({
   // Keyboard Triage (j/k, a, c, b, x, s, z)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (puritySprintOpen || upgradeOpen) return;
+      if (puritySprintOpen || upgradeOpen || loadConfirmOpen) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isEditableTarget(e.target)) return;
@@ -461,6 +519,7 @@ export function BuildStudio({
     tab,
     puritySprintOpen,
     upgradeOpen,
+    loadConfirmOpen,
     undoStack.length,
     handleUndo,
     visibleNavList,
@@ -479,6 +538,26 @@ export function BuildStudio({
       if (job?.job_id) setTrackedJobId(job.job_id);
     } catch {
       // Error surfaced via startDiscovery.error in ErrorToast.
+    }
+  };
+
+  const executeLoadRun = async (runId: string, mode: LoadRunMode) => {
+    try {
+      const res = await loadRun.mutateAsync({ runId, mode });
+      setLoadRunNote(res);
+      setLoadConfirmOpen(false);
+    } catch {
+      setLoadConfirmOpen(false);
+      // Error surfaced via loadRun.error in ErrorToast.
+    }
+  };
+
+  const handleClickLoadRun = () => {
+    if (!chosenRunId) return;
+    if (inboxCandidates.length === 0) {
+      void executeLoadRun(chosenRunId, "replace_inbox");
+    } else {
+      setLoadConfirmOpen(true);
     }
   };
 
@@ -812,7 +891,10 @@ export function BuildStudio({
             type="button"
             className="bs-btn"
             title="Re-blueprint this existing card to add missing value-chain links, SEC filing terms, ETFs, and draft spine without losing your basket"
-            onClick={() => setUpgradeOpen(true)}
+            onClick={() => {
+              if (onUpgradeBlueprint) onUpgradeBlueprint();
+              else setUpgradeOpen(true);
+            }}
           >
             Upgrade Blueprint
           </button>
@@ -962,7 +1044,31 @@ export function BuildStudio({
         </div>
       )}
 
+      {/* Loaded past run quiet confirmation */}
+      {loadRunNote && (
+        <div className="bs-job-strip" data-testid="load-run-result">
+          <span className="bs-job-stage">Past run loaded</span>
+          <span className="bs-job-detail">
+            Loaded {loadRunNote.loaded_count} candidates from past run ({loadRunNote.format} ·{" "}
+            {loadRunNote.mode === "merge" ? "merged" : "replaced inbox"}
+            {loadRunNote.skipped_decided_count > 0
+              ? ` · ${loadRunNote.skipped_decided_count} decided kept`
+              : ""}
+            )
+          </span>
+          <button
+            type="button"
+            className="bs-btn ghost sm"
+            style={{ marginLeft: "auto" }}
+            onClick={() => setLoadRunNote(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {(startDiscovery.isError ||
+        loadRun.isError ||
         transitionMut.isError ||
         bulkTransition.isError ||
         gardenerCheck.isError ||
@@ -972,6 +1078,7 @@ export function BuildStudio({
           Action error —{" "}
           {errText(
             startDiscovery.error ??
+              loadRun.error ??
               transitionMut.error ??
               bulkTransition.error ??
               gardenerCheck.error ??
@@ -1033,16 +1140,46 @@ export function BuildStudio({
           {/* === TAB 1: INBOX (3-TIER EVIDENCE FUNNEL) === */}
           {tab === "inbox" && (
             <>
-              {counts.inbox_unseen > 0 && (
-                <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                  <button
-                    type="button"
-                    className="bs-btn ghost sm"
-                    disabled={markSeen.isPending}
-                    onClick={() => markSeen.mutate({})}
-                  >
-                    Mark {counts.inbox_unseen} unseen as read
-                  </button>
+              {(counts.inbox_unseen > 0 || (!runsQ.isLoading && !runsQ.isError && savedRuns.length > 0)) && (
+                <div className="bs-inbox-toolbar">
+                  {!runsQ.isLoading && !runsQ.isError && savedRuns.length > 0 ? (
+                    <div className="bs-runs-picker" data-testid="past-runs-picker">
+                      <span className="bs-tier-sub">Load a past run:</span>
+                      <select
+                        className="bs-select"
+                        aria-label="Saved discovery runs"
+                        value={chosenRunId}
+                        disabled={discovering || loadRun.isPending}
+                        onChange={(e) => setSelectedRunId(e.target.value)}
+                      >
+                        {savedRuns.map((r) => (
+                          <option key={r.run_id} value={r.run_id}>
+                            {formatRunLabel(r)}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="bs-btn ghost sm"
+                        disabled={!chosenRunId || discovering || loadRun.isPending}
+                        onClick={handleClickLoadRun}
+                      >
+                        {loadRun.isPending ? "Loading…" : "↺ Load run"}
+                      </button>
+                    </div>
+                  ) : (
+                    <div />
+                  )}
+                  {counts.inbox_unseen > 0 && (
+                    <button
+                      type="button"
+                      className="bs-btn ghost sm"
+                      disabled={markSeen.isPending}
+                      onClick={() => markSeen.mutate({})}
+                    >
+                      Mark {counts.inbox_unseen} unseen as read
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1242,13 +1379,15 @@ export function BuildStudio({
                     className="bs-tier-toggle"
                     onClick={() => setTier2aOpen((v) => !v)}
                   >
-                    {tier2aOpen ? "▾" : "▸"} Tier 2A — Verify: Broad &amp; Early-Signal Winners ({inbox2a.length})
+                    {tier2aOpen ? "▾" : "▸"} Tier 2A — Verify: Broad &amp; Early-Signal Winners (
+                    {tier2aGrounded.length}
+                    {tier2aUngrounded.length > 0 ? ` · +${tier2aUngrounded.length} unscreened` : ""})
                   </button>
                   <span className="bs-tier-sub">
                     Broad-only, 1 Signal hit, ETF-only, IPO, SPAC DA, or tail-sweep · LLM agrees
                   </span>
                   <div className="bs-tier-actions">
-                    {inbox2a.length > 0 && (
+                    {tier2aGrounded.length > 0 && (
                       <>
                         <button
                           type="button"
@@ -1256,13 +1395,13 @@ export function BuildStudio({
                           disabled={bulkTransition.isPending}
                           onClick={() =>
                             bulkTransition.mutate({
-                              candidate_ids: inbox2a.map((c) => c.id),
+                              candidate_ids: tier2aGrounded.map((c) => c.id),
                               target_state: "voting",
                               route_etfs_to_etfs_rail: true,
                             })
                           }
                         >
-                          ✓ Accept all ({inbox2a.length})
+                          ✓ Accept all ({tier2aGrounded.length})
                         </button>
                         <button
                           type="button"
@@ -1270,7 +1409,7 @@ export function BuildStudio({
                           disabled={bulkTransition.isPending}
                           onClick={() =>
                             bulkTransition.mutate({
-                              candidate_ids: inbox2a.map((c) => c.id),
+                              candidate_ids: tier2aGrounded.map((c) => c.id),
                               target_state: "silent",
                               segments: [CONTEXT],
                               route_etfs_to_etfs_rail: true,
@@ -1285,7 +1424,7 @@ export function BuildStudio({
                           disabled={bulkTransition.isPending}
                           onClick={() =>
                             bulkTransition.mutate({
-                              candidate_ids: inbox2a.map((c) => c.id),
+                              candidate_ids: tier2aGrounded.map((c) => c.id),
                               target_state: "excluded",
                               reason: "tier2a_excluded",
                               route_etfs_to_etfs_rail: false,
@@ -1299,13 +1438,58 @@ export function BuildStudio({
                   </div>
                 </div>
                 {tier2aOpen && (
-                  <div className="bs-cand-list">
-                    {inbox2a.length === 0 ? (
-                      <div className="bs-rail-empty">No Tier 2A candidates to verify.</div>
-                    ) : (
-                      inbox2a.map((c) => renderInboxRow(c))
+                  <>
+                    <div className="bs-cand-list">
+                      {tier2aGrounded.length === 0 && tier2aUngrounded.length === 0 ? (
+                        <div className="bs-rail-empty">No Tier 2A candidates to verify.</div>
+                      ) : tier2aGrounded.length === 0 ? (
+                        <div className="bs-rail-empty">
+                          No LLM-screened Tier 2A candidates — see overflow below.
+                        </div>
+                      ) : (
+                        tier2aGrounded.map((c) => renderInboxRow(c))
+                      )}
+                    </div>
+                    {tier2aUngrounded.length > 0 && (
+                      <div className="bs-subdrawer" data-testid="inbox-tier-2a-ungrounded">
+                        <div className="bs-subdrawer-head">
+                          <button
+                            type="button"
+                            className="bs-tier-toggle"
+                            onClick={() => setTier2aUngroundedOpen((v) => !v)}
+                          >
+                            {tier2aUngroundedOpen ? "▾" : "▸"} Not LLM-screened (
+                            {tier2aUngrounded.length})
+                          </button>
+                          <span className="bs-tier-sub">
+                            Overflow past grounding cap — not yet vetted by Claude
+                          </span>
+                          <div className="bs-tier-actions">
+                            <button
+                              type="button"
+                              className="bs-btn ghost sm"
+                              disabled={bulkTransition.isPending}
+                              onClick={() =>
+                                bulkTransition.mutate({
+                                  candidate_ids: tier2aUngrounded.map((c) => c.id),
+                                  target_state: "excluded",
+                                  reason: "tier2a_unscreened",
+                                  route_etfs_to_etfs_rail: false,
+                                })
+                              }
+                            >
+                              Exclude all unscreened
+                            </button>
+                          </div>
+                        </div>
+                        {tier2aUngroundedOpen && (
+                          <div className="bs-cand-list">
+                            {tier2aUngrounded.map((c) => renderInboxRow(c))}
+                          </div>
+                        )}
+                      </div>
                     )}
-                  </div>
+                  </>
                 )}
               </section>
 
@@ -2383,9 +2567,10 @@ export function BuildStudio({
         />
       )}
 
-      {/* Upgrade Existing Card to Blueprint Modal */}
+      {/* Upgrade Existing Card to Blueprint Modal (fallback when onUpgradeBlueprint not provided) */}
       {upgradeOpen && (
         <BlueprintWizard
+          layout="modal"
           mode="upgrade"
           existingThesisId={thesisId}
           initialName={thesis.name}
@@ -2402,6 +2587,60 @@ export function BuildStudio({
           onCreated={() => setUpgradeOpen(false)}
           onClose={() => setUpgradeOpen(false)}
         />
+      )}
+
+      {/* Load Past Run Confirmation Modal when Inbox has un-triaged candidates */}
+      {loadConfirmOpen && chosenRunId && (
+        <div
+          className="bs-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Load past run confirmation"
+        >
+          <div className="bs-modal bs-modal-sm">
+            <div className="bs-modal-head">
+              <h2>Load past discovery run</h2>
+              <button
+                type="button"
+                className="bs-btn ghost sm"
+                onClick={() => setLoadConfirmOpen(false)}
+              >
+                ✕ Close
+              </button>
+            </div>
+            <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: "var(--txt-2)" }}>
+              Your Inbox currently has <b>{inboxCandidates.length}</b> un-triaged candidates.
+              Loading this saved run will replace those un-triaged Inbox items. Your active basket,
+              Context / ETFs / Bench, Excluded, and Retired decisions will not be changed.
+            </p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="bs-btn primary"
+                disabled={loadRun.isPending}
+                onClick={() => executeLoadRun(chosenRunId, "replace_inbox")}
+              >
+                {loadRun.isPending ? "Loading…" : "Replace Inbox"}
+              </button>
+              <button
+                type="button"
+                className="bs-btn"
+                disabled={loadRun.isPending}
+                onClick={() => executeLoadRun(chosenRunId, "merge")}
+              >
+                Merge into Inbox
+              </button>
+              <button
+                type="button"
+                className="bs-btn ghost"
+                disabled={loadRun.isPending}
+                onClick={() => setLoadConfirmOpen(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

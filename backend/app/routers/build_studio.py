@@ -96,6 +96,7 @@ from llm.blueprint import DraftCatalyst, LinkRole, SuggestedEtf, WebResearchStat
 from llm.client import LLMClient
 from llm.purity_estimate import propose_purity
 from pipeline import gardener as gardener_pipeline
+from radar.repo import BLANK_CHECKS
 from repositories import (
     candidate_repo,
     draft_job_repo,
@@ -112,7 +113,7 @@ from repositories.candidate_repo import (
 )
 from securities import master
 from signals.base import PointInTimeData
-from workbench import discovery_v2
+from workbench import discovery_v2, draft_run_log, run_loader
 from workbench.blueprint import (
     BlueprintLinkOut,
     ProbedTermOut,
@@ -593,6 +594,33 @@ class GardenerCheckOut(BaseModel):
     summary: str = ""
 
 
+BuildRunFormat = Literal["v1", "v2"]
+LoadRunMode = Literal["replace_inbox", "merge"]
+
+
+class BuildSavedRunOut(BaseModel):
+    run_id: str
+    written_at: str | None = None
+    job_id: str | None = None
+    format: BuildRunFormat
+    candidate_count: int
+    term_count: int
+    scope_segment: str | None = None
+
+
+class LoadSavedRunRequest(BaseModel):
+    mode: LoadRunMode = "replace_inbox"
+
+
+class LoadSavedRunOut(BaseModel):
+    run_id: str
+    format: BuildRunFormat
+    mode: LoadRunMode
+    loaded_count: int
+    cleared_inbox_count: int
+    skipped_decided_count: int
+
+
 # ---------------------------------------------------------------------------------------------------------
 # Batched enrichment helpers (DATA reads + workspace overlap — zero N+1 queries)
 # ---------------------------------------------------------------------------------------------------------
@@ -997,11 +1025,19 @@ def _enrich_candidates(
             ]
 
         grounded_flag = bool(ev.get("grounded")) or bool(c.fit_summary.strip()) or c.off_thesis
+        forms_for_sub = [sf.form for sf in sample_filings if sf.form] + (
+            [c.latest_form] if c.latest_form else []
+        )
+        forms_upper_cand = {" ".join(f.split()).upper() for f in forms_for_sub if f}
+        if (
+            (_s("sector") or "").strip() == BLANK_CHECKS
+            and bool(forms_upper_cand & discovery_v2._SPAC_DA_FORMS)
+            and "SPAC DA" not in badges
+        ):
+            badges.append("SPAC DA")
+
         sub_tier_val: discovery_v2.SubTier | None = None
         if c.state == "inbox":
-            forms_for_sub = [sf.form for sf in sample_filings if sf.form] + (
-                [c.latest_form] if c.latest_form else []
-            )
             sub_tier_val = discovery_v2.classify_inbox_sub_tier(
                 discovery_v2.CandidateSignals(
                     discovery_sources=c.discovery_sources,
@@ -1941,6 +1977,14 @@ def start_discovery(
             ]
             if upserts:
                 candidate_repo.upsert_candidates(own, thesis.id, workspace, upserts)
+            draft_run_log.write_build_discovery_run_log(
+                thesis,
+                job_id=job_id,
+                terms=active_terms,
+                candidates=upserts,
+                report=res.report,
+                scope_segment=body.scope_segment,
+            )
             draft_job_repo.complete_job(
                 own,
                 job_id,
@@ -2557,4 +2601,277 @@ def run_gardener_check(
         radar_matches_written=res.radar_matches_written,
         skipped_cache_miss=res.skipped_cache_miss,
         summary=res.summary,
+    )
+
+
+_V1_SOURCE_MAP: dict[str, list[str]] = {
+    "edgar": ["efts"],
+    "web": ["tail_sweep"],
+    "both": ["efts", "tail_sweep"],
+    "etf": ["etf_holdings"],
+}
+
+
+def _parse_uuid(val: Any) -> UUID | None:
+    if isinstance(val, UUID):
+        return val
+    if isinstance(val, str) and val.strip():
+        try:
+            return UUID(val.strip())
+        except ValueError:
+            return None
+    return None
+
+
+@router.get(
+    "/theses/{thesis_id}/runs",
+    response_model=list[BuildSavedRunOut],
+    dependencies=[Depends(get_thesis_or_404)],
+)
+def list_saved_runs(
+    thesis: Thesis = Depends(get_thesis_or_404),
+) -> list[BuildSavedRunOut]:
+    """List saved Build Studio (`v2`) and legacy Workbench (`v1`) discovery runs for this thesis."""
+    return [BuildSavedRunOut(**item) for item in run_loader.list_build_runs(thesis.id)]
+
+
+@router.post(
+    "/theses/{thesis_id}/runs/{run_id}/load",
+    response_model=LoadSavedRunOut,
+    dependencies=[Depends(get_thesis_or_404)],
+)
+def load_saved_run(
+    run_id: str,
+    req: LoadSavedRunRequest | None = None,
+    conn: psycopg.Connection = Depends(get_conn),
+    thesis: Thesis = Depends(get_thesis_or_404),
+) -> LoadSavedRunOut:
+    """Load a saved Build Studio (`v2`) or legacy Workbench (`v1`) discovery run into Inbox.
+
+    Human-decided states (`voting`, `silent`, `excluded`, `retired`) are NEVER overwritten or cleared.
+    """
+    assert thesis.tenant_id is not None
+    workspace = thesis.tenant_id
+    mode: LoadRunMode = req.mode if req is not None else "replace_inbox"
+
+    payload = run_loader.read_build_run(thesis.id, run_id)
+    if payload is None:
+        raise HTTPException(status_code=404, detail="saved run not found")
+
+    fmt: BuildRunFormat = "v2" if payload.get("format") == "v2" else "v1"
+    existing_cands = candidate_repo.list_candidates(conn, thesis.id, workspace)
+    decided_sids: set[UUID] = {
+        c.security_id
+        for c in existing_cands
+        if c.security_id is not None and c.state in candidate_repo.HUMAN_STATES
+    }
+
+    upserts: list[CandidateUpsert] = []
+    seen_decided: set[UUID] = set()
+    seen_loaded: set[UUID] = set()
+    today = market_today()
+
+    if fmt == "v2":
+        raw_cands = [
+            rc
+            for rc in (payload.get("candidates") or [])
+            if isinstance(rc, dict) and rc.get("state") != "unresolved"
+        ]
+        parsed_sids = [
+            sid for rc in raw_cands if (sid := _parse_uuid(rc.get("security_id"))) is not None
+        ]
+        valid_secs = (
+            master.get_many(conn, parsed_sids, tenant_id=DATA_TENANT_ID) if parsed_sids else {}
+        )
+        for rc in raw_cands:
+            sid = _parse_uuid(rc.get("security_id"))
+            if sid is None or sid not in valid_secs:
+                continue
+            if sid in decided_sids:
+                seen_decided.add(sid)
+                continue
+            if sid in seen_loaded:
+                continue
+            seen_loaded.add(sid)
+            sec = valid_secs[sid]
+            raw_tier = rc.get("triage_tier")
+            tier = int(raw_tier) if isinstance(raw_tier, int) and raw_tier in (1, 2, 3) else 2
+            ev = dict(rc.get("evidence_json") or {})
+            ev["loaded_from_run"] = run_id
+            upserts.append(
+                CandidateUpsert(
+                    security_id=sid,
+                    ticker=str(rc.get("ticker") or sec.ticker or "").strip() or None,
+                    company_name=str(rc.get("company_name") or rc.get("name") or sec.name or ""),
+                    state="inbox",
+                    triage_tier=tier,
+                    proposed_segments=[
+                        str(s) for s in (rc.get("proposed_segments") or []) if str(s).strip()
+                    ],
+                    discovery_sources=[
+                        str(s) for s in (rc.get("discovery_sources") or []) if str(s).strip()
+                    ],
+                    matched_terms=[
+                        str(t) for t in (rc.get("matched_terms") or []) if str(t).strip()
+                    ],
+                    filing_hit_count=int(rc.get("filing_hit_count") or 0),
+                    operating_hits=int(rc.get("operating_hits") or 0),
+                    non_operating_hits=int(rc.get("non_operating_hits") or 0),
+                    latest_filing_date=discovery_v2._parse_iso_date(rc.get("latest_filing_date")),
+                    latest_form=str(rc["latest_form"]) if rc.get("latest_form") else None,
+                    evidence_json=ev,
+                    fit_summary=str(rc.get("fit_summary") or ""),
+                    off_thesis=bool(rc.get("off_thesis")),
+                    off_thesis_reason=str(rc.get("off_thesis_reason") or ""),
+                    est_purity_pct=(
+                        float(rc["est_purity_pct"])
+                        if rc.get("est_purity_pct") is not None
+                        else None
+                    ),
+                    est_purity_segment=(
+                        str(rc["est_purity_segment"]) if rc.get("est_purity_segment") else None
+                    ),
+                    est_purity_source_ref=(
+                        str(rc["est_purity_source_ref"])
+                        if rc.get("est_purity_source_ref")
+                        else None
+                    ),
+                    est_purity_basis=(
+                        str(rc["est_purity_basis"]) if rc.get("est_purity_basis") else None
+                    ),
+                    seen_by_user=False,
+                )
+            )
+    else:
+        draft = payload.get("draft") if isinstance(payload.get("draft"), dict) else {}
+        raw_placements = [p for p in (draft.get("placements") or []) if isinstance(p, dict)]
+        parsed_sids = [
+            sid for p in raw_placements if (sid := _parse_uuid(p.get("security_id"))) is not None
+        ]
+        valid_secs = (
+            master.get_many(conn, parsed_sids, tenant_id=DATA_TENANT_ID) if parsed_sids else {}
+        )
+
+        # Build term -> tier lookup from run artifact's term_set, falling back to current thesis.term_set.
+        term_tier_map: dict[str, TermTier] = {
+            e.term.strip().lower(): e.tier for e in thesis.term_set if e.term.strip()
+        }
+        for entry in payload.get("term_set") or []:
+            if isinstance(entry, dict):
+                t_str = str(entry.get("term") or "").strip().lower()
+                t_tier = str(entry.get("tier") or "").strip().lower()
+                if t_str:
+                    term_tier_map[t_str] = TermTier.SIGNAL if t_tier == "signal" else TermTier.BROAD
+
+        for p in raw_placements:
+            sid = _parse_uuid(p.get("security_id"))
+            if sid is None or sid not in valid_secs:
+                continue
+            if sid in decided_sids:
+                seen_decided.add(sid)
+                continue
+            if sid in seen_loaded:
+                continue
+            seen_loaded.add(sid)
+            sec = valid_secs[sid]
+
+            matched_terms = [
+                str(t).strip() for t in (p.get("matched_terms") or []) if str(t).strip()
+            ]
+            matched_signal_terms = [
+                t for t in matched_terms if term_tier_map.get(t.lower()) is TermTier.SIGNAL
+            ]
+            matched_broad_terms = [
+                t for t in matched_terms if term_tier_map.get(t.lower()) is not TermTier.SIGNAL
+            ]
+            raw_src = str(p.get("discovery_source") or "").strip().lower()
+            sources = list(_V1_SOURCE_MAP.get(raw_src, ["efts"]))
+
+            if "efts" in sources and matched_terms:
+                operating_hits = (
+                    max(2, len(matched_terms))
+                    if matched_signal_terms
+                    else max(1, len(matched_terms))
+                )
+            else:
+                operating_hits = 0
+
+            raw_seg = str(p.get("segment") or "").strip()
+            proposed_segs = (
+                [raw_seg]
+                if raw_seg
+                and reserved_label(raw_seg) is None
+                and raw_seg.casefold() != "discovered"
+                else []
+            )
+            fit_summary = str(p.get("prose") or "").strip()
+            off_thesis = bool(p.get("off_thesis"))
+            ticker_val = (sec.ticker or str(p.get("ticker") or "")).strip() or None
+            company_name_val = sec.name or str(p.get("name") or "") or (ticker_val or "")
+            listing_status = (
+                (sec.status.value if hasattr(sec.status, "value") else str(sec.status))
+                if sec.status is not None
+                else None
+            )
+
+            sub_tier = discovery_v2.classify_inbox_sub_tier(
+                discovery_v2.CandidateSignals(
+                    discovery_sources=sources,
+                    matched_signal_terms=matched_signal_terms,
+                    matched_broad_terms=matched_broad_terms,
+                    operating_hits=operating_hits,
+                    non_operating_hits=0,
+                    instrument_kind=sec.instrument_kind,
+                    sector=sec.sector,
+                    asof=today,
+                    listing_status=listing_status,
+                    ticker=(ticker_val or ""),
+                    off_thesis=off_thesis,
+                    company_name=company_name_val,
+                )
+            )
+            triage_tier = discovery_v2.sub_tier_to_coarse(sub_tier)
+            evidence_json: dict[str, Any] = {
+                "matched_signal_terms": matched_signal_terms,
+                "matched_broad_terms": matched_broad_terms,
+                "grounded": True,
+                "loaded_from_run": run_id,
+                "sub_tier": sub_tier,
+            }
+            upserts.append(
+                CandidateUpsert(
+                    security_id=sid,
+                    ticker=ticker_val,
+                    company_name=company_name_val,
+                    state="inbox",
+                    triage_tier=triage_tier,
+                    proposed_segments=proposed_segs,
+                    discovery_sources=sources,
+                    matched_terms=matched_terms,
+                    filing_hit_count=operating_hits,
+                    operating_hits=operating_hits,
+                    non_operating_hits=0,
+                    evidence_json=evidence_json,
+                    fit_summary=fit_summary,
+                    off_thesis=off_thesis,
+                    seen_by_user=False,
+                )
+            )
+
+    cleared = (
+        candidate_repo.delete_inbox_candidates(conn, thesis.id, workspace)
+        if mode == "replace_inbox"
+        else 0
+    )
+    if upserts:
+        candidate_repo.upsert_candidates(conn, thesis.id, workspace, upserts)
+    conn.commit()
+
+    return LoadSavedRunOut(
+        run_id=run_id,
+        format=fmt,
+        mode=mode,
+        loaded_count=len(upserts),
+        cleared_inbox_count=cleared,
+        skipped_decided_count=len(seen_decided),
     )

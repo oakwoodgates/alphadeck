@@ -3483,6 +3483,124 @@
         }
       }
     },
+    "/build/theses/{thesis_id}/runs": {
+      "get": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "List Saved Runs",
+        "description": "List saved Build Studio (`v2`) and legacy Workbench (`v1`) discovery runs for this thesis.",
+        "operationId": "list_saved_runs_build_theses__thesis_id__runs_get",
+        "parameters": [
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BuildSavedRunOut"
+                  },
+                  "title": "Response List Saved Runs Build Theses  Thesis Id  Runs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/build/theses/{thesis_id}/runs/{run_id}/load": {
+      "post": {
+        "tags": [
+          "build-studio"
+        ],
+        "summary": "Load Saved Run",
+        "description": "Load a saved Build Studio (`v2`) or legacy Workbench (`v1`) discovery run into Inbox.\n\nHuman-decided states (`voting`, `silent`, `excluded`, `retired`) are NEVER overwritten or cleared.",
+        "operationId": "load_saved_run_build_theses__thesis_id__runs__run_id__load_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "thesis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thesis Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LoadSavedRunRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoadSavedRunOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/playbooks": {
       "get": {
         "tags": [
@@ -18261,6 +18379,71 @@
         ],
         "title": "BoardCallsResponse",
         "description": "Batched live/cached CallCards for the Board's active theses at one as-of date."
+      },
+      "BuildSavedRunOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "written_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written At"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "v1",
+              "v2"
+            ],
+            "title": "Format"
+          },
+          "candidate_count": {
+            "type": "integer",
+            "title": "Candidate Count"
+          },
+          "term_count": {
+            "type": "integer",
+            "title": "Term Count"
+          },
+          "scope_segment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Segment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "format",
+          "candidate_count",
+          "term_count"
+        ],
+        "title": "BuildSavedRunOut"
       },
       "BuildStudioOut": {
         "properties": {
@@ -37031,6 +37214,67 @@
           "action"
         ],
         "title": "LinkMutationRequest"
+      },
+      "LoadSavedRunOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "v1",
+              "v2"
+            ],
+            "title": "Format"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "replace_inbox",
+              "merge"
+            ],
+            "title": "Mode"
+          },
+          "loaded_count": {
+            "type": "integer",
+            "title": "Loaded Count"
+          },
+          "cleared_inbox_count": {
+            "type": "integer",
+            "title": "Cleared Inbox Count"
+          },
+          "skipped_decided_count": {
+            "type": "integer",
+            "title": "Skipped Decided Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "format",
+          "mode",
+          "loaded_count",
+          "cleared_inbox_count",
+          "skipped_decided_count"
+        ],
+        "title": "LoadSavedRunOut"
+      },
+      "LoadSavedRunRequest": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "replace_inbox",
+              "merge"
+            ],
+            "title": "Mode",
+            "default": "replace_inbox"
+          }
+        },
+        "type": "object",
+        "title": "LoadSavedRunRequest"
       },
       "LocatedPassage": {
         "properties": {

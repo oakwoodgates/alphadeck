@@ -17,7 +17,8 @@ Build Studio routes, tiering rules, or term gates.
 | Durable Inbox, terms, jobs, playbooks | `backend/repositories/candidate_repo.py`, `term_repo.py`, `draft_job_repo.py`, `playbook_repo.py` |
 | Local SEC business corpus | `backend/corpus/extract_sections.py`, `embedder.py`, `search.py`, `backend/repositories/corpus_repo.py` |
 | Blueprint drafting and term gate | `backend/llm/blueprint.py`, `backend/workbench/blueprint.py`, `backend/workbench/term_probe.py` |
-| Multi-net discovery and 8-tier matrix | `backend/workbench/discovery_v2.py` (`classify_inbox_sub_tier`, `stratify_tier`, `matches_junk_tell`) |
+| Multi-net discovery and 8-tier matrix | `backend/workbench/discovery_v2.py` (`classify_inbox_sub_tier`, `stratify_tier`, `is_etf_or_etp`, `matches_junk_tell`) |
+| Run history & saved run loader | `backend/workbench/draft_run_log.py` (`write_build_discovery_run_log`), `backend/workbench/run_loader.py` (`list_build_runs`, `read_build_run`) |
 | 10-year Thesis Gardener | `backend/gardener/detectors.py`, `backend/pipeline/gardener.py`, `backend/pipeline/business_corpus.py` |
 | REST routes (Build Studio and Playbooks) | `backend/app/routers/build_studio.py`, `backend/app/routers/playbooks.py` |
 | Unified Build Studio and Playbooks UI | `frontend/src/build/BuildStudio.tsx`, `BlueprintWizard.tsx`, `CandidateInspectorRail.tsx`, `ExposureMatrix.tsx`, `PuritySprintModal.tsx`, `PlaybooksPage.tsx` |
@@ -56,32 +57,49 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
 4. Persisted SPAC DA and Fund Launch radar matches (`radar.fund_repo`, `radar.matcher`).
 5. Bounded SEC submissions enrichment (`_MAX_ENRICH_CIKS`) and cached directed web tail-sweep.
 
-Obvious Tier 3 boilerplate, shell, stale, and fund candidates are pre-stratified before live SEC enrichment so wide
-terms stay fast. A single batched filing-grounded LLM pass (`llm.blueprint.ground_candidates`, capped at
-`_MAX_GROUND_CANDIDATES` prioritized by `SIGNAL`, corpus, and ETF provenance) writes a concise `fit_summary`,
-evaluates `off_thesis`, proposes the single best-fit value-chain link from the card's existing links when no
-link-scoped term matched, and records ephemeral `~est` purity strictly on `thesis_candidate` when explicit segment
-and total revenue figures appear in the supplied segment excerpt. `sanitize_no_numbers` strips all financial figures
-and standalone numbers (Invariant #3) while preserving alphanumeric chemical, hardware, and form identifiers such as
-`5-MeO-DMT`, `5-HT2A`, `COMP360`, and `10-K`.
+Obvious Tier 3 boilerplate, shell, stale, and ETF/ETP candidates (including spot crypto/commodity ETFs and 1933 Act
+commodity grantor trusts matched by `is_etf_or_etp`) are pre-stratified into Tier 3 before live SEC enrichment and
+excluded before LLM grounding so they do not consume grounding slots. A single batched filing-grounded LLM pass
+(`llm.blueprint.ground_candidates`, capped at `_MAX_GROUND_CANDIDATES` = `250`, prioritized by `SIGNAL`, corpus, and
+ETF provenance) writes a concise `fit_summary`, evaluates `off_thesis`, proposes the single best-fit value-chain link
+from the card's existing links when no link-scoped term matched, and records ephemeral `~est` purity strictly on
+`thesis_candidate` when explicit segment and total revenue figures appear in the supplied segment excerpt.
+`sanitize_no_numbers` strips all financial figures and standalone numbers (Invariant #3) while preserving alphanumeric
+chemical, hardware, and form identifiers such as `5-MeO-DMT`, `5-HT2A`, `COMP360`, and `10-K`.
 
 Nothing enters live `voting` or `fact_revenue_mix` during discovery or Gardener runs.
+
+### Run history and loading past runs
+
+Each completed Build Studio discovery job writes a fail-open `build_studio_v2` JSON record under
+`data/draft_runs/<thesis_id>/` via `draft_run_log.write_build_discovery_run_log`, alongside legacy Workbench `v1`
+draft artifacts. `GET /build/theses/{thesis_id}/runs` lists both `v2` and legacy `v1` runs newest-first via
+`run_loader.list_build_runs`, and `POST /build/theses/{thesis_id}/runs/{run_id}/load` replays a saved run into
+`thesis_candidate` (`state='inbox'`) with two modes:
+
+- `replace_inbox` (default): clears existing `state='inbox'` rows via `candidate_repo.delete_inbox_candidates` before
+  loading the saved run.
+- `merge`: keeps existing `state='inbox'` rows and upserts the saved run alongside them.
+
+Loading a past run leaves human-decided states (`voting`, `silent`, `excluded`, `retired`) and `unresolved` rows
+untouched, validates `security_id` against `security_master`, and adapts legacy `v1` `draft.placements` (splitting
+matched terms by tier and mapping discovery sources) into the Build Studio Inbox schema.
 
 ### Inbox decision matrix
 
 Every `inbox` candidate is classified deterministically by `classify_inbox_sub_tier` in
 `backend/workbench/discovery_v2.py` (re-evaluated live with `market_cap_usd` and `listing_status` in
 `build_studio._enrich_candidates`). No candidate is silently dropped (Invariant #9); each tier maps to a single
-operator decision and carries its own bulk controls (WB#1, WB#2).
+operator decision and carries its own bulk controls.
 
 | Tier | Sub-tier | Name | Deterministic and LLM rule | Default state | Bulk actions |
 |---|---|---|---|---|---|
 | 0 | — | Active Basket Alerts | Existing `voting` or `silent` members with a recent lifecycle alert (bankruptcy, delisting, deregistration, merger close) or 10-K mention drop. | Open when non-empty | Per-row Retire |
-| 1A | `1a` | Core Pure-Plays | Item 1 or Segment corpus match (including Gardener Item 1 entrant), or `>= 2` operating hits on `SIGNAL`, or `>= 2` independent nets corroborating; `off_thesis = false`; active ticker; `market_cap_usd < LARGE_CAP_CONTEXT_USD` (`$25B`) or unpriced. | Open | Accept all (auto-places into proposed link) |
+| 1A | `1a` | Core Pure-Plays | Item 1 or Segment corpus match (including Gardener Item 1 entrant), or `>= 2` operating hits on `SIGNAL`, or `>= 2` independent nets corroborating (excluding Blank Checks SPACs with DA); `off_thesis = false`; active ticker; `market_cap_usd < LARGE_CAP_CONTEXT_USD` (`$25B`) or unpriced. | Open | Accept all (auto-places into proposed link) |
 | 1B | `1b` | Large-Cap / Context Proxies | Same core evidence as `1a` with `off_thesis = false` and `market_cap_usd >= LARGE_CAP_CONTEXT_USD` (`$25B`). | Open when non-empty | Accept all, Context all |
-| 2A | `2a` | Verify: Broad & Early-Signal Winners | `BROAD`-only operating hit, single `SIGNAL` operating hit, ETF-only holding (0 filing hits), genuine New IPO (`S-1`/`F-1` with no `10-K`/`20-F`/`10-Q`), SPAC DA, or tail-sweep find; `off_thesis = false`. Primary manual verification queue. | Open | Accept all, Context all, Exclude all |
+| 2A | `2a` | Verify: Broad & Early-Signal Winners | `BROAD`-only operating hit, single `SIGNAL` operating hit, ETF-only holding (0 filing hits), genuine New IPO (`S-1`/`F-1` with no `10-K`/`20-F`/`10-Q`), Blank Checks SPAC with announced DA (`425`/`S-4`/`DEFM14A`/`PREM14A`, badged `SPAC DA`), or tail-sweep find; `off_thesis = false`. Primary manual verification queue. | Open | Accept all, Context all, Exclude all |
 | 2B | `2b` | Conflict: Signal Hit, LLM Disagrees | Strong evidence (`SIGNAL` hit, corpus, ETF holding, or `>= 2` distinct `BROAD` terms) with `off_thesis = true`, excluding junk-tell collisions. Sorted by operating hits descending for fast stealth-pivot audit. | Collapsed | Context all, Exclude all |
-| 3A | `3a` | ETFs & Funds | `instrument_kind == 'etf'` or `fund_radar`-only match. | Collapsed | Move all to ETFs, Exclude all |
+| 3A | `3a` | ETFs & Funds | `is_etf_or_etp`: `instrument_kind == 'etf'`, `fund_radar`-only match, company name matching `\bETF\b`, or sector `Commodity Contracts Brokers & Dealers` with name ending in `Trust` or `Fund` (catches spot crypto/commodity grantor trusts without matching REITs). Excluded prior to LLM grounding. | Collapsed | Move all to ETFs, Exclude all |
 | 3B | `3b` | Shells, Stale & Uninvestable | Blank-check SPAC without DA, `listing_status == 'inactive'`, missing ticker, or stale EFTS-only mention (`> 24` months old). | Collapsed | Exclude all |
 | 3C | `3c` | Noise & Collisions | `BROAD`-only with `off_thesis = true`, non-operating-only forms (`424B2`, `497`, `13F`, `DEF 14A`), or `off_thesis = true` paired with `matches_junk_tell` (sole all-caps acronym match or closed-end trust name-token pair). | Collapsed | Exclude all |
 

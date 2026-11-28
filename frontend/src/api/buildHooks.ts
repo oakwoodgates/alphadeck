@@ -85,6 +85,10 @@ export type PlaybookCreateRequest = components["schemas"]["PlaybookCreateRequest
 export type PlaybookUpdateRequest = components["schemas"]["PlaybookUpdateRequest"];
 export type RatifyRevenueMix = components["schemas"]["RatifyRevenueMix"];
 
+export type BuildSavedRunOut = components["schemas"]["BuildSavedRunOut"];
+export type LoadRunMode = NonNullable<components["schemas"]["LoadSavedRunRequest"]["mode"]>;
+export type LoadSavedRunOut = components["schemas"]["LoadSavedRunOut"];
+
 // --- Shared cache invalidation ------------------------------------------------------------------------------
 
 export function invalidateBuildThesis(qc: QueryClient, thesisId?: string | null) {
@@ -92,12 +96,14 @@ export function invalidateBuildThesis(qc: QueryClient, thesisId?: string | null)
     qc.invalidateQueries({ queryKey: ["build-studio", thesisId] });
     qc.invalidateQueries({ queryKey: ["build-terms", thesisId] });
     qc.invalidateQueries({ queryKey: ["build-active-job", thesisId] });
+    qc.invalidateQueries({ queryKey: ["build-runs", thesisId] });
     qc.invalidateQueries({ queryKey: ["thesis", thesisId] });
     qc.invalidateQueries({ queryKey: ["call", thesisId] });
     qc.invalidateQueries({ queryKey: ["workbench-scored", thesisId] });
     qc.invalidateQueries({ queryKey: ["display-signals", thesisId] });
   } else {
     qc.invalidateQueries({ queryKey: ["build-studio"] });
+    qc.invalidateQueries({ queryKey: ["build-runs"] });
     qc.invalidateQueries({ queryKey: ["thesis"] });
     qc.invalidateQueries({ queryKey: ["call"] });
     qc.invalidateQueries({ queryKey: ["workbench-scored"] });
@@ -310,6 +316,46 @@ export function useDiscoveryJob(thesisId: string, jobId: string | null) {
   }, [jobId, status, thesisId, qc]);
 
   return q;
+}
+
+// --- Saved Discovery Runs (list + load into Inbox) ----------------------------------------------------------
+
+export function useBuildRuns(thesisId: string) {
+  return useQuery({
+    queryKey: ["build-runs", thesisId] as const,
+    enabled: Boolean(thesisId),
+    retry: false,
+    staleTime: 30_000,
+    queryFn: async (): Promise<BuildSavedRunOut[]> => {
+      try {
+        const { data, error } = await api.GET("/build/theses/{thesis_id}/runs", {
+          params: { path: { thesis_id: thesisId } },
+        });
+        if (error || !Array.isArray(data)) return [];
+        return data;
+      } catch {
+        return [];
+      }
+    },
+  });
+}
+
+export function useLoadBuildRun(thesisId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: async (vars: { runId: string; mode: LoadRunMode }): Promise<LoadSavedRunOut> => {
+      const { data, error } = await api.POST("/build/theses/{thesis_id}/runs/{run_id}/load", {
+        params: { path: { thesis_id: thesisId, run_id: vars.runId } },
+        body: { mode: vars.mode },
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () => {
+      invalidateBuildThesis(qc, thesisId);
+    },
+  });
 }
 
 // --- Candidate Transitions, Bulk, Mark Seen, Manual Add -----------------------------------------------------

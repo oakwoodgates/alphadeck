@@ -918,3 +918,276 @@ def test_sub_one_percent_purity_not_multiplied_and_stale_job_reaped(env, monkeyp
     assert r_disc.status_code == 202, r_disc.text
     reaped = draft_job_repo.get_job(db, stale.job_id, workspace=env["w_a"])
     assert reaped is not None and reaped.status == "failed"
+
+
+def test_spac_da_badge_retroactively_applied_on_read_for_existing_rows(env):
+    """Existing DB candidate rows in Blank Checks with Form 425/S-4 immediately get `SPAC DA` badge
+    and stay in sub_tier `2a` on read without re-running discovery."""
+    from repositories import candidate_repo
+
+    db = env["db"]
+    tid = _commit_sample_card(env)
+    s_spac = _security(
+        db,
+        "SPAC",
+        cik="0001999222",
+        name="Apex Blank Check Acquisition Corp",
+        sector="Blank Checks",
+    )
+    candidate_repo.upsert_candidates(
+        db,
+        tid,
+        env["w_a"],
+        [
+            candidate_repo.CandidateUpsert(
+                security_id=s_spac,
+                ticker="SPAC",
+                company_name="Apex Blank Check Acquisition Corp",
+                state="inbox",
+                triage_tier=1,
+                discovery_sources=["efts"],
+                matched_terms=["psilocybin"],
+                filing_hit_count=5,
+                operating_hits=4,
+                latest_filing_date=env["asof"],
+                latest_form="425",
+                evidence_json={
+                    "badges": [],
+                    "matched_signal_terms": ["psilocybin"],
+                    "matched_broad_terms": [],
+                    "sample_filings": [
+                        {
+                            "form": "425",
+                            "filed": env["asof"].isoformat(),
+                            "accession": "0001999222-26-000001",
+                        }
+                    ],
+                },
+            )
+        ],
+    )
+    db.commit()
+
+    studio = env["a"].get(f"/build/theses/{tid}/studio").json()
+    spac = next(c for c in studio["candidates"] if c["ticker"] == "SPAC")
+    assert "SPAC DA" in spac["badges"]
+    assert spac["sub_tier"] == "2a"
+
+
+def test_saved_runs_history_and_load_v1_and_v2_preserves_decided_rows(
+    env, draft_runs_dir, monkeypatch
+):
+    """Discovery writes a v2 run artifact; GET /runs lists both v2 and legacy v1; POST /runs/{id}/load
+    supports replace_inbox vs merge, adapts v1 placements, skips missing security_ids, and never touches
+    human-decided states (voting/silent/excluded/retired)."""
+    import json
+
+    from repositories import candidate_repo
+
+    db = env["db"]
+    tid = _commit_sample_card(env)
+    # Seed a third equity so we can test v1 load + replace_inbox vs merge cleanly.
+    s_v1_sig = _security(db, "ATAI", cik="0001840904", name="atai Life Sciences")
+    s_v1_brd = _security(db, "CYBN", cik="0001833141", name="Cybin Inc")
+
+    # 1. Run Build Studio discovery inline -> writes a v2 artifact to draft_runs_dir
+    class _ConnProxy:
+        def __init__(self, inner):
+            self._inner = inner
+
+        def __getattr__(self, name: str):
+            return getattr(self._inner, name)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(bs_router, "connect_job", lambda: _ConnProxy(db))
+    fake_efts = _FakeEfts(
+        {
+            "efts/psilocybin_0.json": _efts_page(
+                (
+                    "0001813814",
+                    "MindMed Inc  (MNMD)  (CIK 0001813814)",
+                    "10-K",
+                    env["asof"].isoformat(),
+                ),
+                (
+                    "0001813814",
+                    "MindMed Inc  (MNMD)  (CIK 0001813814)",
+                    "10-Q",
+                    env["asof"].isoformat(),
+                ),
+                (
+                    "0001999111",
+                    "Noise Bank Trust  (NOIS)  (CIK 0001999111)",
+                    "424B2",
+                    env["asof"].isoformat(),
+                ),
+            )
+        }
+    )
+    app.dependency_overrides[get_edgar_client] = lambda: fake_efts
+    app.dependency_overrides[get_research_client] = lambda: _FakeBlueprintLLM()
+    app.dependency_overrides[get_decompose_client] = lambda: _FakeBlueprintLLM()
+
+    r_disc = env["a"].post(f"/build/theses/{tid}/discover", json={"include_tail_sweep": False})
+    assert r_disc.status_code == 202, r_disc.text
+    assert r_disc.json()["status"] == "done"
+
+    # 2. Seed a legacy v1 draft_runs artifact in the same thesis dir
+    run_dir = draft_runs_dir / str(tid)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    v1_run_id = "20260101T120000Z-legacy01"
+    missing_sid = str(uuid.uuid4())
+    v1_payload = {
+        "written_at": "2026-01-01T12:00:00+00:00",
+        "job_id": "legacy01",
+        "thesis": {"id": str(tid), "name": "Psychedelics", "narrative": "Legacy run"},
+        "term_set": [
+            {"term": "psilocybin", "tier": "signal", "authored_by": "operator_set"},
+            {"term": "psychedelic therapy", "tier": "broad", "authored_by": "system_drafted"},
+        ],
+        "draft": {
+            "thesis_id": str(tid),
+            "segments": [{"label": "Clinical Developers", "descriptor": None}],
+            "placements": [
+                {
+                    "security_id": str(env["s_core"]),  # Already voting (decided) -> skipped!
+                    "ticker": "CMPS",
+                    "name": "Compass Pathways plc",
+                    "segment": "Clinical Developers",
+                    "matched_terms": ["psilocybin"],
+                    "discovery_source": "edgar",
+                    "prose": "Already in voting basket.",
+                    "off_thesis": False,
+                },
+                {
+                    "security_id": str(s_v1_sig),
+                    "ticker": "ATAI",
+                    "name": "atai Life Sciences",
+                    "segment": "Clinical Developers",
+                    "matched_terms": ["psilocybin"],
+                    "discovery_source": "edgar",
+                    "prose": "Clinical psilocybin developer.",
+                    "off_thesis": False,
+                },
+                {
+                    "security_id": str(s_v1_brd),
+                    "ticker": "CYBN",
+                    "name": "Cybin Inc",
+                    "segment": "Discovered",
+                    "matched_terms": ["psychedelic therapy"],
+                    "discovery_source": "both",
+                    "prose": "Broad psychedelic therapy exposure.",
+                    "off_thesis": False,
+                },
+                {
+                    "security_id": missing_sid,  # Non-existent in security_master -> ignored safely!
+                    "ticker": "GHOST",
+                    "name": "Deleted Security",
+                    "segment": "Clinical Developers",
+                    "matched_terms": ["psilocybin"],
+                    "discovery_source": "edgar",
+                    "prose": "Gone.",
+                    "off_thesis": False,
+                },
+                {
+                    "security_id": None,  # Unresolved placement -> ignored safely!
+                    "ticker": "PRIV",
+                    "name": "Private Co",
+                    "segment": "Clinical Developers",
+                    "matched_terms": [],
+                    "discovery_source": "web",
+                    "prose": "Private.",
+                    "off_thesis": False,
+                },
+            ],
+        },
+    }
+    (run_dir / f"{v1_run_id}.json").write_text(json.dumps(v1_payload), encoding="utf-8")
+
+    # 3. GET /build/theses/{tid}/runs lists both v2 (newest) and v1 (older), always-on!
+    r_runs = env["a"].get(f"/build/theses/{tid}/runs")
+    assert r_runs.status_code == 200, r_runs.text
+    runs = r_runs.json()
+    assert len(runs) == 2
+    assert runs[0]["format"] == "v2"
+    assert runs[0]["candidate_count"] == 2
+    assert runs[1]["run_id"] == v1_run_id
+    assert runs[1]["format"] == "v1"
+    assert runs[1]["candidate_count"] == 5
+    assert runs[1]["term_count"] == 2
+    v2_run_id = runs[0]["run_id"]
+
+    # Exclude NOIS so we verify excluded (human-decided) rows are NEVER touched by replace_inbox.
+    studio_before = env["a"].get(f"/build/theses/{tid}/studio").json()
+    nois_id = next(c["id"] for c in studio_before["candidates"] if c["ticker"] == "NOIS")
+    assert (
+        env["a"]
+        .post(
+            f"/build/theses/{tid}/candidates/{nois_id}/transition",
+            json={"target_state": "excluded", "reason": "structured notes"},
+        )
+        .status_code
+        == 200
+    )
+
+    # 4. Load v1 run with mode="replace_inbox": clears MNMD (inbox), keeps CMPS (voting), PSIL (silent),
+    #    NOIS (excluded), skips CMPS (decided), loads ATAI (1a) & CYBN (2a -> proposed_segments=[]).
+    r_load_v1 = env["a"].post(
+        f"/build/theses/{tid}/runs/{v1_run_id}/load",
+        json={"mode": "replace_inbox"},
+    )
+    assert r_load_v1.status_code == 200, r_load_v1.text
+    lv1 = r_load_v1.json()
+    assert lv1["run_id"] == v1_run_id
+    assert lv1["format"] == "v1"
+    assert lv1["mode"] == "replace_inbox"
+    assert lv1["cleared_inbox_count"] == 1  # MNMD cleared
+    assert lv1["loaded_count"] == 2  # ATAI + CYBN
+    assert lv1["skipped_decided_count"] == 1  # CMPS skipped
+
+    studio_v1 = env["a"].get(f"/build/theses/{tid}/studio").json()
+    by_tkr = {c["ticker"]: c for c in studio_v1["candidates"]}
+    assert "MNMD" not in by_tkr  # cleared from inbox
+    assert by_tkr["CMPS"]["state"] == "voting"
+    assert by_tkr["PSIL"]["state"] == "silent"
+    assert by_tkr["NOIS"]["state"] == "excluded"
+    assert by_tkr["ATAI"]["state"] == "inbox"
+    assert by_tkr["ATAI"]["sub_tier"] == "1a"
+    assert by_tkr["ATAI"]["proposed_segments"] == ["Clinical Developers"]
+    assert by_tkr["ATAI"]["matched_signal_terms"] == ["psilocybin"]
+    assert by_tkr["CYBN"]["state"] == "inbox"
+    assert by_tkr["CYBN"]["proposed_segments"] == []  # "Discovered" stripped
+    assert by_tkr["CYBN"]["discovery_sources"] == ["efts", "tail_sweep"]
+
+    # 5. Load v2 run with mode="merge": keeps ATAI & CYBN in inbox, adds MNMD back, skips NOIS (excluded)!
+    r_load_v2 = env["a"].post(
+        f"/build/theses/{tid}/runs/{v2_run_id}/load",
+        json={"mode": "merge"},
+    )
+    assert r_load_v2.status_code == 200, r_load_v2.text
+    lv2 = r_load_v2.json()
+    assert lv2["format"] == "v2"
+    assert lv2["mode"] == "merge"
+    assert lv2["cleared_inbox_count"] == 0
+    assert lv2["loaded_count"] == 1  # MNMD
+    assert lv2["skipped_decided_count"] == 1  # NOIS (excluded)
+
+    studio_v2 = env["a"].get(f"/build/theses/{tid}/studio").json()
+    by_tkr2 = {c["ticker"]: c for c in studio_v2["candidates"]}
+    assert set(t for t, c in by_tkr2.items() if c["state"] == "inbox") == {"ATAI", "CYBN", "MNMD"}
+    assert by_tkr2["NOIS"]["state"] == "excluded"
+
+    # 6. Traversal & unknown run_id -> 404; workspace B -> 404
+    assert env["a"].post(f"/build/theses/{tid}/runs/nonexistent/load", json={}).status_code == 404
+    assert env["a"].post(f"/build/theses/{tid}/runs/..%2Fsecret/load", json={}).status_code == 404
+    assert env["b"].get(f"/build/theses/{tid}/runs").status_code == 404
+    assert env["b"].post(f"/build/theses/{tid}/runs/{v2_run_id}/load", json={}).status_code == 404
+
+    # Direct repo test: delete_inbox_candidates touches ONLY state='inbox'
+    deleted = candidate_repo.delete_inbox_candidates(db, tid, env["w_a"])
+    assert deleted == 3
+    remaining = candidate_repo.list_candidates(db, tid, env["w_a"])
+    assert all(c.state != "inbox" for c in remaining)
+    assert {c.ticker for c in remaining} == {"CMPS", "PSIL", "NOIS"}

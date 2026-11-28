@@ -12,7 +12,9 @@
 //   /dashboards          the Dashboards index (cross-card views, the Board first; docs/DASHBOARDS.md)
 //   /dashboards/:slug    one dashboard (its dashboards/<slug>/entry.ts, collected by dashboards/registry.ts);
 //                        /dashboards/board is the Board
+//   /thesis/new          dedicated full-page Blueprint Wizard for creating a new card or Playbook
 //   /thesis/:thesisId    the Cockpit (singular, deliberately outside the API's /theses namespace)
+//   /thesis/:thesisId/upgrade  dedicated full-page Blueprint Wizard to upgrade an existing card
 //   /settings/:tab       the signed-in user's Settings page, one tab per settings/registry.ts entry
 //                        (/settings/profile, /settings/notifications); /settings and an unknown tab go to
 //                        /settings/profile; the old /account redirects there too. Reached from the user menu
@@ -119,12 +121,19 @@ export const dashboardsPath = (asof: string | null) => withParams("/dashboards",
 export const dashboardPath = (slug: string, asof: string | null) =>
   withParams(`/dashboards/${encodeURIComponent(slug)}`, { [ASOF]: asof });
 
+export const newThesisPath = (asof?: string | null): string =>
+  withParams("/thesis/new", { [ASOF]: asof ?? null });
+
+export const upgradeThesisPath = (id: string, asof?: string | null): string =>
+  withParams(`/thesis/${encodeURIComponent(id)}/upgrade`, { [ASOF]: asof ?? null });
+
 export const buildPath = (asof: string | null, opts?: { newCard?: boolean }) =>
-  withParams("/dashboards/cockpit", {
-    [ASOF]: asof,
-    [TAB]: "build",
-    new: opts?.newCard ? "1" : null,
-  });
+  opts?.newCard
+    ? newThesisPath(asof)
+    : withParams("/dashboards/cockpit", {
+        [ASOF]: asof,
+        [TAB]: "build",
+      });
 
 export const playbooksPath = (asof?: string | null): string =>
   withParams("/playbooks", { [ASOF]: asof ?? null });

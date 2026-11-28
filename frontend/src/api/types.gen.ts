@@ -1727,6 +1727,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/build/theses/{thesis_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Saved Runs
+         * @description List saved Build Studio (`v2`) and legacy Workbench (`v1`) discovery runs for this thesis.
+         */
+        get: operations["list_saved_runs_build_theses__thesis_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/build/theses/{thesis_id}/runs/{run_id}/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Load Saved Run
+         * @description Load a saved Build Studio (`v2`) or legacy Workbench (`v1`) discovery run into Inbox.
+         *
+         *     Human-decided states (`voting`, `silent`, `excluded`, `retired`) are NEVER overwritten or cleared.
+         */
+        post: operations["load_saved_run_build_theses__thesis_id__runs__run_id__load_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/playbooks": {
         parameters: {
             query?: never;
@@ -8634,6 +8676,26 @@ export interface components {
             calls: components["schemas"]["CallCardResponse"][];
             /** Missing Ids */
             missing_ids?: string[];
+        };
+        /** BuildSavedRunOut */
+        BuildSavedRunOut: {
+            /** Run Id */
+            run_id: string;
+            /** Written At */
+            written_at?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "v1" | "v2";
+            /** Candidate Count */
+            candidate_count: number;
+            /** Term Count */
+            term_count: number;
+            /** Scope Segment */
+            scope_segment?: string | null;
         };
         /** BuildStudioOut */
         BuildStudioOut: {
@@ -16282,6 +16344,36 @@ export interface components {
             descriptor?: string | null;
             /** Order */
             order?: string[] | null;
+        };
+        /** LoadSavedRunOut */
+        LoadSavedRunOut: {
+            /** Run Id */
+            run_id: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "v1" | "v2";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "replace_inbox" | "merge";
+            /** Loaded Count */
+            loaded_count: number;
+            /** Cleared Inbox Count */
+            cleared_inbox_count: number;
+            /** Skipped Decided Count */
+            skipped_decided_count: number;
+        };
+        /** LoadSavedRunRequest */
+        LoadSavedRunRequest: {
+            /**
+             * Mode
+             * @default replace_inbox
+             * @enum {string}
+             */
+            mode: "replace_inbox" | "merge";
         };
         /**
          * LocatedPassage
@@ -25958,6 +26050,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GardenerCheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_saved_runs_build_theses__thesis_id__runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildSavedRunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    load_saved_run_build_theses__thesis_id__runs__run_id__load_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                thesis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LoadSavedRunRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoadSavedRunOut"];
                 };
             };
             /** @description Validation Error */

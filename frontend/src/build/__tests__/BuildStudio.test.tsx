@@ -5,12 +5,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   BlueprintResponseOut,
+  BuildSavedRunOut,
   BuildStudioOut,
   CandidateOut,
 } from "../../api/buildHooks";
 
 const h = vi.hoisted(() => ({
   studioData: undefined as BuildStudioOut | undefined,
+  savedRunsData: [] as BuildSavedRunOut[],
+  loadRunMutateAsync: vi.fn(),
   transitionMutate: vi.fn(),
   bulkTransitionMutate: vi.fn(),
   bulkTransitionMutateAsync: vi.fn(),
@@ -39,6 +42,13 @@ vi.mock("../../api/client", () => ({
 
 vi.mock("../../api/buildHooks", () => ({
   useBuildStudio: () => ({ data: h.studioData, isLoading: false, isError: false, error: null }),
+  useBuildRuns: () => ({ data: h.savedRunsData, isLoading: false, isError: false, error: null }),
+  useLoadBuildRun: () => ({
+    mutateAsync: h.loadRunMutateAsync,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
   useDiscoveryJob: () => ({ data: null }),
   useStartDiscovery: () => ({
     mutateAsync: h.startDiscoveryMutateAsync,
@@ -159,6 +169,7 @@ function makeCandidate(over: Partial<CandidateOut>): CandidateOut {
     proposed_segments: ["Fuel & Enrichment"],
     discovery_sources: ["efts", "corpus_fts"],
     matched_terms: ["uranium enrichment"],
+    grounded: true,
     filing_hit_count: 6,
     operating_hits: 5,
     non_operating_hits: 1,
@@ -373,6 +384,15 @@ describe("BuildStudio — 3-tier Inbox, keyboard triage, purity, and basket", ()
   beforeEach(() => {
     vi.clearAllMocks();
     h.studioData = makeStudio();
+    h.savedRunsData = [];
+    h.loadRunMutateAsync.mockResolvedValue({
+      run_id: "run-1",
+      format: "v1",
+      mode: "replace_inbox",
+      loaded_count: 14,
+      cleared_inbox_count: 3,
+      skipped_decided_count: 2,
+    });
     h.ratifyPurityMutateAsync.mockResolvedValue({});
     h.bulkTransitionMutateAsync.mockResolvedValue({ updated: [], skipped: [] });
     h.apiPost.mockResolvedValue({ data: { job_id: "j-1" }, error: undefined });
@@ -534,6 +554,157 @@ describe("BuildStudio — 3-tier Inbox, keyboard triage, purity, and basket", ()
     await user.click(screen.getByRole("button", { name: /Confirm \(Enter\)/i }));
     await waitFor(() => expect(h.ratifyPurityMutateAsync).toHaveBeenCalled());
   });
+
+  it("separates Tier 2A grounded winners from a collapsed Not LLM-screened sub-drawer for grounded:false overflow", async () => {
+    const user = userEvent.setup();
+    const base = makeStudio();
+    const overflowCand = makeCandidate({
+      id: "c-t2-ovf",
+      security_id: "sec-ovf",
+      ticker: "OVFL",
+      company_name: "Overflow Power Corp",
+      state: "inbox",
+      triage_tier: 2,
+      sub_tier: "2a",
+      grounded: false,
+      fit_summary: "Overflow past grounding cap.",
+    });
+    h.studioData = {
+      ...base,
+      candidates: [...base.candidates, overflowCand],
+    };
+
+    render(<BuildStudio thesisId="thesis-1" asof="2026-05-10" />);
+
+    const tier2a = screen.getByTestId("inbox-tier-2a");
+    // Grounded Tier 2A candidate is visible right at top; ungrounded overflow is hidden inside collapsed sub-drawer
+    expect(within(tier2a).getByTestId("cand-row-OKLO")).toBeInTheDocument();
+    expect(within(tier2a).queryByTestId("cand-row-OVFL")).not.toBeInTheDocument();
+
+    const subDrawer = screen.getByTestId("inbox-tier-2a-ungrounded");
+    expect(within(subDrawer).getByRole("button", { name: /Not LLM-screened \(1\)/i })).toBeInTheDocument();
+
+    // Main Tier 2A Accept all ONLY acts on grounded rows (never bulk-accepts unscreened overflow)
+    await user.click(within(tier2a).getByRole("button", { name: /Accept all \(1\)/i }));
+    expect(h.bulkTransitionMutate).toHaveBeenCalledWith({
+      candidate_ids: ["c-t2"],
+      target_state: "voting",
+      route_etfs_to_etfs_rail: true,
+    });
+
+    // Sub-drawer's Exclude all unscreened acts ONLY on ungrounded overflow rows
+    await user.click(within(subDrawer).getByRole("button", { name: /Exclude all unscreened/i }));
+    expect(h.bulkTransitionMutate).toHaveBeenLastCalledWith({
+      candidate_ids: ["c-t2-ovf"],
+      target_state: "excluded",
+      reason: "tier2a_unscreened",
+      route_etfs_to_etfs_rail: false,
+    });
+
+    // Expanding the sub-drawer reveals the overflow candidate row
+    await user.click(within(subDrawer).getByRole("button", { name: /Not LLM-screened \(1\)/i }));
+    expect(within(subDrawer).getByTestId("cand-row-OVFL")).toBeInTheDocument();
+  });
+
+  it("Load a past run picker self-hides when empty, loads directly when inbox===0, and confirms when inbox>0", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<BuildStudio thesisId="thesis-1" asof="2026-05-10" />);
+
+    // Self-hides when no saved runs exist
+    expect(screen.queryByTestId("past-runs-picker")).not.toBeInTheDocument();
+
+    // Now provide saved runs with inbox === 0 -> loads directly without confirmation modal
+    h.savedRunsData = [
+      {
+        run_id: "2026-10-26T01-11-00Z",
+        written_at: "2026-10-26T01:11:00Z",
+        job_id: "j-old",
+        format: "v1",
+        candidate_count: 248,
+        term_count: 18,
+        scope_segment: null,
+      },
+      {
+        run_id: "2026-10-27T04-00-00Z",
+        written_at: "2026-10-27T04:00:00Z",
+        job_id: "j-older",
+        format: "v2",
+        candidate_count: 95,
+        term_count: 12,
+        scope_segment: "Fuel & Enrichment",
+      },
+    ];
+    const emptyInboxStudio = makeStudio();
+    emptyInboxStudio.candidates = emptyInboxStudio.candidates.filter((c) => c.state !== "inbox");
+    emptyInboxStudio.counts.inbox = 0;
+    emptyInboxStudio.counts.inbox_unseen = 0;
+    h.studioData = emptyInboxStudio;
+
+    rerender(<BuildStudio thesisId="thesis-1" asof="2026-05-10" />);
+
+    const select = screen.getByLabelText("Saved discovery runs");
+    expect(select).toHaveTextContent("2026-10-26 01:11 UTC · 248 names · 18 terms · v1");
+    expect(select).toHaveTextContent(
+      "2026-10-27 04:00 UTC · 95 names · 12 terms · v2 · Fuel & Enrichment",
+    );
+
+    await user.click(screen.getByRole("button", { name: /Load run/i }));
+    expect(screen.queryByRole("dialog", { name: /Load past run confirmation/i })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(h.loadRunMutateAsync).toHaveBeenCalledWith({
+        runId: "2026-10-26T01-11-00Z",
+        mode: "replace_inbox",
+      }),
+    );
+    expect(await screen.findByTestId("load-run-result")).toHaveTextContent(
+      /Loaded 14 candidates from past run/i,
+    );
+
+    // Now with inbox > 0 -> opens confirmation modal with Replace Inbox / Merge into Inbox / Cancel
+    h.loadRunMutateAsync.mockClear();
+    h.studioData = makeStudio();
+    rerender(<BuildStudio thesisId="thesis-1" asof="2026-05-10" />);
+
+    await user.click(screen.getByRole("button", { name: /Load run/i }));
+    const dlg = screen.getByRole("dialog", { name: /Load past run confirmation/i });
+    expect(dlg).toHaveTextContent(/Your Inbox currently has 3 un-triaged candidates/i);
+
+    // Cancel closes modal without calling API
+    await user.click(within(dlg).getByRole("button", { name: /^Cancel$/i }));
+    expect(screen.queryByRole("dialog", { name: /Load past run confirmation/i })).not.toBeInTheDocument();
+    expect(h.loadRunMutateAsync).not.toHaveBeenCalled();
+
+    // Merge into Inbox calls mode: "merge"
+    await user.click(screen.getByRole("button", { name: /Load run/i }));
+    await user.click(
+      within(screen.getByRole("dialog", { name: /Load past run confirmation/i })).getByRole(
+        "button",
+        { name: /Merge into Inbox/i },
+      ),
+    );
+    await waitFor(() =>
+      expect(h.loadRunMutateAsync).toHaveBeenCalledWith({
+        runId: "2026-10-26T01-11-00Z",
+        mode: "merge",
+      }),
+    );
+
+    // Replace Inbox calls mode: "replace_inbox"
+    h.loadRunMutateAsync.mockClear();
+    await user.click(screen.getByRole("button", { name: /Load run/i }));
+    await user.click(
+      within(screen.getByRole("dialog", { name: /Load past run confirmation/i })).getByRole(
+        "button",
+        { name: /Replace Inbox/i },
+      ),
+    );
+    await waitFor(() =>
+      expect(h.loadRunMutateAsync).toHaveBeenCalledWith({
+        runId: "2026-10-26T01-11-00Z",
+        mode: "replace_inbox",
+      }),
+    );
+  });
 });
 
 describe("BlueprintWizard — single-card vs Playbook commit", () => {
@@ -641,11 +812,19 @@ describe("BlueprintWizard — single-card vs Playbook commit", () => {
     });
 
     const qc1 = new QueryClient();
-    const { unmount } = render(
+    const { container, unmount } = render(
       <QueryClientProvider client={qc1}>
-        <BlueprintWizard mode="create" onCreated={onCreated} />
+        <BlueprintWizard mode="create" onCreated={onCreated} onClose={vi.fn()} />
       </QueryClientProvider>,
     );
+
+    // Default layout="page": full-page main landmark (no modal backdrop/dialog) with 2-step indicator
+    expect(container.querySelector(".bs-modal-backdrop")).toBeNull();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("main", { name: /Thesis Blueprint Wizard/i })).toBeInTheDocument();
+    expect(screen.getByText(/1\. Narrative & Seeds/i)).toBeInTheDocument();
+    expect(screen.getByText(/2\. Blueprint & SEC Probes/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /← Back/i })).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Blueprint thesis name"), "Nuclear Build-Out");
     await user.type(

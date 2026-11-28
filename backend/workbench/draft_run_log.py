@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,97 @@ _log = logging.getLogger("alphadeck.workbench")
 # Runtime artifacts live under the repo's gitignored data/ (== the container's volume-mounted /data);
 # tests pass an explicit base_dir (unit) or monkeypatch this (the app-suite conftest redirect).
 _DEFAULT_RUNS = Path(__file__).resolve().parents[2] / "data" / "draft_runs"
+
+
+def _serialize_term(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, Mapping):
+        tier = raw.get("tier")
+        tier_val = tier.value if hasattr(tier, "value") else str(tier or "broad")
+        authored = raw.get("authored_by")
+        authored_val = (
+            authored.value
+            if hasattr(authored, "value")
+            else (str(authored) if authored is not None else None)
+        )
+        return {
+            "term": str(raw.get("term") or ""),
+            "tier": tier_val,
+            "scope_segment": raw.get("scope_segment"),
+            "authored_by": authored_val,
+            "source": raw.get("source"),
+        }
+    tier = getattr(raw, "tier", "broad")
+    tier_val = tier.value if hasattr(tier, "value") else str(tier or "broad")
+    authored = getattr(raw, "authored_by", None)
+    authored_val = (
+        authored.value
+        if hasattr(authored, "value")
+        else (str(authored) if authored is not None else None)
+    )
+    return {
+        "term": str(getattr(raw, "term", "") or ""),
+        "tier": tier_val,
+        "scope_segment": getattr(raw, "scope_segment", None),
+        "authored_by": authored_val,
+        "source": getattr(raw, "source", None),
+    }
+
+
+def write_build_discovery_run_log(
+    thesis: Thesis,
+    *,
+    job_id: str,
+    terms: Sequence[Any],
+    candidates: Sequence[Any],
+    report: Any,
+    scope_segment: str | None = None,
+    base_dir: Path | None = None,
+) -> Path | None:
+    """Dump one completed Build Studio v2 discovery run to ``<base>/<thesis_id>/<utc-timestamp>-<job_id>.json``.
+
+    FAIL-OPEN: any fault (assembly or I/O) is logged with its traceback and swallowed (``None``) —
+    the run record must never fail the discovery job it records.
+    """
+    try:
+        s = get_settings()
+        now = datetime.now(timezone.utc)
+        payload = {
+            "format": "build_studio_v2",
+            "written_at": now.isoformat(),
+            "job_id": job_id,
+            "thesis": {
+                "id": str(thesis.id),
+                "name": thesis.name,
+                "narrative": thesis.narrative,
+            },
+            "scope_segment": scope_segment,
+            "term_set": [_serialize_term(t) for t in terms],
+            "dials": {
+                "discovery_hit_cap": s.discovery_hit_cap,
+                "discovery_broad_hit_cap": s.discovery_broad_hit_cap,
+                "research_model": s.llm_research_model,
+                "decompose_model": s.llm_decompose_model,
+            },
+            "report": (
+                report.model_dump(mode="json") if hasattr(report, "model_dump") else dict(report)
+            ),
+            "candidates": [
+                c.model_dump(mode="json") if hasattr(c, "model_dump") else dict(c)
+                for c in candidates
+            ],
+        }
+        run_dir = (base_dir or _DEFAULT_RUNS) / str(thesis.id)
+        run_dir.mkdir(parents=True, exist_ok=True)
+        path = run_dir / f"{now.strftime('%Y%m%dT%H%M%SZ')}-{job_id}.json"
+        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        return path
+    except Exception:  # noqa: BLE001 — fail-open by contract: log, never fail the discovery job
+        _log.exception(
+            "build discovery run log write failed for thesis %s job %s (fail-open — the run is unaffected)",
+            thesis.id,
+            job_id,
+        )
+        return None
 
 
 def write_draft_run_log(

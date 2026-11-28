@@ -1,4 +1,4 @@
-import { useNavigate, useSearchParams } from "react-router";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { useTheses } from "../../api/hooks";
 import { BlueprintWizard } from "../../build/BlueprintWizard";
@@ -10,9 +10,11 @@ import {
   TAB,
   THESIS,
   homePath,
+  newThesisPath,
   playbookPath,
   railOpenFrom,
   thesisTabFrom,
+  upgradeThesisPath,
   validAsof,
   type ThesisTab,
 } from "../../nav";
@@ -21,10 +23,12 @@ import type { DashboardProps } from "../registry";
 // The Cockpit as a core dashboard (docs/DASHBOARDS.md, docs/dashboards/cockpit.md, docs/BOARD.md):
 // a thin wrapper matching BoardDashboard.tsx so Cockpit itself stays router-free in frontend/src/cockpit/
 // with its own tests. DashboardShell draws AppHeader (nav + as-of dial); this wrapper owns the URL-backed
-// view dials (?thesis=, ?name=, ?rail=0, ?tab=build, ?new=1) and feeds the active thesis list to the top switcher.
+// view dials (?thesis=, ?name=, ?rail=0, ?tab=build) and feeds the active thesis list to the top switcher.
 
 export default function CockpitDashboard({ asof }: DashboardProps) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const here = location.pathname + location.search;
   const thesesQ = useTheses();
   const theses = thesesQ.data ?? [];
   const [searchParams, setSearchParams] = useSearchParams();
@@ -102,26 +106,7 @@ export default function CockpitDashboard({ asof }: DashboardProps) {
       { replace: true },
     );
 
-  const onNewThesis = () =>
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set(TAB, "build");
-        next.set("new", "1");
-        return next;
-      },
-      { replace: true },
-    );
-
-  const onCloseWizard = () =>
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete("new");
-        return next;
-      },
-      { replace: true },
-    );
+  const onNewThesis = () => navigate(newThesisPath(asofParam), { state: { from: here } });
 
   const onOpenPlaybook = (playbookId: string) => navigate(playbookPath(playbookId, asofParam));
 
@@ -134,13 +119,15 @@ export default function CockpitDashboard({ asof }: DashboardProps) {
       onSwitchThesis(result.primaryThesisId, { nextTab: "build" });
       return;
     }
-    onCloseWizard();
+    navigate(homePath(asofParam));
   };
 
+  if (creating) return <Navigate to={newThesisPath(asofParam)} replace />;
   if (thesesQ.isLoading) return <div className="dash-note">Loading theses…</div>;
   if (!activeThesisId) {
     return (
       <BlueprintWizard
+        layout="page"
         mode="create"
         onCreated={handleCreated}
         onClose={() => navigate(homePath(asofParam))}
@@ -149,31 +136,25 @@ export default function CockpitDashboard({ asof }: DashboardProps) {
   }
 
   return (
-    <>
-      <Cockpit
-        embedded
-        thesisId={activeThesisId}
-        theses={theses}
-        asof={asof}
-        onAsofChange={setAsof}
-        selectedName={selectedName}
-        onSelectName={onSelectName}
-        railOpen={railOpen}
-        onRailChange={onRailChange}
-        tab={tab}
-        onTabChange={onTabChange}
-        onOpenPlaybook={onOpenPlaybook}
-        onNewThesis={onNewThesis}
-        onSwitchThesis={(id, nextTab) => onSwitchThesis(id, { nextTab })}
-        onSelectThesis={(id, nameKey) => onSwitchThesis(id, { nameKey })}
-      />
-      {creating && (
-        <BlueprintWizard
-          mode="create"
-          onCreated={handleCreated}
-          onClose={onCloseWizard}
-        />
-      )}
-    </>
+    <Cockpit
+      embedded
+      thesisId={activeThesisId}
+      theses={theses}
+      asof={asof}
+      onAsofChange={setAsof}
+      selectedName={selectedName}
+      onSelectName={onSelectName}
+      railOpen={railOpen}
+      onRailChange={onRailChange}
+      tab={tab}
+      onTabChange={onTabChange}
+      onOpenPlaybook={onOpenPlaybook}
+      onNewThesis={onNewThesis}
+      onUpgradeBlueprint={() =>
+        navigate(upgradeThesisPath(activeThesisId, asofParam), { state: { from: here } })
+      }
+      onSwitchThesis={(id, nextTab) => onSwitchThesis(id, { nextTab })}
+      onSelectThesis={(id, nameKey) => onSwitchThesis(id, { nameKey })}
+    />
   );
 }

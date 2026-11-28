@@ -968,6 +968,133 @@
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
 }
 
+.bs-modal.bs-modal-sm {
+  width: min(520px, 94vw);
+}
+
+/* ===== Full-Page Blueprint Wizard ===== */
+.bs-wizard-page {
+  width: 100%;
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 22px 24px 48px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--txt);
+}
+
+.bs-wizard-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bs-wizard-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bs-wizard-title-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bs-wizard-title-row h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--txt);
+}
+
+.bs-wizard-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bs-wizard-step {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  color: var(--txt-3);
+}
+
+.bs-wizard-step.on {
+  color: var(--txt);
+  border-color: var(--leader);
+  background: color-mix(in srgb, var(--leader) 16%, var(--panel));
+}
+
+.bs-wizard-step.done {
+  color: var(--pos);
+  border-color: color-mix(in srgb, var(--pos) 42%, var(--line-2));
+  background: color-mix(in srgb, var(--pos) 10%, var(--bg-2));
+}
+
+.bs-wizard-step-arrow {
+  color: var(--txt-4);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.bs-wizard-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ===== Inbox Toolbar (Past Runs + Unseen) & Tier 2A Ungrounded Sub-Drawer ===== */
+.bs-inbox-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.bs-runs-picker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.bs-runs-picker .bs-select {
+  max-width: 420px;
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 4px 8px;
+}
+
+.bs-subdrawer {
+  border-top: 1px dashed var(--line-2);
+  background: color-mix(in srgb, var(--bg-2) 65%, var(--panel));
+}
+
+.bs-subdrawer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
 .bs-modal-head {
   display: flex;
   align-items: center;

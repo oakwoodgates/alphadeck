@@ -60,12 +60,15 @@ _STALE_DAYS = 730  # > 24 months before market_today()
 _DEFAULT_TAIL_SWEEP_CACHE_TTL_S = 21600.0  # 6 hours when Settings.llm_research_cache_ttl_s == 0
 LARGE_CAP_CONTEXT_USD = 25_000_000_000.0  # >= $25B -> Tier 1B (Large-Cap / Context Proxies)
 _MAX_ENRICH_CIKS = 200  # Bound live SEC submissions fetches per discovery run (< 60s target)
-_MAX_GROUND_CANDIDATES = 150  # Bound LLM grounding batch per discovery run
+_MAX_GROUND_CANDIDATES = 250  # Bound LLM grounding batch per discovery run
 _IPO_FORMS = frozenset({"S-1", "S-1/A", "F-1", "F-1/A"})
 _ESTABLISHED_PERIODIC_FORMS = frozenset(
     {"10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-Q", "10-Q/A"}
 )
 _SPAC_DA_FORMS = frozenset({"425", "S-4", "S-4/A", "DEFM14A", "PREM14A"})
+_ETF_NAME_RE = re.compile(r"\bETF\b", re.IGNORECASE)
+_GRANTOR_TRUST_NAME_RE = re.compile(r"\b(?:Trust|Fund)\s*$", re.IGNORECASE)
+_COMMODITY_TRUST_SECTOR = "Commodity Contracts Brokers & Dealers"
 _ACRONYM_TERM_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
 _JUNK_NAME_TOKEN_PAIRS: tuple[tuple[str, ...], ...] = (
     ("blackrock", "trust"),
@@ -101,6 +104,42 @@ def matches_junk_tell(
         for pair in _JUNK_NAME_TOKEN_PAIRS:
             if all(tok in tokens for tok in pair):
                 return True
+    return False
+
+
+def is_etf_or_etp(
+    *,
+    instrument_kind: InstrumentKind | str | None,
+    company_name: str | None,
+    sector: str | None,
+    discovery_sources: Iterable[str],
+) -> bool:
+    """Return True for ETFs, spot crypto/commodity ETPs, and 1933 Act commodity grantor trusts.
+
+    - ``instrument_kind == "etf"`` (enum or string, case-insensitive), OR
+    - ``"fund_radar"`` is the sole discovery source, OR
+    - ``company_name`` matches ``\\bETF\\b`` (case-insensitive), OR
+    - ``sector == "Commodity Contracts Brokers & Dealers"`` AND ``company_name`` ends with
+      ``Trust`` or ``Fund`` (catches 1933 Act grantor trusts such as SPDR Gold Trust / Franklin
+      Ethereum Trust without catching REITs whose sector is ``Real Estate Investment Trusts``).
+    """
+    kind_val = (
+        instrument_kind.value if hasattr(instrument_kind, "value") else str(instrument_kind or "")
+    )
+    if str(kind_val).strip().lower() == "etf":
+        return True
+    sources = {str(s).lower() for s in discovery_sources}
+    if "fund_radar" in sources and not (sources - {"fund_radar"}):
+        return True
+    name = (company_name or "").strip()
+    if name and _ETF_NAME_RE.search(name):
+        return True
+    if (
+        (sector or "").strip() == _COMMODITY_TRUST_SECTOR
+        and name
+        and _GRANTOR_TRUST_NAME_RE.search(name)
+    ):
+        return True
     return False
 
 
@@ -150,8 +189,8 @@ def stratify_tier(candidate_signals: CandidateSignals | Mapping[str, Any]) -> in
       ``operating_hits >= 2`` on SIGNAL terms, OR ``etf_holdings`` overlap.
     - **Tier 2 (Operating Mention / New Entrant):** ``operating_hits >= 1`` (SIGNAL or BROAD with an operating
       filing), OR ``spac_radar`` / ``tail_sweep`` / recent IPO (``S-1``/``F-1``).
-    - **Tier 3 (Peripheral / Noise — collapsed, never dropped):** funds/trusts (``instrument_kind == 'etf'``
-      or ``fund_radar``), blank-check shells without a DA, stale EFTS-only mentions (>24 months before
+    - **Tier 3 (Peripheral / Noise — collapsed, never dropped):** ETFs/ETPs/commodity grantor trusts
+      (``is_etf_or_etp``), blank-check shells without a DA, stale EFTS-only mentions (>24 months before
       ``market_today()``), or non-operating-only forms (``424B2``/``497``/``N-PORT``/``13F``/``DEF 14A``).
     """
     if isinstance(candidate_signals, Mapping):
@@ -168,6 +207,7 @@ def stratify_tier(candidate_signals: CandidateSignals | Mapping[str, Any]) -> in
             sector=candidate_signals.get("sector"),
             has_spac_da=bool(candidate_signals.get("has_spac_da", False)),
             asof=candidate_signals.get("asof"),
+            company_name=str(candidate_signals.get("company_name") or ""),
         )
     else:
         sig = candidate_signals
@@ -180,9 +220,12 @@ def stratify_tier(candidate_signals: CandidateSignals | Mapping[str, Any]) -> in
     is_stale = latest_dt is not None and (today - latest_dt).days > _STALE_DAYS
 
     # --- Tier 3 structural noise gates (collapsed visibly, NEVER dropped) ---
-    # 1. Funds / ETFs route to ETFs rail rather than voting equity Tier 1/2.
-    if str(sig.instrument_kind or "").lower() == "etf" or (
-        "fund_radar" in sources and not (sources - {"fund_radar"})
+    # 1. Funds / ETFs / spot commodity & crypto grantor trusts route to ETFs rail (and skip grounding).
+    if is_etf_or_etp(
+        instrument_kind=sig.instrument_kind,
+        company_name=sig.company_name,
+        sector=sig.sector,
+        discovery_sources=sources,
     ):
         return 3
 
@@ -242,7 +285,7 @@ def classify_inbox_sub_tier(candidate_signals: CandidateSignals) -> SubTier:
               tail-sweep; LLM agrees)
     - ``2b``: Conflict — Signal Hit, LLM Disagrees (SIGNAL / ETF / corpus / >=2 BROAD op hit, off_thesis=True,
               not a junk-tell collision)
-    - ``3a``: ETFs & Funds
+    - ``3a``: ETFs & Funds (including spot crypto/commodity ETPs and 1933 Act commodity grantor trusts)
     - ``3b``: Shells, Stale (>24m) & Uninvestable (Blank Checks no DA, inactive listing, no ticker)
     - ``3c``: Noise & Collisions (BROAD-only + LLM disagrees, non-operating boilerplate, off-thesis + junk tell)
     """
@@ -254,18 +297,22 @@ def classify_inbox_sub_tier(candidate_signals: CandidateSignals) -> SubTier:
     latest_dt = _parse_iso_date(sig.latest_filing_date)
     is_stale = latest_dt is not None and (today - latest_dt).days > _STALE_DAYS
 
-    # 3a — ETFs & Funds
-    if str(sig.instrument_kind or "").lower() == "etf" or (
-        "fund_radar" in sources and not (sources - {"fund_radar"})
+    # 3a — ETFs, Funds & Spot Commodity/Crypto Grantor Trusts
+    if is_etf_or_etp(
+        instrument_kind=sig.instrument_kind,
+        company_name=sig.company_name,
+        sector=sig.sector,
+        discovery_sources=sources,
     ):
         return "3a"
 
     # 3b — Shells (no DA), inactive listings, ticker-less filers, stale (>24m) EFTS-only mentions
+    is_blank_check = (sig.sector or "").strip() == BLANK_CHECKS
     has_da = sig.has_spac_da or ("spac_radar" in sources) or bool(forms_upper & _SPAC_DA_FORMS)
     has_non_efts_evidence = bool(
         sources & {"corpus_fts", "corpus_semantic", "etf_holdings", "spac_radar", "tail_sweep"}
     )
-    if (sig.sector or "").strip() == BLANK_CHECKS and not has_da:
+    if is_blank_check and not has_da:
         return "3b"
     if (sig.listing_status or "").strip().lower() == "inactive":
         return "3b"
@@ -313,8 +360,11 @@ def classify_inbox_sub_tier(candidate_signals: CandidateSignals) -> SubTier:
             return "2b"
         return "3c"
 
-    # LLM agrees (off_thesis=False): Core (1a/1b) vs. Verify (2a)
-    is_core = has_corpus_core or (sig.operating_hits >= 2 and has_signal) or independent_nets >= 2
+    # LLM agrees (off_thesis=False): Core (1a/1b) vs. Verify (2a).
+    # Blank Checks SPACs with an announced DA always stay in Verify (2a), never auto-promoted to 1a/1b.
+    is_core = not (is_blank_check and has_da) and (
+        has_corpus_core or (sig.operating_hits >= 2 and has_signal) or independent_nets >= 2
+    )
     if is_core:
         if sig.market_cap_usd is not None and sig.market_cap_usd >= LARGE_CAP_CONTEXT_USD:
             return "1b"
@@ -1047,6 +1097,7 @@ def run_multinet_discovery(
                 sector=sec.sector if sec is not None else None,
                 has_spac_da=acc.has_spac_da,
                 asof=today,
+                company_name=acc.name or (sec.name if sec and sec.name else ""),
             )
         )
         pre_ranked.append((pre_tier, -acc.operating_hits, -len(acc.matched_signal_terms), sid, acc))
@@ -1189,6 +1240,7 @@ def run_multinet_discovery(
                 sector=sec.sector if sec is not None else None,
                 has_spac_da=acc.has_spac_da,
                 asof=today,
+                company_name=acc.name or (sec.name if sec and sec.name else ""),
             )
         )
         tiered.append((tier, acc, sec))
@@ -1350,7 +1402,11 @@ def run_multinet_discovery(
         # small biotechs routinely file S-1/F-1 resale/secondary shelves years after IPO.
         if (forms_upper & _IPO_FORMS) and not (forms_upper & _ESTABLISHED_PERIODIC_FORMS):
             badges.append("New IPO")
-        if acc.has_spac_da:
+        if acc.has_spac_da or (
+            sec is not None
+            and (sec.sector or "").strip() == BLANK_CHECKS
+            and bool(forms_upper & _SPAC_DA_FORMS)
+        ):
             badges.append("SPAC DA")
         if sec is not None and sec.instrument_kind == InstrumentKind.ETF:
             badges.append("ETF")
@@ -1437,6 +1493,7 @@ __all__ = [
     "MultiNetRunReport",
     "SubTier",
     "classify_inbox_sub_tier",
+    "is_etf_or_etp",
     "matches_junk_tell",
     "run_multinet_discovery",
     "stratify_tier",

@@ -32,6 +32,16 @@ const h = vi.hoisted(() => ({
   clock: { isPending: false, data: undefined as unknown },
   // the login door (docs/AUTH.md): the signed-in user from GET /auth/me; a steward, so every tab renders
   me: { isPending: false, data: undefined as unknown },
+  // Build Studio read for /thesis/:thesisId/upgrade
+  buildStudio: {
+    isLoading: false,
+    isError: false,
+    data: undefined as unknown,
+  },
+}));
+
+vi.mock("../api/buildHooks", () => ({
+  useBuildStudio: () => h.buildStudio,
 }));
 
 vi.mock("../api/hooks", () => ({
@@ -179,6 +189,13 @@ vi.mock("../build/BlueprintWizard", () => ({
   BlueprintWizard: (p: any) => (
     <div data-testid="blueprint-wizard">
       <h2>BLUEPRINT WIZARD</h2>
+      <span data-testid="bw-mode">{p.mode ?? ""}</span>
+      <span data-testid="bw-layout">{p.layout ?? "page"}</span>
+      <span data-testid="bw-existing">{p.existingThesisId ?? ""}</span>
+      <span data-testid="bw-name">{p.initialName ?? ""}</span>
+      <span data-testid="bw-tickers">{(p.initialAnchorTickers ?? []).join(",")}</span>
+      <span data-testid="bw-etfs">{(p.initialAnchorEtfs ?? []).join(",")}</span>
+      <span data-testid="bw-terms">{(p.initialSeedTerms ?? []).join(",")}</span>
       <button onClick={() => p.onCreated?.({ primaryThesisId: "t-new", playbookId: null })}>
         bw-create-card
       </button>
@@ -210,6 +227,7 @@ vi.mock("../cockpit/Cockpit", () => ({
       <button onClick={() => p.onTabChange?.("build")}>cp-tab-build</button>
       <button onClick={() => p.onTabChange?.("monitor")}>cp-tab-monitor</button>
       <button onClick={() => p.onNewThesis?.()}>cp-new-thesis</button>
+      <button onClick={() => p.onUpgradeBlueprint?.()}>cp-upgrade-blueprint</button>
       <button onClick={() => p.onOpenPlaybook?.("pb-7")}>cp-open-pb7</button>
       <button onClick={() => p.onSwitchThesis?.("t-2")}>cp-switch-t2</button>
     </div>
@@ -262,6 +280,23 @@ beforeEach(() => {
   h.theses = { isLoading: false, error: null, data: [{ id: "t-1", name: "Thesis One" }] };
   h.clock = { isPending: false, data: SERVER_CLOCK };
   h.me = { isPending: false, data: STEWARD };
+  h.buildStudio = {
+    isLoading: false,
+    isError: false,
+    data: {
+      thesis: {
+        id: "t-1",
+        name: "Thesis One",
+        narrative: "Nuclear power demand.",
+        basket: [],
+      },
+      candidates: [
+        { id: "c-1", state: "voting", ticker: "CCJ", instrument_kind: "equity", segments: ["Fuel"] },
+        { id: "c-2", state: "silent", ticker: "URA", instrument_kind: "etf", segments: ["ETFs"] },
+      ],
+      terms: [{ term: "HALEU" }, { term: "uranium" }],
+    },
+  };
   h.dashboards.length = 0;
   h.dashboards.push(BOARD);
   h.home = REAL.HOME_DASHBOARD;
@@ -876,7 +911,7 @@ describe("App routes — the Cockpit as a core dashboard", () => {
     expect(where()).toBe("/thesis/t-2?asof=2026-06-01&rail=0");
   });
 
-  it("/thesis/:thesisId preserves ?tab=build across thesis switches and launches BlueprintWizard on + New", async () => {
+  it("/thesis/:thesisId preserves ?tab=build across thesis switches and navigates to /thesis/new on + New", async () => {
     const user = userEvent.setup();
     renderAt("/thesis/t-1?asof=2026-06-01&tab=build");
     expect(screen.getByTestId("cp-tab")).toHaveTextContent("build");
@@ -887,9 +922,57 @@ describe("App routes — the Cockpit as a core dashboard", () => {
     expect(screen.getByTestId("cp-tab")).toHaveTextContent("build");
 
     await user.click(screen.getByText("cp-new-thesis"));
+    expect(where()).toBe("/thesis/new?asof=2026-06-01");
     expect(screen.getByTestId("blueprint-wizard")).toBeInTheDocument();
+    expect(screen.getByTestId("bw-layout")).toHaveTextContent("page");
+    expect(screen.getByTestId("bw-mode")).toHaveTextContent("create");
+
     await user.click(screen.getByText("bw-create-playbook"));
     expect(where()).toBe("/playbooks/pb-new?asof=2026-06-01");
+  });
+
+  it("/thesis/new renders full-page BlueprintWizard and navigates to the new card in Build mode on commit", async () => {
+    const user = userEvent.setup();
+    renderAt("/thesis/new?asof=2026-06-01");
+    expect(screen.getByTestId("blueprint-wizard")).toBeInTheDocument();
+    expect(screen.getByTestId("bw-layout")).toHaveTextContent("page");
+    expect(screen.getByTestId("bw-mode")).toHaveTextContent("create");
+    expect(screen.getByText("Build")).toHaveClass("on");
+
+    await user.click(screen.getByText("bw-create-card"));
+    expect(where()).toBe("/thesis/t-new?asof=2026-06-01&tab=build");
+    expect(screen.getByTestId("cp-thesis")).toHaveTextContent("t-new");
+    expect(screen.getByTestId("cp-tab")).toHaveTextContent("build");
+  });
+
+  it("/thesis/:thesisId/upgrade renders full-page BlueprintWizard prefilled from studio and returns to Build mode", async () => {
+    const user = userEvent.setup();
+    renderAt("/thesis/t-1?asof=2026-06-01&tab=build");
+    await user.click(screen.getByText("cp-upgrade-blueprint"));
+    expect(where()).toBe("/thesis/t-1/upgrade?asof=2026-06-01");
+    expect(screen.getByTestId("blueprint-wizard")).toBeInTheDocument();
+    expect(screen.getByTestId("bw-layout")).toHaveTextContent("page");
+    expect(screen.getByTestId("bw-mode")).toHaveTextContent("upgrade");
+    expect(screen.getByTestId("bw-existing")).toHaveTextContent("t-1");
+    expect(screen.getByTestId("bw-name")).toHaveTextContent("Thesis One");
+    expect(screen.getByTestId("bw-tickers")).toHaveTextContent("CCJ");
+    expect(screen.getByTestId("bw-etfs")).toHaveTextContent("URA");
+    expect(screen.getByTestId("bw-terms")).toHaveTextContent("HALEU,uranium");
+
+    await user.click(screen.getByText("bw-create-card"));
+    expect(where()).toBe("/thesis/t-new?asof=2026-06-01&tab=build");
+  });
+
+  it("legacy ?new=1 links redirect cleanly to /thesis/new preserving ?asof=", async () => {
+    h.dashboards.push(COCKPIT_DASH);
+    const { unmount } = renderAt("/thesis/t-1?asof=2026-06-01&new=1");
+    expect(screen.getByTestId("blueprint-wizard")).toBeInTheDocument();
+    expect(where()).toBe("/thesis/new?asof=2026-06-01");
+    unmount();
+
+    renderAt("/dashboards/cockpit?asof=2026-06-01&tab=build&new=1");
+    expect(await screen.findByTestId("blueprint-wizard")).toBeInTheDocument();
+    expect(where()).toBe("/thesis/new?asof=2026-06-01");
   });
 
   it("/dashboards/cockpit switches Build | Monitor tabs cleanly and keeps default Monitor URLs free of ?tab=", async () => {

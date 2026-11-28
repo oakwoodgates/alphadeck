@@ -112,6 +112,8 @@ interface Props {
   onOpenPlaybook?: (playbookId: string) => void;
   /** Called when clicking "+ New" to launch the Blueprint Wizard. */
   onNewThesis?: () => void;
+  /** Called when clicking "Upgrade Blueprint" in Build Studio to navigate to the full-page upgrade route. */
+  onUpgradeBlueprint?: () => void;
 }
 
 /** The Entry-by cell: the entry-window (confirmation) clock. This is the clock that actually
@@ -213,6 +215,7 @@ export function Cockpit({
   onTabChange,
   onOpenPlaybook,
   onNewThesis,
+  onUpgradeBlueprint,
 }: Props) {
   const inboxCountsQ = useInboxCounts(Boolean(onTabChange));
   const unseenInbox = inboxCountsQ.data?.unseen_counts?.[thesisId] ?? 0;
@@ -819,6 +822,7 @@ export function Cockpit({
             }}
             onOpenPlaybook={onOpenPlaybook}
             onNewThesis={onNewThesis}
+            onUpgradeBlueprint={onUpgradeBlueprint}
           />
         </div>
       ) : (
