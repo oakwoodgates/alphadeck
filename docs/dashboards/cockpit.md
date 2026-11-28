@@ -15,8 +15,8 @@ Every active thesis in the caller's workspace appears in the top switcher in wor
 | Piece | Where |
 |---|---|
 | Compute | App thesis endpoints (`/theses`, `/theses/{id}`, `/call`, `/display-signals`, `/scored`, `/data-flags`, `/fund-launches`, `/decisions`) |
-| Route | `/dashboards/cockpit` (and `/thesis/:thesisId` deep links) |
-| Shared readers | None (reads the app's own thesis endpoints) |
+| Route | `/dashboards/cockpit`, `/thesis/:thesisId` (`?tab=build` opens Build Studio), `/thesis/new`, `/thesis/:thesisId/upgrade` |
+| Shared readers | None (reads the app's own thesis and Build Studio endpoints; see [BUILD_STUDIO](../BUILD_STUDIO.md)) |
 | Cache key | None (per-thesis reads use `app/call_cache.py` and TanStack Query) |
 | Frontend | `frontend/src/dashboards/cockpit/`, `frontend/src/cockpit/` |
 | Tests | `frontend/src/cockpit/__tests__/`, `frontend/src/__tests__/App.routes.test.tsx`, `frontend/src/dashboards/__tests__/registry.test.ts` |
