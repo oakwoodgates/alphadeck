@@ -2,7 +2,7 @@
 (``GET /dashboards/ticker-lookup/indicators``).
 
 Pure: the read floor holds at least ``points + L`` sessions and is a Monday; the weekly "week finished" rule on the
-session calendar (a holiday Friday included); the catalog route answers and is declared before the
+session calendar (a holiday Friday included, a Friday as-of without its own bar partial); the catalog route answers and is declared before the
 ``/{security_id}`` routes; no other route takes a ``spec`` query parameter.
 
 DB-backed (skips without Postgres), on made-up companies: a past as-of ignores a bar version recorded after it while
@@ -66,12 +66,14 @@ def test_the_read_floor_is_a_monday_holding_points_plus_the_window_in_sessions(p
         assert math.ceil((asof - weekly).days / 7) >= points + window
 
 
-def test_the_last_week_is_finished_when_the_next_session_is_in_a_later_week():
+def test_the_last_week_is_finished_when_its_last_bar_ends_it_or_the_asof_is_a_later_week():
     wed, thu, fri = date(2026, 6, 3), date(2026, 6, 4), date(2026, 6, 5)
-    assert router_mod.last_week_complete(wed, wed) is False
+    assert router_mod.last_week_complete(wed, wed) is False  # a normal Wednesday as-of
     assert router_mod.last_week_complete(thu, thu) is False
-    assert router_mod.last_week_complete(fri, fri) is True
+    assert router_mod.last_week_complete(fri, fri) is True  # a Friday as-of with its Friday bar
     assert router_mod.last_week_complete(fri, date(2026, 6, 6)) is True  # a Saturday as-of
+    # a Friday as-of whose own bar is not stored yet: the last bar is Thursday, the week is unfinished
+    assert router_mod.last_week_complete(thu, fri) is False
     # Good Friday 2026-04-03 is a closure: the week ends on its Thursday
     assert router_mod.last_week_complete(date(2026, 4, 2), date(2026, 4, 2)) is True
     # a tape that ended weeks before the as-of: its last week is long over

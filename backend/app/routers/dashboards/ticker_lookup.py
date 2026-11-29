@@ -523,12 +523,15 @@ def indicator_floor(asof: date, points: int, window: int, timeframe: str) -> dat
 
 
 def last_week_complete(last_bar: date | None, asof: date) -> bool | None:
-    """Is the week of the last bar finished at ``asof``? Yes when the first session after the as-of
-    (``action_day``: the session calendar, NYSE closures included) falls in a later week, so a week whose Friday
-    is a market holiday reads complete on its Thursday. ``None`` with no bar."""
+    """Is the week of the last bar finished at ``asof``? Yes when the last bar is its week's final session (the
+    next session, ``action_day`` on the session calendar with NYSE closures, falls in a later week: a week whose
+    Friday is a market holiday ends on its Thursday), or when the as-of itself is in a later week than the last
+    bar. Otherwise partial: a Friday as-of whose own bar is not stored yet leaves its week unfinished. ``None``
+    with no bar."""
     if last_bar is None:
         return None
-    return week_start(action_day(asof)) > week_start(last_bar)
+    week = week_start(last_bar)
+    return week_start(action_day(last_bar)) > week or week_start(asof) > week
 
 
 @dataclass(frozen=True)
