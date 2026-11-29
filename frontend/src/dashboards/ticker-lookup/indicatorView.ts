@@ -12,6 +12,8 @@ import type {
   IndicatorBar,
   IndicatorCatalogEntry,
   IndicatorLine,
+  IndicatorParam,
+  IndicatorState,
   TickerLookupIndicatorsOut,
 } from "./useTickerLookup";
 
@@ -35,21 +37,139 @@ export function specName(spec: string): string {
   return i < 0 ? spec : spec.slice(0, i);
 }
 
-/** The specs one read asks for: the base averages plus each enabled toggle at its catalog default, sorted (the
- *  query key and the request share the one order). A toggle the catalog does not list asks for nothing. */
-export function specList(catalog: readonly IndicatorCatalogEntry[] | undefined, on: ReadonlySet<ToggleName>): string[] {
-  const out = new Set<string>(BASE_SPECS);
+/** The numbers a spec string holds ("macd(12,26,9)" -> [12, 26, 9]). */
+export function specNumbers(spec: string): number[] {
+  const i = spec.indexOf("(");
+  const j = spec.lastIndexOf(")");
+  if (i < 0 || j < i) return [];
+  return spec
+    .slice(i + 1, j)
+    .split(",")
+    .filter((t) => t.trim() !== "")
+    .map((t) => Number(t));
+}
+
+/** A number as a spec holds it, the way the catalog's `default_spec` writes it (2 -> "2", 2.5 -> "2.5"). */
+export const fmtNum = (n: number): string => String(n);
+
+/** The spec string for a catalog entry at these numbers, in the catalog's parameter order. At the entry's own
+ *  defaults it is the catalog's `default_spec`, verbatim. */
+export function buildSpec(entry: IndicatorCatalogEntry, values: readonly number[]): string {
+  if (entry.params.length === 0) return entry.default_spec;
+  if (values.length === entry.params.length && values.every((v, i) => v === entry.params[i].default)) return entry.default_spec;
+  return `${entry.name}(${values.map(fmtNum).join(",")})`;
+}
+
+/** What one number input says about its text: the number to apply, or that it is not allowed (the caller then
+ *  prints the catalog's own `range` text). Whole numbers only when the parameter is `integer`. */
+export type ParamParse = { ok: true; value: number } | { ok: false };
+export function parseParam(param: Pick<IndicatorParam, "min" | "max" | "integer">, text: string): ParamParse {
+  const t = text.trim();
+  if (t === "" || !/^[+-]?(\d+\.?\d*|\.\d+)$/.test(t)) return { ok: false };
+  const value = Number(t);
+  if (!Number.isFinite(value) || (param.integer && !Number.isInteger(value))) return { ok: false };
+  if (value < param.min || value > param.max) return { ok: false };
+  return { ok: true, value };
+}
+
+/** Custom numbers by row key (see `numberRows`); a row with no entry is at its defaults. */
+export type NumberOverrides = Readonly<Record<string, readonly number[]>>;
+
+/** One row of the Numbers disclosure: a drawn indicator and the numbers it starts at. The two base averages are
+ *  rows `sma#0` and `sma#1`; an opt-in indicator's row key is its catalog name. */
+export interface NumberRow {
+  key: string;
+  entry: IndicatorCatalogEntry;
+  defaults: readonly number[];
+}
+
+const BASE_KEY = (i: number) => `sma#${i}`;
+
+/** The rows for what is drawn: the base averages, then each enabled toggle, in the control row's order. A name
+ *  the catalog does not list has no row. */
+export function numberRows(catalog: readonly IndicatorCatalogEntry[] | undefined, on: ReadonlySet<ToggleName>): NumberRow[] {
+  const rows: NumberRow[] = [];
+  const sma = catalog?.find((c) => c.name === "sma");
+  if (sma && sma.params.length > 0) BASE_SPECS.forEach((b, i) => rows.push({ key: BASE_KEY(i), entry: sma, defaults: specNumbers(b) }));
   for (const name of TOGGLES) {
     if (!on.has(name)) continue;
     const entry = catalog?.find((c) => c.name === name);
-    if (entry) out.add(entry.default_spec);
+    if (entry && entry.params.length > 0) rows.push({ key: name, entry, defaults: entry.params.map((p) => p.default) });
   }
+  return rows;
+}
+
+/** The numbers a row currently holds. */
+export const rowNumbers = (row: NumberRow, nums: NumberOverrides): readonly number[] => nums[row.key] ?? row.defaults;
+
+/** Whether a row's numbers differ from its defaults (what decides if "Reset to defaults" shows). */
+export function rowChanged(row: NumberRow, nums: NumberOverrides): boolean {
+  const cur = rowNumbers(row, nums);
+  return cur.length !== row.defaults.length || cur.some((v, i) => v !== row.defaults[i]);
+}
+
+/** The most specs one read takes, until the catalog says (`specs_max`). */
+export const SPECS_MAX = 8;
+
+/** The specs one read asks for: the two base averages (at their numbers) plus each enabled toggle (at its
+ *  numbers), sorted (the query key and the request share the one order). Two rows that come to one spec are
+ *  asked for once: the read computes it once. A toggle the catalog does not list asks for nothing. More than
+ *  `max` specs is a defect here, never a request. */
+export function specList(
+  catalog: readonly IndicatorCatalogEntry[] | undefined,
+  on: ReadonlySet<ToggleName>,
+  nums: NumberOverrides = {},
+  max: number = SPECS_MAX,
+): string[] {
+  const out = new Set<string>();
+  const sma = catalog?.find((c) => c.name === "sma");
+  BASE_SPECS.forEach((b, i) => {
+    const custom = nums[BASE_KEY(i)];
+    out.add(sma && custom && custom.length === sma.params.length ? buildSpec(sma, custom) : b);
+  });
+  for (const name of TOGGLES) {
+    if (!on.has(name)) continue;
+    const entry = catalog?.find((c) => c.name === name);
+    if (!entry) continue;
+    const custom = nums[name];
+    out.add(custom && custom.length === entry.params.length ? buildSpec(entry, custom) : entry.default_spec);
+  }
+  if (out.size > max) throw new Error(`a read takes at most ${max} specs, asked for ${out.size}`);
   return [...out].sort();
+}
+
+/** A quiet line when the two base averages come to one spec (drawn once), else null. */
+export function sameAverageNote(catalog: readonly IndicatorCatalogEntry[] | undefined, nums: NumberOverrides): string | null {
+  if (!catalog?.some((c) => c.name === "sma")) return null;
+  return specList(catalog, new Set(), nums).length < BASE_SPECS.length
+    ? "The two averages are set to the same numbers, so one line is drawn."
+    : null;
 }
 
 /** A control's label from the catalog: its label and default numbers ("RSI(14)", "Bollinger(20,2)"). */
 export function toggleLabel(entry: IndicatorCatalogEntry): string {
   return entry.params.length === 0 ? entry.label : `${entry.label}(${entry.params.map((p) => String(p.default)).join(",")})`;
+}
+
+/** The chip labels: an enabled indicator's label as the read computed it (so a custom number shows), else the
+ *  catalog's label at its defaults. */
+export function chipLabels(
+  catalog: readonly IndicatorCatalogEntry[],
+  on: ReadonlySet<ToggleName>,
+  read: Pick<TickerLookupIndicatorsOut, "basis"> | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const c of catalog) {
+    const drawn = on.has(c.name as ToggleName) ? read?.basis.specs.find((s) => specName(s.spec) === c.name) : undefined;
+    out[c.name] = drawn?.label ?? toggleLabel(c);
+  }
+  return out;
+}
+
+/** One literal state line, as the read words it: its label, then "since <date>" (the run began on that date), or
+ *  "since on or before <date>" when the run reaches back past the data. Nothing else is added. */
+export function stateText(s: Pick<IndicatorState, "label" | "since" | "since_open_ended">): string {
+  return `${s.label} since ${s.since_open_ended ? "on or before " : ""}${s.since}`;
 }
 
 // ---- series ----------------------------------------------------------------------------------------------
@@ -289,6 +409,22 @@ export function snapEventDate(
   if (lo === 0) return null;
   const b = bars[lo - 1];
   return iso <= isoPlus(start(b), 6) ? b.d : null;
+}
+
+// ---- refused numbers ---------------------------------------------------------------------------------------
+
+/** The spec one row asks for at its current numbers. */
+export const rowSpec = (row: NumberRow, nums: NumberOverrides): string => buildSpec(row.entry, rowNumbers(row, nums));
+
+/** The rows whose spec the last good read does not hold: where a refusal of the next read shows (the numbers
+ *  that changed since). Every row when there is no good read to compare with. */
+export function unreadRows(
+  rows: readonly NumberRow[],
+  nums: NumberOverrides,
+  read: Pick<TickerLookupIndicatorsOut, "lines"> | undefined,
+): string[] {
+  const held = new Set((read?.lines ?? []).map((l) => l.spec));
+  return rows.filter((r) => !held.has(rowSpec(r, nums))).map((r) => r.key);
 }
 
 // ---- the span buttons --------------------------------------------------------------------------------------

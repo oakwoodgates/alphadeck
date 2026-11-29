@@ -64,21 +64,30 @@ import type {
   LookupFiling,
   LookupFilingDay,
   LookupTrigger,
+  TickerLookupIndicatorsOut,
   TickerLookupOut,
 } from "./useTickerLookup";
 import { useIndicatorCatalog, useTickerLookupIndicators } from "./useTickerLookup";
 import { IndicatorControls } from "./IndicatorControls";
+import { IndicatorNumbers } from "./IndicatorNumbers";
+import { apiErrorText } from "../../api/errorText";
 import {
   PANE_H,
   POINTS,
   RANGE_FOR,
   chartModel,
+  chipLabels,
   finePrint,
   overlayLegend,
   paneLayout,
   paneLegend,
+  numberRows,
+  sameAverageNote,
   snapEventDate,
   specList,
+  stateText,
+  unreadRows,
+  type NumberOverrides,
   type Timeframe,
   type ToggleName,
 } from "./indicatorView";
@@ -722,8 +731,11 @@ interface IndicatorSel {
   sid: string | null;
   tf: Timeframe;
   on: readonly ToggleName[];
+  /** Custom numbers by row key (indicatorView `numberRows`); kept while the company stays the same. */
+  nums: NumberOverrides;
 }
 const NO_TOGGLES: readonly ToggleName[] = [];
+const NO_NUMS: NumberOverrides = {};
 
 export function ChartPanel({
   d,
@@ -752,17 +764,36 @@ export function ChartPanel({
   const flagged = d.identity.flag != null;
 
   // The indicator toggles and the timeframe: component state only, back to the default look on a new company.
-  const [sel, setSel] = useState<IndicatorSel>({ sid: securityId, tf: "daily", on: NO_TOGGLES });
-  const cur: IndicatorSel = sel.sid === securityId ? sel : { sid: securityId, tf: "daily", on: NO_TOGGLES };
+  const [sel, setSel] = useState<IndicatorSel>({ sid: securityId, tf: "daily", on: NO_TOGGLES, nums: NO_NUMS });
+  const cur: IndicatorSel = sel.sid === securityId ? sel : { sid: securityId, tf: "daily", on: NO_TOGGLES, nums: NO_NUMS };
   const onSet = useMemo(() => new Set(cur.on), [cur.on]);
   const catalogQ = useIndicatorCatalog();
   const catalog = catalogQ.data;
-  const specs = useMemo(() => specList(catalog?.indicators, onSet), [catalog, onSet]);
+  const specs = useMemo(
+    () => specList(catalog?.indicators, onSet, cur.nums, catalog?.specs_max),
+    [catalog, onSet, cur.nums],
+  );
   const indQ = useTickerLookupIndicators(asof, securityId, cur.tf, specs, POINTS[cur.tf]);
-  const ind = indQ.data && indQ.data.security_id === securityId ? indQ.data : undefined;
+  const fresh = indQ.data && indQ.data.security_id === securityId ? indQ.data : undefined;
+  // The last read that came back, for this company and timeframe: what stays on screen when the route refuses the
+  // next numbers (a 422 with a sentence). Any other failure is the chart's own error, as before.
+  const good = useRef<{ sid: string | null; tf: Timeframe; read: TickerLookupIndicatorsOut } | null>(null);
+  if (fresh) good.current = { sid: securityId, tf: fresh.timeframe, read: fresh };
+  const refusal = indQ.error ? apiErrorText(indQ.error) : null;
+  const held = good.current && good.current.sid === securityId && good.current.tf === cur.tf ? good.current.read : undefined;
+  const ind = fresh ?? (refusal != null ? held : undefined);
   const toggle = (name: ToggleName) =>
     setSel({ ...cur, on: cur.on.includes(name) ? cur.on.filter((n) => n !== name) : [...cur.on, name] });
   const setTf = (tf: Timeframe) => setSel({ ...cur, tf });
+  const applyNums = (key: string, values: readonly number[]) => setSel({ ...cur, nums: { ...cur.nums, [key]: values } });
+  const resetNums = (key: string) => {
+    const rest = { ...cur.nums };
+    delete rest[key];
+    setSel({ ...cur, nums: rest });
+  };
+  const rows = useMemo(() => numberRows(catalog?.indicators, onSet), [catalog, onSet]);
+  const refusedRows = useMemo(() => (refusal != null ? unreadRows(rows, cur.nums, held) : []), [refusal, rows, cur.nums, held]);
+  const chipLabel = useMemo(() => (catalog ? chipLabels(catalog.indicators, onSet, ind) : undefined), [catalog, onSet, ind]);
 
   const lineFlag = ind?.flag ?? null;
   const model = useMemo(() => (ind ? chartModel(ind, lineFlag != null) : null), [ind, lineFlag]);
@@ -790,7 +821,7 @@ export function ChartPanel({
   const bars = model?.bars ?? [];
   const hasBars = bars.length >= 2;
   const indLoading = indQ.isLoading;
-  const indError = Boolean(indQ.error);
+  const indError = Boolean(indQ.error) && !(refusal != null && ind != null);
   const spark = d.tape.sparkline;
   const hasSpark = Boolean(
     spark && spark.dates.length >= 2 && (spark.stock.some((v) => v != null) || spark.iwm.some((v) => v != null)),
@@ -798,7 +829,7 @@ export function ChartPanel({
   // Default to Price & events when bars are loaded or loading; fall back to vs IWM if only sparkline exists.
   const showEvents = mode === "events" && (hasBars || indLoading || !hasSpark);
   // A control renders only when it changes what the chart shows: with bars on screen, or to undo a choice.
-  const changed = cur.tf !== "daily" || cur.on.length > 0;
+  const changed = cur.tf !== "daily" || cur.on.length > 0 || Object.keys(cur.nums).length > 0;
   const showControls = showEvents && catalog != null && (hasBars || indLoading || changed);
 
   if (!hasBars && !indLoading && !indError && !hasSpark && !changed) return null;
@@ -860,6 +891,18 @@ export function ChartPanel({
           onTf={setTf}
           on={onSet}
           onToggle={toggle}
+          labels={chipLabel}
+        />
+      )}
+      {showControls && (
+        <IndicatorNumbers
+          rows={rows}
+          nums={cur.nums}
+          refusal={refusal}
+          refusedRows={refusedRows}
+          note={sameAverageNote(catalog.indicators, cur.nums)}
+          onApply={applyNums}
+          onReset={resetNums}
         />
       )}
       {showEvents ? (
@@ -897,6 +940,11 @@ export function ChartPanel({
                 {lineFlag != null ? ` · price data flag: ${lineFlag}` : flagged ? " · price data flag active" : ""}
                 {priceWindowError ? " · the event marks could not be read" : ""}
               </div>
+              {ind.states.map((s, i) => (
+                <div key={`${s.spec}-${s.line}-${i}`} className="tl-spark-cap tl-ind-note" data-testid="tl-ind-state">
+                  {stateText(s)}
+                </div>
+              ))}
               {finePrint(ind).map((line, i) => (
                 <div key={i} className="tl-spark-cap tl-ind-note" data-testid="tl-ind-note">
                   {line}

@@ -172,7 +172,7 @@ describe("the indicator chart", () => {
     const titles = Array.from(document.querySelectorAll("[title]")).map((e) => e.getAttribute("title") ?? "");
     expect(document.body.textContent ?? "").not.toMatch(BANNED);
     for (const t of titles) expect(t).not.toMatch(BANNED);
-    for (const f of ["indicatorView.ts", "IndicatorControls.tsx"]) {
+    for (const f of ["indicatorView.ts", "IndicatorControls.tsx", "IndicatorNumbers.tsx"]) {
       expect(readFileSync(join(__dirname, "..", f), "utf8")).not.toMatch(BANNED);
     }
   });

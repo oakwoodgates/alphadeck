@@ -12,7 +12,10 @@ export function IndicatorControls({
   onTf,
   on,
   onToggle,
+  labels,
 }: {
+  /** Chip labels by catalog name, as the read computed them (a custom number shows); default numbers when absent. */
+  labels?: Readonly<Record<string, string>>;
   catalog: readonly IndicatorCatalogEntry[];
   timeframes: readonly Timeframe[];
   tf: Timeframe;
@@ -36,7 +39,7 @@ export function IndicatorControls({
             title={c.description}
             onClick={() => onToggle(name)}
           >
-            {toggleLabel(c)}
+            {labels?.[name] ?? toggleLabel(c)}
           </button>
         );
       });

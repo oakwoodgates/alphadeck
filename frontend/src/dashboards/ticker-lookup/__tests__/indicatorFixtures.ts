@@ -2,6 +2,7 @@ import type {
   IndicatorBar,
   IndicatorCatalogEntry,
   IndicatorLine,
+  IndicatorState,
   TickerLookupIndicatorCatalogOut,
   TickerLookupIndicatorsOut,
 } from "../useTickerLookup";
@@ -125,6 +126,7 @@ export function indicatorRead(
     flag?: string | null;
     stale?: string | null;
     empty?: string[];
+    states?: IndicatorState[];
   } = {},
 ): TickerLookupIndicatorsOut {
   const tf = opts.tf ?? "daily";
@@ -138,11 +140,11 @@ export function indicatorRead(
     bars,
     lines: specs.flatMap((s) => linesFor(s, bars.length, (opts.empty ?? []).includes(s))),
     events: [],
-    states: [],
+    states: opts.states ?? [],
     basis: {
       timeframe: tf,
       asof: "2026-10-28",
-      specs: [],
+      specs: specs.map((spec) => ({ spec, label: linesFor(spec, 1)[0].label, params: {}, window: 1, line_windows: {} })),
       bars_used: bars.length,
       daily_bars_used: bars.length,
       read_from: "2026-09-28",

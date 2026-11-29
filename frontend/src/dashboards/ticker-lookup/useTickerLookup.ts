@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
+import { apiErrorText } from "../../api/errorText";
 import { MONITOR_STALE_MS } from "../../api/queryClient";
 import type { components } from "../../api/types.gen";
 
@@ -31,6 +32,8 @@ export type LookupDecision = components["schemas"]["TickerLookupDecisionOut"];
 export type TickerLookupIndicatorCatalogOut = components["schemas"]["TickerLookupIndicatorCatalogOut"];
 export type TickerLookupIndicatorsOut = components["schemas"]["TickerLookupIndicatorsOut"];
 export type IndicatorCatalogEntry = components["schemas"]["IndicatorCatalogEntryOut"];
+export type IndicatorParam = components["schemas"]["IndicatorParamOut"];
+export type IndicatorState = components["schemas"]["IndicatorStateOut"];
 export type IndicatorLine = components["schemas"]["IndicatorLineOut"];
 export type IndicatorBar = components["schemas"]["IndicatorBarOut"];
 
@@ -114,6 +117,8 @@ export function useTickerLookupIndicators(
     enabled: securityId != null && sorted.length > 0,
     staleTime: MONITOR_STALE_MS,
     placeholderData: keepPreviousData,
+    // A spec the route refuses (a 422 whose `detail` is a sentence) will not change on a retry: show it at once.
+    retry: (count, e) => apiErrorText(e) == null && count < 3,
   });
 }
 
