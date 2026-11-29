@@ -47,13 +47,18 @@ Enforced by: the as-of accessors in `db/bitemporal.py`; the `no_update` triggers
 Features attach to the thesis object: its narrative, basket, evidence, catalysts, signals, kill criteria and
 expression. Do not build orphan screeners or standalone tools that float free of a thesis.
 
+One exception, the per-name read: Ticker Lookup, its chart and the indicator read behind it answer for any company
+in the security master, on a card or not, because a name is studied before it joins one. It reads one name at a
+time, never screens, ranks or alerts across names, and its custom numbers are never stored.
+
 Why: the platform preserves the user's edge, the narrative, and patches its timing; a tool with no thesis does
 neither.
 
 Enforced by: review. `domain/thesis.py` (`Thesis`) is the object features attach to. A benchmark is reference
 data, never a basket member
 (`tests/pipeline/test_ingest_benchmarks.py::test_seed_benchmarks_is_idempotent_and_not_a_basket_member`); an ETF
-joins a card only as a sleeve under a thesis (`tests/app/test_resolve_etf_api.py`).
+joins a card only as a sleeve under a thesis (`tests/app/test_resolve_etf_api.py`). Custom indicator numbers ride
+one per-name GET route only (`tests/dashboards/test_ticker_lookup_indicators.py::test_no_other_route_takes_a_spec_query_parameter`).
 
 ## 3. The model augments; it never sources a number or a firing
 
