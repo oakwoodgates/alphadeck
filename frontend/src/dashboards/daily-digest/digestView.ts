@@ -95,7 +95,7 @@ export function signed(pct: number | null | undefined): string {
 
 /** The sign tone's class: only on a signed return (invariant #7: the one tone on a return, never on a state). */
 export const signClass = (pct: number | null | undefined): string =>
-  pct === null || pct === undefined || pct === 0 ? "" : pct > 0 ? "dd-pos" : "dd-neg";
+  pct === null || pct === undefined || pct === 0 ? "" : pct > 0 ? "dg-pos" : "dg-neg";
 
 const usd = (n: number, digits = 2) =>
   `$${n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
@@ -177,7 +177,7 @@ export function lineWords(l: DigestLineOut): string {
 /** The ONE loud rule, as a class: the server decides which lines carry a tone (accent: entered Armed, newly armed,
  *  an entry window closing within 3 days; warm: left Armed, an exit-by reached). */
 export const toneClass = (tone: DigestLineOut["tone"]): string =>
-  tone === "accent" ? "dd-tone-accent" : tone === "warm" ? "dd-tone-warm" : "";
+  tone === "accent" ? "dg-tone-accent" : tone === "warm" ? "dg-tone-warm" : "";
 
 /** The Cockpit key of a line's name: its ticker, else its security id. */
 export const nameKey = (l: DigestLineOut): string | null => l.ticker ?? l.security_id ?? null;
@@ -257,8 +257,8 @@ export type Fig = { text: string; cls: string; title?: string; sub?: string };
 /** The return since the fill, with the start it used said out loud ("from the logged price", "from the first close
  *  Sep 11"); a name left out for a flagged price history reads the flag's reason. */
 export function sinceFillFig(f: DigestSinceFillOut): Fig {
-  if (f.status === "flagged") return { text: "—", cls: "dd-gray", sub: leftOutWords(f.reason ?? "flagged price history") };
-  if (f.status !== "priced") return { text: "—", cls: "dd-gray", sub: f.reason ?? undefined };
+  if (f.status === "flagged") return { text: "—", cls: "dg-gray", sub: leftOutWords(f.reason ?? "flagged price history") };
+  if (f.status !== "priced") return { text: "—", cls: "dg-gray", sub: f.reason ?? undefined };
   const basis =
     f.basis === "logged_price"
       ? "from the logged price"
@@ -278,8 +278,8 @@ export function sinceFillFig(f: DigestSinceFillOut): Fig {
 
 /** The last session's return against IWM's. */
 export function lastSessionFig(l: DigestLastSessionOut): Fig {
-  if (l.status === "flagged") return { text: "—", cls: "dd-gray", sub: leftOutWords(l.reason ?? "flagged price history") };
-  if (l.status !== "priced") return { text: "—", cls: "dd-gray", sub: l.reason ?? undefined };
+  if (l.status === "flagged") return { text: "—", cls: "dg-gray", sub: leftOutWords(l.reason ?? "flagged price history") };
+  if (l.status !== "priced") return { text: "—", cls: "dg-gray", sub: l.reason ?? undefined };
   return {
     text: signed(l.ret_pct),
     cls: signClass(l.ret_pct),
@@ -418,8 +418,8 @@ export function sinceArmFig(r: DigestTapeRowOut): Fig {
     before_window: "arm night before the price window",
     no_bar: "no close since the arm night",
   };
-  if (s.gap === "flagged") return { text: "—", cls: "dd-gray", sub: leftOutWords("flagged price history") };
-  return { text: "—", cls: "dd-gray", sub: s.gap ? why[s.gap] : undefined };
+  if (s.gap === "flagged") return { text: "—", cls: "dg-gray", sub: leftOutWords("flagged price history") };
+  return { text: "—", cls: "dg-gray", sub: s.gap ? why[s.gap] : undefined };
 }
 
 // ---------------------------------------------------------------------------------------------------------

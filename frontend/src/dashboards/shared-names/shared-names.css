@@ -3,7 +3,7 @@
    its `.basket` class (that one carries the Cockpit's view-transition name). Everything here is quiet: the
    only marks are lowercase tags, and the one row marker ("opposite sides") stays in the muted grays. */
 
-.sn { display: flex; flex-direction: column; gap: 10px; }
+.sn-page { display: flex; flex-direction: column; gap: 10px; }
 .sn-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .sn-check { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--txt-2); cursor: pointer; }
 .sn-check input { accent-color: var(--txt-3); margin: 0; }

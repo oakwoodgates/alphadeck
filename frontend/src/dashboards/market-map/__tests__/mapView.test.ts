@@ -283,10 +283,10 @@ describe("the fixed color scale", () => {
     expect(colorStep(null, "ret_1d")).toBeNull();
     expect(colorStep(undefined, "ret_7d")).toBeNull();
     expect(colorStep(Number.NaN, "ret_7d")).toBeNull();
-    expect(stepClass(null)).toBe("mm-c-none");
-    expect(stepClass(0)).toBe("mm-c-0");
-    expect(stepClass(2)).toBe("mm-c-p2");
-    expect(stepClass(-4)).toBe("mm-c-n4");
+    expect(stepClass(null)).toBe("mmap-c-none");
+    expect(stepClass(0)).toBe("mmap-c-0");
+    expect(stepClass(2)).toBe("mmap-c-p2");
+    expect(stepClass(-4)).toBe("mmap-c-n4");
   });
 
   it("the legend lists the nine steps with their values for the window", () => {

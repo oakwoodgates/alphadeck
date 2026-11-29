@@ -33,12 +33,12 @@ function setup(data: LeaderboardOut | undefined = payload(), extra: Record<strin
   return { onSelectThesis, ...view };
 }
 
-const lines = () => screen.queryAllByTestId("tl-row");
-const names = () => lines().map((r) => r.querySelector(".tl-card")?.textContent);
+const lines = () => screen.queryAllByTestId("tlb-row");
+const names = () => lines().map((r) => r.querySelector(".tlb-card")?.textContent);
 const cells = (r: HTMLElement) => [...r.querySelectorAll("td")];
 const header = (name: RegExp) => screen.getByRole("columnheader", { name });
-const rowOf = (name: string) => lines().find((r) => r.querySelector(".tl-card")?.textContent === name) as HTMLElement;
-const scoreOf = (name: string) => rowOf(name).querySelector(".tl-score-n")?.textContent;
+const rowOf = (name: string) => lines().find((r) => r.querySelector(".tlb-card")?.textContent === name) as HTMLElement;
+const scoreOf = (name: string) => rowOf(name).querySelector(".tlb-score-n")?.textContent;
 
 beforeEach(() => h.hook.mockReset());
 
@@ -46,7 +46,7 @@ describe("ThemeLeaderboard — the rows", () => {
   it("shows every counted card in score order, the cards without a score last", () => {
     setup();
     expect(names()).toEqual(["Card A", "Card B", "Card C", "Card D"]);
-    expect(screen.getByTestId("tl-count")).toHaveTextContent("4 cards · the score is among the cards shown");
+    expect(screen.getByTestId("tlb-count")).toHaveTextContent("4 cards · the score is among the cards shown");
   });
 
   it("heads the columns in order", () => {
@@ -97,35 +97,35 @@ describe("ThemeLeaderboard — the rows", () => {
 
   it("shows the score as a number with a gray bar and its five parts on hover", () => {
     setup();
-    const score = rowOf("Card B").querySelector(".tl-score") as HTMLElement;
-    expect(score.querySelector(".tl-score-bar")).not.toBeNull();
+    const score = rowOf("Card B").querySelector(".tlb-score") as HTMLElement;
+    expect(score.querySelector(".tlb-score-bar")).not.toBeNull();
     expect(score.getAttribute("title")).toBe("tape 0.50 · breadth 0.33 · keys 0.50 · adoption 0.00 · insiders 0.00");
     expect(score.textContent).toBe("27");
   });
 
   it("names the key that is off when exactly one is turned, and nothing when both are", () => {
     setup();
-    expect(rowOf("Card B").querySelector(".tl-note")?.textContent).toBe("confirmation off");
+    expect(rowOf("Card B").querySelector(".tlb-note")?.textContent).toBe("confirmation off");
     expect(cells(rowOf("Card B"))[6].textContent).toBe("1 of 2 confirmation off");
-    expect(cells(rowOf("Card A"))[6].querySelector(".tl-note")).toBeNull();
+    expect(cells(rowOf("Card A"))[6].querySelector(".tlb-note")).toBeNull();
   });
 
   it("gives a card missing a part no score, a dash, no bar, and says which part in the hover", () => {
     setup();
     for (const name of ["Card C", "Card D"]) {
       const row = rowOf(name);
-      expect(row.querySelector(".tl-score-n")?.textContent).toBe("—");
-      expect(row.querySelector(".tl-score-bar")).toBeNull();
-      expect(row.querySelector(".tl-score")?.getAttribute("title")).toMatch(/^No score: no reading for /);
+      expect(row.querySelector(".tlb-score-n")?.textContent).toBe("—");
+      expect(row.querySelector(".tlb-score-bar")).toBeNull();
+      expect(row.querySelector(".tlb-score")?.getAttribute("title")).toMatch(/^No score: no reading for /);
     }
-    expect(rowOf("Card C").querySelector(".tl-score")).toHaveAttribute("title", expect.stringContaining("no reading for adoption "));
+    expect(rowOf("Card C").querySelector(".tlb-score")).toHaveAttribute("title", expect.stringContaining("no reading for adoption "));
   });
 
   it("reads 'not counted yet' for an adoption part without six closed months, and says what else is blank", () => {
     setup();
     const c = cells(rowOf("Card C"));
     expect(c[7].textContent).toBe("not counted yet");
-    expect(c[7].querySelector(".tl-cell")).toHaveClass("gray");
+    expect(c[7].querySelector(".tlb-cell")).toHaveClass("gray");
     const d = cells(rowOf("Card D"));
     expect(d[1].textContent).toBe("No call");
     expect(d[3].textContent).toBe("—"); // thin tape
@@ -134,34 +134,34 @@ describe("ThemeLeaderboard — the rows", () => {
     expect(d[8].textContent).toBe("—"); // no Form 4 reading
     expect(d[11].textContent).toBe("—");
     expect(d[17].textContent).toBe("—");
-    expect(d[3].querySelector(".tl-cell")).toHaveAttribute("title", expect.stringContaining("fewer than 3"));
+    expect(d[3].querySelector(".tlb-cell")).toHaveAttribute("title", expect.stringContaining("fewer than 3"));
   });
 
   it("marks a state rebuilt by the backfill, and nothing else", () => {
     setup(payload({ cards: [{ ...sample()[0], reconstructed: true }, ...sample().slice(1)] }));
-    expect(rowOf("Card A").querySelector(".tl-mark")?.textContent).toBe("R");
-    expect(document.querySelectorAll(".tl-mark")).toHaveLength(1);
+    expect(rowOf("Card A").querySelector(".tlb-mark")?.textContent).toBe("R");
+    expect(document.querySelectorAll(".tlb-mark")).toHaveLength(1);
   });
 });
 
 describe("ThemeLeaderboard — loudness", () => {
   it("colors only the state chip (the Board's state colors) and the signed tape figures; no accent", () => {
     setup();
-    expect(rowOf("Card A").querySelector(".tl-state")).toHaveClass("armed");
-    expect(rowOf("Card B").querySelector(".tl-state")).toHaveClass("warming");
-    expect(rowOf("Card C").querySelector(".tl-state")).toHaveClass("incubating");
-    expect(rowOf("Card D").querySelector(".tl-state")).toHaveClass("none");
+    expect(rowOf("Card A").querySelector(".tlb-state")).toHaveClass("armed");
+    expect(rowOf("Card B").querySelector(".tlb-state")).toHaveClass("warming");
+    expect(rowOf("Card C").querySelector(".tlb-state")).toHaveClass("incubating");
+    expect(rowOf("Card D").querySelector(".tlb-state")).toHaveClass("none");
     expect(document.querySelector(".accent")).toBeNull();
     // the sign tone only on a signed tape figure: the 30D vs IWM and the 7D median
-    expect(rowOf("Card C").querySelector(".tl-cell.pos, .tl-cell.neg")?.textContent).toBe("-2.0 pp");
-    expect(rowOf("Card A").querySelector(".tl-cell.pos")?.textContent).toBe("+8.0 pp");
-    const toned = [...document.querySelectorAll(".tl-cell.pos, .tl-cell.neg")].map((c) => c.closest("td")?.getAttribute("data-label"));
+    expect(rowOf("Card C").querySelector(".tlb-cell.pos, .tlb-cell.neg")?.textContent).toBe("-2.0 pp");
+    expect(rowOf("Card A").querySelector(".tlb-cell.pos")?.textContent).toBe("+8.0 pp");
+    const toned = [...document.querySelectorAll(".tlb-cell.pos, .tlb-cell.neg")].map((c) => c.closest("td")?.getAttribute("data-label"));
     expect(new Set(toned)).toEqual(new Set(["30D vs IWM", "7D"]));
   });
 
   it("frames the page as a rank of what the data shows, not a judgment of any thesis", () => {
     setup();
-    expect(screen.getByTestId("tl-framing")).toHaveTextContent(
+    expect(screen.getByTestId("tlb-framing")).toHaveTextContent(
       "A rank of what the data shows about each card's names and record, by the formula below. It is not a judgment of any thesis.",
     );
   });
@@ -205,7 +205,7 @@ describe("ThemeLeaderboard — the score is among the cards shown", () => {
     expect(names()).toEqual(["Card A", "Card B"]);
     expect(scoreOf("Card A")).toBe("100");
     expect(scoreOf("Card B")).toBe("0");
-    expect(screen.getByTestId("tl-count")).toHaveTextContent("2 cards of 4 after the filters");
+    expect(screen.getByTestId("tlb-count")).toHaveTextContent("2 cards of 4 after the filters");
 
     await user.click(within(states).getByRole("button", { name: "Warming" }));
     expect(names()).toEqual(["Card A"]);
@@ -277,9 +277,9 @@ describe("ThemeLeaderboard — opening a card", () => {
   it("opens the Cockpit on the card's name", async () => {
     const user = userEvent.setup();
     const { onSelectThesis } = setup();
-    await user.click(rowOf("Card B").querySelector(".tl-card") as HTMLElement);
+    await user.click(rowOf("Card B").querySelector(".tlb-card") as HTMLElement);
     expect(onSelectThesis).toHaveBeenCalledWith(CARD_B);
-    await user.click(rowOf("Card A").querySelector(".tl-card") as HTMLElement);
+    await user.click(rowOf("Card A").querySelector(".tlb-card") as HTMLElement);
     expect(onSelectThesis).toHaveBeenLastCalledWith(CARD_A);
   });
 });
@@ -287,8 +287,8 @@ describe("ThemeLeaderboard — opening a card", () => {
 describe("ThemeLeaderboard — the quiet lines", () => {
   it("prints the stated formula, the work lines, the flagged note and the limits", () => {
     setup();
-    expect(screen.getByTestId("tl-formula")).toHaveTextContent("Score (stated formula): the mean of five percentiles");
-    expect(screen.getByTestId("tl-formula")).toHaveTextContent("Equal weights.");
+    expect(screen.getByTestId("tlb-formula")).toHaveTextContent("Score (stated formula): the mean of five percentiles");
+    expect(screen.getByTestId("tlb-formula")).toHaveTextContent("Equal weights.");
     expect(screen.getByText(/4 cards counted \(5 live; 1 created after the as-of left out\) · 4 shown · 2 scored · 2 without a score/)).toBeInTheDocument();
     expect(screen.getByText(/34 counting names across the cards · 33 read for price · 1 flagged/)).toBeInTheDocument();
     expect(screen.getByText(/adoption: 2 cards with six closed months of term counts, 2 without/)).toBeInTheDocument();
@@ -361,11 +361,11 @@ describe("Theme Leaderboard — the record-start note", () => {
   it("draws the 5-bar score equalizer, key pips, breadth ratio bars, and filters to scored cards only", async () => {
     const user = userEvent.setup();
     setup();
-    expect(rowOf("Card A").querySelectorAll(".tl-eq-bar")).toHaveLength(5);
-    expect(rowOf("Card C").querySelector(".tl-eq")).toBeNull();
-    expect(rowOf("Card A").querySelectorAll(".tl-pip.on")).toHaveLength(2);
-    expect(rowOf("Card B").querySelectorAll(".tl-pip.on")).toHaveLength(1);
-    expect(rowOf("Card A").querySelectorAll(".tl-ratio-fill")).toHaveLength(3); // 50d, 200d, RS leaders
+    expect(rowOf("Card A").querySelectorAll(".tlb-eq-bar")).toHaveLength(5);
+    expect(rowOf("Card C").querySelector(".tlb-eq")).toBeNull();
+    expect(rowOf("Card A").querySelectorAll(".tlb-pip.on")).toHaveLength(2);
+    expect(rowOf("Card B").querySelectorAll(".tlb-pip.on")).toHaveLength(1);
+    expect(rowOf("Card A").querySelectorAll(".tlb-ratio-fill")).toHaveLength(3); // 50d, 200d, RS leaders
     await user.click(screen.getByRole("checkbox", { name: /scored only/ }));
     expect(names()).toEqual(["Card A", "Card B"]);
   });

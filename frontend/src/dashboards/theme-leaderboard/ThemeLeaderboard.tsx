@@ -81,19 +81,19 @@ const SLOW =
 function SortTh({ col, sort, onSort }: { col: Column; sort: Sort; onSort: (key: SortKey) => void }) {
   const on = sort.key === col.key;
   const cls = [
-    col.num ? "tl-num" : "",
-    col.card ? "tl-th-card" : "",
-    col.part ? "tl-th-part" : "",
-    col.gstart ? "tl-gstart" : "",
+    col.num ? "tlb-num" : "",
+    col.card ? "tlb-th-card" : "",
+    col.part ? "tlb-th-part" : "",
+    col.gstart ? "tlb-gstart" : "",
   ]
     .filter(Boolean)
     .join(" ") || undefined;
   return (
     <th className={cls} aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
-      <button type="button" className={`tl-sort${on ? " on" : ""}`} title={col.title} onClick={() => onSort(col.key)}>
+      <button type="button" className={`tlb-sort${on ? " on" : ""}`} title={col.title} onClick={() => onSort(col.key)}>
         {col.label}
         {on && (
-          <span className="tl-arrow" aria-hidden="true">
+          <span className="tlb-arrow" aria-hidden="true">
             {sort.dir === "asc" ? " ↑" : " ↓"}
           </span>
         )}
@@ -105,13 +105,13 @@ function SortTh({ col, sort, onSort }: { col: Column; sort: Sort; onSort: (key: 
 /** Five-bar neutral equalizer for the five score percentiles (tape, breadth, keys, adoption, insiders); zero text nodes. */
 function ScoreEq({ score }: { score: Score }) {
   return (
-    <span className="tl-eq" aria-hidden="true">
+    <span className="tlb-eq" aria-hidden="true">
       {PARTS.map((p) => {
         const v = score[p];
         const pct = v == null ? 0 : Math.max(12, Math.round(v * 100));
         return (
-          <span key={p} className="tl-eq-slot">
-            <span className={`tl-eq-bar${v == null ? " blank" : ""}`} style={{ height: `${pct}%` }} />
+          <span key={p} className="tlb-eq-slot">
+            <span className={`tlb-eq-bar${v == null ? " blank" : ""}`} style={{ height: `${pct}%` }} />
           </span>
         );
       })}
@@ -126,9 +126,9 @@ function KeyPips({ c }: { c: LeaderboardCardOut }) {
   const conv = managing || c.keys.conviction;
   const conf = managing || c.keys.confirmation;
   return (
-    <span className="tl-pips" aria-hidden="true">
-      <span className={`tl-pip${conv ? " on" : ""}`} />
-      <span className={`tl-pip${conf ? " on" : ""}`} />
+    <span className="tlb-pips" aria-hidden="true">
+      <span className={`tlb-pip${conv ? " on" : ""}`} />
+      <span className={`tlb-pip${conf ? " on" : ""}`} />
     </span>
   );
 }
@@ -148,8 +148,8 @@ function CellTd({
   ratio?: number | null;
   prefix?: ReactNode;
 }) {
-  const cls = ["tl-cell", cell.tone ?? "", cell.gray ? "gray" : ""].filter(Boolean).join(" ");
-  const tdCls = ["tl-num", part ? "tl-part" : "", gstart ? "tl-gstart" : ""].filter(Boolean).join(" ");
+  const cls = ["tlb-cell", cell.tone ?? "", cell.gray ? "gray" : ""].filter(Boolean).join(" ");
+  const tdCls = ["tlb-num", part ? "tlb-part" : "", gstart ? "tlb-gstart" : ""].filter(Boolean).join(" ");
   return (
     <td className={tdCls} data-label={label}>
       {prefix}
@@ -157,14 +157,14 @@ function CellTd({
         {cell.text}
       </span>
       {ratio != null && (
-        <span className="tl-ratio" aria-hidden="true">
-          <span className="tl-ratio-fill" style={{ width: `${Math.max(0, Math.min(100, Math.round(ratio * 100)))}%` }} />
+        <span className="tlb-ratio" aria-hidden="true">
+          <span className="tlb-ratio-fill" style={{ width: `${Math.max(0, Math.min(100, Math.round(ratio * 100)))}%` }} />
         </span>
       )}
       {cell.note && (
         <>
           {" "}
-          <span className="tl-note" title={cell.title}>
+          <span className="tlb-note" title={cell.title}>
             {cell.note}
           </span>
         </>
@@ -187,30 +187,30 @@ const Row = memo(function Row({ c, score, ctx, onSelectThesis }: RowProps) {
   const breadth200Ratio = c.breadth.n_200 > 0 ? c.breadth.above_200 / c.breadth.n_200 : null;
   const rsRatio = c.rs_n > 0 ? c.rs_leaders / c.rs_n : null;
   return (
-    <tr data-testid="tl-row" className="tl-row">
-      <td className="tl-td-card" data-label="Card">
-        <button type="button" className="tl-card" title={`Open ${c.thesis_name}`} onClick={() => onSelectThesis(c.thesis_id)}>
+    <tr data-testid="tlb-row" className="tlb-row">
+      <td className="tlb-td-card" data-label="Card">
+        <button type="button" className="tlb-card" title={`Open ${c.thesis_name}`} onClick={() => onSelectThesis(c.thesis_id)}>
           {c.thesis_name}
         </button>
       </td>
-      <td className="tl-td-state" data-label="State">
+      <td className="tlb-td-state" data-label="State">
         <span
-          className={`tl-state ${state}`}
+          className={`tlb-state ${state}`}
           title={c.recorded_asof ? `Recorded call in effect: the night of ${c.recorded_asof}` : "No recorded call by the as-of"}
         >
           {STATE_LABEL[state]}
         </span>
         {c.reconstructed && (
-          <span className="tl-mark" title="This night was rebuilt by the backfill: reported, never scored">
+          <span className="tlb-mark" title="This night was rebuilt by the backfill: reported, never scored">
             R
           </span>
         )}
       </td>
-      <td className="tl-num tl-td-score" data-label="Score">
-        <span className="tl-score" title={scoreTitle(score)}>
-          {total !== null && <span className="tl-score-bar" style={{ width: `${Math.max(0, Math.min(100, total))}%` }} />}
+      <td className="tlb-num tlb-td-score" data-label="Score">
+        <span className="tlb-score" title={scoreTitle(score)}>
+          {total !== null && <span className="tlb-score-bar" style={{ width: `${Math.max(0, Math.min(100, total))}%` }} />}
           {total !== null && score && <ScoreEq score={score} />}
-          <span className={`tl-score-n${total === null ? " gray" : ""}`}>{scoreText(score)}</span>
+          <span className={`tlb-score-n${total === null ? " gray" : ""}`}>{scoreText(score)}</span>
         </span>
       </td>
       <CellTd label="30D vs IWM" cell={tapeCell(c, ctx)} part gstart />
@@ -255,21 +255,21 @@ export default function ThemeLeaderboard({ asof, onSelectThesis }: DashboardProp
   const lines = workLines(data, shown, scores);
 
   return (
-    <div className="tl">
+    <div className="tlb">
       <RecordStartNote empty={data.cards.every((c) => c.state == null)} />
-      <div className="dash-note tl-framing" data-testid="tl-framing">
+      <div className="dash-note tlb-framing" data-testid="tlb-framing">
         {FRAMING}
       </div>
 
-      <div className="tl-controls">
+      <div className="tlb-controls">
         {controls.states.length > 0 && (
-          <span className="tl-field" role="group" aria-label="State">
-            <span className="tl-seg-label">State</span>
+          <span className="tlb-field" role="group" aria-label="State">
+            <span className="tlb-seg-label">State</span>
             {controls.states.map((s: StateKey) => (
               <button
                 key={s}
                 type="button"
-                className={`tl-chip${filters.states.includes(s) ? " on" : ""}`}
+                className={`tlb-chip${filters.states.includes(s) ? " on" : ""}`}
                 aria-pressed={filters.states.includes(s)}
                 onClick={() => setFilters((f) => ({ ...f, states: flip(f.states, s) }))}
               >
@@ -279,7 +279,7 @@ export default function ThemeLeaderboard({ asof, onSelectThesis }: DashboardProp
           </span>
         )}
         {controls.adoption && (
-          <label className="tl-check" title="Only cards with a SIGNAL term whose six closed months of counts are stored, so the adoption part is counted">
+          <label className="tlb-check" title="Only cards with a SIGNAL term whose six closed months of counts are stored, so the adoption part is counted">
             <input
               type="checkbox"
               checked={filters.adoptionOnly}
@@ -289,7 +289,7 @@ export default function ThemeLeaderboard({ asof, onSelectThesis }: DashboardProp
           </label>
         )}
         {showScoredFilter && (
-          <label className="tl-check" title="Only cards with all five score inputs present">
+          <label className="tlb-check" title="Only cards with all five score inputs present">
             <input
               type="checkbox"
               checked={Boolean(filters.scoredOnly)}
@@ -301,7 +301,7 @@ export default function ThemeLeaderboard({ asof, onSelectThesis }: DashboardProp
         {controls.search && (
           <input
             type="search"
-            className="tl-search"
+            className="tlb-search"
             aria-label="Search cards"
             placeholder="Search cards"
             value={filters.search}
@@ -309,41 +309,41 @@ export default function ThemeLeaderboard({ asof, onSelectThesis }: DashboardProp
           />
         )}
         {filtering && (
-          <button type="button" className="tl-clear" onClick={() => setFilters(DEFAULT_FILTERS)}>
+          <button type="button" className="tlb-clear" onClick={() => setFilters(DEFAULT_FILTERS)}>
             clear filters
           </button>
         )}
         {(sort.key !== DEFAULT_SORT.key || sort.dir !== DEFAULT_SORT.dir) && (
-          <button type="button" className="tl-clear" onClick={() => setSort(DEFAULT_SORT)}>
+          <button type="button" className="tlb-clear" onClick={() => setSort(DEFAULT_SORT)}>
             back to score
           </button>
         )}
         {(q.isFetching || stale) && <span className="dash-note">{stale ? SLOW : "updating…"}</span>}
       </div>
 
-      <div className="dash-note tl-work" data-testid="tl-count">
+      <div className="dash-note tlb-work" data-testid="tlb-count">
         {plural(shown.length, "card", "cards")}
         {shown.length !== data.cards.length ? ` of ${data.cards.length.toLocaleString("en-US")}` : ""}
         {filtering ? " after the filters" : ""} · the score is among the cards shown
       </div>
 
       {data.cards.length === 0 ? (
-        <div className="dash-note tl-empty">
+        <div className="dash-note tlb-empty">
           No card is counted at this as-of ({data.live_cards} live, {data.cards_not_yet_created} created after it).
         </div>
       ) : shown.length === 0 ? (
-        <div className="dash-note tl-empty">No card passes the filters.</div>
+        <div className="dash-note tlb-empty">No card passes the filters.</div>
       ) : (
-        <div className="tl-scroll">
-          <table className="tl-table">
+        <div className="tlb-scroll">
+          <table className="tlb-table">
             <thead>
-              <tr className="tl-grp-row" aria-hidden="true">
-                <td className="tl-grp tl-grp-card">Card</td>
-                <td className="tl-grp" colSpan={2}>State &amp; score</td>
-                <td className="tl-grp tl-gstart" colSpan={6}>Five formula parts (+ 200d)</td>
-                <td className="tl-grp tl-gstart" colSpan={3}>Tape context</td>
-                <td className="tl-grp tl-gstart" colSpan={5}>Cap mix (display slice)</td>
-                <td className="tl-grp tl-gstart">Calls</td>
+              <tr className="tlb-grp-row" aria-hidden="true">
+                <td className="tlb-grp tlb-grp-card">Card</td>
+                <td className="tlb-grp" colSpan={2}>State &amp; score</td>
+                <td className="tlb-grp tlb-gstart" colSpan={6}>Five formula parts (+ 200d)</td>
+                <td className="tlb-grp tlb-gstart" colSpan={3}>Tape context</td>
+                <td className="tlb-grp tlb-gstart" colSpan={5}>Cap mix (display slice)</td>
+                <td className="tlb-grp tlb-gstart">Calls</td>
               </tr>
               <tr>
                 {COLUMNS.map((c) => (
@@ -360,16 +360,16 @@ export default function ThemeLeaderboard({ asof, onSelectThesis }: DashboardProp
         </div>
       )}
 
-      <div className="dash-note tl-formula" data-testid="tl-formula">
+      <div className="dash-note tlb-formula" data-testid="tlb-formula">
         {FORMULA}
       </div>
       {lines.map((line, i) => (
-        <div key={i} className="dash-note tl-work">
+        <div key={i} className="dash-note tlb-work">
           {line}
         </div>
       ))}
       <FlaggedNote flagged={data.flagged} title={flaggedRule("they are left out of every tape reading on this page (tape, 7D, breadth, relative strength, cap). Their Form 4 count stays.")} />
-      <ul className="dash-note tl-limits">
+      <ul className="dash-note tlb-limits">
         {LIMITS.map((l) => (
           <li key={l}>{l}</li>
         ))}

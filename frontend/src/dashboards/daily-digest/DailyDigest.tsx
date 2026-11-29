@@ -82,17 +82,17 @@ function Head({ section, asof, extra }: { section: SectionKey; asof: string; ext
   // the app's default as-of (F1: the server's current night) is what an absent ?asof= reads, so it is left off
   const { currentNight } = useAppClock();
   return (
-    <h2 className="dd-h">
+    <h2 className="dg-h">
       {first ? (
-        <Link className="dd-title" to={sectionHref(first.slug, asof, currentNight)} title={`Open ${first.label}`}>
+        <Link className="dg-title" to={sectionHref(first.slug, asof, currentNight)} title={`Open ${first.label}`}>
           {def.title}
         </Link>
       ) : (
-        <span className="dd-title">{def.title}</span>
+        <span className="dg-title">{def.title}</span>
       )}
-      {extra && <span className="dd-ct">{extra}</span>}
+      {extra && <span className="dg-ct">{extra}</span>}
       {rest.map((l) => (
-        <Link key={l.slug} className="dd-side" to={sectionHref(l.slug, asof, currentNight)} title={`Open ${l.label}`}>
+        <Link key={l.slug} className="dg-side" to={sectionHref(l.slug, asof, currentNight)} title={`Open ${l.label}`}>
           {l.label}
         </Link>
       ))}
@@ -103,12 +103,12 @@ function Head({ section, asof, extra }: { section: SectionKey; asof: string; ext
 function FigCell({ fig, extraSub, bar }: { fig: Fig; extraSub?: string; bar?: ReactNode }) {
   return (
     <>
-      <span className={`dd-fig ${fig.cls}`.trim()} title={fig.title}>
+      <span className={`dg-fig ${fig.cls}`.trim()} title={fig.title}>
         {fig.text}
       </span>
       {bar}
-      {fig.sub && <span className="dd-sub">{fig.sub}</span>}
-      {extraSub && <span className="dd-sub">{extraSub}</span>}
+      {fig.sub && <span className="dg-sub">{fig.sub}</span>}
+      {extraSub && <span className="dg-sub">{extraSub}</span>}
     </>
   );
 }
@@ -124,10 +124,10 @@ function RetBar({ pct, maxAbs, benchPct }: { pct: number | null | undefined; max
       ? 50 + (Math.max(-maxAbs, Math.min(maxAbs, benchPct)) / maxAbs) * 50
       : null;
   return (
-    <span className="dd-ret-bar" aria-hidden="true">
-      <span className="dd-ret-zero" />
-      {half > 0.5 && <span className={`dd-ret-fill ${clamped >= 0 ? "is-up" : "is-dn"}`} style={{ left: `${left}%`, width: `${half}%` }} />}
-      {benchLeft !== null && <span className="dd-ret-bench" style={{ left: `${benchLeft}%` }} />}
+    <span className="dg-ret-bar" aria-hidden="true">
+      <span className="dg-ret-zero" />
+      {half > 0.5 && <span className={`dg-ret-fill ${clamped >= 0 ? "is-up" : "is-dn"}`} style={{ left: `${left}%`, width: `${half}%` }} />}
+      {benchLeft !== null && <span className="dg-ret-bench" style={{ left: `${benchLeft}%` }} />}
     </span>
   );
 }
@@ -137,50 +137,50 @@ function OrientationStrip({ data }: { data: DailyDigestOut }) {
   const c = data.counts;
   const total = c.cards_armed + c.cards_warming + c.cards_managing + c.cards_incubating;
   const items: { id: string; label: string; count: number }[] = [
-    { id: "dd-sec-last_night", label: "Last night", count: data.last_night.cards_with_change },
-    { id: "dd-sec-positions", label: "Positions", count: data.positions.length },
-    { id: "dd-sec-due", label: "Due", count: data.due.items.length },
-    { id: "dd-sec-insider", label: "Insider", count: data.insider.rows.length },
-    { id: "dd-sec-tape", label: "Tape", count: data.tape.counts.names },
-    { id: "dd-sec-forming", label: "Forming", count: data.forming.warming },
+    { id: "dg-sec-last_night", label: "Last night", count: data.last_night.cards_with_change },
+    { id: "dg-sec-positions", label: "Positions", count: data.positions.length },
+    { id: "dg-sec-due", label: "Due", count: data.due.items.length },
+    { id: "dg-sec-insider", label: "Insider", count: data.insider.rows.length },
+    { id: "dg-sec-tape", label: "Tape", count: data.tape.counts.names },
+    { id: "dg-sec-forming", label: "Forming", count: data.forming.warming },
   ];
   const jump = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   return (
-    <div className="dd-strip" data-testid="dd-strip">
-      <div className="dd-strip-book">
-        <span className="dd-strip-kv">
+    <div className="dg-strip" data-testid="dg-strip">
+      <div className="dg-strip-book">
+        <span className="dg-strip-kv">
           <strong>{c.cards_armed}</strong> Armed
         </span>
-        <span className="dd-strip-kv">
+        <span className="dg-strip-kv">
           <strong>{c.cards_managing}</strong> Managing
         </span>
-        <span className="dd-strip-kv">
+        <span className="dg-strip-kv">
           <strong>{c.cards_warming}</strong> Warming
         </span>
-        <span className="dd-strip-kv is-muted">
+        <span className="dg-strip-kv is-muted">
           <strong>{c.cards_incubating}</strong> Incubating
         </span>
         {total > 0 && (
-          <span className="dd-book-bar" aria-hidden="true">
-            {c.cards_armed > 0 && <span className="dd-book-seg seg-a" style={{ flexGrow: c.cards_armed }} />}
-            {c.cards_managing > 0 && <span className="dd-book-seg seg-m" style={{ flexGrow: c.cards_managing }} />}
-            {c.cards_warming > 0 && <span className="dd-book-seg seg-w" style={{ flexGrow: c.cards_warming }} />}
-            {c.cards_incubating > 0 && <span className="dd-book-seg seg-i" style={{ flexGrow: c.cards_incubating }} />}
+          <span className="dg-book-bar" aria-hidden="true">
+            {c.cards_armed > 0 && <span className="dg-book-seg seg-a" style={{ flexGrow: c.cards_armed }} />}
+            {c.cards_managing > 0 && <span className="dg-book-seg seg-m" style={{ flexGrow: c.cards_managing }} />}
+            {c.cards_warming > 0 && <span className="dg-book-seg seg-w" style={{ flexGrow: c.cards_warming }} />}
+            {c.cards_incubating > 0 && <span className="dg-book-seg seg-i" style={{ flexGrow: c.cards_incubating }} />}
           </span>
         )}
       </div>
-      <nav className="dd-jump" aria-label="Digest sections">
+      <nav className="dg-jump" aria-label="Digest sections">
         {items.map((it) => (
           <button
             key={it.id}
             type="button"
-            className={`dd-jump-btn${it.count === 0 ? " is-zero" : ""}`}
+            className={`dg-jump-btn${it.count === 0 ? " is-zero" : ""}`}
             onClick={() => jump(it.id)}
           >
             <span>{it.label}</span>
-            <span className="dd-jump-n">{it.count.toLocaleString("en-US")}</span>
+            <span className="dg-jump-n">{it.count.toLocaleString("en-US")}</span>
           </button>
         ))}
       </nav>
@@ -192,12 +192,12 @@ function Marks({ reconstructed, ingestFresh }: { reconstructed: boolean; ingestF
   return (
     <>
       {reconstructed && (
-        <span className="dd-mark" title={RECONSTRUCTED_TITLE}>
+        <span className="dg-mark" title={RECONSTRUCTED_TITLE}>
           R
         </span>
       )}
       {ingestFresh === false && (
-        <span className="dd-mark" title={INGEST_TITLE}>
+        <span className="dg-mark" title={INGEST_TITLE}>
           ingest not fresh
         </span>
       )}
@@ -213,25 +213,25 @@ function Line({ card, line, onSelect }: { card: DigestCardOut; line: DigestLineO
   const key = nameKey(line);
   const src = line.source;
   return (
-    <li className="dd-li">
+    <li className="dg-li">
       <button
         type="button"
-        className={`dd-line ${toneClass(line.tone)}`.trim()}
-        data-testid="dd-line"
+        className={`dg-line ${toneClass(line.tone)}`.trim()}
+        data-testid="dg-line"
         data-tone={line.tone ?? ""}
         title={`Open ${card.thesis_name}${line.ticker ? ` on ${line.ticker}` : ""}`}
         onClick={() => (key ? onSelect(card.thesis_id, key) : onSelect(card.thesis_id))}
       >
-        <span className="dd-tk">{line.security_id ? (line.ticker ?? "—") : ""}</span>
-        <span className="dd-what">{lineWords(line)}</span>
+        <span className="dg-tk">{line.security_id ? (line.ticker ?? "—") : ""}</span>
+        <span className="dg-what">{lineWords(line)}</span>
       </button>
       {src &&
         (src.url ? (
-          <ExternalLink className="dd-src" href={src.url}>
+          <ExternalLink className="dg-src" href={src.url}>
             {src.source} {src.ref}
           </ExternalLink>
         ) : (
-          <span className="dd-src">
+          <span className="dg-src">
             {src.source} {src.ref}
           </span>
         ))}
@@ -245,14 +245,14 @@ function CardBlock({ card, onSelect }: { card: DigestCardOut; onSelect: Select }
   const [open, setOpen] = useState(false);
   const { shown, folded, words } = foldCard(card);
   return (
-    <div className={`dd-card tier-${card.tier}`} data-testid="dd-card" data-tier={card.tier}>
-      <div className="dd-card-h">
-        <button type="button" className="dd-cardname" title={`Open ${card.thesis_name}`} onClick={() => onSelect(card.thesis_id)}>
+    <div className={`dg-card tier-${card.tier}`} data-testid="dg-card" data-tier={card.tier}>
+      <div className="dg-card-h">
+        <button type="button" className="dg-cardname" title={`Open ${card.thesis_name}`} onClick={() => onSelect(card.thesis_id)}>
           {card.thesis_name}
         </button>
         <span
-          className={`dd-move ${toneClass(card.headline?.tone ?? null)}`.trim()}
-          data-testid="dd-move"
+          className={`dg-move ${toneClass(card.headline?.tone ?? null)}`.trim()}
+          data-testid="dg-move"
           data-tone={card.headline?.tone ?? ""}
         >
           {headlineWords(card)}
@@ -260,21 +260,21 @@ function CardBlock({ card, onSelect }: { card: DigestCardOut; onSelect: Select }
         <Marks reconstructed={card.reconstructed} ingestFresh={card.ingest_fresh} />
       </div>
       {(shown.length > 0 || words) && (
-        <ul className="dd-lines">
+        <ul className="dg-lines">
           {shown.map((ln, i) => (
             <Line key={i} card={card} line={ln} onSelect={onSelect} />
           ))}
           {words && (
-            <li className="dd-li">
+            <li className="dg-li">
               <button
                 type="button"
-                className="dd-fold"
-                data-testid="dd-fold"
+                className="dg-fold"
+                data-testid="dg-fold"
                 aria-expanded={open}
                 title={open ? "Fold these lines back into the count" : "Show these lines"}
                 onClick={() => setOpen((o) => !o)}
               >
-                <span className="dd-fold-mark" aria-hidden="true">
+                <span className="dg-fold-mark" aria-hidden="true">
                   {open ? "−" : "+"}
                 </span>
                 {words}
@@ -293,12 +293,12 @@ function LastNight({ data, asof, onSelect }: { data: DailyDigestOut; asof: strin
   const l = data.last_night;
   const count = lastNightCount(l);
   return (
-    <section id="dd-sec-last_night" className="dd-sec" aria-label="Last night" data-testid="dd-last-night">
+    <section id="dg-sec-last_night" className="dg-sec" aria-label="Last night" data-testid="dg-last-night">
       <Head section="last_night" asof={asof} extra={count} />
       {l.no_baseline ? (
-        <p className="dd-empty">No earlier night to compare.</p>
+        <p className="dg-empty">No earlier night to compare.</p>
       ) : l.cards.length === 0 ? (
-        <p className="dd-empty">Nothing changed last night.</p>
+        <p className="dg-empty">Nothing changed last night.</p>
       ) : (
         l.cards.map((c) => <CardBlock key={c.thesis_id} card={c} onSelect={onSelect} />)
       )}
@@ -319,38 +319,38 @@ function PositionRow({ p, onSelect }: { p: DigestPositionOut; onSelect: Select }
       : undefined;
   const holdPassed = p.hold.exit_by !== null && p.hold.sessions_left === null;
   return (
-    <tr data-testid="dd-pos-row" className="dd-row">
-      <td data-label="Card" className="dd-card-td">
-        <button type="button" className="dd-cardname" title={`Open ${p.thesis_name}`} onClick={() => onSelect(p.thesis_id)}>
+    <tr data-testid="dg-pos-row" className="dg-row">
+      <td data-label="Card" className="dg-card-td">
+        <button type="button" className="dg-cardname" title={`Open ${p.thesis_name}`} onClick={() => onSelect(p.thesis_id)}>
           {p.thesis_name}
         </button>
         <Marks reconstructed={p.reconstructed} ingestFresh={p.ingest_fresh} />
       </td>
       <td data-label="Name">
         {p.ticker ? (
-          <button type="button" className="dd-tk dd-tk-btn" title={`Open ${p.thesis_name} on ${p.ticker}`} onClick={() => onSelect(p.thesis_id, p.ticker)}>
+          <button type="button" className="dg-tk dg-tk-btn" title={`Open ${p.thesis_name} on ${p.ticker}`} onClick={() => onSelect(p.thesis_id, p.ticker)}>
             {p.ticker}
           </button>
         ) : (
-          <span className="dd-gray" title={p.has_position ? "the logged position names no company" : undefined}>
+          <span className="dg-gray" title={p.has_position ? "the logged position names no company" : undefined}>
             {p.has_position ? "unattributed" : "—"}
           </span>
         )}
       </td>
       <td data-label="Fill">
         <span>{fillWords(p)}</span>
-        {logged && <span className="dd-sub">{logged}</span>}
+        {logged && <span className="dg-sub">{logged}</span>}
       </td>
-      <td data-label="Since fill" className="dd-num">
+      <td data-label="Since fill" className="dg-num">
         <FigCell fig={sinceFillFig(p.since_fill)} extraSub={sinceIwm} />
       </td>
-      <td data-label="Last session" className="dd-num">
+      <td data-label="Last session" className="dg-num">
         <FigCell fig={lastSessionFig(p.last_session)} />
       </td>
-      <td data-label="Hold clock" className={holdPassed ? "dd-em" : undefined}>
+      <td data-label="Hold clock" className={holdPassed ? "dg-em" : undefined}>
         {holdWords(p.hold)}
       </td>
-      <td data-label="Risk" className={p.risk_new > 0 ? "dd-em" : undefined}>
+      <td data-label="Risk" className={p.risk_new > 0 ? "dg-em" : undefined}>
         {riskWords(p)}
       </td>
       <td data-label="Kill criteria">
@@ -358,7 +358,7 @@ function PositionRow({ p, onSelect }: { p: DigestPositionOut; onSelect: Select }
           <>
             <button
               type="button"
-              className="dd-help dd-kill-btn"
+              className="dg-help dg-kill-btn"
               title={killTitle(p)}
               aria-expanded={killOpen}
               onClick={() => setKillOpen((o) => !o)}
@@ -366,7 +366,7 @@ function PositionRow({ p, onSelect }: { p: DigestPositionOut; onSelect: Select }
               {killWords(p)}
             </button>
             {killOpen && (
-              <ul className="dd-kill-list" data-testid="dd-kill-list">
+              <ul className="dg-kill-list" data-testid="dg-kill-list">
                 {p.kill_criteria.map((k, idx) => (
                   <li key={idx}>{k}</li>
                 ))}
@@ -374,7 +374,7 @@ function PositionRow({ p, onSelect }: { p: DigestPositionOut; onSelect: Select }
             )}
           </>
         ) : (
-          <span className="dd-gray">{killWords(p)}</span>
+          <span className="dg-gray">{killWords(p)}</span>
         )}
       </td>
     </tr>
@@ -384,17 +384,17 @@ function PositionRow({ p, onSelect }: { p: DigestPositionOut; onSelect: Select }
 function Positions({ data, asof, onSelect }: { data: DailyDigestOut; asof: string; onSelect: Select }) {
   const rows = data.positions;
   return (
-    <section id="dd-sec-positions" className="dd-sec" aria-label="Positions" data-testid="dd-positions">
+    <section id="dg-sec-positions" className="dg-sec" aria-label="Positions" data-testid="dg-positions">
       <Head section="positions" asof={asof} extra={rows.length > 0 ? ` · ${plural(rows.length, "Managing card", "Managing cards")}` : null} />
       {rows.length === 0 ? (
-        <p className="dd-empty">No position logged.</p>
+        <p className="dg-empty">No position logged.</p>
       ) : (
-        <div className="dd-scroll">
-          <table className="dd-table">
+        <div className="dg-scroll">
+          <table className="dg-table">
             <thead>
               <tr>
                 {["Card", "Name", "Fill", "Since fill", "Last session", "Hold clock", "Risk", "Kill criteria"].map((h, i) => (
-                  <th key={h} className={i === 3 || i === 4 ? "dd-num" : undefined}>
+                  <th key={h} className={i === 3 || i === 4 ? "dg-num" : undefined}>
                     {h}
                   </th>
                 ))}
@@ -420,39 +420,39 @@ function Due({ data, asof, onSelect }: { data: DailyDigestOut; asof: string; onS
   const due = data.due;
   const passed = passedWords(data);
   return (
-    <section id="dd-sec-due" className="dd-sec" aria-label="Due this week" data-testid="dd-due">
+    <section id="dg-sec-due" className="dg-sec" aria-label="Due this week" data-testid="dg-due">
       <Head
         section="due"
         asof={asof}
         extra={due.items.length > 0 ? ` · ${plural(due.items.length, "item", "items")} through ${dayWord(due.end)}` : null}
       />
       {due.items.length === 0 ? (
-        <p className="dd-empty">Nothing due this week.</p>
+        <p className="dg-empty">Nothing due this week.</p>
       ) : (
-        <ul className="dd-lines">
+        <ul className="dg-lines">
           {due.items.map((i, n) => (
-            <li key={n} className="dd-li">
+            <li key={n} className="dg-li">
               <button
                 type="button"
-                className={`dd-line dd-due-line dd-due-${i.item}${i.today ? " dd-today" : ""}`}
-                data-testid="dd-due-row"
+                className={`dg-line dg-due-line dg-due-${i.item}${i.today ? " dg-today" : ""}`}
+                data-testid="dg-due-row"
                 data-kind={i.item}
                 title={`Open ${i.thesis_name}`}
                 onClick={() => onSelect(i.thesis_id)}
               >
-                <span className="dd-when">
-                  <span className="dd-due-pip" aria-hidden="true" />
+                <span className="dg-when">
+                  <span className="dg-due-pip" aria-hidden="true" />
                   {dueWhen(i, data.clock === "public")}
                 </span>
-                <span className="dd-cardcol">{i.thesis_name}</span>
-                <span className="dd-what">{dueWhat(i)}</span>
+                <span className="dg-cardcol">{i.thesis_name}</span>
+                <span className="dg-what">{dueWhat(i)}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
       {passed && (
-        <p className="dd-note" data-testid="dd-passed">
+        <p className="dg-note" data-testid="dg-passed">
           {passed}
         </p>
       )}
@@ -473,38 +473,38 @@ function BuyRow({ r, maxLogUsd, onSelect }: { r: DigestBuyRowOut; maxLogUsd: num
       ? Math.max(8, Math.min(100, (Math.log10(r.usd + 1) / maxLogUsd) * 100))
       : null;
   return (
-    <li className="dd-buy" data-testid="dd-buy-row">
-      <div className="dd-buy-main">
+    <li className="dg-buy" data-testid="dg-buy-row">
+      <div className="dg-buy-main">
         {first ? (
-          <button type="button" className="dd-tk dd-tk-btn" title={`Open ${first.thesis_name} on ${first.ticker}`} onClick={() => onSelect(first.thesis_id, first.ticker)}>
+          <button type="button" className="dg-tk dg-tk-btn" title={`Open ${first.thesis_name} on ${first.ticker}`} onClick={() => onSelect(first.thesis_id, first.ticker)}>
             {r.ticker}
           </button>
         ) : (
-          <span className="dd-tk">{r.ticker}</span>
+          <span className="dg-tk">{r.ticker}</span>
         )}
-        <span className="dd-chips">
+        <span className="dg-chips">
           {r.cards.map((c) => (
-            <button key={c.thesis_id} type="button" className="dd-chip" title={`Open ${c.thesis_name}`} onClick={() => onSelect(c.thesis_id, c.ticker)}>
+            <button key={c.thesis_id} type="button" className="dg-chip" title={`Open ${c.thesis_name}`} onClick={() => onSelect(c.thesis_id, c.ticker)}>
               {c.thesis_name}
             </button>
           ))}
         </span>
-        <span className="dd-buyer">{buyerWords(r)}</span>
-        <span className="dd-size-wrap">
-          <span className="dd-size">{sizeWords(r)}</span>
+        <span className="dg-buyer">{buyerWords(r)}</span>
+        <span className="dg-size-wrap">
+          <span className="dg-size">{sizeWords(r)}</span>
           {sizePct !== null && (
-            <span className="dd-size-bar" aria-hidden="true">
-              <span className="dd-size-fill" style={{ width: `${sizePct}%` }} />
+            <span className="dg-size-bar" aria-hidden="true">
+              <span className="dg-size-fill" style={{ width: `${sizePct}%` }} />
             </span>
           )}
         </span>
       </div>
-      <div className="dd-buy-sub">
+      <div className="dg-buy-sub">
         <span>{filedWords(r)}</span>
         {cluster && (
           <button
             type="button"
-            className="dd-word dd-cluster-btn"
+            className="dg-word dg-cluster-btn"
             title={clusterTitle(r)}
             aria-expanded={clusterOpen}
             onClick={() => setClusterOpen((o) => !o)}
@@ -512,15 +512,15 @@ function BuyRow({ r, maxLogUsd, onSelect }: { r: DigestBuyRowOut; maxLogUsd: num
             {cluster}
           </button>
         )}
-        <span className={r.triggers.length > 0 ? "dd-word" : "dd-gray"}>{triggerWords(r)}</span>
+        <span className={r.triggers.length > 0 ? "dg-word" : "dg-gray"}>{triggerWords(r)}</span>
         {r.url && (
-          <ExternalLink className="dd-src" href={r.url}>
+          <ExternalLink className="dg-src" href={r.url}>
             {r.form} {r.accession}
           </ExternalLink>
         )}
       </div>
       {clusterOpen && r.cluster && r.cluster.others.length > 0 && (
-        <ul className="dd-cluster-list" data-testid="dd-cluster-list">
+        <ul className="dg-cluster-list" data-testid="dg-cluster-list">
           {r.cluster.others.map((o, idx) => (
             <li key={idx}>
               {o.name} · filed {fmtDate(o.filed)}
@@ -538,12 +538,12 @@ function Insider({ data, asof, onSelect }: { data: DailyDigestOut; asof: string;
   const count = i.rows.length > 0 ? ` · ${plural(i.rows.length, "purchase", "purchases")}` : "";
   const maxLogUsd = i.rows.reduce((m, r) => (r.usd !== null && r.usd > 0 ? Math.max(m, Math.log10(r.usd + 1)) : m), 0);
   return (
-    <section id="dd-sec-insider" className="dd-sec" aria-label="Insider buys" data-testid="dd-insider">
+    <section id="dg-sec-insider" className="dg-sec" aria-label="Insider buys" data-testid="dg-insider">
       <Head section="insider" asof={asof} extra={`${span}${count}` || null} />
       {i.rows.length === 0 ? (
-        <p className="dd-empty">{insiderEmpty(data)}</p>
+        <p className="dg-empty">{insiderEmpty(data)}</p>
       ) : (
-        <ul className="dd-buys">
+        <ul className="dg-buys">
           {i.rows.map((r) => (
             <BuyRow key={r.key} r={r} maxLogUsd={maxLogUsd} onSelect={onSelect} />
           ))}
@@ -575,31 +575,31 @@ function TapeRow({
   const lastPct = r.last_session.status === "priced" ? r.last_session.ret_pct : null;
   const sincePct = r.since_arm.ret_pct;
   return (
-    <tr data-testid="dd-tape-row" data-cut={r.cut ?? ""} className={`dd-row${splitBefore ? " dd-tape-split" : ""}`}>
+    <tr data-testid="dg-tape-row" data-cut={r.cut ?? ""} className={`dg-row${splitBefore ? " dg-tape-split" : ""}`}>
       <td data-label="Name">
-        <button type="button" className="dd-tk dd-tk-btn" title={`Open ${r.thesis_name} on ${r.ticker}`} onClick={() => onSelect(r.thesis_id, r.ticker)}>
+        <button type="button" className="dg-tk dg-tk-btn" title={`Open ${r.thesis_name} on ${r.ticker}`} onClick={() => onSelect(r.thesis_id, r.ticker)}>
           {r.ticker}
         </button>
       </td>
-      <td data-label="Card" className="dd-card-td">
-        <button type="button" className="dd-cardname" title={`Open ${r.thesis_name}`} onClick={() => onSelect(r.thesis_id)}>
+      <td data-label="Card" className="dg-card-td">
+        <button type="button" className="dg-cardname" title={`Open ${r.thesis_name}`} onClick={() => onSelect(r.thesis_id)}>
           {r.thesis_name}
         </button>
       </td>
-      <td data-label="Last session" className="dd-num">
+      <td data-label="Last session" className="dg-num">
         <FigCell fig={lastSessionFig(r.last_session)} bar={<RetBar pct={lastPct} maxAbs={maxLast} benchPct={iwmPct} />} />
       </td>
-      <td data-label="Since arm" className="dd-num">
+      <td data-label="Since arm" className="dg-num">
         <FigCell fig={sinceArmFig(r)} bar={<RetBar pct={sincePct} maxAbs={maxSince} benchPct={r.since_arm.iwm_pct} />} />
       </td>
       <td data-label="Armed">
         <span>{r.arm_night ? fmtDate(r.arm_night) : "—"}</span>
         {r.arm_reconstructed && (
-          <span className="dd-mark" title={RECONSTRUCTED_TITLE}>
+          <span className="dg-mark" title={RECONSTRUCTED_TITLE}>
             R
           </span>
         )}
-        <span className="dd-sub" title="sessions since the arm night, then the sessions left in the entry window">
+        <span className="dg-sub" title="sessions since the arm night, then the sessions left in the entry window">
           {clockWords(r)}
         </span>
       </td>
@@ -621,30 +621,30 @@ function Tape({ data, asof, onSelect }: { data: DailyDigestOut; asof: string; on
   );
   const firstFallIdx = shown.findIndex((r, idx) => idx > 0 && r.cut === "fall" && shown[idx - 1].cut !== "fall");
   return (
-    <section id="dd-sec-tape" className="dd-sec" aria-label="The tape" data-testid="dd-tape">
+    <section id="dg-sec-tape" className="dg-sec" aria-label="The tape" data-testid="dg-tape">
       <Head section="tape" asof={asof} extra={tape.rows.length > 0 ? ` · ${plural(tape.counts.names, "armed name", "armed names")}` : null} />
       {tape.rows.length === 0 ? (
-        <p className="dd-empty">No armed name.</p>
+        <p className="dg-empty">No armed name.</p>
       ) : (
         <>
-          <p className="dd-note" data-testid="dd-tape-note">
+          <p className="dg-note" data-testid="dg-tape-note">
             {tapeNote(tape)}
           </p>
           {extra > 0 && (
-            <label className="dd-check" title="Add the armed names between the largest rises and falls, in the same order">
+            <label className="dg-check" title="Add the armed names between the largest rises and falls, in the same order">
               <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
-              Show every armed name <span className="dd-n">{showAll ? "" : `+${extra.toLocaleString("en-US")}`}</span>
+              Show every armed name <span className="dg-n">{showAll ? "" : `+${extra.toLocaleString("en-US")}`}</span>
             </label>
           )}
           {shown.length === 0 ? (
-            <p className="dd-empty">No armed name has a last-session return.</p>
+            <p className="dg-empty">No armed name has a last-session return.</p>
           ) : (
-            <div className="dd-scroll">
-              <table className="dd-table">
+            <div className="dg-scroll">
+              <table className="dg-table">
                 <thead>
                   <tr>
                     {["Name", "Card", "Last session", "Since arm", "Armed"].map((h, i) => (
-                      <th key={h} className={i === 2 || i === 3 ? "dd-num" : undefined}>
+                      <th key={h} className={i === 2 || i === 3 ? "dg-num" : undefined}>
                         {h}
                       </th>
                     ))}
@@ -680,9 +680,9 @@ function Forming({ data, asof, onSelect }: { data: DailyDigestOut; asof: string;
   const f = data.forming;
   const w = formingWords(f);
   return (
-    <section id="dd-sec-forming" className="dd-sec dd-forming-sec" aria-label="Forming" data-testid="dd-forming">
+    <section id="dg-sec-forming" className="dg-sec dg-forming-sec" aria-label="Forming" data-testid="dg-forming">
       <Head section="forming" asof={asof} />
-      <p className="dd-forming">
+      <p className="dg-forming">
         <span>{w.warming}</span>
         {w.turned && (
           <>
@@ -691,16 +691,16 @@ function Forming({ data, asof, onSelect }: { data: DailyDigestOut; asof: string;
             {f.key_turned.map((k, i) => (
               <span key={k.thesis_id}>
                 {i > 0 && ", "}
-                <button type="button" className="dd-chip" title={`Open ${k.thesis_name}`} onClick={() => onSelect(k.thesis_id)}>
+                <button type="button" className="dg-chip" title={`Open ${k.thesis_name}`} onClick={() => onSelect(k.thesis_id)}>
                   {k.thesis_name}
                 </button>{" "}
-                <span className="dd-sub">({k.labels.join(", ")})</span>
+                <span className="dg-sub">({k.labels.join(", ")})</span>
               </span>
             ))}
           </>
         )}
         {" · "}
-        <span className="dd-gray">{w.incubating}</span>
+        <span className="dg-gray">{w.incubating}</span>
       </p>
     </section>
   );
@@ -721,16 +721,16 @@ export default function DailyDigest({ asof, onSelectThesis }: DashboardProps) {
   const stale = q.isFetching && data.asof !== asof;
   const after = afterNightNote(data.nights);
   return (
-    <div className="dd">
+    <div className="dg">
       <RecordStartNote empty={data.nights.latest === null} />
-      <p className="dd-framing" data-testid="dd-framing">
+      <p className="dg-framing" data-testid="dg-framing">
         {FRAMING}
       </p>
-      <p className="dd-night" data-testid="dd-night">
+      <p className="dg-night" data-testid="dg-night">
         {nightsWords(data.nights)}
       </p>
       {after && (
-        <p className="dd-after" data-testid="dd-after">
+        <p className="dg-after" data-testid="dg-after">
           {after}
         </p>
       )}
@@ -744,14 +744,14 @@ export default function DailyDigest({ asof, onSelectThesis }: DashboardProps) {
       <Tape data={data} asof={asof} onSelect={onSelectThesis} />
       <Forming data={data} asof={asof} onSelect={onSelectThesis} />
 
-      <div className="dd-foot">
+      <div className="dg-foot">
         {workLines(data).map((line, i) => (
-          <div key={i} className="dash-note dd-work" data-testid="dd-work">
+          <div key={i} className="dash-note dg-work" data-testid="dg-work">
             {line}
           </div>
         ))}
         <FlaggedNote flagged={data.flagged} title={flaggedRule("their price cells read the flag's reason. They keep their lines.")} />
-        <ul className="dash-note dd-limits">
+        <ul className="dash-note dg-limits">
           {LIMITS.map((l) => (
             <li key={l}>{l}</li>
           ))}

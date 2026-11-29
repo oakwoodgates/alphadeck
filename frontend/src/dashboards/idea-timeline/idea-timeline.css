@@ -18,11 +18,11 @@
 .it-work { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); line-height: 1.5; }
 
 /* the state colors, once: every swatch, chip and segment reads --st */
-.st-incub { --st: var(--incub); }
-.st-warm { --st: var(--warm); }
-.st-armed { --st: var(--armed); }
-.st-manage { --st: var(--manage); }
-.st-none, .st-other { --st: var(--txt-4); }
+.it .st-incub { --st: var(--incub); }
+.it .st-warm { --st: var(--warm); }
+.it .st-armed { --st: var(--armed); }
+.it .st-manage { --st: var(--manage); }
+.it .st-none, .it .st-other { --st: var(--txt-4); }
 
 .it-meta-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
 .it-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 10.5px; color: var(--txt-3); }

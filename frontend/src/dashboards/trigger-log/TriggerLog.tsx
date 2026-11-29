@@ -91,27 +91,27 @@ const COLUMNS: readonly { key: string; label: string; sortKey?: SortKey }[] = [
 function StateCell({ row }: { row: Row }) {
   const p = statePair(row);
   const word = (s: string) => (
-    <span className={`tl-st ${STATE_CLASS[s] ?? ""}`}>{STATE_LABEL[s] ?? s}</span>
+    <span className={`tlog-st ${STATE_CLASS[s] ?? ""}`}>{STATE_LABEL[s] ?? s}</span>
   );
   return (
-    <div role="cell" className="tl-c tl-c-state" data-label="state" aria-label={statePairWords(p)}>
+    <div role="cell" className="tlog-c tlog-c-state" data-label="state" aria-label={statePairWords(p)}>
       {p.kind === "new" && (
         <>
-          <span className="tl-quiet">new card</span> {word(p.to)}
+          <span className="tlog-quiet">new card</span> {word(p.to)}
         </>
       )}
       {p.kind === "moved" && (
         <>
-          {word(p.from)} <span className="tl-arrow">→</span> {word(p.to)}
+          {word(p.from)} <span className="tlog-arrow">→</span> {word(p.to)}
         </>
       )}
       {p.kind === "same" && word(p.to)}
       {p.kind === "unknown-before" && (
         <>
-          <span className="tl-quiet" title="the row before this night could not be read">
+          <span className="tlog-quiet" title="the row before this night could not be read">
             ?
           </span>{" "}
-          <span className="tl-arrow">→</span> {word(p.to)}
+          <span className="tlog-arrow">→</span> {word(p.to)}
         </>
       )}
     </div>
@@ -122,27 +122,27 @@ function SinceCell({ row }: { row: Row }) {
   const s = row.since;
   if (s.status === "flagged") {
     return (
-      <div role="cell" className="tl-c tl-c-since" title={s.reason ?? undefined}>
-        <span className="tl-quiet">flagged: {s.reason}</span>
+      <div role="cell" className="tlog-c tlog-c-since" title={s.reason ?? undefined}>
+        <span className="tlog-quiet">flagged: {s.reason}</span>
       </div>
     );
   }
   if (s.status === "unpriced") {
     return (
-      <div role="cell" className="tl-c tl-c-since">
-        <span className="tl-quiet">unpriced</span>
+      <div role="cell" className="tlog-c tlog-c-since">
+        <span className="tlog-quiet">unpriced</span>
       </div>
     );
   }
   return (
     <div
       role="cell"
-      className="tl-c tl-c-since"
+      className="tlog-c tlog-c-since"
       title={`as-traded close ${fmtDate(s.entry_date)} → ${fmtDate(s.end_date)}`}
     >
-      <span className={`tl-ret ${tone(s.ret)}`}>{pct(s.ret)}</span>
+      <span className={`tlog-ret ${tone(s.ret)}`}>{pct(s.ret)}</span>
       {s.bench_ret != null && (
-        <span className="tl-bench" title={`IWM over the same two dates, ${fmtDate(s.entry_date)} → ${fmtDate(s.end_date)}`}>
+        <span className="tlog-bench" title={`IWM over the same two dates, ${fmtDate(s.entry_date)} → ${fmtDate(s.end_date)}`}>
           {" "}
           IWM {pct(s.bench_ret)}
         </span>
@@ -168,57 +168,57 @@ function TriggerRow({
   const hasDetails = row.label_changes > 0 || sourceDetails.length > 0;
   return (
     <>
-      <div role="row" className={`tl-row${row.newest ? " newest" : ""}`} data-testid="tl-row" data-role={row.role}>
-        <div role="cell" className="tl-c tl-c-night" title={row.recorded_on}>
+      <div role="row" className={`tlog-row${row.newest ? " newest" : ""}`} data-testid="tlog-row" data-role={row.role}>
+        <div role="cell" className="tlog-c tlog-c-night" title={row.recorded_on}>
           {fmtDate(row.recorded_on)}
           {row.reconstructed && (
-            <span className="tl-rc" title={RECONSTRUCTED_TITLE} aria-label="reconstructed night">
+            <span className="tlog-rc" title={RECONSTRUCTED_TITLE} aria-label="reconstructed night">
               †
             </span>
           )}
         </div>
-        <div role="cell" className="tl-c tl-c-fired" data-label="fired" title={row.event_date ?? "no fire date stated"}>
-          {row.event_date ? fmtDate(row.event_date) : <span className="tl-quiet">undated</span>}
-          {note && <span className="tl-note">{note}</span>}
+        <div role="cell" className="tlog-c tlog-c-fired" data-label="fired" title={row.event_date ?? "no fire date stated"}>
+          {row.event_date ? fmtDate(row.event_date) : <span className="tlog-quiet">undated</span>}
+          {note && <span className="tlog-note">{note}</span>}
         </div>
-        <div role="cell" className="tl-c tl-c-tk">
+        <div role="cell" className="tlog-c tlog-c-tk">
           <button
             type="button"
-            className="tl-tk"
+            className="tlog-tk"
             title={`Open ${row.thesis_name}${row.ticker ? ` on ${row.ticker}` : ""}`}
             onClick={() => onSelectThesis(row.thesis_id, row.ticker ?? row.security_id)}
           >
             {row.ticker ?? "—"}
           </button>
         </div>
-        <div role="cell" className="tl-c tl-c-card" title={row.thesis_name}>
+        <div role="cell" className="tlog-c tlog-c-card" title={row.thesis_name}>
           <button
             type="button"
-            className="tl-chip tl-chip-btn"
+            className="tlog-chip tlog-chip-btn"
             aria-label={`Open ${row.thesis_name} in the Cockpit`}
             onClick={() => onSelectThesis(row.thesis_id)}
           >
             {row.thesis_name}
           </button>
         </div>
-        <div role="cell" className="tl-c tl-c-kind">
-          <span className="tl-role" role="img" aria-label={ROLE_LABEL[row.role]} title={ROLE_LABEL[row.role]}>
+        <div role="cell" className="tlog-c tlog-c-kind">
+          <span className="tlog-role" role="img" aria-label={ROLE_LABEL[row.role]} title={ROLE_LABEL[row.role]}>
             {ROLE_GLYPH[row.role]}
           </span>{" "}
           {kindWords(row.kind)}
         </div>
-        <div role="cell" className="tl-c tl-c-turns" data-label="turns">
+        <div role="cell" className="tlog-c tlog-c-turns" data-label="turns">
           {turnsWords(row)}
         </div>
-        <div role="cell" className="tl-c tl-c-grade" data-label="grade">
-          {grade ?? <span className="tl-quiet">—</span>}
+        <div role="cell" className="tlog-c tlog-c-grade" data-label="grade">
+          {grade ?? <span className="tlog-quiet">—</span>}
         </div>
-        <div role="cell" className="tl-c tl-c-label" title={labelTitle(row)}>
+        <div role="cell" className="tlog-c tlog-c-label" title={labelTitle(row)}>
           {row.label}
         </div>
-        <div role="cell" className="tl-c tl-c-src" data-label="source">
+        <div role="cell" className="tlog-c tlog-c-src" data-label="source">
           {row.sources.length === 0 ? (
-            <span className="tl-quiet" title="no source stated">
+            <span className="tlog-quiet" title="no source stated">
               —
             </span>
           ) : (
@@ -227,7 +227,7 @@ function TriggerRow({
               return v.href ? (
                 <ExternalLink
                   key={i}
-                  className="tl-link"
+                  className="tlog-link"
                   href={v.href}
                   title={v.title}
                   ariaLabel={`Open ${row.ticker ?? "the name"} source ${s.ref ?? s.source}`}
@@ -235,7 +235,7 @@ function TriggerRow({
                   {v.text}
                 </ExternalLink>
               ) : (
-                <span key={i} className="tl-bar" title={v.title}>
+                <span key={i} className="tlog-bar" title={v.title}>
                   {v.text}
                 </span>
               );
@@ -244,7 +244,7 @@ function TriggerRow({
           {hasDetails && (
             <button
               type="button"
-              className="tl-det-btn"
+              className="tlog-det-btn"
               aria-expanded={expanded}
               aria-label={`${expanded ? "Hide" : "Show"} details for ${row.ticker ?? row.thesis_name}`}
               onClick={onToggleExpand}
@@ -254,22 +254,22 @@ function TriggerRow({
           )}
         </div>
         <StateCell row={row} />
-        <div role="cell" className={`tl-c tl-c-live${row.live === true ? " on" : ""}`}>
+        <div role="cell" className={`tlog-c tlog-c-live${row.live === true ? " on" : ""}`}>
           {liveWords(row)}
         </div>
-        <div role="cell" className="tl-c tl-c-sess" data-label="sessions" title="sessions between the entry bar and the as-of, on IWM's calendar">
+        <div role="cell" className="tlog-c tlog-c-sess" data-label="sessions" title="sessions between the entry bar and the as-of, on IWM's calendar">
           {row.sessions_since ?? "—"}
         </div>
         <SinceCell row={row} />
       </div>
       {expanded && hasDetails && (
-        <div className="tl-det" data-testid="tl-row-detail">
+        <div className="tlog-det" data-testid="tlog-row-detail">
           {row.label_changes > 0 && (
             <div>Label changed {plural(row.label_changes, "time", "times")} after the first night</div>
           )}
           {sourceDetails.map((s, i) => (
             <div key={i}>
-              <span className="tl-det-src">
+              <span className="tlog-det-src">
                 {s.source}
                 {s.ref ? ` · ${s.ref}` : ""}:
               </span>{" "}
@@ -327,29 +327,29 @@ function WeeklyStrip({
       : "Hover a week to inspect, click to filter";
 
   return (
-    <div className="tl-weekly" data-testid="tl-weekly">
-      <div className="tl-wk-head">
-        <span className="tl-wk-title">Weekly counts</span>
-        <span className="tl-wk-meta">
+    <div className="tlog-weekly" data-testid="tlog-weekly">
+      <div className="tlog-wk-head">
+        <span className="tlog-wk-title">Weekly counts</span>
+        <span className="tlog-wk-meta">
           {roleWords(totalEntry, totalRisk)} · {plural(weeks.length, "week", "weeks")}
         </span>
       </div>
-      <div className={`tl-wk-read${hovered || activeWeek ? " active" : ""}`} aria-live="polite">
+      <div className={`tlog-wk-read${hovered || activeWeek ? " active" : ""}`} aria-live="polite">
         {readout}
       </div>
       <svg
-        className="tl-wk-svg"
+        className="tlog-wk-svg"
         viewBox={`0 0 ${WK_W} ${WK_H}`}
         preserveAspectRatio="xMinYMid meet"
         role="img"
         aria-label="Weekly trigger counts"
         onMouseLeave={() => setHoverWeek(null)}
       >
-        <line className="tl-wk-axis" x1={padL} x2={WK_W - padR} y1={WK_BASE} y2={WK_BASE} />
-        <text className="tl-wk-tick" x={padL} y={39} textAnchor="start">
+        <line className="tlog-wk-axis" x1={padL} x2={WK_W - padR} y1={WK_BASE} y2={WK_BASE} />
+        <text className="tlog-wk-tick" x={padL} y={39} textAnchor="start">
           {fmtDate(weeks[0].week)}
         </text>
-        <text className="tl-wk-tick" x={WK_W - padR} y={39} textAnchor="end">
+        <text className="tlog-wk-tick" x={WK_W - padR} y={39} textAnchor="end">
           {fmtDate(weeks[weeks.length - 1].week)}
         </text>
         {weeks.map((w, i) => {
@@ -363,16 +363,16 @@ function WeeklyStrip({
           return (
             <g
               key={w.week}
-              className={`tl-wk-bar${hoverWeek === w.week || isOn ? " hi" : ""}${isDim ? " dim" : ""}`}
+              className={`tlog-wk-bar${hoverWeek === w.week || isOn ? " hi" : ""}${isDim ? " dim" : ""}`}
               onMouseEnter={() => setHoverWeek(w.week)}
               onClick={() => onPickWeek(isOn ? "" : w.week)}
             >
-              <rect className="tl-wk-hit" x={cx - step / 2} y={2} width={step} height={WK_BASE} />
+              <rect className="tlog-wk-hit" x={cx - step / 2} y={2} width={step} height={WK_BASE} />
               {riskH > 0 && (
-                <rect className="tl-wk-risk" x={cx - barW / 2} y={WK_BASE - entryH - riskH} width={barW} height={riskH} rx={1} />
+                <rect className="tlog-wk-risk" x={cx - barW / 2} y={WK_BASE - entryH - riskH} width={barW} height={riskH} rx={1} />
               )}
               {entryH > 0 && (
-                <rect className="tl-wk-entry" x={cx - barW / 2} y={WK_BASE - entryH} width={barW} height={entryH} rx={1} />
+                <rect className="tlog-wk-entry" x={cx - barW / 2} y={WK_BASE - entryH} width={barW} height={entryH} rx={1} />
               )}
             </g>
           );
@@ -405,17 +405,17 @@ function Chips({
   if (values.length < 2) return null;
   const counts = facetCounts(rows, filters, dim);
   return (
-    <div className="tl-seg" role="group" aria-label={label}>
-      <span className="tl-seg-label">{label}</span>
+    <div className="tlog-seg" role="group" aria-label={label}>
+      <span className="tlog-seg-label">{label}</span>
       {values.map((v) => (
         <button
           key={v}
           type="button"
-          className={`tl-chipbtn${selected.has(v) ? " on" : ""}`}
+          className={`tlog-chipbtn${selected.has(v) ? " on" : ""}`}
           aria-pressed={selected.has(v)}
           onClick={() => onToggle(v)}
         >
-          {text(v)} <span className="tl-n">{counts.get(v) ?? 0}</span>
+          {text(v)} <span className="tlog-n">{counts.get(v) ?? 0}</span>
         </button>
       ))}
     </div>
@@ -427,9 +427,9 @@ function NamesNote({ unpriced, flagged }: { unpriced: TriggerLogNameOut[]; flagg
   if (unpriced.length === 0 && flagged.length === 0) return null;
   const who = (n: TriggerLogNameOut) => n.ticker ?? n.security_id;
   return (
-    <div className="dash-note tl-work">
-      <button type="button" className="tl-fold" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span className="tl-chev" aria-hidden="true">
+    <div className="dash-note tlog-work">
+      <button type="button" className="tlog-fold" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="tlog-chev" aria-hidden="true">
           {open ? "▾" : "▸"}
         </span>
         {[
@@ -440,7 +440,7 @@ function NamesNote({ unpriced, flagged }: { unpriced: TriggerLogNameOut[]; flagg
           .join(" · ")}
       </button>
       {open && (
-        <ul className="tl-names">
+        <ul className="tlog-names">
           {unpriced.map((n) => (
             <li key={`u-${n.security_id}`}>
               {who(n)}: unpriced
@@ -500,15 +500,15 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
   ];
 
   return (
-    <div className="tl">
-      <div className="tl-controls">
-        <div className="tl-seg" role="group" aria-label="Window">
-          <span className="tl-seg-label">Window</span>
+    <div className="tlog">
+      <div className="tlog-controls">
+        <div className="tlog-seg" role="group" aria-label="Window">
+          <span className="tlog-seg-label">Window</span>
           {DAYS_OPTIONS.map((o) => (
             <button
               key={o.value}
               type="button"
-              className={`tl-chipbtn${days === o.value ? " on" : ""}`}
+              className={`tlog-chipbtn${days === o.value ? " on" : ""}`}
               aria-pressed={days === o.value}
               onClick={() => setDays(o.value)}
             >
@@ -516,8 +516,8 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
             </button>
           ))}
         </div>
-        <div className="tl-seg" role="group" aria-label="Load">
-          <span className="tl-seg-label">Load</span>
+        <div className="tlog-seg" role="group" aria-label="Load">
+          <span className="tlog-seg-label">Load</span>
           {ROLE_OPTIONS.map((o) => {
             const otherHint =
               data &&
@@ -529,7 +529,7 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
               <button
                 key={o.value}
                 type="button"
-                className={`tl-chipbtn${role === o.value ? " on" : ""}`}
+                className={`tlog-chipbtn${role === o.value ? " on" : ""}`}
                 aria-pressed={role === o.value}
                 title={`${o.title}${otherHint}`}
                 onClick={() => setRole(o.value)}
@@ -539,13 +539,13 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
             );
           })}
         </div>
-        <div className="tl-seg" role="group" aria-label="Group by">
-          <span className="tl-seg-label">Group</span>
+        <div className="tlog-seg" role="group" aria-label="Group by">
+          <span className="tlog-seg-label">Group</span>
           {GROUP_BYS.map((g) => (
             <button
               key={g.key}
               type="button"
-              className={`tl-chipbtn${groupBy === g.key ? " on" : ""}`}
+              className={`tlog-chipbtn${groupBy === g.key ? " on" : ""}`}
               aria-pressed={groupBy === g.key}
               onClick={() => setGroupBy(g.key)}
             >
@@ -568,13 +568,13 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
             activeWeek={filters.week ?? ""}
             onPickWeek={(week) => setFilters((f) => ({ ...f, week }))}
           />
-          <div className="tl-filters">
+          <div className="tlog-filters">
             {rows.length > 1 && (
-              <label className="tl-field">
-                <span className="tl-seg-label">Search</span>
+              <label className="tlog-field">
+                <span className="tlog-seg-label">Search</span>
                 <input
                   type="search"
-                  className="tl-search"
+                  className="tlog-search"
                   aria-label="Find ticker or label"
                   placeholder="Ticker or label"
                   value={filters.text ?? ""}
@@ -610,10 +610,10 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
               onToggle={(v) => setFilters((f) => ({ ...f, grades: toggled(f.grades, v as GradeKey) }))}
             />
             {cards.length > 1 && (
-              <label className="tl-field">
-                <span className="tl-seg-label">Card</span>
+              <label className="tlog-field">
+                <span className="tlog-seg-label">Card</span>
                 <select
-                  className="tl-select"
+                  className="tlog-select"
                   aria-label="Card"
                   value={filters.card}
                   onChange={(e) => setFilters((f) => ({ ...f, card: e.target.value }))}
@@ -633,21 +633,21 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
                   <button
                     key={t.key}
                     type="button"
-                    className={`tl-chipbtn${filters[t.key] ? " on" : ""}`}
+                    className={`tlog-chipbtn${filters[t.key] ? " on" : ""}`}
                     aria-pressed={filters[t.key]}
                     title={t.title}
                     onClick={() => setFilters((f) => ({ ...f, [t.key]: !f[t.key] }))}
                   >
-                    {t.label} <span className="tl-n">{toggleCount(rows, filters, t.key)}</span>
+                    {t.label} <span className="tlog-n">{toggleCount(rows, filters, t.key)}</span>
                   </button>
                 ),
             )}
             {filtering && (
               <>
-                <span className="tl-n tl-showing">
+                <span className="tlog-n tlog-showing">
                   {filtered.length.toLocaleString("en-US")} of {rows.length.toLocaleString("en-US")}
                 </span>
-                <button type="button" className="tl-clear" onClick={() => setFilters(DEFAULT_FILTERS)}>
+                <button type="button" className="tlog-clear" onClick={() => setFilters(DEFAULT_FILTERS)}>
                   clear filters
                 </button>
               </>
@@ -655,32 +655,32 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
           </div>
 
           {data.counts.cards_counted === 0 ? (
-            <div className="dash-note tl-empty">No card existed by this as-of.</div>
+            <div className="dash-note tlog-empty">No card existed by this as-of.</div>
           ) : rows.length === 0 ? (
-            <div className="dash-note tl-empty">{emptyWords(data)}</div>
+            <div className="dash-note tlog-empty">{emptyWords(data)}</div>
           ) : filtered.length === 0 ? (
-            <div className="dash-note tl-empty">No trigger passes the filters.</div>
+            <div className="dash-note tlog-empty">No trigger passes the filters.</div>
           ) : (
-            <div className="tl-scroll">
-              <div className="tl-table" role="table" aria-label="Triggers">
-                <div className="tl-head" role="row">
+            <div className="tlog-scroll">
+              <div className="tlog-table" role="table" aria-label="Triggers">
+                <div className="tlog-head" role="row">
                   {COLUMNS.map((c) => {
                     const isSorted = c.sortKey != null && sort.key === c.sortKey;
                     return (
                       <div
                         key={c.key}
                         role="columnheader"
-                        className={`tl-h tl-c-${c.key}`}
+                        className={`tlog-h tlog-c-${c.key}`}
                         aria-sort={isSorted ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}
                       >
                         {c.sortKey ? (
                           <button
                             type="button"
-                            className={`tl-sort${isSorted ? " on" : ""}`}
+                            className={`tlog-sort${isSorted ? " on" : ""}`}
                             onClick={() => setSort((s) => nextSort(s, c.sortKey!))}
                           >
                             {c.label}
-                            {isSorted && <span className="tl-sort-arr">{sort.dir === "asc" ? " ↑" : " ↓"}</span>}
+                            {isSorted && <span className="tlog-sort-arr">{sort.dir === "asc" ? " ↑" : " ↓"}</span>}
                           </button>
                         ) : (
                           c.label
@@ -693,11 +693,11 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
                   const isFolded = collapsed.has(g.key);
                   return (
                     <div key={g.key} role="rowgroup" aria-label={g.label}>
-                      <div className="tl-gh" role="row">
-                        <div role="columnheader" aria-colspan={COLUMNS.length} className="tl-gh-cell">
+                      <div className="tlog-gh" role="row">
+                        <div role="columnheader" aria-colspan={COLUMNS.length} className="tlog-gh-cell">
                           <button
                             type="button"
-                            className="tl-gfold"
+                            className="tlog-gfold"
                             aria-expanded={!isFolded}
                             aria-label={`${isFolded ? "Expand" : "Collapse"} ${g.label}`}
                             onClick={() => setCollapsed((s) => toggled(s, g.key))}
@@ -707,18 +707,18 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
                           {g.thesisId ? (
                             <button
                               type="button"
-                              className="tl-cardname"
+                              className="tlog-cardname"
                               title={`Open ${g.label} in the Cockpit`}
                               onClick={() => onSelectThesis(g.thesisId as string)}
                             >
                               {g.label}
                             </button>
                           ) : (
-                            <span className="tl-gname" title={groupBy === "week" ? g.key : undefined}>
+                            <span className="tlog-gname" title={groupBy === "week" ? g.key : undefined}>
                               {g.label}
                             </span>
                           )}
-                          <span className="tl-n">{roleWords(g.entry, g.risk)}</span>
+                          <span className="tlog-n">{roleWords(g.entry, g.risk)}</span>
                         </div>
                       </div>
                       {!isFolded &&
@@ -739,14 +739,14 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
           )}
 
           {workLines(data, filtered.length, filtering).map((line, i) => (
-            <div key={i} className="dash-note tl-work">
+            <div key={i} className="dash-note tlog-work">
               {line}
             </div>
           ))}
           <NamesNote unpriced={data.unpriced} flagged={data.flagged} />
-          <div className="dash-note tl-work">{cacheWords(data)}</div>
-          <div className="dash-note tl-work tl-fixed">{NO_AGGREGATE}</div>
-          <ul className="dash-note tl-limits">
+          <div className="dash-note tlog-work">{cacheWords(data)}</div>
+          <div className="dash-note tlog-work tlog-fixed">{NO_AGGREGATE}</div>
+          <ul className="dash-note tlog-limits">
             {LIMITS.map((l) => (
               <li key={l}>{l}</li>
             ))}

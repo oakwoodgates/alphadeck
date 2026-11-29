@@ -160,7 +160,7 @@ export default function ReadThrough({ asof, onSelectThesis }: DashboardProps) {
   const roster = rosterWords(data.roster_fallback_cards);
 
   return (
-    <div className="rt">
+    <div className="rt-page">
       {data.rows.length > 0 && (
         <>
           <div className="rt-tabs" role="tablist" aria-label="Roles">

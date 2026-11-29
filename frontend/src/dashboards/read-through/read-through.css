@@ -5,7 +5,7 @@
    columns tint their sign with the app's --pos / --neg mixed well toward gray, a flagged price history grays its
    cells. Colors are the app's tokens only. */
 
-.rt {
+.rt-page {
   display: flex;
   flex-direction: column;
   gap: 8px;

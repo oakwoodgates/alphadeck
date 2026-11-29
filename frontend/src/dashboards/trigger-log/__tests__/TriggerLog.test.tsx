@@ -35,9 +35,9 @@ function show(data: TriggerLogOut = page(), asof = "2026-10-28") {
   return render(<TriggerLog asof={asof} onSelectThesis={select} />);
 }
 
-const rows = () => screen.getAllByTestId("tl-row");
+const rows = () => screen.getAllByTestId("tlog-row");
 const rowFor = (label: RegExp | string) => {
-  const el = screen.getByText(label).closest("[data-testid=tl-row]");
+  const el = screen.getByText(label).closest("[data-testid=tlog-row]");
   if (!el) throw new Error(`no row for ${String(label)}`);
   return el as HTMLElement;
 };
@@ -56,7 +56,7 @@ describe("the tape", () => {
     expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Week of Oct 26", "Week of Oct 19"]);
     expect(within(groups[0]).getByText("2 entry triggers")).toBeInTheDocument();
     expect(within(groups[1]).getByText("1 entry trigger · 1 risk signal")).toBeInTheDocument();
-    expect(within(groups[1]).getAllByTestId("tl-row")).toHaveLength(2);
+    expect(within(groups[1]).getAllByTestId("tlog-row")).toHaveLength(2);
   });
 
   it("draws every column of a row", () => {
@@ -76,7 +76,7 @@ describe("the tape", () => {
     expect(edgar).toHaveAttribute("title", "form4 · 0000876543-26-000010\nshares: 1000");
     expect(r.getByLabelText("new card · warming")).toBeInTheDocument(); // state: the card's first row
     expect(r.getByText("live")).toBeInTheDocument();
-    expect(r.getByText("0.0%", { selector: ".tl-ret" })).toBeInTheDocument(); // since
+    expect(r.getByText("0.0%", { selector: ".tlog-ret" })).toBeInTheDocument(); // since
   });
 
   it("words the state pair: a move between the nights, an unchanged state as one state", () => {
@@ -89,9 +89,9 @@ describe("the tape", () => {
     show();
     const r = within(rowFor(/Volume-backed breakout/));
     const ret = r.getByText("-4.2%");
-    expect(ret).toHaveClass("tl-ret", "neg");
+    expect(ret).toHaveClass("tlog-ret", "neg");
     expect(r.getByText(/IWM \+1.0%/)).toBeInTheDocument();
-    expect(r.getByText("1").closest(".tl-c-sess")).toBeInTheDocument();
+    expect(r.getByText("1").closest(".tlog-c-sess")).toBeInTheDocument();
   });
 
   it("keeps a flagged, an unpriced, a lapsed and an unreadable-card row and says why", () => {
@@ -104,7 +104,7 @@ describe("the tape", () => {
     expect(unpriced.getByText("unpriced")).toBeInTheDocument();
     expect(unpriced.getByText("undated")).toBeInTheDocument();
     expect(unpriced.getByText("bar Oct 19")).toHaveAttribute("title", expect.stringContaining("return: 0.04"));
-    expect(unpriced.getByText("—", { selector: ".tl-c-live" })).toBeInTheDocument(); // liveness unknown
+    expect(unpriced.getByText("—", { selector: ".tlog-c-live" })).toBeInTheDocument(); // liveness unknown
   });
 
   it("marks a reconstructed night with a dagger and its explanation", () => {
@@ -218,7 +218,7 @@ describe("the filters", () => {
     show();
     await userEvent.click(chip(/^risk signal/));
     await userEvent.click(chip(/^Live only/)); // the one risk row lapsed
-    expect(screen.queryAllByTestId("tl-row")).toHaveLength(0);
+    expect(screen.queryAllByTestId("tlog-row")).toHaveLength(0);
     expect(screen.getByText("No trigger passes the filters.")).toBeInTheDocument();
   });
 
@@ -303,7 +303,7 @@ describe("the role loaded", () => {
   it("keeps the previous view up and says it is reading while another role loads", () => {
     h.useTriggerLog.mockReturnValue(ok(page(), { isFetching: true })); // the data is for both; the page asks entry
     render(<TriggerLog asof="2026-10-28" onSelectThesis={select} />);
-    expect(screen.getAllByTestId("tl-row")).toHaveLength(4);
+    expect(screen.getAllByTestId("tlog-row")).toHaveLength(4);
     expect(screen.getByText(/Reading the recorded calls/)).toBeInTheDocument();
   });
 });
@@ -389,7 +389,7 @@ describe("the empty, slow and failed states", () => {
   it("keeps the previous view up and says it is reading while another as-of loads", () => {
     h.useTriggerLog.mockReturnValue(ok(page(), { isFetching: true }));
     render(<TriggerLog asof="2026-10-21" onSelectThesis={select} />); // the data is for Oct 28
-    expect(screen.getAllByTestId("tl-row")).toHaveLength(4);
+    expect(screen.getAllByTestId("tlog-row")).toHaveLength(4);
     expect(screen.getByText(/Reading the recorded calls/)).toBeInTheDocument();
   });
 });
@@ -399,28 +399,28 @@ describe("the sheet", () => {
   const css = readFileSync(join(HERE, "..", "trigger-log.css"), "utf8");
 
   it("sticks the column header and the group headers under it", () => {
-    expect(css).toMatch(/\.tl-head\s*\{[^}]*position: sticky;[^}]*top: 0/);
-    expect(css).toMatch(/\.tl-gh\s*\{[^}]*position: sticky;[^}]*top: 26px/);
+    expect(css).toMatch(/\.tlog-head\s*\{[^}]*position: sticky;[^}]*top: 0/);
+    expect(css).toMatch(/\.tlog-gh\s*\{[^}]*position: sticky;[^}]*top: 26px/);
   });
 
   it("tones only the signed since-return, with the app's sign tone mixed 55% into gray", () => {
     expect(css).toContain("--tl-pos: color-mix(in srgb, var(--pos) 55%, var(--txt-3))");
     expect(css).toContain("--tl-neg: color-mix(in srgb, var(--neg) 55%, var(--txt-3))");
-    expect(css).toMatch(/\.tl-ret\.pos\s*\{\s*color: var\(--tl-pos\)/);
+    expect(css).toMatch(/\.tlog-ret\.pos\s*\{\s*color: var\(--tl-pos\)/);
     // the sign tokens appear nowhere else
     expect(css.match(/--tl-pos|--tl-neg/g)?.length).toBe(4);
   });
 
   it("has ONE accent, on the as-of's own night", () => {
     expect(css.match(/--tl-accent/g)?.length).toBe(3); // its definition and its two uses
-    expect(css).toMatch(/\.tl-row\.newest\s*\{[^}]*border-left-color: var\(--tl-accent\)/);
+    expect(css).toMatch(/\.tlog-row\.newest\s*\{[^}]*border-left-color: var\(--tl-accent\)/);
   });
 
   it("folds the source and state columns under the row on a phone", () => {
     const phone = css.slice(css.indexOf("@media (max-width: 760px)"));
     expect(phone).toMatch(/grid-template-areas:[^;]*"src src state state"/);
-    expect(phone).toContain(".tl-c-src { grid-area: src; }");
-    expect(phone).toContain(".tl-c-state { grid-area: state; }");
+    expect(phone).toContain(".tlog-c-src { grid-area: src; }");
+    expect(phone).toContain(".tlog-c-state { grid-area: state; }");
   });
 
   it("uses the app's tokens only: no hard-coded color", () => {
@@ -453,7 +453,7 @@ describe("Trigger Log — the record-start note", () => {
 
   it("renders the weekly bar strip, sortable headers, search, collapsible groups, clickable card chip, and expandable detail", async () => {
     show();
-    expect(screen.getByTestId("tl-weekly")).toHaveTextContent("3 entry triggers · 1 risk signal · 2 weeks");
+    expect(screen.getByTestId("tlog-weekly")).toHaveTextContent("3 entry triggers · 1 risk signal · 2 weeks");
 
     // clickable card chip opens the card
     await userEvent.click(within(rowFor("Open-market buy, 1,000 sh")).getByRole("button", { name: "Open Card A in the Cockpit" }));
@@ -461,7 +461,7 @@ describe("Trigger Log — the record-start note", () => {
 
     // expand source detail on R1
     await userEvent.click(screen.getByRole("button", { name: "Show details for AAA" }));
-    expect(screen.getByTestId("tl-row-detail")).toHaveTextContent("shares: 1000");
+    expect(screen.getByTestId("tlog-row-detail")).toHaveTextContent("shares: 1000");
 
     // collapse first week group
     await userEvent.click(screen.getByRole("button", { name: "Collapse Week of Oct 26" }));

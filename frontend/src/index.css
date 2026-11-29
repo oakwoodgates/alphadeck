@@ -1,6 +1,4 @@
 @tailwind base;
-@tailwind components;
-@tailwind utilities;
 
 /* ===========================================================================
    Theme tokens + Cockpit/CallCard styles, lifted from the original Board and Cockpit mockup.
@@ -384,20 +382,19 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .np-idgrid .k { color: var(--txt-4); font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; }
 .np-idgrid .v { color: var(--txt-2); font-family: var(--mono); font-size: 11px; }
 .np-idgrid .cell.wide { grid-column: 1 / -1; }
-.np-hintline { margin-top: 9px; font-size: 10.5px; color: var(--txt-3); }
 /* #1 thin-history DATA-HEALTH flag — rendered ONLY when the tape is starved (honest loudness) */
-.np-thinflag { margin-top: 9px; font-size: 10.5px; color: var(--warn, #b8860b); }
+.np-thinflag { margin-top: 9px; font-size: 10.5px; color: var(--warm); }
 /* 0056 — a KNOWN FEED LIMITATION the operator marked: a quiet gray note (an explained, ratified condition) */
 .np-feednote { margin-top: 9px; font-size: 10.5px; color: var(--txt-3); cursor: help; }
 .np-pace { font-size: 10.5px; line-height: 1.45; color: var(--txt-3); margin: 2px 0 4px; }
 /* the board-table thin marker — a quiet amber caret beside the ticker, only on a starved row */
-.thin-mark { color: var(--warn, #b8860b); font-size: 10px; margin-left: 5px; cursor: help; }
+.thin-mark { color: var(--warm); font-size: 10px; margin-left: 5px; cursor: help; }
 /* S3 — the shared "is this real?" data flag. The ROW mark: a small hollow diamond after the ticker, only
    when a flag reaches a cell on the row (WB#3); muted, never a badge (#7) — amber-ish for in doubt, a
    muted negative for known wrong. The CELLS: in doubt keeps the number, grayed and dotted-underlined with
    the reason on hover; known wrong is a muted "—" carrying the reason. */
 .flag-mark { font-size: 9.5px; margin-left: 5px; cursor: help; }
-.flag-mark.doubt { color: color-mix(in srgb, var(--warn, #b8860b) 70%, var(--txt-3)); }
+.flag-mark.doubt { color: color-mix(in srgb, var(--warm) 70%, var(--txt-3)); }
 .flag-mark.wrong { color: color-mix(in srgb, var(--neg) 60%, var(--txt-3)); }
 .flag-doubt { opacity: 0.45; cursor: help; border-bottom: 1px dotted var(--txt-4); }
 .flag-doubt .ret.pos, .flag-doubt .ret.neg { color: var(--txt-2); }
@@ -405,7 +402,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .grp-h .agg .agg-out { color: var(--txt-4); }
 /* the NamePanel's "Data · this name" — the full reason, quiet (a reading aid, not an alarm) */
 .np-flag { border-left: 2px solid var(--line-2); padding: 2px 0 2px 10px; margin: 6px 0 10px; font-size: 11px; }
-.np-flag.doubt { border-left-color: color-mix(in srgb, var(--warn, #b8860b) 55%, var(--line-2)); }
+.np-flag.doubt { border-left-color: color-mix(in srgb, var(--warm) 55%, var(--line-2)); }
 .np-flag.wrong { border-left-color: color-mix(in srgb, var(--neg) 50%, var(--line-2)); }
 .np-flag-h { display: flex; align-items: baseline; gap: 7px; color: var(--txt-2); }
 .np-flag-lvl { font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--txt-3); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 4px; }
@@ -643,8 +640,6 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .conf-bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .conf-fill { height: 100%; border-radius: 3px; }
 
-.trg { margin-bottom: 13px; }   /* the legacy list wrapper — the rail's lists ride .rpanel now */
-.trg-h { font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--txt-4); margin-bottom: 8px; }
 .trg-item { display: flex; align-items: flex-start; gap: 8px; font-size: 11.5px; line-height: 1.4; margin-bottom: 7px; color: var(--txt-2); }
 .trg-item .ic { font-size: 11px; margin-top: 1px; }
 .trg-item.hit .ic { color: var(--pos); }
@@ -931,7 +926,6 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 
 /* the honest authoring gap — this view scores & promotes a SEEDED chain; it cannot yet build one */
 .wb-authoring-gap { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
-.wb-stub { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--txt-4); border: 1px dashed var(--line-2); border-radius: 6px; padding: 5px 10px; opacity: 0.6; cursor: not-allowed; white-space: nowrap; }
 .wb-authoring-gap .note { margin-top: 0; flex: 1; min-width: 220px; }
 .wb-empty { color: var(--txt-4); font-size: 12px; line-height: 1.5; padding: 14px; border: 1px dashed var(--line); border-radius: 9px; background: var(--panel); }
 
@@ -956,7 +950,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .ddcard.sleeve .wb-flow { display: flex; align-items: baseline; gap: 7px; margin: 2px 0 4px; font-size: 11px; color: var(--txt-2); cursor: default; }
 .ddcard.sleeve .wb-flow b { color: var(--txt-4); font-weight: 700; font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; }
 .ddcard.sleeve .wb-flow .g { font-family: var(--mono); font-size: 13px; }
-.ddcard.sleeve .wb-flow .t { font-weight: 600; color: var(--txt-1); }
+.ddcard.sleeve .wb-flow .t { font-weight: 600; color: var(--txt); }
 .ddcard.sleeve .wb-flow .na { color: var(--txt-4); font-style: italic; font-size: 10.5px; }
 /* the fund sleeve's holdings drawer (ETF Sleeve, Slice 2a) — a deliberate-click expander: the N-PORT
    vintage + filing link, then the three-bucket partition (held / available / unresolved — every holding
@@ -971,7 +965,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .wb-holdings .wb-h-vitals { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin: 2px 0 8px; }
 .wb-holdings .wb-h-vitals .v { font-size: 11px; color: var(--txt-2); }
 .wb-holdings .wb-h-vitals .v b { color: var(--txt-4); font-weight: 700; font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; margin-right: 5px; }
-.wb-holdings .wb-h-vitals .v.aum { color: var(--txt-1); font-weight: 600; }
+.wb-holdings .wb-h-vitals .v.aum { color: var(--txt); font-weight: 600; }
 .wb-holdings .wb-h-vitals .v.aum b { color: var(--leader); }
 .wb-holdings .wb-h-group { margin: 8px 0 3px; font-size: 9px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--txt-3); }
 .wb-holdings ul { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow-y: auto; }
@@ -984,7 +978,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .wb-holdings li.held .co { color: var(--manage); }
 /* the include control (Slice 2b) — an available holding -> a basket member; the reversible ".in" state is remove */
 .wb-holdings li .wb-h-inc { margin-left: auto; flex-shrink: 0; font-family: var(--mono); font-size: 9px; letter-spacing: 0.02em; color: var(--txt-3); background: transparent; border: 1px solid var(--line-2); border-radius: 5px; padding: 1px 6px; cursor: pointer; }
-.wb-holdings li .wb-h-inc:hover:not(:disabled) { color: var(--txt-1); border-color: var(--txt-3); }
+.wb-holdings li .wb-h-inc:hover:not(:disabled) { color: var(--txt); border-color: var(--txt-3); }
 .wb-holdings li .wb-h-inc.in { color: var(--manage); border-color: var(--manage); }
 .wb-holdings li .wb-h-inc:disabled { opacity: 0.45; cursor: default; }
 /* item F — not-yet-characterized (the rail's "unclassified"): quiet, dashed, no risk-class color */
@@ -1117,7 +1111,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
    has — one use site, and an alias would invite the two drifting apart. */
 .wb-autosave { display: inline-flex; align-items: center; gap: 6px; font-size: 10px; letter-spacing: 0.04em; color: var(--txt-3); }
 .wb-autosave.saved { color: var(--manage); }
-.wb-autosave.err { color: var(--danger, #d64545); font-weight: 700; }
+.wb-autosave.err { color: var(--neg); font-weight: 700; }
 
 /* The value-chain LINKS editor — a bordered card with three labeled regions (header/desc · links · pen · add)
    so the operator can tell the links, the "Discovered" pen, and the add-a-link box apart. */
@@ -1172,7 +1166,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .wb-drawer-h:hover .dlabel { color: var(--txt-2); }
 .wb-terms .wb-draft-gap { margin-bottom: 0; }
 .wb-seed-add { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
-.wb-seed-input { flex: 1; min-width: 0; padding: 5px 9px; font-size: 12px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel); color: var(--txt-1); }
+.wb-seed-input { flex: 1; min-width: 0; padding: 5px 9px; font-size: 12px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel); color: var(--txt); }
 .wb-seed-input::placeholder { color: var(--txt-4); }
 .wb-terms-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 .wb-terms-tier { border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; background: var(--bg-2); }
@@ -1186,20 +1180,20 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .wb-term-btn { font-size: 9px; letter-spacing: 0.03em; color: var(--txt-4); background: none; border: 1px solid var(--line-2); border-radius: 5px; padding: 1px 5px; cursor: pointer; }
 .wb-term-btn:hover:not(:disabled) { color: var(--txt-2); border-color: var(--txt-4); }
 .wb-term-x { font-size: 12px; line-height: 1; color: var(--txt-4); background: none; border: none; padding: 0 2px; cursor: pointer; }
-.wb-term-x:hover:not(:disabled) { color: var(--danger, #c0392b); }
+.wb-term-x:hover:not(:disabled) { color: var(--neg); }
 .wb-term-btn:disabled, .wb-term-x:disabled { opacity: 0.4; cursor: default; }
 /* the tier RECOMMENDATION (#10) — DISPLAY-ONLY. Loud for a disagreement (the actionable cell, its reason on its
    own line, inverse-loudness #7); quiet-but-present for an agreement (a faint concurring marker, reason on hover);
    an adopted offense keeps a "✦ adopted" trace. The existing ↑/↓ toggle is the confirm — these tags only inform. */
 .wb-rec { font-size: 9px; letter-spacing: 0.02em; }
 .wb-rec-agree { color: var(--txt-4); }  /* quiet — the engine fired + concurred */
-.wb-rec-adopted { color: var(--accent, #2d7d46); font-weight: 700; }  /* the model's adopted offense, traced */
+.wb-rec-adopted { color: var(--pos); font-weight: 700; }  /* the model's adopted offense, traced */
 .wb-rec-disagree { flex-basis: 100%; margin-top: 2px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
-.wb-rec-defense { color: var(--warn, #b8860b); }  /* your SIGNAL seed flagged BROAD — caution */
-.wb-rec-offense { color: var(--accent, #2d7d46); }  /* an unseeded term flagged SIGNAL — the opportunity */
+.wb-rec-defense { color: var(--warm); }  /* your SIGNAL seed flagged BROAD — caution */
+.wb-rec-offense { color: var(--pos); }  /* an unseeded term flagged SIGNAL — the opportunity */
 .wb-capped { color: var(--warm); font-weight: 700; }  /* the last draft hit-capped this term — deep hits unsearched (#9) */
 /* the ∅ dead-seed marker — the zero-hit counterpart to ⚠ capped, tier-split by loudness (#9 + inverse-loudness) */
-.wb-empty-loud { color: var(--danger, #c0392b); font-weight: 700; }  /* a SIGNAL seed matched ZERO filers — it places alone, so a dead one is a real silent miss */
+.wb-empty-loud { color: var(--neg); font-weight: 700; }  /* a SIGNAL seed matched ZERO filers — it places alone, so a dead one is a real silent miss */
 .wb-empty-quiet { color: var(--txt-4); }  /* a BROAD term matched zero — corroboration-only, quietly muted */
 @media (max-width: 720px) { .wb-terms-split { grid-template-columns: 1fr; } }
 
@@ -1263,11 +1257,6 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .wb-results .ctls { width: 100%; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
 .wb-results .ctl { display: flex; align-items: center; gap: 6px; }
 .wb-results .ctl .lab { font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--txt-4); }
-.wb-results .ctl select { font-family: var(--mono); font-size: 10.5px; color: var(--txt-2); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 7px; color-scheme: dark; cursor: pointer; }
-.wb-results .ctl select.lead { color: var(--leader); }
-.wb-results .ctl select.mng { color: var(--manage); }
-.wb-results .ctl select.hb { color: var(--armed); }
-.wb-results .ctl select.lot { color: var(--warm); }
 
 /* S1 — the draft's recommended value-chain link(s): READ-ONLY chips, one per membership row. Styled as
    an LLM RECOMMENDATION (the leader-blue tint), deliberately DISTINCT from the machine-fact .idchip
@@ -1296,7 +1285,6 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 /* off-thesis FLAG + flagged-row tint — built, DORMANT (never rendered until an off_thesis signal exists) */
 .wb-results .nmrow.flagged { border-color: rgba(224, 162, 60, 0.4); background: linear-gradient(180deg, rgba(224, 162, 60, 0.06), var(--panel)); }
 .wb-results .flag { font-size: 10px; color: var(--warm); margin-top: 7px; display: flex; align-items: center; gap: 6px; letter-spacing: 0.02em; }
-.wb-results .rm { font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--warm); border: 1px solid rgba(224, 162, 60, 0.4); background: var(--panel); border-radius: 5px; padding: 3px 8px; cursor: pointer; }
 
 /* TRIAGE (the prune) — the include checkbox, the excluded (grayed) row, the bulk-action bar, the fundamentals
    badge. Include is orthogonal to accept; an excluded name stays visible (#9), one click from re-inclusion. */
@@ -1335,7 +1323,6 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .wb-triage-find .wb-mini.ghost.on { color: var(--leader); border-color: rgba(138, 180, 255, 0.4); background: rgba(138, 180, 255, 0.1); }
 .wb-triage-find .note { margin: 0; margin-left: auto; }
 .wb-linkbtn { font: inherit; color: var(--leader); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
-.wb-results .wb-conv { min-width: 46px; }
 
 /* to-review pills + actions */
 .wb-results .pill { font-size: 9px; font-weight: 700; letter-spacing: 0.05em; padding: 2px 7px; border-radius: 5px; text-transform: uppercase; white-space: nowrap; }
@@ -1400,7 +1387,6 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .fl-stages { display: inline-flex; gap: 4px; }
 .fl-stage { font-family: var(--mono); font-size: 9px; color: var(--txt-4); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
 .fl-stage.cur { color: var(--txt-2); border-color: var(--line-2); }
-.fl-tier { font-family: var(--mono); font-size: 9px; color: var(--txt-4); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; }
 .fl-namehit { font-family: var(--mono); font-size: 10px; color: var(--txt-3); }
 .fl-fits { margin-top: 5px; font-size: 11px; color: var(--txt-4); }
 .fl-funds, .fl-line-list { margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--line); display: flex; flex-direction: column; gap: 6px; }
@@ -1481,7 +1467,6 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .sle-row input.sle-kind { flex: 0 0 90px; }
 .sle-row input[type="date"] { flex: 0 0 130px; }
 .sle-actions { display: flex; gap: 8px; align-items: center; }
-.cff { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding: 8px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel-2); }
 
 /* #7: the optional rejection reason on an excluded row — quiet, skippable, persisted on Save */
 .wb-exc-why { flex: 0 1 260px; min-width: 120px; font-size: 10.5px; color: var(--txt-3); background: transparent; border: 1px solid var(--line-2); border-radius: 5px; padding: 2px 7px; }
@@ -1617,16 +1602,16 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .sb-whatchanged:hover { color: var(--txt); }
 .wc { display: flex; flex-direction: column; gap: 10px; font-size: 12px; color: var(--txt-2); }
 .wc-intro { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); }
-.wc-counts { display: flex; flex-direction: column; gap: 3px; font-family: var(--mono); font-size: 11px; color: var(--txt-1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.wc-counts { display: flex; flex-direction: column; gap: 3px; font-family: var(--mono); font-size: 11px; color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .wc-note { font-family: var(--mono); font-size: 10px; color: var(--txt-4); }
 .wc-thesis { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 5px; }
-.wc-thesis-h { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--txt-1); }
+.wc-thesis-h { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--txt); }
 .wc-tag { margin-left: 8px; font-family: var(--mono); font-size: 9.5px; font-weight: 400; color: var(--txt-4); }
 .wc-line { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); }
 .wc-quiet { color: var(--txt-4); }
 .wc-company { padding-left: 10px; }
 .wc-company-h { display: flex; gap: 8px; align-items: baseline; }
-.wc-company-h .tk { font-family: var(--mono); font-weight: 700; color: var(--txt-1); }
+.wc-company-h .tk { font-family: var(--mono); font-weight: 700; color: var(--txt); }
 .wc-name { color: var(--txt-3); font-size: 11px; }
 .wc-list { margin: 3px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; }
 .wc-run { color: var(--txt-3); }
@@ -1639,7 +1624,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .sb-metrics { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .sb-metric { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .sb-mname { font-size: 9px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--txt-3); }
-.sb-mval { font-family: var(--mono); font-size: 11px; color: var(--txt-1); margin-top: 2px; }
+.sb-mval { font-family: var(--mono); font-size: 11px; color: var(--txt); margin-top: 2px; }
 .sb-gated { font-family: var(--mono); font-size: 10px; color: var(--txt-4); }
 /* the maturity-horizon countdown (2e) — the quiet line beside the metrics gate, same muted mono */
 .sb-horizon { font-family: var(--mono); font-size: 10px; color: var(--txt-4); cursor: help; }
@@ -1989,7 +1974,7 @@ tr.sb-row .tk { font-family: var(--mono); font-weight: 700; letter-spacing: 0.04
 /* S3 — the shaded band over a data flag's affected bars: a faint wash behind the chips (in doubt amber,
    known wrong a muted negative); the reason rides its hover */
 .ov-band { position: absolute; top: 0; bottom: 0; pointer-events: auto; cursor: help; z-index: 0; }
-.ov-band.in_doubt { background: color-mix(in srgb, var(--warn, #b8860b) 16%, transparent); }
+.ov-band.in_doubt { background: color-mix(in srgb, var(--warm) 16%, transparent); }
 .ov-band.known_wrong { background: color-mix(in srgb, var(--neg) 14%, transparent); }
 .ov-more {
   position: absolute; transform: translate(-50%, 0); pointer-events: auto;
@@ -2168,7 +2153,7 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 .adm-note { color: var(--txt-4); margin: 3px 0 0 2px; }
 .adm-flag-lvl { font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.08em; text-transform: uppercase; border: 1px solid var(--line-2); border-radius: 4px; padding: 0 4px; color: var(--txt-3); }
 .adm-flag-lvl.known_wrong { color: color-mix(in srgb, var(--neg) 60%, var(--txt-3)); }
-.adm-flag-lvl.in_doubt { color: color-mix(in srgb, var(--warn, #b8860b) 70%, var(--txt-3)); }
+.adm-flag-lvl.in_doubt { color: color-mix(in srgb, var(--warm) 70%, var(--txt-3)); }
 /* split plan S1 — the Splits panel: the SEC passage and Massive.com's row side by side (stacked on a phone);
    a rejected / revoked split stays listed, grayed (WB#2) */
 .adm-split-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin: 6px 0 4px; }
@@ -2249,7 +2234,7 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 .bt-curve:hover { border-color: var(--leader); background: var(--panel-2); }
 .bt-curve.on { border-color: var(--leader); background: var(--panel-2); }
 .bt-curve-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
-.bt-curve-dial { font-family: var(--mono); font-size: 11.5px; color: var(--txt-1); }
+.bt-curve-dial { font-family: var(--mono); font-size: 11.5px; color: var(--txt); }
 .bt-curve-band { font-family: var(--mono); font-size: 10px; color: var(--txt-3); }
 .bt-curve-meta { font-family: var(--mono); font-size: 9px; color: var(--txt-4); }
 .bt-curve-meta em { font-style: normal; }
@@ -2261,7 +2246,7 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 .bt-facts { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0; }
 .bt-facts div { display: flex; flex-direction: column; gap: 1px; }
 .bt-facts dt { font-size: 8.5px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--txt-4); }
-.bt-facts dd { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--txt-1); }
+.bt-facts dd { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--txt); }
 .bt-dials { border-collapse: collapse; font-size: 11.5px; }
 .bt-dials th { text-align: left; font-size: 8.5px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--txt-4); padding: 3px 14px 3px 0; }
 .bt-dials td { font-family: var(--mono); padding: 3px 14px 3px 0; color: var(--txt-2); }
@@ -2283,7 +2268,7 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 .bt-mcols { display: flex; flex-wrap: wrap; gap: 18px; }
 .bt-mcol { display: flex; flex-direction: column; gap: 1px; cursor: help; }
 .bt-mcol-l { font-size: 8.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--txt-4); }
-.bt-mcol-v { font-family: var(--mono); font-size: 15px; color: var(--txt-1); }
+.bt-mcol-v { font-family: var(--mono); font-size: 15px; color: var(--txt); }
 .bt-mcol-v.pos { color: var(--armed); }
 .bt-mcol-v.neg { color: var(--warm); }
 .bt-mcol-n { font-family: var(--mono); font-size: 9.5px; color: var(--txt-4); }
@@ -2323,13 +2308,13 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 /* the firing diagnostics — counts and mixes, no outcome anywhere, so no hindsight risk */
 .bt-diag { display: flex; flex-direction: column; gap: 8px; }
 .bt-diagline { font-family: var(--mono); font-size: 11px; color: var(--txt-3); }
-.bt-diagline b { color: var(--txt-1); font-weight: 700; }
+.bt-diagline b { color: var(--txt); font-weight: 700; }
 .bt-mixes { display: flex; flex-wrap: wrap; gap: 14px; }
 .bt-mix { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 170px; }
 .bt-mixname { font-size: 8.5px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--txt-4); margin-bottom: 3px; }
 .bt-mixrow { display: flex; gap: 8px; font-family: var(--mono); font-size: 10.5px; }
 .bt-mixlbl { flex: 1; color: var(--txt-2); }
-.bt-mixn { color: var(--txt-1); }
+.bt-mixn { color: var(--txt); }
 .bt-mixpct { color: var(--txt-4); min-width: 34px; text-align: right; }
 
 /* the per-thesis ledger + the sweep — folded away, same disclosure chrome as the replay panel */
@@ -2338,7 +2323,7 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
    for both states: the surface ranks nothing (#4), so neither a band nor the null is colored good/bad —
    the words carry the result. */
 .bt-verdict { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
-.bt-verdict .v-head { font-size: 14px; font-weight: 600; color: var(--txt-1); }
+.bt-verdict .v-head { font-size: 14px; font-weight: 600; color: var(--txt); }
 .bt-verdict .v-qual { font-family: var(--mono); font-size: 10px; color: var(--txt-4); }
 /* the "How to read this" fold — the methodology caveats are GUARDRAILS, so they are folded (default
    shut, one click away) rather than deleted. */

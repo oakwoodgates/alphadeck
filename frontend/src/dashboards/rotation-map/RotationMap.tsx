@@ -85,18 +85,18 @@ function SortTh({
   const dir = sort.col === col ? sort.dir : null;
   return (
     <th
-      className={num ? "rm-num" : undefined}
+      className={num ? "rmap-num" : undefined}
       aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"}
     >
       <button
         type="button"
-        className={`rm-sort${dir ? " active" : ""}`}
+        className={`rmap-sort${dir ? " active" : ""}`}
         title={title}
         onClick={() => onSort(col)}
       >
         {label}
         {dir && (
-          <span className="rm-arrow" aria-hidden="true">
+          <span className="rmap-arrow" aria-hidden="true">
             {dir === "asc" ? "▲" : "▼"}
           </span>
         )}
@@ -119,55 +119,55 @@ function NameRow({
   onSelect: DashboardProps["onSelectThesis"];
 }) {
   return (
-    <tr className={`rm-name${name.flag != null ? " flagged" : ""}`}>
-      <td className="rm-name-id">
-        <span className="rm-tk">{name.ticker}</span>
-        <span className="rm-chips">
+    <tr className={`rmap-name${name.flag != null ? " flagged" : ""}`}>
+      <td className="rmap-name-id">
+        <span className="rmap-tk">{name.ticker}</span>
+        <span className="rmap-chips">
           {name.cards.map((c) => {
             const links = c.links.map((l) => l ?? "Unsegmented").join(", ");
             return (
               <button
                 key={c.thesis_id}
                 type="button"
-                className="rm-chip"
+                className="rmap-chip"
                 title={`Open ${c.thesis_name} on ${c.ticker}`}
                 onClick={() => onSelect(c.thesis_id, c.ticker)}
               >
                 {c.thesis_name}
-                {groupBy !== "link" && links && <span className="rm-chip-links"> · {links}</span>}
+                {groupBy !== "link" && links && <span className="rmap-chip-links"> · {links}</span>}
               </button>
             );
           })}
         </span>
-        {name.flag != null && <span className="rm-off">{leftOutWords(name.flag)}</span>}
+        {name.flag != null && <span className="rmap-off">{leftOutWords(name.flag)}</span>}
       </td>
       <td />
       {WINDOWS.map((w) => (
-        <td key={w.key} className="rm-num rm-v">
+        <td key={w.key} className="rmap-num rmap-v">
           {fmtPct(shown(name.returns[w.key], w.key, vsSpy, data.spy))}
         </td>
       ))}
-      <td className="rm-num rm-v">
+      <td className="rmap-num rmap-v">
         {name.above_50d == null ? "—" : name.above_50d ? "yes" : "no"}
       </td>
-      <td className="rm-num rm-v">{fmtRatio(name.rvol20)}</td>
-      <td className="rm-num rm-v">
+      <td className="rmap-num rmap-v">{fmtRatio(name.rvol20)}</td>
+      <td className="rmap-num rmap-v">
         {name.cross === "golden" ? (
-          <span className="rm-x" title={`golden cross: 50d crossed above 200d on ${fmtDate(name.cross_date)}`}>
+          <span className="rmap-x" title={`golden cross: 50d crossed above 200d on ${fmtDate(name.cross_date)}`}>
             ↑
           </span>
         ) : null}
       </td>
-      <td className="rm-num rm-v">
+      <td className="rmap-num rmap-v">
         {name.cross === "death" ? (
-          <span className="rm-x" title={`death cross: 50d crossed below 200d on ${fmtDate(name.cross_date)}`}>
+          <span className="rmap-x" title={`death cross: 50d crossed below 200d on ${fmtDate(name.cross_date)}`}>
             ↓
           </span>
         ) : null}
       </td>
-      <td className="rm-num rm-v">
+      <td className="rmap-num rmap-v">
         {name.rs_leading ? (
-          <span className="rm-x" title="relative strength at a 13-week high">
+          <span className="rmap-x" title="relative strength at a 13-week high">
             ↑
           </span>
         ) : null}
@@ -181,8 +181,8 @@ function RatioBar({ num, den }: { num: number | null | undefined; den: number })
   if (num == null || den <= 0) return null;
   const pct = Math.max(0, Math.min(100, (num / den) * 100));
   return (
-    <span className="rm-bar" aria-hidden="true">
-      <span className="rm-bar-fill" style={{ width: `${pct}%` }} />
+    <span className="rmap-bar" aria-hidden="true">
+      <span className="rmap-bar-fill" style={{ width: `${pct}%` }} />
     </span>
   );
 }
@@ -190,26 +190,26 @@ function RatioBar({ num, den }: { num: number | null | undefined; den: number })
 /** Pinned SPY reference row at the top of the table so group medians always have a live market anchor. */
 function SpyRow({ spy, vsSpy }: { spy: NonNullable<RotationMapOut["spy"]>; vsSpy: boolean }) {
   return (
-    <tr className="rm-spy-row" data-testid="rm-spy-row">
-      <td className="rm-label rm-spy-label">
-        <span className="rm-spy-tag">SPY</span>
-        <span className="rm-spy-hint">{vsSpy ? "benchmark (0.0% baseline)" : "benchmark"}</span>
+    <tr className="rmap-spy-row" data-testid="rmap-spy-row">
+      <td className="rmap-label rmap-spy-label">
+        <span className="rmap-spy-tag">SPY</span>
+        <span className="rmap-spy-hint">{vsSpy ? "benchmark (0.0% baseline)" : "benchmark"}</span>
       </td>
-      <td className="rm-num rm-v rm-zero">—</td>
+      <td className="rmap-num rmap-v rmap-zero">—</td>
       {WINDOWS.map((w) => {
         const raw = spy[w.key] ?? null;
         return (
-          <td key={w.key} className="rm-num">
-            <span className="rm-v">{vsSpy ? (raw == null ? "—" : "0.0%") : fmtPct(raw)}</span>
-            {vsSpy && raw != null && <span className="rm-sub">SPY {fmtPct(raw)}</span>}
+          <td key={w.key} className="rmap-num">
+            <span className="rmap-v">{vsSpy ? (raw == null ? "—" : "0.0%") : fmtPct(raw)}</span>
+            {vsSpy && raw != null && <span className="rmap-sub">SPY {fmtPct(raw)}</span>}
           </td>
         );
       })}
-      <td className="rm-num rm-v rm-zero">—</td>
-      <td className="rm-num rm-v rm-zero">—</td>
-      <td className="rm-num rm-v rm-zero">—</td>
-      <td className="rm-num rm-v rm-zero">—</td>
-      <td className="rm-num rm-v rm-zero">—</td>
+      <td className="rmap-num rmap-v rmap-zero">—</td>
+      <td className="rmap-num rmap-v rmap-zero">—</td>
+      <td className="rmap-num rmap-v rmap-zero">—</td>
+      <td className="rmap-num rmap-v rmap-zero">—</td>
+      <td className="rmap-num rmap-v rmap-zero">—</td>
     </tr>
   );
 }
@@ -239,7 +239,7 @@ function GroupRow({
   return (
     <>
       <tr
-        className={`rm-group${open ? " open" : ""}${silent ? " quiet" : ""}`}
+        className={`rmap-group${open ? " open" : ""}${silent ? " quiet" : ""}`}
         tabIndex={0}
         aria-expanded={open}
         onClick={onToggle}
@@ -250,15 +250,15 @@ function GroupRow({
           }
         }}
       >
-        <td className="rm-label" title={label}>
-          <span className="rm-chev" aria-hidden="true">
+        <td className="rmap-label" title={label}>
+          <span className="rmap-chev" aria-hidden="true">
             {open ? "▾" : "▸"}
           </span>
-          <span className="rm-label-txt">{label}</span>
+          <span className="rmap-label-txt">{label}</span>
           {canOpenCard && (
             <button
               type="button"
-              className="rm-open"
+              className="rmap-open"
               aria-label={`Open ${g.thesis_name ?? "card"} in Cockpit`}
               title={`Open ${g.thesis_name ?? "card"} in Cockpit`}
               onClick={(e) => {
@@ -272,10 +272,10 @@ function GroupRow({
             </button>
           )}
         </td>
-        <td className="rm-num">
-          <span className="rm-v">{g.names}</span>
+        <td className="rmap-num">
+          <span className="rmap-v">{g.names}</span>
           {g.flagged > 0 && (
-            <span className="rm-sub" title="left out of every number: a flagged price history">
+            <span className="rmap-sub" title="left out of every number: a flagged price history">
               {g.flagged} left out
             </span>
           )}
@@ -286,28 +286,28 @@ function GroupRow({
           const n = s?.n ?? 0;
           const x = vsSpy ? s?.above_spy : s?.up;
           return (
-            <td key={w.key} className="rm-num">
-              <span className={`rm-ret${v != null && s?.tone ? ` ${s.tone}` : ""}`}>
+            <td key={w.key} className="rmap-num">
+              <span className={`rmap-ret${v != null && s?.tone ? ` ${s.tone}` : ""}`}>
                 {fmtPct(v)}
               </span>
-              <span className="rm-sub">
+              <span className="rmap-sub">
                 {x == null ? `n ${n}` : `${x}/${n} ${vsSpy ? "> SPY" : "up"}`}
               </span>
               <RatioBar num={x} den={n} />
             </td>
           );
         })}
-        <td className="rm-num rm-v">
+        <td className="rmap-num rmap-v">
           <span>{g.above_50d_n === 0 ? "—" : `${g.above_50d}/${g.above_50d_n}`}</span>
           <RatioBar num={g.above_50d} den={g.above_50d_n} />
         </td>
-        <td className="rm-num">
-          <span className="rm-v">{fmtRatio(g.rvol20_median)}</span>
-          <span className="rm-sub">n {g.rvol20_n}</span>
+        <td className="rmap-num">
+          <span className="rmap-v">{fmtRatio(g.rvol20_median)}</span>
+          <span className="rmap-sub">n {g.rvol20_n}</span>
         </td>
-        <td className={`rm-num rm-v${g.golden === 0 ? " rm-zero" : ""}`}>{g.golden > 0 ? `↑ ${g.golden}` : "—"}</td>
-        <td className={`rm-num rm-v${g.death === 0 ? " rm-zero" : ""}`}>{g.death > 0 ? `↓ ${g.death}` : "—"}</td>
-        <td className="rm-num rm-v">
+        <td className={`rmap-num rmap-v${g.golden === 0 ? " rmap-zero" : ""}`}>{g.golden > 0 ? `↑ ${g.golden}` : "—"}</td>
+        <td className={`rmap-num rmap-v${g.death === 0 ? " rmap-zero" : ""}`}>{g.death > 0 ? `↓ ${g.death}` : "—"}</td>
+        <td className="rmap-num rmap-v">
           <span>{g.rs_n === 0 ? "—" : `${g.rs_leaders}/${g.rs_n}`}</span>
           <RatioBar num={g.rs_leaders} den={g.rs_n} />
         </td>
@@ -390,15 +390,15 @@ export default function RotationMap({ asof, onSelectThesis }: DashboardProps) {
   const onSort = (col: SortCol) => setSort((s) => nextSort(s, col));
 
   return (
-    <div className="rm">
-      <div className="rm-controls">
-        <div className="rm-seg" role="group" aria-label="Group by">
-          <span className="rm-seg-label">Group by</span>
+    <div className="rmap">
+      <div className="rmap-controls">
+        <div className="rmap-seg" role="group" aria-label="Group by">
+          <span className="rmap-seg-label">Group by</span>
           {groupByOptions.map((o) => (
             <button
               key={o.value}
               type="button"
-              className={`rm-seg-btn${groupBy === o.value ? " on" : ""}`}
+              className={`rmap-seg-btn${groupBy === o.value ? " on" : ""}`}
               aria-pressed={groupBy === o.value}
               onClick={() => {
                 setGroupBy(o.value);
@@ -418,11 +418,11 @@ export default function RotationMap({ asof, onSelectThesis }: DashboardProps) {
           }}
           asof={asof}
         />
-        <div className="rm-seg" role="group" aria-label="Returns">
-          <span className="rm-seg-label">Returns</span>
+        <div className="rmap-seg" role="group" aria-label="Returns">
+          <span className="rmap-seg-label">Returns</span>
           <button
             type="button"
-            className={`rm-seg-btn${!vsSpy ? " on" : ""}`}
+            className={`rmap-seg-btn${!vsSpy ? " on" : ""}`}
             aria-pressed={!vsSpy}
             onClick={() => setVsSpy(false)}
           >
@@ -430,7 +430,7 @@ export default function RotationMap({ asof, onSelectThesis }: DashboardProps) {
           </button>
           <button
             type="button"
-            className={`rm-seg-btn${vsSpy ? " on" : ""}`}
+            className={`rmap-seg-btn${vsSpy ? " on" : ""}`}
             aria-pressed={vsSpy}
             disabled={data.spy == null}
             title={
@@ -444,7 +444,7 @@ export default function RotationMap({ asof, onSelectThesis }: DashboardProps) {
           </button>
           {data.spy == null && <span className="dash-note">no SPY tape at this as-of</span>}
         </div>
-        <label className="rm-check" title="Add Context and Bench memberships (their own rows in the Link view)">
+        <label className="rmap-check" title="Add Context and Bench memberships (their own rows in the Link view)">
           <input
             type="checkbox"
             checked={includeSilent}
@@ -454,7 +454,7 @@ export default function RotationMap({ asof, onSelectThesis }: DashboardProps) {
         </label>
         <input
           type="search"
-          className="rm-search"
+          className="rmap-search"
           aria-label="Filter group or ticker"
           placeholder="Find group or ticker…"
           value={query}
@@ -472,15 +472,15 @@ export default function RotationMap({ asof, onSelectThesis }: DashboardProps) {
       {groups.length === 0 ? (
         <div className="dash-note">{qNorm ? "No group or ticker matches that filter." : "No companies in this view."}</div>
       ) : (
-        <div className="rm-scroll">
-          <table className="rm-table">
+        <div className="rmap-scroll">
+          <table className="rmap-table">
             <thead>
-              <tr className="rm-super" aria-hidden="true">
+              <tr className="rmap-super" aria-hidden="true">
                 <td colSpan={2}>Group</td>
-                <td colSpan={WINDOWS.length} className="rm-grp-start">
+                <td colSpan={WINDOWS.length} className="rmap-grp-start">
                   Median returns ({vsSpy ? "vs SPY" : "raw"})
                 </td>
-                <td colSpan={5} className="rm-grp-start">
+                <td colSpan={5} className="rmap-grp-start">
                   Breadth, volume &amp; crosses
                 </td>
               </tr>
@@ -555,16 +555,16 @@ export default function RotationMap({ asof, onSelectThesis }: DashboardProps) {
         </div>
       )}
 
-      <div className="rm-foot">
-        <div className="dash-note rm-work">{workLine(data, groups.length, vsSpy)}</div>
+      <div className="rmap-foot">
+        <div className="dash-note rmap-work">{workLine(data, groups.length, vsSpy)}</div>
         <FlaggedNote flagged={data.flagged} />
         {data.roster_fallback_cards > 0 && (
-          <div className="dash-note rm-work">
+          <div className="dash-note rmap-work">
             Today's roster stands in for {plural(data.roster_fallback_cards, "card", "cards")}: rosters are
             point-in-time only from {fmtDay(ROSTER_PIT_FROM)}.
           </div>
         )}
-        <div className="dash-note rm-legend">
+        <div className="dash-note rmap-legend">
           Each return is the median of the group's priced names, with how many are{" "}
           {vsSpy ? "above SPY" : "up"} under it; fewer than {data.min_priced} priced shows —. Green / red
           marks a median in the top / bottom 10% of the groups shown in that column; everything else stays
