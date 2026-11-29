@@ -27,7 +27,29 @@
 
   --mono: "JetBrains Mono", ui-monospace, monospace;
   --sans: "Archivo", system-ui, sans-serif;
+
+  color-scheme: dark; /* the page is dark: the browser draws native control parts (pickers, menus) dark too */
 }
+
+/* default for a text-like control: held to one element's specificity (0,0,1) so it beats preflight by order and any class rule beats it */
+input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"])),
+select,
+textarea {
+  color: var(--txt);
+  background-color: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+/* default checkbox, drawn by us (a native checked box is a bright white square); :where holds it to one element so class rules still win */
+input:where([type="checkbox"]) { appearance: none; width: 13px; height: 13px; flex: none; display: inline-grid; place-content: center; border: 1px solid var(--txt-4); border-radius: 3px; background-color: var(--panel); cursor: pointer; vertical-align: middle; }
+input:where([type="checkbox"])::before { content: ""; width: 7px; height: 4px; border: solid var(--txt); border-width: 0 0 1.5px 1.5px; transform: translateY(-1px) rotate(-45deg); opacity: 0; }
+input:where([type="checkbox"]:hover) { border-color: var(--txt-3); }
+input:where([type="checkbox"]:checked) { background-color: var(--line-2); border-color: var(--txt-3); }
+input:where([type="checkbox"]:checked)::before { opacity: 1; }
+input:where([type="checkbox"]:focus-visible) { outline: 1px solid var(--txt-3); outline-offset: 2px; }
+input:where([type="checkbox"]:disabled) { opacity: 0.45; cursor: default; }
 
 /* modern, palette-matched scrollbars — the OS default's bright wide bars fought the dark theme */
 * {
@@ -73,7 +95,7 @@ body {
 .state-badge { font-size: 9.5px; font-weight: 800; letter-spacing: 0.13em; text-transform: uppercase; padding: 3px 9px; border-radius: 6px; }
 .spacer { flex: 1; }
 .asof { display: flex; align-items: center; gap: 8px; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--txt-3); }
-.asof input { font-family: var(--mono); font-size: 12px; color: var(--txt); background: var(--panel); border: 1px solid var(--line-2); border-radius: 7px; padding: 5px 9px; color-scheme: dark; }
+.asof input { font-family: var(--mono); font-size: 12px; color: var(--txt); background: var(--panel); border: 1px solid var(--line-2); border-radius: 7px; padding: 5px 9px; }
 /* F1 — the one quiet word when the server's clock could not be read and the browser's date stands in */
 .asof-note { margin-left: 8px; font-size: 10px; color: var(--txt-3); cursor: help; }
 
@@ -114,7 +136,6 @@ body {
 .agents-tab table.tokens tr.revoked td, .agents-tab table.tokens tr.revoked td.when { color: var(--txt-4); }
 .agents-tab table.tokens td.act { text-align: right; white-space: nowrap; }
 .agents-tab .show-revoked { font-size: 12px; color: var(--txt-3); display: flex; align-items: center; gap: 6px; }
-.agents-tab .show-revoked input { accent-color: var(--txt-3); }
 /* Access column (tokens and connected apps). `full access` is the one exception, amber; a revoked row grays it too. */
 .agents-tab table.tokens td.scopes-cell { font-family: var(--mono); font-size: 11px; color: var(--txt-2); white-space: nowrap; }
 .agents-tab table.tokens td.scopes-cell.full { color: var(--warm); }
@@ -858,7 +879,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .wb-top { min-height: 54px; display: flex; align-items: center; gap: 13px; flex-wrap: wrap; padding: 10px 26px; border-bottom: 1px solid var(--line); background: var(--bg-2); }
 .wb-top h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.04em; margin: 0; }
 .wb-badge { font-size: 9.5px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; padding: 3px 9px; border-radius: 6px; color: var(--leader); background: rgba(138, 180, 255, 0.1); border: 1px solid rgba(138, 180, 255, 0.28); }
-.wb-thesis { font-family: var(--sans); font-size: 12px; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line-2); border-radius: 7px; padding: 5px 9px; color-scheme: dark; cursor: pointer; }
+.wb-thesis { font-family: var(--sans); font-size: 12px; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line-2); border-radius: 7px; padding: 5px 9px; cursor: pointer; }
 .wb-flow { margin-left: auto; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--txt-4); font-family: var(--mono); }
 .wb-flow b { color: var(--txt-3); font-weight: 700; }
 
@@ -871,7 +892,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .wb-field > span { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--txt-3); }
 .wb-field > span em { font-style: normal; text-transform: none; letter-spacing: 0.04em; color: var(--txt-4); font-weight: 500; }
 .wb-field .wb-input { font-size: 13px; padding: 8px 12px; }
-.wb-textarea { font: inherit; font-size: 13px; line-height: 1.55; color: var(--txt); background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; padding: 10px 12px; color-scheme: dark; resize: vertical; min-height: 96px; }
+.wb-textarea { font: inherit; font-size: 13px; line-height: 1.55; color: var(--txt); background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; padding: 10px 12px; resize: vertical; min-height: 96px; }
 .wb-textarea:focus { outline: none; border-color: var(--leader); }
 .wb-create-actions { display: flex; align-items: center; gap: 12px; }
 /* M1b — the quiet 'Edit' affordance on the narrative section header (reuses the create form) */
@@ -1041,7 +1062,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .dd-segctl .dd-sub { margin-top: 12px; }
 .dd-seg-opts { display: flex; flex-wrap: wrap; gap: 6px 12px; }
 .dd-seg-opt { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--txt-2); cursor: pointer; }
-.dd-seg-opt input { cursor: pointer; accent-color: var(--leader); }
+.dd-seg-opt input { cursor: pointer; }
 .dd-seg-opt input:disabled { cursor: default; }
 /* the two silent links (Context / Bench) under the real links: a quiet divider, muted rows — never loud (#7) */
 .dd-seg-silent { margin-top: 9px; }
@@ -1093,7 +1114,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 /* the authorship seam — quiet provenance (operator now; "drafted" once S5 lands), never loud */
 .wb-author { font-size: 9px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--txt-4); border: 1px solid var(--line-2); border-radius: 5px; padding: 2px 6px; white-space: nowrap; }
 
-.wb-input { font: inherit; font-size: 12px; color: var(--txt); background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 8px; color-scheme: dark; }
+.wb-input { font: inherit; font-size: 12px; color: var(--txt); background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 8px; }
 .wb-input:focus { outline: none; border-color: var(--leader); }
 .wb-mini { font-size: 11px; font-weight: 600; letter-spacing: 0.03em; color: var(--txt-2); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 9px; cursor: pointer; transition: 0.14s; }
 .wb-mini:hover { border-color: var(--txt-3); color: var(--txt); }
@@ -1141,7 +1162,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .wb-seg-add .wb-input { width: 200px; }
 
 /* the thesis-fit prose textarea (kept; lives inside the new .wb-results placed rows) */
-.wb-prose { font: inherit; font-size: 11px; line-height: 1.5; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; resize: vertical; color-scheme: dark; }
+.wb-prose { font: inherit; font-size: 11px; line-height: 1.5; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; resize: vertical; }
 .wb-prose:focus { outline: none; border-color: var(--leader); }
 .wb-prose::placeholder { color: var(--txt-4); font-style: italic; }
 
@@ -1152,7 +1173,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 /* the run-loader picker — a quiet dashed row (a dev/test tool, absent when the loader flag is off) */
 .wb-run-loader { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; padding: 8px 11px; border: 1px dashed var(--line-2); border-radius: 9px; background: var(--bg-2); }
 .wb-run-loader-lab { font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--txt-4); }
-.wb-run-loader select { font-family: var(--mono); font-size: 11px; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 7px; color-scheme: dark; cursor: pointer; max-width: 340px; }
+.wb-run-loader select { font-family: var(--mono); font-size: 11px; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 7px; cursor: pointer; max-width: 340px; }
 .wb-run-loader .note { margin: 0; }
 
 /* the term-set producer + EDITOR — seed / curate the SIGNAL/BROAD split the draft reads. A control surface now
@@ -1288,7 +1309,10 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 
 /* TRIAGE (the prune) — the include checkbox, the excluded (grayed) row, the bulk-action bar, the fundamentals
    badge. Include is orthogonal to accept; an excluded name stays visible (#9), one click from re-inclusion. */
-.wb-results .wb-inc { accent-color: var(--leader); width: 14px; height: 14px; cursor: pointer; flex: none; }
+.wb-results .wb-inc { width: 14px; height: 14px; cursor: pointer; flex: none; }
+/* the Workbench include boxes (and the DD rail's segment boxes) stay blue when checked; the check turns dark to read on it */
+.wb-results .wb-inc:checked, .dd-seg-opt input:checked { background-color: var(--leader); border-color: var(--leader); }
+.wb-results .wb-inc:checked::before, .dd-seg-opt input:checked::before { border-color: var(--bg); }
 .wb-results .nmrow.excluded { opacity: 0.42; }
 .wb-results .nmrow.excluded .tk { text-decoration: line-through; }
 /* R3: the collapsed-stub tag on an excluded row (chips/controls/prose are hidden; re-check restores them). */
@@ -1532,8 +1556,8 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 /* "a ratified value is already on file" — quiet, green-ish; a re-confirm appends a new version */
 .ratify-rh .ronfile { font-size: 9px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--manage); border: 1px solid rgba(52, 194, 160, 0.35); border-radius: 5px; padding: 1px 6px; }
 .rf { display: flex; align-items: center; gap: 8px; font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--txt-3); }
-.rf input { font: inherit; font-family: var(--mono); font-size: 11.5px; text-transform: none; letter-spacing: 0; color: var(--txt); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 8px; color-scheme: dark; flex: 1; min-width: 0; }
-.rf input:focus { outline: none; border-color: var(--leader); }
+.rf input, .rf select { font: inherit; font-family: var(--mono); font-size: 11.5px; text-transform: none; letter-spacing: 0; color: var(--txt); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 8px; flex: 1; min-width: 0; }
+.rf input:focus, .rf select:focus { outline: none; border-color: var(--leader); }
 .rf input:read-only { color: var(--txt-2); background: var(--bg-2); border-style: dashed; }
 .ratify-row > .wb-mini { align-self: flex-start; }
 /* the FLAG-explanation drafter (M4b) — a model-drafted reading aid ALONGSIDE the located passage. Quiet
@@ -1619,6 +1643,13 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
    provenance, not an alert; the notice never blinks and carries no color, #7) */
 .wc-cause { color: var(--txt-4); }
 .sb-cutline .sb-whatchanged { font-size: inherit; }
+/* the served re-run's label, shown once under the switcher: a long one clamps to two lines behind a quiet
+   "show all" text toggle (the 84ch measure holds about LONG_LABEL_CHARS, editions.ts, in two lines); the same
+   gray as the lines around it, never a color (#7) */
+.sb-editionlabel { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; max-width: 84ch; }
+.sb-editionlabel-text.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.sb-labeltoggle { font: inherit; color: var(--txt-3); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.sb-labeltoggle:hover { color: var(--txt); }
 .sb-annottoggle { padding: 2px 8px; }
 .sb-annottoggle[aria-pressed="true"] { color: var(--txt); background: var(--panel-2); }
 .sb-metrics { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }

@@ -21,7 +21,7 @@
 .fm-seg-btn:hover { color: var(--txt-2); }
 .fm-seg-btn.on { color: var(--txt); background: var(--panel-2); }
 .fm-check { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--txt-2); cursor: pointer; }
-.fm-check input { accent-color: var(--txt-3); margin: 0; }
+.fm-check input { margin: 0; }
 
 .fm-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-top: 2px; }
 .fm-card-btn { font: inherit; font-size: 14px; font-weight: 600; color: var(--txt); background: none; border: 0; padding: 0; cursor: pointer; }

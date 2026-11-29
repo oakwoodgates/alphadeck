@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import { editionFrom } from "../../nav";
-import { cutDay, editionLabel, editionNote, editionTitle, isRerun } from "../editions";
+import {
+  cutDay,
+  cutNoticeLine,
+  editionLabel,
+  editionLabelLine,
+  editionNote,
+  editionTitle,
+  isLongLabel,
+  isRerun,
+  LONG_LABEL_CHARS,
+} from "../editions";
 
 // Editions S4 — the switcher's copy and the ?edition= parse, as pure functions.
 
@@ -34,9 +44,34 @@ const ONE = {
 };
 
 describe("edition labels", () => {
-  it("Edition 0 is the original record; a re-run names its cut day", () => {
+  it("Edition 0 keeps its short label; a re-run's button names only its number and cut day", () => {
     expect(editionLabel(RECORD)).toBe("Edition 0 · the original record");
-    expect(editionLabel(ONE)).toBe("Edition 1 · first re-run · cut Oct 22");
+    expect(editionLabel(ONE)).toBe("Edition 1 · cut Oct 22");
+    expect(editionLabel({ ...ONE, cut: null })).toBe("Edition 1");
+  });
+
+  it("the label line carries a re-run's label once; Edition 0 has none", () => {
+    expect(editionLabelLine(ONE)).toBe("first re-run");
+    expect(editionLabelLine(RECORD)).toBeNull();
+    expect(editionLabelLine(null)).toBeNull();
+  });
+
+  it("a label is long past LONG_LABEL_CHARS", () => {
+    expect(isLongLabel("x".repeat(LONG_LABEL_CHARS))).toBe(false);
+    expect(isLongLabel("x".repeat(LONG_LABEL_CHARS + 1))).toBe(true);
+  });
+
+  it("the cut notice is built from its fields, never the label", () => {
+    const notice = {
+      number: 2,
+      published_at: "2026-10-24T03:05:00Z",
+      n_company_nights_changed: 37,
+      unexplained: false,
+    };
+    expect(cutNoticeLine(notice)).toBe("Edition 2 was cut Oct 23 · 37 company-nights changed");
+    expect(cutNoticeLine({ ...notice, n_company_nights_changed: 1, unexplained: true })).toBe(
+      "Edition 2 was cut Oct 23 · 1 company-night changed · unexplained change",
+    );
   });
 
   it("the cut is dated on the MARKET calendar (a 02:45 UTC cut is the previous ET evening)", () => {
@@ -47,7 +82,8 @@ describe("edition labels", () => {
 
   it("the hover says what each edition IS", () => {
     expect(editionTitle(RECORD)).toMatch(/^the calls log: what the platform actually said each night/);
-    expect(editionTitle(ONE)).toMatch(/re-run from each company's join date, judged on the public clock/);
+    // a re-run's hover leads with its full label (the button names only the edition and its cut day)
+    expect(editionTitle(ONE)).toMatch(/^first re-run · today's rules re-run from each company's join date/);
     expect(editionTitle(ONE)).toMatch(/727 of 727 join dates estimated · cut for: initial/);
   });
 

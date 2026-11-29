@@ -24,7 +24,6 @@
 .hb-chip:hover { color: var(--txt-2); }
 .hb-chip.on { color: var(--txt); border-bottom-color: var(--txt-3); }
 .hb-check { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--txt-2); cursor: pointer; }
-.hb-check input { accent-color: var(--txt-3); }
 .hb-n { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); }
 .hb-select { font: inherit; font-size: 11.5px; color: var(--txt-2); background: transparent; border: 1px solid var(--line-2); border-radius: 6px; padding: 1px 6px; max-width: 240px; }
 .hb-select option { background: var(--panel); color: var(--txt-2); }

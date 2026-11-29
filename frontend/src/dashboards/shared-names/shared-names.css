@@ -6,7 +6,7 @@
 .sn-page { display: flex; flex-direction: column; gap: 10px; }
 .sn-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .sn-check { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--txt-2); cursor: pointer; }
-.sn-check input { accent-color: var(--txt-3); margin: 0; }
+.sn-check input { margin: 0; }
 .sn-toggle { font: inherit; font-size: 11px; color: var(--txt-3); background: transparent; border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
 .sn-toggle:hover { color: var(--txt-2); }
 .sn-toggle.on { color: var(--warm); border-color: color-mix(in srgb, var(--warm) 55%, var(--line-2)); background: color-mix(in srgb, var(--warm) 10%, var(--panel)); }

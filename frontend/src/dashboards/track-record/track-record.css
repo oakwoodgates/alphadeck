@@ -25,7 +25,6 @@
 .tr-chip.on { color: var(--txt); border-bottom-color: var(--leader); }
 .tr-chip-n { color: var(--txt-3); font-size: 10px; }
 .tr-check { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--txt-3); cursor: pointer; }
-.tr-check input { accent-color: var(--txt-3); }
 .tr-clear { font: inherit; font-size: 11px; color: var(--txt-3); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .tr-clear:hover { color: var(--txt); }
 

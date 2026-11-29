@@ -62,7 +62,10 @@ never 404s (`tests/app/test_scoreboard_editions_api.py`; the Track Record's twin
 follows the default (`pipeline/warm_dashboards.py`).
 
 `GET /scoreboard/editions` lists Edition 0 and every stored edition, the `default` and the cut `notice`. The
-page's header switcher and `?edition=` URL parameter pick another edition.
+page's header switcher and `?edition=` URL parameter pick another edition. A re-run's button names its number
+and cut day; its label, which can run to a paragraph, shows once, on a line under the switcher that clamps a
+long label to two lines behind a "show all" toggle, and leads the button's hover. The banner names the edition
+by number only.
 
 ### Join dates
 
@@ -173,7 +176,9 @@ With an event, the trial runs:
   trial fault is reported and tonight's page still goes on.
 - The notice: for seven days, one quiet line under the switcher with a "see what changed" link
   (`notice` on `GET /scoreboard/editions`), one Admin line (`editions_cut`) and one Slack line
-  (`Notifier.notify_edition`).
+  (`Notifier.notify_edition`). The page builds its line from the notice's number, cut day, changed count and
+  `unexplained` flag, never the label; the notice's `line`, which repeats the label, stays on the wire and is
+  the sentence the Admin line prints.
 
 A change to call logic declares itself by appending one entry to `domain/rule_log.py` in the same PR; the
 next run tries it.

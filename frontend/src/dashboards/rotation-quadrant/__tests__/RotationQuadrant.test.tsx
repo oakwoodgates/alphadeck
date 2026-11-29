@@ -199,6 +199,22 @@ describe("RotationQuadrant", () => {
     expect(readout).toHaveTextContent("Hover a dot");
   });
 
+  it("the readout keeps the same two one-line rows for the hint and for a long name (the plot never moves)", async () => {
+    const long = "Grid-scale storage, transmission equipment and the long-lead components behind them";
+    setup(payload({ groups: GROUPS.map((g) => (g.key === "g-cab" ? { ...g, link: long } : g)) }));
+    const readout = screen.getByTestId("rq-readout");
+    const rows = () => Array.from(readout.children);
+    expect(rows().map((r) => r.className)).toEqual(["rq-readout-row", "rq-readout-row"]);
+    expect(rows()[0]).toHaveTextContent("Hover a dot");
+    expect(rows()[1]).toBeEmptyDOMElement();
+    await userEvent.hover(screen.getByRole("button", { name: new RegExp(`^${long}`) }));
+    expect(rows().map((r) => r.className)).toEqual(["rq-readout-row", "rq-readout-row"]);
+    expect(rows()[0]).toHaveTextContent(`${long} · Grid`);
+    expect(rows()[0]).toHaveAttribute("title", `${long} · Grid`); // the full name, whatever the ellipsis cuts
+    expect(rows()[1]).toHaveTextContent("x 103.40");
+    expect(rows()[1]).toHaveTextContent("n 4 priced of 5");
+  });
+
   it("clicking a dot selects its row in the table", async () => {
     setup();
     expect(row(/Fuel/)).toHaveAttribute("aria-selected", "false");

@@ -130,7 +130,6 @@ td .dg-sub, .dg-chips .dg-sub { white-space: normal; }
 .dg-ret-fill.is-up { background: color-mix(in srgb, var(--txt-2) 55%, transparent); }
 .dg-ret-bench { position: absolute; top: -2px; bottom: -2px; width: 1.5px; background: var(--txt-3); transform: translateX(-50%); }
 .dg-check { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--txt-3); cursor: pointer; align-self: flex-start; }
-.dg-check input { accent-color: var(--txt-3); }
 .dg-n { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); }
 
 /* section 4: a buy is two short lines */

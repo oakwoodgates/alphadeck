@@ -12,7 +12,7 @@
 .ldr-seg-btn:hover { color: var(--txt-2); }
 .ldr-seg-btn.on { color: var(--txt); background: var(--panel-2); }
 .ldr-check { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--txt-2); cursor: pointer; }
-.ldr-check input { accent-color: var(--txt-3); margin: 0; }
+.ldr-check input { margin: 0; }
 .ldr-search { font: inherit; font-size: 11px; color: var(--txt); background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; padding: 3px 9px; width: 205px; }
 .ldr-search::placeholder { color: var(--txt-4); }
 .ldr-search:focus-visible { outline: 1px solid var(--txt-3); outline-offset: 1px; }

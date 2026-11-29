@@ -24,7 +24,7 @@
 .rq-search { font: inherit; font-size: 11px; color: var(--txt-2); background: transparent; border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 8px; width: 170px; }
 .rq-search::placeholder { color: var(--txt-4); }
 .rq-check { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--txt-2); cursor: pointer; }
-.rq-check input { accent-color: var(--txt-3); margin: 0; }
+.rq-check input { margin: 0; }
 .rq-foot { display: flex; flex-direction: column; gap: 3px; padding-top: 8px; border-top: 1px solid var(--line); margin-top: 6px; }
 .rq-work, .rq-legend { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); }
 .rq-legend { font-family: inherit; color: var(--txt-3); }
@@ -34,7 +34,11 @@
 .rq-plot-wrap { flex: 1 1 440px; max-width: 680px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .rq-scroll { flex: 1 1 460px; min-width: 0; overflow: auto; max-height: 76vh; }
 
-.rq-readout { display: flex; flex-wrap: wrap; gap: 2px 12px; min-height: 18px; font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); }
+/* the hover readout: a FIXED two-row box (the name; the numbers), each row one line ending in an ellipsis, so the
+   hint and a long group name are the same height and the plot below never moves under the cursor */
+.rq-readout { flex: none; height: 3em; line-height: 1.5; overflow: hidden; font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); }
+.rq-readout-row { height: 1.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rq-readout-row > span + span { margin-left: 12px; }
 .rq-readout-name { color: var(--txt); font-weight: 600; }
 
 .rq-plot { display: block; width: 100%; height: auto; }

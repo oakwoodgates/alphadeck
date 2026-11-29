@@ -8,7 +8,7 @@
 .ccal-text { font: inherit; font-size: 11.5px; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; padding: 3px 8px; min-width: 220px; }
 .ccal-text::placeholder { color: var(--txt-4); }
 .ccal-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--txt-3); cursor: pointer; }
-.ccal-toggle input { accent-color: var(--txt-3); margin: 0; }
+.ccal-toggle input { margin: 0; }
 .ccal-clear { font: inherit; font-size: 11px; color: var(--txt-3); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .ccal-clear:hover { color: var(--txt-2); }
 .ccal-chips { display: flex; flex-wrap: wrap; gap: 5px; }

@@ -1,4 +1,4 @@
-import type { ScoreboardEditionOut } from "../api/hooks";
+import type { EditionCutNoticeOut, ScoreboardEditionOut } from "../api/hooks";
 import { fmtDate } from "../util/format";
 
 // Scoreboard EDITIONS (S4) — pure helpers for the header's quiet label + switcher. Edition 0 is the original
@@ -6,8 +6,15 @@ import { fmtDate } from "../util/format";
 // today's rules from each company's join date, judged on the public clock and frozen at its cut. A re-run has
 // no reconstructed or late rows and no ingest history, so the page hides those lines, their
 // toggles and the INGEST badge for it (`isRerun`). Copy lives here so it is testable on its own.
+//
+// A re-run's stored label can run to a paragraph (every repair and rule it was cut for), so the page shows it
+// ONCE, on the label line under the switcher: the buttons name the edition and its cut day, the hover leads
+// with the label, and the cut notice is built from its own fields. The stored label itself never changes.
 
 type EditionLike = Pick<ScoreboardEditionOut, "number" | "label" | "cut">;
+
+/** Past this many characters a label is long: its line clamps to two lines behind a "show all" toggle. */
+export const LONG_LABEL_CHARS = 160;
 
 /** True for a stored re-run edition (N >= 1); the record (0) and an unknown edition read as the record. */
 export function isRerun(edition: number | null | undefined): boolean {
@@ -26,14 +33,39 @@ export function cutDay(cut: string | null | undefined): string | null {
   });
 }
 
-/** "Edition 0 · the original record" / "Edition 1 · first re-run · cut Oct 22". */
+/** A switcher button: "Edition 0 · the original record" (its label is short) / "Edition 1 · cut Oct 22" (a
+ *  re-run's label is on the label line, once). */
 export function editionLabel(e: EditionLike): string {
-  const base = `Edition ${e.number} · ${e.label}`;
+  if (!isRerun(e.number)) return `Edition ${e.number} · ${e.label}`;
   const day = cutDay(e.cut);
-  return isRerun(e.number) && day ? `${base} · cut ${day}` : base;
+  return day ? `Edition ${e.number} · cut ${day}` : `Edition ${e.number}`;
 }
 
-/** The hover on a switcher button / the label: what the edition IS, its nights, its join dates. */
+/** The served edition's label for the line under the switcher: a re-run's only (Edition 0's is on its button). */
+export function editionLabelLine(e: EditionLike | null | undefined): string | null {
+  return e && isRerun(e.number) && e.label ? e.label : null;
+}
+
+/** True when a label needs the clamp and its "show all" toggle. */
+export function isLongLabel(label: string): boolean {
+  return label.length > LONG_LABEL_CHARS;
+}
+
+/** The cut notice, from its own fields: "Edition 2 was cut Oct 23 · 37 company-nights changed", plus
+ *  " · unexplained change" when no declared rule explains it. (The wire's `line` repeats the label; Admin,
+ *  Slack and the CLI read that one.) */
+export function cutNoticeLine(
+  n: Pick<EditionCutNoticeOut, "number" | "published_at" | "n_company_nights_changed" | "unexplained">,
+): string {
+  const day = cutDay(n.published_at);
+  const count = n.n_company_nights_changed ?? 0;
+  const changed = `${count} company-night${count === 1 ? "" : "s"} changed`;
+  const line = `Edition ${n.number} was cut${day ? ` ${day}` : ""} · ${changed}`;
+  return n.unexplained ? `${line} · unexplained change` : line;
+}
+
+/** The hover on a switcher button / the label: a re-run's label first, then what the edition IS, its nights,
+ *  its join dates. */
 export function editionTitle(e: ScoreboardEditionOut): string {
   const nights =
     e.first_night && e.last_night ? `nights ${fmtDate(e.first_night)} – ${fmtDate(e.last_night)}` : "no nights yet";
@@ -45,8 +77,9 @@ export function editionTitle(e: ScoreboardEditionOut): string {
       ? ` · ${e.n_entries_estimated} of ${e.n_entries} join dates estimated`
       : "";
   const causes = e.causes.length ? ` · cut for: ${e.causes.join(", ")}` : "";
+  const label = e.label ? `${e.label} · ` : "";
   return (
-    "today's rules re-run from each company's join date, judged on the public clock, frozen at its cut" +
+    `${label}today's rules re-run from each company's join date, judged on the public clock, frozen at its cut` +
     ` · ${nights}${joins}${causes}`
   );
 }

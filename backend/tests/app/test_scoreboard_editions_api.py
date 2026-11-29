@@ -147,7 +147,9 @@ def test_an_edition_is_read_from_its_pages_with_its_own_block(client, db):
     assert s["late_policy"] == "n/a"
     assert s["late_nights"] == []
     assert s["reconstructed_nights"] == []  # the record HAS one (07-10); a re-run has none
-    assert s["banner"].startswith("EDITION 1 · FIRST RE-RUN")
+    # the banner names the edition once; its label is the page's to show (the switcher's label line)
+    assert s["banner"].startswith("EDITION 1 — today's rules re-run from each company's join date")
+    assert ed["label"].upper() not in s["banner"]
     assert s["record_began"] == "2026-07-08"
     assert s["n_ingest_flagged"] == 0
 
