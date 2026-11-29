@@ -6,6 +6,7 @@ import {
   numberRows,
   parseParam,
   rowChanged,
+  rowLabels,
   sameAverageNote,
   specList,
   specNumbers,
@@ -134,6 +135,37 @@ describe("chipLabels", () => {
     expect(labels.rsi).toBe("RSI(21)");
     expect(labels.macd).toBe("MACD(12,26,9)");
     expect(chipLabels(CAT, on(), read).rsi).toBe("RSI(14)");
+  });
+});
+
+describe("rowLabels", () => {
+  const rows = numberRows(CAT, on("rsi", "macd"));
+  it("labels each row as the read on screen computed its spec, the chip's label", () => {
+    const read = indicatorRead({ specs: ["macd(12,26,9)", "rsi(21)", "sma(200)", "sma(30)"] });
+    expect(rowLabels(rows, { "sma#0": [30], rsi: [21] }, read)).toEqual({
+      "sma#0": "SMA(30)",
+      "sma#1": "SMA(200)",
+      rsi: "RSI(21)",
+      macd: "MACD(12,26,9)",
+    });
+  });
+
+  it("keeps the label of the spec the read still draws for a refused row", () => {
+    const held = indicatorRead({ specs: ["macd(12,26,9)", "rsi(14)", "sma(200)", "sma(30)"] });
+    const nums = { "sma#0": [40], macd: [30, 26, 9] };
+    expect(rowLabels(rows, nums, held, ["sma#0", "macd"])).toEqual({
+      "sma#0": "SMA(30)",
+      "sma#1": "SMA(200)",
+      rsi: "RSI(14)",
+      macd: "MACD(12,26,9)",
+    });
+  });
+
+  it("falls back to the defaults for a refused row, and to its numbers otherwise, with no read", () => {
+    const labels = rowLabels(rows, { rsi: [21], macd: [30, 26, 9] }, undefined, ["macd"]);
+    expect(labels.rsi).toBe("RSI(21)");
+    expect(labels.macd).toBe("MACD(12,26,9)");
+    expect(labels["sma#0"]).toBe("SMA(50)");
   });
 });
 

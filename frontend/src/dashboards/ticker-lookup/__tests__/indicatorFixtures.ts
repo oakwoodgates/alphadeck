@@ -87,11 +87,14 @@ export const line = (over: Partial<IndicatorLine> & Pick<IndicatorLine, "spec" |
   ...over,
 });
 
+/** A spec's label ("rsi(14)" -> "RSI(14)", "bollinger(20,2)" -> "Bollinger(20,2)"). */
+export const specLabel = (spec: string): string => spec.toUpperCase().replace("BOLLINGER", "Bollinger");
+
 /** The lines a spec yields, with every value set (or every value null when `empty`). */
 export function linesFor(spec: string, n: number, empty = false): IndicatorLine[] {
   const v = (x: number) => Array.from({ length: n }, (_, i) => (empty ? null : x + i));
   const name = spec.slice(0, spec.indexOf("("));
-  const label = spec.toUpperCase().replace("BOLLINGER", "Bollinger");
+  const label = specLabel(spec);
   const notes = empty ? [`n/a: ${n}/800 bars`] : [];
   switch (name) {
     case "rsi":
@@ -144,7 +147,8 @@ export function indicatorRead(
     basis: {
       timeframe: tf,
       asof: "2026-10-28",
-      specs: specs.map((spec) => ({ spec, label: linesFor(spec, 1)[0].label, params: {}, window: 1, line_windows: {} })),
+      // the spec's own label, as the backend's `spec.label` writes it ("Bollinger(20,2)", never a line's label)
+      specs: specs.map((spec) => ({ spec, label: specLabel(spec), params: {}, window: 1, line_windows: {} })),
       bars_used: bars.length,
       daily_bars_used: bars.length,
       read_from: "2026-09-28",

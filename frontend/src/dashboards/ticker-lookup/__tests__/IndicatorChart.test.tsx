@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -50,12 +50,15 @@ vi.mock("../../../scoreboard/PriceSparkline", () => ({
 
 const ok = (data: unknown) => ({ data, isLoading: false, isFetching: false, error: null });
 
-type Over = { flag?: string | null; empty?: string[] };
+type Over = { flag?: string | null; empty?: string[]; window?: [string, string]; asof?: string };
 function setup(over: Over = {}, securityId: string = SID) {
   h.catalog.mockReturnValue(ok(catalog()));
-  h.indicators.mockImplementation((_asof: string, id: string | null, tf: "daily" | "weekly", specs: string[]) =>
-    ok(id ? { ...indicatorRead({ specs, tf, flag: over.flag ?? null, empty: over.empty }), security_id: id } : undefined),
-  );
+  h.indicators.mockImplementation((_asof: string, id: string | null, tf: "daily" | "weekly", specs: string[]) => {
+    if (!id) return ok(undefined);
+    const r = indicatorRead({ specs, tf, flag: over.flag ?? null, empty: over.empty });
+    const basis = over.window ? { ...r.basis, window_start: over.window[0], window_end: over.window[1] } : r.basis;
+    return ok({ ...r, security_id: id, asof: over.asof ?? r.asof, basis });
+  });
   const props = {
     d: payload(),
     asof: "2026-10-28",
@@ -156,6 +159,44 @@ describe("the indicator chart", () => {
     expect(screen.getAllByTestId("tl-ind-note").map((n) => n.textContent)).toContain("SMA(200): n/a: 4/800 bars");
   });
 
+  it("keeps both of two toggles made in one tick", () => {
+    setup();
+    act(() => {
+      fireEvent.click(chip(/^RSI\(14\)$/));
+      fireEvent.click(chip(/^MACD\(12,26,9\)$/));
+    });
+    expect(lastCall()[3]).toEqual(["macd(12,26,9)", "rsi(14)", "sma(200)", "sma(50)"]);
+    expect(spark()).toHaveAttribute("data-panes", "2");
+    act(() => {
+      fireEvent.click(within(screen.getByRole("group", { name: "Timeframe" })).getByRole("button", { name: "Weekly" }));
+      fireEvent.click(chip(/^ATR\(14\)$/));
+    });
+    expect(lastCall()[2]).toBe("weekly");
+    expect(lastCall()[3]).toContain("atr(14)");
+    expect(lastCall()[3]).toContain("rsi(14)");
+  });
+
+  it("names a spec once in a legend, each further line by its own name, at the read's decimals", async () => {
+    setup();
+    await userEvent.click(chip(/^MACD\(12,26,9\)$/));
+    await userEvent.click(chip(/^Bollinger\(20,2\)$/));
+    const legends = screen.getAllByTestId("tl-pane-legend").map((n) => n.textContent);
+    expect(legends).toContain("MACD(12,26,9) 3.1000 · signal 3.0500 · histogram 3.0500");
+    expect(screen.getByTestId("tl-ind-legend")).toHaveTextContent(
+      "Bollinger(20,2) upper 16.0000 · middle 15.0000 · lower 14.0000 · SMA(200) 13.0000 · SMA(50) 13.0000",
+    );
+  });
+
+  it("shows the years in the caption when the range spans two years, and none when it does not", () => {
+    setup();
+    expect(screen.getByTestId("tl-ind-caption")).toHaveTextContent("daily bars from Oct 1 to Oct 28 · as-of Oct 28");
+    cleanup();
+    setup({ window: ["2024-11-22", "2026-11-27"], asof: "2027-01-04" });
+    expect(screen.getByTestId("tl-ind-caption")).toHaveTextContent(
+      "daily bars from Nov 22, 2024 to Nov 27, 2026 · as-of Jan 4, 2027",
+    );
+  });
+
   it("goes back to the default look for a new company", async () => {
     const v = setup();
     await userEvent.click(chip(/^MACD\(12,26,9\)$/));
@@ -172,7 +213,7 @@ describe("the indicator chart", () => {
     const titles = Array.from(document.querySelectorAll("[title]")).map((e) => e.getAttribute("title") ?? "");
     expect(document.body.textContent ?? "").not.toMatch(BANNED);
     for (const t of titles) expect(t).not.toMatch(BANNED);
-    for (const f of ["indicatorView.ts", "IndicatorControls.tsx", "IndicatorNumbers.tsx"]) {
+    for (const f of ["indicatorView.ts", "IndicatorControls.tsx", "IndicatorNumbers.tsx", "../../scoreboard/paneAxis.ts"]) {
       expect(readFileSync(join(__dirname, "..", f), "utf8")).not.toMatch(BANNED);
     }
   });

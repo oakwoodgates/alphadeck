@@ -125,8 +125,10 @@ column; their figures show in the name panel, the company drawer, the Ticker Loo
 The Ticker Lookup chart reads its bars and lines from the indicator route in both timeframes; `price-window` still
 supplies its event chips. The default look is the close with its 50 and 200 bar SMAs. Every other indicator is an
 opt-in chip (WB#3): EMA and Bollinger over the price, RSI, MACD and ATR in panes under it. A pane is emulated inside
-the one chart with an overlay price scale; it has no y-axis, and its legend states the last value, the numbers and
-the guide levels, drawn as gray lines. A `null` value breaks a line. A flagged read draws every indicator line
+the one chart with an overlay price scale. The price axis prints nothing beside a pane; the pane labels its own
+guide levels (drawn as gray lines), or else its top and bottom values. Its legend states the last value and the
+numbers, naming the spec once. A `null` value breaks a line. A warm-up note shows only when the line is blank now
+or its first value is in the span. A flagged read draws every indicator line
 gray. One fetch per timeframe; the span buttons move the visible range only. In weekly mode an event chip sits on
 the week that holds it.
 
