@@ -36088,7 +36088,7 @@
           "notes"
         ],
         "title": "IndicatorLineOut",
-        "description": "One computed line, one value per drawn bar (``null`` where its window is short or an input is missing).\n``window`` = the bars this line needs before its first value; ``notes`` say why slots are blank\n(\"n/a: 40/96 bars\"); ``guides`` = the indicator's literal levels."
+        "description": "One computed line, one value per drawn bar (``null`` where its window is short or an input is missing).\n``window`` = the bars this line needs before its first value; ``notes`` say why slots are blank\n(\"n/a: 40/69 bars\"); ``guides`` = the indicator's literal levels."
       },
       "IndicatorParamOut": {
         "properties": {

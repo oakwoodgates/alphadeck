@@ -62,9 +62,9 @@ def test_no_events_no_headline_and_the_basis_shows_the_work():
     bars = _bars(220)
     sig = atr.compute(bars, _ASOF)
     assert sig.events == [] and sig.headline is None and sig.series == []
-    assert atr.WINDOW_BARS == 96  # the plan's reference window for ATR(14)
+    assert atr.WINDOW_BARS == 69  # the plan's reference window for ATR(14)
     assert sig.basis.source == "fact_price_eod"
-    assert sig.basis.params == {"period": 14, "lookback_days": 300, "window_bars": 96}
+    assert sig.basis.params == {"period": 14, "lookback_days": 300, "window_bars": 69}
     assert sig.basis.bars_used == 220
     assert (sig.basis.window_start, sig.basis.window_end) == (bars[0]["d"], bars[-1]["d"])
     assert sig.basis.note is None
@@ -73,7 +73,7 @@ def test_no_events_no_headline_and_the_basis_shows_the_work():
 def test_a_thin_tape_is_an_honest_gap():
     m = _by_key(atr.compute(_bars(60), _ASOF))
     for key in ("atr", "atr_pct"):
-        assert m[key].value is None and m[key].note == "n/a: 60/96 bars"
+        assert m[key].value is None and m[key].note == "n/a: 60/69 bars"
 
 
 def test_a_bar_missing_its_high_blanks_the_reading_with_the_kernels_note():

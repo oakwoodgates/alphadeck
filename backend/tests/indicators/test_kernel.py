@@ -3,12 +3,12 @@
 The references here are written independently of ``indicators.kernel`` in exact rational arithmetic
 (``fractions.Fraction``), and with the classic textbook algebra where the kernel uses an equivalent form (RSI as
 100 - 100 / (1 + RS)). A float result is compared to the exact reference with ``rel_tol=1e-12``: the kernel runs
-at most ~800 floating-point steps, each with relative error 2^-53 (~1.1e-16), and the recursions are
+at most ~600 floating-point steps, each with relative error 2^-53 (~1.1e-16), and the recursions are
 contractive, so 1e-12 is the float-rounding bound, not a fitted tolerance.
 
 Because of the windowed seed, a kernel value can differ slightly from a book's running-recursion table. Where
 that matters the test asserts against the windowed reference, and separately asserts the gap to the classic
-running recursion is within the bound the seed weight implies: (1 - alpha)^(L - p) <= e^-6 times the input
+running recursion is within the bound the seed weight implies: (1 - alpha)^(L - p) <= e^-4 times the input
 range (both the window's seed and the running value at that point are means of inputs, so they differ by at
 most the range).
 """
@@ -26,7 +26,7 @@ from indicators.catalog import CATALOG, SpecError, bind, parse_spec
 from indicators.serve import serve
 from tests.indicators._walk import ohlcv_walk
 
-REL = 1e-12  # float rounding over <= ~800 contractive steps (module docstring)
+REL = 1e-12  # float rounding over <= ~600 contractive steps (module docstring)
 
 # --- exact references ----------------------------------------------------------------------------------
 
@@ -82,18 +82,18 @@ def walk() -> list[dict]:
 
 
 def test_reference_windows_follow_the_formula():
-    # L = p + ceil(6 / -ln(1 - alpha)); RSI and ATR add the one prior close their first difference needs.
-    # Wilder(14): 6 / -ln(13/14) = 80.96 -> 81; 14 + 81 = 95; +1 = 96.
-    assert kernel.rsi_window(14) == 96
-    assert kernel.atr_window(14) == 96
-    # EMA(26): 6 / -ln(25/27) = 77.96 -> 78 -> 104. EMA(9): 6 / -ln(0.8) = 26.89 -> 27 -> 36.
-    # MACD(12,26,9) signal: 104 + 36 - 1 = 139.
-    assert kernel.ema_window(26) == 104 and kernel.ema_window(9) == 36
-    assert kernel.macd_windows(12, 26, 9) == (104, 139)
-    # EMA(50): 6 / -ln(49/51) = 149.98 -> 150 -> 200. EMA(200): 6 / -ln(199/201) = 599.995 -> 600 -> 800.
-    assert kernel.ema_window(50) == 200
-    assert kernel.ema_window(200) == 800
-    assert kernel.SEED_EFOLDS == 6
+    # L = p + ceil(4 / -ln(1 - alpha)); RSI and ATR add the one prior close their first difference needs.
+    # Wilder(14): 4 / -ln(13/14) = 53.98 -> 54; 14 + 54 = 68; +1 = 69.
+    assert kernel.rsi_window(14) == 69
+    assert kernel.atr_window(14) == 69
+    # EMA(26): 4 / -ln(25/27) = 51.97 -> 52 -> 78. EMA(9): 4 / -ln(0.8) = 17.93 -> 18 -> 27.
+    # MACD(12,26,9) signal: 78 + 27 - 1 = 104.
+    assert kernel.ema_window(26) == 78 and kernel.ema_window(9) == 27
+    assert kernel.macd_windows(12, 26, 9) == (78, 104)
+    # EMA(50): 4 / -ln(49/51) = 99.99 -> 100 -> 150. EMA(200): 4 / -ln(199/201) = 399.997 -> 400 -> 600.
+    assert kernel.ema_window(50) == 150
+    assert kernel.ema_window(200) == 600
+    assert kernel.SEED_EFOLDS == 4
 
 
 @pytest.mark.parametrize("p", [2, 3, 9, 12, 14, 26, 50, 100, 200])
@@ -171,7 +171,7 @@ def test_ema_gap_to_running_recursion_within_seed_bound(walk, p: int):
         running[t] = e
     out = kernel.ema(closes, p)
     weight = (1 - alpha) ** (window - p)
-    assert weight <= math.exp(-6) * (1 + 1e-12)
+    assert weight <= math.exp(-4) * (1 + 1e-12)
     for t in range(window - 1, len(closes)):
         spread = max(closes[: t + 1]) - min(closes[: t + 1])
         assert abs(out[t] - running[t]) <= weight * spread + 1e-9  # 1e-9: float rounding only
@@ -196,7 +196,7 @@ def test_rsi_equal_alternating_moves_hand_worked():
     closes = [10.0 + (i % 2) for i in range(40)]
     out = kernel.rsi(closes, 2)
     window = kernel.rsi_window(2)
-    assert window == 1 + 2 + math.ceil(6 / math.log(2))  # 12
+    assert window == 1 + 2 + math.ceil(4 / math.log(2))  # 9
     for t in range(window - 1, 40):
         ref = ref_rsi_window(closes[t - window + 1 : t + 1], 2)
         assert _close(out[t], ref)
@@ -267,7 +267,7 @@ def test_atr_matches_exact_reference_and_running_recursion(walk, p: int):
         a = (a * (p - 1) + trs[i]) / p
         running[i + 1] = a
     weight = (1 - 1 / p) ** (window - 1 - p)
-    assert weight <= math.exp(-6) * (1 + 1e-12)
+    assert weight <= math.exp(-4) * (1 + 1e-12)
     for t in range(window - 1, len(rows)):
         spread = max(trs[:t]) - min(trs[:t])
         assert abs(out[t] - running[t]) <= weight * spread + 1e-9  # 1e-9: float rounding only
@@ -354,8 +354,8 @@ def test_parse_spec_defaults_and_numbers():
     assert parse_spec("macd()").params == {"fast": 12, "slow": 26, "signal": 9}
     assert parse_spec("macd(8)").key == "macd(8,26,9)"
     assert parse_spec("bollinger(20,2.5)").label == "Bollinger(20,2.5)"
-    assert parse_spec("rsi(14)").window == 96
-    assert bind("ema", period=200).window == 800
+    assert parse_spec("rsi(14)").window == 69
+    assert bind("ema", period=200).window == 600
 
 
 @pytest.mark.parametrize(
@@ -385,11 +385,11 @@ def test_thin_series_is_none_with_the_note(walk):
         walk[:50], [parse_spec("rsi"), parse_spec("sma(20)")], points=50, asof=walk[49]["d"]
     )
     rsi_line, sma_line = res.lines
-    assert rsi_line.values == [None] * 50 and rsi_line.notes == ["n/a: 50/96 bars"]
+    assert rsi_line.values == [None] * 50 and rsi_line.notes == ["n/a: 50/69 bars"]
     assert sma_line.values[19] is not None and sma_line.values[18] is None
     assert sma_line.notes[0].startswith("n/a: 1/20 bars at ")
     empty = serve([], [parse_spec("rsi")], points=10, asof=date(2026, 11, 27))
-    assert empty.lines[0].notes == ["n/a: 0/96 bars"] and empty.basis.stale == "no price bars"
+    assert empty.lines[0].notes == ["n/a: 0/69 bars"] and empty.basis.stale == "no price bars"
 
 
 def test_trimming_never_changes_a_value(walk):

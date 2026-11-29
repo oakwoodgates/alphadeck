@@ -87,7 +87,7 @@ def test_the_catalog_route_answers_and_is_not_swallowed_by_the_security_id_route
     got = body.json()
     assert [i["name"] for i in got["indicators"]] == list(CATALOG)
     rsi = next(i for i in got["indicators"] if i["name"] == "rsi")
-    assert rsi["default_spec"] == "rsi(14)" and rsi["default_window"] == 96
+    assert rsi["default_spec"] == "rsi(14)" and rsi["default_window"] == 69
     assert rsi["params"][0] == {
         "key": "period",
         "label": "period",
@@ -256,14 +256,14 @@ def test_db_a_short_read_is_the_tail_of_a_long_one_value_for_value(db):
         assert s["notes"] == [] and lg["notes"] == []
     rsi = next(ln for ln in short["lines"] if ln["spec"] == "rsi(14)")
     assert (rsi["window"], rsi["guides"], rsi["unit"], rsi["decimals"]) == (
-        96,
+        69,
         [30.0, 70.0],
         None,
         1,
     )
     specs = {s["spec"]: s for s in short["basis"]["specs"]}
     assert specs["macd(12,26,9)"]["params"] == {"fast": 12.0, "slow": 26.0, "signal": 9.0}
-    assert specs["macd(12,26,9)"]["window"] == 139
+    assert specs["macd(12,26,9)"]["window"] == 104
     # the crossings on the shared bars are the same (a state's "since" may reach back further on the long read)
     first = short["basis"]["window_start"]
     assert short["events"] == [e for e in long["events"] if e["d"] >= first]
@@ -306,8 +306,8 @@ def test_db_a_company_with_no_bars_answers_with_the_zero_bar_notes(db):
     assert body["bars"] == [] and body["events"] == [] and body["states"] == []
     assert body["basis"]["stale"] == "no price bars" and body["basis"]["bars_used"] == 0
     notes = {(ln["spec"], ln["key"]): ln["notes"] for ln in body["lines"]}
-    assert notes[("rsi(14)", "rsi")] == ["n/a: 0/96 bars"]
-    assert notes[("macd(12,26,9)", "signal")] == ["n/a: 0/139 bars"]
+    assert notes[("rsi(14)", "rsi")] == ["n/a: 0/69 bars"]
+    assert notes[("macd(12,26,9)", "signal")] == ["n/a: 0/104 bars"]
     assert all(ln["values"] == [] for ln in body["lines"])
 
 
@@ -317,7 +317,7 @@ def test_db_a_short_tape_reads_na_with_its_bar_count(db):
     body = _get(db, sid, spec=["rsi(14)", "sma(20)"], asof=PAST.isoformat(), points=40).json()
     rsi = next(ln for ln in body["lines"] if ln["spec"] == "rsi(14)")
     sma = next(ln for ln in body["lines"] if ln["spec"] == "sma(20)")
-    assert rsi["notes"] == ["n/a: 40/96 bars"] and set(rsi["values"]) == {None}
+    assert rsi["notes"] == ["n/a: 40/69 bars"] and set(rsi["values"]) == {None}
     assert sma["values"][:19] == [None] * 19 and sma["values"][-1] is not None
 
 
