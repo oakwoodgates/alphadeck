@@ -2109,6 +2109,18 @@ td.evled-n.ov-split { color: var(--txt-2); }
    Quiet cards by default; the armed red is RESERVED for stale/unhealthy, the warm amber for problems.
    "Current", "never begun", and "never ran" all stay gray — loudness marks the exception. */
 .adm-body { padding: 18px 22px 40px; display: flex; flex-direction: column; gap: 12px; max-width: 1100px; margin: 0 auto; width: 100%; }
+/* the tabs (/admin/:tab): the Settings tablist's look, over the same column as the cards. A tab's count is what is
+   owed there, in the loud red, and only above zero: a tab owing nothing carries no badge (#7) */
+.adm-tabbar { max-width: 1100px; margin: 0 auto; width: 100%; padding: 14px 22px 0; box-sizing: border-box; }
+.adm-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.adm-tabs button { font: inherit; font-size: 13px; color: var(--txt-3); background: none; border: none; border-bottom: 2px solid transparent; padding: 6px 10px; cursor: pointer; }
+.adm-tabs button.on { color: var(--txt); border-bottom-color: var(--txt-3); cursor: default; }
+.adm-tabs button:focus-visible { outline: 2px solid var(--leader); outline-offset: 2px; }
+.adm-tab-n { font-family: var(--mono); font-size: 11px; }
+.adm-panel .adm-body { padding-top: 14px; }
+/* the Overview's Owed card: one line per queue, the queue's name a link to its tab */
+.adm-owed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.adm-owed-name { font-size: 12.5px; display: inline-block; min-width: 150px; }
 .adm-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 13px 15px; display: flex; flex-direction: column; gap: 8px; }
 .adm-h { font-size: 10px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: var(--txt-3); display: flex; align-items: center; gap: 8px; }
 .adm-h::after { content: ""; flex: 1; height: 1px; background: var(--line); }

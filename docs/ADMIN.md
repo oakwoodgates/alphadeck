@@ -13,7 +13,8 @@ in [FEED_MONITORS](FEED_MONITORS.md); this doc covers what the page shows and wh
 
 | Piece | Module |
 |---|---|
-| The page: record freshness, cron health, Run daily now, backups, run history | `frontend/src/admin/Admin.tsx` |
+| The page: the tabs, record freshness, cron health, the Owed list, Run daily now, backups, run history | `frontend/src/admin/Admin.tsx` |
+| The tab list, and the owed count per queue and per tab | `frontend/src/admin/tabs.ts`, `frontend/src/admin/owed.ts` |
 | Panels | `SharedFacts.tsx`, `PriceFeedRepairs.tsx`, `InsiderAmendments.tsx`, `InsiderHolds.tsx`, `SplitList.tsx`, `DataFlagList.tsx`, `Onboarding.tsx` (all in `frontend/src/admin/`) |
 | The company page | `CompanyFacts.tsx`, `CorrectForm.tsx`, `FlagsFromUsers.tsx`, `FactSearch.tsx` |
 | Routers | `app/routers/admin.py`, `admin_price_feed.py`, `admin_insider_amendments.py`, `admin_insider_holds.py`, `admin_splits.py`, `admin_onboarding.py`, `admin_platform_values.py` |
@@ -39,6 +40,26 @@ in [FEED_MONITORS](FEED_MONITORS.md); this doc covers what the page shows and wh
   `backup-restore` skill), the cron sidecar schedules, and only the external heartbeat notices a machine that is off
   ([CRON_SIDECAR](CRON_SIDECAR.md)).
 
+### Layout
+
+The page is six tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
+with the address made canonical; choosing a tab pushes, so Back walks tabs. The company page keeps its own address.
+
+| Tab | Holds |
+|---|---|
+| Overview | Record freshness, Cron health, and Owed: one line per queue with what it owes, each a link to its tab |
+| Insiders | Insider amendments, Held insider rows |
+| Prices & splits | Price feed repairs, Splits |
+| Facts & flags | Shared facts, Data flags |
+| Onboarding | Onboarding |
+| Runs & backups | Run daily now, Backups, Run history |
+
+A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). Each count is the
+one its card shows, read through that card's own query (`useAdminOwed` in `owed.ts`; no request added): Form 4/As
+and held rows owed, the loud Price feed repairs lists, splits to review and unlisted jumps, companies awaiting the
+steward, failed onboarding names. Data flags add none: the card is read-only and each flag clears in another queue.
+The triggers' jobs live above the tabs, so a run in flight survives a tab change.
+
 ### Record freshness
 
 The first card, from `GET /admin/status`.
@@ -57,7 +78,8 @@ The first card, from `GET /admin/status`.
   row covers its night here while the Scoreboard sets it aside; a card-night recorded only late is listed in
   `late_only_nights`, judged by `scoreboard/late.py` so the two pages agree ([SCOREBOARD](SCOREBOARD.md),
   "Late-recorded rows").
-- **One-line fields,** each shown only when it has something: splits needing review (loud); revenue rows set aside
+- **One-line fields,** each shown only when it has something: splits needing review (loud, a link to the Prices &
+  splits tab); revenue rows set aside
   by the data-quality screen (quiet); `data_tenant_theses`, cards no user can open (loud above 0);
   `platform_rows_in_workspaces`, share counts or cash/burn under a workspace, which no read sees (loud above 0); the
   editions job's line and, for a week after an automatic cut, the cut's ([EDITIONS](EDITIONS.md)); the weekly
@@ -82,8 +104,8 @@ The steward's way into the shared share counts and cash/burn ([PLATFORM_VALUES](
 - The queue in the server's order: each company, how many cards hold it (a count, never whose), what waits (a
   flagged value, or a newer filing beside the value shown) and for how long, paged. Companies held only in a
   Discovered pen are not counted and open on request.
-- A quiet line counting the other work below (splits to review, held insider rows owed, Form 4/As owed), each count
-  a link to its panel.
+- A quiet line counting the other work (splits to review, held insider rows owed, Form 4/As owed), each count
+  a link to its tab.
 
 **The company page** shows each value's state, its versions and decisions, and its candidates with the located
 filing passage. A flag candidate offers a plain-English explanation, a grounded aid that never supplies a value
@@ -162,7 +184,8 @@ system rows are re-decided: settle those first.
 - **Auto-confirmed, announced and set aside** (quiet; set-aside ones grayed). Revoke any confirmed split; Restore
   undoes a reject or revoke. An automatic set-aside (a distribution, [FILINGS](FILINGS.md)) restores to
   review; no run touches it after.
-- **Split-shaped jumps with no split listed** (quiet): jumps the split-night hold released.
+- **Split-shaped jumps with no split listed** (loud while one stands, never a page): jumps the split-night hold
+  released.
 - **Unplaced split filings** (quiet): the nightly's or long-window check's, each beside its nearest listed split.
   Dismiss a jump (a real move) or filing (not a split): display only, undoable.
 

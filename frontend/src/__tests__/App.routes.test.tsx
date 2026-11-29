@@ -147,11 +147,25 @@ vi.mock("../radar/Radar", () => ({
   ),
 }));
 
+// The Admin page: its header, the active tab, and two buttons calling onSelectTab (the page's own suite,
+// admin/__tests__/Admin.test.tsx, renders the real tabs). The company page stands in for /admin/facts/:id.
 vi.mock("../admin/Admin", () => ({
   Admin: (p: any) => (
     <div>
       {p.header}
       <h1>ADMIN</h1>
+      <span data-testid="admin-tab">{p.tab}</span>
+      <button onClick={() => p.onSelectTab("insiders")}>pick-insiders</button>
+      <button onClick={() => p.onSelectTab("runs-backups")}>pick-runs-backups</button>
+    </div>
+  ),
+}));
+vi.mock("../admin/CompanyFacts", () => ({
+  CompanyFacts: (p: any) => (
+    <div>
+      {p.header}
+      <h1>COMPANY FACTS</h1>
+      <span data-testid="company-id">{p.securityId}</span>
     </div>
   ),
 }));
@@ -343,6 +357,14 @@ describe("App routes — path → page", () => {
   it("/admin renders the Admin", () => {
     renderAt("/admin");
     expect(screen.getByText("ADMIN")).toBeInTheDocument();
+  });
+
+  it("/admin/facts/:securityId renders the company page, never an Admin tab", () => {
+    renderAt("/admin/facts/sec-42");
+    expect(screen.getByText("COMPANY FACTS")).toBeInTheDocument();
+    expect(screen.getByTestId("company-id")).toHaveTextContent("sec-42");
+    expect(screen.queryByText("ADMIN")).toBeNull();
+    expect(where()).toBe("/admin/facts/sec-42");
   });
 
   it("/radar renders the SPAC Radar", () => {
@@ -809,6 +831,43 @@ describe("App routes — guards render on any URL", () => {
       expect(await screen.findByText(text)).toBeInTheDocument();
       unmount();
     }
+  });
+});
+
+describe("App routes — /admin/:tab", () => {
+  it("/admin renders the Overview with the URL made canonical", () => {
+    renderAt("/admin");
+    expect(screen.getByTestId("admin-tab")).toHaveTextContent("overview");
+    expect(where()).toBe("/admin/overview");
+  });
+
+  it("/admin/insiders renders that tab", () => {
+    renderAt("/admin/insiders");
+    expect(screen.getByTestId("admin-tab")).toHaveTextContent("insiders");
+    expect(where()).toBe("/admin/insiders");
+  });
+
+  it("an unknown tab lands on the Overview, keeping ?asof=", () => {
+    renderAt("/admin/junk?asof=2026-06-01");
+    expect(screen.getByTestId("admin-tab")).toHaveTextContent("overview");
+    expect(where()).toBe("/admin/overview?asof=2026-06-01");
+  });
+
+  it("/admin/facts with no company is an unknown tab, not the company page", () => {
+    renderAt("/admin/facts");
+    expect(screen.getByTestId("admin-tab")).toHaveTextContent("overview");
+    expect(where()).toBe("/admin/overview");
+  });
+
+  it("a tab click PUSHES (Back returns to the previous tab) and ?asof= rides", async () => {
+    const user = userEvent.setup();
+    renderAt("/admin/overview?asof=2026-06-01");
+    await user.click(screen.getByText("pick-runs-backups"));
+    expect(where()).toBe("/admin/runs-backups?asof=2026-06-01");
+    expect(screen.getByTestId("admin-tab")).toHaveTextContent("runs-backups");
+    await user.click(screen.getByText("browser-back"));
+    expect(where()).toBe("/admin/overview?asof=2026-06-01");
+    expect(screen.getByTestId("admin-tab")).toHaveTextContent("overview");
   });
 });
 

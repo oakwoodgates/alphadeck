@@ -8,10 +8,11 @@ import {
   type PlatformQueuePen,
 } from "../api/hooks";
 import { labelCurrency } from "../components/currency";
-import { ASOF, companyFactsPath, validAsof } from "../nav";
+import { ASOF, adminTabPath, companyFactsPath, validAsof } from "../nav";
 import { errText } from "../workbench/format";
 import { FactSearch } from "./FactSearch";
 import { FACT_TITLE, PINNED_FLAG, day, flagCountWords, valueWords } from "./factWords";
+import type { AdminTab } from "./tabs";
 
 // The Shared facts card on Admin (V2 W4c): which companies' share count or cash/burn awaits the steward, and a box to
 // open any company. A READ only: it writes nothing (the writes live on the company page, and they refresh this queue).
@@ -23,8 +24,8 @@ export interface OtherWork {
   /** The noun for one, and for any other number ("split to review" / "splits to review"). */
   one: string;
   many: string;
-  /** The `data-testid` of the Admin panel the link scrolls to. */
-  target: string;
+  /** The Admin tab that holds the work; the count links to it. */
+  tab: AdminTab;
   count: number;
 }
 
@@ -151,11 +152,6 @@ function QueueList({
   );
 }
 
-function scrollToPanel(testId: string) {
-  const el = document.querySelector(`[data-testid="${testId}"]`);
-  if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
 export function SharedFacts({ other = [] }: { other?: OtherWork[] }) {
   const [sp] = useSearchParams();
   const asof = validAsof(sp.get(ASOF));
@@ -206,13 +202,13 @@ export function SharedFacts({ other = [] }: { other?: OtherWork[] }) {
 
       {named.length > 0 && (
         <div className="adm-sub" data-testid="sf-other">
-          Other work below:{" "}
+          Other work:{" "}
           {named.map((o, i) => (
-            <span key={o.target}>
+            <span key={o.one}>
               {i > 0 && " · "}
-              <button type="button" className="adm-linkbtn" onClick={() => scrollToPanel(o.target)}>
+              <Link className="adm-link" to={adminTabPath(o.tab, asof)}>
                 {o.count} {plural(o.count, o.one, o.many)}
-              </button>
+              </Link>
             </span>
           ))}
         </div>

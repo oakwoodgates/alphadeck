@@ -176,7 +176,8 @@ describe("CompanyFacts: header and loading", () => {
     renderPage();
     expect(screen.getByText("ACME")).toBeInTheDocument();
     expect(screen.getByText("Acme Corp")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Back to Admin/ })).toHaveAttribute("href", "/admin");
+    // back to the tab that holds Shared facts, where the company was opened from
+    expect(screen.getByRole("link", { name: /Back to Admin/ })).toHaveAttribute("href", "/admin/facts-flags");
     for (const x of [h.approve, h.correct, h.dismiss, h.undo, h.pin, h.unpin]) {
       expect(mutate(x)).not.toHaveBeenCalled();
     }

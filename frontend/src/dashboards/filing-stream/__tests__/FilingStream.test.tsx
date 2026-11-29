@@ -266,7 +266,7 @@ describe("FilingStream", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /4\/A by Jane Roe/ }));
     const admin = screen.getByRole("link", { name: "Admin › Insider amendments" });
-    expect(admin).toHaveAttribute("href", "/admin");
+    expect(admin).toHaveAttribute("href", "/admin/insiders");
     expect(screen.getByText("Filer's remarks: Corrects the price in row 2.")).toBeInTheDocument();
     // a row with no detail beyond its headline is plain text, not a button
     expect(screen.queryByRole("button", { name: /convertible notes/ })).toBeNull();

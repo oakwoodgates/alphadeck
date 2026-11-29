@@ -4,6 +4,7 @@ import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SharedFacts } from "../SharedFacts";
+import type { AdminTab } from "../tabs";
 
 // The Shared facts card over a mocked queue read: quiet when nothing waits (one calm line, no list), loud only for
 // the companies that need the steward, Discovered-pen-only rows folded behind a count (and not even asked for until
@@ -73,7 +74,7 @@ function Where() {
   return <span data-testid="where">{loc.pathname + loc.search}</span>;
 }
 
-function renderCard(props: { other?: { one: string; many: string; target: string; count: number }[] } = {}) {
+function renderCard(props: { other?: { one: string; many: string; tab: AdminTab; count: number }[] } = {}) {
   render(
     <MemoryRouter initialEntries={["/admin"]}>
       <SharedFacts {...props} />
@@ -322,21 +323,24 @@ describe("SharedFacts: loading and error", () => {
 });
 
 describe("SharedFacts: the one line of other work", () => {
-  it("names only the counts above zero, each a button", () => {
+  it("names only the counts above zero, each a link to the tab that holds it", () => {
     renderCard({
       other: [
-        { one: "split to review", many: "splits to review", target: "adm-splits", count: 2 },
-        { one: "held insider row", many: "held insider rows", target: "adm-insider-holds", count: 0 },
-        { one: "insider amendment owed", many: "insider amendments owed", target: "adm-insider-amendments", count: 1 },
+        { one: "split to review", many: "splits to review", tab: "prices-splits", count: 2 },
+        { one: "held insider row", many: "held insider rows", tab: "insiders", count: 0 },
+        { one: "insider amendment owed", many: "insider amendments owed", tab: "insiders", count: 1 },
       ],
     });
     const line = screen.getByTestId("sf-other");
-    expect(line).toHaveTextContent("Other work below: 2 splits to review · 1 insider amendment owed");
-    expect(within(line).getAllByRole("button")).toHaveLength(2);
+    expect(line).toHaveTextContent("Other work: 2 splits to review · 1 insider amendment owed");
+    const links = within(line).getAllByRole("link");
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute("href", "/admin/prices-splits");
+    expect(links[1]).toHaveAttribute("href", "/admin/insiders");
   });
 
   it("is absent when there is none", () => {
-    renderCard({ other: [{ one: "split to review", many: "splits to review", target: "adm-splits", count: 0 }] });
+    renderCard({ other: [{ one: "split to review", many: "splits to review", tab: "prices-splits", count: 0 }] });
     expect(screen.queryByTestId("sf-other")).toBeNull();
   });
 });
