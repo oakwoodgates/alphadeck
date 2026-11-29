@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   adminPath,
+  adminTabPath,
   buildPath,
   dashboardPath,
   dashboardsPath,
@@ -51,6 +52,7 @@ describe("path builders", () => {
     expect(scoreboardPath(null)).toBe("/scoreboard");
     expect(workbenchPath(null)).toBe("/workbench");
     expect(adminPath(null)).toBe("/admin");
+    expect(adminTabPath("insiders", null)).toBe("/admin/insiders");
     expect(thesisPath("t-1")).toBe("/thesis/t-1");
     expect(thesisPath("t-1", { asof: null, name: null })).toBe("/thesis/t-1");
   });
@@ -59,6 +61,7 @@ describe("path builders", () => {
     expect(homePath("2026-06-01")).toBe("/?asof=2026-06-01");
     expect(scoreboardPath("2026-06-01")).toBe("/scoreboard?asof=2026-06-01");
     expect(adminPath("2026-06-01")).toBe("/admin?asof=2026-06-01");
+    expect(adminTabPath("prices-splits", "2026-06-01")).toBe("/admin/prices-splits?asof=2026-06-01");
     expect(thesisPath("t-1", { asof: "2026-06-01" })).toBe("/thesis/t-1?asof=2026-06-01");
   });
 

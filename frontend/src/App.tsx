@@ -12,6 +12,7 @@ import {
 
 import { Admin } from "./admin/Admin";
 import { CompanyFacts } from "./admin/CompanyFacts";
+import { ADMIN_DEFAULT_TAB, isAdminTab } from "./admin/tabs";
 import { AppHeader } from "./AppHeader";
 import { onUnauthorized } from "./api/authEvents";
 import { useBuildStudio } from "./api/buildHooks";
@@ -34,6 +35,7 @@ import {
   RAIL,
   RUN,
   TAB,
+  adminTabPath,
   buildPath,
   dashboardsPath,
   editionFrom,
@@ -185,12 +187,25 @@ function PlaybooksRoute() {
   );
 }
 
+/** /admin/:tab — the steward's Admin page, one tab per admin/tabs.ts entry (docs/ADMIN.md, "Layout"). Built like
+ *  /settings/:tab: absent or unknown lands on the first tab with the URL made canonical; choosing a tab PUSHES (Back
+ *  walks tabs); ?asof= rides along. A "now" ops surface — no as-of dial. Steward-only (docs/AUTH.md): the API answers
+ *  403; a plain user who types the address sees one line. /admin/facts/:securityId is its own route and wins (it has
+ *  one more segment). */
 function AdminRoute() {
-  // A "now" ops surface — no as-of dial; AppHeader still carries ?asof= on its nav links. Steward-only
-  // (docs/AUTH.md): the API answers 403; a plain user who types the address sees one line.
+  const navigate = useNavigate();
+  const { tab } = useParams();
+  const { asofParam } = useAsof();
   const steward = useIsSteward();
   if (!steward) return <StewardsOnly header={<AppHeader current="admin" />} />;
-  return <Admin header={<AppHeader current="admin" />} />;
+  if (!isAdminTab(tab)) return <Navigate to={adminTabPath(ADMIN_DEFAULT_TAB, asofParam)} replace />;
+  return (
+    <Admin
+      header={<AppHeader current="admin" />}
+      tab={tab}
+      onSelectTab={(slug) => navigate(adminTabPath(slug, asofParam))}
+    />
+  );
 }
 
 /** /admin/facts/:securityId — the steward's company page (V2 W4b): a company's share count and cash/burn and the six
@@ -577,7 +592,7 @@ function AppRoutes() {
       <Route path="/playbooks/:playbookId" element={<PlaybooksRoute />} />
       <Route path="/scoreboard" element={<ScoreboardRoute />} />
       <Route path="/backtest" element={<BacktestRoute />} />
-      <Route path="/admin" element={<AdminRoute />} />
+      <Route path="/admin/:tab?" element={<AdminRoute />} />
       <Route path="/admin/facts/:securityId" element={<CompanyFactsRoute />} />
       <Route path="/settings/:tab?" element={<SettingsRoute />} />
       {/* the old change-password page: its links keep working */}

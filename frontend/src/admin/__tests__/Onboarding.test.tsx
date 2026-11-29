@@ -130,6 +130,10 @@ describe("Onboarding (X1)", () => {
     render(<Onboarding />);
     const failed = screen.getByTestId("adm-onboarding-failed");
     expect(failed).toHaveTextContent("1 name(s) FAILED to load their history");
+    // the count is loud in the card title only; the list's heading is plain
+    expect(screen.getByTestId("adm-onboarding-failed-count")).toHaveTextContent("1 failed");
+    expect(screen.getByTestId("adm-onboarding-failed-count")).toHaveClass("adm-loud");
+    expect(failed.firstElementChild).not.toHaveClass("adm-loud");
     const row = within(failed).getByTestId("adm-onboarding-failed-row");
     expect(row).toHaveTextContent("FAIL");
     expect(row).toHaveTextContent("form8k: EDGAR said 503");

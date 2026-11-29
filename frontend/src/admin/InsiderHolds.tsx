@@ -5,6 +5,7 @@ import type { AdminHoldDecisionOut, AdminInsiderHoldOut, AdminInsiderHoldsOut } 
 import { useApproveHold, useDismissHold, useInsiderHolds, useRevokeHoldDecision } from "../api/hooks";
 import { errText } from "../workbench/format";
 import { ExternalLink } from "../components/ExternalLink";
+import { Evidence, EvidenceScope, counted, evidenceSummary, useEvidenceAll } from "./fold";
 import { basisLabel, copiesLine, windowLine, wordsAfterDate } from "./holdWords";
 
 /** One wire row with the server's list default filled in (the generated type marks `history` optional). */
@@ -356,7 +357,18 @@ function Copies({ h }: { h: Hold }) {
   ) : null;
 }
 
-/** An owed row: what the filing wrote and why it cannot be true, the facts, the suggestion, the controls. */
+/** What an owed row's evidence fold holds: "Evidence · why the rule did not place it · 1 copy under another security
+ *  · the Form 4 filing". */
+const holdEvidenceSummary = (h: Hold) =>
+  evidenceSummary([
+    h.owed_why ? "why the rule did not place it" : "its effect on calls",
+    (h.copies ?? []).length > 0 &&
+      counted((h.copies ?? []).length, "copy under another security", "copies under other securities"),
+    `the Form ${h.form} filing`,
+  ]);
+
+/** An owed row: what the filing wrote and why it cannot be true, the suggestion and the controls, in view; why the rule
+ *  did not place it, any copy and the filing's own line folded behind its evidence, one click away. */
 function OwedRow({ h, m, busy }: { h: Hold; m: Mutations; busy: boolean }) {
   return (
     <li data-testid="adm-hold-row">
@@ -364,17 +376,19 @@ function OwedRow({ h, m, busy }: { h: Hold; m: Mutations; busy: boolean }) {
       <div className="adm-plain">
         The filing says the trade date is <b>{h.date_as_filed ?? "—"}</b>. It cannot be true: {h.reason_words}.
       </div>
-      <div className="adm-sub">
-        Not counted in any call until you decide.
-        {h.owed_why ? (
-          <span data-testid="adm-hold-owed-why"> Why the rule did not place it: {h.owed_why}.</span>
-        ) : null}
-      </div>
       <Suggestion h={h} />
-      <Copies h={h} />
       <Decide h={h} m={m} busy={busy} owed />
       <Err m={m} h={h} />
-      <FilingRef h={h} />
+      <Evidence summary={holdEvidenceSummary(h)}>
+        <div className="adm-sub">
+          Not counted in any call until you decide.
+          {h.owed_why ? (
+            <span data-testid="adm-hold-owed-why"> Why the rule did not place it: {h.owed_why}.</span>
+          ) : null}
+        </div>
+        <Copies h={h} />
+        <FilingRef h={h} />
+      </Evidence>
       <History h={h} />
     </li>
   );
@@ -401,7 +415,7 @@ function Quiet({
       <summary className="adm-line adm-quiet">
         {title} <span className="adm-mono adm-sub">· {n}</span>
       </summary>
-      <ul className="adm-repairs adm-quietrows">{children}</ul>
+      <ul className="adm-repairs adm-quietrows adm-divided">{children}</ul>
       {note ? <div className="adm-sub">{note}</div> : null}
     </details>
   );
@@ -420,6 +434,8 @@ export function InsiderHolds() {
   const revoke = useRevokeHoldDecision();
   const m: Mutations = { approve, dismiss, revoke };
   const busy = approve.isPending || dismiss.isPending || revoke.isPending;
+  // the header's expand/collapse-all over the owed rows' evidence; absent when nothing is owed (no fold to open)
+  const evidence = useEvidenceAll((q.data?.owed ?? []).length > 0);
 
   if (q.isError) {
     return (
@@ -446,142 +462,142 @@ export function InsiderHolds() {
     .map((k) => `${count(d, k)} ${words(k)}`);
 
   return (
-    <section className="adm-card" data-testid="adm-insider-holds">
-      <div className="adm-h">
-        Held insider rows
-        {nOwed > 0 ? (
-          <span className="adm-loud" data-testid="adm-holds-owed-count">
-            {nOwed} owed
-          </span>
-        ) : null}
-      </div>
+    <EvidenceScope value={evidence.cmd}>
+      <section className="adm-card" data-testid="adm-insider-holds">
+        <div className="adm-h">
+          Held insider rows
+          {nOwed > 0 ? (
+            <span className="adm-loud" data-testid="adm-holds-owed-count">
+              {nOwed} owed
+            </span>
+          ) : null}
+          {evidence.toggle}
+        </div>
 
-      {owed.length > 0 ? (
-        <div className="adm-stale adm-hold-owed" data-testid="adm-holds-owed">
-          <div className="adm-line adm-loud">
-            <b>{nOwed}</b> insider row(s) held and owed your decision
+        {owed.length > 0 ? (
+          <div className="adm-stale" data-testid="adm-holds-owed">
+            <ul className="adm-repairs adm-divided">
+              {owed.map((h) => (
+                <OwedRow key={h.hold_id} h={h} m={m} busy={busy} />
+              ))}
+            </ul>
+            <div className="adm-sub">
+              Every decision has an Undo. A decision counts from the moment you make it; views of earlier nights keep
+              reading what the rule read.
+            </div>
           </div>
-          <ul className="adm-repairs">
-            {owed.map((h) => (
-              <OwedRow key={h.hold_id} h={h} m={m} busy={busy} />
+        ) : (
+          <div className="adm-sub" data-testid="adm-holds-none-owed">
+            No held row needs a decision.{quietParts.length ? ` ${quietParts.join(" · ")}.` : ""}
+          </div>
+        )}
+
+        {placed.length > 0 && (
+          <Quiet
+            testid="adm-holds-placed"
+            title="Counted from the filing night by rule"
+            n={count(d, "placed_by_rule")}
+            note="No action needed. The date is an approximation and every card that shows one of these says so."
+          >
+            {placed.map((h) => (
+              <li key={h.hold_id} data-testid="adm-hold-row">
+                <Head h={h} />
+                <div className="adm-sub">
+                  {filedAs(h)} · counted from <b>{h.filing_night ?? "—"}</b>, the night the filing was public
+                </div>
+                <Suggestion h={h} showAgreeing={false} />
+                <Copies h={h} />
+                <Decide h={h} m={m} busy={busy} owed={false} />
+                <Err m={m} h={h} />
+                <FilingRef h={h} />
+                <History h={h} />
+              </li>
             ))}
-          </ul>
-          <div className="adm-sub">
-            Every decision has an Undo. A decision counts from the moment you make it; views of earlier nights keep
-            reading what the rule read.
-          </div>
-        </div>
-      ) : (
-        <div className="adm-sub" data-testid="adm-holds-none-owed">
-          No held row needs a decision.{quietParts.length ? ` ${quietParts.join(" · ")}.` : ""}
-        </div>
-      )}
+          </Quiet>
+        )}
 
-      {placed.length > 0 && (
-        <Quiet
-          testid="adm-holds-placed"
-          title="Counted from the filing night by rule"
-          n={count(d, "placed_by_rule")}
-          note="No action needed. The date is an approximation and every card that shows one of these says so."
-        >
-          {placed.map((h) => (
-            <li key={h.hold_id} data-testid="adm-hold-row">
-              <Head h={h} />
-              <div className="adm-sub">
-                {filedAs(h)} · counted from <b>{h.filing_night ?? "—"}</b>, the night the filing was public
-              </div>
-              <Suggestion h={h} showAgreeing={false} />
-              <Copies h={h} />
-              <Decide h={h} m={m} busy={busy} owed={false} />
-              <Err m={m} h={h} />
-              <FilingRef h={h} />
-              <History h={h} />
-            </li>
-          ))}
-        </Quiet>
-      )}
+        {filer.length > 0 && (
+          <Quiet testid="adm-holds-filer" title="Corrected by the filer" n={count(d, "filer_corrected")}>
+            {filer.map((h) => (
+              <li key={h.hold_id} data-testid="adm-hold-row">
+                <Head h={h} />
+                <div className="adm-sub">
+                  {filedAs(h)} · {h.why ?? "the filer's own Form 4/A decides it"} · nothing to do
+                </div>
+                <FilingRef h={h} />
+                <History h={h} />
+              </li>
+            ))}
+          </Quiet>
+        )}
 
-      {filer.length > 0 && (
-        <Quiet testid="adm-holds-filer" title="Corrected by the filer" n={count(d, "filer_corrected")}>
-          {filer.map((h) => (
-            <li key={h.hold_id} data-testid="adm-hold-row">
-              <Head h={h} />
-              <div className="adm-sub">
-                {filedAs(h)} · {h.why ?? "the filer's own Form 4/A decides it"} · nothing to do
-              </div>
-              <FilingRef h={h} />
-              <History h={h} />
-            </li>
-          ))}
-        </Quiet>
-      )}
+        {decided.length > 0 && (
+          <Quiet testid="adm-holds-decided" title="Decided" n={count(d, "decided")}>
+            {decided.map((h) => (
+              <li key={h.hold_id} data-testid="adm-hold-row">
+                <Head h={h} />
+                <div className="adm-sub">
+                  {filedAs(h)}
+                  {h.decision ? (
+                    <>
+                      {" "}
+                      · {who(h.decision)} set <b>{h.decision.ratified_date ?? "—"}</b> on {etDay(h.decision.recorded_at)}
+                      {h.decision.reason ? ` · “${h.decision.reason}”` : ""}
+                    </>
+                  ) : null}
+                </div>
+                <Undo h={h} m={m} busy={busy} />
+                <Err m={m} h={h} />
+                <FilingRef h={h} />
+                <History h={h} />
+              </li>
+            ))}
+          </Quiet>
+        )}
 
-      {decided.length > 0 && (
-        <Quiet testid="adm-holds-decided" title="Decided" n={count(d, "decided")}>
-          {decided.map((h) => (
-            <li key={h.hold_id} data-testid="adm-hold-row">
-              <Head h={h} />
-              <div className="adm-sub">
-                {filedAs(h)}
-                {h.decision ? (
-                  <>
-                    {" "}
-                    · {who(h.decision)} set <b>{h.decision.ratified_date ?? "—"}</b> on {etDay(h.decision.recorded_at)}
-                    {h.decision.reason ? ` · “${h.decision.reason}”` : ""}
-                  </>
-                ) : null}
-              </div>
-              <Undo h={h} m={m} busy={busy} />
-              <Err m={m} h={h} />
-              <FilingRef h={h} />
-              <History h={h} />
-            </li>
-          ))}
-        </Quiet>
-      )}
+        {dismissed.length > 0 && (
+          <Quiet testid="adm-holds-dismissed" title="Dismissed" n={count(d, "dismissed")} gray>
+            {dismissed.map((h) => (
+              <li key={h.hold_id} data-testid="adm-hold-row">
+                <Head h={h} />
+                <div className="adm-sub">
+                  {filedAs(h)}
+                  {h.decision ? (
+                    <>
+                      {" "}
+                      · dismissed by {who(h.decision)} on {etDay(h.decision.recorded_at)}
+                      {h.decision.reason ? ` · “${h.decision.reason}”` : ""}
+                    </>
+                  ) : null}{" "}
+                  · still listed, never counted
+                </div>
+                <Undo h={h} m={m} busy={busy} />
+                <Err m={m} h={h} />
+                <FilingRef h={h} />
+                <History h={h} />
+              </li>
+            ))}
+          </Quiet>
+        )}
 
-      {dismissed.length > 0 && (
-        <Quiet testid="adm-holds-dismissed" title="Dismissed" n={count(d, "dismissed")} gray>
-          {dismissed.map((h) => (
-            <li key={h.hold_id} data-testid="adm-hold-row">
-              <Head h={h} />
-              <div className="adm-sub">
-                {filedAs(h)}
-                {h.decision ? (
-                  <>
-                    {" "}
-                    · dismissed by {who(h.decision)} on {etDay(h.decision.recorded_at)}
-                    {h.decision.reason ? ` · “${h.decision.reason}”` : ""}
-                  </>
-                ) : null}{" "}
-                · still listed, never counted
-              </div>
-              <Undo h={h} m={m} busy={busy} />
-              <Err m={m} h={h} />
-              <FilingRef h={h} />
-              <History h={h} />
-            </li>
-          ))}
-        </Quiet>
-      )}
-
-      {amend.length > 0 && (
-        <Quiet
-          testid="adm-holds-amendment"
-          title="Held in a Form 4/A"
-          n={count(d, "amendment_row")}
-          note={`${words("amendment_row").replace(/^./, (c) => c.toUpperCase())}.`}
-        >
-          {amend.map((h) => (
-            <li key={h.hold_id} data-testid="adm-hold-row">
-              <Head h={h} />
-              <div className="adm-sub">{filedAs(h)}</div>
-              <FilingRef h={h} />
-              <History h={h} />
-            </li>
-          ))}
-        </Quiet>
-      )}
-    </section>
-  );
-}
+        {amend.length > 0 && (
+          <Quiet
+            testid="adm-holds-amendment"
+            title="Held in a Form 4/A"
+            n={count(d, "amendment_row")}
+            note={`${words("amendment_row").replace(/^./, (c) => c.toUpperCase())}.`}
+          >
+            {amend.map((h) => (
+              <li key={h.hold_id} data-testid="adm-hold-row">
+                <Head h={h} />
+                <div className="adm-sub">{filedAs(h)}</div>
+                <FilingRef h={h} />
+                <History h={h} />
+              </li>
+            ))}
+          </Quiet>
+        )}
+      </section>
+      </EvidenceScope>
+    );
+  }

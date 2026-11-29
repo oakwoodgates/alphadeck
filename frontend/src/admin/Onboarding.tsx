@@ -67,7 +67,14 @@ export function Onboarding() {
 
   return (
     <section className="adm-card" data-testid="adm-onboarding">
-      <div className="adm-h">Onboarding</div>
+      <div className="adm-h">
+        Onboarding
+        {failed.length > 0 ? (
+          <span className="adm-loud" data-testid="adm-onboarding-failed-count">
+            {failed.length} failed
+          </span>
+        ) : null}
+      </div>
 
       {d.stalled && (
         <div className="adm-line adm-loud" data-testid="adm-onboarding-stalled">
@@ -97,7 +104,7 @@ export function Onboarding() {
 
       {failed.length > 0 && (
         <div className="adm-stale" data-testid="adm-onboarding-failed">
-          <div className="adm-line adm-loud">
+          <div className="adm-line">
             <b>{failed.length}</b> name(s) FAILED to load their history — the nightly still reads their recent
             filings; Retry queues them again
           </div>

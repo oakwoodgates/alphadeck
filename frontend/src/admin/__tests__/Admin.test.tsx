@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -317,6 +317,11 @@ const h = vi.hoisted(() => ({
   backupJob: {} as Record<string, unknown>,
   repair: {} as Record<string, unknown>,
   queue: {} as Record<string, unknown>,
+  // the four panel reads the tab counts lift (useAdminOwed): empty by default, set per test
+  amends: {} as Record<string, unknown>,
+  holds: {} as Record<string, unknown>,
+  splits: {} as Record<string, unknown>,
+  onboarding: {} as Record<string, unknown>,
 }));
 
 vi.mock("../../api/hooks", () => ({
@@ -340,11 +345,7 @@ vi.mock("../../api/hooks", () => ({
   useMarkLimitedHistory: () => h.repair,
   useUndoLimitedHistory: () => h.repair,
   // R8-A — the Insider amendments panel (its own behavior is in InsiderAmendments.test.tsx): empty here
-  useInsiderAmendments: () => ({
-    data: { owed: [], auto: [], decided: [], historical: [], queued: [], inert: [], total: 0 },
-    isError: false,
-    error: null,
-  }),
+  useInsiderAmendments: () => h.amends,
   useApplyAmendment: () => h.repair,
   useKeepOriginal: () => h.repair,
   useAddToOriginal: () => h.repair,
@@ -352,17 +353,13 @@ vi.mock("../../api/hooks", () => ({
   useRevokeAmendmentDecision: () => h.repair,
   useUndoSystemPick: () => h.repair,
   // bad dates step 3 — the Held insider rows panel (its own behavior is in InsiderHolds.test.tsx): empty here
-  useInsiderHolds: () => ({ data: { total: 0 }, isError: false, error: null }),
+  useInsiderHolds: () => h.holds,
   useApproveHold: () => h.repair,
   useDismissHold: () => h.repair,
   useRevokeHoldDecision: () => h.repair,
   // split plan S1 — the Splits panel (its own behavior is in SplitList.test.tsx): empty here
   useDataFlags: () => ({ data: undefined, isError: false }),
-  useSplitList: () => ({
-    data: { needs_review: [], announced: [], confirmed: [], set_aside: [], total: 0 },
-    isError: false,
-    error: null,
-  }),
+  useSplitList: () => h.splits,
   useConfirmSplit: () => h.repair,
   useConfirmSplitValues: () => h.repair,
   useRejectSplit: () => h.repair,
@@ -376,19 +373,7 @@ vi.mock("../../api/hooks", () => ({
   // F2-2 — the Splits panel's "Add this split..." (its behavior is in SplitList.test.tsx)
   useAddSplit: () => h.repair,
   // X1 — the Onboarding panel (its own behavior is in Onboarding.test.tsx): an empty queue here
-  useOnboarding: () => ({
-    data: {
-      counts: { queued: 0, in_progress: 0, done: 0, failed: 0, parked: 0 },
-      pending: [],
-      recent_done: [],
-      last_run: null,
-      window: "21:30-23:30 EDT",
-      stalled: null,
-      history_legs: ["form4", "form8k", "schedule13"],
-    },
-    isError: false,
-    error: null,
-  }),
+  useOnboarding: () => h.onboarding,
   useRetryOnboarding: () => h.repair,
   // V2 W4c — the Shared facts card (its own behavior is in SharedFacts.test.tsx): an empty queue here
   usePlatformQueue: () => h.queue,
@@ -425,12 +410,37 @@ beforeEach(() => {
     isError: false,
     error: null,
   };
+  h.amends = {
+    data: { owed: [], auto: [], decided: [], historical: [], queued: [], inert: [], total: 0 },
+    isError: false,
+    error: null,
+  };
+  h.holds = { data: { total: 0 }, isError: false, error: null };
+  h.splits = {
+    data: { needs_review: [], announced: [], confirmed: [], set_aside: [], total: 0 },
+    isError: false,
+    error: null,
+  };
+  h.onboarding = {
+    data: {
+      counts: { queued: 0, in_progress: 0, done: 0, failed: 0, parked: 0 },
+      pending: [],
+      recent_done: [],
+      last_run: null,
+      window: "21:30-23:30 EDT",
+      stalled: null,
+      history_legs: ["form4", "form8k", "schedule13"],
+    },
+    isError: false,
+    error: null,
+  };
 });
 
-function renderAdmin() {
-  render(
+/** The Admin page on one tab (absent = the Overview, the default), inside a router: the tabs' links are real links. */
+function renderAdmin(tab?: string) {
+  return render(
     <MemoryRouter>
-      <Admin />
+      <Admin tab={tab} />
     </MemoryRouter>,
   );
 }
@@ -733,7 +743,7 @@ describe("Admin — cron health", () => {
 
 describe("Admin — the run trigger (operator-initiated ONLY)", () => {
   it("NEVER kicks off a run on mount/render — the invariant test", () => {
-    renderAdmin();
+    renderAdmin("runs-backups");
     expect((h.start.mutate as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
   });
 
@@ -745,7 +755,7 @@ describe("Admin — the run trigger (operator-initiated ONLY)", () => {
     );
     h.start = { mutate, isPending: false, isError: false, error: null };
     h.job = { data: { job_id: "j1", status: "running", result: null, error: null }, isError: false };
-    renderAdmin();
+    renderAdmin("runs-backups");
     await user.click(screen.getByRole("button", { name: "Run daily now" }));
     expect(mutate).toHaveBeenCalledTimes(1);
     const btn = screen.getByRole("button", { name: "Running…" });
@@ -767,7 +777,7 @@ describe("Admin — the run trigger (operator-initiated ONLY)", () => {
       data: { job_id: "j1", status: "done", result: OK_RUN, error: null },
       isError: false,
     };
-    renderAdmin();
+    renderAdmin("runs-backups");
     await user.click(screen.getByRole("button", { name: "Run daily now" }));
     const result = screen.getByTestId("adm-run-result");
     expect(result.textContent).toContain("done");
@@ -791,7 +801,7 @@ describe("Admin — the run trigger (operator-initiated ONLY)", () => {
       data: { job_id: "j1", status: "failed", result: null, error: "daily run failed: boom" },
       isError: false,
     };
-    renderAdmin();
+    renderAdmin("runs-backups");
     await user.click(screen.getByRole("button", { name: "Run daily now" }));
     expect(screen.getByText(/run failed: daily run failed: boom/)).toBeInTheDocument();
   });
@@ -807,7 +817,7 @@ describe("Admin — the run trigger (operator-initiated ONLY)", () => {
       error: null,
     };
     h.job = { data: undefined, isError: true };
-    renderAdmin();
+    renderAdmin("runs-backups");
     await user.click(screen.getByRole("button", { name: "Run daily now" }));
     expect(screen.getByText(/lost from view/)).toBeInTheDocument();
   });
@@ -819,7 +829,7 @@ describe("Admin — the run trigger (operator-initiated ONLY)", () => {
       isError: true,
       error: { detail: "a daily run is already in progress" },
     };
-    renderAdmin();
+    renderAdmin("runs-backups");
     expect(screen.getByText("a daily run is already in progress")).toBeInTheDocument();
   });
 });
@@ -830,7 +840,7 @@ describe("Admin — run history", () => {
       ...h.runs,
       data: { runs: [FROZEN_RUN, OK_RUN] },
     };
-    renderAdmin();
+    renderAdmin("runs-backups");
     const hist = screen.getByTestId("adm-hist");
     expect(hist.textContent).toContain("2026-07-20");
     expect(hist.textContent).toContain("2026-07-17");
@@ -840,13 +850,13 @@ describe("Admin — run history", () => {
 
   it("an empty history is an honest quiet line", () => {
     h.runs = { ...h.runs, data: { runs: [] } };
-    renderAdmin();
+    renderAdmin("runs-backups");
     expect(screen.getByText("no runs recorded yet")).toBeInTheDocument();
   });
 
   it("a catch-up row carries the catch-up tag and reads ok despite 0 fetches; a scheduled row does not", () => {
     h.runs = { ...h.runs, data: { runs: [CATCHUP_RUN, OK_RUN] } };
-    renderAdmin();
+    renderAdmin("runs-backups");
     const hist = screen.getByTestId("adm-hist");
     expect(hist.textContent).toContain("2026-09-09");
     expect(screen.getAllByText("catch-up")).toHaveLength(1); // exactly the one catch-up row is tagged
@@ -868,7 +878,7 @@ describe("Admin — run history", () => {
     };
     const healthy = { ...OK_RUN, ran_at: "2026-07-18T22:30:01+00:00", edgar_fetches_completed: 88 };
     h.runs = { ...h.runs, data: { runs: [deadFeed, healthy, OK_RUN] } };
-    renderAdmin();
+    renderAdmin("runs-backups");
     const cells = Array.from(screen.getByTestId("adm-hist").querySelectorAll("tbody tr")).map(
       (tr) => tr.querySelectorAll("td")[8].textContent,
     );
@@ -891,16 +901,16 @@ describe("Admin — run history", () => {
 
 describe("Admin — backups (create + list, operator-initiated)", () => {
   it("NEVER creates a snapshot on mount/render — the invariant test", () => {
-    renderAdmin();
+    renderAdmin("runs-backups");
     expect((h.createBackup.mutate as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
   });
 
   it("the null last_backup state prompts to create one; a set one shows an age", () => {
-    renderAdmin();
+    renderAdmin("runs-backups");
     expect(screen.getByTestId("adm-backups").textContent).toContain("no snapshots yet — create one");
 
     h.status = { ...h.status, data: { ...STATUS_CURRENT, last_backup: BACKUP } };
-    renderAdmin();
+    renderAdmin("runs-backups");
     expect(screen.getAllByTestId("adm-backups")[1].textContent).toContain("last snapshot");
     expect(screen.getAllByTestId("adm-backups")[1].textContent).toContain("ago");
   });
@@ -916,7 +926,7 @@ describe("Admin — backups (create + list, operator-initiated)", () => {
       data: { job_id: "b1", status: "running", result: null, error: null },
       isError: false,
     };
-    renderAdmin();
+    renderAdmin("runs-backups");
     await user.click(screen.getByRole("button", { name: "Create snapshot" }));
     expect(mutate).toHaveBeenCalledTimes(1);
     const btn = screen.getByRole("button", { name: "Creating…" });
@@ -938,7 +948,7 @@ describe("Admin — backups (create + list, operator-initiated)", () => {
       data: { job_id: "b1", status: "done", result: BACKUP, error: null },
       isError: false,
     };
-    renderAdmin();
+    renderAdmin("runs-backups");
     await user.click(screen.getByRole("button", { name: "Create snapshot" }));
     const result = screen.getByTestId("adm-backup-result");
     expect(result.textContent).toContain("done");
@@ -962,7 +972,7 @@ describe("Admin — backups (create + list, operator-initiated)", () => {
       data: { job_id: "b1", status: "failed", result: null, error: "disk full" },
       isError: false,
     };
-    renderAdmin();
+    renderAdmin("runs-backups");
     await user.click(screen.getByRole("button", { name: "Create snapshot" }));
     expect(screen.getByText(/snapshot failed: disk full/)).toBeInTheDocument();
   });
@@ -978,7 +988,7 @@ describe("Admin — backups (create + list, operator-initiated)", () => {
       error: null,
     };
     h.backupJob = { data: undefined, isError: true };
-    renderAdmin();
+    renderAdmin("runs-backups");
     await user.click(screen.getByRole("button", { name: "Create snapshot" }));
     expect(screen.getByText(/lost from view/)).toBeInTheDocument();
   });
@@ -990,13 +1000,13 @@ describe("Admin — backups (create + list, operator-initiated)", () => {
       isError: true,
       error: { detail: "a snapshot is already in progress" },
     };
-    renderAdmin();
+    renderAdmin("runs-backups");
     expect(screen.getByText("a snapshot is already in progress")).toBeInTheDocument();
   });
 
   it("renders the list newest-first with the labeled badge and sizes", () => {
     h.backups = { ...h.backups, data: { backups: [BACKUP, BACKUP_LABELED] } };
-    renderAdmin();
+    renderAdmin("runs-backups");
     const sec = screen.getByTestId("adm-backups");
     expect(sec.textContent).toContain(BACKUP.name);
     expect(sec.textContent).toContain(BACKUP_LABELED.name);
@@ -1007,7 +1017,7 @@ describe("Admin — backups (create + list, operator-initiated)", () => {
 
   it("an empty snapshot list is an honest quiet line", () => {
     h.backups = { ...h.backups, data: { backups: [] } };
-    renderAdmin();
+    renderAdmin("runs-backups");
     expect(screen.getByTestId("adm-backups").textContent).toContain("no snapshots yet");
   });
 });
@@ -1154,11 +1164,16 @@ describe("Admin — the price feed repairs panel takes the rows it can act on (T
       stale: [...TAPE_WITH_RENAMED.stale, TAPE_WITH_CLOSED.stale[1]],
     };
     h.status = { ...h.status, data: { ...STATUS_CURRENT, tape, price_repairs: REPAIRS } };
-    renderAdmin();
-
+    // the panel sits on Prices & splits, the freshness card on the Overview: one place each
+    const { unmount } = renderAdmin("prices-splits");
     const panel = screen.getByTestId("adm-price-repairs");
     expect(panel.textContent).toContain("VRME");
     expect(panel.textContent).toContain("GONE");
+    expect(screen.queryByTestId("adm-fresh")).toBeNull();
+    unmount();
+
+    renderAdmin();
+    expect(screen.queryByTestId("adm-price-repairs")).toBeNull();
     // the freshness card keeps the plain feed gap, and only that — VRME / GONE are not shown twice
     const tapes = screen.getByTestId("adm-stale-tapes");
     expect(tapes.textContent).toContain("AAA");
@@ -1168,8 +1183,10 @@ describe("Admin — the price feed repairs panel takes the rows it can act on (T
 
   it("without the panel (an older backend) every row stays in the freshness card", () => {
     h.status = { ...h.status, data: { ...STATUS_CURRENT, tape: TAPE_WITH_RENAMED } };
-    renderAdmin();
+    const { unmount } = renderAdmin("prices-splits");
     expect(screen.queryByTestId("adm-price-repairs")).toBeNull();
+    unmount();
+    renderAdmin();
     expect(screen.getByTestId("adm-stale-tapes").textContent).toContain("VRME");
   });
 });
@@ -1179,6 +1196,11 @@ describe("Admin — the split list's review count (split plan S1)", () => {
     h.status = { ...h.status, data: { ...STATUS_CURRENT, splits_needs_review: 3 } };
     renderAdmin();
     expect(screen.getByTestId("adm-splits-count").textContent).toContain("3 split(s) need your review");
+    // the Splits panel is on another tab: the line links there instead of pointing down the page
+    expect(within(screen.getByTestId("adm-splits-count")).getByRole("link")).toHaveAttribute(
+      "href",
+      "/admin/prices-splits",
+    );
   });
 
   it("renders nothing at zero, or from an older backend without the field", () => {
@@ -1520,14 +1542,14 @@ describe("Admin — the automatic cut's line (editions S7)", () => {
 
 describe("Admin — the Shared facts card (V2 W4c)", () => {
   it("mounts, quiet, with the queue empty", () => {
-    renderAdmin();
+    renderAdmin("facts-flags");
     const card = screen.getByTestId("adm-shared-facts");
     expect(card).toHaveTextContent("Nothing awaits you");
     expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
     expect(screen.queryByTestId("sf-queue")).toBeNull();
-    // it follows the record-freshness card
-    const fresh = screen.getByTestId("adm-fresh");
-    expect(fresh.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // it leads its tab, the Data flags card after it; the record-freshness card is the Overview's, not here
+    expect(screen.getByTestId("adm-panel-facts-flags").firstElementChild).toBe(card);
+    expect(screen.queryByTestId("adm-fresh")).toBeNull();
   });
 
   it("names a waiting company loudly and links the other work with a count", () => {
@@ -1556,14 +1578,320 @@ describe("Admin — the Shared facts card (V2 W4c)", () => {
       ...(h.status as Record<string, unknown>),
       data: { ...STATUS_CURRENT, splits_needs_review: 2 },
     };
-    renderAdmin();
-    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 company awaits you");
+    renderAdmin("facts-flags");
+    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 owed");
     expect(screen.getByTestId("sf-other")).toHaveTextContent("2 splits to review");
+    // the other work sits on another tab now: the count is a link to it
+    expect(within(screen.getByTestId("sf-other")).getByRole("link", { name: "2 splits to review" })).toHaveAttribute(
+      "href",
+      "/admin/prices-splits",
+    );
   });
 
   it("is not shown while the status is unavailable", () => {
     h.status = { data: undefined, isLoading: false, error: new Error("boom"), refetch: vi.fn() };
-    renderAdmin();
+    renderAdmin("facts-flags");
     expect(screen.queryByTestId("adm-shared-facts")).toBeNull();
+  });
+});
+
+describe("Admin — tabs (/admin/:tab, docs/ADMIN.md Layout)", () => {
+  const tab = (slug: string) => screen.getByTestId(`adm-tab-${slug}`);
+
+  it("shows the tab it is handed, and an unknown or absent slug shows the Overview", () => {
+    const { unmount } = renderAdmin("insiders");
+    expect(screen.getByRole("tablist", { name: "Admin" })).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
+      "Overview",
+      "Insiders",
+      "Prices & splits",
+      "Facts & flags",
+      "Onboarding",
+      "Runs & backups",
+    ]);
+    expect(tab("insiders")).toHaveAttribute("aria-selected", "true");
+    expect(tab("overview")).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tabpanel", { name: "Insiders" })).toBeInTheDocument();
+    expect(screen.queryByTestId("adm-fresh")).toBeNull();
+    unmount();
+
+    for (const slug of ["junk", undefined]) {
+      const r = renderAdmin(slug);
+      expect(tab("overview")).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByTestId("adm-fresh")).toBeInTheDocument();
+      r.unmount();
+    }
+  });
+
+  it("puts each card on its tab: freshness, cron and owed on the Overview; run, backups and history together", () => {
+    const { unmount } = renderAdmin();
+    for (const id of ["adm-fresh", "adm-cron", "adm-owed"]) expect(screen.getByTestId(id)).toBeInTheDocument();
+    for (const id of ["adm-run", "adm-backups", "adm-hist", "adm-shared-facts"]) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+    unmount();
+    renderAdmin("runs-backups");
+    for (const id of ["adm-run", "adm-backups", "adm-hist"]) expect(screen.getByTestId(id)).toBeInTheDocument();
+    for (const id of ["adm-fresh", "adm-cron", "adm-owed"]) expect(screen.queryByTestId(id)).toBeNull();
+  });
+
+  it("a click on another tab asks for its slug; the active tab asks for nothing", async () => {
+    const user = userEvent.setup();
+    const onSelectTab = vi.fn();
+    render(
+      <MemoryRouter>
+        <Admin tab="overview" onSelectTab={onSelectTab} />
+      </MemoryRouter>,
+    );
+    await user.click(tab("overview"));
+    expect(onSelectTab).not.toHaveBeenCalled();
+    await user.click(tab("runs-backups"));
+    expect(onSelectTab).toHaveBeenCalledWith("runs-backups");
+  });
+
+  it("a run in flight survives a tab change (the job state lives above the tabs)", async () => {
+    const user = userEvent.setup();
+    h.start = {
+      mutate: vi.fn((_v: unknown, o?: { onSuccess?: (r: { job_id: string }) => void }) =>
+        o?.onSuccess?.({ job_id: "j1" }),
+      ),
+      isPending: false,
+      isError: false,
+      error: null,
+    };
+    h.job = { data: { job_id: "j1", status: "running", result: null, error: null }, isError: false };
+    const { rerender } = render(
+      <MemoryRouter>
+        <Admin tab="runs-backups" />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole("button", { name: "Run daily now" }));
+    rerender(
+      <MemoryRouter>
+        <Admin tab="overview" />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId("adm-run")).toBeNull();
+    rerender(
+      <MemoryRouter>
+        <Admin tab="runs-backups" />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("button", { name: "Running…" })).toBeDisabled();
+  });
+});
+
+describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", () => {
+  // the queues' reads, each with something owed: the counts are the cards' own (list lengths, the API's count)
+  const owing = () => {
+    h.amends = { data: { owed: [{}, {}], auto: [{}], total: 3 }, isError: false, error: null };
+    h.holds = { data: { total: 20, counts: { owed: 16 }, owed: [{}] }, isError: false, error: null };
+    h.splits = {
+      data: { needs_review: [{}, {}, {}], unlisted_jumps: [{}], announced: [], confirmed: [], set_aside: [], total: 3 },
+      isError: false,
+      error: null,
+    };
+    h.queue = { data: { items: [], total: 7, pen_only_total: 2 }, isLoading: false, isError: false, error: null };
+    h.onboarding = {
+      data: { ...(h.onboarding.data as Record<string, unknown>), pending: [{ status: "failed" }, { status: "queued" }] },
+      isError: false,
+      error: null,
+    };
+    h.status = {
+      ...h.status,
+      data: {
+        ...STATUS_CURRENT,
+        price_repairs: {
+          renamed: [{ security_id: "r1" }],
+          unpriceable: [{ security_id: "u1" }],
+          successor: [],
+          acknowledged: [{ security_id: "a1" }],
+          closed: [],
+          applied: [],
+        },
+      },
+    };
+  };
+  const count = (slug: string) => screen.queryByTestId(`adm-tab-count-${slug}`);
+
+  it("labels each tab with what is owed there, loud", () => {
+    owing();
+    renderAdmin();
+    expect(count("insiders")).toHaveTextContent("18"); // 2 amendments + 16 held rows (the API's count)
+    expect(count("prices-splits")).toHaveTextContent("6"); // 1 renamed + 1 never priced + 3 to review + 1 jump
+    expect(count("facts-flags")).toHaveTextContent("5"); // 7 waiting less the 2 only in a Discovered pen
+    expect(count("onboarding")).toHaveTextContent("1"); // the failed name, not the queued one
+    for (const slug of ["insiders", "prices-splits", "facts-flags", "onboarding"]) {
+      expect(count(slug)?.className).toContain("adm-loud");
+    }
+    // nothing is owed on the Overview or Runs & backups: no badge at all
+    expect(count("overview")).toBeNull();
+    expect(count("runs-backups")).toBeNull();
+  });
+
+  it("never puts a badge on a tab owing nothing, quiet or otherwise", () => {
+    h.status = {
+      ...h.status,
+      data: {
+        ...STATUS_CURRENT,
+        price_repairs: {
+          renamed: [],
+          unpriceable: [],
+          successor: [],
+          acknowledged: [{ security_id: "a1" }],
+          closed: [],
+          applied: [],
+        },
+      },
+    };
+    renderAdmin();
+    expect(screen.queryAllByTestId(/^adm-tab-count-/)).toHaveLength(0);
+    expect(screen.getByRole("tab", { name: "Insiders" })).toHaveTextContent(/^Insiders$/);
+  });
+
+  it("a read that has not answered gives its tab no count (never a guessed zero)", () => {
+    h.amends = { data: undefined, isError: false, error: null };
+    h.holds = { data: undefined, isError: false, error: null };
+    renderAdmin();
+    expect(count("insiders")).toBeNull();
+    expect(screen.getByTestId("adm-owed-amendments")).toHaveTextContent("not read yet");
+  });
+
+  it("a read that failed says so on the Owed list, and its tab carries no count", () => {
+    h.splits = { data: undefined, isError: true, error: { detail: "boom" } };
+    renderAdmin();
+    expect(screen.getByTestId("adm-owed-splits")).toHaveTextContent("could not be read (its tab says why)");
+    expect(screen.getByTestId("adm-owed-splits")).not.toHaveTextContent("nothing owed");
+    expect(count("prices-splits")).toBeNull();
+  });
+
+  it("the Overview's Owed list: one line per queue, loud in the card's words, each a link to its tab", () => {
+    owing();
+    renderAdmin();
+    const owed = screen.getByTestId("adm-owed");
+    expect(within(owed).getAllByRole("listitem")).toHaveLength(6);
+    const line = (key: string) => screen.getByTestId(`adm-owed-${key}`);
+    expect(line("amendments")).toHaveTextContent("2 Form 4/A amendment(s) owed your decision");
+    expect(line("holds")).toHaveTextContent("16 insider row(s) held and owed your decision");
+    expect(line("price-repairs")).toHaveTextContent("1 renamed name(s) · 1 name(s) never priced");
+    expect(line("splits")).toHaveTextContent(
+      "3 split(s) need your review · 1 split-shaped jump(s) with no split listed",
+    );
+    expect(line("shared-facts")).toHaveTextContent("5 companies await you");
+    expect(line("onboarding")).toHaveTextContent("1 name(s) failed to load their history");
+    expect(line("amendments").querySelector(".adm-loud")).not.toBeNull();
+    expect(within(line("amendments")).getByRole("link", { name: "Insider amendments" })).toHaveAttribute(
+      "href",
+      "/admin/insiders",
+    );
+    expect(within(line("splits")).getByRole("link", { name: "Splits" })).toHaveAttribute(
+      "href",
+      "/admin/prices-splits",
+    );
+    expect(within(line("shared-facts")).getByRole("link", { name: "Shared facts" })).toHaveAttribute(
+      "href",
+      "/admin/facts-flags",
+    );
+  });
+
+  it("a queue owing nothing says so quietly in the Owed list", () => {
+    renderAdmin();
+    const line = screen.getByTestId("adm-owed-splits");
+    expect(line).toHaveTextContent("nothing owed");
+    expect(line.querySelector(".adm-loud")).toBeNull();
+  });
+
+  it("a stalled onboarding queue is loud in the Owed list, though no name failed", () => {
+    h.onboarding = {
+      data: { ...(h.onboarding.data as Record<string, unknown>), stalled: "no run finished for 30 h" },
+      isError: false,
+      error: null,
+    };
+    renderAdmin();
+    expect(screen.getByTestId("adm-owed-onboarding").querySelector(".adm-loud")).toHaveTextContent(
+      "the queue stalled",
+    );
+    expect(count("onboarding")).toBeNull(); // the tab's count is the failed names: none failed
+  });
+});
+
+describe("Admin — the long lists are capped (docs/ADMIN.md, Layout)", () => {
+  const rowsOf = (testId: string) => screen.getByTestId(testId).querySelectorAll("tbody tr");
+
+  it("Backups: the newest 10 snapshots, then show all N and show fewer; the last-snapshot line and Create stay on top", async () => {
+    const user = userEvent.setup();
+    const snaps = Array.from({ length: 12 }, (_, i) => ({
+      ...BACKUP,
+      name: `alphadeck-202607${String(21 - i).padStart(2, "0")}T143000.sql`,
+      created_at: `2026-07-${String(21 - i).padStart(2, "0")}T14:30:00+00:00`,
+    }));
+    h.backups = { ...h.backups, data: { backups: snaps } };
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, last_backup: BACKUP } };
+    renderAdmin("runs-backups");
+    expect(rowsOf("adm-backups")).toHaveLength(10);
+    const sec = screen.getByTestId("adm-backups");
+    expect(sec).toHaveTextContent(snaps[0].name); // the newest first, as the server lists them
+    expect(sec).not.toHaveTextContent(snaps[11].name);
+    const toggle = screen.getByTestId("adm-backups-all");
+    expect(toggle).toHaveTextContent("show all 12");
+    // the age line and the trigger come before the list
+    const table = sec.querySelector("table")!;
+    for (const el of [screen.getByText(/last snapshot/), screen.getByRole("button", { name: "Create snapshot" })]) {
+      expect(el.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    await user.click(toggle);
+    expect(rowsOf("adm-backups")).toHaveLength(12);
+    expect(toggle).toHaveTextContent("show fewer");
+    await user.click(toggle);
+    expect(rowsOf("adm-backups")).toHaveLength(10);
+  });
+
+  it("a list that fits carries no toggle", () => {
+    h.backups = { ...h.backups, data: { backups: [BACKUP, BACKUP_LABELED] } };
+    renderAdmin("runs-backups");
+    expect(screen.queryByTestId("adm-backups-all")).toBeNull();
+    expect(screen.queryByTestId("adm-hist-all")).toBeNull();
+  });
+
+  it("Run history: the last 10 runs, then show all N", async () => {
+    const runs = Array.from({ length: 12 }, (_, i) => ({
+      ...OK_RUN,
+      ran_at: `2026-07-${String(28 - i).padStart(2, "0")}T22:30:01+00:00`,
+      asof: `2026-07-${String(28 - i).padStart(2, "0")}`,
+    }));
+    h.runs = { ...h.runs, data: { runs } };
+    renderAdmin("runs-backups");
+    expect(rowsOf("adm-hist")).toHaveLength(10);
+    expect(screen.getByTestId("adm-hist")).toHaveTextContent("2026-07-28");
+    expect(screen.getByTestId("adm-hist")).not.toHaveTextContent("2026-07-17");
+    await userEvent.setup().click(screen.getByTestId("adm-hist-all"));
+    expect(rowsOf("adm-hist")).toHaveLength(12);
+  });
+
+  it("a long health note is one line that opens on a click or a key; a short one is plain text", async () => {
+    const user = userEvent.setup();
+    const long = `INSIDER AMENDMENTS — ${Array.from({ length: 40 }, (_, i) => `0001628280-26-0${10000 + i}`).join(", ")}`;
+    const LONG_RUN = { ...FROZEN_RUN, ran_at: "2026-07-21T22:30:00+00:00", problems: [long, "a second problem"] };
+    const SHORT_RUN = { ...FROZEN_RUN, ran_at: "2026-07-22T22:30:00+00:00", problems: ["FROZEN"] };
+    h.runs = { ...h.runs, data: { runs: [LONG_RUN, SHORT_RUN] } };
+    renderAdmin("runs-backups");
+    const notes = screen.getAllByTestId("adm-health-note");
+    expect(notes).toHaveLength(1); // the short note opens nothing more: no toggle
+    const [note] = notes;
+    expect(note.tagName).toBe("BUTTON"); // keyboard reachable
+    expect(note).toHaveAttribute("aria-expanded", "false");
+    expect(note).toHaveClass("adm-health");
+    expect(note).toHaveTextContent("(+1 more)");
+    expect(note).toHaveAttribute("title", `${long}; a second problem`);
+    await user.click(note);
+    expect(note).toHaveAttribute("aria-expanded", "true");
+    expect(note).toHaveClass("open");
+    expect(note.querySelectorAll(".adm-health-p")).toHaveLength(2);
+    expect(note).toHaveTextContent("a second problem");
+    note.focus();
+    await user.keyboard("{Enter}");
+    expect(note).toHaveAttribute("aria-expanded", "false");
+    const short = within(screen.getByTestId("adm-hist")).getByText("FROZEN");
+    expect(short.tagName).toBe("SPAN");
   });
 });

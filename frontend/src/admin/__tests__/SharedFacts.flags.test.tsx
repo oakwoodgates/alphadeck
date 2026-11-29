@@ -100,7 +100,7 @@ describe("the queue card: open user flags", () => {
     const r = screen.getByTestId("sf-row");
     expect(within(r).getByText("T7")).toBeInTheDocument();
     expect(r).toHaveTextContent("2 flags from users");
-    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 company awaits you");
+    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 owed");
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(r).getByRole("link"));
     expect(screen.getByTestId("where")).toHaveTextContent(`/admin/facts/${ID(7)}`);
   });

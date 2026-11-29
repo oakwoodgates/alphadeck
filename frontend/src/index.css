@@ -2109,6 +2109,18 @@ td.evled-n.ov-split { color: var(--txt-2); }
    Quiet cards by default; the armed red is RESERVED for stale/unhealthy, the warm amber for problems.
    "Current", "never begun", and "never ran" all stay gray — loudness marks the exception. */
 .adm-body { padding: 18px 22px 40px; display: flex; flex-direction: column; gap: 12px; max-width: 1100px; margin: 0 auto; width: 100%; }
+/* the tabs (/admin/:tab): the Settings tablist's look, over the same column as the cards. A tab's count is what is
+   owed there, in the loud red, and only above zero: a tab owing nothing carries no badge (#7) */
+.adm-tabbar { max-width: 1100px; margin: 0 auto; width: 100%; padding: 14px 22px 0; box-sizing: border-box; }
+.adm-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.adm-tabs button { font: inherit; font-size: 13px; color: var(--txt-3); background: none; border: none; border-bottom: 2px solid transparent; padding: 6px 10px; cursor: pointer; }
+.adm-tabs button.on { color: var(--txt); border-bottom-color: var(--txt-3); cursor: default; }
+.adm-tabs button:focus-visible { outline: 2px solid var(--leader); outline-offset: 2px; }
+.adm-tab-n { font-family: var(--mono); font-size: 11px; }
+.adm-panel .adm-body { padding-top: 14px; }
+/* the Overview's Owed card: one line per queue, the queue's name a link to its tab */
+.adm-owed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.adm-owed-name { font-size: 12.5px; display: inline-block; min-width: 150px; }
 .adm-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 13px 15px; display: flex; flex-direction: column; gap: 8px; }
 .adm-h { font-size: 10px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: var(--txt-3); display: flex; align-items: center; gap: 8px; }
 .adm-h::after { content: ""; flex: 1; height: 1px; background: var(--line); }
@@ -2148,14 +2160,27 @@ td.evled-n.ov-split { color: var(--txt-2); }
 .adm-err { font-size: 11.5px; color: var(--neg); font-family: var(--mono); }
 .adm-done { font-size: 11.5px; color: var(--manage); }
 .adm-done.bad { color: var(--warm); }
-/* the run-history ledger (rides table.basket's base styles) */
-.adm-histtbl td, .adm-histtbl th { padding-right: 12px; }
+/* the run-history and backups ledgers (ride table.basket's base styles). A cell never wraps, so a stamp stays on one
+   line; the ledger scrolls sideways inside its card when the card is narrower than the row, never past the card. The
+   health cell takes what is left of the row, at least 14ch (width 100% with max-width 0, the table-ellipsis idiom),
+   and its note is cut there with an ellipsis; opened, the note wraps inside that width. table.basket's base rules
+   carry two type selectors, so these restate them to win. */
+.adm-tblscroll { overflow-x: auto; max-width: 100%; }
+table.basket.adm-histtbl td, table.basket.adm-histtbl th { padding-right: 9px; white-space: nowrap; }
+table.basket.adm-histtbl th { letter-spacing: 0.04em; }
+table.basket.adm-histtbl td.adm-health-cell { width: 100%; min-width: 14ch; max-width: 0; white-space: normal; }
 .adm-mono { font-family: var(--mono); font-size: 11px; }
 .adm-num { font-family: var(--mono); font-size: 11px; text-align: right; }
 .adm-histtbl th { text-align: left; }
 .adm-ok { color: var(--txt-4); font-family: var(--mono); font-size: 10px; }
 .adm-bad { color: var(--warm); font-family: var(--mono); font-size: 10px; }
 tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent); }
+/* a long health note: one line cut with an ellipsis where the health cell ends (at most 72ch on a wide screen), a
+   button that opens to every problem, one per line, wrapped inside the cell */
+.adm-health { font: inherit; font-family: var(--mono); font-size: 10px; background: none; border: none; padding: 0; cursor: pointer; text-align: left; display: block; max-width: min(100%, 72ch); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adm-health.open { white-space: normal; }
+.adm-health-p { display: block; }
+.adm-health:focus-visible { outline: 2px solid var(--leader); outline-offset: 2px; }
 /* the Backups section — an optional-label input + the labeled-dump marker (a --leader-tinted chip) */
 .adm-input { font: inherit; font-size: 12px; color: var(--txt); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 7px 11px; min-width: 220px; }
 .adm-input:focus { outline: none; border-color: var(--leader); }
@@ -2167,7 +2192,7 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
    lists (closed / acknowledged / applied) are collapsed counts that open to their names (never dropped) */
 .adm-repairs { margin: 5px 0 0; padding-left: 18px; font-size: 11.5px; color: var(--txt-2); }
 .adm-repairs li { margin: 6px 0; }
-.adm-repair-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.adm-repair-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
 .adm-cand { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; }
 .adm-minibtn { font: inherit; font-size: 10.5px; font-weight: 600; color: var(--txt-2); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 3px 9px; cursor: pointer; }
 .adm-minibtn.primary { color: var(--txt); border-color: var(--leader); }
@@ -2202,20 +2227,20 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
    what it does to the calls; accession numbers ride a secondary line */
 .adm-plain { margin: 3px 0 2px; font-size: 11.5px; color: var(--txt-2); line-height: 1.45; }
 .adm-plain-nocall { font-weight: 700; color: var(--txt-2); }
-.adm-acts { display: flex; flex-direction: column; gap: 4px; margin-top: 5px; }
+.adm-acts { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
 .adm-act { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .adm-act .adm-minibtn { flex: none; }
-.adm-act-line { font-size: 11px; color: var(--txt-3); min-width: 0; flex: 1 1 260px; }
+.adm-act-line { font-size: 11px; color: var(--txt-3); min-width: 0; flex: 1 1 260px; line-height: 1.35; }
 .adm-filing-ref { font-family: var(--mono); font-size: 10px; color: var(--txt-4); margin-top: 2px; overflow-wrap: anywhere; }
-/* bad dates step 3 — the Held insider rows panel: the owed box is the only loud block (armed-tinted, like the
-   mockup); every other bucket is a quiet collapsed list, the dismissed one grayed (WB#2) */
-.adm-hold-owed { border: 1px solid color-mix(in srgb, var(--armed) 55%, transparent); background: color-mix(in srgb, var(--armed) 7%, transparent); border-radius: 8px; padding: 11px 13px; margin-top: 4px; }
+/* bad dates step 3 — the Held insider rows panel: the owed count is loud in the card title only (no box: when the
+   whole list is owed, a loud frame around it marks nothing); every other bucket is a quiet collapsed list, the
+   dismissed one grayed (WB#2) */
 .adm-hold-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .adm-hold-trade { color: var(--txt-2); font-variant-numeric: tabular-nums; }
 .adm-hold-sugg { font-size: 11.5px; color: var(--txt-2); margin: 2px 0; }
 .adm-hold-ok { color: var(--manage); font-family: var(--mono); }
 .adm-hold-weak { color: var(--warm); }
-.adm-hold-acts { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-top: 5px; }
+.adm-hold-acts { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-top: 3px; }
 .adm-hold-edit { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--line-2); border-radius: 8px; padding: 7px 9px; margin-top: 5px; background: var(--panel-2); font-size: 11px; color: var(--txt-3); }
 .adm-hold-why { flex: 1 1 220px; display: flex; gap: 6px; align-items: center; min-width: 0; }
 .adm-hold-why .adm-input { flex: 1; min-width: 0; }
@@ -2223,6 +2248,15 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 .adm-minibtn.adm-ghost { color: var(--txt-3); }
 .adm-linkbtn { font: inherit; font-size: 10.5px; color: var(--txt-3); background: none; border: none; padding: 0; margin-top: 3px; cursor: pointer; text-decoration: underline; }
 .adm-linkbtn:focus-visible, .adm-quietlist summary:focus-visible { outline: 2px solid var(--leader); outline-offset: 2px; }
+/* the folds (admin/fold.tsx): an owed item's evidence behind one quiet summary naming what is inside, a hairline
+   between the items of a list, and a card header's "expand all evidence" text toggle at the header's far end */
+.adm-evidence { margin-top: 3px; }
+.adm-evidence > summary { cursor: pointer; list-style-position: inside; font-size: 10.5px; color: var(--txt-3); }
+.adm-evidence > summary:focus-visible { outline: 2px solid var(--leader); outline-offset: 2px; }
+.adm-evidence[open] > summary { margin-bottom: 3px; }
+.adm-evidence-body { padding-left: 10px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 3px; }
+.adm-divided > li + li { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.adm-h .adm-h-tool { order: 2; margin-top: 0; font-size: 10.5px; font-weight: 400; letter-spacing: normal; text-transform: none; }
 
 /* ================= The BACKTEST (research surface) — a recompute, never the record ====================
    Quiet by construction: this page ranks nothing. The pooled block is the loud one because it is the

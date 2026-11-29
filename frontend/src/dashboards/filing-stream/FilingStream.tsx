@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 
+import { adminTabPath } from "../../nav";
 import { CONTEXT_ROLE_DESCRIPTION, CONTEXT_ROLE_LABEL, contextRoleTag } from "../../workbench/format";
 import type { DashboardProps } from "../registry";
 import "./filing-stream.css";
@@ -131,7 +132,7 @@ function StreamLine({
             ))}
             {row.kind === "form4a" && (
               <li>
-                Its standing (applied, kept, pending) is on <Link to="/admin">Admin › Insider amendments</Link>.
+                Its standing (applied, kept, pending) is on <Link to={adminTabPath("insiders", null)}>Admin › Insider amendments</Link>.
               </li>
             )}
           </ul>

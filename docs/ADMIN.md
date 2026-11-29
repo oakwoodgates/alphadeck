@@ -13,7 +13,8 @@ in [FEED_MONITORS](FEED_MONITORS.md); this doc covers what the page shows and wh
 
 | Piece | Module |
 |---|---|
-| The page: record freshness, cron health, Run daily now, backups, run history | `frontend/src/admin/Admin.tsx` |
+| The page: the tabs, record freshness, cron health, the Owed list, Run daily now, backups, run history | `frontend/src/admin/Admin.tsx` |
+| The tab list, the owed count per queue and per tab, the folds and caps | `frontend/src/admin/tabs.ts`, `owed.ts`, `fold.tsx` |
 | Panels | `SharedFacts.tsx`, `PriceFeedRepairs.tsx`, `InsiderAmendments.tsx`, `InsiderHolds.tsx`, `SplitList.tsx`, `DataFlagList.tsx`, `Onboarding.tsx` (all in `frontend/src/admin/`) |
 | The company page | `CompanyFacts.tsx`, `CorrectForm.tsx`, `FlagsFromUsers.tsx`, `FactSearch.tsx` |
 | Routers | `app/routers/admin.py`, `admin_price_feed.py`, `admin_insider_amendments.py`, `admin_insider_holds.py`, `admin_splits.py`, `admin_onboarding.py`, `admin_platform_values.py` |
@@ -39,6 +40,39 @@ in [FEED_MONITORS](FEED_MONITORS.md); this doc covers what the page shows and wh
   `backup-restore` skill), the cron sidecar schedules, and only the external heartbeat notices a machine that is off
   ([CRON_SIDECAR](CRON_SIDECAR.md)).
 
+### Layout
+
+The page is six tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
+with the address made canonical; choosing a tab pushes, so Back walks tabs. The company page keeps its own address.
+
+| Tab | Holds |
+|---|---|
+| Overview | Record freshness, Cron health, and Owed: one line per queue with what it owes, each a link to its tab |
+| Insiders | Insider amendments, Held insider rows |
+| Prices & splits | Price feed repairs, Splits |
+| Facts & flags | Shared facts, Data flags |
+| Onboarding | Onboarding |
+| Runs & backups | Run daily now, Backups, Run history |
+
+A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). Each count is the
+one its card shows, read through that card's own query (`useAdminOwed` in `owed.ts`; no request added): Form 4/As
+and held rows owed, the Price feed repairs lists, splits to review and unlisted jumps, companies awaiting the
+steward, failed onboarding names. Data flags add none: the card is read-only and each flag clears in another queue.
+Inside a queue card the owed count is loud in the card's title only: no loud frame or line repeats it over the
+list, and a card with several owed lists heads each in the plain color. The triggers' jobs live above the tabs, so
+a run in flight survives a tab change.
+
+An owed item in Insider amendments, Held insider rows, Price feed repairs or Splits keeps in view its header, its
+one-line summary and its choices, each with what it does. The rest folds behind one summary naming what is inside
+with counts (`fold.tsx`): a 4/A's filing line, words, footnotes and both sides' rows; a held row's placement reason,
+copies and filing line; a split's SEC and Massive.com boxes and detail line; the sources behind a price repair. Each
+card's header opens or closes every fold, and a row list in a fold past `EVIDENCE_ROWS_SHOWN` shows its first rows
+and a toggle. Folded is never removed (invariant 6).
+
+Long lists are capped the same way. Backups and Run history show the newest `LIST_SHOWN` (`Admin.tsx`), and a
+history health note longer than a line opens on a click. Shared facts shows `SHOWN_STEP` rows of a page at a time
+and offers Next only once the page is all shown, so paging never skips a row. Every toggle is local state.
+
 ### Record freshness
 
 The first card, from `GET /admin/status`.
@@ -57,7 +91,8 @@ The first card, from `GET /admin/status`.
   row covers its night here while the Scoreboard sets it aside; a card-night recorded only late is listed in
   `late_only_nights`, judged by `scoreboard/late.py` so the two pages agree ([SCOREBOARD](SCOREBOARD.md),
   "Late-recorded rows").
-- **One-line fields,** each shown only when it has something: splits needing review (loud); revenue rows set aside
+- **One-line fields,** each shown only when it has something: splits needing review (loud, a link to the Prices &
+  splits tab); revenue rows set aside
   by the data-quality screen (quiet); `data_tenant_theses`, cards no user can open (loud above 0);
   `platform_rows_in_workspaces`, share counts or cash/burn under a workspace, which no read sees (loud above 0); the
   editions job's line and, for a week after an automatic cut, the cut's ([EDITIONS](EDITIONS.md)); the weekly
@@ -78,12 +113,12 @@ The first card, from `GET /admin/status`.
 The steward's way into the shared share counts and cash/burn ([PLATFORM_VALUES](PLATFORM_VALUES.md)). It reads
 `GET /admin/platform-values/queue` and writes nothing.
 
-- How many companies await the steward (loud above 0), and a company search that opens the company page.
+- How many companies await the steward (loud in the title above 0), and a company search that opens the company page.
 - The queue in the server's order: each company, how many cards hold it (a count, never whose), what waits (a
   flagged value, or a newer filing beside the value shown) and for how long, paged. Companies held only in a
   Discovered pen are not counted and open on request.
-- A quiet line counting the other work below (splits to review, held insider rows owed, Form 4/As owed), each count
-  a link to its panel.
+- A quiet line counting the other work (splits to review, held insider rows owed, Form 4/As owed), each count
+  a link to its tab.
 
 **The company page** shows each value's state, its versions and decisions, and its candidates with the located
 filing passage. A flag candidate offers a plain-English explanation, a grounded aid that never supplies a value
@@ -120,7 +155,7 @@ Every Form 4/A the nightly stored, with its evidence (remarks, footnotes, the ED
 system applies what the filer's own words settle ([FILINGS](FILINGS.md), "Form 4/A: stored apart, resolved at read"
 and "The filer's words"); the steward decides only the rest.
 
-- **Owed your decision** (loud; items inside today's signal windows first): an ambiguous amendment (link it to a
+- **Owed your decision** (its count loud in the title; items inside today's signal windows first): an ambiguous amendment (link it to a
   candidate), an unresolved row match, or a zero-row 4/A whose words retract a trade. The verdicts: use the
   correction, keep the original, add to the original. Each owed item pages once when new.
 - **Resolved automatically** (quiet): the system's resolutions, each with its exact undo, including its sole-match
@@ -137,7 +172,7 @@ Form 4 rows the ingest held because their transaction date cannot be true ([FILI
 date that cannot be true"). Each row sits in one bucket judged by the same ladder the insider read runs
 (`domain.insider_holds.hold_state`), so the panel never disagrees with a call:
 
-- **Owed your decision** (loud, the only loud bucket), with why the placement rule did not place it.
+- **Owed your decision** (its count loud in the title, the only loud bucket), with why the placement rule did not place it.
 - Quiet: placed by rule, corrected by the filer, decided, dismissed, and held in a Form 4/A.
 
 Each row shows the filing's own words and a suggested date read from the filing, never a model
@@ -162,7 +197,8 @@ system rows are re-decided: settle those first.
 - **Auto-confirmed, announced and set aside** (quiet; set-aside ones grayed). Revoke any confirmed split; Restore
   undoes a reject or revoke. An automatic set-aside (a distribution, [FILINGS](FILINGS.md)) restores to
   review; no run touches it after.
-- **Split-shaped jumps with no split listed** (quiet): jumps the split-night hold released.
+- **Split-shaped jumps with no split listed** (loud while one stands, never a page): jumps the split-night hold
+  released.
 - **Unplaced split filings** (quiet): the nightly's or long-window check's, each beside its nearest listed split.
   Dismiss a jump (a real move) or filing (not a split): display only, undoable.
 

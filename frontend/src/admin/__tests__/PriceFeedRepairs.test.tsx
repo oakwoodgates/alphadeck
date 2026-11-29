@@ -158,7 +158,9 @@ describe("PriceFeedRepairs — what it shows", () => {
   it("a renamed name shows its splice verdicts and the EDGAR evidence; the warrants are not verified", () => {
     show(NIGHT);
     const block = screen.getByTestId("adm-renamed-repairs");
-    expect(block.querySelector(".adm-loud")).not.toBeNull(); // a decision is owed: loud
+    // a decision is owed: loud in the card title, the list's heading plain
+    expect(screen.getByTestId("adm-repairs-owed-count")).toHaveClass("adm-loud");
+    expect(block.firstElementChild).not.toHaveClass("adm-loud");
     const rows = screen.getAllByTestId("adm-renamed-row");
     expect(rows[0].textContent).toContain("HLLK");
     expect(rows[0].textContent).toContain("EDGAR now lists SDCO (SDR Drone, Inc.; formerly HALLMARK VENTURE GROUP, INC.)");
@@ -340,7 +342,8 @@ describe("PriceFeedRepairs — the successor CIK (T7)", () => {
   it("a member filing under a NEW CIK is LOUD with its evidence and ONE Adopt for the recommended CIK", async () => {
     show({ ...EMPTY, successor: [UROY], successor_asof: "2026-10-16" });
     const block = screen.getByTestId("adm-successor-cik");
-    expect(block.querySelector(".adm-loud")).not.toBeNull();
+    expect(screen.getByTestId("adm-repairs-owed-count")).toHaveClass("adm-loud");
+    expect(block.firstElementChild).not.toHaveClass("adm-loud");
     const row = screen.getByTestId("adm-successor-row");
     expect(row.textContent).toContain(
       "UROY — stored CIK 0001711570 (Uranium Royalty Corp. /CA) lists no symbol · 15-12G filed 2026-07-31",
@@ -802,6 +805,86 @@ describe("PriceFeedRepairs — Massive.com's reference evidence (W6-4)", () => {
   it("a row from an older server (no massive_ref) shows no line", () => {
     show(NIGHT);
     expect(screen.queryByTestId("adm-massive-ref")).toBeNull();
+  });
+});
+
+describe("PriceFeedRepairs — an owed row's evidence folds (docs/ADMIN.md, Layout)", () => {
+  const foldOf = (row: HTMLElement) => within(row).queryByTestId("adm-evidence") as HTMLDetailsElement | null;
+
+  it("a deregistered never-priced name: the filings and Massive.com's line fold; the choices stay in view", () => {
+    unpriced({ ...TKBK, massive_ref: { ...REF, symbol: "TKBK" } });
+    const row = screen.getByTestId("adm-unpriceable-row");
+    const fold = foldOf(row)!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector("summary")).toHaveTextContent(
+      "Evidence · deregistered: 15-12G filed 2026-05-20 · 2 earlier filings · Massive.com's reference",
+    );
+    // folded, never removed (#6)
+    expect(fold).toContainElement(within(row).getByTestId("adm-deregistered"));
+    expect(fold).toContainElement(within(row).getByTestId("adm-massive-ref"));
+    expect(within(fold).getAllByTestId("adm-dereg-event")).toHaveLength(2);
+    // in view: the header line and every choice, the recommended removal first
+    expect(fold).not.toContainElement(within(row).getByTestId("adm-unpriceable-head"));
+    expect(fold).not.toContainElement(within(row).getByTestId("adm-unpriceable-actions"));
+    expect(fold).not.toContainElement(within(row).getByTestId("adm-recommended"));
+  });
+
+  it("a never-priced name's candidates and their Adopt stay in view; a row with nothing to fold has no fold", () => {
+    unpriced(TKAAY);
+    const row = screen.getByTestId("adm-unpriceable-row");
+    expect(within(row).getAllByTestId("adm-unpriced-candidate").length).toBeGreaterThan(0);
+    expect(foldOf(row)).toBeNull();
+    expect(screen.queryByTestId("adm-evidence-all")).toBeNull();
+  });
+
+  it("a renamed name keeps its splice verdicts and Adopt buttons in view; Massive.com's line folds", () => {
+    show({ ...NIGHT, renamed: [{ ...HLLK, massive_ref: REF }, BRR] });
+    const [hllk, brr] = screen.getAllByTestId("adm-renamed-row");
+    const fold = foldOf(hllk)!;
+    expect(fold.querySelector("summary")).toHaveTextContent("Evidence · Massive.com's reference");
+    expect(fold).toContainElement(within(hllk).getByTestId("adm-massive-ref"));
+    expect(fold).not.toContainElement(within(hllk).getByTestId("adm-verified"));
+    for (const b of within(hllk).getAllByRole("button", { name: /^Adopt / })) expect(fold).not.toContainElement(b);
+    expect(foldOf(brr)).toBeNull(); // no reference read: nothing to fold
+  });
+
+  it("a successor-CIK row folds SEC's candidate lines and keeps Adopt CIK in view", () => {
+    show({ ...EMPTY, successor: [UROY] });
+    const row = screen.getByTestId("adm-successor-row");
+    const fold = foldOf(row)!;
+    expect(fold.querySelector("summary")).toHaveTextContent("Evidence · 1 candidate CIK on SEC's ticker map");
+    expect(fold).toContainElement(within(row).getByTestId("adm-successor-candidate"));
+    expect(fold).not.toContainElement(within(row).getByRole("button", { name: "Adopt CIK 0002143673" }));
+  });
+
+  it("counts the owed rows in the header and expands or collapses every fold from it", async () => {
+    show({
+      ...NIGHT,
+      successor: [UROY],
+      renamed: [{ ...HLLK, massive_ref: REF }, BRR],
+      unpriceable: [{ ...TKBK, massive_ref: { ...REF, symbol: "TKBK" } }],
+    });
+    expect(screen.getByTestId("adm-repairs-owed-count")).toHaveTextContent("4 owed"); // 1 successor, 2 renamed, 1 never priced
+    const folds = () => screen.getAllByTestId("adm-evidence") as HTMLDetailsElement[];
+    expect(folds()).toHaveLength(3);
+    const all = screen.getByTestId("adm-evidence-all");
+    await userEvent.click(all);
+    expect(folds().every((f) => f.open)).toBe(true);
+    await userEvent.click(folds()[0].querySelector("summary")!);
+    expect(folds().map((f) => f.open)).toEqual([false, true, true]);
+    await userEvent.click(all);
+    expect(folds().every((f) => !f.open)).toBe(true);
+  });
+
+  it("a long list of a deregistration's filings shows its first 10 and a toggle to all of them", async () => {
+    const event = TKBK.deregistered.events[1];
+    const events = Array.from({ length: 11 }, (_, i) => ({ ...event, accession: `0009999831-26-1000${10 + i}` }));
+    unpriced({ ...TKBK, deregistered: { ...TKBK.deregistered, events } });
+    const fold = foldOf(screen.getByTestId("adm-unpriceable-row"))!;
+    expect(within(fold).getAllByTestId("adm-dereg-event")).toHaveLength(10);
+    await userEvent.click(within(fold).getByRole("button", { name: "show all 11" }));
+    expect(within(fold).getAllByTestId("adm-dereg-event")).toHaveLength(11);
+    expect(within(fold).getByRole("button", { name: "show fewer" })).toBeInTheDocument();
   });
 });
 
