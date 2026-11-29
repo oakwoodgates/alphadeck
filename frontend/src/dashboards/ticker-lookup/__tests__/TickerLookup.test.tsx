@@ -7,6 +7,7 @@ import { setRecordStart } from "../../__tests__/recordStart";
 import TickerLookup from "../TickerLookup";
 import type { TickerLookupOut, TickerLookupPriceWindowOut } from "../useTickerLookup";
 import { CARD_A, CARD_B, SID, filing, payload, priceWindow, silentRow, trigger } from "./fixtures";
+import { catalog, indicatorRead } from "./indicatorFixtures";
 
 // The Ticker Lookup body with its reads stubbed: the search box (suggestions as you type, Enter takes an exact
 // ticker first then the first suggestion, `/` focuses it, the ticker rides the URL beside ?asof=), the not-found
@@ -31,6 +32,8 @@ const h = vi.hoisted(() => {
     resolve: vi.fn(),
     lookup: vi.fn(),
     priceWindow: vi.fn(),
+    catalog: vi.fn(),
+    indicators: vi.fn(),
     fetchResolve: vi.fn(),
     suggest: vi.fn(),
     lw: { series, timeScale, chart, createChart: vi.fn(() => chart) },
@@ -55,6 +58,8 @@ vi.mock("../useTickerLookup", () => ({
   useResolveTicker: h.resolve,
   useTickerLookup: h.lookup,
   useTickerLookupPriceWindow: h.priceWindow,
+  useIndicatorCatalog: h.catalog,
+  useTickerLookupIndicators: h.indicators,
   fetchResolve: h.fetchResolve,
 }));
 vi.mock("../../../api/hooks", async () =>
@@ -86,6 +91,9 @@ function setup(
 ) {
   h.lookup.mockImplementation((_asof: string, id: string | null) => ok(id ? data : undefined, extra));
   h.priceWindow.mockImplementation((_asof: string, id: string | null) => ok(id ? pw : undefined));
+  // F1: the chart's bars and lines come from the indicator read; here it has bars exactly when the price window does
+  h.catalog.mockReturnValue(ok(catalog()));
+  h.indicators.mockImplementation((_asof: string, id: string | null) => ok(id && pw ? indicatorRead() : undefined));
   const onSelectThesis = vi.fn();
   const view = render(
     <MemoryRouter initialEntries={[url]}>
@@ -113,6 +121,8 @@ beforeEach(() => {
   h.lw.timeScale.fitContent.mockClear();
   h.resolve.mockImplementation((t: string | null) => ok(t === "TLA" ? COMPANY : t ? null : undefined));
   h.suggest.mockReturnValue(ok([]));
+  h.catalog.mockReturnValue(ok(undefined));
+  h.indicators.mockReturnValue(ok(undefined));
 });
 
 describe("TickerLookup — the sections", () => {

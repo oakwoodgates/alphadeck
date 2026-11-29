@@ -345,8 +345,8 @@ export default function TickerLookup({ asof, onSelectThesis }: DashboardProps) {
           <SectionNav d={data} filingRows={countFilings(windowed)} eventCount={overlayEvents.length} />
           <ChartPanel
             d={data}
-            priceWindow={pwData}
-            priceWindowLoading={priceWindowQ.isLoading}
+            asof={asof}
+            securityId={securityId}
             priceWindowError={Boolean(priceWindowQ.error)}
             events={overlayEvents}
             span={span}

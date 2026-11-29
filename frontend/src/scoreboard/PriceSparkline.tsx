@@ -1,5 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { ColorType, createChart, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  ColorType,
+  createChart,
+  type AutoscaleInfo,
+  type IChartApi,
+  type ISeriesApi,
+  type LineStyle,
+  type LineWidth,
+  type Time,
+} from "lightweight-charts";
 
 import type { PriceBar, ScoreboardEpisodeOut } from "../api/hooks";
 import {
@@ -68,6 +77,7 @@ const CHIP_HALF = 11; // half chip width (for the edge clamp)
 const CHIP_STEP = 18; // vertical stack pitch
 const TOP_PAD = 6; // the chip band starts here, below the top edge
 const BAND_MIN_W = 6; // S3: the narrowest a data-flag band draws (one bar zoomed out is ~1-3px)
+const TIME_AXIS_GUESS = 26; // the time axis height before lightweight-charts has measured it (panes only)
 
 interface Chip {
   event: OverlayEvent;
@@ -93,6 +103,48 @@ interface BandRect {
 
 const NO_BANDS: FlagBand[] = [];
 
+// ---- Optional extra series and stacked panes (the Ticker Lookup's indicator chart) -------------------------
+// lightweight-charts 4.2 has no native panes, so a "pane" is an overlay price scale squeezed by `scaleMargins`
+// into a band under the price area (the volume histogram's idiom above): every pane shares the one time axis and
+// pans and zooms with the price. A pane draws no y-axis; its caller supplies a legend node, drawn at the pane's
+// top. A caller that passes none of these props gets the chart exactly as before.
+
+/** One extra series. `points` are drawn as given: a point without a value is whitespace, so the line breaks. */
+export interface ChartLine {
+  id: string;
+  /** The price scale it draws on; omitted = the price (right) scale, excluded from its autoscale. */
+  scaleId?: string;
+  kind?: "line" | "histogram";
+  color: string;
+  width?: 1 | 2;
+  /** lightweight-charts LineStyle: 0 solid, 1 dotted, 2 dashed, 3 large dashed. */
+  style?: 0 | 1 | 2 | 3;
+  points: { time: string; value?: number }[];
+  /** Literal levels drawn as horizontal reference lines on this series (pane lines only). */
+  guides?: number[];
+  guideColor?: string;
+}
+
+/** One stacked pane: the overlay scale its lines draw on and the legend drawn at its top. */
+export interface ChartPane {
+  scaleId: string;
+  legend: ReactNode;
+}
+
+export interface ScaleMargins {
+  top: number;
+  bottom: number;
+}
+
+/** Where everything sits for a given price-area height: margins as fractions of the whole chart height. */
+export interface PaneLayout {
+  price: ScaleMargins;
+  volume: ScaleMargins;
+  panes: ScaleMargins[];
+  /** Each pane's top edge in pixels from the chart's top, for its legend. */
+  paneTops: number[];
+}
+
 export function PriceSparkline({
   ep = null,
   span,
@@ -104,7 +156,29 @@ export function PriceSparkline({
   loading = false,
   error = false,
   hideIngest = false,
+  lines,
+  panes,
+  paneLayout,
+  extraHeight = 0,
+  hideBuiltinSma = false,
+  snapEvent,
+  rangeForSpan,
 }: {
+  /** Optional extra series (overlays on the price, or lines on a pane's scale). */
+  lines?: ChartLine[];
+  /** Optional stacked panes under the price area, in order; needs `paneLayout` and `extraHeight`. */
+  panes?: ChartPane[];
+  /** The margins for the price area, the volume and each pane, given the plot's height in pixels (the chart's
+   *  height, panes included, less its time axis). */
+  paneLayout?: (plotHeight: number) => PaneLayout | null;
+  /** Pixels added under the price area for the panes. */
+  extraHeight?: number;
+  /** Skip the bars' own sma50/sma200 lines (a caller drawing its averages through `lines`). */
+  hideBuiltinSma?: boolean;
+  /** The bar date an event's chip sits on (null = not on this chart); default: the nearest bar. */
+  snapEvent?: (isoDate: string) => string | null;
+  /** The visible range for a span preset; default: trailing trading days (`visibleRangeForSpan`). */
+  rangeForSpan?: (bars: PriceBar[], span: ChartSpan) => { from: string; to: string } | null;
   /** Editions S4: a re-run edition's drawer — the tooltip drops the "ingested Nd later" lines. */
   hideIngest?: boolean;
   /** Optional episode (Scoreboard scorecard); omitted for general company overlays (no arm/exit/peak markers). */
@@ -136,6 +210,7 @@ export function PriceSparkline({
   const [overflow, setOverflow] = useState<OverflowBadge[]>([]);
   const [bandRects, setBandRects] = useState<BandRect[]>([]);
   const [hover, setHover] = useState<Hover | null>(null);
+  const [paneTops, setPaneTops] = useState<number[]>([]);
   // Legend reflects every family PRESENT in the loaded universe (not just the placed chips): a family
   // entirely off the visible range or in the "+N" overflow must still name itself (honest loudness #7).
   const legend = legendEntries(events);
@@ -146,7 +221,9 @@ export function PriceSparkline({
     if (!el || data.length < 2) return; // nothing to draw — the quiet line renders instead (below)
     setHover(null);
     const width0 = el.clientWidth || 320;
-    const height0 = width0 > EXPAND_WIDTH_THRESHOLD ? EXPAND_H : INLINE_H;
+    const baseFor = (w: number) => (w > EXPAND_WIDTH_THRESHOLD ? EXPAND_H : INLINE_H);
+    const height0 = baseFor(width0) + extraHeight;
+    const spanRange = rangeForSpan ?? visibleRangeForSpan;
 
     const chart = createChart(el, {
       width: width0,
@@ -184,6 +261,78 @@ export function PriceSparkline({
     chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
     vol.setData(volumeData(data).map((p) => ({ time: p.time as Time, value: p.value })));
 
+    // Optional panes: squeeze the price (and the volume inside it) into the top band and give each pane's
+    // overlay scale its own band below. Only when the caller passes a layout; otherwise nothing is touched.
+    // The margins are fractions of the plot (the chart's height less its time axis), so the layout is asked for
+    // the plot height in pixels; it re-runs only when that height changes (a resize, or the axis first measured).
+    let laidFor = -1;
+    const applyLayout = () => {
+      if (!paneLayout) return;
+      const total = baseFor(el.clientWidth || 320) + extraHeight;
+      const plotH = total - (chart.timeScale().height() || TIME_AXIS_GUESS);
+      if (plotH === laidFor) return;
+      laidFor = plotH;
+      const lay = paneLayout(plotH);
+      if (!lay) return;
+      chart.priceScale("right").applyOptions({ scaleMargins: lay.price });
+      chart.priceScale("vol").applyOptions({ scaleMargins: lay.volume });
+      (panes ?? []).forEach((p, i) => {
+        if (lay.panes[i]) chart.priceScale(p.scaleId).applyOptions({ scaleMargins: lay.panes[i] });
+      });
+      setPaneTops(lay.paneTops);
+    };
+
+    // Optional extra series, drawn beneath the close. A price-scale line is excluded from the autoscale (the
+    // #229 pin stays the close's); a pane line autoscales on its own scale, its guide levels included.
+    for (const ln of lines ?? []) {
+      const onPrice = ln.scaleId == null;
+      const guides = ln.guides ?? [];
+      const autoscaleInfoProvider = onPrice
+        ? () => null
+        : (orig: () => AutoscaleInfo | null) => {
+            const r = orig();
+            if (!r || !r.priceRange || guides.length === 0) return r;
+            return {
+              ...r,
+              priceRange: {
+                minValue: Math.min(r.priceRange.minValue, ...guides),
+                maxValue: Math.max(r.priceRange.maxValue, ...guides),
+              },
+            };
+          };
+      const common = {
+        color: ln.color,
+        priceScaleId: ln.scaleId ?? "right",
+        priceLineVisible: false,
+        lastValueVisible: false,
+        autoscaleInfoProvider,
+      };
+      const pts = ln.points.map((p) =>
+        p.value == null ? { time: p.time as Time } : { time: p.time as Time, value: p.value },
+      );
+      const s =
+        ln.kind === "histogram"
+          ? chart.addHistogramSeries(common)
+          : chart.addLineSeries({
+              ...common,
+              lineWidth: (ln.width ?? 1) as LineWidth,
+              lineStyle: (ln.style ?? 0) as LineStyle,
+              crosshairMarkerVisible: false,
+            });
+      s.setData(pts);
+      for (const g of guides) {
+        s.createPriceLine({
+          price: g,
+          color: ln.guideColor ?? AXIS,
+          lineWidth: 1,
+          lineStyle: 2 as LineStyle,
+          axisLabelVisible: false,
+          title: "",
+        });
+      }
+    }
+    applyLayout();
+
     // SMA context, drawn BEHIND the close. Each SMA series is EXCLUDED from the autoscale
     // (`autoscaleInfoProvider: () => null`) so it can't re-inflate the y-axis — the #229 pin below stays
     // authoritative. Null SMA points (the honest left-edge gap) are filtered out: the line simply begins
@@ -203,8 +352,10 @@ export function PriceSparkline({
           .map((b) => ({ time: b.d as Time, value: pick(b) as number })),
       );
     };
-    addSma(SMA200, (b) => b.sma200);
-    addSma(SMA50, (b) => b.sma50);
+    if (!hideBuiltinSma) {
+      addSma(SMA200, (b) => b.sma200);
+      addSma(SMA50, (b) => b.sma50);
+    }
 
     // Pin the price scale to the actual close range over the WHOLE loaded universe (the #229 fix): the SMA
     // and chip space never fold into the autoscale, and the pin holds through pan/zoom (a fixed y over all
@@ -242,7 +393,7 @@ export function PriceSparkline({
     // loaded, left of view, reached by panning.
     prevSpanRef.current = span;
     const vis = span
-      ? visibleRangeForSpan(data, span)
+      ? spanRange(data, span)
       : defaultVisibleRange(data, ep ? ep.arm_date : data[data.length - 1].d);
     if (vis) chart.timeScale().setVisibleRange({ from: vis.from as Time, to: vis.to as Time });
     else chart.timeScale().fitContent();
@@ -252,13 +403,15 @@ export function PriceSparkline({
     // The nearest-bar pick is the pure, tested `nearestBarDate` (binary search — Slice B triples the
     // event count, and this runs per event on every pan/zoom reposition).
     const coordFor = (isoDate: string): number | null => {
-      const best = nearestBarDate(data, isoDate); // data.length >= 2 here — never null
+      // data.length >= 2 here, so the default never returns null; a caller's snap may (the chip is then hidden)
+      const best = snapEvent ? snapEvent(isoDate) : nearestBarDate(data, isoDate);
       if (best == null) return null;
       const x = chart.timeScale().timeToCoordinate(best as Time);
       return x == null ? null : x;
     };
 
     const reposition = () => {
+      applyLayout(); // a no-op without a pane layout
       const w = el.clientWidth || 320;
       plotWRef.current = w;
       const height = w > EXPAND_WIDTH_THRESHOLD ? EXPAND_H : INLINE_H;
@@ -325,7 +478,7 @@ export function PriceSparkline({
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(() => {
             const w = el.clientWidth || 320;
-            chart.applyOptions({ width: w, height: w > EXPAND_WIDTH_THRESHOLD ? EXPAND_H : INLINE_H });
+            chart.applyOptions({ width: w, height: baseFor(w) + extraHeight });
             // A2: the volume flips with the SAME width seam — a visibility toggle only, never an
             // effect re-run (the anti-storm invariant: the canvas is not rebuilt on expand/collapse).
             vol.applyOptions({ visible: w > EXPAND_WIDTH_THRESHOLD });
@@ -343,11 +496,13 @@ export function PriceSparkline({
       setChips([]);
       setOverflow([]);
       setBandRects([]);
+      setPaneTops([]);
     };
     // `bars` + `events` + `bands` are referentially stable per fetch (parent memoizes them off
     // react-query's stable q.data). ep is stable per drawer-open. `activeN` and `span` are DELIBERATELY
     // absent — `activeN` drives only the chip-class render, and `span` updates the timeScale in place below.
-  }, [bars, events, bands, ep]);
+    // The optional indicator props are undefined for every other caller and memoized by the one that passes them.
+  },[bars, events, bands, ep, lines, panes, paneLayout, extraHeight, hideBuiltinSma, snapEvent, rangeForSpan]);
 
   // Apply range-preset clicks (`Episode` / `3M` / `6M` / `1Y` / `ALL`) smoothly without rebuilding the canvas.
   useEffect(() => {
@@ -356,11 +511,11 @@ export function PriceSparkline({
     if (span === prevSpanRef.current) return;
     prevSpanRef.current = span;
     const vis = span
-      ? visibleRangeForSpan(bars, span)
+      ? (rangeForSpan ?? visibleRangeForSpan)(bars, span)
       : defaultVisibleRange(bars, ep ? ep.arm_date : bars[bars.length - 1].d);
     if (vis) chart.timeScale().setVisibleRange({ from: vis.from as Time, to: vis.to as Time });
     else chart.timeScale().fitContent();
-  }, [span, bars, ep]);
+  }, [span, bars, ep, rangeForSpan]);
 
   if (error) return <div className="sc-spark sc-spark-empty">price path unavailable</div>;
   if (!hasPath)
@@ -449,6 +604,18 @@ export function PriceSparkline({
             </span>
           ))}
         </div>
+        {/* optional panes: each one's legend at its top edge (a pane has no y-axis; the legend states its values) */}
+        {(panes ?? []).map((p, i) =>
+          paneTops[i] == null ? null : (
+            <div
+              key={p.scaleId}
+              style={{ position: "absolute", left: 0, right: 0, top: paneTops[i], pointerEvents: "none", zIndex: 3 }}
+              data-testid="spark-pane-legend"
+            >
+              {p.legend}
+            </div>
+          ),
+        )}
         {tip && (
           <div className="ov-tip" style={{ left: tipX, top: hover!.y + 20 }} role="tooltip">
             <div className="ov-tip-title">
