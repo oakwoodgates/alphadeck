@@ -25,7 +25,6 @@
 .fq-chip:hover { color: var(--txt-2); }
 .fq-chip.on { color: var(--txt-2); border-bottom-color: var(--txt-3); }
 .fq-check { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--txt-3); cursor: pointer; }
-.fq-check input { accent-color: var(--txt-3); }
 .fq-n { font-family: var(--mono); font-size: 10.5px; color: var(--txt-4); }
 .fq-select { font: inherit; font-size: 11.5px; color: var(--txt-2); background: transparent; border: 1px solid var(--line-2); border-radius: 6px; padding: 1px 6px; max-width: 240px; }
 .fq-select option { background: var(--panel); color: var(--txt-2); }

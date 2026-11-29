@@ -21,7 +21,7 @@
 .ld-seg-btn:hover { color: var(--txt-2); }
 .ld-seg-btn.on { color: var(--txt); background: var(--panel-2); }
 .ld-check { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--txt-2); cursor: pointer; }
-.ld-check input { accent-color: var(--txt-3); margin: 0; }
+.ld-check input { margin: 0; }
 .ld-search { font: inherit; font-size: 11.5px; color: var(--txt-2); background: transparent; border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 8px; width: 190px; }
 .ld-search::placeholder { color: var(--txt-4); }
 .ld-work, .ld-legend { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); }

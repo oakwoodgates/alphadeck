@@ -13,7 +13,7 @@
 .xr-seg-btn:hover { color: var(--txt-2); }
 .xr-seg-btn.on { color: var(--txt); background: var(--panel-2); }
 .xr-check { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--txt-2); cursor: pointer; }
-.xr-check input { accent-color: var(--txt-3); margin: 0; }
+.xr-check input { margin: 0; }
 .xr-search { font: inherit; font-size: 11.5px; color: var(--txt-2); background: transparent; border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 8px; width: 185px; }
 .xr-search::placeholder { color: var(--txt-4); }
 .xr-jump { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-family: var(--mono); font-size: 10.5px; padding: 2px 0; border-bottom: 1px solid var(--line); }
