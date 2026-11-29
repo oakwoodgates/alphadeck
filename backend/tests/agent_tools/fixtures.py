@@ -664,3 +664,85 @@ def ticker_lookup() -> dict[str, Any]:
         "compute_ms": 2400,
     }
     return _dump(TickerLookupOut, payload)
+
+
+# --- GET /dashboards/ticker-lookup/indicators and /{security_id}/indicators ---------------------------------------
+# Built from the REAL kernel (`indicators.serve`) over a seeded synthetic walk, then validated through the wire
+# models: the fixture cannot drift from the route contract or from what the kernel computes.
+
+
+def indicator_bars(n: int = 900) -> list[dict[str, Any]]:
+    """`n` synthetic daily bars (weekdays only) ending on the fixture as-of, from a seeded walk."""
+    import random
+
+    rng = random.Random(7)
+    days: list[date] = []
+    d = date.fromisoformat(ASOF)
+    while len(days) < n:
+        if d.weekday() < 5:
+            days.append(d)
+        d -= timedelta(days=1)
+    days.reverse()
+    price, bars = 40.0, []
+    for day in days:
+        o = price
+        price = max(1.0, price * (1 + rng.uniform(-0.03, 0.03)))
+        hi = max(o, price) * (1 + rng.uniform(0, 0.01))
+        lo = min(o, price) * (1 - rng.uniform(0, 0.01))
+        bars.append(
+            {
+                "d": day,
+                "open": round(o, 4),
+                "high": round(hi, 4),
+                "low": round(lo, 4),
+                "close": round(price, 4),
+                "volume": float(rng.randint(100_000, 900_000)),
+            }
+        )
+    return bars
+
+
+def indicator_catalog() -> dict[str, Any]:
+    from app.routers.dashboards.ticker_lookup import (
+        INDICATOR_POINTS_DEFAULT,
+        INDICATOR_POINTS_MAX,
+        INDICATOR_SPECS_MAX,
+        TickerLookupIndicatorCatalogOut,
+    )
+    from indicators.catalog import describe
+    from indicators.serve import SCALE_NOTE, TIMEFRAMES
+
+    payload = {
+        "indicators": describe(),
+        "timeframes": list(TIMEFRAMES),
+        "points_default": INDICATOR_POINTS_DEFAULT,
+        "points_max": INDICATOR_POINTS_MAX,
+        "specs_max": INDICATOR_SPECS_MAX,
+        "scale_note": SCALE_NOTE,
+    }
+    return _dump(TickerLookupIndicatorCatalogOut, payload)
+
+
+def indicators_reply(
+    spec: str, *, asof: str = ASOF, timeframe: str = "daily", points: int = 20, bars: int = 900
+) -> dict[str, Any]:
+    """The route reply for one spec; raises `indicators.catalog.SpecError` for a spec outside the catalog."""
+    from app.routers.dashboards.ticker_lookup import TickerLookupIndicatorsOut
+    from indicators.catalog import parse_spec
+    from indicators.serve import serve
+
+    held = indicator_bars(bars)
+    result = serve(
+        held,
+        [parse_spec(spec)],
+        timeframe=timeframe,
+        points=points,
+        asof=date.fromisoformat(asof),
+        last_week_complete=False if timeframe == "weekly" else None,
+    )
+    payload = result.to_dict()
+    payload["basis"]["read_from"] = held[0]["d"]
+    payload.update(
+        {"security_id": uid("sec", "lookup"), "asof": asof, "clock": "public", "flag": None}
+    )
+    return _dump(TickerLookupIndicatorsOut, payload)

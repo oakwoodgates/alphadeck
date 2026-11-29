@@ -191,13 +191,13 @@ def _steward_call(
     return asyncio.run(go())
 
 
-def test_the_steward_lists_twenty_two_tools_and_a_plain_principal_seventeen():
+def test_the_steward_lists_twenty_four_tools_and_a_plain_principal_nineteen():
     names, _ = _steward_call(FakeApi(), STEWARD_PRINCIPAL)
-    assert names == TOOLS | STEWARD_TOOLS and len(names) == 22
+    assert names == TOOLS | STEWARD_TOOLS and len(names) == 24
     assert {"get_shared_facts", "get_insider_holds", "get_admin_onboarding"} <= names
     assert {"get_build_studio", "get_playbooks"} <= names
     names, _ = _steward_call(FakeApi(), PLAIN_PRINCIPAL)
-    assert names == TOOLS and len(names) == 17
+    assert names == TOOLS and len(names) == 19
     assert not names & STEWARD_TOOLS  # a plain principal lists none of the steward tools
 
 
@@ -218,7 +218,7 @@ def _listing(principal) -> dict:
 def test_every_tools_output_schema_documents_the_nightly_window_note():
     """E41: the hosted endpoint adds ``nightly_window: true`` inside the window; no handler sets it."""
     tools = _listing(STEWARD_PRINCIPAL)
-    assert len(tools) == 22
+    assert len(tools) == 24
     for name, tool in tools.items():
         props = (tool.output_schema or {}).get("properties", {})
         assert "nightly_window" in props, name
@@ -315,16 +315,16 @@ def _prompts(principal, *, get: str | None = None, arguments: dict | None = None
     return asyncio.run(go())
 
 
-def test_the_steward_lists_twenty_two_tools_and_twelve_prompts_a_plain_principal_seventeen_and_seven():
+def test_the_steward_lists_twenty_four_tools_and_twelve_prompts_a_plain_principal_nineteen_and_seven():
     names, tools, _ = _prompts(STEWARD_PRINCIPAL)
-    assert len(names) == 12 and len(tools) == 22
+    assert len(names) == 12 and len(tools) == 24
     steward_prompts = ("splits-review", "admin-triage", "facts-review", "insider-review")
     assert set(steward_prompts + ("price-feed-review",)) <= set(names)
     names, tools, _ = _prompts(PLAIN_PRINCIPAL)
-    assert len(names) == 7 and len(tools) == 17
+    assert len(names) == 7 and len(tools) == 19
     assert not set(steward_prompts + ("price-feed-review",)) & set(names)
     names, tools, _ = _prompts(None)  # no principal at all is plain
-    assert len(names) == 7 and len(tools) == 17
+    assert len(names) == 7 and len(tools) == 19
 
 
 def test_a_plain_principal_cannot_get_the_steward_prompt_and_is_told_why():
