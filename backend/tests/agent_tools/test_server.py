@@ -40,6 +40,8 @@ TOOLS = {
     "get_display_signals",
     "get_decisions",
     "lookup_ticker",
+    "list_indicators",
+    "compute_indicator",
     "list_dashboards",
     "read_dashboard",
     "get_triage",
@@ -59,6 +61,8 @@ BUDGETS = {
     "get_display_signals": 8_000,
     "get_decisions": 8_000,
     "lookup_ticker": 8_000,
+    "list_indicators": 6_000,
+    "compute_indicator": 8_000,
     "list_dashboards": 3_500,
     "read_dashboard": 8_000,
     "get_triage": 8_000,
@@ -78,6 +82,8 @@ DEFAULT_ARGS = {
     "get_display_signals": {"thesis": THESIS_ID},
     "get_decisions": {"thesis": THESIS_ID},
     "lookup_ticker": {"t": "tk01"},
+    "list_indicators": {},
+    "compute_indicator": {"ticker": "tk01", "indicator": "rsi"},
     "list_dashboards": {},
     "read_dashboard": {"dashboard": "daily-digest"},
     "get_triage": {"thesis": THESIS_ID},
@@ -112,7 +118,7 @@ def error_of(result) -> dict:
 # --- discovery ------------------------------------------------------------------------------------------------
 
 
-def test_tools_list_advertises_seventeen_read_only_tools_with_schemas_and_seven_prompts():
+def test_tools_list_advertises_nineteen_read_only_tools_with_schemas_and_seven_prompts():
     async def body(session):
         return await session.list_tools(), await session.list_prompts()
 
@@ -125,7 +131,7 @@ def test_tools_list_advertises_seventeen_read_only_tools_with_schemas_and_seven_
         assert a.idempotent_hint is True and a.open_world_hint is False, t.name
         assert {"asof", "source"} <= set(t.output_schema["properties"]), t.name
     assert {p.name for p in prompts.prompts} == set(READ_PROMPTS)
-    assert len(prompts.prompts) == 7 and len(tools.tools) == 17
+    assert len(prompts.prompts) == 7 and len(tools.tools) == 19
 
 
 # --- every tool's default reply ---------------------------------------------------------------------------------
@@ -372,10 +378,12 @@ def test_the_instructions_name_the_tools_and_the_twelve_prompts_and_get_recipe_w
         "get_onboarding",
         "get_build_studio",
         "get_playbooks",
+        "list_indicators",
+        "compute_indicator",
     ):
         assert tool in text, tool
     assert "EDGAR" in text and "LLM call" in text
-    assert server_mod.VERSION == "2.14.0"
+    assert server_mod.VERSION == "2.15.0"
     assert len(PROMPT_NAMES) == 12
     for tool in (
         "get_splits",
@@ -431,8 +439,8 @@ def test_real_sdk_stdio_client_lists_tools_and_prompts_and_calls_over_loopback()
 
     with LoopbackServer(api) as fake:
         init, tools, prompts, clock, theses, bad = asyncio.run(go(fake.base))
-    assert (init.server_info.name, init.server_info.version) == ("alphadeck", "2.14.0")
-    assert len(tools.tools) == 17
+    assert (init.server_info.name, init.server_info.version) == ("alphadeck", "2.15.0")
+    assert len(tools.tools) == 19
     assert all(t.annotations.read_only_hint and t.output_schema for t in tools.tools)
     assert len(prompts.prompts) == 7
     assert clock.structured_content["current_night"] == fx.CLOCK["current_night"]

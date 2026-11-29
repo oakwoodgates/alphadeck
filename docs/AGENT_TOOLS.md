@@ -59,6 +59,8 @@ Each tool's description (served at `tools/list`) is its contract; this is the in
 | `get_display_signals` | `thesis`, `tickers` (1 to 8), `asof`, `cursor` | `/theses/{id}/display-signals` | `read` |
 | `get_decisions` | `thesis`, `cursor` | `/theses/{id}/decisions` | `read` |
 | `lookup_ticker` | `t`, `asof`, `section`, `cursor` | `/dashboards/ticker-lookup/...` | `read` |
+| `list_indicators` | none | `/dashboards/ticker-lookup/indicators` | `read` |
+| `compute_indicator` | `ticker`, `indicator`, `params` (up to 3 numbers), `timeframe` (`daily`, `weekly`), `asof`, `points` (1 to 120) | `/dashboards/ticker-lookup/{id}/indicators` | `read` |
 | `list_dashboards` | none | the registry in code (no I/O) | `read` |
 | `read_dashboard` | `dashboard`, `asof`, `section`, `cursor`, `thesis`, `group`, `change`, `since`, `group_by`, `include_silent`, `rows`, `days`, `role` | `/dashboards/<slug>` | `read` |
 | `get_triage` | `thesis`, `asof`, `section`, `segment`, `t`, `cursor` | `/workbench/theses/{id}/scored`, `/platform-values/theses/{id}` | `read` |
@@ -81,6 +83,8 @@ costs a rejection. A setting the dashboard does not take, an unknown section or 
 `group` is `invalid_arguments` listing the accepted values. A cold dashboard is computed on the read and says so
 (`cache: computed`); a cache hit carries the cold time as `cold_compute_ms`. Dashboards are display only, never a
 call input.
+
+**Indicators.** `list_indicators` is the catalog of the per-name indicator read and `compute_indicator` one spec read for one company, custom numbers included ([INDICATORS](INDICATORS.md)). The view copies the read's values (numbers by name, window, bars used, each line's `[date, value]` pairs and last value, states, the last ten events, notes, flag) and computes none; a cut reply drops the oldest points first. The catalog answers `asof: null`. Both are tape context, never a call input or an instruction.
 
 **Research reads.** `get_triage`, `get_discovery`, `get_extract` and `get_onboarding` are bounded views over the
 Workbench's GETs; purity, sign-off, include and exclude stay in the Workbench. A share count or cash value is a
@@ -125,8 +129,8 @@ need `steward`. Three layers hold the line:
    its user is a super admin, and both are refused every write ([CONNECTORS](CONNECTORS.md)).
 3. The API: `/admin/*` is `require_super_admin`, and its 403 answers the tool as `forbidden` too.
 
-So a steward's session or a connector granted `read steward` lists 22 tools and 12 prompts; a plain user, or a
-steward's app granted `read` only, lists 17 and 7. The stdio server learns its scopes once, from `GET /auth/me`
+So a steward's session or a connector granted `read steward` lists 24 tools and 12 prompts; a plain user, or a
+steward's app granted `read` only, lists 19 and 7. The stdio server learns its scopes once, from `GET /auth/me`
 with its token. Nothing under `agent_tools/` names a tenant: the API scopes every read to the token's workspace.
 
 ## Prompts, recipes and the Claude Code skill
@@ -270,7 +274,7 @@ added or removed, or a description whose meaning changes, bumps the MINOR.
 
 | Action | Who | Enforced by |
 |---|---|---|
-| The 17 `read` tools (`get_recipe` included) and 7 prompts | anyone signed in (session, token or OAuth app), on their own workspace | the API gate; `server.SCOPES` |
+| The 19 `read` tools (`get_recipe` included) and 7 prompts | anyone signed in (session, token or OAuth app), on their own workspace | the API gate; `server.SCOPES` |
 | The 5 steward tools, the 5 steward prompts and their recipes | the steward, or an app the steward granted `steward` | the registry (`SCOPES`, `prompt_held`), the OAuth role cap, `require_super_admin` |
 | Mint an MCP token (read-only) | the user (Settings > Agents) or the operator (CLI) | `/account/tokens`; `pipeline.users` |
 | Read prod from a builder agent | nobody | `.claude/agents/builder.md` |
@@ -288,7 +292,7 @@ added or removed, or a description whose meaning changes, bumps the MINOR.
 
 `backend/tests/agent_tools/`: `test_views.py` (shape and budget per view, every cursor walked), `test_server.py`
 (the SDK client in-process against a fake API, one real stdio subprocess, the counts per scope, the version pin),
-`test_dashboards.py`, `test_research.py`, `test_admin_views.py`, `test_recipe.py` (every recipe equals its prompt,
+`test_dashboards.py`, `test_research.py`, `test_admin_views.py`, `test_indicator_views.py` (the two indicator tools), `test_recipe.py` (every recipe equals its prompt,
 the index per scope, the largest reply), `test_contract.py` (every registered contract),
 `test_resolve.py`, `test_client.py`, one test per prompt's call plan through the real stdio client
 (`test_card_data_check.py` also guards that no prompt says to ratify a share count or cash), `test_skill.py`,

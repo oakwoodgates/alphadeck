@@ -158,6 +158,8 @@ TOOLS = (
     "get_display_signals",
     "get_decisions",
     "lookup_ticker",
+    "list_indicators",
+    "compute_indicator",
     "list_dashboards",
     "read_dashboard",
     "get_triage",
@@ -168,7 +170,7 @@ TOOLS = (
 )
 
 
-def test_the_setup_select_line_names_all_fifteen_tools_and_can_be_pasted():
+def test_the_setup_select_line_names_all_seventeen_tools_and_can_be_pasted():
     line = next(x.strip() for x in _text().splitlines() if x.strip().startswith("select:"))
     assert "..." not in line and " " not in line
     names = line.removeprefix("select:").split(",")

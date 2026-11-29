@@ -110,7 +110,7 @@ it ([OPERATIONS](docs/OPERATIONS.md)). Longer path: [DATA_FLOW](docs/DATA_FLOW.m
 | [GLOSSARY](docs/GLOSSARY.md), [CLI](docs/CLI.md), [DOCS_STANDARD](docs/DOCS_STANDARD.md) | Terms; every `python -m` entry point; how to write docs |
 | [DISCOVERY](docs/DISCOVERY.md), [BUILD_STUDIO](docs/BUILD_STUDIO.md), [WORKBENCH](docs/WORKBENCH.md), [WORKBENCH_SCORING](docs/WORKBENCH_SCORING.md), [EXTRACTOR](docs/EXTRACTOR.md) | Finding names; Blueprint, 8-tier Inbox, Gardener and Playbooks; legacy editor; scoring a member; reading filings |
 | [BOARD](docs/BOARD.md), [DASHBOARDS](docs/DASHBOARDS.md) | Board, Cockpit, call card; dashboard rules (each dashboard: `docs/dashboards/`) |
-| [CALL_LOGIC](docs/CALL_LOGIC.md), [DETECTORS](docs/DETECTORS.md), [DISPLAY_SIGNALS](docs/DISPLAY_SIGNALS.md) | Verdict, grade, `exit_by`; each detector; read-only indicators |
+| [CALL_LOGIC](docs/CALL_LOGIC.md), [DETECTORS](docs/DETECTORS.md), [DISPLAY_SIGNALS](docs/DISPLAY_SIGNALS.md), [INDICATORS](docs/INDICATORS.md) | Verdict, grade, `exit_by`; each detector; read-only indicators; the indicator kernel and per-name read |
 | [FILINGS](docs/FILINGS.md), [DATA_SOURCES](docs/DATA_SOURCES.md), [DATA_FLOW](docs/DATA_FLOW.md) | Stored filing families; vendors and caches; a fact's path |
 | [FEED_LOOP](docs/FEED_LOOP.md), [INGEST](docs/INGEST.md), [FEED_MONITORS](docs/FEED_MONITORS.md), [CRON_SIDECAR](docs/CRON_SIDECAR.md) | The nightly pass; ingest legs; monitors; schedules and backups |
 | [PLATFORM_VALUES](docs/PLATFORM_VALUES.md), [PLATFORM_EXTRACTION](docs/PLATFORM_EXTRACTION.md), [VALUE_FLAGS](docs/VALUE_FLAGS.md), [FUND_RADAR](docs/FUND_RADAR.md) | Shared values; background extraction; user flags; fund launches |

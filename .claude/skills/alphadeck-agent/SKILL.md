@@ -24,11 +24,11 @@ from the tool only.
 1. **Which server.** `alphadeck-prod` reads the operator's record (API :8000). `alphadeck-dev` reads the dev stack
    (:8001; builds and checks; its record ends at the last prod-to-dev refresh). The `builder` agent is denied prod
    (`.claude/agents/builder.md`): never point a builder at :8000 or :5544.
-2. **Load the tools first.** Only tool names load at session start. One `ToolSearch` call loads all fifteen (dev:
+2. **Load the tools first.** Only tool names load at session start. One `ToolSearch` call loads all seventeen (dev:
    `alphadeck-dev` for `alphadeck-prod`):
 
    ```
-   select:mcp__alphadeck-prod__get_clock,mcp__alphadeck-prod__list_theses,mcp__alphadeck-prod__get_thesis,mcp__alphadeck-prod__get_call,mcp__alphadeck-prod__get_data_flags,mcp__alphadeck-prod__get_display_signals,mcp__alphadeck-prod__get_decisions,mcp__alphadeck-prod__lookup_ticker,mcp__alphadeck-prod__list_dashboards,mcp__alphadeck-prod__read_dashboard,mcp__alphadeck-prod__get_triage,mcp__alphadeck-prod__get_discovery,mcp__alphadeck-prod__get_extract,mcp__alphadeck-prod__get_onboarding,mcp__alphadeck-prod__get_recipe
+   select:mcp__alphadeck-prod__get_clock,mcp__alphadeck-prod__list_theses,mcp__alphadeck-prod__get_thesis,mcp__alphadeck-prod__get_call,mcp__alphadeck-prod__get_data_flags,mcp__alphadeck-prod__get_display_signals,mcp__alphadeck-prod__get_decisions,mcp__alphadeck-prod__lookup_ticker,mcp__alphadeck-prod__list_indicators,mcp__alphadeck-prod__compute_indicator,mcp__alphadeck-prod__list_dashboards,mcp__alphadeck-prod__read_dashboard,mcp__alphadeck-prod__get_triage,mcp__alphadeck-prod__get_discovery,mcp__alphadeck-prod__get_extract,mcp__alphadeck-prod__get_onboarding,mcp__alphadeck-prod__get_recipe
    ```
 
    A steward adds

@@ -53,6 +53,28 @@ def _ticker_lookup(api: FakeApi, query: dict[str, str]):
     return 200, fx.ticker_lookup()
 
 
+def _indicator_catalog(api: FakeApi, query: dict[str, str]):
+    return 200, fx.indicator_catalog()
+
+
+def _indicators(api: FakeApi, query: dict[str, str]):
+    """``GET /{security_id}/indicators``: the real kernel over the synthetic walk; a spec outside the catalog is the
+    route's 422 whose detail is the catalog's own message."""
+    from indicators.catalog import SpecError
+
+    if "asof" not in query:
+        return 422, {"detail": "asof: Field required"}
+    try:
+        return 200, fx.indicators_reply(
+            query["spec"],
+            asof=query["asof"],
+            timeframe=query.get("tf", "daily"),
+            points=int(query.get("points", "252")),
+        )
+    except SpecError as exc:
+        return 422, {"detail": str(exc)}
+
+
 def _dashboard(api: FakeApi, query: dict[str, str], slug: str):
     if slug not in dfx.PAYLOADS:
         return None
@@ -255,6 +277,8 @@ ROUTES: tuple[tuple[str, str | re.Pattern[str], Callable[..., tuple[int, object]
     ("GET", "/theses", _theses),
     ("GET", "/data-flags", _data_flags),
     ("GET", "/dashboards/ticker-lookup/resolve", _ticker_resolve),
+    ("GET", "/dashboards/ticker-lookup/indicators", _indicator_catalog),
+    ("GET", f"/dashboards/ticker-lookup/{SECURITY_ID}/indicators", _indicators),
     ("GET", f"/dashboards/ticker-lookup/{SECURITY_ID}", _ticker_lookup),
     ("GET", re.compile(r"^/*workbench/theses/(?P<thesis_id>[^/]+)/scored$"), _scored),
     ("GET", re.compile(r"^/*workbench/theses/(?P<thesis_id>[^/]+)/onboarding$"), _onboarding),

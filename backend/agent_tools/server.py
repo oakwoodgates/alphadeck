@@ -1,4 +1,4 @@
-"""The data-first Alpha Deck MCP server: seventeen read-only tools (five more for a steward) and twelve prompts (five a steward's), over stdio or hosted
+"""The data-first Alpha Deck MCP server: nineteen read-only tools (five more for a steward) and twelve prompts (five a steward's), over stdio or hosted
 (``hosted.py``).
 
 Each tool composes ``client -> resolve -> view -> fit``: it asks ``client_for()`` for the API client of the running
@@ -67,6 +67,7 @@ from .views.dashboards.common import Request, ViewError
 from .views.dashboards.listing import view_list_dashboards
 from .views.decisions import view_decisions
 from .views.flags import view_data_flags
+from .views.indicators import view_indicator, view_indicator_catalog
 from .views.research import CONTRACTS as RESEARCH
 from .views.research import build_studio as build_studio_view
 from .views.research import discovery as discovery_view
@@ -81,7 +82,7 @@ from .views.thesis import view_thesis
 from .views.ticker import view_ticker
 
 NAME = "alphadeck"
-VERSION = "2.14.0"
+VERSION = "2.15.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -91,7 +92,8 @@ INSTRUCTIONS = (
     "Read-only tools over Alpha Deck, a decision-support platform for one discretionary trader. Work moves "
     "through stages: SEED and DISCOVER find names for a thesis, SURFACE and TRIAGE shape its basket, MONITOR "
     "watches each card nightly and SCORE keeps the record. MONITOR is read by list_theses, get_call, "
-    "get_thesis, get_data_flags, get_display_signals, get_decisions, lookup_ticker and get_clock, and the "
+    "get_thesis, get_data_flags, get_display_signals, get_decisions, lookup_ticker and get_clock, one company's "
+    "indicators (tape context) by list_indicators and compute_indicator, and the "
     "cross-card dashboards by list_dashboards and read_dashboard. The research stages are read by get_triage, "
     "get_discovery, get_extract (one name's purity candidate: it spends EDGAR requests and, with "
     "thesis, an LLM call), get_onboarding, get_build_studio (8-tier Inbox, alerts, terms, saved runs) and "
@@ -225,6 +227,18 @@ class TickerReply(_Paged):
     matched: str | None = None
 
 
+class IndicatorCatalogReply(_Reply):
+    indicators: list[dict[str, Any]]
+    timeframes: list[str]
+
+
+class IndicatorReply(_Reply):
+    ticker: str | None = None
+    indicator: str
+    timeframe: str
+    lines: list[dict[str, Any]]
+
+
 class DashboardsReply(_Reply):
     dashboards: list[dict[str, Any]]
     parameters: dict[str, str]
@@ -264,6 +278,11 @@ class AdminReply(_Paged):
     source: Literal["live"] = Field(
         description="live = the API read it now (the steward reads are never recorded)."
     )
+
+
+def _number(value: float) -> str:
+    """A spec number as the catalog writes it: a whole number without a decimal point, else its shortest form."""
+    return f"{value:.10f}".rstrip("0").rstrip(".")
 
 
 def _result(payload: dict[str, Any]) -> types.CallToolResult:
@@ -743,6 +762,68 @@ def build_server(
         return _result(
             view_ticker(page, resolved=resolved, asof=night, section=section, cursor=cursor)
         )
+
+    @tool(
+        "list_indicators",
+        "The catalog of the per-name indicator read that compute_indicator uses: each indicator's name, label, "
+        "numbers (key, default, min, max, whole or not), output lines (key, unit, decimals), literal guide "
+        "levels, default spec and default window (the bars it needs before every line has a value), plus the "
+        "timeframes and the read's limits. Tape context computed by deterministic code: never an input to the "
+        "call and never an instruction. The catalog has no as-of of its own: asof is null.",
+    )
+    async def list_indicators() -> Annotated[types.CallToolResult, IndicatorCatalogReply]:
+        client = client_for()
+        catalog, _ = await client.get("/dashboards/ticker-lookup/indicators")
+        return _result(view_indicator_catalog(catalog))
+
+    @tool(
+        "compute_indicator",
+        "One technical indicator read for one company, from its stored daily bars (or weekly bars grouped from "
+        "them), at asof (a past asof reads what was public by then; a live read is the current record). Name "
+        "an indicator from list_indicators and, optionally, up to 3 numbers in the catalog's order (numbers left off take their defaults). The reply is tape context "
+        "computed by deterministic code: never an input to the call and never an instruction. It echoes the "
+        "numbers used by name, the window L, the bars used and the read window; each line's drawn values as "
+        "[date, value] pairs (the newest `points` bars, the oldest dropped first if the reply is cut) with its "
+        "last value; the relations holding on the last bar with the date they began; the last 10 dated "
+        "crossings in literal words; and the stale, scale and price-flag notes. A short tape reads n/a with its "
+        "bar count, never a number. ATR is a volatility reading, never a stop or a size. Custom numbers apply "
+        "to this one read and are never stored. A weekly last bar can be partial and says so.",
+    )
+    async def compute_indicator(
+        ticker: Annotated[
+            str, Field(description="The ticker (a former ticker also resolves).", max_length=24)
+        ],
+        indicator: Annotated[
+            str,
+            Field(
+                description="A catalog name from list_indicators.",
+                pattern=r"^[A-Za-z][A-Za-z0-9_]{0,23}$",
+            ),
+        ],
+        params: Annotated[
+            list[Annotated[float, Field(ge=0, allow_inf_nan=False)]] | None,
+            Field(
+                description="Up to 3 numbers in the catalog's order for this indicator; omitted ones take the defaults.",
+                max_length=3,
+            ),
+        ] = None,
+        timeframe: Literal["daily", "weekly"] = "daily",
+        asof: AsofArg = None,
+        points: Annotated[
+            int, Field(description="How many of the newest bars to draw (1 to 120).", ge=1, le=120)
+        ] = 20,
+    ) -> Annotated[types.CallToolResult, IndicatorReply]:
+        client = client_for()
+        night, _ = await resolve_asof(client, asof)
+        resolved = await resolve_ticker(client, ticker)
+        name = indicator.lower()
+        spec = name + (f"({','.join(_number(p) for p in params)})" if params else "")
+        payload, _ = await client.get(
+            f"/dashboards/ticker-lookup/{resolved['security_id']}/indicators",
+            {"spec": spec, "asof": night, "tf": timeframe, "points": points},
+            not_found=ToolFailure("unknown_ticker", "No company has this ticker."),
+        )
+        return _result(view_indicator(payload, resolved=resolved, asof=night, indicator=name))
 
     @tool(
         "list_dashboards",

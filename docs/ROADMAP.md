@@ -81,6 +81,15 @@ Scoring and calls:
   large fund or affiliate code-P blocks count as insider buys, a joint 13D filing stores its lead filer only, and a
   spouse's duplicate Form 4 row is not collapsed ([DETECTORS](DETECTORS.md), [FILINGS](FILINGS.md), "Known limits").
 
+Indicators ([INDICATORS](INDICATORS.md), "Not built"):
+
+- The Scoreboard and company-drawer charts read `price-window`: the newest stored version of each bar, with no
+  split view-scale, so at a past as-of they can differ from the Ticker Lookup chart. Move them to the
+  point-in-time read.
+- Notes that pair a fact with a tape event, and the outcome study of indicator events.
+- A combined rating; custom numbers on cross-name pages (the Board and Cross Radar stay on defaults).
+- Detectors on the kernel: each needs `indicators` in the editions fingerprint sources first.
+
 Every other doc's "Known limits" lists its own residuals. Vendors looked at and not used: FINRA short interest,
 on-chain data, Stooq and Tiingo prices, paid borrow and options data ([DATA_SOURCES](DATA_SOURCES.md)).
 

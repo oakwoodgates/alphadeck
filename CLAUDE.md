@@ -25,7 +25,7 @@ Stop and ask if one of these blocks you.
 Full text, reasons and enforcing tests: `docs/INVARIANTS.md`. Code cites them as `invariant #N`. Never renumber or reuse a number; the former-number table in that file decodes an old cite. If a request seems to require violating one, stop and flag it.
 
 1. **No lookahead.** History is judged on the public clock: a filing counts from its SEC acceptance, a bar from its settled session, a correction from its own filing. A night runs from a session's close to EDGAR's next open (06:00 ET on the next weekday). `recorded_at` is bookkeeping, never a replay axis.
-2. **Every feature attaches to a thesis.** No orphan screeners or standalone tools.
+2. **Every feature attaches to a thesis.** No orphan screeners or standalone tools; the per-name read (Ticker Lookup) answers for any company and screens or ranks nothing.
 3. **The model augments; it never sources a number or a firing.** Triggers fire from deterministic code and trace to a computation.
 4. **Opinionated on timing, deferential on the thesis.** Never rank or veto a thesis on conviction. Expression text is advisory research context.
 5. **Advisory only.** No orders, brokerage writes, execution, sizing or portfolio risk. The gate withholds the go-signal and logs an override; it never blocks the user.
@@ -111,7 +111,7 @@ Frame new work by stage (README, Core concepts: SEED, DISCOVER, SURFACE, TRIAGE,
 
 | If you are changing | Read |
 |---|---|
-| A detector, verdict, grade or `exit_by` | `docs/CALL_LOGIC.md`, `docs/DETECTORS.md`, `docs/DISPLAY_SIGNALS.md` |
+| A detector, verdict, grade, `exit_by` or indicator | `docs/CALL_LOGIC.md`, `docs/DETECTORS.md`, `docs/DISPLAY_SIGNALS.md`, `docs/INDICATORS.md` |
 | A filing family, fetch client, cache or vendor call | `docs/FILINGS.md`, `docs/DATA_SOURCES.md`, `docs/INGEST.md` |
 | The nightly pass, the cron sidecar, monitors | `docs/FEED_LOOP.md`, `docs/FEED_MONITORS.md`, `docs/CRON_SIDECAR.md` |
 | Discovery, Build Studio, the Workbench, Playbooks, extraction | `docs/BUILD_STUDIO.md`, `docs/DISCOVERY.md`, `docs/WORKBENCH.md`, `docs/WORKBENCH_SCORING.md`, `docs/EXTRACTOR.md` |

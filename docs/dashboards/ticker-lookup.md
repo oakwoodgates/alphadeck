@@ -5,14 +5,17 @@
 ## What it shows
 
 What the platform holds about one company at the as-of, on one screen. Each section is a reading another page
-already makes, scoped to one `security_id`; nothing is new data or ranked. Core standing page (`status: "core"`),
-also linked directly from the dashboard `CompanyDrawer`. Sections, each with its n: identity (the approximate cap
-and tier, the data flags on its price); interactive price & events chart (`PriceSparkline` with `3M / 6M / 1Y / ALL`
-spans, synced with a filterable `EventLedger`, and a one-click `vs IWM` indexed toggle); tape; fundamentals &
-dilution (Workbench scoring meters and shared platform value status with provenance); cards (one row per card
-holding it, with the name's place on the call in effect); the record's triggers on it; filings; catalysts (with
-relative countdowns and `live` markers); the user's logged decisions. The ticker rides the URL as `?t=`; Enter
-resolves an exact ticker first.
+already makes, scoped to one `security_id`; nothing is new data or ranked. Core page (`status: "core"`), also
+linked from the `CompanyDrawer`. Sections, each with its n: identity (the approximate cap and tier, the data flags
+on its price); price and events chart (`PriceSparkline`: `3M` to `ALL` spans, a filterable `EventLedger`, a
+`vs IWM` toggle); tape; fundamentals and dilution (Workbench meters; shared values with provenance); cards (one row per
+card holding it, with the name's place on the call in effect); the record's triggers on it; filings; catalysts
+(countdowns, `live` markers); the user's logged decisions. The ticker rides the URL as `?t=`; Enter resolves an
+exact ticker first.
+
+Chart bars and lines come from the indicator read ([INDICATORS](../INDICATORS.md)), daily or weekly; event chips
+from `price-window`. Default: close, SMA 50 and 200. EMA, Bollinger, RSI, MACD and ATR are opt-in chips, numbers
+editable within the catalog with "Reset to defaults"; nothing is stored.
 
 ## Who counts
 
@@ -27,11 +30,11 @@ resolves an exact ticker first.
 | Piece | Where |
 |---|---|
 | Compute | `backend/dashboards/ticker_lookup.py` |
-| Route | `GET /dashboards/ticker-lookup/{security_id}`; `.../{security_id}/price-window`; `.../resolve?t=` |
+| Route | `GET /dashboards/ticker-lookup/{security_id}`; `.../{security_id}/price-window`; `.../indicators` (catalog and per company); `.../resolve?t=` |
 | Shared readers | `baskets`, `filings`, `series.aligned`, `market_cap.cap_cell` (the shared cap rule) |
 | Cache key | `(str(security_id), clock)`, plus the counted cards as `("cards", clock)`. Not warmed |
 | Frontend | `frontend/src/dashboards/ticker-lookup/` |
-| Tests | `test_ticker_lookup.py`, frontend `__tests__/` |
+| Tests | `test_ticker_lookup*.py`, `test_indicator_surfaces.py`, frontend `__tests__/` |
 
 ## As-of behavior
 
@@ -50,6 +53,7 @@ decision counts from `decision_date` and, on a past view, only once logged by th
 
 ## Known limits
 
+- Event chips come from `price-window`: each bar's newest version, no split view-scale.
 - At a past as-of the card catalysts and exclusions are today's.
 - A trigger's key reads its kind (`turns_key`), not the revenue-acceleration exception the Trigger Log keeps by
   provenance; they agree under the default `revenue_accel_key`.

@@ -34,6 +34,11 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
   [CALL_LOGIC](CALL_LOGIC.md#1-inputs).
 - **Display signal**: a read-only indicator beside the call; never an input, never recorded. `signals/display/`;
   [DISPLAY_SIGNALS](DISPLAY_SIGNALS.md).
+- **Indicator kernel**: the stdlib-only package that computes technical indicators from stored bars; the call path
+  cannot import it. `indicators/`; [INDICATORS](INDICATORS.md).
+- **Per-name read, warm-up window**: the per-name read is the indicator read for one company, any company in the
+  master, with numbers that are never stored; the warm-up window L is the bars one value stands on, so a shorter
+  tape reads n/a. `app/routers/dashboards/ticker_lookup.py`; [INDICATORS](INDICATORS.md#the-warm-up-rule).
 - **Decision**: the user's logged take, pass, close or void; append-only, nothing is routed.
   `repositories/decisions_repo.py`; [BOARD](BOARD.md#decision-capture).
 - **Call of record**: the immutable `calls` log, a row per changed card per night; never the read path.

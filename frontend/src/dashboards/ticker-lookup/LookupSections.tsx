@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useInRouterContext } from "react-router";
 import { ColorType, LineStyle, createChart, type IChartApi, type SeriesMarker, type Time } from "lightweight-charts";
 
@@ -9,12 +9,12 @@ import { ProvenanceSources } from "../../components/ProvenanceSources";
 import { lowerFirst, reasonClause } from "../../components/valueWords";
 import { playbookPath } from "../../nav";
 import { PriceSparkline } from "../../scoreboard/PriceSparkline";
+import { paneAxisDecimals } from "../../scoreboard/paneAxis";
 import type { ChartSpan, OverlayEvent } from "../../scoreboard/overlay";
 import {
   businessTypeLabel,
   dayCount,
   daysFrom,
-  fmtDate,
   isPastAsof,
   supersectorLabel,
 } from "../../util/format";
@@ -64,9 +64,35 @@ import type {
   LookupFiling,
   LookupFilingDay,
   LookupTrigger,
+  TickerLookupIndicatorsOut,
   TickerLookupOut,
-  TickerLookupPriceWindowOut,
 } from "./useTickerLookup";
+import { useIndicatorCatalog, useTickerLookupIndicators } from "./useTickerLookup";
+import { IndicatorControls } from "./IndicatorControls";
+import { IndicatorNumbers } from "./IndicatorNumbers";
+import { apiErrorText } from "../../api/errorText";
+import {
+  PANE_H,
+  POINTS,
+  RANGE_FOR,
+  captionDates,
+  chartModel,
+  chipLabels,
+  finePrint,
+  overlayLegend,
+  paneLayout,
+  paneLegend,
+  numberRows,
+  rowLabels,
+  sameAverageNote,
+  snapEventDate,
+  specList,
+  stateText,
+  unreadRows,
+  type NumberOverrides,
+  type Timeframe,
+  type ToggleName,
+} from "./indicatorView";
 
 // The Ticker Lookup's seven sections (docs/dashboards/ticker-lookup.md), each stating the n it rests on. Display
 // only: every figure arrives computed; these draw it. Loudness marks the exception only (#7 / WB#3): the one accent
@@ -703,10 +729,20 @@ function TapeChart({ d, flagged }: { d: TickerLookupOut; flagged: boolean }) {
 
 const CHART_SPANS: ChartSpan[] = ["3M", "6M", "1Y", "ALL"];
 
+interface IndicatorSel {
+  sid: string | null;
+  tf: Timeframe;
+  on: readonly ToggleName[];
+  /** Custom numbers by row key (indicatorView `numberRows`); kept while the company stays the same. */
+  nums: NumberOverrides;
+}
+const NO_TOGGLES: readonly ToggleName[] = [];
+const NO_NUMS: NumberOverrides = {};
+
 export function ChartPanel({
   d,
-  priceWindow,
-  priceWindowLoading,
+  asof,
+  securityId,
   priceWindowError,
   events,
   span,
@@ -715,8 +751,10 @@ export function ChartPanel({
   onActivate,
 }: {
   d: TickerLookupOut;
-  priceWindow: TickerLookupPriceWindowOut | undefined;
-  priceWindowLoading: boolean;
+  /** The as-of dial, as the page's other reads take it. */
+  asof: string;
+  securityId: string | null;
+  /** The price-window read failed: its events (insider, 8-K, 13D/G) are missing from the chart. */
   priceWindowError: boolean;
   events: OverlayEvent[];
   span: ChartSpan;
@@ -726,16 +764,92 @@ export function ChartPanel({
 }) {
   const [mode, setMode] = useState<"events" | "iwm">("events");
   const flagged = d.identity.flag != null;
-  const bars = priceWindow?.bars ?? [];
+
+  // The indicator toggles and the timeframe: component state only, back to the default look on a new company.
+  const [sel, setSel] = useState<IndicatorSel>({ sid: securityId, tf: "daily", on: NO_TOGGLES, nums: NO_NUMS });
+  const cur: IndicatorSel = sel.sid === securityId ? sel : { sid: securityId, tf: "daily", on: NO_TOGGLES, nums: NO_NUMS };
+  const onSet = useMemo(() => new Set(cur.on), [cur.on]);
+  const catalogQ = useIndicatorCatalog();
+  const catalog = catalogQ.data;
+  const specs = useMemo(
+    () => specList(catalog?.indicators, onSet, cur.nums, catalog?.specs_max),
+    [catalog, onSet, cur.nums],
+  );
+  const indQ = useTickerLookupIndicators(asof, securityId, cur.tf, specs, POINTS[cur.tf]);
+  const fresh = indQ.data && indQ.data.security_id === securityId ? indQ.data : undefined;
+  // The last read that came back, for this company and timeframe: what stays on screen when the route refuses the
+  // next numbers (a 422 with a sentence). Any other failure is the chart's own error, as before.
+  const good = useRef<{ sid: string | null; tf: Timeframe; read: TickerLookupIndicatorsOut } | null>(null);
+  if (fresh) good.current = { sid: securityId, tf: fresh.timeframe, read: fresh };
+  const refusal = indQ.error ? apiErrorText(indQ.error) : null;
+  const held = good.current && good.current.sid === securityId && good.current.tf === cur.tf ? good.current.read : undefined;
+  const ind = fresh ?? (refusal != null ? held : undefined);
+  // Functional updates, so two changes in one tick both land; each starts from the default look on a new company.
+  const update = (next: (s: IndicatorSel) => IndicatorSel) =>
+    setSel((s) => next(s.sid === securityId ? s : { sid: securityId, tf: "daily", on: NO_TOGGLES, nums: NO_NUMS }));
+  const toggle = (name: ToggleName) =>
+    update((s) => ({ ...s, on: s.on.includes(name) ? s.on.filter((n) => n !== name) : [...s.on, name] }));
+  const setTf = (tf: Timeframe) => update((s) => ({ ...s, tf }));
+  const applyNums = (key: string, values: readonly number[]) => update((s) => ({ ...s, nums: { ...s.nums, [key]: values } }));
+  const resetNums = (key: string) =>
+    update((s) => {
+      const rest = { ...s.nums };
+      delete rest[key];
+      return { ...s, nums: rest };
+    });
+  const rows = useMemo(() => numberRows(catalog?.indicators, onSet), [catalog, onSet]);
+  const refusedRows = useMemo(() => (refusal != null ? unreadRows(rows, cur.nums, held) : []), [refusal, rows, cur.nums, held]);
+  const chipLabel = useMemo(() => (catalog ? chipLabels(catalog.indicators, onSet, ind) : undefined), [catalog, onSet, ind]);
+  const rowLabel = useMemo(() => rowLabels(rows, cur.nums, ind, refusedRows), [rows, cur.nums, ind, refusedRows]);
+
+  const lineFlag = ind?.flag ?? null;
+  const model = useMemo(() => (ind ? chartModel(ind, lineFlag != null) : null), [ind, lineFlag]);
+  const drawnTf: Timeframe = ind?.timeframe ?? cur.tf; // what is on screen (the previous read stays while one loads)
+  const nPanes = model?.panes.length ?? 0;
+  const layout = useCallback((plotH: number) => paneLayout(plotH, nPanes), [nPanes]);
+  const snap = useCallback(
+    (iso: string) => (ind ? snapEventDate(ind.bars, iso, drawnTf) : null),
+    [ind, drawnTf],
+  );
+  const panes = useMemo(
+    () =>
+      model && ind
+        ? model.panes.map((p) => ({
+            scaleId: p.id,
+            axisDecimals: paneAxisDecimals(p.drawn[0]?.decimals ?? 2),
+            legend: (
+              <div className={`tl-pane-legend${lineFlag != null ? " flagged" : ""}`} data-testid="tl-pane-legend">
+                {paneLegend(p, ind.bars, ind.basis.specs)}
+              </div>
+            ),
+          }))
+        : undefined,
+    [model, ind, lineFlag],
+  );
+  const bars = model?.bars ?? [];
   const hasBars = bars.length >= 2;
+  const caption = useMemo(
+    () => (ind ? captionDates(ind.basis.window_start, ind.basis.window_end, ind.asof) : null),
+    [ind],
+  );
+  // The warm-up notes of lines drawn now show only when their first value is inside the span's range (ALL: all).
+  const notes = useMemo(
+    () => (ind && model ? finePrint(ind, RANGE_FOR[drawnTf](model.bars, span)) : []),
+    [ind, model, drawnTf, span],
+  );
+  const indLoading = indQ.isLoading;
+  const indError = Boolean(indQ.error) && !(refusal != null && ind != null);
   const spark = d.tape.sparkline;
   const hasSpark = Boolean(
     spark && spark.dates.length >= 2 && (spark.stock.some((v) => v != null) || spark.iwm.some((v) => v != null)),
   );
   // Default to Price & events when bars are loaded or loading; fall back to vs IWM if only sparkline exists.
-  const showEvents = mode === "events" && (hasBars || priceWindowLoading || !hasSpark);
+  const showEvents = mode === "events" && (hasBars || indLoading || !hasSpark);
+  // A control renders only when it changes what the chart shows: with bars on screen, or to undo a choice.
+  const changed = cur.tf !== "daily" || cur.on.length > 0 || Object.keys(cur.nums).length > 0;
+  const showControls = showEvents && catalog != null && (hasBars || indLoading || changed);
 
-  if (!hasBars && !priceWindowLoading && !priceWindowError && !hasSpark) return null;
+  if (!hasBars && !indLoading && !indError && !hasSpark && !changed) return null;
 
   return (
     <section
@@ -749,7 +863,7 @@ export function ChartPanel({
           {showEvents && events.length > 0 && <span className="tl-n">{plural(events.length, "event", "events")}</span>}
         </h2>
         <div className="tl-chart-controls">
-          {hasSpark && (hasBars || priceWindowLoading) && (
+          {hasSpark && (hasBars || indLoading) && (
             <div className="tl-seg" role="group" aria-label="Chart mode">
               <button
                 type="button"
@@ -786,6 +900,29 @@ export function ChartPanel({
           )}
         </div>
       </div>
+      {showControls && (
+        <IndicatorControls
+          catalog={catalog.indicators}
+          timeframes={catalog.timeframes}
+          tf={cur.tf}
+          onTf={setTf}
+          on={onSet}
+          onToggle={toggle}
+          labels={chipLabel}
+        />
+      )}
+      {showControls && (
+        <IndicatorNumbers
+          rows={rows}
+          labels={rowLabel}
+          nums={cur.nums}
+          refusal={refusal}
+          refusedRows={refusedRows}
+          note={sameAverageNote(catalog.indicators, cur.nums)}
+          onApply={applyNums}
+          onReset={resetNums}
+        />
+      )}
       {showEvents ? (
         <>
           <PriceSparkline
@@ -794,14 +931,40 @@ export function ChartPanel({
             events={events}
             activeN={activeN}
             onActivate={onActivate}
-            loading={priceWindowLoading}
-            error={priceWindowError}
+            loading={indLoading}
+            error={indError}
             hideIngest
+            hideBuiltinSma
+            lines={model?.lines}
+            panes={nPanes > 0 ? panes : undefined}
+            paneLayout={nPanes > 0 ? layout : undefined}
+            extraHeight={nPanes * PANE_H}
+            snapEvent={ind ? snap : undefined}
+            rangeForSpan={RANGE_FOR[drawnTf]}
           />
-          {priceWindow && (
-            <div className="tl-spark-cap">
-              tape: {priceWindow.source} · loaded from {fmtDate(priceWindow.start)} · as-of {fmtDate(priceWindow.asof)}
-              {flagged ? " · price data flag active" : ""}
+          {ind && model && (
+            <div className={`tl-ind-print${lineFlag != null ? " flagged" : ""}`} data-testid="tl-ind-print">
+              {model.overlays.length > 0 && (
+                <div className="tl-ind-legend" data-testid="tl-ind-legend">
+                  {overlayLegend(model.overlays, ind.bars, ind.basis.specs)}
+                </div>
+              )}
+              <div className="tl-spark-cap" data-testid="tl-ind-caption">
+                {drawnTf} bars
+                {caption && caption.range ? ` ${caption.range}` : ""} · as-of {caption?.asof}
+                {lineFlag != null ? ` · price data flag: ${lineFlag}` : flagged ? " · price data flag active" : ""}
+                {priceWindowError ? " · the event marks could not be read" : ""}
+              </div>
+              {ind.states.map((s, i) => (
+                <div key={`${s.spec}-${s.line}-${i}`} className="tl-spark-cap tl-ind-note" data-testid="tl-ind-state">
+                  {stateText(s)}
+                </div>
+              ))}
+              {notes.map((line, i) => (
+                <div key={i} className="tl-spark-cap tl-ind-note" data-testid="tl-ind-note">
+                  {line}
+                </div>
+              ))}
             </div>
           )}
         </>

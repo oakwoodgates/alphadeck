@@ -78,6 +78,13 @@ IDENTITY_OVERRIDES_MAX = 3_000  # one per basket row at most
 EXPLAIN_PASSAGES_MAX = 10
 EXPLAIN_FLAGS_MAX = 20
 
+# the per-name indicator read (``GET /dashboards/ticker-lookup/{security_id}/indicators``): one ``spec`` is an
+# indicator name with optional numbers, like ``macd(12,26,9)``; the kernel's catalog checks each number's range
+INDICATOR_SPEC_MAX = 40  # characters in one spec
+INDICATOR_SPEC_PATTERN = r"^[A-Za-z][A-Za-z0-9_]*(\([0-9., ]*\))?$"
+INDICATOR_SPECS_MAX = 8  # specs on one read
+INDICATOR_POINTS_MAX = 600  # bars drawn by one read
+
 # numbers
 MIX_PCT_MIN, MIX_PCT_MAX = 0.0, 100.0
 SHARES_MAX = 1e13  # largest stored share count: 6.1e10
@@ -162,6 +169,19 @@ Prose = _prose_type(PROSE_MAX, "prose")
 Narrative = _prose_type(NARRATIVE_MAX, "narrative")
 Excerpt = _prose_type(EXCERPT_MAX, "excerpt")
 CatalystLabel = _line_type(CATALYST_LABEL_MAX, "catalyst_label")
+
+# One indicator spec on a query (``rsi(14)``): a name, then digits, dots, commas and spaces inside one pair of
+# parentheses. The shape only; the indicator and its number ranges are the kernel catalog's (``indicators``).
+IndicatorSpecIn = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=INDICATOR_SPEC_MAX,
+        pattern=INDICATOR_SPEC_PATTERN,
+    ),
+    Bounded("indicator_spec"),
+]
 
 # A password is counted as typed: never trimmed (a space is part of it) and never inspected beyond its length (it is
 # only ever hashed). The bounds are checked by the request model, so a refused one never reaches the hash.
@@ -310,6 +330,10 @@ __all__ = [
     "EXPLAIN_FLAGS_MAX",
     "EXPLAIN_PASSAGES_MAX",
     "IDENTITY_OVERRIDES_MAX",
+    "INDICATOR_POINTS_MAX",
+    "INDICATOR_SPECS_MAX",
+    "INDICATOR_SPEC_MAX",
+    "INDICATOR_SPEC_PATTERN",
     "KILL_CRITERIA_MAX",
     "LINE_MAX",
     "MIX_PCT_MAX",
@@ -346,6 +370,7 @@ __all__ = [
     "EmailIn",
     "Excerpt",
     "FiniteFloat",
+    "IndicatorSpecIn",
     "Line",
     "MixPct",
     "Money",

@@ -387,7 +387,7 @@ def test_the_claude_ai_flow_end_to_end(ow):
         return tools, listed
 
     tools, listed = ow.mcp(t["access_token"], body_fn)
-    assert {x.name for x in tools.tools} == TOOLS and len(tools.tools) == 17
+    assert {x.name for x in tools.tools} == TOOLS and len(tools.tools) == 19
     assert [c["id"] for c in listed.structured_content["cards"]] == [ow.cards["a"]["id"]]
     me = ow.api("GET", "/auth/me", t["access_token"])
     assert me.status_code == 200
@@ -658,9 +658,9 @@ def test_the_stewards_scopes_decide_the_admin_role(ow):
         return sorted(t.name for t in (await session.list_tools()).tools)
 
     assert (
-        len(ow.mcp(full["access_token"], names)) == 22
+        len(ow.mcp(full["access_token"], names)) == 24
     )  # read + steward: the five Admin reads join
-    assert len(ow.mcp(read_only["access_token"], names)) == 17  # a steward's app granted read only
+    assert len(ow.mcp(read_only["access_token"], names)) == 19  # a steward's app granted read only
 
 
 def test_a_steward_app_reads_the_split_list_only_with_the_steward_grant(ow):

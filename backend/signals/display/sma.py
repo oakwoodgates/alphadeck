@@ -11,6 +11,7 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
+from indicators import kernel
 from signals.display.base import (
     DisplayBasis,
     DisplayEvent,
@@ -37,16 +38,12 @@ SLOPE_BARS = 5
 
 
 def _sma_series(closes: list[float], window: int) -> list[float | None]:
-    """Rolling mean: out[i] = mean(closes[i-window+1 .. i]) once ``window`` bars exist, else None."""
-    out: list[float | None] = [None] * len(closes)
-    total = 0.0
-    for i, close in enumerate(closes):
-        total += close
-        if i >= window:
-            total -= closes[i - window]
-        if i >= window - 1:
-            out[i] = total / window
-    return out
+    """Rolling mean: out[i] = mean(closes[i-window+1 .. i]) once ``window`` bars exist, else None.
+
+    A thin wrapper over the indicator kernel's ``math.fsum`` SMA, the one definition every surface shares
+    (``indicators.kernel.sma``), so this chip, Cross Radar and the per-name indicator read cannot disagree.
+    """
+    return kernel.sma(closes, window)
 
 
 def _last_flip(dates: list[date], diffs: list[float | None]) -> tuple[date, str] | None:
