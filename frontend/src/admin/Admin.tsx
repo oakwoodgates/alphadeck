@@ -405,8 +405,8 @@ function MissingClosesBlock({ mc }: { mc: AdminMissingClosesOut }) {
 /** The newest snapshots and runs shown before "show all N". */
 const LIST_SHOWN = 10;
 
-/** A history row's health note past this many characters is cut to one line (the note is set in the mono face, so
- *  the CSS cut at the same width in `ch` falls where this count does). */
+/** A history row's health note past this many characters (or with more than one problem) gets the open toggle; closed,
+ *  the CSS cuts it to one line where the health cell ends. */
 const HEALTH_NOTE_CHARS = 48;
 
 /** An unhealthy run's health note in the history table: one line, cut with an ellipsis, that opens on a click or a
@@ -1068,6 +1068,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                   <div className="adm-line adm-quiet">no snapshots yet</div>
                 )}
                 {backups.length > 0 && (
+                  <div className="adm-tblscroll">
                   <table className="basket adm-histtbl">
                     <thead>
                       <tr>
@@ -1090,6 +1091,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 )}
                 {backupsCap.toggle}
               </section>
@@ -1105,6 +1107,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                   <div className="adm-line adm-quiet">no runs recorded yet</div>
                 )}
                 {runs.length > 0 && (
+                  <div className="adm-tblscroll">
                   <table className="basket adm-histtbl">
                     <thead>
                       <tr>
@@ -1147,7 +1150,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                               : r.edgar_fetches}
                           </td>
                           <td className="adm-num">{fmtDur(r.duration_s)}</td>
-                          <td>
+                          <td className="adm-health-cell">
                             {r.healthy ? (
                               <span className="adm-ok">ok</span>
                             ) : (
@@ -1158,6 +1161,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 )}
                 {runsCap.toggle}
               </section>

@@ -2160,18 +2160,25 @@ td.evled-n.ov-split { color: var(--txt-2); }
 .adm-err { font-size: 11.5px; color: var(--neg); font-family: var(--mono); }
 .adm-done { font-size: 11.5px; color: var(--manage); }
 .adm-done.bad { color: var(--warm); }
-/* the run-history ledger (rides table.basket's base styles) */
-.adm-histtbl td, .adm-histtbl th { padding-right: 12px; }
+/* the run-history and backups ledgers (ride table.basket's base styles). A cell never wraps, so a stamp stays on one
+   line; the ledger scrolls sideways inside its card when the card is narrower than the row, never past the card. The
+   health cell takes what is left of the row, at least 14ch (width 100% with max-width 0, the table-ellipsis idiom),
+   and its note is cut there with an ellipsis; opened, the note wraps inside that width. table.basket's base rules
+   carry two type selectors, so these restate them to win. */
+.adm-tblscroll { overflow-x: auto; max-width: 100%; }
+table.basket.adm-histtbl td, table.basket.adm-histtbl th { padding-right: 9px; white-space: nowrap; }
+table.basket.adm-histtbl th { letter-spacing: 0.04em; }
+table.basket.adm-histtbl td.adm-health-cell { width: 100%; min-width: 14ch; max-width: 0; white-space: normal; }
 .adm-mono { font-family: var(--mono); font-size: 11px; }
 .adm-num { font-family: var(--mono); font-size: 11px; text-align: right; }
 .adm-histtbl th { text-align: left; }
 .adm-ok { color: var(--txt-4); font-family: var(--mono); font-size: 10px; }
 .adm-bad { color: var(--warm); font-family: var(--mono); font-size: 10px; }
 tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent); }
-/* a long health note: one line cut with an ellipsis, a button that opens to every problem, one per line. The 48ch
-   matches HEALTH_NOTE_CHARS in Admin.tsx (the note is set in the mono face, so a ch is one character) */
-.adm-health { font: inherit; font-family: var(--mono); font-size: 10px; background: none; border: none; padding: 0; cursor: pointer; text-align: left; display: inline-block; max-width: 48ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-.adm-health.open { white-space: normal; max-width: 72ch; }
+/* a long health note: one line cut with an ellipsis where the health cell ends (at most 72ch on a wide screen), a
+   button that opens to every problem, one per line, wrapped inside the cell */
+.adm-health { font: inherit; font-family: var(--mono); font-size: 10px; background: none; border: none; padding: 0; cursor: pointer; text-align: left; display: block; max-width: min(100%, 72ch); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adm-health.open { white-space: normal; }
 .adm-health-p { display: block; }
 .adm-health:focus-visible { outline: 2px solid var(--leader); outline-offset: 2px; }
 /* the Backups section — an optional-label input + the labeled-dump marker (a --leader-tinted chip) */
