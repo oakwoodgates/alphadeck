@@ -9,12 +9,12 @@ import { ProvenanceSources } from "../../components/ProvenanceSources";
 import { lowerFirst, reasonClause } from "../../components/valueWords";
 import { playbookPath } from "../../nav";
 import { PriceSparkline } from "../../scoreboard/PriceSparkline";
+import { paneAxisDecimals } from "../../scoreboard/paneAxis";
 import type { ChartSpan, OverlayEvent } from "../../scoreboard/overlay";
 import {
   businessTypeLabel,
   dayCount,
   daysFrom,
-  fmtDate,
   isPastAsof,
   supersectorLabel,
 } from "../../util/format";
@@ -75,6 +75,7 @@ import {
   PANE_H,
   POINTS,
   RANGE_FOR,
+  captionDates,
   chartModel,
   chipLabels,
   finePrint,
@@ -82,6 +83,7 @@ import {
   paneLayout,
   paneLegend,
   numberRows,
+  rowLabels,
   sameAverageNote,
   snapEventDate,
   specList,
@@ -782,18 +784,23 @@ export function ChartPanel({
   const refusal = indQ.error ? apiErrorText(indQ.error) : null;
   const held = good.current && good.current.sid === securityId && good.current.tf === cur.tf ? good.current.read : undefined;
   const ind = fresh ?? (refusal != null ? held : undefined);
+  // Functional updates, so two changes in one tick both land; each starts from the default look on a new company.
+  const update = (next: (s: IndicatorSel) => IndicatorSel) =>
+    setSel((s) => next(s.sid === securityId ? s : { sid: securityId, tf: "daily", on: NO_TOGGLES, nums: NO_NUMS }));
   const toggle = (name: ToggleName) =>
-    setSel({ ...cur, on: cur.on.includes(name) ? cur.on.filter((n) => n !== name) : [...cur.on, name] });
-  const setTf = (tf: Timeframe) => setSel({ ...cur, tf });
-  const applyNums = (key: string, values: readonly number[]) => setSel({ ...cur, nums: { ...cur.nums, [key]: values } });
-  const resetNums = (key: string) => {
-    const rest = { ...cur.nums };
-    delete rest[key];
-    setSel({ ...cur, nums: rest });
-  };
+    update((s) => ({ ...s, on: s.on.includes(name) ? s.on.filter((n) => n !== name) : [...s.on, name] }));
+  const setTf = (tf: Timeframe) => update((s) => ({ ...s, tf }));
+  const applyNums = (key: string, values: readonly number[]) => update((s) => ({ ...s, nums: { ...s.nums, [key]: values } }));
+  const resetNums = (key: string) =>
+    update((s) => {
+      const rest = { ...s.nums };
+      delete rest[key];
+      return { ...s, nums: rest };
+    });
   const rows = useMemo(() => numberRows(catalog?.indicators, onSet), [catalog, onSet]);
   const refusedRows = useMemo(() => (refusal != null ? unreadRows(rows, cur.nums, held) : []), [refusal, rows, cur.nums, held]);
   const chipLabel = useMemo(() => (catalog ? chipLabels(catalog.indicators, onSet, ind) : undefined), [catalog, onSet, ind]);
+  const rowLabel = useMemo(() => rowLabels(rows, cur.nums, ind, refusedRows), [rows, cur.nums, ind, refusedRows]);
 
   const lineFlag = ind?.flag ?? null;
   const model = useMemo(() => (ind ? chartModel(ind, lineFlag != null) : null), [ind, lineFlag]);
@@ -809,9 +816,10 @@ export function ChartPanel({
       model && ind
         ? model.panes.map((p) => ({
             scaleId: p.id,
+            axisDecimals: paneAxisDecimals(p.drawn[0]?.decimals ?? 2),
             legend: (
               <div className={`tl-pane-legend${lineFlag != null ? " flagged" : ""}`} data-testid="tl-pane-legend">
-                {paneLegend(p, ind.bars)}
+                {paneLegend(p, ind.bars, ind.basis.specs)}
               </div>
             ),
           }))
@@ -820,6 +828,15 @@ export function ChartPanel({
   );
   const bars = model?.bars ?? [];
   const hasBars = bars.length >= 2;
+  const caption = useMemo(
+    () => (ind ? captionDates(ind.basis.window_start, ind.basis.window_end, ind.asof) : null),
+    [ind],
+  );
+  // The warm-up notes of lines drawn now show only when their first value is inside the span's range (ALL: all).
+  const notes = useMemo(
+    () => (ind && model ? finePrint(ind, RANGE_FOR[drawnTf](model.bars, span)) : []),
+    [ind, model, drawnTf, span],
+  );
   const indLoading = indQ.isLoading;
   const indError = Boolean(indQ.error) && !(refusal != null && ind != null);
   const spark = d.tape.sparkline;
@@ -897,6 +914,7 @@ export function ChartPanel({
       {showControls && (
         <IndicatorNumbers
           rows={rows}
+          labels={rowLabel}
           nums={cur.nums}
           refusal={refusal}
           refusedRows={refusedRows}
@@ -928,15 +946,12 @@ export function ChartPanel({
             <div className={`tl-ind-print${lineFlag != null ? " flagged" : ""}`} data-testid="tl-ind-print">
               {model.overlays.length > 0 && (
                 <div className="tl-ind-legend" data-testid="tl-ind-legend">
-                  {overlayLegend(model.overlays, ind.bars)}
+                  {overlayLegend(model.overlays, ind.bars, ind.basis.specs)}
                 </div>
               )}
-              <div className="tl-spark-cap">
+              <div className="tl-spark-cap" data-testid="tl-ind-caption">
                 {drawnTf} bars
-                {ind.basis.window_start && ind.basis.window_end
-                  ? ` from ${fmtDate(ind.basis.window_start)} to ${fmtDate(ind.basis.window_end)}`
-                  : ""}{" "}
-                · as-of {fmtDate(ind.asof)}
+                {caption && caption.range ? ` ${caption.range}` : ""} · as-of {caption?.asof}
                 {lineFlag != null ? ` · price data flag: ${lineFlag}` : flagged ? " · price data flag active" : ""}
                 {priceWindowError ? " · the event marks could not be read" : ""}
               </div>
@@ -945,7 +960,7 @@ export function ChartPanel({
                   {stateText(s)}
                 </div>
               ))}
-              {finePrint(ind).map((line, i) => (
+              {notes.map((line, i) => (
                 <div key={i} className="tl-spark-cap tl-ind-note" data-testid="tl-ind-note">
                   {line}
                 </div>

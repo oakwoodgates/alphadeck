@@ -48,12 +48,15 @@ function NumberInput({
 
 function NumbersRow({
   row,
+  label,
   nums,
   refusal,
   onApply,
   onReset,
 }: {
   row: NumberRow;
+  /** The row's label at its applied numbers (`rowLabels`); its defaults when absent. */
+  label: string | undefined;
   nums: NumberOverrides;
   /** The route's sentence when it refused this row's numbers. */
   refusal: string | null;
@@ -66,8 +69,8 @@ function NumbersRow({
   const changed = rowChanged(row, nums);
   return (
     <div className="tl-num-row" data-testid={`tl-num-row-${row.key}`}>
-      <span className="tl-num-name">
-        {row.entry.label}({row.defaults.join(",")})
+      <span className="tl-num-name" data-testid="tl-num-name">
+        {label ?? `${row.entry.label}(${row.defaults.join(",")})`}
       </span>
       {row.entry.params.map((p, i) => (
         // keyed by the applied number, so a reset or an applied number redraws the field at its value
@@ -111,6 +114,7 @@ function NumbersRow({
 
 export function IndicatorNumbers({
   rows,
+  labels,
   nums,
   refusal,
   refusedRows,
@@ -119,6 +123,8 @@ export function IndicatorNumbers({
   onReset,
 }: {
   rows: readonly NumberRow[];
+  /** Each row's label at its applied numbers, by row key (`rowLabels`). */
+  labels?: Readonly<Record<string, string>>;
   nums: NumberOverrides;
   /** The route's sentence for the read it refused, or null. */
   refusal: string | null;
@@ -148,6 +154,7 @@ export function IndicatorNumbers({
             <NumbersRow
               key={r.key}
               row={r}
+              label={labels?.[r.key]}
               nums={nums}
               refusal={onRow && refusedRows.includes(r.key) ? refusal : null}
               onApply={onApply}

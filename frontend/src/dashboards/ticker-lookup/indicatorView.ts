@@ -333,48 +333,117 @@ export function chartModel(read: TickerLookupIndicatorsOut, flagged: boolean): C
 
 // ---- legend and fine print -------------------------------------------------------------------------------
 
-/** One line's reading: its label and its last drawn value at the read's decimals (with the bar's date when the
- *  last bar itself has none), or, when the line has no value at all, the read's own note. */
-export function lineReading(line: IndicatorLine, bars: readonly Pick<IndicatorBar, "d">[]): string {
+/** One line's reading: its name (its label unless the caller shortens it) and its last drawn value at the read's
+ *  decimals (with the bar's date when the last bar itself has none), or, when the line has no value at all, the
+ *  read's own note. */
+export function lineReading(line: IndicatorLine, bars: readonly Pick<IndicatorBar, "d">[], name: string = line.label): string {
   for (let i = line.values.length - 1; i >= 0; i--) {
     const v = line.values[i];
     if (v == null) continue;
     const shown = v.toFixed(line.decimals);
-    return i === line.values.length - 1 || bars[i] == null ? `${line.label} ${shown}` : `${line.label} ${shown} on ${bars[i].d}`;
+    return i === line.values.length - 1 || bars[i] == null ? `${name} ${shown}` : `${name} ${shown} on ${bars[i].d}`;
   }
-  return `${line.label} ${line.notes[0] ?? "n/a"}`;
+  return `${name} ${line.notes[0] ?? "n/a"}`;
 }
 
-/** A pane's legend: every line's reading, then its guide levels. */
-export function paneLegend(pane: PaneModel, bars: readonly Pick<IndicatorBar, "d">[]): string {
-  const parts = [...pane.drawn, ...pane.legendOnly].map((l) => lineReading(l, bars));
+/** The specs a read computed, with their labels (the read's `basis.specs`). */
+export type SpecLabels = readonly Pick<TickerLookupIndicatorsOut["basis"]["specs"][number], "spec" | "label">[];
+
+/** A line's own name inside its spec: its label less the spec label in front ("MACD(12,26,9) signal" -> "signal"),
+ *  or the full label when it does not start with it ("ATR%(14)" beside "ATR(14)"). */
+export function lineShortName(label: string, specLabel: string | undefined): string {
+  return specLabel && label.startsWith(`${specLabel} `) ? label.slice(specLabel.length + 1) : label;
+}
+
+/** Readings that name each spec once: a spec's first line by its full label, each further line by its own name. */
+function readings(lines: readonly IndicatorLine[], bars: readonly Pick<IndicatorBar, "d">[], specs: SpecLabels): string[] {
+  const labelOf = new Map(specs.map((s) => [s.spec, s.label]));
+  const named = new Set<string>();
+  return lines.map((l) => {
+    const first = !named.has(l.spec);
+    named.add(l.spec);
+    return lineReading(l, bars, first ? l.label : lineShortName(l.label, labelOf.get(l.spec)));
+  });
+}
+
+/** A pane's legend: every line's reading (the spec named once), then its guide levels. */
+export function paneLegend(pane: PaneModel, bars: readonly Pick<IndicatorBar, "d">[], specs: SpecLabels = []): string {
+  const parts = readings([...pane.drawn, ...pane.legendOnly], bars, specs);
   if (pane.guides.length > 0) parts.push(`guides ${pane.guides.map((g) => String(g)).join(", ")}`);
   return parts.join(" · ");
 }
 
-/** The price overlays' legend (the averages, EMA, the bands). */
-export function overlayLegend(overlays: readonly IndicatorLine[], bars: readonly Pick<IndicatorBar, "d">[]): string {
-  return overlays.map((l) => lineReading(l, bars)).join(" · ");
+/** The price overlays' legend (the averages, EMA, the bands), each spec named once. */
+export function overlayLegend(overlays: readonly IndicatorLine[], bars: readonly Pick<IndicatorBar, "d">[], specs: SpecLabels = []): string {
+  return readings(overlays, bars, specs).join(" · ");
 }
 
-/** The fine print under the chart: the partial last week, the stale note, every line's notes (deduped, by
- *  label), and the scale note once. */
-export function finePrint(read: TickerLookupIndicatorsOut): string[] {
+/** The fine print under the chart: the partial last week, the stale note, the lines' notes, and the scale note once.
+ *  A line with no value on the last bar always keeps its notes (they say why nothing is drawn now). A line with a
+ *  value now keeps them only when its first drawn value falls in `visible` (the span's range; null = everything is
+ *  in view), so a warm-up far left of the view is not announced. Lines of one spec with the same note print one row,
+ *  named by the spec label, with the line names listed when not every line of the spec shares it. */
+export function finePrint(read: TickerLookupIndicatorsOut, visible: { from: string; to: string } | null = null): string[] {
   const out: string[] = [];
   const last = read.bars[read.bars.length - 1];
   if (last?.partial && last.label) out.push(last.label);
   if (read.basis.stale) out.push(read.basis.stale);
-  const seen = new Set<string>();
+  const specLabel = new Map(read.basis.specs.map((s) => [s.spec, s.label]));
+  const perSpec = new Map<string, number>();
+  for (const l of read.lines) perSpec.set(l.spec, (perSpec.get(l.spec) ?? 0) + 1);
+  // (spec, note) -> the lines that print it, in the read's order
+  const groups = new Map<string, { spec: string; note: string; lines: IndicatorLine[] }>();
   for (const l of read.lines) {
-    for (const n of l.notes) {
-      const line = `${l.label}: ${n}`;
-      if (seen.has(line)) continue;
-      seen.add(line);
-      out.push(line);
+    if (l.notes.length === 0) continue;
+    const nowShown = l.values.length > 0 && l.values[l.values.length - 1] != null;
+    if (nowShown && visible != null) {
+      const firstIdx = l.values.findIndex((v) => v != null);
+      const firstDay = read.bars[firstIdx]?.d;
+      if (firstDay == null || firstDay < visible.from || firstDay > visible.to) continue;
     }
+    for (const n of l.notes) {
+      const k = `${l.spec}\u0000${n}`;
+      const g = groups.get(k) ?? { spec: l.spec, note: n, lines: [] };
+      g.lines.push(l);
+      groups.set(k, g);
+    }
+  }
+  const seen = new Set<string>();
+  for (const g of groups.values()) {
+    const label = specLabel.get(g.spec) ?? g.lines[0].label;
+    const all = g.lines.length === (perSpec.get(g.spec) ?? 0);
+    const who = all
+      ? label
+      : g.lines.length === 1
+          ? g.lines[0].label
+          : `${label} ${g.lines.map((l) => lineShortName(l.label, label)).join(", ")}`;
+    const row = `${who}: ${g.note}`;
+    if (seen.has(row)) continue;
+    seen.add(row);
+    out.push(row);
   }
   out.push(read.basis.scale_note);
   return out;
+}
+
+// ---- the caption ---------------------------------------------------------------------------------------------
+
+/** A caption date, "Nov 22" or, with its year, "Nov 22, 2024" (UTC, as the page's other dates). */
+function captionDay(iso: string, withYear: boolean): string {
+  const t = Date.parse(`${iso}T00:00:00Z`);
+  if (Number.isNaN(t)) return iso;
+  return new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" });
+}
+
+/** The chart caption's dates: the drawn range ("from Nov 22, 2024 to Nov 27, 2026", the years shown on both ends
+ *  when they differ) and the as-of (its year shown when it differs from the range end's). */
+export function captionDates(start: string | null | undefined, end: string | null | undefined, asof: string): { range: string | null; asof: string } {
+  if (!start || !end) return { range: null, asof: captionDay(asof, false) };
+  const years = start.slice(0, 4) !== end.slice(0, 4);
+  return {
+    range: `from ${captionDay(start, years)} to ${captionDay(end, years)}`,
+    asof: captionDay(asof, asof.slice(0, 4) !== end.slice(0, 4)),
+  };
 }
 
 // ---- events on the bars ------------------------------------------------------------------------------------
@@ -415,6 +484,43 @@ export function snapEventDate(
 
 /** The spec one row asks for at its current numbers. */
 export const rowSpec = (row: NumberRow, nums: NumberOverrides): string => buildSpec(row.entry, rowNumbers(row, nums));
+
+/** A catalog label at these numbers, as `toggleLabel` writes it at the defaults ("RSI(21)"). */
+const numbersLabel = (entry: IndicatorCatalogEntry, values: readonly number[]): string =>
+  entry.params.length === 0 ? entry.label : `${entry.label}(${values.map(fmtNum).join(",")})`;
+
+/** Each Numbers row's label: the label the read on screen computed for the row's spec, the one its chip shows. A
+ *  row whose numbers that read does not hold (refused, or still loading) keeps the read's label for the spec it
+ *  last drew; with no read to hold it, the defaults when the row was refused, else its numbers. */
+export function rowLabels(
+  rows: readonly NumberRow[],
+  nums: NumberOverrides,
+  read: Pick<TickerLookupIndicatorsOut, "basis"> | undefined,
+  refused: readonly string[] = [],
+): Record<string, string> {
+  const specs = read?.basis.specs ?? [];
+  const out: Record<string, string> = {};
+  const claimed = new Set<string>();
+  for (const r of rows) {
+    const hit = specs.find((s) => s.spec === rowSpec(r, nums));
+    if (hit) {
+      out[r.key] = hit.label;
+      claimed.add(hit.spec);
+    }
+  }
+  for (const r of rows) {
+    if (out[r.key] != null) continue;
+    // the spec of this indicator the read drew that no other row holds: the numbers this row last applied
+    const prior = specs.find((s) => specName(s.spec) === r.entry.name && !claimed.has(s.spec));
+    if (prior) {
+      out[r.key] = prior.label;
+      claimed.add(prior.spec);
+      continue;
+    }
+    out[r.key] = numbersLabel(r.entry, refused.includes(r.key) ? r.defaults : rowNumbers(r, nums));
+  }
+  return out;
+}
 
 /** The rows whose spec the last good read does not hold: where a refusal of the next read shows (the numbers
  *  that changed since). Every row when there is no good read to compare with. */

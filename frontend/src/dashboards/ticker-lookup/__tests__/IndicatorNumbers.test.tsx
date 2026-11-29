@@ -148,6 +148,28 @@ describe("the Numbers disclosure", () => {
     expect(screen.getByTestId("spark").getAttribute("data-lines")).toContain("macd(8,26,9):macd");
   });
 
+  it("labels a row at its applied numbers, the label its chip shows, and keeps it while a number is refused", async () => {
+    setup();
+    await userEvent.click(chip(/^RSI\(14\)$/));
+    await userEvent.click(chip(/^MACD\(12,26,9\)$/));
+    await openNumbers();
+    const name = (key: string) => within(row(key)).getByTestId("tl-num-name");
+    expect(name("rsi")).toHaveTextContent(/^RSI\(14\)$/);
+    await enter("rsi", "21");
+    expect(chip(/^RSI\(21\)$/)).toBeInTheDocument();
+    expect(name("rsi")).toHaveTextContent(/^RSI\(21\)$/);
+    await enter("sma#0", "30");
+    expect(name("sma#0")).toHaveTextContent(/^SMA\(30\)$/);
+    expect(name("sma#1")).toHaveTextContent(/^SMA\(200\)$/);
+    // a refused number: the sentence shows and the label stays at the numbers the chart still draws
+    await enter("macd", "30");
+    expect(within(row("macd")).getByTestId("tl-num-refusal")).toHaveTextContent(REFUSAL);
+    expect(name("macd")).toHaveTextContent(/^MACD\(12,26,9\)$/);
+    expect(chip(/^MACD\(12,26,9\)$/)).toBeInTheDocument();
+    await enter("macd", "8");
+    expect(name("macd")).toHaveTextContent(/^MACD\(8,26,9\)$/);
+  });
+
   it("shows the refusal with the disclosure closed", async () => {
     setup();
     await userEvent.click(chip(/^MACD\(12,26,9\)$/));

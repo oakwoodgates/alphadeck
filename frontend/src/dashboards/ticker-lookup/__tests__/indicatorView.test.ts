@@ -4,10 +4,12 @@ import {
   BASE_SPECS,
   FLAGGED_GRAY,
   buildPanes,
+  captionDates,
   chartBars,
   chartModel,
   finePrint,
   lineReading,
+  lineShortName,
   overlayLegend,
   paneLayout,
   paneLegend,
@@ -19,6 +21,7 @@ import {
   type ToggleName,
 } from "../indicatorView";
 import { DAILY_BARS, WEEKLY_BARS, catalog, indicatorRead, line, linesFor } from "./indicatorFixtures";
+import type { IndicatorLine } from "../useTickerLookup";
 
 // The chart's pure indicator logic: the read is drawn as given (a null is a gap, never joined or filled), the panes
 // never overlap, an event sits in the week that holds it, the legend prints the read's numbers and notes, and a
@@ -157,6 +160,105 @@ describe("the legend and the fine print", () => {
       read.basis.scale_note,
     ]);
     expect(finePrint(indicatorRead())).toEqual([indicatorRead().basis.scale_note]);
+  });
+
+  it("names a spec once in a legend and each further line by its own name, the values as the read gives them", () => {
+    const read = indicatorRead({ specs: ["bollinger(20,2)", "macd(12,26,9)"] });
+    const specs = read.basis.specs;
+    const macd = buildPanes(read.lines).find((p) => p.spec === "macd(12,26,9)")!;
+    expect(paneLegend(macd, read.bars, specs)).toBe("MACD(12,26,9) 3.1000 · signal 3.0500 · histogram 3.0500");
+    expect(overlayLegend(read.lines.filter((l) => l.pane === "price"), read.bars, specs)).toBe(
+      "Bollinger(20,2) upper 16.0000 · middle 15.0000 · lower 14.0000",
+    );
+    // a label that does not start with the spec label keeps its full label
+    const atr = indicatorRead({ specs: ["atr(14)"] });
+    expect(paneLegend(buildPanes(atr.lines)[0], atr.bars, atr.basis.specs)).toBe("ATR(14) 3.5000 · ATR%(14) 7.00");
+    // the "on <date>" and "n/a" forms keep working under a short name
+    const bars = DAILY_BARS;
+    const late = [
+      line({ spec: "macd(12,26,9)", key: "macd", label: "MACD(12,26,9)", values: [1, 2, 3, 4] }),
+      line({ spec: "macd(12,26,9)", key: "signal", label: "MACD(12,26,9) signal", values: [1, 1.25, null, null] }),
+      line({ spec: "macd(12,26,9)", key: "histogram", label: "MACD(12,26,9) histogram", values: [null, null, null, null], notes: ["n/a: 4/139 bars"] }),
+    ];
+    expect(overlayLegend(late, bars, [{ spec: "macd(12,26,9)", label: "MACD(12,26,9)" }])).toBe(
+      "MACD(12,26,9) 4.0000 · signal 1.2500 on 2026-10-23 · histogram n/a: 4/139 bars",
+    );
+    expect(lineShortName("Bollinger(20,2) upper", "Bollinger(20,2)")).toBe("upper");
+    expect(lineShortName("ATR%(14)", "ATR(14)")).toBe("ATR%(14)");
+    expect(lineShortName("SMA(50)", undefined)).toBe("SMA(50)");
+  });
+});
+
+describe("finePrint, the warm-up notes", () => {
+  const READ = (lines: IndicatorLine[]) => ({
+    ...indicatorRead({ specs: [] }),
+    lines,
+    basis: {
+      ...indicatorRead({ specs: [] }).basis,
+      specs: [
+        { spec: "macd(12,26,9)", label: "MACD(12,26,9)", params: {}, window: 139, line_windows: {} },
+        { spec: "bollinger(20,2)", label: "Bollinger(20,2)", params: {}, window: 20, line_windows: {} },
+        { spec: "rsi(14)", label: "RSI(14)", params: {}, window: 96, line_windows: {} },
+      ],
+    },
+  });
+  const SCALE = indicatorRead().basis.scale_note;
+  // DAILY_BARS: 2026-10-01, 10-23, 10-27, 10-28
+
+  it("always keeps the note of a line with no value on the last bar", () => {
+    const read = READ([
+      line({ spec: "rsi(14)", key: "rsi", label: "RSI(14)", values: [40, 41, 42, null], notes: ["n/a: an input is missing on 2026-10-28"] }),
+    ]);
+    const visible = { from: "2026-10-27", to: "2026-10-28" };
+    expect(finePrint(read, visible)).toEqual(["RSI(14): n/a: an input is missing on 2026-10-28", SCALE]);
+  });
+
+  it("keeps a drawn line's warm-up note only when its first value is in the visible range", () => {
+    const rsi = line({ spec: "rsi(14)", key: "rsi", label: "RSI(14)", values: [null, 41, 42, 43], notes: ["n/a: 1/96 bars at 2026-10-01"] });
+    const read = READ([rsi]);
+    expect(finePrint(read, { from: "2026-10-27", to: "2026-10-28" })).toEqual([SCALE]); // first value 10-23: left of view
+    expect(finePrint(read, { from: "2026-10-23", to: "2026-10-28" })).toEqual(["RSI(14): n/a: 1/96 bars at 2026-10-01", SCALE]);
+    expect(finePrint(read, null)).toEqual(["RSI(14): n/a: 1/96 bars at 2026-10-01", SCALE]); // ALL
+  });
+
+  it("collapses a spec's lines with one note into one row, listing the line names when not all share it", () => {
+    const read = READ([
+      line({ spec: "macd(12,26,9)", key: "macd", label: "MACD(12,26,9)", values: [null, 1, 2, 3], notes: ["n/a: 26/139 bars"] }),
+      line({ spec: "macd(12,26,9)", key: "signal", label: "MACD(12,26,9) signal", values: [null, null, 2, 3], notes: ["n/a: 117/139 bars"] }),
+      line({ spec: "macd(12,26,9)", key: "histogram", label: "MACD(12,26,9) histogram", values: [null, null, 2, 3], notes: ["n/a: 117/139 bars"] }),
+      ...["upper", "middle", "lower", "width"].map((k) =>
+        line({ spec: "bollinger(20,2)", key: k, label: `Bollinger(20,2) ${k}`, values: [null, 1, 2, 3], notes: ["n/a: 14/20 bars at 2026-10-01"] }),
+      ),
+    ]);
+    expect(finePrint(read, null)).toEqual([
+      "MACD(12,26,9): n/a: 26/139 bars",
+      "MACD(12,26,9) signal, histogram: n/a: 117/139 bars",
+      "Bollinger(20,2): n/a: 14/20 bars at 2026-10-01",
+      SCALE,
+    ]);
+    // the signal and histogram start inside a 10-27 view; the MACD line and the bands start left of it
+    expect(finePrint(read, { from: "2026-10-27", to: "2026-10-28" })).toEqual(["MACD(12,26,9) signal, histogram: n/a: 117/139 bars", SCALE]);
+  });
+
+  it("keeps the partial-week label and the stale note first, and never drops a note of a line that is n/a now", () => {
+    const read = {
+      ...indicatorRead({ tf: "weekly", specs: ["rsi(14)", "sma(50)"], empty: ["rsi(14)"], stale: "stale: the last bar is old" }),
+    };
+    expect(finePrint(read, { from: "2026-10-28", to: "2026-10-28" })).toEqual([
+      "week of 2026-10-26, partial: 3 sessions",
+      "stale: the last bar is old",
+      "RSI(14): n/a: 3/800 bars",
+      read.basis.scale_note,
+    ]);
+  });
+});
+
+describe("captionDates", () => {
+  it("shows the year on both ends when the range spans two years, and on the as-of when it differs from the end's", () => {
+    expect(captionDates("2024-11-22", "2026-11-27", "2026-11-27")).toEqual({ range: "from Nov 22, 2024 to Nov 27, 2026", asof: "Nov 27" });
+    expect(captionDates("2026-01-02", "2026-11-27", "2027-01-04")).toEqual({ range: "from Jan 2 to Nov 27", asof: "Jan 4, 2027" });
+    expect(captionDates("2026-01-02", "2026-11-27", "2026-11-28")).toEqual({ range: "from Jan 2 to Nov 27", asof: "Nov 28" });
+    expect(captionDates(null, null, "2026-11-28")).toEqual({ range: null, asof: "Nov 28" });
   });
 });
 

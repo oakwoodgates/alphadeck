@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { InsiderBuyOut, PriceBar } from "../../api/hooks";
@@ -13,7 +13,18 @@ import { buildMemberOverlayEvents } from "../overlay";
 const lw = vi.hoisted(() => {
   const made: { kind: string; opts: Record<string, unknown>; setData: ReturnType<typeof vi.fn>; createPriceLine: ReturnType<typeof vi.fn> }[] = [];
   const mk = (kind: string) => (opts: Record<string, unknown>) => {
-    const s = { kind, opts, setData: vi.fn(), setMarkers: vi.fn(), createPriceLine: vi.fn(), priceToCoordinate: vi.fn(() => 80), applyOptions: vi.fn() };
+    // a pane series maps 0..100 onto y 185..135 (inside LAYOUT's pane band); the close maps price p to y 300 - p
+    const pane = opts.priceScaleId === "ind-rsi";
+    const s = {
+      kind,
+      opts,
+      setData: vi.fn(),
+      setMarkers: vi.fn(),
+      createPriceLine: vi.fn(),
+      priceToCoordinate: vi.fn((v: number) => (pane ? 185 - v / 2 : 300 - v)),
+      coordinateToPrice: vi.fn((y: number) => (pane ? (185 - y) * 2 : 300 - y)),
+      applyOptions: vi.fn(),
+    };
     made.push(s);
     return s;
   };
@@ -25,6 +36,7 @@ const lw = vi.hoisted(() => {
     subscribeVisibleTimeRangeChange: vi.fn(),
     unsubscribeVisibleTimeRangeChange: vi.fn(),
     height: vi.fn(() => 26),
+    width: vi.fn(() => 400),
     getVisibleRange: vi.fn(() => null),
     options: vi.fn(() => ({ barSpacing: 6 })),
   };
@@ -122,6 +134,58 @@ describe("PriceSparkline with indicator props", () => {
     expect(lw.scales.get("ind-rsi")!.applyOptions).toHaveBeenCalledWith({ scaleMargins: LAYOUT.panes[0] });
     expect(screen.getByTestId("spark-pane-legend")).toHaveTextContent("RSI(14) 45.0");
     expect(screen.getByTestId("spark-pane-legend")).toHaveStyle({ top: "200px" });
+  });
+
+  it("prints no price label beside a pane and gives the pane its own labels at its guide levels", async () => {
+    render(
+      <PriceSparkline
+        bars={BARS}
+        events={[]}
+        activeN={null}
+        onActivate={vi.fn()}
+        lines={[RSI]}
+        panes={[{ scaleId: "ind-rsi", legend: <span>RSI(14) 45.0</span> }]}
+        paneLayout={() => LAYOUT}
+        extraHeight={84}
+      />,
+    );
+    const opts = (lw.createChart.mock.calls[0] as unknown as [unknown, { localization?: { priceFormatter?: (p: number) => string } }])[1];
+    const fmt = opts.localization!.priceFormatter!;
+    // the close maps price p to y 300 - p; the first pane's top is y 200
+    expect(fmt(150)).toBe("150.00"); // y 150: the price area
+    expect(fmt(110)).toBe("110.00"); // y 190: still above the pane, with room for the label
+    expect(fmt(96)).toBe(""); // y 204: inside the pane band
+    expect(fmt(25)).toBe(""); // y 275: beside the pane, an extrapolated price
+    expect(fmt(-25)).toBe(""); // and never a negative price
+    // the pane's own labels: 70 and 30 at their heights, in the axis strip right of the plot
+    await waitFor(() => expect(screen.getAllByTestId("spark-pane-axis").map((n) => n.textContent)).toEqual(["70", "30"]));
+    const [l70, l30] = screen.getAllByTestId("spark-pane-axis");
+    expect(l70).toHaveStyle({ top: "150px", left: "400px" });
+    expect(l30).toHaveStyle({ top: "170px" });
+  });
+
+  it("labels a pane without guides at its top and bottom values", async () => {
+    render(
+      <PriceSparkline
+        bars={BARS}
+        events={[]}
+        activeN={null}
+        onActivate={vi.fn()}
+        lines={[{ ...RSI, guides: [] }]}
+        panes={[{ scaleId: "ind-rsi", legend: <span>ATR</span>, axisDecimals: 1 }]}
+        paneLayout={() => LAYOUT}
+        extraHeight={84}
+      />,
+    );
+    // band 133 .. 185.2 (plot 190: 0.7 from the top, 0.02 from the bottom, less one pixel)
+    await waitFor(() => expect(screen.getAllByTestId("spark-pane-axis").map((n) => n.textContent)).toEqual(["104.0", "−0.4"]));
+  });
+
+  it("leaves the price formatter alone without panes", () => {
+    render(<PriceSparkline bars={BARS} events={[]} activeN={null} onActivate={vi.fn()} lines={[SMA]} />);
+    const opts = (lw.createChart.mock.calls[0] as unknown as [unknown, Record<string, unknown>])[1];
+    expect(opts.localization).toBeUndefined();
+    expect(screen.queryByTestId("spark-pane-axis")).toBeNull();
   });
 
   it("draws a histogram line as a histogram series on its pane", () => {
