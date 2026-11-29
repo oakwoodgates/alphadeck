@@ -199,8 +199,8 @@
 }
 
 .bs-job-strip.warn {
-  background: color-mix(in srgb, var(--warn, #e5a00d) 10%, var(--panel));
-  border-color: color-mix(in srgb, var(--warn, #e5a00d) 45%, var(--line));
+  background: color-mix(in srgb, var(--warm) 10%, var(--panel));
+  border-color: color-mix(in srgb, var(--warm) 45%, var(--line));
 }
 
 .bs-job-strip.quiet {

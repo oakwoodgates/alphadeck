@@ -36,13 +36,13 @@ const renderMap = (data: MarketMapOut = twoCards()) => {
 };
 
 const tile = (container: HTMLElement, key: string) => container.querySelector<HTMLElement>(`[data-k="${key}"]`)!;
-const tiles = (container: HTMLElement) => container.querySelectorAll(".mm-tile");
+const tiles = (container: HTMLElement) => container.querySelectorAll(".mmap-tile");
 const pick = (name: string) => userEvent.click(screen.getByRole("button", { name }));
 const area = (el: HTMLElement) => parseFloat(el.style.width) * parseFloat(el.style.height);
 /** A group's header strip, by its label. */
 const head = (container: HTMLElement, label: string) =>
-  Array.from(container.querySelectorAll<HTMLElement>(".mm-head")).find(
-    (b) => b.querySelector(".mm-head-l")?.textContent === label,
+  Array.from(container.querySelectorAll<HTMLElement>(".mmap-head")).find(
+    (b) => b.querySelector(".mmap-head-l")?.textContent === label,
   )!;
 
 beforeEach(() => {
@@ -85,11 +85,11 @@ describe("the default map: Card > Link, 1d, market cap, companies", () => {
 
   it("colors by the fixed scale: a no-reading tile is hatched, a quiet move gray, a strong one at the end", () => {
     const { container } = renderMap();
-    expect(tile(container, "/card:t-fuel/link:Core/co:eee")).toHaveClass("mm-c-none");
-    expect(tile(container, "/card:t-fuel/link:Core/co:ddd")).toHaveClass("mm-c-p4"); // +5% is past the 3% end
-    expect(tile(container, "/card:t-grid/link:Turbines/co:bbb")).toHaveClass("mm-c-p4"); // +3% is the end
-    expect(tile(container, "/card:t-grid/link:Turbines/co:ccc")).toHaveClass("mm-c-n3"); // -2% is 2/3 of the end
-    expect(tile(container, "/card:t-grid/link:Turbines/co:aaa")).toHaveClass("mm-c-p1"); // +1% is 1/3 of the end
+    expect(tile(container, "/card:t-fuel/link:Core/co:eee")).toHaveClass("mmap-c-none");
+    expect(tile(container, "/card:t-fuel/link:Core/co:ddd")).toHaveClass("mmap-c-p4"); // +5% is past the 3% end
+    expect(tile(container, "/card:t-grid/link:Turbines/co:bbb")).toHaveClass("mmap-c-p4"); // +3% is the end
+    expect(tile(container, "/card:t-grid/link:Turbines/co:ccc")).toHaveClass("mmap-c-n3"); // -2% is 2/3 of the end
+    expect(tile(container, "/card:t-grid/link:Turbines/co:aaa")).toHaveClass("mmap-c-p1"); // +1% is 1/3 of the end
   });
 
   it("shows the legend: nine steps with their values for the window, and the no-reading swatch", () => {
@@ -106,8 +106,8 @@ describe("the default map: Card > Link, 1d, market cap, companies", () => {
     expect(tile(container, "/card:t-fuel/link:Core/co:ddd")).not.toHaveClass("dashed");
     await pick("All companies");
     await pick("Equal");
-    expect(container.querySelectorAll(".mm-tile.dashed")).toHaveLength(0);
-    const a = area(container.querySelector<HTMLElement>(".mm-tile")!);
+    expect(container.querySelectorAll(".mmap-tile.dashed")).toHaveLength(0);
+    const a = area(container.querySelector<HTMLElement>(".mmap-tile")!);
     for (const el of Array.from(tiles(container)) as HTMLElement[]) {
       expect(Math.abs(area(el) - a) / a).toBeLessThan(0.02);
     }
@@ -120,7 +120,7 @@ describe("the controls", () => {
     await pick("90d");
     expect(h.useMarketMap).toHaveBeenLastCalledWith("2026-06-01");
     // every company's 90d return is +4%, a quiet 1/6 of the 25% end
-    expect(tile(container, "/card:t-fuel/link:Core/co:ddd")).toHaveClass("mm-c-p1");
+    expect(tile(container, "/card:t-fuel/link:Core/co:ddd")).toHaveClass("mmap-c-p1");
     expect(within(tile(container, "/card:t-fuel/link:Core/co:ddd")).getByText("+4.0%")).toBeInTheDocument();
     expect(screen.getByLabelText("Color scale for 90d")).toBeInTheDocument();
     expect(screen.getByText(/priced for 90d/)).toBeInTheDocument();
@@ -218,7 +218,7 @@ describe("hover, click and pin", () => {
     expect(box).toHaveTextContent("no market cap: drawn at the smallest size");
     expect(box).toHaveTextContent("no shared share count yet");
     expect(box).toHaveTextContent("Fuel · Core");
-    fireEvent.mouseLeave(container.querySelector(".mm-map")!);
+    fireEvent.mouseLeave(container.querySelector(".mmap-map")!);
     expect(screen.queryByRole("status")).toBeNull();
 
     fireEvent.mouseMove(tile(container, "/card:t-grid/link:Turbines/co:bbb"), { clientX: 700, clientY: 500 });
@@ -273,10 +273,10 @@ describe("hover, click and pin", () => {
     const { container } = renderMap();
     await pick("All companies");
     await userEvent.click(tile(container, "/co:aaa"));
-    expect(container.querySelector(".mm-info.pinned")).not.toBeNull();
+    expect(container.querySelector(".mmap-info.pinned")).not.toBeNull();
     expect(tile(container, "/co:aaa")).toHaveClass("pinned");
     await userEvent.keyboard("{Escape}");
-    expect(container.querySelector(".mm-info.pinned")).toBeNull();
+    expect(container.querySelector(".mmap-info.pinned")).toBeNull();
     expect(tile(container, "/co:aaa")).not.toHaveClass("pinned");
   });
 });
@@ -290,7 +290,7 @@ describe("the table", () => {
       within(table)
         .getAllByRole("row")
         .slice(1)
-        .map((r) => within(r).getAllByRole("cell")[0].querySelector(".mm-tk-t")!.textContent);
+        .map((r) => within(r).getAllByRole("cell")[0].querySelector(".mmap-tk-t")!.textContent);
     expect(firstLabels()).toHaveLength(7);
     expect(firstLabels()[0]).toBe("DDD"); // the 1d return, highest first
     expect(firstLabels().at(-1)).toBe("EEE"); // no reading last
@@ -432,7 +432,7 @@ describe("fullscreen", () => {
 
   it("supports sqrt cap sizing, shows benchmark window returns, spotlights sibling tiles on hover, and dims non-matches on search", async () => {
     const { container } = renderMap();
-    expect(screen.getByTestId("mm-bench-strip")).toHaveTextContent("SPY +0.5%");
+    expect(screen.getByTestId("mmap-bench-strip")).toHaveTextContent("SPY +0.5%");
     const dddBefore = area(tile(container, "/card:t-fuel/link:Core/co:ddd"));
     await pick("√ Market cap");
     const dddAfter = area(tile(container, "/card:t-fuel/link:Core/co:ddd"));

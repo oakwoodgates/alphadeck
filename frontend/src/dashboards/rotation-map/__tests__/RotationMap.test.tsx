@@ -127,12 +127,12 @@ const renderPage = () => render(<RotationMap asof="2026-10-28" onSelectThesis={o
 const labels = () =>
   screen
     .getAllByRole("row")
-    .filter((r) => r.classList.contains("rm-group"))
+    .filter((r) => r.classList.contains("rmap-group"))
     .map((r) => within(r).getAllByRole("cell")[0].textContent?.replace(/^[▸▾]/, ""));
 const groupRow = (label: string) => {
   const row = screen
     .getAllByRole("row")
-    .find((r) => r.classList.contains("rm-group") && r.textContent?.includes(label));
+    .find((r) => r.classList.contains("rmap-group") && r.textContent?.includes(label));
   if (!row) throw new Error(`no row ${label}`);
   return row;
 };
@@ -160,13 +160,13 @@ describe("Rotation Map — the table", () => {
 
   it("colors only the cells the server toned; everything else and every — stays gray", () => {
     renderPage();
-    expect(within(sevenDay("Turbines")).getByText("+9.0%")).toHaveClass("rm-ret", "pos");
-    expect(within(sevenDay("Fuel")).getByText("-4.0%")).toHaveClass("rm-ret", "neg");
+    expect(within(sevenDay("Turbines")).getByText("+9.0%")).toHaveClass("rmap-ret", "pos");
+    expect(within(sevenDay("Fuel")).getByText("-4.0%")).toHaveClass("rmap-ret", "neg");
     const mid = within(sevenDay("Cables")).getByText("+3.0%");
     expect(mid).not.toHaveClass("pos");
     expect(mid).not.toHaveClass("neg");
     expect(within(sevenDay("Miners")).getByText("—")).not.toHaveClass("pos");
-    expect(document.querySelectorAll(".rm-ret.pos, .rm-ret.neg")).toHaveLength(2);
+    expect(document.querySelectorAll(".rmap-ret.pos, .rmap-ret.neg")).toHaveLength(2);
     expect(screen.getByText(/top \/ bottom 10% of the groups shown/)).toBeInTheDocument();
   });
 
@@ -308,18 +308,18 @@ describe("Rotation Map — a row's names", () => {
     expect(row).toHaveAttribute("aria-expanded", "false");
     await user.click(row);
     expect(row).toHaveAttribute("aria-expanded", "true");
-    const names = document.querySelectorAll("tr.rm-name .rm-tk");
+    const names = document.querySelectorAll("tr.rmap-name .rmap-tk");
     expect([...names].map((n) => n.textContent)).toEqual(["HIGH", "LOW"]);
     expect(screen.getByTitle(/golden cross: 50d crossed above 200d on/)).toHaveTextContent("↑");
     await user.click(row);
-    expect(document.querySelectorAll("tr.rm-name")).toHaveLength(0);
+    expect(document.querySelectorAll("tr.rmap-name")).toHaveLength(0);
   });
 
   it("a name's card opens that card's Cockpit on the name", async () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(groupRow("Turbines"));
-    const high = [...document.querySelectorAll("tr.rm-name")].find((r) =>
+    const high = [...document.querySelectorAll("tr.rmap-name")].find((r) =>
       r.textContent?.startsWith("HIGH"),
     ) as HTMLElement;
     await user.click(within(high).getByRole("button", { name: "Grid" }));
@@ -398,10 +398,10 @@ describe("Rotation Map — a flagged price history", () => {
     const row = groupRow("Turbines");
     expect(within(row).getByText("1 left out")).toBeInTheDocument();
     await user.click(row);
-    const rbot = [...document.querySelectorAll("tr.rm-name")].find((r) => r.textContent?.startsWith("RBOT"));
+    const rbot = [...document.querySelectorAll("tr.rmap-name")].find((r) => r.textContent?.startsWith("RBOT"));
     expect(rbot).toHaveClass("flagged");
     expect(within(rbot as HTMLElement).getByText(`left out: ${MIXED}`)).toBeInTheDocument();
-    expect(document.querySelectorAll("tr.rm-name.flagged")).toHaveLength(1);
+    expect(document.querySelectorAll("tr.rmap-name.flagged")).toHaveLength(1);
   });
 
   it("shows no note when nothing is left out", () => {
@@ -413,13 +413,13 @@ describe("Rotation Map — a flagged price history", () => {
   it("renders a pinned SPY reference row, proportional breadth bars, Cockpit open button, and group/ticker search", async () => {
     const user = userEvent.setup();
     const { container } = renderPage();
-    const spyRow = screen.getByTestId("rm-spy-row");
+    const spyRow = screen.getByTestId("rmap-spy-row");
     expect(spyRow).toHaveTextContent("SPY");
     expect(spyRow).toHaveTextContent("+1.0%");
     expect(spyRow).toHaveTextContent("+10.0%");
 
     // Neutral breadth bars render without adding colored medians
-    expect(container.querySelectorAll(".rm-bar").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll(".rmap-bar").length).toBeGreaterThan(0);
 
     // Direct Cockpit open icon on Link row opens the thesis without toggling expansion
     const openBtns = within(groupRow("Turbines")).getAllByRole("button", { name: /Open Grid in Cockpit/ });

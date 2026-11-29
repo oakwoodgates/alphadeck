@@ -100,13 +100,13 @@ function SortTh<C extends string>({
   const dir: SortDir | null = sort.col === col ? sort.dir : null;
   return (
     <th
-      className={num ? "ld-num" : undefined}
+      className={num ? "ldr-num" : undefined}
       aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"}
     >
-      <button type="button" className={`ld-sort${dir ? " active" : ""}`} title={title} onClick={() => onSort(col)}>
+      <button type="button" className={`ldr-sort${dir ? " active" : ""}`} title={title} onClick={() => onSort(col)}>
         {label}
         {dir && (
-          <span className="ld-arrow" aria-hidden="true">
+          <span className="ldr-arrow" aria-hidden="true">
             {dir === "asc" ? "▲" : "▼"}
           </span>
         )}
@@ -132,37 +132,37 @@ function NameCell({
 }) {
   const first = cards[0];
   return (
-    <td className="ld-id">
+    <td className="ldr-id">
       <button
         type="button"
-        className="ld-tk"
+        className="ldr-tk"
         title={first ? `Open ${first.thesis_name} on ${first.ticker}` : undefined}
         onClick={() => first && onSelect(first.thesis_id, first.ticker)}
       >
         {ticker}
       </button>
-      {name && <span className="ld-co">{name}</span>}
+      {name && <span className="ldr-co">{name}</span>}
       {otherLists && otherLists.length > 0 && (
         <span
-          className="ld-also"
+          className="ldr-also"
           title={`Also on: ${otherLists.map((k) => listMeta(k).label).join(", ")}`}
         >
           +{otherLists.length} {otherLists.length === 1 ? "list" : "lists"}
         </span>
       )}
-      <span className="ld-chips">
+      <span className="ldr-chips">
         {cards.map((c) => {
           const links = c.links.map((l) => l ?? "Unsegmented").join(", ");
           return (
             <button
               key={c.thesis_id}
               type="button"
-              className="ld-chip"
+              className="ldr-chip"
               title={`Open ${c.thesis_name} on ${c.ticker}`}
               onClick={() => onSelect(c.thesis_id, c.ticker)}
             >
               {c.thesis_name}
-              {links && <span className="ld-chip-links"> · {links}</span>}
+              {links && <span className="ldr-chip-links"> · {links}</span>}
             </button>
           );
         })}
@@ -180,18 +180,18 @@ function fmtPrice(v: number | null | undefined): string | null {
 function MiniBar({ pctVal }: { pctVal: number }) {
   const w = Math.max(4, Math.min(100, pctVal));
   return (
-    <span className="ld-mbar" aria-hidden="true">
-      <span className="ld-mbar-fill" style={{ width: `${w}%` }} />
+    <span className="ldr-mbar" aria-hidden="true">
+      <span className="ldr-mbar-fill" style={{ width: `${w}%` }} />
     </span>
   );
 }
 
 function Insider({ n }: { n: { buys_30d: number | null; buyers_30d: number | null; cluster: boolean } }) {
-  if (n.buys_30d == null || n.buys_30d === 0) return <span className="ld-v">—</span>;
+  if (n.buys_30d == null || n.buys_30d === 0) return <span className="ldr-v">—</span>;
   const buyers = n.buyers_30d ?? 0;
   return (
     <span
-      className={`ld-v ld-ins${n.cluster ? " cluster" : ""}`}
+      className={`ldr-v ldr-ins${n.cluster ? " cluster" : ""}`}
       title={`${n.buys_30d} open-market ${n.buys_30d === 1 ? "buy" : "buys"} by ${buyers} ${
         buyers === 1 ? "insider" : "insiders"
       }, last 30 days`}
@@ -210,17 +210,17 @@ function ValueCell({ list, n, data, maxRvol }: { list: ListKey; n: LeadersNameOu
       const band = Math.max(1, Math.abs(data.near_high_pct));
       const prox = n.pct_off_high != null ? Math.max(0, 1 - Math.abs(n.pct_off_high) / band) * 100 : null;
       return (
-        <td className="ld-num">
-          <span className="ld-v">{fmtPct(n.pct_off_high)}</span>
+        <td className="ldr-num">
+          <span className="ldr-v">{fmtPct(n.pct_off_high)}</span>
           {prox !== null && <MiniBar pctVal={prox} />}
           {(hiPx || n.high_date) && (
-            <span className="ld-sub">
+            <span className="ldr-sub">
               {hiPx ? `${hiPx} · ` : ""}
               {n.high_date ? `high ${fmtDate(n.high_date)}` : ""}
             </span>
           )}
           {short && (
-            <span className="ld-sub" title="the range covers fewer bars than a full year">
+            <span className="ldr-sub" title="the range covers fewer bars than a full year">
               {n.range_bars} bars
             </span>
           )}
@@ -228,25 +228,25 @@ function ValueCell({ list, n, data, maxRvol }: { list: ListKey; n: LeadersNameOu
       );
     }
     case "rs_leader":
-      return <td className="ld-num ld-v">{n.rs_vs.length ? n.rs_vs.join(" · ") : "—"}</td>;
+      return <td className="ldr-num ldr-v">{n.rs_vs.length ? n.rs_vs.join(" · ") : "—"}</td>;
     case "coiling":
       return (
-        <td className="ld-num">
-          <span className="ld-v">{fmtContraction(n.contraction)}</span>
+        <td className="ldr-num">
+          <span className="ldr-v">{fmtContraction(n.contraction)}</span>
           {n.contraction != null && <MiniBar pctVal={n.contraction * 100} />}
         </td>
       );
     case "insider":
       return (
-        <td className="ld-num">
+        <td className="ldr-num">
           <Insider n={n} />
         </td>
       );
     case "volume": {
       const share = n.rvol20 != null && maxRvol > 0 ? (n.rvol20 / maxRvol) * 100 : null;
       return (
-        <td className="ld-num">
-          <span className="ld-v">{fmtRatio(n.rvol20)}</span>
+        <td className="ldr-num">
+          <span className="ldr-v">{fmtRatio(n.rvol20)}</span>
           {share !== null && <MiniBar pctVal={share} />}
         </td>
       );
@@ -265,7 +265,7 @@ function slotFig(k: ListKey, n: LeadersNameOut): ReactNode {
       return fmtContraction(n.contraction);
     case "insider":
       return n.buys_30d ? (
-        <span className={n.cluster ? "ld-ins cluster" : undefined}>
+        <span className={n.cluster ? "ldr-ins cluster" : undefined}>
           {n.buys_30d}/{n.buyers_30d ?? 0}
         </span>
       ) : (
@@ -297,10 +297,10 @@ function TapeHeads({ sort, onSort, rvol = true }: { sort: Sort<NameCol>; onSort:
 function TapeCells({ n, rvol = true }: { n: LeadersNameOut; rvol?: boolean }) {
   return (
     <>
-      <td className="ld-num ld-v">{fmtPct(n.ret_7d)}</td>
-      <td className="ld-num ld-v">{fmtPct(n.ret_30d)}</td>
-      <td className="ld-num ld-v">{fmtYesNo(n.above_50d)}</td>
-      {rvol && <td className="ld-num ld-v">{fmtRatio(n.rvol20)}</td>}
+      <td className="ldr-num ldr-v">{fmtPct(n.ret_7d)}</td>
+      <td className="ldr-num ldr-v">{fmtPct(n.ret_30d)}</td>
+      <td className="ldr-num ldr-v">{fmtYesNo(n.above_50d)}</td>
+      {rvol && <td className="ldr-num ldr-v">{fmtRatio(n.rvol20)}</td>}
     </>
   );
 }
@@ -319,13 +319,13 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section id={id} className="ld-sec" aria-label={title}>
-      <div className="ld-h-wrap">
-        <h2 className="ld-h">{title}</h2>
-        {count !== undefined && <span className="ld-h-ct">{count.toLocaleString("en-US")}</span>}
-        <span className="ld-h-rule" aria-hidden="true" />
+    <section id={id} className="ldr-sec" aria-label={title}>
+      <div className="ldr-h-wrap">
+        <h2 className="ldr-h">{title}</h2>
+        {count !== undefined && <span className="ldr-h-ct">{count.toLocaleString("en-US")}</span>}
+        <span className="ldr-h-rule" aria-hidden="true" />
       </div>
-      <div className="dash-note ld-rule">{rule}</div>
+      <div className="dash-note ldr-rule">{rule}</div>
       {children}
     </section>
   );
@@ -364,20 +364,20 @@ function Several({
   const onSort = (c: NameCol) => setSort((s) => nextSort(s, c, nameFirstDir));
   return (
     <Section
-      id="ld-sec-several"
+      id="ldr-sec-several"
       title="On several lists"
       count={names.length}
       rule={`Names on ${data.multi_min_lists} or more of the lists below, aligned across the five lists with each lit figure.`}
     >
       {names.length === 0 ? (
-        <div className="dash-note ld-empty">
+        <div className="dash-note ldr-empty">
           {qNorm
             ? "No multi-list name matches that filter."
             : `No name is on ${data.multi_min_lists} or more lists at this as-of.`}
         </div>
       ) : (
-        <div className="ld-scroll">
-          <table className="ld-table" aria-label="On several lists">
+        <div className="ldr-scroll">
+          <table className="ldr-table" aria-label="On several lists">
             <thead>
               <tr>
                 <SortTh col="ticker" label="Name" title="Sort by ticker" sort={sort} onSort={onSort} num={false} />
@@ -392,15 +392,15 @@ function Several({
                   <tr key={n.security_id}>
                     <NameCell ticker={n.ticker} name={n.name} cards={n.cards} onSelect={onSelect} />
                     <td>
-                      <span className="ld-matrix" data-testid="ld-matrix">
+                      <span className="ldr-matrix" data-testid="ldr-matrix">
                         {LISTS.map((meta) =>
                           on.has(meta.key) ? (
-                            <span key={meta.key} className="ld-slot on" title={meta.label}>
-                              <span className="ld-list-chip">{meta.chip}</span>
-                              <span className="ld-slot-fig">{slotFig(meta.key, n)}</span>
+                            <span key={meta.key} className="ldr-slot on" title={meta.label}>
+                              <span className="ldr-list-chip">{meta.chip}</span>
+                              <span className="ldr-slot-fig">{slotFig(meta.key, n)}</span>
                             </span>
                           ) : (
-                            <span key={meta.key} className="ld-slot off" aria-hidden="true">
+                            <span key={meta.key} className="ldr-slot off" aria-hidden="true">
                               ·
                             </span>
                           ),
@@ -464,8 +464,8 @@ function Lists({
   const meta = listMeta(tab);
   const isVolume = tab === "volume";
   return (
-    <Section id="ld-sec-lists" title="Lists" rule="One tab per list; a name can be on several.">
-      <div className="ld-tabs" role="tablist" aria-label="Lists">
+    <Section id="ldr-sec-lists" title="Lists" rule="One tab per list; a name can be on several.">
+      <div className="ldr-tabs" role="tablist" aria-label="Lists">
         {LISTS.map((l) => {
           const n = data.lists.find((x) => x.key === l.key)?.security_ids.length ?? 0;
           return (
@@ -473,29 +473,29 @@ function Lists({
               key={l.key}
               type="button"
               role="tab"
-              id={`ld-tab-${l.key}`}
+              id={`ldr-tab-${l.key}`}
               aria-selected={tab === l.key}
-              aria-controls="ld-tabpanel"
-              className={`ld-tab${tab === l.key ? " on" : ""}`}
+              aria-controls="ldr-tabpanel"
+              className={`ldr-tab${tab === l.key ? " on" : ""}`}
               onClick={() => setTab(l.key)}
             >
               {l.label}
-              <span className="ld-tab-n">{n}</span>
+              <span className="ldr-tab-n">{n}</span>
             </button>
           );
         })}
       </div>
-      <div role="tabpanel" id="ld-tabpanel" aria-labelledby={`ld-tab-${tab}`}>
-        <div className="dash-note ld-rule">
+      <div role="tabpanel" id="ldr-tabpanel" aria-labelledby={`ldr-tab-${tab}`}>
+        <div className="dash-note ldr-rule">
           {listRule(tab, data)} {list ? `${plural(list.no_reading, "company", "companies")} had no reading.` : ""}
         </div>
         {names.length === 0 ? (
-          <div className="dash-note ld-empty">
+          <div className="dash-note ldr-empty">
             {qNorm ? "No name on this list matches that filter." : "No names on this list at this as-of."}
           </div>
         ) : (
-          <div className="ld-scroll">
-            <table className="ld-table" aria-label={meta.label}>
+          <div className="ldr-scroll">
+            <table className="ldr-table" aria-label={meta.label}>
               <thead>
                 <tr>
                   <SortTh col="ticker" label="Name" title="Sort by ticker" sort={sort} onSort={onSort} num={false} />
@@ -555,19 +555,19 @@ function InsiderGroups({
   const onSort = (c: GroupCol) => setSort((s) => nextSort(s, c, groupFirstDir));
   return (
     <Section
-      id="ld-sec-insider-groups"
+      id="ldr-sec-insider-groups"
       title="Insider clusters by group"
       count={groups.length}
       rule={`Groups where at least ${data.group_min_names} names had open-market insider buys in the last 30 days, with the share of the group's names that did. Each name shows buys/buyers; blue = ${data.cluster_min_buyers}+ buyers.`}
     >
-      <div className="ld-controls">
-        <div className="ld-seg-group" role="group" aria-label="Group by">
-          <span className="ld-seg-label">Group by</span>
+      <div className="ldr-controls">
+        <div className="ldr-seg-group" role="group" aria-label="Group by">
+          <span className="ldr-seg-label">Group by</span>
           {GROUP_BY_OPTIONS.map((o) => (
             <button
               key={o.value}
               type="button"
-              className={`ld-seg-btn${groupBy === o.value ? " on" : ""}`}
+              className={`ldr-seg-btn${groupBy === o.value ? " on" : ""}`}
               aria-pressed={groupBy === o.value}
               onClick={() => onGroupBy(o.value)}
             >
@@ -577,14 +577,14 @@ function InsiderGroups({
         </div>
       </div>
       {groups.length === 0 ? (
-        <div className="dash-note ld-empty">
+        <div className="dash-note ldr-empty">
           {qNorm
             ? "No insider group matches that filter."
             : `No group has ${data.group_min_names} or more names with insider buys at this as-of.`}
         </div>
       ) : (
-        <div className="ld-scroll">
-          <table className="ld-table" aria-label="Insider clusters by group">
+        <div className="ldr-scroll">
+          <table className="ldr-table" aria-label="Insider clusters by group">
             <thead>
               <tr>
                 <SortTh
@@ -604,40 +604,40 @@ function InsiderGroups({
             <tbody>
               {groups.map((g) => (
                 <tr key={g.key}>
-                  <td className="ld-label" title={groupLabel(g, view)}>
+                  <td className="ldr-label" title={groupLabel(g, view)}>
                     {groupLabel(g, view)}
                   </td>
-                  <td className="ld-num">
-                    <span className="ld-v">
+                  <td className="ldr-num">
+                    <span className="ldr-v">
                       {g.with_buys} of {g.names}
                     </span>
                     {g.no_insider_data > 0 && (
-                      <span className="ld-sub">{g.no_insider_data} without insider data</span>
+                      <span className="ldr-sub">{g.no_insider_data} without insider data</span>
                     )}
                     {g.flagged > 0 && (
-                      <span className="ld-sub" title="not counted in this group: a flagged price history">
+                      <span className="ldr-sub" title="not counted in this group: a flagged price history">
                         {g.flagged} left out
                       </span>
                     )}
                   </td>
-                  <td className="ld-num">
-                    <span className="ld-v">{pct(g.share)}</span>
+                  <td className="ldr-num">
+                    <span className="ldr-v">{pct(g.share)}</span>
                     <MiniBar pctVal={g.share * 100} />
                   </td>
-                  <td className="ld-num ld-v">{g.buys}</td>
+                  <td className="ldr-num ldr-v">{g.buys}</td>
                   <td>
-                    <span className="ld-members">
+                    <span className="ldr-members">
                       {g.members.map((m) => {
                         const first = m.cards[0];
                         return (
                           <button
                             key={m.security_id}
                             type="button"
-                            className="ld-member"
+                            className="ldr-member"
                             title={first ? `Open ${first.thesis_name} on ${first.ticker}${m.name ? ` (${m.name})` : ""}` : undefined}
                             onClick={() => first && onSelect(first.thesis_id, first.ticker)}
                           >
-                            <span className="ld-member-tk">{m.ticker}</span> <Insider n={m} />
+                            <span className="ldr-member-tk">{m.ticker}</span> <Insider n={m} />
                           </button>
                         );
                       })}
@@ -671,29 +671,29 @@ export default function Leaders({ asof, onSelectThesis }: DashboardProps) {
   const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   return (
-    <div className="ld">
-      <div className="ld-controls">
-        <label className="ld-check" title="Add Context and Bench memberships">
+    <div className="ldr">
+      <div className="ldr-controls">
+        <label className="ldr-check" title="Add Context and Bench memberships">
           <input type="checkbox" checked={includeSilent} onChange={(e) => setIncludeSilent(e.target.checked)} />
           Show Context and Bench
         </label>
         <input
           type="search"
-          className="ld-search"
+          className="ldr-search"
           aria-label="Filter ticker, company, or card"
           placeholder="Find ticker, company, or card…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <nav className="ld-jump" aria-label="Leaders sections">
-          <button type="button" className="ld-jump-btn" onClick={() => jump("ld-sec-several")}>
-            Several <span className="ld-jump-n">{data.several.length}</span>
+        <nav className="ldr-jump" aria-label="Leaders sections">
+          <button type="button" className="ldr-jump-btn" onClick={() => jump("ldr-sec-several")}>
+            Several <span className="ldr-jump-n">{data.several.length}</span>
           </button>
-          <button type="button" className="ld-jump-btn" onClick={() => jump("ld-sec-lists")}>
+          <button type="button" className="ldr-jump-btn" onClick={() => jump("ldr-sec-lists")}>
             Lists
           </button>
-          <button type="button" className="ld-jump-btn" onClick={() => jump("ld-sec-insider-groups")}>
-            Insider groups <span className="ld-jump-n">{data.insider_groups.length}</span>
+          <button type="button" className="ldr-jump-btn" onClick={() => jump("ldr-sec-insider-groups")}>
+            Insider groups <span className="ldr-jump-n">{data.insider_groups.length}</span>
           </button>
         </nav>
         {q.isFetching && (
@@ -709,17 +709,17 @@ export default function Leaders({ asof, onSelectThesis }: DashboardProps) {
       <Lists data={data} qNorm={qNorm} onSelect={onSelectThesis} />
       <InsiderGroups data={data} groupBy={groupBy} qNorm={qNorm} onGroupBy={setGroupBy} onSelect={onSelectThesis} />
 
-      <div className="ld-foot">
-        <div className="dash-note ld-work">{workLine(data)}</div>
-        <div className="dash-note ld-work">{noReadingLine(data)}</div>
+      <div className="ldr-foot">
+        <div className="dash-note ldr-work">{workLine(data)}</div>
+        <div className="dash-note ldr-work">{noReadingLine(data)}</div>
         <FlaggedNote flagged={data.flagged} />
         {data.roster_fallback_cards > 0 && (
-          <div className="dash-note ld-work">
+          <div className="dash-note ldr-work">
             Today's roster stands in for {plural(data.roster_fallback_cards, "card", "cards")}: rosters are
             point-in-time only from {fmtDay(ROSTER_PIT_FROM)}.
           </div>
         )}
-        <div className="dash-note ld-legend">
+        <div className="dash-note ldr-legend">
           End-of-day readings from the Cockpit's own display signals, one row per company with a chip per card; none
           feeds a call. A company a member gave no reading is not on that list and is counted above. Click a name or a
           card to open it in the Cockpit.

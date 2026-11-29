@@ -70,23 +70,9 @@
 .ni-bench.spy { stroke: var(--ni-spy); stroke-dasharray: 4 3; }
 .ni-bench.iwm { stroke: var(--ni-iwm); stroke-dasharray: 1.5 2.5; }
 .ni-base { stroke: var(--line-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
-line.ni-gridline { stroke: var(--line); stroke-width: 0.85; }
 .ni-created { stroke: var(--txt-3); stroke-width: 1; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; }
 
 .ni-big-chart { display: flex; flex-direction: column; gap: 3px; max-width: 1180px; }
-.ni-big, .ni-strip { display: block; width: 100%; height: auto; }
-.ni-axis { font-family: var(--mono); font-size: 9.5px; fill: var(--txt-3); }
-.ni-created-label { fill: var(--txt-2); }
-.ni-hover { stroke: var(--txt-3); stroke-width: 1; stroke-dasharray: 2 2; pointer-events: none; }
-.ni-hdot { stroke: var(--bg); stroke-width: 1; pointer-events: none; }
-.ni-hdot.idx { fill: var(--txt); }
-.ni-hdot.idx.pos { fill: var(--pos); }
-.ni-hdot.idx.neg { fill: var(--neg); }
-.ni-hdot.spy { fill: var(--leader); }
-.ni-hdot.iwm { fill: var(--activist); }
-.ni-hit { fill: transparent; cursor: crosshair; }
-.ni-bar { fill: var(--line-2); }
-.ni-bar.on { fill: var(--leader); }
 .ni-readout-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .ni-readout, .ni-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .ni-readout { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); min-height: 16px; font-variant-numeric: tabular-nums; }

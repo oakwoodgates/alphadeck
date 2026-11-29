@@ -152,7 +152,7 @@ const tickers = (table: string) =>
   within(screen.getByRole("table", { name: table }))
     .getAllByRole("row")
     .slice(1)
-    .map((r) => r.querySelector(".ld-tk")?.textContent);
+    .map((r) => r.querySelector(".ldr-tk")?.textContent);
 
 beforeEach(() => {
   h.useLeaders.mockReset();
@@ -171,7 +171,7 @@ describe("Leaders — the sections", () => {
     renderPage();
     expect(tickers("On several lists")).toEqual(["AAA", "BBB"]);
     const aaa = within(screen.getByRole("table", { name: "On several lists" })).getAllByRole("row")[1];
-    expect(within(aaa).getByText("52w high")).toHaveClass("ld-list-chip");
+    expect(within(aaa).getByText("52w high")).toHaveClass("ldr-list-chip");
     expect(within(aaa).getByText("RS")).toBeInTheDocument();
     expect(within(aaa).getByText("volume")).toBeInTheDocument();
     expect(within(aaa).getByText("AAA Corp")).toBeInTheDocument();
@@ -259,7 +259,7 @@ describe("Leaders — the list tabs", () => {
     expect(tickers("Insider buying")).toEqual(["BBB", "DDD"]);
     const table = screen.getByRole("table", { name: "Insider buying" });
     expect(within(table).getByRole("columnheader", { name: /Buys\/buyers 30d/ })).toBeInTheDocument();
-    expect(within(table).getByText("3/2")).toHaveClass("ld-ins", "cluster");
+    expect(within(table).getByText("3/2")).toHaveClass("ldr-ins", "cluster");
     expect(within(table).getByText("1/1")).not.toHaveClass("cluster");
 
     await userEvent.click(screen.getByRole("tab", { name: /RS leader/ }));
@@ -355,8 +355,8 @@ describe("Leaders — a flagged price history", () => {
     expect(note.closest("details")).toHaveAttribute("open");
     expect((screen.getByText("RBOT").closest("li") as HTMLElement).textContent).toBe(`RBOT ${MIXED}`);
     // never on a list: the server keeps it off, so no list row carries it
-    expect(document.querySelectorAll("tr .ld-tk")).not.toHaveLength(0);
-    expect([...document.querySelectorAll("tr .ld-tk")].map((e) => e.textContent)).not.toContain("RBOT");
+    expect(document.querySelectorAll("tr .ldr-tk")).not.toHaveLength(0);
+    expect([...document.querySelectorAll("tr .ldr-tk")].map((e) => e.textContent)).not.toContain("RBOT");
   });
 
   it("an insider group counts the names it left out", () => {
@@ -379,17 +379,17 @@ describe("Leaders — a flagged price history", () => {
     const { container } = renderPage();
 
     // Aligned 5-slot confluence matrix in On several lists surfaces inline figures (including leader-blue cluster)
-    const matrices = screen.getAllByTestId("ld-matrix");
+    const matrices = screen.getAllByTestId("ldr-matrix");
     expect(matrices).toHaveLength(2);
-    expect(matrices[0].querySelectorAll(".ld-slot")).toHaveLength(5);
+    expect(matrices[0].querySelectorAll(".ldr-slot")).toHaveLength(5);
     expect(matrices[0]).toHaveTextContent("2.40×");
-    expect(matrices[1].querySelector(".ld-ins.cluster")).toHaveTextContent("3/2");
+    expect(matrices[1].querySelector(".ldr-ins.cluster")).toHaveTextContent("3/2");
 
     // Near 52w high surfaces high_52w dollar price and neutral magnitude bars, plus +N lists confluence cue
     const nearTable = screen.getByRole("table", { name: "Near 52w high" });
     expect(nearTable).toHaveTextContent("$40.00");
     expect(nearTable).toHaveTextContent("+2 lists");
-    expect(container.querySelectorAll(".ld-mbar").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll(".ldr-mbar").length).toBeGreaterThan(0);
 
     // Search filters across all three sections
     await user.type(screen.getByRole("searchbox", { name: "Filter ticker, company, or card" }), "bbb");

@@ -8,164 +8,164 @@
    in the plain text color and Incubating in the grays, last; no badge, no chip color, no sound. Colors are the app's
    tokens only. On a phone the blocks stack and each table row stacks under its name. */
 
-.dd {
+.dg {
   display: flex;
   flex-direction: column;
   gap: 8px;
   max-width: 1100px;
   --dd-pos: color-mix(in srgb, var(--pos) 55%, var(--txt-3));
   --dd-neg: color-mix(in srgb, var(--neg) 55%, var(--txt-3));
-  /* the page's two tones, named once: used ONLY by the .dd-tone-accent / .dd-tone-warm rules below */
+  /* the page's two tones, named once: used ONLY by the .dg-tone-accent / .dg-tone-warm rules below */
   --dd-accent: var(--armed);
   --dd-warm: var(--warm);
 }
 
-.dd-framing { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--txt-3); max-width: 760px; }
-.dd-night { margin: 4px 0 0; font-size: 13px; color: var(--txt); }
-.dd-after { margin: 0; font-size: 11.5px; color: var(--txt-3); }
+.dg-framing { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--txt-3); max-width: 760px; }
+.dg-night { margin: 4px 0 0; font-size: 13px; color: var(--txt); }
+.dg-after { margin: 0; font-size: 11.5px; color: var(--txt-3); }
 
 /* morning orientation strip: strictly monochrome book counts + section jump buttons */
-.dd-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 7px 10px; margin-top: 2px; border: 1px solid var(--line); border-radius: 5px; background: color-mix(in srgb, var(--panel) 65%, transparent); }
-.dd-strip-book { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 11px; color: var(--txt-3); font-family: var(--mono); font-variant-numeric: tabular-nums; }
-.dd-strip-kv strong { font-weight: 700; color: var(--txt-2); }
-.dd-strip-kv.is-muted strong { color: var(--txt-3); font-weight: 600; }
-.dd-book-bar { display: inline-flex; width: 72px; height: 4px; gap: 1px; border-radius: 2px; overflow: hidden; background: var(--line); vertical-align: middle; }
-.dd-book-seg { height: 100%; }
-.dd-book-seg.seg-a { background: var(--txt-2); }
-.dd-book-seg.seg-m { background: color-mix(in srgb, var(--txt-2) 65%, var(--txt-3)); }
-.dd-book-seg.seg-w { background: var(--txt-3); }
-.dd-book-seg.seg-i { background: var(--line-2); }
-.dd-jump { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.dd-jump-btn { font: inherit; font-size: 11px; display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 7px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--txt-2); cursor: pointer; }
-.dd-jump-btn:hover { background: var(--panel-2); border-color: var(--line-2); color: var(--txt); }
-.dd-jump-btn.is-zero { color: var(--txt-4); border-color: color-mix(in srgb, var(--line) 65%, transparent); }
-.dd-jump-btn.is-zero:hover { color: var(--txt-3); }
-.dd-jump-n { font-family: var(--mono); font-size: 10px; color: var(--txt-3); font-variant-numeric: tabular-nums; }
-.dd-jump-btn.is-zero .dd-jump-n { color: var(--txt-4); }
+.dg-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 7px 10px; margin-top: 2px; border: 1px solid var(--line); border-radius: 5px; background: color-mix(in srgb, var(--panel) 65%, transparent); }
+.dg-strip-book { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 11px; color: var(--txt-3); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.dg-strip-kv strong { font-weight: 700; color: var(--txt-2); }
+.dg-strip-kv.is-muted strong { color: var(--txt-3); font-weight: 600; }
+.dg-book-bar { display: inline-flex; width: 72px; height: 4px; gap: 1px; border-radius: 2px; overflow: hidden; background: var(--line); vertical-align: middle; }
+.dg-book-seg { height: 100%; }
+.dg-book-seg.seg-a { background: var(--txt-2); }
+.dg-book-seg.seg-m { background: color-mix(in srgb, var(--txt-2) 65%, var(--txt-3)); }
+.dg-book-seg.seg-w { background: var(--txt-3); }
+.dg-book-seg.seg-i { background: var(--line-2); }
+.dg-jump { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.dg-jump-btn { font: inherit; font-size: 11px; display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 7px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--txt-2); cursor: pointer; }
+.dg-jump-btn:hover { background: var(--panel-2); border-color: var(--line-2); color: var(--txt); }
+.dg-jump-btn.is-zero { color: var(--txt-4); border-color: color-mix(in srgb, var(--line) 65%, transparent); }
+.dg-jump-btn.is-zero:hover { color: var(--txt-3); }
+.dg-jump-n { font-family: var(--mono); font-size: 10px; color: var(--txt-3); font-variant-numeric: tabular-nums; }
+.dg-jump-btn.is-zero .dg-jump-n { color: var(--txt-4); }
 
 /* a section: a hairline header with its title (a link to the full page) and its count */
-.dd-sec { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
-.dd-h { margin: 0 0 2px; font-size: 10px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: var(--txt-3); display: flex; align-items: baseline; gap: 0; }
-.dd-h::after { content: ""; flex: 1; height: 1px; background: var(--line); margin-left: 8px; order: 5; align-self: center; }
-.dd-title { color: var(--txt-2); text-decoration: none; }
-a.dd-title:hover { color: var(--txt); }
-.dd-ct { font-family: var(--mono); font-weight: 400; letter-spacing: 0.02em; text-transform: none; color: var(--txt-3); white-space: pre; }
-.dd-side { margin-left: 12px; font-weight: 400; letter-spacing: 0.04em; text-transform: none; font-size: 10.5px; color: var(--txt-4); text-decoration: none; order: 6; }
-.dd-side:hover { color: var(--txt-2); }
-.dd-side + .dd-side { margin-left: 8px; }
-.dd-empty { margin: 0; font-size: 12px; color: var(--txt-3); }
-.dd-note { margin: 0; font-size: 11px; color: var(--txt-3); }
-.dd-gray { color: var(--txt-3); }
+.dg-sec { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.dg-h { margin: 0 0 2px; font-size: 10px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: var(--txt-3); display: flex; align-items: baseline; gap: 0; }
+.dg-h::after { content: ""; flex: 1; height: 1px; background: var(--line); margin-left: 8px; order: 5; align-self: center; }
+.dg-title { color: var(--txt-2); text-decoration: none; }
+a.dg-title:hover { color: var(--txt); }
+.dg-ct { font-family: var(--mono); font-weight: 400; letter-spacing: 0.02em; text-transform: none; color: var(--txt-3); white-space: pre; }
+.dg-side { margin-left: 12px; font-weight: 400; letter-spacing: 0.04em; text-transform: none; font-size: 10.5px; color: var(--txt-4); text-decoration: none; order: 6; }
+.dg-side:hover { color: var(--txt-2); }
+.dg-side + .dg-side { margin-left: 8px; }
+.dg-empty { margin: 0; font-size: 12px; color: var(--txt-3); }
+.dg-note { margin: 0; font-size: 11px; color: var(--txt-3); }
+.dg-gray { color: var(--txt-3); }
 
 /* section 1: a card block, its headline (the state move) beside its name, its lines under it */
-.dd-card { display: flex; flex-direction: column; gap: 1px; padding: 3px 0 5px; }
-.dd-card-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 0 6px; }
-.dd-cardname { font: inherit; font-size: 12.5px; color: var(--txt); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
-.dd-cardname:hover { text-decoration: underline; text-underline-offset: 2px; }
-.dd-move { font-size: 12px; color: var(--txt-2); }
-.dd-mark { margin-left: 2px; font-size: 9.5px; letter-spacing: 0.02em; color: var(--txt-4); border: 1px dashed var(--line-2); border-radius: 4px; padding: 0 5px; cursor: help; }
-.dd-lines { list-style: none; margin: 0; padding: 0; }
-.dd-li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
-.dd-line { font: inherit; font-size: 12px; display: grid; grid-template-columns: 64px 1fr; gap: 0 12px; align-items: baseline; padding: 2px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--txt-2); text-align: left; cursor: pointer; }
-.dd-line:hover { background: var(--panel); color: var(--txt); }
-.dd-line:focus-visible { outline: 1px solid var(--line-2); outline-offset: -1px; }
-.dd-tk { font-family: var(--mono); font-weight: 700; color: var(--txt-2); white-space: nowrap; }
-.dd-tk-btn { font-size: 11.5px; background: none; border: 0; padding: 0; cursor: pointer; }
-.dd-tk-btn:hover { color: var(--txt); }
-.dd-what { color: var(--txt-3); }
-.dd-line:hover .dd-what { color: var(--txt-2); }
-.dd-src { font-family: var(--mono); font-size: 10px; color: var(--txt-4); text-decoration: none; }
-a.dd-src:hover { color: var(--txt-2); text-decoration: underline; }
+.dg-card { display: flex; flex-direction: column; gap: 1px; padding: 3px 0 5px; }
+.dg-card-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 0 6px; }
+.dg-cardname { font: inherit; font-size: 12.5px; color: var(--txt); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.dg-cardname:hover { text-decoration: underline; text-underline-offset: 2px; }
+.dg-move { font-size: 12px; color: var(--txt-2); }
+.dg-mark { margin-left: 2px; font-size: 9.5px; letter-spacing: 0.02em; color: var(--txt-4); border: 1px dashed var(--line-2); border-radius: 4px; padding: 0 5px; cursor: help; }
+.dg-lines { list-style: none; margin: 0; padding: 0; }
+.dg-li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.dg-line { font: inherit; font-size: 12px; display: grid; grid-template-columns: 64px 1fr; gap: 0 12px; align-items: baseline; padding: 2px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--txt-2); text-align: left; cursor: pointer; }
+.dg-line:hover { background: var(--panel); color: var(--txt); }
+.dg-line:focus-visible { outline: 1px solid var(--line-2); outline-offset: -1px; }
+.dg-tk { font-family: var(--mono); font-weight: 700; color: var(--txt-2); white-space: nowrap; }
+.dg-tk-btn { font-size: 11.5px; background: none; border: 0; padding: 0; cursor: pointer; }
+.dg-tk-btn:hover { color: var(--txt); }
+.dg-what { color: var(--txt-3); }
+.dg-line:hover .dg-what { color: var(--txt-2); }
+.dg-src { font-family: var(--mono); font-size: 10px; color: var(--txt-4); text-decoration: none; }
+a.dg-src:hover { color: var(--txt-2); text-decoration: underline; }
 
 /* the fold: a card's routine churn as ONE quiet gray count line that opens in place (never a tone, never a badge) */
-.dd-fold { font: inherit; font-size: 11px; max-width: 100%; display: inline-flex; align-items: baseline; gap: 8px; padding: 2px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--txt-4); text-align: left; cursor: pointer; }
-.dd-fold:hover { background: var(--panel); color: var(--txt-3); }
-.dd-fold:focus-visible { outline: 1px solid var(--line-2); outline-offset: -1px; }
-.dd-fold-mark { font-family: var(--mono); width: 9px; text-align: center; }
+.dg-fold { font: inherit; font-size: 11px; max-width: 100%; display: inline-flex; align-items: baseline; gap: 8px; padding: 2px 6px; border: 0; border-radius: 4px; background: transparent; color: var(--txt-4); text-align: left; cursor: pointer; }
+.dg-fold:hover { background: var(--panel); color: var(--txt-3); }
+.dg-fold:focus-visible { outline: 1px solid var(--line-2); outline-offset: -1px; }
+.dg-fold-mark { font-family: var(--mono); width: 9px; text-align: center; }
 
 /* an Incubating card: the grays, last */
-.dd-card.tier-incubating .dd-cardname,
-.dd-card.tier-incubating .dd-move,
-.dd-card.tier-incubating .dd-tk,
-.dd-card.tier-incubating .dd-what { color: var(--txt-3); }
+.dg-card.tier-incubating .dg-cardname,
+.dg-card.tier-incubating .dg-move,
+.dg-card.tier-incubating .dg-tk,
+.dg-card.tier-incubating .dg-what { color: var(--txt-3); }
 
 /* THE TWO TONES. Only a line the server marks carries either (see the test that reads this sheet). */
-.dd .dd-tone-accent, .dd .dd-tone-accent .dd-what, .dd .dd-move.dd-tone-accent { color: var(--dd-accent); }
-.dd .dd-tone-warm, .dd .dd-tone-warm .dd-what, .dd .dd-move.dd-tone-warm { color: var(--dd-warm); }
+.dg .dg-tone-accent, .dg .dg-tone-accent .dg-what, .dg .dg-move.dg-tone-accent { color: var(--dd-accent); }
+.dg .dg-tone-warm, .dg .dg-tone-warm .dg-what, .dg .dg-move.dg-tone-warm { color: var(--dd-warm); }
 
-/* the sign tone: a signed return, nothing else (under .dd so it outranks the figure's own gray, whatever the order) */
-.dd .dd-pos { color: var(--dd-pos); }
-.dd .dd-neg { color: var(--dd-neg); }
+/* the sign tone: a signed return, nothing else (under .dg so it outranks the figure's own gray, whatever the order) */
+.dg .dg-pos { color: var(--dd-pos); }
+.dg .dg-neg { color: var(--dd-neg); }
 
 /* section 3: a due line is a date, a card, what it is */
-.dd-due-line { grid-template-columns: 162px minmax(120px, 220px) 1fr; }
-.dd-when { font-family: var(--mono); color: var(--txt-3); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
-.dd-due-pip { display: inline-block; width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--line-2); }
-.dd-due-entry_window .dd-due-pip { border-radius: 1px; background: var(--txt-2); }
-.dd-due-exit_by .dd-due-pip { border-radius: 1px; background: transparent; border: 1.5px solid var(--txt-2); box-sizing: border-box; }
-.dd-today .dd-when { color: var(--txt); font-weight: 600; }
-.dd-cardcol { color: var(--txt-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg-due-line { grid-template-columns: 162px minmax(120px, 220px) 1fr; }
+.dg-when { font-family: var(--mono); color: var(--txt-3); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.dg-due-pip { display: inline-block; width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--line-2); }
+.dg-due-entry_window .dg-due-pip { border-radius: 1px; background: var(--txt-2); }
+.dg-due-exit_by .dg-due-pip { border-radius: 1px; background: transparent; border: 1.5px solid var(--txt-2); box-sizing: border-box; }
+.dg-today .dg-when { color: var(--txt); font-weight: 600; }
+.dg-cardcol { color: var(--txt-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* sections 2 and 5: the short tables */
-.dd-scroll { overflow-x: auto; border-top: 1px solid var(--line); }
-table.dd-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11.5px; font-variant-numeric: tabular-nums; }
-table.dd-table th { text-align: left; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--txt-3); font-weight: 600; padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line-2); white-space: nowrap; vertical-align: bottom; }
-table.dd-table td { padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--txt-3); font-family: var(--mono); }
-table.dd-table tbody tr:hover td { background: color-mix(in srgb, var(--panel) 60%, transparent); }
-table.dd-table tbody tr.dd-tape-split td { border-top: 1px dashed var(--line-2); padding-top: 7px; }
-table.dd-table .dd-num { text-align: right; }
-.dd-card-td { min-width: 150px; max-width: 240px; }
-.dd-fig { color: var(--txt-2); }
-.dd-fig.dd-gray { color: var(--txt-3); }
-.dd-em { color: var(--txt); font-weight: 600; }
-.dd-sub { display: block; font-size: 10px; color: var(--txt-3); opacity: 0.85; }
-td .dd-sub, .dd-chips .dd-sub { white-space: normal; }
-.dd-help { cursor: help; border-bottom: 1px dotted var(--txt-4); }
-.dd-kill-btn { font: inherit; color: var(--txt-2); background: none; border: 0; border-bottom: 1px dotted var(--txt-3); padding: 0; cursor: pointer; text-align: left; }
-.dd-kill-btn:hover { color: var(--txt); border-bottom-color: var(--txt-2); }
-.dd-kill-list { list-style: disc; margin: 4px 0 0; padding-left: 14px; font-family: inherit; font-size: 10.5px; line-height: 1.45; color: var(--txt-2); max-width: 280px; white-space: normal; }
-.dd-ret-bar { position: relative; display: block; width: 64px; height: 4px; margin: 3px 0 2px auto; background: var(--panel-2); border-radius: 2px; overflow: visible; }
-.dd-ret-zero { position: absolute; left: 50%; top: -1px; bottom: -1px; width: 1px; background: var(--line-2); }
-.dd-ret-fill { position: absolute; top: 0; bottom: 0; border-radius: 1px; background: color-mix(in srgb, var(--txt-3) 65%, transparent); }
-.dd-ret-fill.is-up { background: color-mix(in srgb, var(--txt-2) 55%, transparent); }
-.dd-ret-bench { position: absolute; top: -2px; bottom: -2px; width: 1.5px; background: var(--txt-3); transform: translateX(-50%); }
-.dd-check { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--txt-3); cursor: pointer; align-self: flex-start; }
-.dd-check input { accent-color: var(--txt-3); }
-.dd-n { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); }
+.dg-scroll { overflow-x: auto; border-top: 1px solid var(--line); }
+table.dg-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+table.dg-table th { text-align: left; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--txt-3); font-weight: 600; padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line-2); white-space: nowrap; vertical-align: bottom; }
+table.dg-table td { padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--txt-3); font-family: var(--mono); }
+table.dg-table tbody tr:hover td { background: color-mix(in srgb, var(--panel) 60%, transparent); }
+table.dg-table tbody tr.dg-tape-split td { border-top: 1px dashed var(--line-2); padding-top: 7px; }
+table.dg-table .dg-num { text-align: right; }
+.dg-card-td { min-width: 150px; max-width: 240px; }
+.dg-fig { color: var(--txt-2); }
+.dg-fig.dg-gray { color: var(--txt-3); }
+.dg-em { color: var(--txt); font-weight: 600; }
+.dg-sub { display: block; font-size: 10px; color: var(--txt-3); opacity: 0.85; }
+td .dg-sub, .dg-chips .dg-sub { white-space: normal; }
+.dg-help { cursor: help; border-bottom: 1px dotted var(--txt-4); }
+.dg-kill-btn { font: inherit; color: var(--txt-2); background: none; border: 0; border-bottom: 1px dotted var(--txt-3); padding: 0; cursor: pointer; text-align: left; }
+.dg-kill-btn:hover { color: var(--txt); border-bottom-color: var(--txt-2); }
+.dg-kill-list { list-style: disc; margin: 4px 0 0; padding-left: 14px; font-family: inherit; font-size: 10.5px; line-height: 1.45; color: var(--txt-2); max-width: 280px; white-space: normal; }
+.dg-ret-bar { position: relative; display: block; width: 64px; height: 4px; margin: 3px 0 2px auto; background: var(--panel-2); border-radius: 2px; overflow: visible; }
+.dg-ret-zero { position: absolute; left: 50%; top: -1px; bottom: -1px; width: 1px; background: var(--line-2); }
+.dg-ret-fill { position: absolute; top: 0; bottom: 0; border-radius: 1px; background: color-mix(in srgb, var(--txt-3) 65%, transparent); }
+.dg-ret-fill.is-up { background: color-mix(in srgb, var(--txt-2) 55%, transparent); }
+.dg-ret-bench { position: absolute; top: -2px; bottom: -2px; width: 1.5px; background: var(--txt-3); transform: translateX(-50%); }
+.dg-check { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--txt-3); cursor: pointer; align-self: flex-start; }
+.dg-check input { accent-color: var(--txt-3); }
+.dg-n { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); }
 
 /* section 4: a buy is two short lines */
-.dd-buys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.dd-buy { padding: 5px 6px; border-bottom: 1px solid var(--line); }
-.dd-buy-main { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: 12px; color: var(--txt-2); }
-.dd-buy-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; font-size: 11px; color: var(--txt-3); margin-top: 1px; }
-.dd-chips { display: inline-flex; flex-wrap: wrap; gap: 0 8px; }
-.dd-chip { font: inherit; font-size: 11px; color: var(--txt-3); background: none; border: 0; border-bottom: 1px solid var(--line-2); padding: 0; cursor: pointer; }
-.dd-chip:hover { color: var(--txt-2); }
-.dd-size-wrap { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
-.dd-size { font-family: var(--mono); color: var(--txt-2); }
-.dd-size-bar { display: inline-block; width: 56px; height: 4px; border-radius: 2px; background: var(--panel-2); overflow: hidden; }
-.dd-size-fill { display: block; height: 100%; background: var(--line-2); border-radius: 2px; }
-.dd-word { color: var(--txt-2); cursor: help; }
-.dd-cluster-btn { font: inherit; background: none; border: 0; border-bottom: 1px dotted var(--txt-3); padding: 0; cursor: pointer; }
-.dd-cluster-btn:hover { color: var(--txt); }
-.dd-cluster-list { list-style: none; margin: 3px 0 0; padding: 2px 0 0 12px; border-left: 1px solid var(--line-2); font-size: 10.5px; color: var(--txt-3); display: flex; flex-direction: column; gap: 1px; }
+.dg-buys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.dg-buy { padding: 5px 6px; border-bottom: 1px solid var(--line); }
+.dg-buy-main { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: 12px; color: var(--txt-2); }
+.dg-buy-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; font-size: 11px; color: var(--txt-3); margin-top: 1px; }
+.dg-chips { display: inline-flex; flex-wrap: wrap; gap: 0 8px; }
+.dg-chip { font: inherit; font-size: 11px; color: var(--txt-3); background: none; border: 0; border-bottom: 1px solid var(--line-2); padding: 0; cursor: pointer; }
+.dg-chip:hover { color: var(--txt-2); }
+.dg-size-wrap { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.dg-size { font-family: var(--mono); color: var(--txt-2); }
+.dg-size-bar { display: inline-block; width: 56px; height: 4px; border-radius: 2px; background: var(--panel-2); overflow: hidden; }
+.dg-size-fill { display: block; height: 100%; background: var(--line-2); border-radius: 2px; }
+.dg-word { color: var(--txt-2); cursor: help; }
+.dg-cluster-btn { font: inherit; background: none; border: 0; border-bottom: 1px dotted var(--txt-3); padding: 0; cursor: pointer; }
+.dg-cluster-btn:hover { color: var(--txt); }
+.dg-cluster-list { list-style: none; margin: 3px 0 0; padding: 2px 0 0 12px; border-left: 1px solid var(--line-2); font-size: 10.5px; color: var(--txt-3); display: flex; flex-direction: column; gap: 1px; }
 
 /* section 6: one quiet line */
-.dd-forming { margin: 0; font-size: 12px; color: var(--txt-2); }
+.dg-forming { margin: 0; font-size: 12px; color: var(--txt-2); }
 
 /* the foot: what the page rests on, then what it cannot say */
-.dd-foot { display: flex; flex-direction: column; gap: 2px; margin-top: 14px; }
-.dd-work { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); }
-.dd-limits { margin: 4px 0 0; padding-left: 16px; font-size: 10.5px; line-height: 1.5; color: var(--txt-4); max-width: 1000px; }
+.dg-foot { display: flex; flex-direction: column; gap: 2px; margin-top: 14px; }
+.dg-work { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); }
+.dg-limits { margin: 4px 0 0; padding-left: 16px; font-size: 10.5px; line-height: 1.5; color: var(--txt-4); max-width: 1000px; }
 
 @media (max-width: 720px) {
-  .dd-line, .dd-due-line { grid-template-columns: 1fr; gap: 1px; }
-  .dd-scroll { overflow-x: visible; }
-  table.dd-table, table.dd-table tbody, table.dd-table tr, table.dd-table td { display: block; width: 100%; }
-  table.dd-table thead { display: none; }
-  table.dd-table tr { padding: 5px 0; border-bottom: 1px solid var(--line); }
-  table.dd-table td { border: 0; padding: 1px 0; text-align: left; }
-  table.dd-table td::before { content: attr(data-label); display: inline-block; min-width: 92px; font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--txt-4); }
-  table.dd-table td.dd-num { text-align: left; }
-  .dd-card-td { max-width: none; }
+  .dg-line, .dg-due-line { grid-template-columns: 1fr; gap: 1px; }
+  .dg-scroll { overflow-x: visible; }
+  table.dg-table, table.dg-table tbody, table.dg-table tr, table.dg-table td { display: block; width: 100%; }
+  table.dg-table thead { display: none; }
+  table.dg-table tr { padding: 5px 0; border-bottom: 1px solid var(--line); }
+  table.dg-table td { border: 0; padding: 1px 0; text-align: left; }
+  table.dg-table td::before { content: attr(data-label); display: inline-block; min-width: 92px; font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--txt-4); }
+  table.dg-table td.dg-num { text-align: left; }
+  .dg-card-td { max-width: none; }
 }

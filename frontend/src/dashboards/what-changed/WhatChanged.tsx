@@ -49,8 +49,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function StateWord({ state }: { state: string | null }) {
-  if (!state) return <span className="wc-st">—</span>;
-  return <span className={`wc-st ${STATE_CLS[state] ?? ""}`}>{STATE_LABEL[state] ?? state}</span>;
+  if (!state) return <span className="wch-st">—</span>;
+  return <span className={`wch-st ${STATE_CLS[state] ?? ""}`}>{STATE_LABEL[state] ?? state}</span>;
 }
 
 /** label · kind · event date: what a trigger line names after its verb */
@@ -79,7 +79,7 @@ function What({ item }: { item: Item }) {
     case "state":
       return (
         <>
-          <StateWord state={item.from_state} /> <span className="wc-arrow">→</span>{" "}
+          <StateWord state={item.from_state} /> <span className="wch-arrow">→</span>{" "}
           <StateWord state={item.to_state} />
         </>
       );
@@ -103,7 +103,7 @@ function What({ item }: { item: Item }) {
       return (
         <>
           re-dated · {redated(item)} · {fmtDate(item.previous_on)}{" "}
-          <span className="wc-arrow">→</span> {fmtDate(item.on)}
+          <span className="wch-arrow">→</span> {fmtDate(item.on)}
         </>
       );
     case "entry_window":
@@ -121,7 +121,7 @@ function What({ item }: { item: Item }) {
 
 function ReconstructedTag() {
   return (
-    <span className="wc-tag" title={RECONSTRUCTED_TITLE}>
+    <span className="wch-tag" title={RECONSTRUCTED_TITLE}>
       reconstructed
     </span>
   );
@@ -142,33 +142,33 @@ function Line({
   const open = () => (nameKey ? onSelect(item.thesis_id, nameKey) : onSelect(item.thesis_id));
   const src = item.source;
   return (
-    <li className="wc-li">
+    <li className="wch-li">
       <button
         type="button"
         // a re-dated trigger is still firing: quieter than a fired / no-longer-firing line (WB#3)
-        className={`wc-line${showCard ? "" : " in-card"}${item.change === "trigger_redated" ? " wc-redated" : ""}`}
+        className={`wch-line${showCard ? "" : " in-card"}${item.change === "trigger_redated" ? " wch-redated" : ""}`}
         title={`Open ${item.thesis_name}${item.ticker ? ` on ${item.ticker}` : ""}`}
         onClick={open}
       >
-        {showCard && <span className="wc-card">{item.thesis_name}</span>}
+        {showCard && <span className="wch-card">{item.thesis_name}</span>}
         <span
-          className="wc-tk"
+          className="wch-tk"
           title={item.security_id && !item.ticker ? item.security_id : undefined}
         >
           {item.security_id ? (item.ticker ?? "—") : ""}
         </span>
-        <span className="wc-what">
+        <span className="wch-what">
           <What item={item} />
           {showCard && item.reconstructed && <ReconstructedTag />}
         </span>
       </button>
       {src &&
         (src.url ? (
-          <ExternalLink className="wc-src" href={src.url}>
+          <ExternalLink className="wch-src" href={src.url}>
             {src.source} {src.ref}
           </ExternalLink>
         ) : (
-          <span className="wc-src">
+          <span className="wch-src">
             {src.source} {src.ref}
           </span>
         ))}
@@ -185,12 +185,12 @@ function BySection({ items, onSelect }: ListProps) {
         const rows = items.filter((i) => i.section === key);
         if (rows.length === 0) return null; // only what moved renders (honest loudness, WB#3)
         return (
-          <section className="wc-sec" key={key} aria-label={label}>
-            <h2 className="wc-h">
+          <section className="wch-sec" key={key} aria-label={label}>
+            <h2 className="wch-h">
               {label}
-              <span className="wc-ct"> · {rows.length}</span>
+              <span className="wch-ct"> · {rows.length}</span>
             </h2>
-            <ul className="wc-list">
+            <ul className="wch-list">
               {rows.map((i, n) => (
                 <Line key={n} item={i} showCard onSelect={onSelect} />
               ))}
@@ -248,15 +248,15 @@ function ByCard({ items, onSelect, armedFirst }: ListProps & { armedFirst: boole
   return (
     <>
       {groupByCard(items, armedFirst).map((g) => (
-        <section className="wc-sec" key={g.thesis_id} aria-label={g.thesis_name}>
-          <h2 className="wc-h wc-cardh">
-            <button type="button" className="wc-cardname" onClick={() => onSelect(g.thesis_id)}>
+        <section className="wch-sec" key={g.thesis_id} aria-label={g.thesis_name}>
+          <h2 className="wch-h wch-cardh">
+            <button type="button" className="wch-cardname" onClick={() => onSelect(g.thesis_id)}>
               {g.thesis_name}
             </button>
-            <span className="wc-ct"> · {g.items.length}</span>
+            <span className="wch-ct"> · {g.items.length}</span>
             {g.reconstructed && <ReconstructedTag />}
           </h2>
-          <ul className="wc-list">
+          <ul className="wch-list">
             {g.items.map((i, n) => (
               <Line key={n} item={i} showCard={false} onSelect={onSelect} />
             ))}
@@ -295,29 +295,29 @@ function SummaryStrip({
   if (counts.length === 0) return null;
 
   return (
-    <div className="wc-summary" data-testid="wc-summary">
-      <div className="wc-sum-pills" role="group" aria-label="Sections">
+    <div className="wch-summary" data-testid="wch-summary">
+      <div className="wch-sum-pills" role="group" aria-label="Sections">
         {counts.map((s) => {
           const on = activeSection === s.key;
           return (
             <button
               key={s.key}
               type="button"
-              className={`wc-sum-pill${on ? " on" : ""}`}
+              className={`wch-sum-pill${on ? " on" : ""}`}
               aria-pressed={on}
               title={on ? "Show all sections" : `Show only ${s.label}`}
               onClick={() => onPickSection(on ? null : s.key)}
             >
-              {s.label} <span className="wc-sum-n">{s.count}</span>
+              {s.label} <span className="wch-sum-n">{s.count}</span>
             </button>
           );
         })}
       </div>
       {transitions.length > 0 && (
-        <div className="wc-sum-moves" aria-label="Net column moves">
-          <span className="wc-sum-lbl">Net moves</span>
+        <div className="wch-sum-moves" aria-label="Net column moves">
+          <span className="wch-sum-lbl">Net moves</span>
           {transitions.map((t) => (
-            <span key={t.st} className="wc-sum-mv">
+            <span key={t.st} className="wch-sum-mv">
               <StateWord state={t.st} /> {t.net > 0 ? `+${t.net}` : t.net}
             </span>
           ))}
@@ -337,7 +337,7 @@ function WorkLine({ data }: { data: WhatChangedOut }) {
   );
   if (!data.latest) {
     return (
-      <div className="dash-note wc-work">
+      <div className="dash-note wch-work">
         {plural(data.live_cards, "live card", "live cards")} · no recorded call yet
       </div>
     );
@@ -346,7 +346,7 @@ function WorkLine({ data }: { data: WhatChangedOut }) {
     ? `${fmtDate(data.baseline)} → ${fmtDate(data.latest)}`
     : `the record begins ${fmtDate(data.latest)}`;
   return (
-    <div className="dash-note wc-work" title={LIMIT_TITLE}>
+    <div className="dash-note wch-work" title={LIMIT_TITLE}>
       {[
         nights,
         plural(data.live_cards, "live card", "live cards"),
@@ -419,9 +419,9 @@ export default function WhatChanged({ onSelectThesis }: DashboardProps) {
   };
 
   return (
-    <div className="wc">
-      <div className="wc-controls">
-        <div className="wc-seg" role="group" aria-label="Since">
+    <div className="wch">
+      <div className="wch-controls">
+        <div className="wch-seg" role="group" aria-label="Since">
           {SINCE.map((s) => (
             <button
               type="button"
@@ -438,7 +438,7 @@ export default function WhatChanged({ onSelectThesis }: DashboardProps) {
         {mode === "date" && (
           <input
             type="date"
-            className="wc-date"
+            className="wch-date"
             aria-label="Since date"
             value={picked ?? ""}
             min={range.min ?? undefined}
@@ -448,7 +448,7 @@ export default function WhatChanged({ onSelectThesis }: DashboardProps) {
             }}
           />
         )}
-        <div className="wc-seg" role="group" aria-label="Group by">
+        <div className="wch-seg" role="group" aria-label="Group by">
           <button
             type="button"
             aria-pressed={groupBy === "kind"}
@@ -469,7 +469,7 @@ export default function WhatChanged({ onSelectThesis }: DashboardProps) {
         {groupBy === "card" && allItems.length > 0 && (
           <button
             type="button"
-            className={`wc-chip${armedFirst ? " on" : ""}`}
+            className={`wch-chip${armedFirst ? " on" : ""}`}
             aria-pressed={armedFirst}
             onClick={() => setArmedFirst((v) => !v)}
           >
@@ -479,7 +479,7 @@ export default function WhatChanged({ onSelectThesis }: DashboardProps) {
         {allItems.length > 0 && (
           <input
             type="search"
-            className="wc-search"
+            className="wch-search"
             aria-label="Filter changes"
             placeholder="Filter card, ticker, or label"
             value={search}
@@ -489,7 +489,7 @@ export default function WhatChanged({ onSelectThesis }: DashboardProps) {
         {routineCount > 0 && (
           <button
             type="button"
-            className={`wc-chip${foldRoutine ? " on" : ""}`}
+            className={`wch-chip${foldRoutine ? " on" : ""}`}
             aria-pressed={foldRoutine}
             title="Fold routine churn (re-dated triggers, no-longer-firing triggers, new watch names)"
             onClick={() => setFoldOverride(!foldRoutine)}
@@ -500,7 +500,7 @@ export default function WhatChanged({ onSelectThesis }: DashboardProps) {
         {hasFilters && (
           <button
             type="button"
-            className="wc-clear"
+            className="wch-clear"
             onClick={() => {
               setSectionFilter(null);
               setSearch("");
@@ -515,16 +515,16 @@ export default function WhatChanged({ onSelectThesis }: DashboardProps) {
       {q.isLoading ? (
         <div className="dash-note">Loading…</div>
       ) : q.error || !data ? (
-        <div className="dash-note wc-error">{errorNote(q.error)}</div>
+        <div className="dash-note wch-error">{errorNote(q.error)}</div>
       ) : (
         <>
           <RecordStartNote empty={data.latest === null} />
           <WorkLine data={data} />
           <SummaryStrip items={allItems} activeSection={sectionFilter} onPickSection={setSectionFilter} />
           {data.items.length === 0 ? (
-            <div className="wc-quiet">{quietNote(data)}</div>
+            <div className="wch-quiet">{quietNote(data)}</div>
           ) : visibleItems.length === 0 ? (
-            <div className="wc-quiet">No changes match these filters.</div>
+            <div className="wch-quiet">No changes match these filters.</div>
           ) : groupBy === "kind" ? (
             <BySection items={visibleItems} onSelect={onSelectThesis} />
           ) : (

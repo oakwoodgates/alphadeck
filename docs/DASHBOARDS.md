@@ -190,6 +190,9 @@ A slug is lowercase letters, digits and `-`; the Python module swaps `-` for `_`
 - `backend/app/routers/dashboards/<slug>.py`: `router = APIRouter(prefix="/<slug>")`, GET only, its wire models
   beside it, not in `app/schemas_api.py`.
 - `backend/tests/dashboards/test_<slug>.py` and `docs/dashboards/<slug>.md`.
+- A stylesheet that scopes every rule under a class no other stylesheet or component uses. A page's CSS stays
+  loaded after the page closes, so an unscoped rule would leak into other screens, depending on visit order.
+  `frontend/src/dashboards/__tests__/stylesheetScope.test.ts` enforces it.
 
 No shared line to edit: the registry collects the folder, and `backend/app/routers/dashboards/__init__.py` mounts
 every module defining a module-level `router`, in sorted order; a module without one is skipped, and an import

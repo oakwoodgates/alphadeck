@@ -4,7 +4,7 @@
    four MUTED fills from the app's tokens (gray tones, with the issuance fill leaning a little blue), the lines are
    gray, nothing says "early" or "crowded". Colors are the app's tokens only. */
 
-.na {
+.na-page {
   --na-reports: color-mix(in srgb, var(--txt-2) 72%, var(--panel));
   --na-events: color-mix(in srgb, var(--warm) 50%, var(--txt-3));
   --na-issuance: color-mix(in srgb, var(--leader) 62%, var(--panel));

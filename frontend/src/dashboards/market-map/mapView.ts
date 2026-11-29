@@ -149,12 +149,12 @@ export function colorStep(value: number | null | undefined, window: WindowKey): 
   return Math.max(-4, Math.min(4, s)) || 0; // `|| 0` folds -0 into 0
 }
 
-/** The CSS class of a step (`market-map.css` mixes the app's --pos / --neg toward a neutral gray); `mm-c-none`
+/** The CSS class of a step (`market-map.css` mixes the app's --pos / --neg toward a neutral gray); `mmap-c-none`
  *  is the hatched no-reading tile, never the flat gray of a 0% move. */
 export function stepClass(step: number | null): string {
-  if (step == null) return "mm-c-none";
-  if (step === 0) return "mm-c-0";
-  return `mm-c-${step > 0 ? "p" : "n"}${Math.abs(step)}`;
+  if (step == null) return "mmap-c-none";
+  if (step === 0) return "mmap-c-0";
+  return `mmap-c-${step > 0 ? "p" : "n"}${Math.abs(step)}`;
 }
 
 /** The legend: the nine steps with the return each stands for in this window. */

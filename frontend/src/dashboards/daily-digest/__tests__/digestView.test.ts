@@ -140,8 +140,8 @@ describe("last night's words", () => {
   });
 
   it("turns the server's tone into a class and opens a name by its ticker, else its security id", () => {
-    expect(toneClass("accent")).toBe("dd-tone-accent");
-    expect(toneClass("warm")).toBe("dd-tone-warm");
+    expect(toneClass("accent")).toBe("dg-tone-accent");
+    expect(toneClass("warm")).toBe("dg-tone-warm");
     expect(toneClass(null)).toBe("");
     expect(nameKey(line())).toBe("AAA");
     expect(nameKey(line({ ticker: null }))).toBe(SEC_A);
@@ -255,7 +255,7 @@ describe("returns", () => {
     expect(signed(-0.5)).toBe("-0.50%");
     expect(signed(0)).toBe("0.00%");
     expect(signed(null)).toBe("—");
-    expect([signClass(1), signClass(-1), signClass(0), signClass(null)]).toEqual(["dd-pos", "dd-neg", "", ""]);
+    expect([signClass(1), signClass(-1), signClass(0), signClass(null)]).toEqual(["dg-pos", "dg-neg", "", ""]);
   });
 });
 
@@ -285,7 +285,7 @@ describe("positions' words", () => {
     expect(sinceFillFig({ ...base, status: "no_name", ret_pct: null, reason: "the position names no company" })).toMatchObject({ text: "—", sub: "the position names no company" });
     expect(sinceFillFig({ ...base, status: "flagged", ret_pct: null, reason: "mixed-scale price history" })).toMatchObject({ text: "—", sub: "left out: mixed-scale price history" });
     const ls = position().last_session;
-    expect(lastSessionFig(ls)).toMatchObject({ text: "+10.00%", sub: "IWM +0.96%", cls: "dd-pos" });
+    expect(lastSessionFig(ls)).toMatchObject({ text: "+10.00%", sub: "IWM +0.96%", cls: "dg-pos" });
     expect(lastSessionFig({ ...ls, status: "unpriced", ret_pct: null, reason: "no close on 2026-09-16" })).toMatchObject({ text: "—", sub: "no close on 2026-09-16" });
     expect(lastSessionFig({ ...ls, status: "flagged", ret_pct: null, reason: "mixed-scale price history" }).sub).toBe("left out: mixed-scale price history");
   });
@@ -387,7 +387,7 @@ describe("the tape's words and cut", () => {
   });
 
   it("words the move since the arm night against IWM, and why it is blank", () => {
-    expect(sinceArmFig(tapeRow())).toMatchObject({ text: "+6.12%", sub: "IWM +1.94%", cls: "dd-pos" });
+    expect(sinceArmFig(tapeRow())).toMatchObject({ text: "+6.12%", sub: "IWM +1.94%", cls: "dg-pos" });
     const blank = (gap: "no_arm_night" | "flagged" | "before_window" | "no_bar") =>
       sinceArmFig(tapeRow({ since_arm: { entry_date: null, entry_close: null, last_date: null, last_close: null, ret_pct: null, iwm_pct: null, gap } }));
     expect(blank("no_bar").sub).toBe("no close since the arm night");

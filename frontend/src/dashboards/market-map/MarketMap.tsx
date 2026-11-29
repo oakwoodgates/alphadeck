@@ -170,18 +170,18 @@ const TileLayer = memo(function TileLayer({
           return (
             <div
               key={node.key}
-              className={`mm-box mm-d${Math.min(p.depth, 2)}`}
+              className={`mmap-box mmap-d${Math.min(p.depth, 2)}`}
               style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
             >
               {p.header && (
                 <button
                   type="button"
-                  className="mm-head"
+                  className="mmap-head"
                   title={headerTitle(node)}
                   onClick={() => onZoom(node)}
                 >
-                  <span className="mm-head-l">{node.label}</span>
-                  <span className="mm-head-v">{fmtPct(node.value)}</span>
+                  <span className="mmap-head-l">{node.label}</span>
+                  <span className="mmap-head-v">{fmtPct(node.value)}</span>
                 </button>
               )}
             </div>
@@ -197,7 +197,7 @@ const TileLayer = memo(function TileLayer({
             (node.company?.name?.toLocaleLowerCase().includes(searchQuery) ?? false) ||
             node.key.toLocaleLowerCase().includes(searchQuery));
         const cls = [
-          "mm-tile",
+          "mmap-tile",
           stepClass(colorStep(node.value, window)),
           node.dashed ? "dashed" : "",
           pinnedKey === node.key ? "pinned" : "",
@@ -220,8 +220,8 @@ const TileLayer = memo(function TileLayer({
               fontSize: t.fontPx || undefined,
             }}
           >
-            {t.ticker && <span className="mm-tk">{node.label}</span>}
-            {t.value && <span className="mm-val">{valueText}</span>}
+            {t.ticker && <span className="mmap-tk">{node.label}</span>}
+            {t.value && <span className="mmap-val">{valueText}</span>}
           </div>
         );
       })}
@@ -260,23 +260,23 @@ function InfoBox({
     transform: `translate(${flipX ? "-100%" : "0"}, ${flipY ? "-100%" : "0"})`,
   };
   const close = pinned ? (
-    <button type="button" className="mm-info-x" aria-label="Close" onClick={onClose}>
+    <button type="button" className="mmap-info-x" aria-label="Close" onClick={onClose}>
       ×
     </button>
   ) : null;
 
   if (node.kind === "groupTile") {
     return (
-      <div className={`mm-info${pinned ? " pinned" : ""}`} style={style} role="status">
+      <div className={`mmap-info${pinned ? " pinned" : ""}`} style={style} role="status">
         {close}
-        <div className="mm-info-h">
+        <div className="mmap-info-h">
           <b>{node.label}</b>
         </div>
-        <div className="mm-info-row">
+        <div className="mmap-info-row">
           {windowLabel(opts.window)} median {fmtPct(node.value)}
         </div>
-        <div className="mm-info-note">{headerTitle(node)}</div>
-        {node.cardId && !pinned && <div className="mm-info-note">Click to open this card.</div>}
+        <div className="mmap-info-note">{headerTitle(node)}</div>
+        {node.cardId && !pinned && <div className="mmap-info-note">Click to open this card.</div>}
       </div>
     );
   }
@@ -287,22 +287,22 @@ function InfoBox({
   const gaps = WINDOWS.filter((w) => c.returns[w.key] == null);
   const capWords = capSourceWords(c);
   return (
-    <div className={`mm-info${pinned ? " pinned" : ""}`} style={style} role="status">
+    <div className={`mmap-info${pinned ? " pinned" : ""}`} style={style} role="status">
       {close}
-      <div className="mm-info-h">
+      <div className="mmap-info-h">
         <b>{c.ticker}</b> <span>{c.name ?? ""}</span>
       </div>
-      <div className="mm-info-grid">
+      <div className="mmap-info-grid">
         {WINDOWS.map((w) => {
           const raw = c.returns[w.key];
           const rel = opts.compare === "none" ? raw : shown(raw, benchReturn(data, opts.compare, w.key));
           return (
-            <div key={w.key} className={`mm-info-win${w.key === opts.window ? " on" : ""}`}>
+            <div key={w.key} className={`mmap-info-win${w.key === opts.window ? " on" : ""}`}>
               <span>{w.label}</span>
               <span>
                 {fmtPct(rel)}
                 {opts.compare !== "none" && raw != null && (
-                  <span className="mm-info-raw">
+                  <span className="mmap-info-raw">
                     {" "}
                     vs {compareName} (raw {fmtPct(raw)})
                   </span>
@@ -313,57 +313,57 @@ function InfoBox({
         })}
       </div>
       {gaps.map((w) => (
-        <div key={w.key} className="mm-info-note">
+        <div key={w.key} className="mmap-info-note">
           no {w.label} reading: {c.gaps[w.key] ?? "no reading"}
         </div>
       ))}
-      <div className="mm-info-row">
+      <div className="mmap-info-row">
         Market cap{" "}
         {c.cap != null ? (
           <>
             ~{fmtUsd(c.cap)} · {bandLabel(c.cap_tier).split(" · ")[0].toLowerCase()}
-            {capWords && <span className="mm-info-raw"> ({capWords})</span>}
+            {capWords && <span className="mmap-info-raw"> ({capWords})</span>}
           </>
         ) : (
           <>
             none
-            {c.cap_gap && <span className="mm-info-raw"> ({GAP_WORDS[c.cap_gap] ?? c.cap_gap})</span>}
+            {c.cap_gap && <span className="mmap-info-raw"> ({GAP_WORDS[c.cap_gap] ?? c.cap_gap})</span>}
           </>
         )}
       </div>
-      {c.cap == null && c.cap_note && <div className="mm-info-note">{c.cap_note}</div>}
+      {c.cap == null && c.cap_note && <div className="mmap-info-note">{c.cap_note}</div>}
       {(opts.sizeBy === "cap" || opts.sizeBy === "sqrt_cap") && c.cap == null && (
-        <div className="mm-info-note">no market cap: drawn at the smallest size</div>
+        <div className="mmap-info-note">no market cap: drawn at the smallest size</div>
       )}
-      <div className="mm-info-row">
+      <div className="mmap-info-row">
         Dollar volume 20D {c.dollar_volume != null ? fmtUsd(c.dollar_volume) : "—"}
         {c.dollar_volume == null && c.dollar_volume_note && (
-          <span className="mm-info-raw"> ({c.dollar_volume_note})</span>
+          <span className="mmap-info-raw"> ({c.dollar_volume_note})</span>
         )}
       </div>
       {opts.sizeBy === "dollar_volume" && c.dollar_volume == null && (
-        <div className="mm-info-note">no dollar volume: drawn at the smallest size</div>
+        <div className="mmap-info-note">no dollar volume: drawn at the smallest size</div>
       )}
-      <div className="mm-info-row">
+      <div className="mmap-info-row">
         {c.supersector ? supersectorLabel(c.supersector) : "Unclassified"}
         {c.business_type ? ` · ${businessTypeLabel(c.business_type)}` : ""}
       </div>
-      <div className="mm-info-cards">
+      <div className="mmap-info-cards">
         {cards.map((card) =>
           pinned ? (
             <button
               key={card.thesisId}
               type="button"
-              className="mm-chip"
+              className="mmap-chip"
               title={`Open ${card.card} on ${card.ticker}`}
               onClick={() => onOpen(card.thesisId, card.ticker)}
             >
               {card.card}
-              <span className="mm-chip-links"> · {card.links.join(", ")}</span>
+              <span className="mmap-chip-links"> · {card.links.join(", ")}</span>
             </button>
           ) : (
-            <div key={card.thesisId} className="mm-info-card">
-              {card.card} <span className="mm-info-raw">· {card.links.join(", ")}</span>
+            <div key={card.thesisId} className="mmap-info-card">
+              {card.card} <span className="mmap-info-raw">· {card.links.join(", ")}</span>
             </div>
           ),
         )}
@@ -376,16 +376,16 @@ function InfoBox({
 
 function Legend({ window }: { window: WindowKey }) {
   return (
-    <div className="mm-legend" title={SCALE_TITLE} aria-label={`Color scale for ${windowLabel(window)}`}>
+    <div className="mmap-legend" title={SCALE_TITLE} aria-label={`Color scale for ${windowLabel(window)}`}>
       {legendSteps(window).map((s) => (
-        <span key={s.step} className="mm-legend-step">
-          <span className={`mm-swatch ${stepClass(s.step)}`} />
-          <span className="mm-legend-v">{s.label}</span>
+        <span key={s.step} className="mmap-legend-step">
+          <span className={`mmap-swatch ${stepClass(s.step)}`} />
+          <span className="mmap-legend-v">{s.label}</span>
         </span>
       ))}
-      <span className="mm-legend-step">
-        <span className="mm-swatch mm-c-none" />
-        <span className="mm-legend-v">no reading</span>
+      <span className="mmap-legend-step">
+        <span className="mmap-swatch mmap-c-none" />
+        <span className="mmap-legend-v">no reading</span>
       </span>
     </div>
   );
@@ -409,18 +409,18 @@ function SortTh({
   const dir = sort.col === col ? sort.dir : null;
   return (
     <th
-      className={num ? "mm-num" : undefined}
+      className={num ? "mmap-num" : undefined}
       aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"}
     >
       <button
         type="button"
-        className={`mm-sort${dir ? " active" : ""}`}
+        className={`mmap-sort${dir ? " active" : ""}`}
         title={`Sort by ${label}`}
         onClick={() => onSort(col)}
       >
         {label}
         {dir && (
-          <span className="mm-arrow" aria-hidden="true">
+          <span className="mmap-arrow" aria-hidden="true">
             {dir === "asc" ? "▲" : "▼"}
           </span>
         )}
@@ -452,8 +452,8 @@ function MapTable({
   const cardsOf = useMemo(() => cardLinksBySecurity(data, includeSilent), [data, includeSilent]);
   if (rows.length === 0) return <div className="dash-note">No companies in this view.</div>;
   return (
-    <div className="mm-scroll">
-      <table className="mm-table">
+    <div className="mmap-scroll">
+      <table className="mmap-table">
         <thead>
           <tr>
             <SortTh col="label" label="Name" sort={sort} onSort={onSort} num={false} />
@@ -476,33 +476,33 @@ function MapTable({
         </thead>
         <tbody>
           {sorted.map((r) => (
-            <tr key={r.key} className={r.kind === "group" ? "mm-grp" : undefined}>
-              <td className="mm-name">
-                <span className="mm-tk-t">{r.label}</span> <span className="mm-sub">{r.sub}</span>
+            <tr key={r.key} className={r.kind === "group" ? "mmap-grp" : undefined}>
+              <td className="mmap-name">
+                <span className="mmap-tk-t">{r.label}</span> <span className="mmap-sub">{r.sub}</span>
               </td>
-              <td className="mm-group">{r.group}</td>
+              <td className="mmap-group">{r.group}</td>
               {WINDOWS.map((w) => {
                 const v = r.values[w.key];
                 const tone = v == null || v === 0 ? "" : v > 0 ? " pos" : " neg";
                 return (
-                  <td key={w.key} className={`mm-num mm-v${w.key === window ? " on" : ""}${tone}`}>
+                  <td key={w.key} className={`mmap-num mmap-v${w.key === window ? " on" : ""}${tone}`}>
                     {fmtPct(v)}
                   </td>
                 );
               })}
-              <td className="mm-num mm-v" title={r.cap == null && r.capNote ? r.capNote : undefined}>
+              <td className="mmap-num mmap-v" title={r.cap == null && r.capNote ? r.capNote : undefined}>
                 {r.cap != null ? `${fmtUsd(r.cap)} · ${bandLabel(r.capTier).split(" · ")[0].toLowerCase()}` : "—"}
               </td>
-              <td className="mm-num mm-v" title={r.dollarVolume == null && r.dollarVolumeNote ? r.dollarVolumeNote : undefined}>
+              <td className="mmap-num mmap-v" title={r.dollarVolume == null && r.dollarVolumeNote ? r.dollarVolumeNote : undefined}>
                 {fmtUsd(r.dollarVolume)}
               </td>
-              <td className="mm-v">{r.sector || "—"}</td>
-              <td className="mm-v">{r.businessType || "—"}</td>
-              <td className="mm-cards">
+              <td className="mmap-v">{r.sector || "—"}</td>
+              <td className="mmap-v">{r.businessType || "—"}</td>
+              <td className="mmap-cards">
                 {r.kind === "company" ? (
                   <CardChips cards={cardsOf.get(r.key.split("/co:")[1]) ?? []} onOpen={onOpen} />
                 ) : (
-                  <span className="mm-sub">{r.priced} priced</span>
+                  <span className="mmap-sub">{r.priced} priced</span>
                 )}
               </td>
             </tr>
@@ -521,17 +521,17 @@ function CardChips({
   onOpen: (thesisId: string, ticker: string | null) => void;
 }) {
   return (
-    <span className="mm-chips">
+    <span className="mmap-chips">
       {cards.map((c) => (
         <button
           key={c.thesisId}
           type="button"
-          className="mm-chip"
+          className="mmap-chip"
           title={`Open ${c.card} on ${c.ticker}`}
           onClick={() => onOpen(c.thesisId, c.ticker)}
         >
           {c.card}
-          <span className="mm-chip-links"> · {c.links.join(", ")}</span>
+          <span className="mmap-chip-links"> · {c.links.join(", ")}</span>
         </button>
       ))}
     </span>
@@ -554,15 +554,15 @@ function Seg<T extends string>({
   disabled?: Partial<Record<T, string | null>>;
 }) {
   return (
-    <div className="mm-seg" role="group" aria-label={label}>
-      <span className="mm-seg-label">{label}</span>
+    <div className="mmap-seg" role="group" aria-label={label}>
+      <span className="mmap-seg-label">{label}</span>
       {options.map((o) => {
         const why = disabled?.[o.value] ?? null;
         return (
           <button
             key={o.value}
             type="button"
-            className={`mm-seg-btn${value === o.value ? " on" : ""}`}
+            className={`mmap-seg-btn${value === o.value ? " on" : ""}`}
             aria-pressed={value === o.value}
             disabled={why != null}
             title={why ?? undefined}
@@ -735,7 +735,7 @@ function MapBody({
     const key = keyAt(e);
     const node = key != null ? byKey.get(key) : undefined;
     if (!node) {
-      if ((e.target as HTMLElement).closest(".mm-head, .mm-info") == null) setPinned(null);
+      if ((e.target as HTMLElement).closest(".mmap-head, .mmap-info") == null) setPinned(null);
       return;
     }
     const act = clickAction(node, scopedData, opts.includeSilent);
@@ -755,8 +755,8 @@ function MapBody({
     opts.groupBy === "playbook";
 
   return (
-    <div className={`mm${fullscreen ? " full" : ""}`} ref={rootRef}>
-      <div className="mm-controls">
+    <div className={`mmap${fullscreen ? " full" : ""}`} ref={rootRef}>
+      <div className="mmap-controls">
         <Seg<GroupBy>
           label="Group by"
           options={groupByOptions}
@@ -790,9 +790,9 @@ function MapBody({
           }}
         />
         {(spyRet != null || iwmRet != null) && (
-          <span className="mm-bench-strip" data-testid="mm-bench-strip" title={`${windowLabel(opts.window)} benchmark returns`}>
+          <span className="mmap-bench-strip" data-testid="mmap-bench-strip" title={`${windowLabel(opts.window)} benchmark returns`}>
             {spyRet != null && <span>SPY {fmtPct(spyRet)}</span>}
-            {spyRet != null && iwmRet != null && <span className="mm-bench-sep">·</span>}
+            {spyRet != null && iwmRet != null && <span className="mmap-bench-sep">·</span>}
             {iwmRet != null && <span>IWM {fmtPct(iwmRet)}</span>}
           </span>
         )}
@@ -806,7 +806,7 @@ function MapBody({
           value={picked.tiles}
           onPick={(v) => setOpt("tiles", v)}
         />
-        <label className="mm-check" title="Add Context and Bench memberships (they never count toward a call)">
+        <label className="mmap-check" title="Add Context and Bench memberships (they never count toward a call)">
           <input
             type="checkbox"
             checked={picked.includeSilent}
@@ -816,7 +816,7 @@ function MapBody({
         </label>
         <input
           type="search"
-          className="mm-search"
+          className="mmap-search"
           aria-label="Highlight ticker or company"
           placeholder="Find ticker or company…"
           value={search}
@@ -836,7 +836,7 @@ function MapBody({
           }}
         />
         {typeof document !== "undefined" && typeof document.documentElement.requestFullscreen === "function" && (
-          <button type="button" className="mm-seg-btn" onClick={toggleFullscreen}>
+          <button type="button" className="mmap-seg-btn" onClick={toggleFullscreen}>
             {fullscreen ? "Exit fullscreen" : "Fullscreen"}
           </button>
         )}
@@ -852,25 +852,25 @@ function MapBody({
       {benchNote && <div className="dash-note">{benchNote}: showing raw returns.</div>}
 
       {zoomed.chain.length > 0 && (
-        <nav className="mm-crumbs" aria-label="Zoom">
-          <button type="button" className="mm-crumb" onClick={() => setZoom([])}>
+        <nav className="mmap-crumbs" aria-label="Zoom">
+          <button type="button" className="mmap-crumb" onClick={() => setZoom([])}>
             ← All
           </button>
           {zoomed.chain.map((n, i) => {
             const last = i === zoomed.chain.length - 1;
             return (
-              <span key={n.key} className="mm-crumb-wrap">
-                <span className="mm-crumb-sep" aria-hidden="true">
+              <span key={n.key} className="mmap-crumb-wrap">
+                <span className="mmap-crumb-sep" aria-hidden="true">
                   ›
                 </span>
                 {last ? (
-                  <span className="mm-crumb on" aria-current="location">
+                  <span className="mmap-crumb on" aria-current="location">
                     {n.label}
                   </span>
                 ) : (
                   <button
                     type="button"
-                    className="mm-crumb"
+                    className="mmap-crumb"
                     onClick={() => setZoom(zoomed.chain.slice(0, i + 1).map((c) => c.key))}
                   >
                     {n.label}
@@ -889,7 +889,7 @@ function MapBody({
         </div>
       ) : view === "map" ? (
         <div
-          className="mm-map"
+          className="mmap-map"
           ref={mapRef}
           style={{ height: size.h }}
           onMouseMove={onMove}
@@ -943,9 +943,9 @@ function MapBody({
       )}
 
       <Legend window={opts.window} />
-      <div className="dash-note mm-work">{workLine(data, tree, opts)}</div>
+      <div className="dash-note mmap-work">{workLine(data, tree, opts)}</div>
       {groups && (
-        <div className="dash-note mm-work">
+        <div className="dash-note mmap-work">
           {opts.groupBy === "card_link"
             ? "A company on several cards or links is drawn once for each, so the areas here show the cards' structure, not the market."
             : "A company on several cards is drawn once for each, so the areas here show the cards' structure, not the market."}
@@ -953,12 +953,12 @@ function MapBody({
       )}
       <FlaggedNote flagged={flaggedInView(data, opts.includeSilent)} />
       {data.roster_fallback_cards > 0 && (
-        <div className="dash-note mm-work">
+        <div className="dash-note mmap-work">
           Today's roster stands in for {plural(data.roster_fallback_cards, "card", "cards")}: rosters are
           point-in-time only from {fmtDay(ROSTER_PIT_FROM)}.
         </div>
       )}
-      <div className="dash-note mm-legend-note">
+      <div className="dash-note mmap-legend-note">
         Tile area is the approximate market cap by default (an estimate: the latest close times the latest share
         count); color is the return over the window on the fixed scale above. A group's figure is the median of its
         priced names, shown when at least {MIN_PRICED} are priced. Click a group's header to zoom in.

@@ -149,8 +149,8 @@ describe("What Changed — group by kind (the default)", () => {
     renderPage();
     const move = within(screen.getByRole("region", { name: "Column moves" }))
       .getAllByRole("listitem")[1];
-    expect(within(move).getByText("Warming")).toHaveClass("wc-st", "warm");
-    expect(within(move).getByText("Armed")).toHaveClass("wc-st", "armed");
+    expect(within(move).getByText("Warming")).toHaveClass("wch-st", "warm");
+    expect(within(move).getByText("Armed")).toHaveClass("wch-st", "armed");
   });
 
   it("never words a stopped trigger as expired or failed", () => {
@@ -185,8 +185,8 @@ describe("What Changed — group by kind (the default)", () => {
     ]);
     const [firedLine, redatedLine] = within(section).getAllByRole("button");
     // quieter than a fired line: the muted modifier, on the re-dated line only
-    expect(redatedLine).toHaveClass("wc-line", "wc-redated");
-    expect(firedLine).not.toHaveClass("wc-redated");
+    expect(redatedLine).toHaveClass("wch-line", "wch-redated");
+    expect(firedLine).not.toHaveClass("wch-redated");
     expect(section.textContent).not.toMatch(/no longer firing|expired|failed/i);
   });
 
@@ -402,7 +402,7 @@ describe("What Changed — the record-start note", () => {
   it("renders the summary strip, section filter, search, routine churn fold, and Armed-first By-card sort", async () => {
     const user = userEvent.setup();
     renderPage();
-    const summary = screen.getByTestId("wc-summary");
+    const summary = screen.getByTestId("wch-summary");
     expect(summary).toHaveTextContent("Column moves 2");
 
     // section filter pill isolates that section and clears cleanly

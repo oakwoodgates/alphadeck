@@ -651,7 +651,7 @@ export default function NarrativeAdoption({ asof, onSelectThesis }: DashboardPro
   const stale = data != null && (data.thesis_id !== thesisId || data.asof !== asof);
 
   return (
-    <div className="na">
+    <div className="na-page">
       <div className="na-controls">
         <div className="na-pick">
           <span className="na-seg-label">Card</span>

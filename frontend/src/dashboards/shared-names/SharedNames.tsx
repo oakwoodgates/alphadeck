@@ -255,7 +255,7 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
   };
 
   return (
-    <div className="sn">
+    <div className="sn-page">
       <div className="sn-controls">
         <label
           className="sn-check"
