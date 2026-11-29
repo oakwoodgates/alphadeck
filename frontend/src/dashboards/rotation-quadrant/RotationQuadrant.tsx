@@ -103,25 +103,35 @@ function Swatch({ q }: { q: QuadrantGroupOut["quadrant"] }) {
   return <span className={`rq-sw${q ? ` ${q}` : ""}`} aria-hidden="true" />;
 }
 
+/** The hover readout above the plot: always the same two one-line rows (the name; the numbers), the hint in the
+ *  first, so its height never changes. A readout that grew for a long name pushed the plot down, the dot slid out
+ *  from under the cursor, the hover ended and the plot moved back: a flicker. A long row ends in an ellipsis; the
+ *  name's full text is its row's hover. */
 function Readout({ g, groupBy }: { g: QuadrantGroupOut | null; groupBy: GroupBy }) {
-  if (!g) {
-    return (
-      <div className="rq-readout" data-testid="rq-readout">
-        Hover a dot for its numbers; click one to find its row.
-      </div>
-    );
-  }
+  const name = g ? groupLabel(g, groupBy) : null;
   return (
     <div className="rq-readout" data-testid="rq-readout">
-      <span className="rq-readout-name">{groupLabel(g, groupBy)}</span>
-      <span>x {fmtNum(g.x)}</span>
-      <span>y {fmtNum(g.y)}</span>
-      <span>
-        n {g.priced} priced of {g.names}
-      </span>
-      <span>
-        <Swatch q={g.quadrant} /> {moveWords(g)}
-      </span>
+      <div className="rq-readout-row" title={name ?? undefined}>
+        {g ? (
+          <span className="rq-readout-name">{name}</span>
+        ) : (
+          "Hover a dot for its numbers; click one to find its row."
+        )}
+      </div>
+      <div className="rq-readout-row">
+        {g && (
+          <>
+            <span>x {fmtNum(g.x)}</span>
+            <span>y {fmtNum(g.y)}</span>
+            <span>
+              n {g.priced} priced of {g.names}
+            </span>
+            <span>
+              <Swatch q={g.quadrant} /> {moveWords(g)}
+            </span>
+          </>
+        )}
+      </div>
     </div>
   );
 }
