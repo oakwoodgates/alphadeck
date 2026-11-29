@@ -1579,7 +1579,7 @@ describe("Admin — the Shared facts card (V2 W4c)", () => {
       data: { ...STATUS_CURRENT, splits_needs_review: 2 },
     };
     renderAdmin("facts-flags");
-    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 company awaits you");
+    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 owed");
     expect(screen.getByTestId("sf-other")).toHaveTextContent("2 splits to review");
     // the other work sits on another tab now: the count is a link to it
     expect(within(screen.getByTestId("sf-other")).getByRole("link", { name: "2 splits to review" })).toHaveAttribute(

@@ -245,7 +245,10 @@ describe("InsiderAmendments", () => {
   it("is LOUD only for what is owed a decision, and fires nothing on mount", () => {
     render(<InsiderAmendments />);
     const owed = screen.getByTestId("adm-amend-owed");
-    expect(owed.querySelector(".adm-loud")).toHaveTextContent("1 Form 4/A amendment(s) owed your decision");
+    // the count is loud in the card title only; no loud line repeats it over the list
+    expect(screen.getByTestId("adm-amend-owed-count")).toHaveTextContent("1 owed");
+    expect(screen.getByTestId("adm-amend-owed-count")).toHaveClass("adm-loud");
+    expect(owed).not.toHaveTextContent("owed your decision");
     expect(within(owed).getAllByTestId("adm-amend-row")).toHaveLength(1);
     // the quiet buckets are collapsed lists, still present (#9)
     for (const id of ["adm-amend-auto", "adm-amend-decided", "adm-amend-historical", "adm-amend-inert"]) {

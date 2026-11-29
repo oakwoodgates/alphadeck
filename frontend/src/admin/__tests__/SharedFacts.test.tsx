@@ -137,9 +137,13 @@ describe("SharedFacts: rows waiting", () => {
 
   it("a loud count, then the rows in the server's order with ticker, name, cards, what waits and how long", () => {
     renderCard();
+    // the count is loud in the card title only, its words on hover; no loud line repeats it over the queue
     const count = screen.getByTestId("sf-count");
-    expect(count).toHaveTextContent("2 companies await you");
+    expect(count).toHaveTextContent("2 owed");
     expect(count.className).toMatch(/loud/);
+    expect(count.closest(".adm-h")).not.toBeNull();
+    expect(count).toHaveAttribute("title", "2 companies await you");
+    expect(screen.getByTestId("adm-shared-facts").querySelectorAll(".adm-loud")).toHaveLength(1);
     const rows = screen.getAllByTestId("sf-row");
     expect(rows.map((r) => r.textContent)).toEqual([
       expect.stringContaining("T2"),
@@ -156,7 +160,8 @@ describe("SharedFacts: rows waiting", () => {
   it("says 'on 1 card' and a single company in the singular", () => {
     h.pages = (o, pen) => (pen === "exclude" ? page([row(7)], 1, 0) : EMPTY_PEN);
     renderCard();
-    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 company awaits you");
+    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 owed");
+    expect(screen.getByTestId("sf-count")).toHaveAttribute("title", "1 company awaits you");
     expect(screen.getByTestId("sf-row")).toHaveTextContent("on 1 card");
   });
 
@@ -243,7 +248,7 @@ describe("SharedFacts: Discovered-pen-only companies", () => {
 
   it("are not counted as waiting and not asked for until the toggle opens", () => {
     renderCard();
-    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 company awaits you");
+    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 owed");
     expect(screen.getByTestId("sf-pen-toggle")).toHaveTextContent("2 more are only in a Discovered pen");
     expect(screen.getAllByTestId("sf-row")).toHaveLength(1);
     expect(h.calls.some((c) => c.pen === "only" && c.enabled)).toBe(false);

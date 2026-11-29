@@ -158,7 +158,9 @@ describe("PriceFeedRepairs — what it shows", () => {
   it("a renamed name shows its splice verdicts and the EDGAR evidence; the warrants are not verified", () => {
     show(NIGHT);
     const block = screen.getByTestId("adm-renamed-repairs");
-    expect(block.querySelector(".adm-loud")).not.toBeNull(); // a decision is owed: loud
+    // a decision is owed: loud in the card title, the list's heading plain
+    expect(screen.getByTestId("adm-repairs-owed-count")).toHaveClass("adm-loud");
+    expect(block.firstElementChild).not.toHaveClass("adm-loud");
     const rows = screen.getAllByTestId("adm-renamed-row");
     expect(rows[0].textContent).toContain("HLLK");
     expect(rows[0].textContent).toContain("EDGAR now lists SDCO (SDR Drone, Inc.; formerly HALLMARK VENTURE GROUP, INC.)");
@@ -340,7 +342,8 @@ describe("PriceFeedRepairs — the successor CIK (T7)", () => {
   it("a member filing under a NEW CIK is LOUD with its evidence and ONE Adopt for the recommended CIK", async () => {
     show({ ...EMPTY, successor: [UROY], successor_asof: "2026-10-16" });
     const block = screen.getByTestId("adm-successor-cik");
-    expect(block.querySelector(".adm-loud")).not.toBeNull();
+    expect(screen.getByTestId("adm-repairs-owed-count")).toHaveClass("adm-loud");
+    expect(block.firstElementChild).not.toHaveClass("adm-loud");
     const row = screen.getByTestId("adm-successor-row");
     expect(row.textContent).toContain(
       "UROY — stored CIK 0001711570 (Uranium Royalty Corp. /CA) lists no symbol · 15-12G filed 2026-07-31",

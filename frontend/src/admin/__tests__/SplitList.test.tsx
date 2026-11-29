@@ -335,7 +335,11 @@ describe("SplitList", () => {
   it("is LOUD only for what needs review, and fires nothing on mount", () => {
     render(<SplitList />);
     const review = screen.getByTestId("adm-splits-review");
-    expect(review.querySelector(".adm-loud")).toHaveTextContent("1 split(s) need your review");
+    // the count is loud in the card title only; the list's heading names its kind in the plain color
+    expect(screen.getByTestId("adm-splits-owed-count")).toHaveTextContent("1 owed");
+    expect(screen.getByTestId("adm-splits-owed-count")).toHaveClass("adm-loud");
+    expect(review).toHaveTextContent("1 split(s) need your review");
+    expect(review.firstElementChild).not.toHaveClass("adm-loud");
     expect(within(review).getAllByTestId("adm-split-review-row")).toHaveLength(1);
     // the confirmed and set-aside lists are collapsed and quiet, still present (#9 / WB#2)
     const confirmed = screen.getByTestId("adm-splits-confirmed");
@@ -411,7 +415,9 @@ describe("SplitList", () => {
     serve({ needs_review: [], announced: [], confirmed: [], set_aside: [], total: 0, unlisted_jumps: [GAME_JUMP] });
     render(<SplitList />);
     const box = screen.getByTestId("adm-splits-jumps");
-    expect(box.querySelector(".adm-loud")).toHaveTextContent("1 split-shaped jump(s) with no split listed — is this real?");
+    expect(box).toHaveTextContent("1 split-shaped jump(s) with no split listed — is this real?");
+    expect(box.firstElementChild).not.toHaveClass("adm-loud");
+    expect(screen.getByTestId("adm-splits-owed-count")).toHaveTextContent("1 owed");
     const row = within(box).getByTestId("adm-split-jump-row");
     expect(row).toHaveTextContent("GAME — stepped x7.5 on 08-24 · 4 sessions ago");
     expect(row).toHaveTextContent("08-21 close 0.422 · vol 1,486,400 → 08-24 close 3.165 · vol 553,700");

@@ -368,7 +368,7 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
 
         {successor.length > 0 && (
           <div className="adm-stale" data-testid="adm-successor-cik">
-            <div className="adm-line adm-loud">
+            <div className="adm-line">
               <b>{successor.length}</b> name(s) now file under a NEW CIK — the filing legs (Form 4, 8-K,
               13D/G) still read the old one
             </div>
@@ -442,7 +442,7 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
 
         {renamed.length > 0 && (
           <div className="adm-stale" data-testid="adm-renamed-repairs">
-            <div className="adm-line adm-loud">
+            <div className="adm-line">
               <b>{renamed.length}</b> renamed name(s) — EDGAR lists the company under a symbol the price
               feed does not follow
             </div>
@@ -507,7 +507,7 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
 
         {unpriceable.length > 0 && (
           <div className="adm-stale" data-testid="adm-unpriceable">
-            <div className="adm-line adm-loud">
+            <div className="adm-line">
               <b>{unpriceable.length}</b> name(s) have never been priced — no stored bar, neither closed
               nor renamed
             </div>

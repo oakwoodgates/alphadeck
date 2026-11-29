@@ -362,9 +362,6 @@ export function InsiderAmendments() {
 
         {data.owed.length > 0 && (
           <div className="adm-stale" data-testid="adm-amend-owed">
-            <div className="adm-line adm-loud">
-              <b>{data.owed.length}</b> Form 4/A amendment(s) owed your decision
-            </div>
             <ul className="adm-repairs adm-divided">
               {data.owed.map((a) => {
                 const linkDecision = a.decisions.find((d) => d.standing && d.action === "link");

@@ -877,7 +877,7 @@ export function SplitList() {
 
         {jumps.length > 0 && (
           <div className="adm-stale" data-testid="adm-splits-jumps">
-            <div className="adm-line adm-loud">
+            <div className="adm-line">
               <b>{jumps.length}</b> split-shaped jump(s) with no split listed — is this real?
             </div>
             <ul className="adm-repairs adm-divided">
@@ -943,7 +943,7 @@ export function SplitList() {
 
         {review.length > 0 && (
           <div className="adm-stale" data-testid="adm-splits-review">
-            <div className="adm-line adm-loud">
+            <div className="adm-line">
               <b>{review.length}</b> split(s) need your review — one source could not settle them
             </div>
             <ul className="adm-repairs adm-divided">

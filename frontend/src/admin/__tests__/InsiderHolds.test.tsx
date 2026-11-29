@@ -349,7 +349,10 @@ describe("InsiderHolds", () => {
   it("renders one section per non-empty bucket, owed loud and open, the rest collapsed, and fires nothing on mount", () => {
     render(<InsiderHolds />);
     const owed = screen.getByTestId("adm-holds-owed");
-    expect(owed).toHaveTextContent("3 insider row(s) held and owed your decision");
+    // the count is loud in the card title only: no loud box or line repeats it over the list
+    expect(screen.getByTestId("adm-holds-owed-count")).toHaveTextContent("3 owed");
+    expect(owed).not.toHaveTextContent("owed your decision");
+    expect(owed).not.toHaveClass("adm-hold-owed");
     expect(within(owed).getAllByTestId("adm-hold-row")).toHaveLength(3);
     for (const id of ["adm-holds-placed", "adm-holds-filer", "adm-holds-decided", "adm-holds-dismissed", "adm-holds-amendment"]) {
       expect(screen.getByTestId(id)).not.toHaveAttribute("open");

@@ -217,18 +217,23 @@ export function SharedFacts({ other = [] }: { other?: OtherWork[] }) {
 
   return (
     <section className="adm-card" data-testid="adm-shared-facts">
-      <div className="adm-h">Shared facts</div>
+      {/* the owed count is loud in the title only: the whole queue is what is owed, so a loud line over it would
+          mark nothing (#7) */}
+      <div className="adm-h">
+        Shared facts
+        {head.data && waiting > 0 ? (
+          <span className="adm-loud" data-testid="sf-count" title={`${waiting} ${plural(waiting, "company awaits", "companies await")} you`}>
+            {waiting} owed
+          </span>
+        ) : null}
+      </div>
       {head.isError ? (
         <div className="adm-err" data-testid="sf-error">
           {errText(head.error)}
         </div>
       ) : !head.data ? (
         <div className="adm-sub">Reading the queue…</div>
-      ) : waiting > 0 ? (
-        <div className="adm-line adm-loud" data-testid="sf-count">
-          {waiting} {plural(waiting, "company awaits", "companies await")} you
-        </div>
-      ) : (
+      ) : waiting > 0 ? null : (
         <div className="adm-line adm-quiet">Nothing awaits you</div>
       )}
 

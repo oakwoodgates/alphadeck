@@ -475,10 +475,7 @@ export function InsiderHolds() {
         </div>
 
         {owed.length > 0 ? (
-          <div className="adm-stale adm-hold-owed" data-testid="adm-holds-owed">
-            <div className="adm-line adm-loud">
-              <b>{nOwed}</b> insider row(s) held and owed your decision
-            </div>
+          <div className="adm-stale" data-testid="adm-holds-owed">
             <ul className="adm-repairs adm-divided">
               {owed.map((h) => (
                 <OwedRow key={h.hold_id} h={h} m={m} busy={busy} />

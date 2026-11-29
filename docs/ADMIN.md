@@ -56,9 +56,11 @@ with the address made canonical; choosing a tab pushes, so Back walks tabs. The 
 
 A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). Each count is the
 one its card shows, read through that card's own query (`useAdminOwed` in `owed.ts`; no request added): Form 4/As
-and held rows owed, the loud Price feed repairs lists, splits to review and unlisted jumps, companies awaiting the
+and held rows owed, the Price feed repairs lists, splits to review and unlisted jumps, companies awaiting the
 steward, failed onboarding names. Data flags add none: the card is read-only and each flag clears in another queue.
-The triggers' jobs live above the tabs, so a run in flight survives a tab change.
+Inside a queue card the owed count is loud in the card's title only: no loud frame or line repeats it over the
+list, and a card with several owed lists heads each in the plain color. The triggers' jobs live above the tabs, so
+a run in flight survives a tab change.
 
 An owed item in Insider amendments, Held insider rows, Price feed repairs or Splits keeps in view its header, its
 one-line summary and its choices, each with what it does. The rest folds behind one summary naming what is inside
@@ -111,7 +113,7 @@ The first card, from `GET /admin/status`.
 The steward's way into the shared share counts and cash/burn ([PLATFORM_VALUES](PLATFORM_VALUES.md)). It reads
 `GET /admin/platform-values/queue` and writes nothing.
 
-- How many companies await the steward (loud above 0), and a company search that opens the company page.
+- How many companies await the steward (loud in the title above 0), and a company search that opens the company page.
 - The queue in the server's order: each company, how many cards hold it (a count, never whose), what waits (a
   flagged value, or a newer filing beside the value shown) and for how long, paged. Companies held only in a
   Discovered pen are not counted and open on request.
@@ -153,7 +155,7 @@ Every Form 4/A the nightly stored, with its evidence (remarks, footnotes, the ED
 system applies what the filer's own words settle ([FILINGS](FILINGS.md), "Form 4/A: stored apart, resolved at read"
 and "The filer's words"); the steward decides only the rest.
 
-- **Owed your decision** (loud; items inside today's signal windows first): an ambiguous amendment (link it to a
+- **Owed your decision** (its count loud in the title; items inside today's signal windows first): an ambiguous amendment (link it to a
   candidate), an unresolved row match, or a zero-row 4/A whose words retract a trade. The verdicts: use the
   correction, keep the original, add to the original. Each owed item pages once when new.
 - **Resolved automatically** (quiet): the system's resolutions, each with its exact undo, including its sole-match
@@ -170,7 +172,7 @@ Form 4 rows the ingest held because their transaction date cannot be true ([FILI
 date that cannot be true"). Each row sits in one bucket judged by the same ladder the insider read runs
 (`domain.insider_holds.hold_state`), so the panel never disagrees with a call:
 
-- **Owed your decision** (loud, the only loud bucket), with why the placement rule did not place it.
+- **Owed your decision** (its count loud in the title, the only loud bucket), with why the placement rule did not place it.
 - Quiet: placed by rule, corrected by the filer, decided, dismissed, and held in a Form 4/A.
 
 Each row shows the filing's own words and a suggested date read from the filing, never a model
