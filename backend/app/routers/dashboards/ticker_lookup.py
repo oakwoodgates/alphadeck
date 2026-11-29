@@ -13,9 +13,10 @@ no LLM, no ``call_for_thesis``.
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import psycopg
@@ -68,6 +69,7 @@ from domain.call import CallCard
 from domain.config import DEFAULT_CONFIG
 from domain.links import HttpUrlOut
 from domain.market_time import (
+    action_day,
     countdown_origin,
     known_at_for_asof,
     market_clock,
@@ -78,8 +80,18 @@ from domain.market_time import (
 from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
 from domain.splits import ListedSplit, listed_from_row, tape_scale
-from domain.text_types import AsofDate
+from domain.text_types import (
+    INDICATOR_POINTS_MAX,
+    INDICATOR_SPECS_MAX,
+    AsofDate,
+    IndicatorSpecIn,
+)
 from domain.thesis import BasketMember, Thesis
+from indicators.catalog import BoundSpec, SpecError, parse_spec
+from indicators.catalog import describe as describe_catalog
+from indicators.resample import week_start
+from indicators.serve import SCALE_NOTE, TIMEFRAMES
+from indicators.serve import serve as serve_indicators
 from ingest.prices.eod_loader import recent_distinct_bar_counts
 from pipeline.backfill import thesis_existed_on
 from platform_values import user_view
@@ -100,11 +112,21 @@ from signals.base import PointInTimeData
 from signals.common import entry_signal_is_live
 from signals.display import etf_flow, price_path, registered_display_members
 from signals.display.base import DisplaySignal
+from signals.horizons import MARGIN_DAYS
 from workbench.scoring import score_member, scored_bounds
 
 router = APIRouter(prefix="/ticker-lookup")
 
 PRICE_WINDOW_DAYS = 730  # 2-year loaded horizon so 3M / 6M / 1Y / ALL spans have full history
+
+# The indicator read (``/{security_id}/indicators``). Its price bound is counted in BARS (the points drawn plus the
+# largest warm-up window L among the specs) and turned into calendar days with a conservative factor: a year holds
+# about 252 sessions in 365 days (1.45 days a session, holidays included), rounded UP to 1.5; a weekly bar is 7 days.
+# ``MARGIN_DAYS`` (the display read's own slack) is added on top, and the floor moves back to a Monday so the first
+# weekly bar holds a whole week.
+INDICATOR_POINTS_DEFAULT = 252  # one year of daily bars
+DAYS_PER_SESSION = 1.5
+DAYS_PER_WEEK = 7
 
 
 # --- the reads (SELECT only) -------------------------------------------------------------------------------
@@ -491,6 +513,79 @@ def read_company_extras(
     return scored_out, shared_values, live_catalysts
 
 
+def indicator_floor(asof: date, points: int, window: int, timeframe: str) -> date:
+    """The first day the indicator read holds: ``points + window`` bars of ``timeframe`` back from ``asof``, in
+    calendar days (``DAYS_PER_SESSION`` or ``DAYS_PER_WEEK`` a bar, rounded up), plus ``MARGIN_DAYS``, moved back to
+    that week's Monday so the first weekly bar is a whole week."""
+    per_bar = DAYS_PER_SESSION if timeframe == "daily" else DAYS_PER_WEEK
+    span = math.ceil((points + window) * per_bar) + MARGIN_DAYS
+    return week_start(asof - timedelta(days=span))
+
+
+def last_week_complete(last_bar: date | None, asof: date) -> bool | None:
+    """Is the week of the last bar finished at ``asof``? Yes when the first session after the as-of
+    (``action_day``: the session calendar, NYSE closures included) falls in a later week, so a week whose Friday
+    is a market holiday reads complete on its Thursday. ``None`` with no bar."""
+    if last_bar is None:
+        return None
+    return week_start(action_day(asof)) > week_start(last_bar)
+
+
+@dataclass(frozen=True)
+class IndicatorRead:
+    """One indicator read: the kernel's result, the company's price flag at the as-of, and the read's floor."""
+
+    result: Any  # indicators.serve.ServeResult
+    flag: str | None
+    read_from: date
+
+
+def read_indicators(
+    conn: psycopg.Connection,
+    security_id: UUID,
+    asof: date,
+    known_at: datetime | None,
+    clock: Literal["record", "public"],
+    specs: list[BoundSpec],
+    *,
+    timeframe: str,
+    points: int,
+    workspace: UUID,
+) -> IndicatorRead:
+    """The bars the display members read, for ONE company: one ``PointInTimeData`` on the request's
+    ``serve_view(asof)`` pair (the DATA tenant's prices, the caller's workspace), its price bound widened to this
+    read's floor (``indicator_floor``), so a past as-of reads each bar as it was public then, on that view's split
+    scale. The kernel then computes on every bar held and draws the last ``points``. The price flag is the page's
+    own read (``baskets.price_flags``). SELECTs only."""
+    read_from = indicator_floor(asof, points, max(s.window for s in specs), timeframe)
+    pit = PointInTimeData(
+        conn,
+        asof=asof,
+        known_at=known_at,
+        data_tenant=DATA_TENANT_ID,
+        workspace=workspace,
+        basket={security_id},
+        bounds={"fact_price_eod": (asof - read_from).days},
+        clock=clock,
+    )
+    bars = pit.price_history(security_id)
+    complete = (
+        last_week_complete(bars[-1]["d"] if bars else None, asof) if timeframe == "weekly" else None
+    )
+    result = serve_indicators(
+        bars,
+        specs,
+        timeframe=timeframe,
+        points=points,
+        asof=asof,
+        last_week_complete=complete,
+    )
+    flag = price_flags(
+        conn, [security_id], asof, known_at=known_at, clock=clock, workspace=workspace
+    ).get(security_id)
+    return IndicatorRead(result, flag, read_from)
+
+
 # --- the wire ----------------------------------------------------------------------------------------------
 
 
@@ -812,6 +907,164 @@ class TickerLookupPriceWindowOut(BaseModel):
     activist_stakes: list[ActivistStakeOut] = []
 
 
+class IndicatorParamOut(BaseModel):
+    """One parameter of a catalog indicator: its default and the range a spec may set (``integer``: whole numbers
+    only); ``range`` states that range in words."""
+
+    key: str
+    label: str
+    default: float
+    min: float
+    max: float
+    integer: bool
+    range: str
+
+
+class IndicatorCatalogLineOut(BaseModel):
+    """One output line of a catalog indicator at its default numbers. ``unit``: ``price`` for a line in the
+    security's price units, ``null`` for a scale-free line; ``pane``: ``price`` (drawn over the price) or ``own``.
+    """
+
+    key: str
+    label: str
+    unit: Literal["price"] | None
+    decimals: int
+    pane: Literal["price", "own"]
+
+
+class IndicatorCatalogEntryOut(BaseModel):
+    """One indicator the per-name read computes. ``inputs`` = the bar fields it reads; ``guides`` = the literal
+    levels drawn as gray reference lines; ``default_spec`` = the spec string at the default numbers and
+    ``default_window`` its warm-up window L (the bars needed before every line has a value)."""
+
+    name: str
+    label: str
+    description: str
+    params: list[IndicatorParamOut]
+    inputs: list[str]
+    lines: list[IndicatorCatalogLineOut]
+    pane: Literal["price", "own"]
+    guides: list[float]
+    default_spec: str
+    default_window: int
+
+
+class TickerLookupIndicatorCatalogOut(BaseModel):
+    """The indicator catalog of the per-name read: every indicator, the timeframes, and the read's limits (the
+    points drawn by default and at most, the specs one read takes). ``scale_note`` states how price-unit lines
+    relate across as-ofs."""
+
+    indicators: list[IndicatorCatalogEntryOut]
+    timeframes: list[Literal["daily", "weekly"]]
+    points_default: int
+    points_max: int
+    specs_max: int
+    scale_note: str
+
+
+class IndicatorBarOut(BaseModel):
+    """One drawn bar (OHLCV). Daily: as stored on this view's split scale. Weekly: the first open, the highest
+    high, the lowest low, the last close and the summed volume of its sessions, dated by its last session;
+    ``week_start`` is its Monday, ``sessions`` how many daily bars it holds, ``partial`` whether the week is
+    unfinished at the as-of, and ``label`` says so ("week of 2026-11-23, partial: 3 sessions"). A field a bar
+    lacks is ``null``, never filled."""
+
+    d: date
+    open: float | None
+    high: float | None
+    low: float | None
+    close: float | None
+    volume: float | None
+    week_start: date | None = None
+    sessions: int | None = None
+    partial: bool | None = None
+    label: str | None = None
+
+
+class IndicatorLineOut(BaseModel):
+    """One computed line, one value per drawn bar (``null`` where its window is short or an input is missing).
+    ``window`` = the bars this line needs before its first value; ``notes`` say why slots are blank
+    ("n/a: 40/96 bars"); ``guides`` = the indicator's literal levels."""
+
+    spec: str
+    key: str
+    label: str
+    pane: Literal["price", "own"]
+    unit: Literal["price"] | None
+    decimals: int
+    window: int
+    values: list[float | None]
+    guides: list[float]
+    notes: list[str]
+
+
+class IndicatorEventOut(BaseModel):
+    """A dated crossing on the drawn bars, in literal words ("RSI(14) crossed below 30")."""
+
+    d: date
+    spec: str
+    line: str
+    label: str
+
+
+class IndicatorStateOut(BaseModel):
+    """A relation that holds on the last bar ("RSI(14) below 30") and the date its run began. ``since_open_ended``:
+    the run reaches back to the start of the data or a gap, so it began on or before ``since``."""
+
+    spec: str
+    line: str
+    label: str
+    since: date
+    since_open_ended: bool
+
+
+class IndicatorSpecBasisOut(BaseModel):
+    """One spec as computed: its canonical string, label, numbers by name, window L and each line's window."""
+
+    spec: str
+    label: str
+    params: dict[str, float]
+    window: int
+    line_windows: dict[str, int]
+
+
+class IndicatorBasisOut(BaseModel):
+    """How the read was made. ``bars_used`` = bars of the timeframe computed on (``daily_bars_used`` before any
+    weekly grouping); ``read_from`` = the first day read (a Monday); ``data_start`` = the first bar held;
+    ``window_start`` / ``window_end`` = the first and last drawn bar; ``stale`` = a note when the last bar is more
+    than 10 days before the as-of, or "no price bars"."""
+
+    timeframe: Literal["daily", "weekly"]
+    asof: date
+    specs: list[IndicatorSpecBasisOut]
+    bars_used: int
+    daily_bars_used: int
+    read_from: date
+    data_start: date | None
+    window_start: date | None
+    window_end: date | None
+    stale: str | None
+    scale_note: str
+
+
+class TickerLookupIndicatorsOut(BaseModel):
+    """Technical indicators for one company at the as-of, computed on the same stored bars its display readings
+    read, on the same clock (``record`` live, ``public`` at a past as-of). ``flag`` = the price data flag that
+    reaches this company's price readings at the as-of (named, never hidden), else ``null``. Tape context only:
+    every value is a literal reading of the bars."""
+
+    security_id: UUID
+    asof: date
+    clock: Literal["record", "public"]
+    timeframe: Literal["daily", "weekly"]
+    bars: list[IndicatorBarOut]
+    lines: list[IndicatorLineOut]
+    events: list[IndicatorEventOut]
+    states: list[IndicatorStateOut]
+    basis: IndicatorBasisOut
+    flag: str | None
+
+
 class TickerLookupOut(_Wire):
     """The whole page for one company. ``clock``: ``record`` (the live read) or ``public`` (a past as-of: what was
     public by the end of that date). ``catalyst_facts`` = the company's own catalyst facts (also rows of the
@@ -868,6 +1121,106 @@ def ticker_lookup_resolve(
         raise HTTPException(status_code=404, detail=f"no company with ticker {ticker}")
     return TickerLookupResolveOut(
         security_id=sid, ticker=sec.ticker or ticker, name=sec.name, matched=matched
+    )
+
+
+# Declared before the ``/{security_id}`` routes (as ``/resolve`` is), so ``indicators`` is never read as an id.
+@router.get("/indicators", response_model=TickerLookupIndicatorCatalogOut)
+def ticker_lookup_indicator_catalog() -> TickerLookupIndicatorCatalogOut:
+    """The indicator catalog of the per-name read: each indicator's name, label and description, its parameters
+    (default, min, max), the bar fields it reads, its output lines (unit, decimals, pane), its literal guide
+    levels and its warm-up window at the default numbers; the timeframes; and the read's limits. Every value it
+    describes is a literal reading of the tape. Static, no database read."""
+    return TickerLookupIndicatorCatalogOut.model_validate(
+        {
+            "indicators": describe_catalog(),
+            "timeframes": list(TIMEFRAMES),
+            "points_default": INDICATOR_POINTS_DEFAULT,
+            "points_max": INDICATOR_POINTS_MAX,
+            "specs_max": INDICATOR_SPECS_MAX,
+            "scale_note": SCALE_NOTE,
+        }
+    )
+
+
+def _bound_specs(texts: list[str]) -> list[BoundSpec]:
+    """Each spec through the catalog (``parse_spec``), in the order asked, each canonical spec once. A spec the
+    catalog refuses is a 422 whose detail is the catalog's own message (it names the allowed range).
+    """
+    out: dict[str, BoundSpec] = {}
+    for text in texts:
+        try:
+            bound = parse_spec(text)
+        except SpecError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        out.setdefault(bound.key, bound)
+    return list(out.values())
+
+
+@router.get("/{security_id}/indicators", response_model=TickerLookupIndicatorsOut)
+def ticker_lookup_indicators(
+    security_id: UUID,
+    spec: Annotated[
+        list[IndicatorSpecIn],
+        Query(
+            min_length=1,
+            max_length=INDICATOR_SPECS_MAX,
+            description=(
+                "1 to 8 indicator specs, each a catalog name with optional numbers in catalog order, like "
+                "rsi(14) or macd(12,26,9); numbers left off take their defaults"
+            ),
+        ),
+    ],
+    asof: AsofDate = Query(..., description="as-of date; nothing public after it is read"),
+    tf: Literal["daily", "weekly"] = Query("daily", description="the bar timeframe"),
+    points: int = Query(
+        INDICATOR_POINTS_DEFAULT,
+        ge=1,
+        le=INDICATOR_POINTS_MAX,
+        description="how many bars to draw (the newest ones)",
+    ),
+    conn: psycopg.Connection = Depends(get_conn),
+    workspace: UUID = Depends(get_workspace),
+) -> TickerLookupIndicatorsOut:
+    """Technical indicators for one company at the as-of, any company in the security master, on a card or not.
+    The bars are the same stored bars its display readings read, on the same clock: what was public by the end of
+    the as-of on a past one (a bar version recorded later is not read), never a bar dated after it. Each value at a
+    bar is computed from exactly its own warm-up window of bars, so a value does not depend on how many points are
+    drawn; a short tape reads ``null`` with a note. Weekly bars group the daily ones by week. Returns the drawn
+    bars, one line per output with its values aligned to them, the dated crossings, the relations holding on the
+    last bar, the basis (numbers by name, windows, bars used, the read window, a stale note) and the company's
+    price data flag. Custom numbers apply to this read only and are never stored. Display only, no cache; 404 for
+    an unknown id, 422 for a spec outside the catalog."""
+    specs = _bound_specs(spec)
+    known_at, clock = serve_view(asof)
+    if master.get(conn, security_id) is None:
+        raise HTTPException(status_code=404, detail="no company with this id")
+    read = read_indicators(
+        conn,
+        security_id,
+        asof,
+        known_at,
+        clock,
+        specs,
+        timeframe=tf,
+        points=points,
+        workspace=workspace,
+    )
+    payload = read.result.to_dict()
+    payload["basis"]["read_from"] = read.read_from
+    return TickerLookupIndicatorsOut.model_validate(
+        {
+            "security_id": security_id,
+            "asof": asof,
+            "clock": clock,
+            "timeframe": payload["timeframe"],
+            "bars": payload["bars"],
+            "lines": payload["lines"],
+            "events": payload["events"],
+            "states": payload["states"],
+            "basis": payload["basis"],
+            "flag": read.flag,
+        }
     )
 
 
