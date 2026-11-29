@@ -136,6 +136,8 @@ def test_display_signals_happy_path(client, db, security_id):
         "rvol",
         "vcp",
         "price_path",
+        "rsi",
+        "atr",
     ]
     sig = m["signals"][0]
     assert sig["basis"]["bars_used"] == 220

@@ -735,7 +735,7 @@ def _newest_first(r: FilingRow) -> tuple[int, int, str]:
 
 # member names, mirrored from signals/display/ (the registry is checked at read time: ``tape`` reads whatever
 # ``registered_display_members()`` returns; a renamed member simply reads as a member with no reading)
-SMA, RETURNS, RANGE, VOLUME, RVOL, RS, VCP, INSIDER, ETF_FLOW, PATH = (
+SMA, RETURNS, RANGE, VOLUME, RVOL, RS, VCP, INSIDER, ETF_FLOW, PATH, RSI, ATR = (
     "sma_position",
     "trailing_returns",
     "range_52w",
@@ -746,6 +746,8 @@ SMA, RETURNS, RANGE, VOLUME, RVOL, RS, VCP, INSIDER, ETF_FLOW, PATH = (
     "insider_flow_90d",
     "etf_flow",
     "price_path",
+    "rsi",
+    "atr",
 )
 
 FigureGroup = Literal["price", "returns", "range", "volume", "strength", "insider", "flow"]
@@ -764,6 +766,8 @@ _SPECS: tuple[tuple[str, str, FigureGroup, str | None, bool], ...] = (
     (SMA, "close", "price", "close", False),
     (SMA, "pct_vs_fast", "price", None, True),
     (SMA, "pct_vs_slow", "price", None, True),
+    (RSI, "rsi", "price", None, False),
+    (ATR, "atr_pct", "price", None, False),
     (RETURNS, "ret_1d", "returns", "1D", True),
     (RETURNS, "ret_7d", "returns", "7D", True),
     (RETURNS, "ret_30d", "returns", "30D", True),
@@ -800,6 +804,8 @@ NO_READING: dict[str, str] = {
     INSIDER: "no Form 4 ingested for the name",
     ETF_FLOW: "no fund share samples",
     PATH: "no price bars at the as-of",
+    RSI: "no price bars at the as-of",
+    ATR: "no price bars at the as-of",
 }
 MEMBER_LABEL: dict[str, str] = {
     SMA: "SMA position",
@@ -812,6 +818,8 @@ MEMBER_LABEL: dict[str, str] = {
     INSIDER: "Insider flow",
     ETF_FLOW: "Fund flow",
     PATH: "Price path",
+    RSI: "RSI",
+    ATR: "ATR",
 }
 
 

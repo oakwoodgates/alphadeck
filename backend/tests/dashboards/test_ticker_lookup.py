@@ -28,6 +28,7 @@ from dashboards.cache import CACHE
 from dashboards.filings import KIND_ORDER, FilingRow
 from dashboards.ticker_lookup import (
     _SPECS,
+    ATR,
     ETF_FLOW,
     INSIDER,
     MEMBER_LABEL,
@@ -37,6 +38,7 @@ from dashboards.ticker_lookup import (
     RETURNS,
     ROUTINE_CAP,
     RS,
+    RSI,
     RVOL,
     SMA,
     VCP,
@@ -82,12 +84,14 @@ from domain.thesis import (
 from repositories import calls_repo, thesis_repo
 from securities import master
 from signals.display import (
+    atr,
     etf_flow,
     insider_flow,
     price_path,
     range52w,
     registered_display_members,
     relative_strength,
+    rsi,
     rvol,
     sma,
     trailing_returns,
@@ -968,6 +972,8 @@ def real_signals(*, etf: bool = False, bars=BARS) -> dict[str, DisplaySignal | N
         VCP: vcp.compute(bars, ASOF),
         INSIDER: insider_flow.compute(insider_rows(), ASOF),
         PATH: price_path.compute(bars, ASOF),
+        RSI: rsi.compute(bars, ASOF),
+        ATR: atr.compute(bars, ASOF),
     }
     if etf:
         sigs[ETF_FLOW] = etf_flow.compute(fund_samples(), bars, ASOF)
@@ -980,9 +986,23 @@ def asked_for(etf: bool) -> list[str]:
 
 def test_the_member_names_mirror_the_registry_and_every_member_has_a_label_and_a_gap_note():
     registered = {m.name for m in registered_display_members()}
-    assert registered == {SMA, RETURNS, RANGE, VOLUME, RVOL, RS, VCP, INSIDER, ETF_FLOW, PATH}
+    assert registered == {
+        SMA,
+        RETURNS,
+        RANGE,
+        VOLUME,
+        RVOL,
+        RS,
+        VCP,
+        INSIDER,
+        ETF_FLOW,
+        PATH,
+        RSI,
+        ATR,
+    }
     assert registered <= set(MEMBER_LABEL) and registered <= set(NO_READING)
     assert (sma.MEMBER_NAME, etf_flow.MEMBER_NAME, price_path.MEMBER_NAME) == (SMA, ETF_FLOW, PATH)
+    assert (rsi.MEMBER_NAME, atr.MEMBER_NAME) == (RSI, ATR)
 
 
 def test_every_figure_spec_is_a_metric_its_member_really_emits():
@@ -990,7 +1010,7 @@ def test_every_figure_spec_is_a_metric_its_member_really_emits():
     tape = tape_of(real_signals(etf=True), asked_for(True), bars=BARS, iwm_bars=IWM)
     have = {(f.member, f.key) for f in tape.figures}
     assert {(m, k) for m, k, *_ in _SPECS} == have
-    assert tape.members_read == 10 and tape.members_without == 0 and tape.figures_blank == 0
+    assert tape.members_read == 12 and tape.members_without == 0 and tape.figures_blank == 0
 
 
 def test_the_grid_carries_the_members_own_figures_with_the_tone_on_signed_ones_only():
@@ -1040,7 +1060,7 @@ def test_a_member_with_no_reading_is_listed_with_its_note_and_counted():
         (RS, "Relative strength", NO_READING[RS]),
         (INSIDER, "Insider flow", "no Form 4 ingested for the name"),
     ]
-    assert (tape.members_read, tape.members_without) == (9, 2)
+    assert (tape.members_read, tape.members_without) == (11, 2)
     assert figure(tape, "net_usd") is None and figure(tape, "rs_spy") is None
 
 

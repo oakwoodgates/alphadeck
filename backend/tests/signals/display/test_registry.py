@@ -10,12 +10,14 @@ import pytest
 
 from signals import registered_detectors
 from signals.display import (
+    atr,
     etf_flow,
     insider_flow,
     price_path,
     range52w,
     registered_display_members,
     relative_strength,
+    rsi,
     rvol,
     sma,
     trailing_returns,
@@ -41,7 +43,9 @@ def test_registry_contains_exactly_the_members_in_display_order():
         "insider_flow_90d",
         "etf_flow",
         "vcp",  # §3.2 base-tightening / VCP — appended after the originals (render order is stable)
-        "price_path",  # the basket sparkline's close series — appended LAST (existing order kept)
+        "price_path",  # the basket sparkline's close series (existing order kept)
+        "rsi",  # TA indicators pass: quiet kernel readings, no headline, appended after price_path
+        "atr",
     ]
     assert [m.compute for m in members] == [
         sma.display,
@@ -54,6 +58,8 @@ def test_registry_contains_exactly_the_members_in_display_order():
         etf_flow.display,
         vcp.display,
         price_path.display,
+        rsi.display,
+        atr.display,
     ]
 
 
