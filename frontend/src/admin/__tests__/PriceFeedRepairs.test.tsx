@@ -805,6 +805,86 @@ describe("PriceFeedRepairs — Massive.com's reference evidence (W6-4)", () => {
   });
 });
 
+describe("PriceFeedRepairs — an owed row's evidence folds (docs/ADMIN.md, Layout)", () => {
+  const foldOf = (row: HTMLElement) => within(row).queryByTestId("adm-evidence") as HTMLDetailsElement | null;
+
+  it("a deregistered never-priced name: the filings and Massive.com's line fold; the choices stay in view", () => {
+    unpriced({ ...TKBK, massive_ref: { ...REF, symbol: "TKBK" } });
+    const row = screen.getByTestId("adm-unpriceable-row");
+    const fold = foldOf(row)!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector("summary")).toHaveTextContent(
+      "Evidence · deregistered: 15-12G filed 2026-05-20 · 2 earlier filings · Massive.com's reference",
+    );
+    // folded, never removed (#6)
+    expect(fold).toContainElement(within(row).getByTestId("adm-deregistered"));
+    expect(fold).toContainElement(within(row).getByTestId("adm-massive-ref"));
+    expect(within(fold).getAllByTestId("adm-dereg-event")).toHaveLength(2);
+    // in view: the header line and every choice, the recommended removal first
+    expect(fold).not.toContainElement(within(row).getByTestId("adm-unpriceable-head"));
+    expect(fold).not.toContainElement(within(row).getByTestId("adm-unpriceable-actions"));
+    expect(fold).not.toContainElement(within(row).getByTestId("adm-recommended"));
+  });
+
+  it("a never-priced name's candidates and their Adopt stay in view; a row with nothing to fold has no fold", () => {
+    unpriced(TKAAY);
+    const row = screen.getByTestId("adm-unpriceable-row");
+    expect(within(row).getAllByTestId("adm-unpriced-candidate").length).toBeGreaterThan(0);
+    expect(foldOf(row)).toBeNull();
+    expect(screen.queryByTestId("adm-evidence-all")).toBeNull();
+  });
+
+  it("a renamed name keeps its splice verdicts and Adopt buttons in view; Massive.com's line folds", () => {
+    show({ ...NIGHT, renamed: [{ ...HLLK, massive_ref: REF }, BRR] });
+    const [hllk, brr] = screen.getAllByTestId("adm-renamed-row");
+    const fold = foldOf(hllk)!;
+    expect(fold.querySelector("summary")).toHaveTextContent("Evidence · Massive.com's reference");
+    expect(fold).toContainElement(within(hllk).getByTestId("adm-massive-ref"));
+    expect(fold).not.toContainElement(within(hllk).getByTestId("adm-verified"));
+    for (const b of within(hllk).getAllByRole("button", { name: /^Adopt / })) expect(fold).not.toContainElement(b);
+    expect(foldOf(brr)).toBeNull(); // no reference read: nothing to fold
+  });
+
+  it("a successor-CIK row folds SEC's candidate lines and keeps Adopt CIK in view", () => {
+    show({ ...EMPTY, successor: [UROY] });
+    const row = screen.getByTestId("adm-successor-row");
+    const fold = foldOf(row)!;
+    expect(fold.querySelector("summary")).toHaveTextContent("Evidence · 1 candidate CIK on SEC's ticker map");
+    expect(fold).toContainElement(within(row).getByTestId("adm-successor-candidate"));
+    expect(fold).not.toContainElement(within(row).getByRole("button", { name: "Adopt CIK 0002143673" }));
+  });
+
+  it("counts the owed rows in the header and expands or collapses every fold from it", async () => {
+    show({
+      ...NIGHT,
+      successor: [UROY],
+      renamed: [{ ...HLLK, massive_ref: REF }, BRR],
+      unpriceable: [{ ...TKBK, massive_ref: { ...REF, symbol: "TKBK" } }],
+    });
+    expect(screen.getByTestId("adm-repairs-owed-count")).toHaveTextContent("4 owed"); // 1 successor, 2 renamed, 1 never priced
+    const folds = () => screen.getAllByTestId("adm-evidence") as HTMLDetailsElement[];
+    expect(folds()).toHaveLength(3);
+    const all = screen.getByTestId("adm-evidence-all");
+    await userEvent.click(all);
+    expect(folds().every((f) => f.open)).toBe(true);
+    await userEvent.click(folds()[0].querySelector("summary")!);
+    expect(folds().map((f) => f.open)).toEqual([false, true, true]);
+    await userEvent.click(all);
+    expect(folds().every((f) => !f.open)).toBe(true);
+  });
+
+  it("a long list of a deregistration's filings shows its first 10 and a toggle to all of them", async () => {
+    const event = TKBK.deregistered.events[1];
+    const events = Array.from({ length: 11 }, (_, i) => ({ ...event, accession: `0009999831-26-1000${10 + i}` }));
+    unpriced({ ...TKBK, deregistered: { ...TKBK.deregistered, events } });
+    const fold = foldOf(screen.getByTestId("adm-unpriceable-row"))!;
+    expect(within(fold).getAllByTestId("adm-dereg-event")).toHaveLength(10);
+    await userEvent.click(within(fold).getByRole("button", { name: "show all 11" }));
+    expect(within(fold).getAllByTestId("adm-dereg-event")).toHaveLength(11);
+    expect(within(fold).getByRole("button", { name: "show fewer" })).toBeInTheDocument();
+  });
+});
+
 describe("repairHandledIds", () => {
   it("is every security the panel renders a row for, and empty without a panel", () => {
     const ids = repairHandledIds(NIGHT as unknown as AdminPriceRepairsOut);

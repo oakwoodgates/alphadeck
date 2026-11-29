@@ -414,7 +414,7 @@ describe("InsiderHolds", () => {
     expect(within(kids).getByTestId("adm-hold-sugg")).not.toHaveTextContent("from the period of report");
     // an agreeing suggestion is offered as the primary button
     expect(within(kids).getByRole("button", { name: "Use 2020-11-16" })).toHaveClass("primary");
-    // why the rule did not place it, in plain view (the API's words)
+    // why the rule did not place it (the API's words), one click away in the row's evidence fold
     expect(within(kids).getByTestId("adm-hold-owed-why")).toHaveTextContent(
       "Why the rule did not place it: the filing was made 122 days after its period of report (2020-11-16), more than the on-time window of 5 days.",
     );
@@ -828,5 +828,60 @@ describe("InsiderHolds", () => {
     h.q = { data: undefined, isError: true, error: { detail: "forbidden" } };
     render(<InsiderHolds />);
     expect(screen.getByTestId("adm-insider-holds")).toHaveTextContent("forbidden");
+  });
+});
+
+describe("InsiderHolds — an owed row's evidence folds (docs/ADMIN.md, Layout)", () => {
+  it("keeps the problem, the suggestion and the buttons in view and folds why it was not placed and the filing", () => {
+    render(<InsiderHolds />);
+    const kids = rowOf("KIDS");
+    const fold = within(kids).getByTestId("adm-evidence") as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector("summary")).toHaveTextContent(
+      "Evidence · why the rule did not place it · the Form 4 filing",
+    );
+    // folded, never removed (#6)
+    expect(fold).toContainElement(within(kids).getByTestId("adm-hold-owed-why"));
+    expect(fold).toContainElement(within(kids).getByTestId("adm-hold-ref"));
+    expect(fold).toHaveTextContent("Not counted in any call until you decide.");
+    // in view: the problem line, the suggestion and every button
+    expect(fold).not.toHaveTextContent("The filing says the trade date is");
+    expect(kids).toHaveTextContent("The filing says the trade date is 2021-11-16.");
+    expect(fold).not.toContainElement(within(kids).getByTestId("adm-hold-sugg"));
+    for (const name of ["Use 2020-11-16", "Set another date", "Dismiss: not a trade"]) {
+      expect(fold).not.toContainElement(within(kids).getByRole("button", { name }));
+    }
+  });
+
+  it("names a held copy in the summary and folds its line with the rest", () => {
+    const copies = [{ hold_id: "11111111-0000-4000-8000-000000000099", ticker: "GSCB" }];
+    serve({ ...FULL, owed: [{ ...KIDS, copies }, BBAI, ASNS] });
+    render(<InsiderHolds />);
+    const fold = within(rowOf("KIDS")).getByTestId("adm-evidence");
+    expect(fold.querySelector("summary")).toHaveTextContent(
+      "Evidence · why the rule did not place it · 1 copy under another security · the Form 4 filing",
+    );
+    expect(fold).toContainElement(within(rowOf("KIDS")).getByTestId("adm-hold-copies"));
+  });
+
+  it("expands and collapses every owed row's evidence from the header; the quiet rows have no fold", async () => {
+    render(<InsiderHolds />);
+    const owed = screen.getByTestId("adm-holds-owed");
+    const folds = () => within(owed).getAllByTestId("adm-evidence") as HTMLDetailsElement[];
+    expect(folds()).toHaveLength(3);
+    expect(within(screen.getByTestId("adm-holds-placed")).queryByTestId("adm-evidence")).toBeNull();
+    const all = screen.getByTestId("adm-evidence-all");
+    await userEvent.click(all);
+    expect(folds().every((f) => f.open)).toBe(true);
+    await userEvent.click(folds()[1].querySelector("summary")!);
+    expect(folds().map((f) => f.open)).toEqual([true, false, true]);
+    await userEvent.click(all);
+    expect(folds().every((f) => !f.open)).toBe(true);
+  });
+
+  it("offers no expand-all when no row is owed", () => {
+    serve({ ...FULL, owed: [], counts: { ...FULL.counts, owed: 0 }, total: 36 });
+    render(<InsiderHolds />);
+    expect(screen.queryByTestId("adm-evidence-all")).toBeNull();
   });
 });

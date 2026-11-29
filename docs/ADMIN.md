@@ -14,7 +14,7 @@ in [FEED_MONITORS](FEED_MONITORS.md); this doc covers what the page shows and wh
 | Piece | Module |
 |---|---|
 | The page: the tabs, record freshness, cron health, the Owed list, Run daily now, backups, run history | `frontend/src/admin/Admin.tsx` |
-| The tab list, and the owed count per queue and per tab | `frontend/src/admin/tabs.ts`, `frontend/src/admin/owed.ts` |
+| The tab list, the owed count per queue and per tab, the folds and caps | `frontend/src/admin/tabs.ts`, `owed.ts`, `fold.tsx` |
 | Panels | `SharedFacts.tsx`, `PriceFeedRepairs.tsx`, `InsiderAmendments.tsx`, `InsiderHolds.tsx`, `SplitList.tsx`, `DataFlagList.tsx`, `Onboarding.tsx` (all in `frontend/src/admin/`) |
 | The company page | `CompanyFacts.tsx`, `CorrectForm.tsx`, `FlagsFromUsers.tsx`, `FactSearch.tsx` |
 | Routers | `app/routers/admin.py`, `admin_price_feed.py`, `admin_insider_amendments.py`, `admin_insider_holds.py`, `admin_splits.py`, `admin_onboarding.py`, `admin_platform_values.py` |
@@ -59,6 +59,13 @@ one its card shows, read through that card's own query (`useAdminOwed` in `owed.
 and held rows owed, the loud Price feed repairs lists, splits to review and unlisted jumps, companies awaiting the
 steward, failed onboarding names. Data flags add none: the card is read-only and each flag clears in another queue.
 The triggers' jobs live above the tabs, so a run in flight survives a tab change.
+
+An owed item in Insider amendments, Held insider rows, Price feed repairs or Splits keeps in view its header, its
+one-line summary and its choices, each with what it does. The rest folds behind one summary naming what is inside
+with counts (`fold.tsx`): a 4/A's filing line, words, footnotes and both sides' rows; a held row's placement reason,
+copies and filing line; a split's SEC and Massive.com boxes and detail line; the sources behind a price repair. Each
+card's header opens or closes every fold, and a row list in a fold past `EVIDENCE_ROWS_SHOWN` shows its first rows
+and a toggle. Folded is never removed (invariant 6).
 
 ### Record freshness
 

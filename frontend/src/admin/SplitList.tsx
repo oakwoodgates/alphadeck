@@ -62,6 +62,7 @@ import {
 } from "./splitWords";
 import { ExternalLink } from "../components/ExternalLink";
 import { LIMITS } from "../api/limits";
+import { Evidence, EvidenceScope, evidenceSummary, useEvidenceAll } from "./fold";
 
 type Split = AdminSplitListEntryOut;
 type CalledOff = NonNullable<Split["called_off"]>[number];
@@ -177,6 +178,17 @@ function Sides({ s }: { s: Split }) {
       </div>
     </div>
   );
+}
+
+/** What a review card's evidence fold holds: "Evidence · the SEC 8-K and its passage · Massive.com's row · the detail
+ *  line" (and says so when a side has nothing). */
+function splitEvidenceSummary(s: Split): string {
+  const sec = s.sec;
+  return evidenceSummary([
+    sec ? `the SEC ${sec.form ?? "filing"}${sec.passage ? " and its passage" : ""}` : "no SEC filing",
+    s.polygon ? "Massive.com's row" : "no Massive.com row",
+    s.note ? "the detail line" : null,
+  ]);
 }
 
 const md = (d: string) => d.slice(5); // "2026-08-24" -> "08-24"
@@ -787,6 +799,8 @@ export function SplitList() {
   // a refused Confirm with other values or Add this split... is shown in its own form (the server's sentence), and a
   // refused Dismiss or Undo of an unplaced filing in its own row, not here
   const failed = [confirm, reject, revoke, restore, dismiss, undoDismiss].find((m) => m.isError);
+  // the header's expand/collapse-all over the review cards' evidence; absent when none needs review (no fold to open)
+  const evidence = useEvidenceAll((q.data?.needs_review ?? []).length > 0);
 
   if (q.isError) {
     return (
@@ -828,283 +842,303 @@ export function SplitList() {
   // after a confirmed add (its first session is past): the repair the nightly does not do (an announced add: nothing)
   const added = addSplit.isSuccess && addSplit.data ? addedLine(addSplit.data) : null;
 
+  // owed here: the review cards and the unlisted jumps, the two loud lists (the tab's count is the same sum)
+  const nOwed = review.length + jumps.length;
+
   return (
-    <section className="adm-card" data-testid="adm-splits">
-      <div className="adm-h">Splits</div>
-
-      {calledOffCount && (
-        <div className="adm-line adm-loud" data-testid="adm-splits-called-off-count">
-          {calledOffCount}
+    <EvidenceScope value={evidence.cmd}>
+      <section className="adm-card" data-testid="adm-splits">
+        <div className="adm-h">
+          Splits
+          {nOwed > 0 ? (
+            <span className="adm-loud" data-testid="adm-splits-owed-count">
+              {nOwed} owed
+            </span>
+          ) : null}
+          {evidence.toggle}
         </div>
-      )}
 
-      {added && (
-        <div className="adm-plain" data-testid="adm-split-added">
-          {added.before}
-          <code className="adm-mono">{added.command}</code>
-          {added.after}{" "}
-          <button type="button" className="adm-minibtn" onClick={() => addSplit.reset()}>
-            Close
-          </button>
-        </div>
-      )}
-
-      {jumps.length > 0 && (
-        <div className="adm-stale" data-testid="adm-splits-jumps">
-          <div className="adm-line adm-loud">
-            <b>{jumps.length}</b> split-shaped jump(s) with no split listed — is this real?
+        {calledOffCount && (
+          <div className="adm-line adm-loud" data-testid="adm-splits-called-off-count">
+            {calledOffCount}
           </div>
-          <ul className="adm-repairs">
-            {jumps.map((j) => (
-              <Jump
-                key={`${j.security_id}:${j.step_date}`}
-                j={j}
-                action={<JumpActions j={j} busy={busy} dismiss={dismiss} add={addSplit} />}
-              />
-            ))}
-          </ul>
-          <div className="adm-sub">
-            The price moved ×3 or more (or to a third or less) between two sessions with the volume moving the other
-            way, the shape of an unadjusted split. The split-night hold kept this name's price triggers on the bars
-            before the jump for three sessions and has released them. No SEC filing or Massive.com row on the list sits
-            near the date: it is a real move (a crash on heavy volume looks like an unadjusted forward split) or a
-            split no source has listed yet. Massive.com's adjusted bars are not shown (no Massive.com price client exists).
-            Nothing here pages or changes a call.
+        )}
+
+        {added && (
+          <div className="adm-plain" data-testid="adm-split-added">
+            {added.before}
+            <code className="adm-mono">{added.command}</code>
+            {added.after}{" "}
+            <button type="button" className="adm-minibtn" onClick={() => addSplit.reset()}>
+              Close
+            </button>
           </div>
-        </div>
-      )}
-      {jumpsError ? (
-        <div className="adm-err" data-testid="adm-splits-jumps-error">
-          The split-shaped jump check failed: {jumpsError}
-        </div>
-      ) : null}
-      {dismissed.length > 0 && (
-        <div className="adm-quietlist" data-testid="adm-splits-jumps-dismissed">
-          <button
-            type="button"
-            className="adm-minibtn"
-            aria-pressed={showDismissed}
-            onClick={() => setShowDismissed((v) => !v)}
-          >
-            {showDismissed ? "Hide" : "Show"} dismissed ({dismissed.length})
-          </button>{" "}
-          <span className="adm-sub">split-shaped jump(s) you dismissed as real moves</span>
-          {showDismissed && (
-            <ul className="adm-problems adm-quietrows adm-grayed">
-              {dismissed.map((j) => (
+        )}
+
+        {jumps.length > 0 && (
+          <div className="adm-stale" data-testid="adm-splits-jumps">
+            <div className="adm-line adm-loud">
+              <b>{jumps.length}</b> split-shaped jump(s) with no split listed — is this real?
+            </div>
+            <ul className="adm-repairs adm-divided">
+              {jumps.map((j) => (
                 <Jump
                   key={`${j.security_id}:${j.step_date}`}
                   j={j}
-                  action={
-                    <div className="adm-act">
-                      <button
-                        type="button"
-                        className="adm-minibtn"
-                        disabled={busy}
-                        onClick={() => undoDismiss.mutate({ dismissalId: j.dismissal_id! })}
-                      >
-                        Undo
-                      </button>
-                      <span className="adm-act-line">Back on the “is this real?” list. No call changes.</span>
-                    </div>
-                  }
+                  action={<JumpActions j={j} busy={busy} dismiss={dismiss} add={addSplit} />}
                 />
               ))}
             </ul>
-          )}
-        </div>
-      )}
-
-      {review.length > 0 && (
-        <div className="adm-stale" data-testid="adm-splits-review">
-          <div className="adm-line adm-loud">
-            <b>{review.length}</b> split(s) need your review — one source could not settle them
+            <div className="adm-sub">
+              The price moved ×3 or more (or to a third or less) between two sessions with the volume moving the other
+              way, the shape of an unadjusted split. The split-night hold kept this name's price triggers on the bars
+              before the jump for three sessions and has released them. No SEC filing or Massive.com row on the list sits
+              near the date: it is a real move (a crash on heavy volume looks like an unadjusted forward split) or a
+              split no source has listed yet. Massive.com's adjusted bars are not shown (no Massive.com price client exists).
+              Nothing here pages or changes a call.
+            </div>
           </div>
-          <ul className="adm-repairs">
-            {review.map((s) => {
-              const options = s.confirm_options ?? [];
-              return (
-                <li key={s.version_id} data-testid="adm-split-review-row">
-                  <Header s={s} />
-                  <div className="adm-plain" data-testid="adm-split-plain">
-                    <div data-testid="adm-split-what">{splitSentence(s)}</div>
-                    <div data-testid="adm-split-sec-says">{secSays(s)}</div>
-                    <div data-testid="adm-split-polygon-says">{polygonSays(s)}</div>
-                  </div>
-                  {s.note ? <div className="adm-sub">{s.note}</div> : null}
-                  <div className="adm-acts">
-                    {options.map((o) => (
-                      <div className="adm-act" key={o.source}>
+        )}
+        {jumpsError ? (
+          <div className="adm-err" data-testid="adm-splits-jumps-error">
+            The split-shaped jump check failed: {jumpsError}
+          </div>
+        ) : null}
+        {dismissed.length > 0 && (
+          <div className="adm-quietlist" data-testid="adm-splits-jumps-dismissed">
+            <button
+              type="button"
+              className="adm-minibtn"
+              aria-pressed={showDismissed}
+              onClick={() => setShowDismissed((v) => !v)}
+            >
+              {showDismissed ? "Hide" : "Show"} dismissed ({dismissed.length})
+            </button>{" "}
+            <span className="adm-sub">split-shaped jump(s) you dismissed as real moves</span>
+            {showDismissed && (
+              <ul className="adm-problems adm-quietrows adm-grayed">
+                {dismissed.map((j) => (
+                  <Jump
+                    key={`${j.security_id}:${j.step_date}`}
+                    j={j}
+                    action={
+                      <div className="adm-act">
                         <button
                           type="button"
-                          className="adm-minibtn primary"
+                          className="adm-minibtn"
                           disabled={busy}
-                          title={o.label}
-                          onClick={() => confirm.mutate({ ...id(s), source: o.source })}
+                          onClick={() => undoDismiss.mutate({ dismissalId: j.dismissal_id! })}
                         >
-                          {options.length > 1 ? `Confirm ${o.source === "sec" ? "SEC" : "Massive.com"} values` : "Confirm"}
+                          Undo
+                        </button>
+                        <span className="adm-act-line">Back on the “is this real?” list. No call changes.</span>
+                      </div>
+                    }
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {review.length > 0 && (
+          <div className="adm-stale" data-testid="adm-splits-review">
+            <div className="adm-line adm-loud">
+              <b>{review.length}</b> split(s) need your review — one source could not settle them
+            </div>
+            <ul className="adm-repairs adm-divided">
+              {review.map((s) => {
+                const options = s.confirm_options ?? [];
+                return (
+                  <li key={s.version_id} data-testid="adm-split-review-row">
+                    <Header s={s} />
+                    <div className="adm-plain" data-testid="adm-split-plain">
+                      <div data-testid="adm-split-what">{splitSentence(s)}</div>
+                      <div data-testid="adm-split-sec-says">{secSays(s)}</div>
+                      <div data-testid="adm-split-polygon-says">{polygonSays(s)}</div>
+                    </div>
+                    <div className="adm-acts">
+                      {options.map((o) => (
+                        <div className="adm-act" key={o.source}>
+                          <button
+                            type="button"
+                            className="adm-minibtn primary"
+                            disabled={busy}
+                            title={o.label}
+                            onClick={() => confirm.mutate({ ...id(s), source: o.source })}
+                          >
+                            {options.length > 1 ? `Confirm ${o.source === "sec" ? "SEC" : "Massive.com"} values` : "Confirm"}
+                          </button>
+                          <span className="adm-act-line" data-testid="adm-split-effect">
+                            {confirmLine(s, o, options.length > 1)}
+                          </span>
+                        </div>
+                      ))}
+                      <div className="adm-act">
+                        <button type="button" className="adm-minibtn" disabled={busy} onClick={() => reject.mutate(id(s))}>
+                          Reject
                         </button>
                         <span className="adm-act-line" data-testid="adm-split-effect">
-                          {confirmLine(s, o, options.length > 1)}
+                          {rejectLine()}
                         </span>
                       </div>
-                    ))}
-                    <div className="adm-act">
-                      <button type="button" className="adm-minibtn" disabled={busy} onClick={() => reject.mutate(id(s))}>
-                        Reject
-                      </button>
-                      <span className="adm-act-line" data-testid="adm-split-effect">
-                        {rejectLine()}
-                      </span>
+                      <ConfirmValues s={s} busy={busy} send={confirmValues} />
                     </div>
-                    <ConfirmValues s={s} busy={busy} send={confirmValues} />
-                  </div>
-                  <Sides s={s} />
-                </li>
-              );
-            })}
-          </ul>
-          <div className="adm-sub">
-            A split is confirmed on its own only when two independent sources agree on it (the SEC filing and
-            Massive.com exactly, or either one with the price tape). Confirmed splits are read by the price loader, the
-            insider price screen and the market cap, and a confirmed split lifts the split-night hold on that
-            company's price triggers. A confirmed split can be revoked and a rejected one restored. When neither
-            source states the split right, confirm it with the values from a document you cite; the stored tape is
-            checked against them first.
+                    {/* the detail line and the two sources' boxes: folded, one click away */}
+                    <Evidence summary={splitEvidenceSummary(s)}>
+                      {s.note ? (
+                        <div className="adm-sub" data-testid="adm-split-note">
+                          {s.note}
+                        </div>
+                      ) : null}
+                      <Sides s={s} />
+                    </Evidence>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="adm-sub">
+              A split is confirmed on its own only when two independent sources agree on it (the SEC filing and
+              Massive.com exactly, or either one with the price tape). Confirmed splits are read by the price loader, the
+              insider price screen and the market cap, and a confirmed split lifts the split-night hold on that
+              company's price triggers. A confirmed split can be revoked and a rejected one restored. When neither
+              source states the split right, confirm it with the values from a document you cite; the stored tape is
+              checked against them first.
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {announced.length > 0 && (
-        <details className="adm-quietlist" data-testid="adm-splits-announced">
-          <summary className="adm-line adm-quiet">
-            {announced.length} announced — both sources agree, the first session is still ahead
-          </summary>
-          <ul className="adm-problems adm-quietrows">
-            {announced.map((s) => (
-              <li key={s.version_id}>
-                <Header s={s} /> <span className="adm-sub">{s.decided_by}</span>
-                <Cited s={s} />{" "}
-                <button type="button" className="adm-minibtn" disabled={busy} onClick={() => reject.mutate(id(s))}>
-                  Reject
-                </button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+        {announced.length > 0 && (
+          <details className="adm-quietlist" data-testid="adm-splits-announced">
+            <summary className="adm-line adm-quiet">
+              {announced.length} announced — both sources agree, the first session is still ahead
+            </summary>
+            <ul className="adm-problems adm-quietrows">
+              {announced.map((s) => (
+                <li key={s.version_id}>
+                  <Header s={s} /> <span className="adm-sub">{s.decided_by}</span>
+                  <Cited s={s} />{" "}
+                  <button type="button" className="adm-minibtn" disabled={busy} onClick={() => reject.mutate(id(s))}>
+                    Reject
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
 
-      {confirmed.length > 0 && (
-        <details className="adm-quietlist" data-testid="adm-splits-confirmed">
-          <summary className="adm-line adm-quiet">{confirmed.length} confirmed</summary>
-          <ul className="adm-problems adm-quietrows">
-            {confirmed.map((s) => (
-              <li key={s.version_id} data-testid="adm-split-confirmed-row">
-                <Header s={s} /> <span className="adm-sub">{s.decided_by}</span>
-                {s.sec?.url ? (
-                  <>
-                    {" "}
-                    <ExternalLink className="adm-link" href={s.sec.url}>
-                      {s.sec.form ?? "SEC"} {s.sec.accession}
-                    </ExternalLink>
-                  </>
-                ) : null}
-                <Cited s={s} />{" "}
-                <button type="button" className="adm-minibtn" disabled={busy} onClick={() => revoke.mutate(id(s))}>
-                  Revoke
-                </button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+        {confirmed.length > 0 && (
+          <details className="adm-quietlist" data-testid="adm-splits-confirmed">
+            <summary className="adm-line adm-quiet">{confirmed.length} confirmed</summary>
+            <ul className="adm-problems adm-quietrows">
+              {confirmed.map((s) => (
+                <li key={s.version_id} data-testid="adm-split-confirmed-row">
+                  <Header s={s} /> <span className="adm-sub">{s.decided_by}</span>
+                  {s.sec?.url ? (
+                    <>
+                      {" "}
+                      <ExternalLink className="adm-link" href={s.sec.url}>
+                        {s.sec.form ?? "SEC"} {s.sec.accession}
+                      </ExternalLink>
+                    </>
+                  ) : null}
+                  <Cited s={s} />{" "}
+                  <button type="button" className="adm-minibtn" disabled={busy} onClick={() => revoke.mutate(id(s))}>
+                    Revoke
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
 
-      {setAside.length > 0 && (
-        <details className="adm-quietlist" data-testid="adm-splits-set-aside">
-          <summary className="adm-line adm-quiet">{setAside.length} rejected or revoked (kept, grayed)</summary>
-          <ul className="adm-problems adm-quietrows">
-            {setAside.map((s) => (
-              <li key={s.version_id} className="adm-grayed" data-testid="adm-split-set-aside-row">
-                <Header s={s} />{" "}
-                <span className="adm-sub">{setAsideLine(s, STATUS_WORD[s.status] ?? s.status)}</span>{" "}
+        {setAside.length > 0 && (
+          <details className="adm-quietlist" data-testid="adm-splits-set-aside">
+            <summary className="adm-line adm-quiet">{setAside.length} rejected or revoked (kept, grayed)</summary>
+            <ul className="adm-problems adm-quietrows">
+              {setAside.map((s) => (
+                <li key={s.version_id} className="adm-grayed" data-testid="adm-split-set-aside-row">
+                  <Header s={s} />{" "}
+                  <span className="adm-sub">{setAsideLine(s, STATUS_WORD[s.status] ?? s.status)}</span>{" "}
+                  <button
+                    type="button"
+                    className="adm-minibtn"
+                    disabled={busy}
+                    title={s.restore_to ? `back to ${STATUS_WORD[s.restore_to] ?? s.restore_to}` : undefined}
+                    onClick={() => restore.mutate(id(s))}
+                  >
+                    Restore
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
+        {unplacedError ? (
+          <div className="adm-err" data-testid="adm-splits-unplaced-error">
+            The split filings not placed could not be fully read: {unplacedError}
+          </div>
+        ) : null}
+        {(unplaced.length > 0 || unplacedDismissed.length > 0) && (
+          <details className="adm-quietlist" data-testid="adm-splits-unplaced">
+            <summary className="adm-line adm-quiet">
+              Split filings not placed ({unplaced.length})
+              {covered > 0 ? <span className="adm-sub"> · {covered} covered by a listed split</span> : null}
+            </summary>
+            {runsLine ? (
+              <div className="adm-sub" data-testid="adm-split-unplaced-runs">
+                {runsLine}
+              </div>
+            ) : null}
+            {unplaced.length > 0 ? (
+              <ul className="adm-repairs adm-unplaced">
+                {orderUnplaced(unplaced).map((u) => (
+                  <UnplacedRow
+                    key={`${u.security_id}:${u.accession}`}
+                    u={u}
+                    busy={busy}
+                    send={dismissUnplaced}
+                    add={addSplit}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <div className="adm-sub">No split filing is left unplaced.</div>
+            )}
+            {unplacedDismissed.length > 0 && (
+              <div className="adm-unplaced-filter" data-testid="adm-splits-unplaced-dismissed">
                 <button
                   type="button"
                   className="adm-minibtn"
-                  disabled={busy}
-                  title={s.restore_to ? `back to ${STATUS_WORD[s.restore_to] ?? s.restore_to}` : undefined}
-                  onClick={() => restore.mutate(id(s))}
+                  aria-pressed={showUnplacedDismissed}
+                  onClick={() => setShowUnplacedDismissed((v) => !v)}
                 >
-                  Restore
-                </button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-
-      {unplacedError ? (
-        <div className="adm-err" data-testid="adm-splits-unplaced-error">
-          The split filings not placed could not be fully read: {unplacedError}
-        </div>
-      ) : null}
-      {(unplaced.length > 0 || unplacedDismissed.length > 0) && (
-        <details className="adm-quietlist" data-testid="adm-splits-unplaced">
-          <summary className="adm-line adm-quiet">
-            Split filings not placed ({unplaced.length})
-            {covered > 0 ? <span className="adm-sub"> · {covered} covered by a listed split</span> : null}
-          </summary>
-          {runsLine ? (
-            <div className="adm-sub" data-testid="adm-split-unplaced-runs">
-              {runsLine}
+                  {showUnplacedDismissed ? "Hide" : "Show"} dismissed ({unplacedDismissed.length})
+                </button>{" "}
+                <span className="adm-sub">split filing(s) you dismissed as not a split to list</span>
+                {showUnplacedDismissed && (
+                  <ul className="adm-repairs adm-unplaced">
+                    {unplacedDismissed.map((u) => (
+                      <DismissedUnplacedRow
+                        key={`${u.security_id}:${u.accession}`}
+                        u={u}
+                        busy={busy}
+                        send={undoUnplaced}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            <div className="adm-sub" data-testid="adm-split-unplaced-help">
+              {unplacedHelp()}
             </div>
-          ) : null}
-          {unplaced.length > 0 ? (
-            <ul className="adm-repairs adm-unplaced">
-              {orderUnplaced(unplaced).map((u) => (
-                <UnplacedRow
-                  key={`${u.security_id}:${u.accession}`}
-                  u={u}
-                  busy={busy}
-                  send={dismissUnplaced}
-                  add={addSplit}
-                />
-              ))}
-            </ul>
-          ) : (
-            <div className="adm-sub">No split filing is left unplaced.</div>
-          )}
-          {unplacedDismissed.length > 0 && (
-            <div className="adm-unplaced-filter" data-testid="adm-splits-unplaced-dismissed">
-              <button
-                type="button"
-                className="adm-minibtn"
-                aria-pressed={showUnplacedDismissed}
-                onClick={() => setShowUnplacedDismissed((v) => !v)}
-              >
-                {showUnplacedDismissed ? "Hide" : "Show"} dismissed ({unplacedDismissed.length})
-              </button>{" "}
-              <span className="adm-sub">split filing(s) you dismissed as not a split to list</span>
-              {showUnplacedDismissed && (
-                <ul className="adm-repairs adm-unplaced">
-                  {unplacedDismissed.map((u) => (
-                    <DismissedUnplacedRow
-                      key={`${u.security_id}:${u.accession}`}
-                      u={u}
-                      busy={busy}
-                      send={undoUnplaced}
-                    />
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-          <div className="adm-sub" data-testid="adm-split-unplaced-help">
-            {unplacedHelp()}
-          </div>
-        </details>
-      )}
+          </details>
+        )}
 
-      {failed && <div className="adm-err">{errText(failed.error)}</div>}
-    </section>
-  );
-}
+        {failed && <div className="adm-err">{errText(failed.error)}</div>}
+      </section>
+      </EvidenceScope>
+    );
+  }

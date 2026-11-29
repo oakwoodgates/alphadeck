@@ -640,3 +640,117 @@ describe("InsiderAmendments", () => {
     );
   });
 });
+
+describe("InsiderAmendments — an owed item's evidence folds (docs/ADMIN.md, Layout)", () => {
+  // the FLS cancellation, held for the steward instead of applied: a footnote, remarks, rows on both sides
+  const OWED = {
+    ...FLS,
+    review: "owed",
+    status: "pending",
+    verdict: null,
+    auto_resolved: false,
+    system_basis: null,
+    unresolved: true,
+    disposition: "restatement",
+    remarks: "Corrects the price in row 2.",
+    amendment_rows: [{ seq: 0, txn_code: "P", txn_date: "2026-05-18", shares: 2500, price: 65.9, usd: 164750 }],
+  };
+  const folds = () => screen.getAllByTestId("adm-evidence") as HTMLDetailsElement[];
+
+  it("keeps the header, the sentence and the choices in view and folds the rest behind a summary with counts", () => {
+    serve({ owed: [OWED], total: 1 });
+    render(<InsiderAmendments />);
+    const row = screen.getByTestId("adm-amend-row");
+    const [fold] = folds();
+    expect(fold.tagName).toBe("DETAILS");
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector("summary")).toHaveTextContent(
+      "Evidence · remarks · 1 footnote · 1 row in this 4/A · 1 in the original · accession and filer",
+    );
+    // folded, never removed (#6): the filing line, the remarks, the footnote and both sides' rows are inside
+    expect(fold).toContainElement(within(row).getByTestId("adm-amend-ref"));
+    expect(fold).toContainElement(within(row).getByTestId("adm-amend-evidence"));
+    expect(fold).toHaveTextContent("Remarks: “Corrects the price in row 2.”");
+    expect(fold).toHaveTextContent("cancelled by the Reporting Person's broker");
+    expect(fold).toHaveTextContent("P 2026-05-18 · 2,500 @ $65.71 = $164,275");
+    // in view: what the filer did, and each choice with what it does
+    expect(fold).not.toContainElement(within(row).getByTestId("adm-amend-plain"));
+    const effects = within(row).getAllByTestId("adm-amend-effect");
+    expect(effects).toHaveLength(3);
+    for (const e of effects) expect(fold).not.toContainElement(e);
+    expect(fold).not.toContainElement(within(row).getByRole("button", { name: "Use the correction" }));
+  });
+
+  it("the header carries the owed count and opens or closes every fold, and each fold stays its own toggle", async () => {
+    serve({ owed: [OWED, { ...OWED, accession: "0001628280-26-037327" }], total: 2 });
+    render(<InsiderAmendments />);
+    expect(screen.getByTestId("adm-amend-owed-count")).toHaveTextContent("2 owed");
+    const all = screen.getByTestId("adm-evidence-all");
+    expect(all).toHaveTextContent("expand all evidence");
+    expect(folds().map((f) => f.open)).toEqual([false, false]);
+
+    await userEvent.click(all);
+    expect(folds().map((f) => f.open)).toEqual([true, true]);
+    expect(all).toHaveTextContent("collapse all evidence");
+    // after an expand-all, one item still closes on its own
+    await userEvent.click(folds()[0].querySelector("summary")!);
+    expect(folds().map((f) => f.open)).toEqual([false, true]);
+
+    await userEvent.click(all);
+    expect(folds().map((f) => f.open)).toEqual([false, false]);
+    expect(all).toHaveTextContent("expand all evidence");
+  });
+
+  it("a row list over 10 shows its first 10 and a toggle to all of them, and back", async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      seq: i,
+      txn_code: "S",
+      txn_date: "2026-05-18",
+      shares: 100 + i,
+      price: 10,
+      usd: 1000 + 10 * i,
+    }));
+    serve({ owed: [{ ...OWED, originals: [{ accession: "0001628280-26-035913", role: "original", rows }] }], total: 1 });
+    render(<InsiderAmendments />);
+    const [fold] = folds();
+    expect(fold.querySelector("summary")).toHaveTextContent("12 in the original");
+    const sales = () => within(fold).getAllByRole("listitem").filter((li) => li.textContent?.startsWith("S "));
+    expect(sales()).toHaveLength(10);
+    const toggle = within(fold).getByTestId("adm-amend-rows-all");
+    expect(toggle).toHaveTextContent("show all 12");
+    await userEvent.click(toggle);
+    expect(sales()).toHaveLength(12);
+    expect(toggle).toHaveTextContent("show fewer");
+    await userEvent.click(toggle);
+    expect(sales()).toHaveLength(10);
+    // a list that fits has no toggle: this 4/A's one row
+    expect(within(fold).getAllByTestId("adm-amend-rows-all")).toHaveLength(1);
+  });
+
+  it("names several originals by their sum, and offers no toggle or count when nothing is owed", () => {
+    const { unmount } = render(<InsiderAmendments />); // the default: SKYT owed, two candidates with no rows
+    expect(folds()[0].querySelector("summary")).toHaveTextContent("Evidence · 0 rows in this 4/A · accession and filer");
+    unmount();
+
+    serve({
+      owed: [
+        {
+          ...OWED,
+          originals: [
+            { accession: "0001628280-26-035913", role: "candidate", rows: OWED.originals[0].rows },
+            { accession: "0001628280-26-035914", role: "candidate", rows: OWED.originals[0].rows },
+          ],
+        },
+      ],
+      total: 1,
+    });
+    const r = render(<InsiderAmendments />);
+    expect(folds()[0].querySelector("summary")).toHaveTextContent("2 in 2 candidates");
+    r.unmount();
+
+    serve({ auto: [FLS], total: 1 });
+    render(<InsiderAmendments />);
+    expect(screen.queryByTestId("adm-evidence-all")).toBeNull();
+    expect(screen.queryByTestId("adm-amend-owed-count")).toBeNull();
+  });
+});

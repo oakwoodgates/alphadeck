@@ -16,6 +16,15 @@ import {
 import { errText } from "../workbench/format";
 import { actionLine, filerSentence, pickSentence } from "./amendmentWords";
 import { ExternalLink } from "../components/ExternalLink";
+import {
+  EVIDENCE_ROWS_SHOWN,
+  Evidence,
+  EvidenceScope,
+  counted,
+  evidenceSummary,
+  useEvidenceAll,
+  useShowAll,
+} from "./fold";
 
 type Decision = NonNullable<AdminInsiderAmendmentOut["decisions"]>[number];
 type Original = Omit<AdminInsiderOriginalOut, "rows"> & { rows: AdminInsiderTxnOut[] };
@@ -114,25 +123,30 @@ const money = (v: number | null | undefined) =>
   v == null ? "—" : `$${Math.round(v).toLocaleString("en-US")}`;
 const num = (v: number | null | undefined) => (v == null ? "—" : v.toLocaleString("en-US"));
 
-/** `standing` = the seqs of an original's rows this 4/A does not account for (R8-B's row match) — they stand. */
+/** `standing` = the seqs of an original's rows this 4/A does not account for (R8-B's row match) — they stand. A list
+ *  past the evidence cap shows its first rows and a "show all N" toggle. */
 function TxnLines({ rows, standing }: { rows: AdminInsiderTxnOut[]; standing?: Set<number> }) {
+  const cap = useShowAll(rows, EVIDENCE_ROWS_SHOWN, "adm-amend-rows-all");
   if (!rows.length) return <div className="adm-sub">no Table I rows</div>;
   return (
-    <ul className="adm-problems adm-quietrows">
-      {rows.map((r, i) => (
-        <li key={`${r.seq ?? i}`}>
-          <b>{r.txn_code ?? "?"}</b> {r.txn_date ?? "—"} · {num(r.shares)} @ {r.price == null ? "—" : `$${r.price}`} ={" "}
-          {money(r.usd)}
-          {r.insider_name ? <span className="adm-sub"> ({r.insider_name})</span> : null}
-          {r.seq != null && standing?.has(r.seq) ? (
-            <span className="adm-sub" data-testid="adm-amend-row-stands">
-              {" "}
-              — stands (this 4/A does not account for it)
-            </span>
-          ) : null}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="adm-problems adm-quietrows">
+        {cap.shown.map((r, i) => (
+          <li key={`${r.seq ?? i}`}>
+            <b>{r.txn_code ?? "?"}</b> {r.txn_date ?? "—"} · {num(r.shares)} @ {r.price == null ? "—" : `$${r.price}`} ={" "}
+            {money(r.usd)}
+            {r.insider_name ? <span className="adm-sub"> ({r.insider_name})</span> : null}
+            {r.seq != null && standing?.has(r.seq) ? (
+              <span className="adm-sub" data-testid="adm-amend-row-stands">
+                {" "}
+                — stands (this 4/A does not account for it)
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {cap.toggle}
+    </>
   );
 }
 
@@ -144,8 +158,32 @@ const standingOf = (a: Amendment, accession: string) =>
       .map((k) => Number(k.slice(accession.length + 1))),
   );
 
+const ROLE_WORD: Record<string, string> = { voided: "duplicate", candidate: "candidate" };
+const roleWord = (o: Original) => ROLE_WORD[o.role] ?? "original";
+
+/** What an owed amendment's evidence fold holds, with its counts: "Evidence · 4 footnotes · 2 rows in this 4/A · 3 in
+ *  the original · accession and filer" (several originals are summed: "5 in 2 candidates"). */
+function amendEvidenceSummary(a: Amendment): string {
+  const os = a.originals;
+  const kinds = new Set(os.map(roleWord));
+  const inOriginals =
+    os.length === 1
+      ? `${os[0].rows.length} in the ${roleWord(os[0])}`
+      : os.length > 1
+        ? `${os.reduce((n, o) => n + o.rows.length, 0)} in ${os.length} ${kinds.size === 1 ? `${[...kinds][0]}s` : "Form 4s"}`
+        : null;
+  return evidenceSummary([
+    a.reading && READING[a.reading] && a.passage ? "the filer's words" : null,
+    a.remarks ? "remarks" : null,
+    a.footnotes.length > 0 && counted(a.footnotes.length, "footnote"),
+    `${counted(a.amendment_rows.length, "row")} in this 4/A`,
+    inOriginals,
+    "accession and filer",
+  ]);
+}
+
 /** The evidence: the amendment's own words, and its rows beside each original's. */
-function Evidence({ a }: { a: Amendment }) {
+function AmendEvidence({ a }: { a: Amendment }) {
   return (
     <div className="adm-sub" data-testid="adm-amend-evidence">
       {a.reading && READING[a.reading] && a.passage ? (
@@ -251,6 +289,8 @@ export function InsiderAmendments() {
   const busy =
     apply.isPending || keep.isPending || add.isPending || link.isPending || revoke.isPending || undoPick.isPending;
   const failed = [apply, keep, add, link, revoke, undoPick].find((m) => m.isError);
+  // the header's expand/collapse-all over the owed items' evidence; absent when nothing is owed (no fold to open)
+  const evidence = useEvidenceAll((q.data?.owed ?? []).length > 0);
 
   if (q.isError) {
     return (
@@ -308,192 +348,205 @@ export function InsiderAmendments() {
         : "older than any call reads";
 
   return (
-    <section className="adm-card" data-testid="adm-insider-amendments">
-      <div className="adm-h">Insider amendments</div>
-
-      {data.owed.length > 0 && (
-        <div className="adm-stale" data-testid="adm-amend-owed">
-          <div className="adm-line adm-loud">
-            <b>{data.owed.length}</b> Form 4/A amendment(s) owed your decision
-          </div>
-          <ul className="adm-repairs">
-            {data.owed.map((a) => {
-              const linkDecision = a.decisions.find((d) => d.standing && d.action === "link");
-              const ambiguous = a.disposition === "ambiguous" && !linkDecision;
-              const byYou = linkDecision && !linkDecision.basis.startsWith("system:");
-              return (
-                <li key={`${a.security_id}:${a.accession}`} data-testid="adm-amend-row">
-                  <Header a={a} owed />
-                  <Plain a={a} />
-                  <div className="adm-sub">
-                    {ambiguous
-                      ? "Several Form 4s could be the one this amends, so the system cannot apply it — pick the original. Nothing changes until you do."
-                      : a.unresolved
-                        ? "A buy or sale it re-reports matches no original row, and the filer's words neither fix nor add — restated, or an added trade? Use the correction if it restates the original, Add to the original if it reports a new trade, Keep the original if neither. The original stands until you decide."
-                        : a.held
-                          ? "The filer's words retract a trade, but the original holds several — which one is your call. The original stands until you decide."
-                          : a.suppressing.length
-                            ? `Suppressing ${a.suppressing.join(", ")} from every call until you decide.`
-                            : "No effect until you decide."}
-                    {a.why ? ` ${a.why}.` : ""}
-                  </div>
-                  <div className="adm-acts">
-                    {ambiguous ? (
-                      linkButtons(a)
-                    ) : (
-                      <>
-                        {byYou && (
-                          <div className="adm-act">
-                            <span className="adm-sub">linked by you to {linkDecision.target_accession}</span>
-                            <button
-                              type="button"
-                              className="adm-minibtn"
-                              disabled={busy}
-                              onClick={() => revoke.mutate({ decisionId: linkDecision.id })}
-                            >
-                              Undo link
-                            </button>
-                          </div>
-                        )}
-                        {verdictButtons(a)}
-                        {undoPickButton(a)}
-                      </>
-                    )}
-                  </div>
-                  <FilingRef a={a} />
-                  <Evidence a={a} />
-                </li>
-              );
-            })}
-          </ul>
-          <div className="adm-sub">
-            Each one touches a buy or sale a live call or an edition page reads; every decision has an Undo. A 4/A the
-            system applies replaces only the rows it accounts for — a buy or sale it never mentions stands.
-          </div>
+    <EvidenceScope value={evidence.cmd}>
+      <section className="adm-card" data-testid="adm-insider-amendments">
+        <div className="adm-h">
+          Insider amendments
+          {data.owed.length > 0 ? (
+            <span className="adm-loud" data-testid="adm-amend-owed-count">
+              {data.owed.length} owed
+            </span>
+          ) : null}
+          {evidence.toggle}
         </div>
-      )}
 
-      {data.auto.length > 0 && (
-        <details className="adm-quietlist" data-testid="adm-amend-auto">
-          <summary className="adm-line adm-quiet">
-            {data.auto.length} resolved automatically — the filer's own correction applied, its original picked, or a
-            zero-row 4/A kept as filed (never paged; each undoable)
-          </summary>
-          <ul className="adm-problems adm-quietrows">
-            {data.auto.map((a) => (
-              <li key={`${a.security_id}:${a.accession}`} data-testid="adm-amend-auto-row">
-                <Header a={a} />
-                <Plain a={a} />
-                <span className="adm-sub">
-                  {(a.system_basis && SYSTEM_WHY[a.system_basis]) ??
-                    (a.pick?.standing
-                      ? "the system picked the Form 4 it amends; there is nothing to apply"
-                      : "applied by the system — a 1:1 correction, applied by its link")}
-                  {a.suppressing.length ? ` · suppressing ${a.suppressing.join(", ")}` : ""}
-                </span>
-                <div className="adm-acts">
-                  {a.system_basis === "system:no-retraction"
-                    ? act(a, "apply", "Use the correction", () => apply.mutate(ref(a)))
-                    : // Keep the original is the Undo of an application — never offered where nothing applies
-                      // (a system pick against an identical filing: its Undo is the pick's own)
-                      (!a.actions || a.actions.some((x) => x.action === "keep")) &&
-                      act(a, "keep", "Keep the original", () => keep.mutate(ref(a)))}
-                  {undoPickButton(a)}
-                </div>
-                <FilingRef a={a} />
-                <Evidence a={a} />
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+        {data.owed.length > 0 && (
+          <div className="adm-stale" data-testid="adm-amend-owed">
+            <div className="adm-line adm-loud">
+              <b>{data.owed.length}</b> Form 4/A amendment(s) owed your decision
+            </div>
+            <ul className="adm-repairs adm-divided">
+              {data.owed.map((a) => {
+                const linkDecision = a.decisions.find((d) => d.standing && d.action === "link");
+                const ambiguous = a.disposition === "ambiguous" && !linkDecision;
+                const byYou = linkDecision && !linkDecision.basis.startsWith("system:");
+                return (
+                  <li key={`${a.security_id}:${a.accession}`} data-testid="adm-amend-row">
+                    <Header a={a} owed />
+                    <Plain a={a} />
+                    <div className="adm-sub">
+                      {ambiguous
+                        ? "Several Form 4s could be the one this amends, so the system cannot apply it — pick the original. Nothing changes until you do."
+                        : a.unresolved
+                          ? "A buy or sale it re-reports matches no original row, and the filer's words neither fix nor add — restated, or an added trade? Use the correction if it restates the original, Add to the original if it reports a new trade, Keep the original if neither. The original stands until you decide."
+                          : a.held
+                            ? "The filer's words retract a trade, but the original holds several — which one is your call. The original stands until you decide."
+                            : a.suppressing.length
+                              ? `Suppressing ${a.suppressing.join(", ")} from every call until you decide.`
+                              : "No effect until you decide."}
+                      {a.why ? ` ${a.why}.` : ""}
+                    </div>
+                    <div className="adm-acts">
+                      {ambiguous ? (
+                        linkButtons(a)
+                      ) : (
+                        <>
+                          {byYou && (
+                            <div className="adm-act">
+                              <span className="adm-sub">linked by you to {linkDecision.target_accession}</span>
+                              <button
+                                type="button"
+                                className="adm-minibtn"
+                                disabled={busy}
+                                onClick={() => revoke.mutate({ decisionId: linkDecision.id })}
+                              >
+                                Undo link
+                              </button>
+                            </div>
+                          )}
+                          {verdictButtons(a)}
+                          {undoPickButton(a)}
+                        </>
+                      )}
+                    </div>
+                    {/* the filing line, the filer's words, the footnotes and both sides' rows: folded, one click away */}
+                    <Evidence summary={amendEvidenceSummary(a)}>
+                      <FilingRef a={a} />
+                      <AmendEvidence a={a} />
+                    </Evidence>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="adm-sub">
+              Each one touches a buy or sale a live call or an edition page reads; every decision has an Undo. A 4/A the
+              system applies replaces only the rows it accounts for — a buy or sale it never mentions stands.
+            </div>
+          </div>
+        )}
 
-      {data.decided.length > 0 && (
-        <details className="adm-quietlist" data-testid="adm-amend-decided">
-          <summary className="adm-line adm-quiet">{data.decided.length} decided by you (each undoable)</summary>
-          <ul className="adm-problems adm-quietrows">
-            {data.decided.map((a) => {
-              const overSystem = a.decisions.some((d) => d.standing && d.basis.startsWith("system:"));
-              const added = a.decisions.some((d) => d.standing && d.basis === "operator:add");
-              return (
-                <li key={`${a.security_id}:${a.accession}`}>
+        {data.auto.length > 0 && (
+          <details className="adm-quietlist" data-testid="adm-amend-auto">
+            <summary className="adm-line adm-quiet">
+              {data.auto.length} resolved automatically — the filer's own correction applied, its original picked, or a
+              zero-row 4/A kept as filed (never paged; each undoable)
+            </summary>
+            <ul className="adm-problems adm-quietrows adm-divided">
+              {data.auto.map((a) => (
+                <li key={`${a.security_id}:${a.accession}`} data-testid="adm-amend-auto-row">
                   <Header a={a} />
-                  <Plain a={a} withPick={false} />
+                  <Plain a={a} />
                   <span className="adm-sub">
-                    {a.status === "kept"
-                      ? "original kept by you"
-                      : added
-                        ? "added to the original by you"
-                        : "correction used by you"}
-                    {overSystem ? " — Undo restores the system's resolution" : ""}
+                    {(a.system_basis && SYSTEM_WHY[a.system_basis]) ??
+                      (a.pick?.standing
+                        ? "the system picked the Form 4 it amends; there is nothing to apply"
+                        : "applied by the system — a 1:1 correction, applied by its link")}
                     {a.suppressing.length ? ` · suppressing ${a.suppressing.join(", ")}` : ""}
                   </span>
-                  {a.undo_id && <div className="adm-acts">{act(a, "undo", "Undo", () => revoke.mutate({ decisionId: a.undo_id! }))}</div>}
+                  <div className="adm-acts">
+                    {a.system_basis === "system:no-retraction"
+                      ? act(a, "apply", "Use the correction", () => apply.mutate(ref(a)))
+                      : // Keep the original is the Undo of an application — never offered where nothing applies
+                        // (a system pick against an identical filing: its Undo is the pick's own)
+                        (!a.actions || a.actions.some((x) => x.action === "keep")) &&
+                        act(a, "keep", "Keep the original", () => keep.mutate(ref(a)))}
+                    {undoPickButton(a)}
+                  </div>
+                  <FilingRef a={a} />
+                  <AmendEvidence a={a} />
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
+        {data.decided.length > 0 && (
+          <details className="adm-quietlist" data-testid="adm-amend-decided">
+            <summary className="adm-line adm-quiet">{data.decided.length} decided by you (each undoable)</summary>
+            <ul className="adm-problems adm-quietrows adm-divided">
+              {data.decided.map((a) => {
+                const overSystem = a.decisions.some((d) => d.standing && d.basis.startsWith("system:"));
+                const added = a.decisions.some((d) => d.standing && d.basis === "operator:add");
+                return (
+                  <li key={`${a.security_id}:${a.accession}`}>
+                    <Header a={a} />
+                    <Plain a={a} withPick={false} />
+                    <span className="adm-sub">
+                      {a.status === "kept"
+                        ? "original kept by you"
+                        : added
+                          ? "added to the original by you"
+                          : "correction used by you"}
+                      {overSystem ? " — Undo restores the system's resolution" : ""}
+                      {a.suppressing.length ? ` · suppressing ${a.suppressing.join(", ")}` : ""}
+                    </span>
+                    {a.undo_id && <div className="adm-acts">{act(a, "undo", "Undo", () => revoke.mutate({ decisionId: a.undo_id! }))}</div>}
+                    <FilingRef a={a} />
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        )}
+
+        {data.historical.length > 0 && (
+          <details className="adm-quietlist adm-grayed" data-testid="adm-amend-historical">
+            <summary className="adm-line adm-quiet">
+              {data.historical.length} unresolved — historical (no call reads these rows)
+            </summary>
+            <div className="adm-sub">
+              The system could not resolve these (several possible originals, the filer's words neither fixing nor
+              adding, or retraction words against several trades), but every buy or sale they touch is {edgeText}, or
+              they touch none. The originals stand; you can still decide any one.
+            </div>
+            <ul className="adm-problems adm-quietrows adm-divided">
+              {data.historical.map((a) => (
+                <li key={`${a.security_id}:${a.accession}`} data-testid="adm-amend-historical-row">
+                  <Header a={a} />
+                  <Plain a={a} />
+                  <div className="adm-acts">{a.disposition === "ambiguous" ? linkButtons(a) : verdictButtons(a)}</div>
                   <FilingRef a={a} />
                 </li>
-              );
-            })}
-          </ul>
-        </details>
-      )}
+              ))}
+            </ul>
+          </details>
+        )}
 
-      {data.historical.length > 0 && (
-        <details className="adm-quietlist adm-grayed" data-testid="adm-amend-historical">
-          <summary className="adm-line adm-quiet">
-            {data.historical.length} unresolved — historical (no call reads these rows)
-          </summary>
-          <div className="adm-sub">
-            The system could not resolve these (several possible originals, the filer's words neither fixing nor
-            adding, or retraction words against several trades), but every buy or sale they touch is {edgeText}, or
-            they touch none. The originals stand; you can still decide any one.
-          </div>
-          <ul className="adm-problems adm-quietrows">
-            {data.historical.map((a) => (
-              <li key={`${a.security_id}:${a.accession}`} data-testid="adm-amend-historical-row">
-                <Header a={a} />
-                <Plain a={a} />
-                <div className="adm-acts">{a.disposition === "ambiguous" ? linkButtons(a) : verdictButtons(a)}</div>
-                <FilingRef a={a} />
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+        {data.queued.length > 0 && (
+          <details className="adm-quietlist" data-testid="adm-amend-queued">
+            <summary className="adm-line adm-quiet">
+              {data.queued.length} awaiting the system's application at the next nightly pass (a void suppresses its
+              original meanwhile)
+            </summary>
+            <ul className="adm-problems adm-quietrows adm-divided">
+              {data.queued.map((a) => (
+                <li key={`${a.security_id}:${a.accession}`}>
+                  <Header a={a} />
+                  <FilingRef a={a} />
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
 
-      {data.queued.length > 0 && (
-        <details className="adm-quietlist" data-testid="adm-amend-queued">
-          <summary className="adm-line adm-quiet">
-            {data.queued.length} awaiting the system's application at the next nightly pass (a void suppresses its
-            original meanwhile)
-          </summary>
-          <ul className="adm-problems adm-quietrows">
-            {data.queued.map((a) => (
-              <li key={`${a.security_id}:${a.accession}`}>
-                <Header a={a} />
-                <FilingRef a={a} />
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+        {data.inert.length > 0 && (
+          <details className="adm-quietlist" data-testid="adm-amend-inert">
+            <summary className="adm-line adm-quiet">
+              {data.inert.length} with nothing to apply (clerical, no Table I rows, or no stored original)
+            </summary>
+            <ul className="adm-problems adm-quietrows adm-divided">
+              {data.inert.map((a) => (
+                <li key={`${a.security_id}:${a.accession}`}>
+                  <Header a={a} />
+                  <FilingRef a={a} />
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
 
-      {data.inert.length > 0 && (
-        <details className="adm-quietlist" data-testid="adm-amend-inert">
-          <summary className="adm-line adm-quiet">
-            {data.inert.length} with nothing to apply (clerical, no Table I rows, or no stored original)
-          </summary>
-          <ul className="adm-problems adm-quietrows">
-            {data.inert.map((a) => (
-              <li key={`${a.security_id}:${a.accession}`}>
-                <Header a={a} />
-                <FilingRef a={a} />
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-
-      {failed && <div className="adm-err">{errText(failed.error)}</div>}
-    </section>
-  );
-}
+        {failed && <div className="adm-err">{errText(failed.error)}</div>}
+      </section>
+      </EvidenceScope>
+    );
+  }

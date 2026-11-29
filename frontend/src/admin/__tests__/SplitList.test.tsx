@@ -2304,3 +2304,68 @@ describe("SplitList: Add this split... (F2-2)", () => {
     });
   });
 });
+
+describe("SplitList — a review card's evidence folds (docs/ADMIN.md, Layout)", () => {
+  const folds = () => screen.getAllByTestId("adm-evidence") as HTMLDetailsElement[];
+
+  it("keeps the header, the three sentences and the choices in view; folds the two boxes and the detail line", () => {
+    render(<SplitList />);
+    const row = screen.getByTestId("adm-split-review-row");
+    const fold = within(row).getByTestId("adm-evidence") as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector("summary")).toHaveTextContent(
+      "Evidence · the SEC 6-K and its passage · Massive.com's row · the detail line",
+    );
+    // folded, never removed (#6): both sources' boxes, the passage and the list's detail line
+    expect(fold).toContainElement(within(row).getByTestId("adm-split-sides"));
+    expect(fold).toContainElement(within(row).getByTestId("adm-split-passage"));
+    expect(within(fold).getByTestId("adm-split-note")).toHaveTextContent(MI.note);
+    // in view: what the split is, what each source says, and each choice with what it does
+    for (const id of ["adm-split-what", "adm-split-sec-says", "adm-split-polygon-says"]) {
+      expect(fold).not.toContainElement(within(row).getByTestId(id));
+    }
+    const effects = within(row).getAllByTestId("adm-split-effect");
+    expect(effects.length).toBeGreaterThan(1);
+    for (const e of effects) expect(fold).not.toContainElement(e);
+    expect(fold).not.toContainElement(within(row).getByTestId("adm-split-values-effect"));
+  });
+
+  it("keeps the share-count hint in view and says when a source has nothing", () => {
+    serve({ needs_review: [TREO], announced: [], confirmed: [], set_aside: [], total: 1 });
+    render(<SplitList />);
+    const row = screen.getByTestId("adm-split-review-row");
+    const [fold] = folds();
+    expect(fold).not.toContainElement(within(row).getByTestId("adm-split-hint"));
+    expect(within(row).getByTestId("adm-split-hint")).toHaveTextContent("check that count's basis");
+    expect(fold.querySelector("summary")).toHaveTextContent("Evidence · no SEC filing · Massive.com's row");
+    expect(within(fold).queryByTestId("adm-split-note")).toBeNull();
+  });
+
+  it("counts the review cards and the unlisted jumps in the header and expands or collapses every fold", async () => {
+    serve({
+      needs_review: [MI, TREO],
+      announced: [],
+      confirmed: [],
+      set_aside: [],
+      total: 2,
+      unlisted_jumps: [GAME_JUMP],
+    });
+    render(<SplitList />);
+    expect(screen.getByTestId("adm-splits-owed-count")).toHaveTextContent("3 owed");
+    expect(folds()).toHaveLength(2); // a jump is its own short card: no fold
+    const all = screen.getByTestId("adm-evidence-all");
+    await userEvent.click(all);
+    expect(folds().map((f) => f.open)).toEqual([true, true]);
+    await userEvent.click(folds()[1].querySelector("summary")!);
+    expect(folds().map((f) => f.open)).toEqual([true, false]);
+    await userEvent.click(all);
+    expect(folds().map((f) => f.open)).toEqual([false, false]);
+  });
+
+  it("a jump alone is owed but offers no expand-all (there is no fold to open)", () => {
+    serve({ needs_review: [], announced: [], confirmed: [], set_aside: [], total: 0, unlisted_jumps: [GAME_JUMP] });
+    render(<SplitList />);
+    expect(screen.getByTestId("adm-splits-owed-count")).toHaveTextContent("1 owed");
+    expect(screen.queryByTestId("adm-evidence-all")).toBeNull();
+  });
+});
