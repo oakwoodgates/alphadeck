@@ -2168,6 +2168,12 @@ td.evled-n.ov-split { color: var(--txt-2); }
 .adm-ok { color: var(--txt-4); font-family: var(--mono); font-size: 10px; }
 .adm-bad { color: var(--warm); font-family: var(--mono); font-size: 10px; }
 tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent); }
+/* a long health note: one line cut with an ellipsis, a button that opens to every problem, one per line. The 48ch
+   matches HEALTH_NOTE_CHARS in Admin.tsx (the note is set in the mono face, so a ch is one character) */
+.adm-health { font: inherit; font-family: var(--mono); font-size: 10px; background: none; border: none; padding: 0; cursor: pointer; text-align: left; display: inline-block; max-width: 48ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.adm-health.open { white-space: normal; max-width: 72ch; }
+.adm-health-p { display: block; }
+.adm-health:focus-visible { outline: 2px solid var(--leader); outline-offset: 2px; }
 /* the Backups section — an optional-label input + the labeled-dump marker (a --leader-tinted chip) */
 .adm-input { font: inherit; font-size: 12px; color: var(--txt); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 7px 11px; min-width: 220px; }
 .adm-input:focus { outline: none; border-color: var(--leader); }

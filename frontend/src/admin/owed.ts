@@ -29,6 +29,8 @@ export interface OwedQueue {
   words: string;
   /** Loud on the Overview: something is owed (or, for Onboarding, the queue stalled). */
   loud: boolean;
+  /** The read failed: the Overview says so (the card on its tab shows why); never a guessed zero. */
+  failed: boolean;
 }
 
 const sum = (xs: (number | null)[]): number | null => {
@@ -39,13 +41,21 @@ const sum = (xs: (number | null)[]): number | null => {
 const join = (parts: (string | null | false)[]) => parts.filter(Boolean).join(" · ");
 
 export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, number | null> } {
-  const status = useAdminStatus().data;
-  const amends = useInsiderAmendments().data;
-  const holds = useInsiderHolds().data;
-  const splits = useSplitList().data;
+  const statusQ = useAdminStatus();
+  const amendsQ = useInsiderAmendments();
+  const holdsQ = useInsiderHolds();
+  const splitsQ = useSplitList();
   // the Shared facts card's head read (offset 0, the Discovered pens excluded): its `total` less `pen_only_total`
-  const queue = usePlatformQueue(0, "exclude").data;
-  const onboarding = useOnboarding().data;
+  const queueQ = usePlatformQueue(0, "exclude");
+  const onboardingQ = useOnboarding();
+  const status = statusQ.data;
+  const amends = amendsQ.data;
+  const holds = holdsQ.data;
+  const splits = splitsQ.data;
+  const queue = queueQ.data;
+  const onboarding = onboardingQ.data;
+  // a failed read with nothing cached says so; a refetch that failed over a good read keeps the good count
+  const failedRead = (q: { data?: unknown; isError?: boolean }) => q.data == null && Boolean(q.isError);
 
   const nAmends = amends ? (amends.owed ?? []).length : null;
   const nHolds = holds ? (holds.counts?.owed ?? (holds.owed ?? []).length) : null;
@@ -74,6 +84,7 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
       count: nAmends,
       words: nAmends ? `${nAmends} Form 4/A amendment(s) owed your decision` : "",
       loud: (nAmends ?? 0) > 0,
+      failed: failedRead(amendsQ),
     },
     {
       key: "holds",
@@ -82,6 +93,7 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
       count: nHolds,
       words: nHolds ? `${nHolds} insider row(s) held and owed your decision` : "",
       loud: (nHolds ?? 0) > 0,
+      failed: failedRead(holdsQ),
     },
     {
       key: "price-repairs",
@@ -94,6 +106,7 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
         nUnpriced > 0 && `${nUnpriced} name(s) never priced`,
       ]),
       loud: (nRepairs ?? 0) > 0,
+      failed: failedRead(statusQ),
     },
     {
       key: "splits",
@@ -105,6 +118,7 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
         (nJumps ?? 0) > 0 && `${nJumps} split-shaped jump(s) with no split listed`,
       ]),
       loud: (nSplits ?? 0) > 0,
+      failed: failedRead(splitsQ),
     },
     {
       key: "shared-facts",
@@ -113,6 +127,7 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
       count: nFacts,
       words: nFacts ? `${nFacts} ${nFacts === 1 ? "company awaits" : "companies await"} you` : "",
       loud: (nFacts ?? 0) > 0,
+      failed: failedRead(queueQ),
     },
     {
       key: "onboarding",
@@ -121,6 +136,7 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
       count: nFailed,
       words: join([(nFailed ?? 0) > 0 && `${nFailed} name(s) failed to load their history`, stalled && "the queue stalled"]),
       loud: (nFailed ?? 0) > 0 || stalled,
+      failed: failedRead(onboardingQ),
     },
   ];
 

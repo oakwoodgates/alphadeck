@@ -88,32 +88,70 @@ function Row({ item, asof, now }: { item: PlatformQueueItemOut; asof: string | n
   );
 }
 
-/** Fifty to a page: "1–50 of 120" with Previous and Next. Absent when one page holds everything. */
-function Pager({ offset, total, onOffset }: { offset: number; total: number; onOffset: (o: number) => void }) {
-  if (total <= PAGE) return null;
+/** The rows of a page shown at once, and how many more each "show more" adds (docs/ADMIN.md, "Layout"). */
+const SHOWN_STEP = 25;
+
+/** Under a page's rows: the span shown ("1–25 of 120"); "show 25 more" while the page holds rows not shown, and only
+ *  then Next, so stepping on never skips a row that was not seen; "show fewer" once more are shown; Previous whenever
+ *  there is more than one page. Absent when everything fits at once. */
+function Pager({
+  offset,
+  total,
+  shown,
+  onPage,
+  onMore,
+  onFewer,
+}: {
+  offset: number;
+  total: number;
+  /** the rows of this page: how many are shown, and how many it holds */
+  shown: { n: number; of: number };
+  onPage: (o: number) => void;
+  onMore: () => void;
+  onFewer: () => void;
+}) {
+  if (total <= SHOWN_STEP) return null;
+  const paged = total > PAGE;
+  const hidden = shown.of - shown.n;
   const last = Math.min(offset + PAGE, total);
   return (
     <div className="sf-pager">
-      <button
-        type="button"
-        className="adm-minibtn"
-        disabled={offset <= 0}
-        onClick={() => onOffset(Math.max(0, offset - PAGE))}
-      >
-        Previous
-      </button>
+      {paged && (
+        <button
+          type="button"
+          className="adm-minibtn"
+          disabled={offset <= 0}
+          onClick={() => onPage(Math.max(0, offset - PAGE))}
+        >
+          Previous
+        </button>
+      )}
       <span className="adm-sub" data-testid="sf-range">
-        {offset + 1}–{last} of {total}
+        {offset + 1}–{offset + shown.n} of {total}
       </span>
-      <button type="button" className="adm-minibtn" disabled={last >= total} onClick={() => onOffset(offset + PAGE)}>
-        Next
-      </button>
+      {hidden > 0 ? (
+        <button type="button" className="adm-linkbtn" data-testid="sf-more" onClick={onMore}>
+          show {Math.min(SHOWN_STEP, hidden)} more
+        </button>
+      ) : (
+        paged && (
+          <button type="button" className="adm-minibtn" disabled={last >= total} onClick={() => onPage(offset + PAGE)}>
+            Next
+          </button>
+        )
+      )}
+      {shown.n > SHOWN_STEP && (
+        <button type="button" className="adm-linkbtn" data-testid="sf-fewer" onClick={onFewer}>
+          show fewer
+        </button>
+      )}
     </div>
   );
 }
 
-/** One page of the queue under one pen setting: its rows and its pager. A page the data moved out from under (the
- *  last row was just decided) steps back one page rather than showing nothing. */
+/** One page of the queue under one pen setting: its first rows, more on request, and its pager. A page the data moved
+ *  out from under (the last row was just decided) steps back one page rather than showing nothing. Each new page
+ *  starts again at its first rows. */
 function QueueList({
   pen,
   total,
@@ -126,6 +164,7 @@ function QueueList({
   asof: string | null;
 }) {
   const [offset, setOffset] = useState(0);
+  const [limit, setLimit] = useState(SHOWN_STEP);
   const q = usePlatformQueue(offset, pen, enabled);
   const items = q.data?.items ?? [];
   useEffect(() => {
@@ -140,14 +179,26 @@ function QueueList({
   }
   if (!q.data) return q.isLoading ? <div className="adm-sub">Reading the queue…</div> : null;
   const now = Date.now();
+  const shown = items.slice(0, limit);
+  const toPage = (o: number) => {
+    setOffset(o);
+    setLimit(SHOWN_STEP);
+  };
   return (
     <>
       <ul className="sf-list" data-testid={pen === "only" ? "sf-pen-list" : "sf-queue"}>
-        {items.map((it) => (
+        {shown.map((it) => (
           <Row key={it.security_id} item={it} asof={asof} now={now} />
         ))}
       </ul>
-      <Pager offset={offset} total={total} onOffset={setOffset} />
+      <Pager
+        offset={offset}
+        total={total}
+        shown={{ n: shown.length, of: items.length }}
+        onPage={toPage}
+        onMore={() => setLimit((n) => n + SHOWN_STEP)}
+        onFewer={() => setLimit(SHOWN_STEP)}
+      />
     </>
   );
 }

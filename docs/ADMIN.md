@@ -67,6 +67,10 @@ copies and filing line; a split's SEC and Massive.com boxes and detail line; the
 card's header opens or closes every fold, and a row list in a fold past `EVIDENCE_ROWS_SHOWN` shows its first rows
 and a toggle. Folded is never removed (invariant 6).
 
+Long lists are capped the same way. Backups and Run history show the newest `LIST_SHOWN` (`Admin.tsx`), and a
+history health note longer than a line opens on a click. Shared facts shows `SHOWN_STEP` rows of a page at a time
+and offers Next only once the page is all shown, so paging never skips a row. Every toggle is local state.
+
 ### Record freshness
 
 The first card, from `GET /admin/status`.

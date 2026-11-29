@@ -30,6 +30,7 @@ import { Onboarding } from "./Onboarding";
 import { useAdminOwed, type OwedQueue } from "./owed";
 import { PriceFeedRepairs, repairHandledIds } from "./PriceFeedRepairs";
 import { DataFlagList } from "./DataFlagList";
+import { useShowAll } from "./fold";
 import { SharedFacts, type OtherWork } from "./SharedFacts";
 import { SplitList } from "./SplitList";
 import { ADMIN_DEFAULT_TAB, ADMIN_TABS, adminTabLabel, isAdminTab, type AdminTab } from "./tabs";
@@ -401,6 +402,48 @@ function MissingClosesBlock({ mc }: { mc: AdminMissingClosesOut }) {
   );
 }
 
+/** The newest snapshots and runs shown before "show all N". */
+const LIST_SHOWN = 10;
+
+/** A history row's health note past this many characters is cut to one line (the note is set in the mono face, so
+ *  the CSS cut at the same width in `ch` falls where this count does). */
+const HEALTH_NOTE_CHARS = 48;
+
+/** An unhealthy run's health note in the history table: one line, cut with an ellipsis, that opens on a click or a
+ *  key (a button) to every problem the run raised, one per line; the full list also rides the hover title. A note
+ *  that fits one line is plain text: a toggle that opens nothing more is not drawn. Local state only. */
+function HealthNote({ problems }: { problems: string[] }) {
+  const [open, setOpen] = useState(false);
+  const first = problems[0] ?? "unhealthy";
+  const more = problems.length - 1;
+  const all = problems.join("; ");
+  if (more <= 0 && first.length <= HEALTH_NOTE_CHARS) {
+    return (
+      <span className="adm-bad" title={all || undefined}>
+        {first}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={`adm-bad adm-health${open ? " open" : ""}`}
+      aria-expanded={open}
+      title={all}
+      data-testid="adm-health-note"
+      onClick={() => setOpen((v) => !v)}
+    >
+      {open
+        ? problems.map((p, i) => (
+            <span key={i} className="adm-health-p">
+              {p}
+            </span>
+          ))
+        : `${first}${more > 0 ? ` (+${more} more)` : ""}`}
+    </button>
+  );
+}
+
 function Problems({ problems }: { problems: AdminRunOut["problems"] }) {
   if (!problems?.length) return null;
   return (
@@ -414,7 +457,8 @@ function Problems({ problems }: { problems: AdminRunOut["problems"] }) {
 
 /** The Overview's "Owed" card: one line per queue, its card's own owed count in that card's words, the queue's
  *  name a link to its tab. Loud only for a queue that owes something (#7); a queue that owes nothing says so quietly
- *  and one not read yet says that, so the list never claims a zero it has not seen. Reads nothing of its own. */
+ *  and one not read yet (or whose read failed) says that, so the list never claims a zero it has not seen. Reads
+ *  nothing of its own. */
 function OwedCard({ queues, asof }: { queues: OwedQueue[]; asof: string | null }) {
   return (
     <section className="adm-card" data-testid="adm-owed">
@@ -425,7 +469,9 @@ function OwedCard({ queues, asof }: { queues: OwedQueue[]; asof: string | null }
             <Link className="adm-link adm-owed-name" to={adminTabPath(q.tab, asof)}>
               {q.label}
             </Link>{" "}
-            {q.count == null ? (
+            {q.failed ? (
+              <span className="adm-sub">could not be read (its tab says why)</span>
+            ) : q.count == null ? (
               <span className="adm-sub">not read yet</span>
             ) : q.loud ? (
               <span className="adm-loud">{q.words}</span>
@@ -533,6 +579,9 @@ export function Admin({ header, tab, onSelectTab }: Props) {
   const status = statusQ.data;
   const runs = runsQ.data?.runs ?? [];
   const backups = backupsQ.data?.backups ?? [];
+  // the two long lists, capped to their newest few with "show all N" (the server's order is newest first)
+  const backupsCap = useShowAll(backups, LIST_SHOWN, "adm-backups-all");
+  const runsCap = useShowAll(runs, LIST_SHOWN, "adm-hist-all");
   // The stopped-feed rows, partitioned by WHICH feed stopped: the rows share a shape but not a repair,
   // so each renders in its own block with its own copy, and each block appears only when it has rows.
   // Anything not explicitly `fund_shares` counts as a price tape — the same fail-soft reading the backend
@@ -583,7 +632,8 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                 }}
               >
                 {t.label}
-                {/* what is owed on this tab: loud, and only above zero — never a badge on a tab owing nothing (#7) */}
+                {/* what is owed on this tab: loud, and only above zero — never a badge on a tab owing
+                    nothing (#7) */}
                 {n != null && n > 0 && (
                   <>
                     {" "}
@@ -1028,7 +1078,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                       </tr>
                     </thead>
                     <tbody>
-                      {backups.map((b) => (
+                      {backupsCap.shown.map((b) => (
                         <tr key={b.name}>
                           <td className="adm-mono">{b.name}</td>
                           <td className="adm-num">{fmtBytes(b.bytes)}</td>
@@ -1041,6 +1091,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                     </tbody>
                   </table>
                 )}
+                {backupsCap.toggle}
               </section>
             )}
 
@@ -1071,7 +1122,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                       </tr>
                     </thead>
                     <tbody>
-                      {runs.map((r) => (
+                      {runsCap.shown.map((r) => (
                         <tr key={r.ran_at} className={r.healthy ? undefined : "adm-row-bad"}>
                           <td className="adm-mono">{fmtStamp(r.ran_at)}</td>
                           <td className="adm-mono">{r.asof}</td>
@@ -1100,9 +1151,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                             {r.healthy ? (
                               <span className="adm-ok">ok</span>
                             ) : (
-                              <span className="adm-bad" title={r.problems.join("; ")}>
-                                {r.problems[0] ?? "unhealthy"}
-                              </span>
+                              <HealthNote problems={r.problems} />
                             )}
                           </td>
                         </tr>
@@ -1110,6 +1159,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                     </tbody>
                   </table>
                 )}
+                {runsCap.toggle}
               </section>
             )}
           </div>

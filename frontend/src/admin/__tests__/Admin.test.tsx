@@ -1757,6 +1757,14 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     expect(screen.getByTestId("adm-owed-amendments")).toHaveTextContent("not read yet");
   });
 
+  it("a read that failed says so on the Owed list, and its tab carries no count", () => {
+    h.splits = { data: undefined, isError: true, error: { detail: "boom" } };
+    renderAdmin();
+    expect(screen.getByTestId("adm-owed-splits")).toHaveTextContent("could not be read (its tab says why)");
+    expect(screen.getByTestId("adm-owed-splits")).not.toHaveTextContent("nothing owed");
+    expect(count("prices-splits")).toBeNull();
+  });
+
   it("the Overview's Owed list: one line per queue, loud in the card's words, each a link to its tab", () => {
     owing();
     renderAdmin();
@@ -1804,5 +1812,86 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
       "the queue stalled",
     );
     expect(count("onboarding")).toBeNull(); // the tab's count is the failed names: none failed
+  });
+});
+
+describe("Admin — the long lists are capped (docs/ADMIN.md, Layout)", () => {
+  const rowsOf = (testId: string) => screen.getByTestId(testId).querySelectorAll("tbody tr");
+
+  it("Backups: the newest 10 snapshots, then show all N and show fewer; the last-snapshot line and Create stay on top", async () => {
+    const user = userEvent.setup();
+    const snaps = Array.from({ length: 12 }, (_, i) => ({
+      ...BACKUP,
+      name: `alphadeck-202607${String(21 - i).padStart(2, "0")}T143000.sql`,
+      created_at: `2026-07-${String(21 - i).padStart(2, "0")}T14:30:00+00:00`,
+    }));
+    h.backups = { ...h.backups, data: { backups: snaps } };
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, last_backup: BACKUP } };
+    renderAdmin("runs-backups");
+    expect(rowsOf("adm-backups")).toHaveLength(10);
+    const sec = screen.getByTestId("adm-backups");
+    expect(sec).toHaveTextContent(snaps[0].name); // the newest first, as the server lists them
+    expect(sec).not.toHaveTextContent(snaps[11].name);
+    const toggle = screen.getByTestId("adm-backups-all");
+    expect(toggle).toHaveTextContent("show all 12");
+    // the age line and the trigger come before the list
+    const table = sec.querySelector("table")!;
+    for (const el of [screen.getByText(/last snapshot/), screen.getByRole("button", { name: "Create snapshot" })]) {
+      expect(el.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    await user.click(toggle);
+    expect(rowsOf("adm-backups")).toHaveLength(12);
+    expect(toggle).toHaveTextContent("show fewer");
+    await user.click(toggle);
+    expect(rowsOf("adm-backups")).toHaveLength(10);
+  });
+
+  it("a list that fits carries no toggle", () => {
+    h.backups = { ...h.backups, data: { backups: [BACKUP, BACKUP_LABELED] } };
+    renderAdmin("runs-backups");
+    expect(screen.queryByTestId("adm-backups-all")).toBeNull();
+    expect(screen.queryByTestId("adm-hist-all")).toBeNull();
+  });
+
+  it("Run history: the last 10 runs, then show all N", async () => {
+    const runs = Array.from({ length: 12 }, (_, i) => ({
+      ...OK_RUN,
+      ran_at: `2026-07-${String(28 - i).padStart(2, "0")}T22:30:01+00:00`,
+      asof: `2026-07-${String(28 - i).padStart(2, "0")}`,
+    }));
+    h.runs = { ...h.runs, data: { runs } };
+    renderAdmin("runs-backups");
+    expect(rowsOf("adm-hist")).toHaveLength(10);
+    expect(screen.getByTestId("adm-hist")).toHaveTextContent("2026-07-28");
+    expect(screen.getByTestId("adm-hist")).not.toHaveTextContent("2026-07-17");
+    await userEvent.setup().click(screen.getByTestId("adm-hist-all"));
+    expect(rowsOf("adm-hist")).toHaveLength(12);
+  });
+
+  it("a long health note is one line that opens on a click or a key; a short one is plain text", async () => {
+    const user = userEvent.setup();
+    const long = `INSIDER AMENDMENTS — ${Array.from({ length: 40 }, (_, i) => `0001628280-26-0${10000 + i}`).join(", ")}`;
+    const LONG_RUN = { ...FROZEN_RUN, ran_at: "2026-07-21T22:30:00+00:00", problems: [long, "a second problem"] };
+    const SHORT_RUN = { ...FROZEN_RUN, ran_at: "2026-07-22T22:30:00+00:00", problems: ["FROZEN"] };
+    h.runs = { ...h.runs, data: { runs: [LONG_RUN, SHORT_RUN] } };
+    renderAdmin("runs-backups");
+    const notes = screen.getAllByTestId("adm-health-note");
+    expect(notes).toHaveLength(1); // the short note opens nothing more: no toggle
+    const [note] = notes;
+    expect(note.tagName).toBe("BUTTON"); // keyboard reachable
+    expect(note).toHaveAttribute("aria-expanded", "false");
+    expect(note).toHaveClass("adm-health");
+    expect(note).toHaveTextContent("(+1 more)");
+    expect(note).toHaveAttribute("title", `${long}; a second problem`);
+    await user.click(note);
+    expect(note).toHaveAttribute("aria-expanded", "true");
+    expect(note).toHaveClass("open");
+    expect(note.querySelectorAll(".adm-health-p")).toHaveLength(2);
+    expect(note).toHaveTextContent("a second problem");
+    note.focus();
+    await user.keyboard("{Enter}");
+    expect(note).toHaveAttribute("aria-expanded", "false");
+    const short = within(screen.getByTestId("adm-hist")).getByText("FROZEN");
+    expect(short.tagName).toBe("SPAN");
   });
 });
