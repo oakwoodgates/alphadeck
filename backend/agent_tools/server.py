@@ -82,7 +82,7 @@ from .views.thesis import view_thesis
 from .views.ticker import view_ticker
 
 NAME = "alphadeck"
-VERSION = "2.15.0"
+VERSION = "2.16.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -742,13 +742,17 @@ def build_server(
         "cards that existed by the as-of; not_yet_created = live cards created after it (their rosters are "
         "not read here, so a name on only such a card shows no rows). section=filings "
         "lists filings newest first, section=triggers every trigger event of record on the name, "
-        "section=catalysts every upcoming card catalyst; 25 per page each. cache says whether this read "
+        "section=catalysts every upcoming card catalyst, section=cards every card row with the archived "
+        "and excluded cards, section=decisions every decision; 25 per page each. A default reply over its "
+        "size shortens, in order, triggers.events, filings.newest, card_catalysts, cards.archived, "
+        "cards.excluded, decisions and cards.rows (each keeps its total beside it); trimmed then maps each "
+        "shortened list to the section that reads all of it. cache says whether this read "
         "computed the page: compute_ms when it did (a cold read is slow), cold_compute_ms on a hit.",
     )
     async def lookup_ticker(
         t: Annotated[str, Field(description="The ticker (a former ticker also resolves).")],
         asof: AsofArg = None,
-        section: Literal["filings", "triggers", "catalysts"] | None = None,
+        section: Literal["filings", "triggers", "catalysts", "cards", "decisions"] | None = None,
         cursor: CursorArg = 0,
     ) -> Annotated[types.CallToolResult, TickerReply]:
         client = client_for()

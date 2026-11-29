@@ -593,7 +593,7 @@ def test_lookup_ticker_triggers_and_catalysts_sections_page_to_the_end(events, c
     if events is not None:
         page = _many(page, events, catalysts)
     reply = ticker_view.view_ticker(page, resolved=fx.ticker_resolve(), asof=fx.ASOF)
-    assert reply["sections"] == ["filings", "triggers", "catalysts"]
+    assert reply["sections"] == ["filings", "triggers", "catalysts", "cards", "decisions"]
     seen, sizes = walk(
         lambda c: ticker_view.view_ticker(
             page, resolved=fx.ticker_resolve(), asof=fx.ASOF, section="triggers", cursor=c
@@ -674,6 +674,195 @@ def test_get_thesis_a2_counts_cover_every_member_not_just_the_page():
     )  # the page itself holds only the last two
     full = thesis_view.view_thesis(detail, mode="full")
     assert full["counts"] == reply["counts"]
+
+
+def _busiest_lookup() -> dict:
+    """The worst-case Ticker Lookup page for the default reply: every tape figure the grid can emit (one per
+    ``dashboards.ticker_lookup._SPECS`` row, each with a long value, a note and a tone), two headline notes,
+    the coiling detail, both leaders and every member gap; a company on 30 cards (two links each, a long name),
+    archived on 3 and excluded from 3; 60 trigger events; 40 upcoming catalysts; 40 decisions with long reasons;
+    94 filings with long headlines across 16 forms; three former tickers and every identity note. Validated
+    through the route's wire model, so it cannot drift from the API shape."""
+    from dashboards.ticker_lookup import _SPECS
+
+    page = copy.deepcopy(fx.ticker_lookup())
+    identity = page["identity"]
+    identity["former_tickers"] = ["TK01A", "TK01B", "TK01C"]
+    identity["cap"]["note"] = fx.text(120, 1)
+    identity["adv_note"] = fx.text(120, 2)
+    identity["flag"] = fx.text(120, 3)
+    base_card = page["cards"]["rows"][0]
+    page["cards"]["rows"] = [
+        {
+            **base_card,
+            "thesis_id": fx.uid("thesis", 100 + c),
+            "thesis_name": f"Thesis {c:02d} " + fx.text(60, c),
+            "links": [{**base_card["links"][0], "link": link} for link in fx.REAL_LINKS[:2]],
+            "context_role": "payer",
+        }
+        for c in range(30)
+    ]
+    page["cards"]["archived"] = [
+        {"thesis_id": fx.uid("archived", k), "thesis_name": fx.text(60, k)} for k in range(3)
+    ]
+    page["cards"]["excluded"] = [
+        {
+            "thesis_id": fx.uid("excluded", k),
+            "thesis_name": fx.text(60, k),
+            "reason": fx.text(120, k),
+        }
+        for k in range(3)
+    ]
+    page = _many(page, 60, 40)
+    tape = page["tape"]
+    tape["figures"] = [
+        {
+            "member": member,
+            "key": key,
+            "group": group,
+            "label": label or fx.text(24, i),
+            "value": -123456.78901234567,
+            "unit": "usd",
+            "note": fx.text(60, i),  # the members' notes run 10 to about 40 characters
+            "tone": "neg",
+            "level": None,
+            "on": None,
+        }
+        for i, (member, key, group, label, _signed) in enumerate(_SPECS)
+    ]
+    tape["leading"] = ["SPY", "IWM"]
+    tape["coiling"] = True
+    tape["coiling_detail"] = fx.text(160, 4)
+    tape["headline_notes"] = [fx.text(140, 5), fx.text(140, 6)]
+    tape["gaps"] = [
+        {"member": f"m{k}", "label": "Member", "note": fx.text(60, k)} for k in range(4)
+    ]
+    page["decisions"] = [
+        {
+            "id": fx.uid("decision", k),
+            "thesis_id": fx.uid("thesis", 100 + k % 30),
+            "thesis_name": f"Thesis {k % 30:02d} " + fx.text(60, k),
+            "action": ("take", "pass", "close")[k % 3],
+            "decision_date": fx.ASOF,
+            "shares": 12345.0,
+            "price": 123.4567,
+            "reason": fx.text(240, k),
+            "voided": k % 7 == 0,
+            "voids": None,
+        }
+        for k in range(40)
+    ]
+    forms = [f"FORM-{k:02d}" for k in range(16)]
+    rows = [row for day in page["filings"]["days"] for row in day["rows"]]
+    for n, row in enumerate(rows):
+        row["headline"] = fx.text(240, n)
+        row["form"] = forms[n % len(forms)]
+    return fx._dump(fx.TickerLookupOut, page)
+
+
+def test_lookup_ticker_default_floor_fits_on_the_busiest_page():
+    """The default reply's floor (every list the size rule may shorten at none) fits the budget on the worst-case
+    page, so a figure, card or note added to the page trips this test and not the read. The figure count comes from
+    the grid's own table."""
+    from dashboards.ticker_lookup import _SPECS
+
+    page = _busiest_lookup()
+    assert len(page["tape"]["figures"]) == len(_SPECS)
+    reply = ticker_view.view_ticker(page, resolved=fx.ticker_resolve(), asof=fx.ASOF)
+    assert size(reply) <= ticker_view.BUDGET
+    assert len(reply["tape"]["figures"]) == len(_SPECS)  # the tape is never cut
+    floor = copy.deepcopy(reply)
+    for path, _section in ticker_view.TRIM_ORDER:
+        node = floor
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] = []
+    floor["trimmed"] = {"/".join(p): s for p, s in ticker_view.TRIM_ORDER}
+    parts = {k: size(v) for k, v in floor.items()}
+    print("lookup_ticker floor:", size(floor), "chars", parts)
+    assert size(floor) <= ticker_view.BUDGET, parts
+
+
+def test_lookup_ticker_default_names_every_list_it_shortens_and_its_section():
+    page = _busiest_lookup()
+    reply = ticker_view.view_ticker(page, resolved=fx.ticker_resolve(), asof=fx.ASOF)
+    full = {
+        ("triggers", "events"): len(page["triggers"]["events"]),
+        ("filings", "newest"): ticker_view.NEWEST_FILINGS,
+        ("card_catalysts",): ticker_view.NEXT_CATALYSTS,
+        ("cards", "archived"): len(page["cards"]["archived"]),
+        ("cards", "excluded"): len(page["cards"]["excluded"]),
+        ("decisions",): len(page["decisions"]),
+        ("cards", "rows"): len(page["cards"]["rows"]),
+    }
+    cut = {}
+    for path, section in ticker_view.TRIM_ORDER:
+        node = reply
+        for key in path:
+            node = node[key]
+        if len(node) < full[path]:
+            cut["/".join(path)] = section
+    assert cut, "the busiest page must need the size rule"
+    assert reply["trimmed"] == cut
+    # the rule shortens in order: a later list is cut only when every earlier one is empty
+    order = ["/".join(p) for p, _ in ticker_view.TRIM_ORDER]
+    last = max(order.index(k) for k in cut)
+    for k in order[:last]:
+        assert k in cut
+    for k in order[:last]:
+        node = reply
+        for key in k.split("/"):
+            node = node[key]
+        assert node == [], k
+    # every list keeps its total beside it
+    assert reply["triggers"]["events_total"] == 60
+    assert reply["filings"]["listed"] == 94
+    assert reply["card_catalysts_upcoming"] == 40
+    assert reply["cards"]["archived_total"] == 3 and reply["cards"]["excluded_total"] == 3
+    assert reply["decisions_total"] == 40
+    assert reply["cards"]["rows_total"] == 30
+    # the first list cut is the cursor's
+    assert reply["next_cursor_for"] == "triggers/events" and reply["next_cursor"] == 0
+    # the everyday page cuts only its events; a reply under the budget names nothing
+    everyday = fx.ticker_lookup()
+    plain = ticker_view.view_ticker(everyday, resolved=fx.ticker_resolve(), asof=fx.ASOF)
+    assert plain["trimmed"] == {"triggers/events": "triggers"}
+    assert plain["decisions_total"] == 0 and plain["cards"]["rows_total"] == 2
+    everyday["triggers"]["events"] = everyday["triggers"]["events"][:2]
+    small = ticker_view.view_ticker(everyday, resolved=fx.ticker_resolve(), asof=fx.ASOF)
+    assert "trimmed" not in small and small["next_cursor"] is None
+
+
+@pytest.mark.parametrize(
+    "section,key,count", [("cards", "cards", 30), ("decisions", "decisions", 40)]
+)
+def test_lookup_ticker_cards_and_decisions_sections_page_to_the_end(section, key, count):
+    page = _busiest_lookup()
+    seen, sizes = walk(
+        lambda c: ticker_view.view_ticker(
+            page, resolved=fx.ticker_resolve(), asof=fx.ASOF, section=section, cursor=c
+        ),
+        [key],
+        lambda item: item["thesis_id"] if key == "cards" else item["id"],
+    )
+    source = page["cards"]["rows"] if key == "cards" else page["decisions"]
+    assert seen == [item["thesis_id"] if key == "cards" else item["id"] for item in source]
+    assert len(seen) == count and max(sizes) <= ticker_view.BUDGET
+    first = ticker_view.view_ticker(
+        page, resolved=fx.ticker_resolve(), asof=fx.ASOF, section=section
+    )
+    assert first["section"] == section and first[f"{key}_total"] == count
+    assert len(first[key]) <= ticker_view.SECTION_PAGE
+    if key == "cards":  # the same row shape as the default reply's cards.rows
+        default = ticker_view.view_ticker(
+            fx.ticker_lookup(), resolved=fx.ticker_resolve(), asof=fx.ASOF
+        )
+        assert set(first["cards"][0]) == set(default["cards"]["rows"][0])
+        assert first["counted"] == page["cards"]["counted"]
+        assert first["archived"] == page["cards"]["archived"]
+        assert first["excluded"] == page["cards"]["excluded"]
+    else:
+        assert first["decisions_voided"] == page["decisions_voided"]
 
 
 def test_lookup_ticker_copies_not_yet_created_so_a_zero_row_reply_is_explained():

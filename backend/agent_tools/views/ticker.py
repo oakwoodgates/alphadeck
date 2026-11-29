@@ -4,7 +4,18 @@ The default reply keeps who the company is, the cards it sits on (its link and `
 recorded call in effect there), the triggers the recorded calls show on it (each source's ``detail`` dropped), its
 tape figures (the sparkline series dropped), the next five catalysts of its cards, the operator's decisions and a
 filings summary. ``section="filings"`` lists the filing rows newest first, ``section="triggers"`` every trigger
-event of record on the name and ``section="catalysts"`` every upcoming catalyst of its cards, 25 to a page. ``cache``
+event of record on the name, ``section="catalysts"`` every upcoming catalyst of its cards, ``section="cards"`` every
+card row and ``section="decisions"`` every decision, 25 to a page (each section's list is the default reply's list,
+in the same order).
+
+The default reply's floor: when it is over ``BUDGET`` the size rule shortens, in ``TRIM_ORDER``, the trigger events,
+the newest filings, the next catalysts, the archived cards, the exclusions, the decisions and the card rows, each
+down to none if it must. Every list it shortens is named in ``trimmed`` (its path to the section that reads the
+whole list from cursor = its start plus what it shows) and keeps its total beside it (``triggers.events_total``,
+``filings.listed``, ``card_catalysts_upcoming``, ``cards.archived_total``, ``cards.excluded_total``,
+``decisions_total``, ``cards.rows_total``). What stays is bounded: the identity, the card counts, the tape figures
+(at most one per ``dashboards.ticker_lookup._SPECS`` row) and the filing counts; ``test_views.py`` holds that floor
+under ``BUDGET`` on a worst-case page. ``cache``
 passes through; the API's ``compute_ms`` rides as ``compute_ms`` only when this read computed the page, else as
 ``cold_compute_ms`` (what a cold read costs), the dashboards' header rule. Every value is copied from the API's JSON;
 ``count_by_form`` only counts the listed rows.
@@ -20,36 +31,63 @@ BUDGET = 8_000
 NEXT_CATALYSTS = 5
 NEWEST_FILINGS = 5
 FILINGS_PAGE = 25
-SECTION_PAGE = 25  # the triggers and catalysts sections
+SECTION_PAGE = 25  # the triggers, catalysts, cards and decisions sections
 DETAIL_LINE_LIMIT = 300
-SECTIONS = ("filings", "triggers", "catalysts")
+SECTIONS = ("filings", "triggers", "catalysts", "cards", "decisions")
 
-Section = Literal["filings", "triggers", "catalysts"]
+Section = Literal["filings", "triggers", "catalysts", "cards", "decisions"]
+
+# The default reply's lists the size rule may shorten, first to last, each with the section that reads all of it.
+# The events already page by cursor; the newest filings and the next catalysts are previews of their sections; the
+# archived cards and the exclusions are cards the name no longer counts on; the decisions (the operator's own
+# record) and the card rows (where the name counts) are what the read is for, so they go last, the rows last of all.
+TRIM_ORDER: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("triggers", "events"), "triggers"),
+    (("filings", "newest"), "filings"),
+    (("card_catalysts",), "catalysts"),
+    (("cards", "archived"), "cards"),
+    (("cards", "excluded"), "cards"),
+    (("decisions",), "decisions"),
+    (("cards", "rows"), "cards"),
+)
 
 
-def _cards(cards: dict[str, Any]) -> dict[str, Any]:
+def _card_row(r: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "thesis_id": r.get("thesis_id"),
+        "thesis_name": r.get("thesis_name"),
+        "segments": [link.get("link") for link in r.get("links") or []],
+        "silent": r.get("silent"),
+        "context_role": r.get("context_role"),
+        "signed_off": r.get("signed_off"),
+        "state": r.get("state"),
+        "verdict": r.get("verdict"),
+        "recorded_on": r.get("recorded_on"),
+        "reconstructed": r.get("reconstructed"),
+        "place": r.get("place"),
+    }
+
+
+def _card_counts(cards: dict[str, Any]) -> dict[str, Any]:
     return {
         "live_cards": cards.get("live_cards"),
         "counted": cards.get("counted"),
         "not_yet_created": cards.get("not_yet_created"),
-        "rows": [
-            {
-                "thesis_id": r.get("thesis_id"),
-                "thesis_name": r.get("thesis_name"),
-                "segments": [link.get("link") for link in r.get("links") or []],
-                "silent": r.get("silent"),
-                "context_role": r.get("context_role"),
-                "signed_off": r.get("signed_off"),
-                "state": r.get("state"),
-                "verdict": r.get("verdict"),
-                "recorded_on": r.get("recorded_on"),
-                "reconstructed": r.get("reconstructed"),
-                "place": r.get("place"),
-            }
-            for r in cards.get("rows") or []
-        ],
-        "archived": cards.get("archived"),
-        "excluded": cards.get("excluded"),
+    }
+
+
+def _cards(cards: dict[str, Any]) -> dict[str, Any]:
+    rows = cards.get("rows") or []
+    archived = cards.get("archived") or []
+    excluded = cards.get("excluded") or []
+    return {
+        **_card_counts(cards),
+        "rows_total": len(rows),
+        "rows": [_card_row(r) for r in rows],
+        "archived_total": len(archived),
+        "archived": list(archived),
+        "excluded_total": len(excluded),
+        "excluded": list(excluded),
     }
 
 
@@ -144,6 +182,29 @@ def _identity_brief(page: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _get(reply: dict[str, Any], path: tuple[str, ...]) -> list[Any]:
+    node: Any = reply
+    for key in path:
+        node = node[key]
+    return node
+
+
+def _stamp_trimmed(full: dict[tuple[str, ...], int]):
+    """``fit``'s render for the default reply: ``trimmed`` names each list the size rule shortened (its path to the
+    section that reads the whole list), so a cut list is never silent. ``full`` = each list's length before the
+    rule ran. Measured as part of the reply, so the stamp is inside the budget."""
+
+    def render(reply: dict[str, Any]) -> dict[str, Any]:
+        cut = {
+            "/".join(path): section
+            for path, section in TRIM_ORDER
+            if len(_get(reply, path)) < full[path]
+        }
+        return {**reply, "trimmed": cut} if cut else reply
+
+    return render
+
+
 def _page(
     reply: dict[str, Any], key: str, items: list[Any], cursor: int, size: int
 ) -> dict[str, Any]:
@@ -206,13 +267,37 @@ def view_ticker(
         return _page(
             reply, "card_catalysts", [_catalyst(c) for c in upcoming], cursor, SECTION_PAGE
         )
+    cards = page.get("cards") or {}
+    decisions = page.get("decisions") or []
+    if section == "cards":
+        reply.update(
+            {
+                "section": "cards",
+                "identity": _identity_brief(page),
+                **_card_counts(cards),
+                # in full: the section is where the default reply points when it shortens them
+                "archived": cards.get("archived") or [],
+                "excluded": cards.get("excluded") or [],
+            }
+        )
+        card_rows = [_card_row(r) for r in cards.get("rows") or []]
+        return _page(reply, "cards", card_rows, cursor, SECTION_PAGE)
+    if section == "decisions":
+        reply.update(
+            {
+                "section": "decisions",
+                "identity": _identity_brief(page),
+                "decisions_voided": page.get("decisions_voided"),
+            }
+        )
+        return _page(reply, "decisions", list(decisions), cursor, SECTION_PAGE)
     count_by_form: dict[str, int] = {}
     for r in rows:
         count_by_form[r.get("form")] = count_by_form.get(r.get("form"), 0) + 1
     reply.update(
         {
             "identity": page.get("identity"),
-            "cards": _cards(page.get("cards") or {}),
+            "cards": _cards(cards),
             "triggers": {
                 "window_start": triggers.get("window_start"),
                 "cards_read": triggers.get("cards_read"),
@@ -223,7 +308,8 @@ def view_ticker(
             "tape": _tape(page.get("tape") or {}),
             "card_catalysts_upcoming": len(upcoming),
             "card_catalysts": [_catalyst(c) for c in upcoming[:NEXT_CATALYSTS]],
-            "decisions": page.get("decisions"),
+            "decisions_total": len(decisions),
+            "decisions": list(decisions),
             "decisions_voided": page.get("decisions_voided"),
             "filings": {
                 "read_days": filings.get("read_days"),
@@ -235,4 +321,9 @@ def view_ticker(
             "sections": list(SECTIONS),
         }
     )
-    return fit(reply, BUDGET, [TrimRule(("triggers", "events"), min_keep=0, start=cursor)])
+    full = {path: len(_get(reply, path)) for path, _ in TRIM_ORDER}
+    rules = [
+        TrimRule(path, min_keep=0, start=cursor if path == ("triggers", "events") else 0)
+        for path, _ in TRIM_ORDER
+    ]
+    return fit(reply, BUDGET, rules, render=_stamp_trimmed(full))
