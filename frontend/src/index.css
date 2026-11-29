@@ -27,6 +27,19 @@
 
   --mono: "JetBrains Mono", ui-monospace, monospace;
   --sans: "Archivo", system-ui, sans-serif;
+
+  color-scheme: dark; /* the page is dark: the browser draws native control parts (pickers, menus) dark too */
+}
+
+/* default for a text-like control: held to one element's specificity (0,0,1) so it beats preflight by order and any class rule beats it */
+input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"])),
+select,
+textarea {
+  color: var(--txt);
+  background-color: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  padding: 5px 8px;
 }
 
 /* modern, palette-matched scrollbars — the OS default's bright wide bars fought the dark theme */
@@ -73,7 +86,7 @@ body {
 .state-badge { font-size: 9.5px; font-weight: 800; letter-spacing: 0.13em; text-transform: uppercase; padding: 3px 9px; border-radius: 6px; }
 .spacer { flex: 1; }
 .asof { display: flex; align-items: center; gap: 8px; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--txt-3); }
-.asof input { font-family: var(--mono); font-size: 12px; color: var(--txt); background: var(--panel); border: 1px solid var(--line-2); border-radius: 7px; padding: 5px 9px; color-scheme: dark; }
+.asof input { font-family: var(--mono); font-size: 12px; color: var(--txt); background: var(--panel); border: 1px solid var(--line-2); border-radius: 7px; padding: 5px 9px; }
 /* F1 — the one quiet word when the server's clock could not be read and the browser's date stands in */
 .asof-note { margin-left: 8px; font-size: 10px; color: var(--txt-3); cursor: help; }
 
@@ -858,7 +871,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .wb-top { min-height: 54px; display: flex; align-items: center; gap: 13px; flex-wrap: wrap; padding: 10px 26px; border-bottom: 1px solid var(--line); background: var(--bg-2); }
 .wb-top h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.04em; margin: 0; }
 .wb-badge { font-size: 9.5px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; padding: 3px 9px; border-radius: 6px; color: var(--leader); background: rgba(138, 180, 255, 0.1); border: 1px solid rgba(138, 180, 255, 0.28); }
-.wb-thesis { font-family: var(--sans); font-size: 12px; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line-2); border-radius: 7px; padding: 5px 9px; color-scheme: dark; cursor: pointer; }
+.wb-thesis { font-family: var(--sans); font-size: 12px; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line-2); border-radius: 7px; padding: 5px 9px; cursor: pointer; }
 .wb-flow { margin-left: auto; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--txt-4); font-family: var(--mono); }
 .wb-flow b { color: var(--txt-3); font-weight: 700; }
 
@@ -871,7 +884,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .wb-field > span { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--txt-3); }
 .wb-field > span em { font-style: normal; text-transform: none; letter-spacing: 0.04em; color: var(--txt-4); font-weight: 500; }
 .wb-field .wb-input { font-size: 13px; padding: 8px 12px; }
-.wb-textarea { font: inherit; font-size: 13px; line-height: 1.55; color: var(--txt); background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; padding: 10px 12px; color-scheme: dark; resize: vertical; min-height: 96px; }
+.wb-textarea { font: inherit; font-size: 13px; line-height: 1.55; color: var(--txt); background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; padding: 10px 12px; resize: vertical; min-height: 96px; }
 .wb-textarea:focus { outline: none; border-color: var(--leader); }
 .wb-create-actions { display: flex; align-items: center; gap: 12px; }
 /* M1b — the quiet 'Edit' affordance on the narrative section header (reuses the create form) */
@@ -1093,7 +1106,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 /* the authorship seam — quiet provenance (operator now; "drafted" once S5 lands), never loud */
 .wb-author { font-size: 9px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--txt-4); border: 1px solid var(--line-2); border-radius: 5px; padding: 2px 6px; white-space: nowrap; }
 
-.wb-input { font: inherit; font-size: 12px; color: var(--txt); background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 8px; color-scheme: dark; }
+.wb-input { font: inherit; font-size: 12px; color: var(--txt); background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 8px; }
 .wb-input:focus { outline: none; border-color: var(--leader); }
 .wb-mini { font-size: 11px; font-weight: 600; letter-spacing: 0.03em; color: var(--txt-2); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 9px; cursor: pointer; transition: 0.14s; }
 .wb-mini:hover { border-color: var(--txt-3); color: var(--txt); }
@@ -1141,7 +1154,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .wb-seg-add .wb-input { width: 200px; }
 
 /* the thesis-fit prose textarea (kept; lives inside the new .wb-results placed rows) */
-.wb-prose { font: inherit; font-size: 11px; line-height: 1.5; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; resize: vertical; color-scheme: dark; }
+.wb-prose { font: inherit; font-size: 11px; line-height: 1.5; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; resize: vertical; }
 .wb-prose:focus { outline: none; border-color: var(--leader); }
 .wb-prose::placeholder { color: var(--txt-4); font-style: italic; }
 
@@ -1152,7 +1165,7 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 /* the run-loader picker — a quiet dashed row (a dev/test tool, absent when the loader flag is off) */
 .wb-run-loader { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; padding: 8px 11px; border: 1px dashed var(--line-2); border-radius: 9px; background: var(--bg-2); }
 .wb-run-loader-lab { font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--txt-4); }
-.wb-run-loader select { font-family: var(--mono); font-size: 11px; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 7px; color-scheme: dark; cursor: pointer; max-width: 340px; }
+.wb-run-loader select { font-family: var(--mono); font-size: 11px; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 7px; cursor: pointer; max-width: 340px; }
 .wb-run-loader .note { margin: 0; }
 
 /* the term-set producer + EDITOR — seed / curate the SIGNAL/BROAD split the draft reads. A control surface now
@@ -1532,8 +1545,8 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 /* "a ratified value is already on file" — quiet, green-ish; a re-confirm appends a new version */
 .ratify-rh .ronfile { font-size: 9px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--manage); border: 1px solid rgba(52, 194, 160, 0.35); border-radius: 5px; padding: 1px 6px; }
 .rf { display: flex; align-items: center; gap: 8px; font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--txt-3); }
-.rf input { font: inherit; font-family: var(--mono); font-size: 11.5px; text-transform: none; letter-spacing: 0; color: var(--txt); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 8px; color-scheme: dark; flex: 1; min-width: 0; }
-.rf input:focus { outline: none; border-color: var(--leader); }
+.rf input, .rf select { font: inherit; font-family: var(--mono); font-size: 11.5px; text-transform: none; letter-spacing: 0; color: var(--txt); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 8px; flex: 1; min-width: 0; }
+.rf input:focus, .rf select:focus { outline: none; border-color: var(--leader); }
 .rf input:read-only { color: var(--txt-2); background: var(--bg-2); border-style: dashed; }
 .ratify-row > .wb-mini { align-self: flex-start; }
 /* the FLAG-explanation drafter (M4b) — a model-drafted reading aid ALONGSIDE the located passage. Quiet
