@@ -8,7 +8,7 @@ whatever the chart span, read bound or as-of.
 
 L = p + ceil(SEED_EFOLDS / -ln(1 - alpha)), with Wilder alpha = 1/p and EMA alpha = 2/(p + 1). After that
 many recursion steps the seed's weight is (1 - alpha)^(L - p) <= e^-SEED_EFOLDS, so the windowed value sits
-within e^-6 of the input range from the classic running recursion. RSI and ATR read a one-bar difference (a
+within e^-4 of the input range from the classic running recursion. RSI and ATR read a one-bar difference (a
 change, a true range), so their window holds one more bar than the recursion: L = 1 + p + ceil(...). MACD's
 signal line is an EMA of MACD values, each of which needs the slow EMA's window: L = slow L + signal L - 1.
 SMA and Bollinger read exactly p bars with ``math.fsum``; Bollinger uses the population standard deviation.
@@ -27,7 +27,7 @@ from typing import TypeVar
 
 # The seed's weight after the recursion steps of one window is at most e^-SEED_EFOLDS. One named value; the
 # operator may tune it (plan ruling R2).
-SEED_EFOLDS = 6
+SEED_EFOLDS = 4
 
 Value = float | None
 T = TypeVar("T")

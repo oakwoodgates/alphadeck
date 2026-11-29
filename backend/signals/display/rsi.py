@@ -30,7 +30,7 @@ PERIOD = 14
 # its crossings against; the check below fails at import if the two ever drift apart.
 LOW_LEVEL = 30.0
 HIGH_LEVEL = 70.0
-# Calendar days read: about 206 bars, more than twice the kernel's 96-bar window, so the crossing search
+# Calendar days read: about 206 bars, three times the kernel's 69-bar window, so the crossing search
 # covers most of a year. Inside ``display_bounds()`` (the SMA member's 600 days set it).
 LOOKBACK_DAYS = 300
 # Basis note when the last bar lags asof by more than this (the stale/delisted-tape tell).

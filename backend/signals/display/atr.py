@@ -25,7 +25,7 @@ from signals.display.registry import register_display_member
 
 MEMBER_NAME = "atr"
 PERIOD = 14
-# Calendar days read: about 206 bars, more than twice the kernel's 96-bar window. Inside ``display_bounds()``
+# Calendar days read: about 206 bars, three times the kernel's 69-bar window. Inside ``display_bounds()``
 # (the SMA member's 600 days set it).
 LOOKBACK_DAYS = 300
 # Basis note when the last bar lags asof by more than this (the stale/delisted-tape tell).

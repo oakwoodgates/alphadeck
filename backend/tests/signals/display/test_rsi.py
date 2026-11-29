@@ -69,7 +69,7 @@ def test_the_reading_is_the_kernels_rounded_value():
 
 
 def test_the_window_is_the_kernels_and_the_basis_shows_the_work():
-    assert rsi.WINDOW_BARS == 96  # the plan's reference window for RSI(14)
+    assert rsi.WINDOW_BARS == 69  # the plan's reference window for RSI(14)
     bars = _bars(_swing())
     sig = rsi.compute(bars, _ASOF)
     assert sig.basis.source == "fact_price_eod"
@@ -78,7 +78,7 @@ def test_the_window_is_the_kernels_and_the_basis_shows_the_work():
         "low_level": 30.0,
         "high_level": 70.0,
         "lookback_days": 300,
-        "window_bars": 96,
+        "window_bars": 69,
     }
     assert sig.basis.bars_used == len(bars)
     assert (sig.basis.window_start, sig.basis.window_end) == (bars[0]["d"], bars[-1]["d"])
@@ -93,7 +93,7 @@ def test_no_headline_ever():
 def test_a_thin_tape_is_an_honest_gap():
     sig = rsi.compute(_bars([100.0 + (i % 3) for i in range(50)]), _ASOF)
     m = _by_key(sig)["rsi"]
-    assert m.value is None and m.note == "n/a: 50/96 bars"
+    assert m.value is None and m.note == "n/a: 50/69 bars"
     assert sig.events == []
 
 

@@ -15833,7 +15833,7 @@ export interface components {
          * IndicatorLineOut
          * @description One computed line, one value per drawn bar (``null`` where its window is short or an input is missing).
          *     ``window`` = the bars this line needs before its first value; ``notes`` say why slots are blank
-         *     ("n/a: 40/96 bars"); ``guides`` = the indicator's literal levels.
+         *     ("n/a: 40/69 bars"); ``guides`` = the indicator's literal levels.
          */
         IndicatorLineOut: {
             /** Spec */
