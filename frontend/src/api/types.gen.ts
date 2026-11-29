@@ -4668,6 +4668,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dashboards/ticker-lookup/indicators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ticker Lookup Indicator Catalog
+         * @description The indicator catalog of the per-name read: each indicator's name, label and description, its parameters
+         *     (default, min, max), the bar fields it reads, its output lines (unit, decimals, pane), its literal guide
+         *     levels and its warm-up window at the default numbers; the timeframes; and the read's limits. Every value it
+         *     describes is a literal reading of the tape. Static, no database read.
+         */
+        get: operations["ticker_lookup_indicator_catalog_dashboards_ticker_lookup_indicators_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dashboards/ticker-lookup/{security_id}/indicators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ticker Lookup Indicators
+         * @description Technical indicators for one company at the as-of, any company in the security master, on a card or not.
+         *     The bars are the same stored bars its display readings read, on the same clock: what was public by the end of
+         *     the as-of on a past one (a bar version recorded later is not read), never a bar dated after it. Each value at a
+         *     bar is computed from exactly its own warm-up window of bars, so a value does not depend on how many points are
+         *     drawn; a short tape reads ``null`` with a note. Weekly bars group the daily ones by week. Returns the drawn
+         *     bars, one line per output with its values aligned to them, the dated crossings, the relations holding on the
+         *     last bar, the basis (numbers by name, windows, bars used, the read window, a stale note) and the company's
+         *     price data flag. Custom numbers apply to this read only and are never stored. Display only, no cache; 404 for
+         *     an unknown id, 422 for a spec outside the catalog.
+         */
+        get: operations["ticker_lookup_indicators_dashboards_ticker_lookup__security_id__indicators_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dashboards/ticker-lookup/{security_id}/price-window": {
         parameters: {
             query?: never;
@@ -15638,6 +15689,239 @@ export interface components {
             };
         };
         /**
+         * IndicatorBarOut
+         * @description One drawn bar (OHLCV). Daily: as stored on this view's split scale. Weekly: the first open, the highest
+         *     high, the lowest low, the last close and the summed volume of its sessions, dated by its last session;
+         *     ``week_start`` is its Monday, ``sessions`` how many daily bars it holds, ``partial`` whether the week is
+         *     unfinished at the as-of, and ``label`` says so ("week of 2026-11-23, partial: 3 sessions"). A field a bar
+         *     lacks is ``null``, never filled.
+         */
+        IndicatorBarOut: {
+            /**
+             * D
+             * Format: date
+             */
+            d: string;
+            /** Open */
+            open: number | null;
+            /** High */
+            high: number | null;
+            /** Low */
+            low: number | null;
+            /** Close */
+            close: number | null;
+            /** Volume */
+            volume: number | null;
+            /** Week Start */
+            week_start?: string | null;
+            /** Sessions */
+            sessions?: number | null;
+            /** Partial */
+            partial?: boolean | null;
+            /** Label */
+            label?: string | null;
+        };
+        /**
+         * IndicatorBasisOut
+         * @description How the read was made. ``bars_used`` = bars of the timeframe computed on (``daily_bars_used`` before any
+         *     weekly grouping); ``read_from`` = the first day read (a Monday); ``data_start`` = the first bar held;
+         *     ``window_start`` / ``window_end`` = the first and last drawn bar; ``stale`` = a note when the last bar is more
+         *     than 10 days before the as-of, or "no price bars".
+         */
+        IndicatorBasisOut: {
+            /**
+             * Timeframe
+             * @enum {string}
+             */
+            timeframe: "daily" | "weekly";
+            /**
+             * Asof
+             * Format: date
+             */
+            asof: string;
+            /** Specs */
+            specs: components["schemas"]["IndicatorSpecBasisOut"][];
+            /** Bars Used */
+            bars_used: number;
+            /** Daily Bars Used */
+            daily_bars_used: number;
+            /**
+             * Read From
+             * Format: date
+             */
+            read_from: string;
+            /** Data Start */
+            data_start: string | null;
+            /** Window Start */
+            window_start: string | null;
+            /** Window End */
+            window_end: string | null;
+            /** Stale */
+            stale: string | null;
+            /** Scale Note */
+            scale_note: string;
+        };
+        /**
+         * IndicatorCatalogEntryOut
+         * @description One indicator the per-name read computes. ``inputs`` = the bar fields it reads; ``guides`` = the literal
+         *     levels drawn as gray reference lines; ``default_spec`` = the spec string at the default numbers and
+         *     ``default_window`` its warm-up window L (the bars needed before every line has a value).
+         */
+        IndicatorCatalogEntryOut: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /** Description */
+            description: string;
+            /** Params */
+            params: components["schemas"]["IndicatorParamOut"][];
+            /** Inputs */
+            inputs: string[];
+            /** Lines */
+            lines: components["schemas"]["IndicatorCatalogLineOut"][];
+            /**
+             * Pane
+             * @enum {string}
+             */
+            pane: "price" | "own";
+            /** Guides */
+            guides: number[];
+            /** Default Spec */
+            default_spec: string;
+            /** Default Window */
+            default_window: number;
+        };
+        /**
+         * IndicatorCatalogLineOut
+         * @description One output line of a catalog indicator at its default numbers. ``unit``: ``price`` for a line in the
+         *     security's price units, ``null`` for a scale-free line; ``pane``: ``price`` (drawn over the price) or ``own``.
+         */
+        IndicatorCatalogLineOut: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Unit */
+            unit: "price" | null;
+            /** Decimals */
+            decimals: number;
+            /**
+             * Pane
+             * @enum {string}
+             */
+            pane: "price" | "own";
+        };
+        /**
+         * IndicatorEventOut
+         * @description A dated crossing on the drawn bars, in literal words ("RSI(14) crossed below 30").
+         */
+        IndicatorEventOut: {
+            /**
+             * D
+             * Format: date
+             */
+            d: string;
+            /** Spec */
+            spec: string;
+            /** Line */
+            line: string;
+            /** Label */
+            label: string;
+        };
+        /**
+         * IndicatorLineOut
+         * @description One computed line, one value per drawn bar (``null`` where its window is short or an input is missing).
+         *     ``window`` = the bars this line needs before its first value; ``notes`` say why slots are blank
+         *     ("n/a: 40/96 bars"); ``guides`` = the indicator's literal levels.
+         */
+        IndicatorLineOut: {
+            /** Spec */
+            spec: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Pane
+             * @enum {string}
+             */
+            pane: "price" | "own";
+            /** Unit */
+            unit: "price" | null;
+            /** Decimals */
+            decimals: number;
+            /** Window */
+            window: number;
+            /** Values */
+            values: (number | null)[];
+            /** Guides */
+            guides: number[];
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * IndicatorParamOut
+         * @description One parameter of a catalog indicator: its default and the range a spec may set (``integer``: whole numbers
+         *     only); ``range`` states that range in words.
+         */
+        IndicatorParamOut: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Default */
+            default: number;
+            /** Min */
+            min: number;
+            /** Max */
+            max: number;
+            /** Integer */
+            integer: boolean;
+            /** Range */
+            range: string;
+        };
+        /**
+         * IndicatorSpecBasisOut
+         * @description One spec as computed: its canonical string, label, numbers by name, window L and each line's window.
+         */
+        IndicatorSpecBasisOut: {
+            /** Spec */
+            spec: string;
+            /** Label */
+            label: string;
+            /** Params */
+            params: {
+                [key: string]: number;
+            };
+            /** Window */
+            window: number;
+            /** Line Windows */
+            line_windows: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * IndicatorStateOut
+         * @description A relation that holds on the last bar ("RSI(14) below 30") and the date its run began. ``since_open_ended``:
+         *     the run reaches back to the start of the data or a gap, so it began on or before ``since``.
+         */
+        IndicatorStateOut: {
+            /** Spec */
+            spec: string;
+            /** Line */
+            line: string;
+            /** Label */
+            label: string;
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /** Since Open Ended */
+            since_open_ended: boolean;
+        };
+        /**
          * IngestJobResultOut
          * @description A done ingest job's summary — what landed, per fact kind (append counts from the run's
          *     ``NameResult``s; re-versioned rows are folded in, matching the CLI's tallies). Counts only, never a
@@ -23095,6 +23379,66 @@ export interface components {
             adv_usd_20d: number | null;
             /** Adv Note */
             adv_note: string | null;
+            /** Flag */
+            flag: string | null;
+        };
+        /**
+         * TickerLookupIndicatorCatalogOut
+         * @description The indicator catalog of the per-name read: every indicator, the timeframes, and the read's limits (the
+         *     points drawn by default and at most, the specs one read takes). ``scale_note`` states how price-unit lines
+         *     relate across as-ofs.
+         */
+        TickerLookupIndicatorCatalogOut: {
+            /** Indicators */
+            indicators: components["schemas"]["IndicatorCatalogEntryOut"][];
+            /** Timeframes */
+            timeframes: ("daily" | "weekly")[];
+            /** Points Default */
+            points_default: number;
+            /** Points Max */
+            points_max: number;
+            /** Specs Max */
+            specs_max: number;
+            /** Scale Note */
+            scale_note: string;
+        };
+        /**
+         * TickerLookupIndicatorsOut
+         * @description Technical indicators for one company at the as-of, computed on the same stored bars its display readings
+         *     read, on the same clock (``record`` live, ``public`` at a past as-of). ``flag`` = the price data flag that
+         *     reaches this company's price readings at the as-of (named, never hidden), else ``null``. Tape context only:
+         *     every value is a literal reading of the bars.
+         */
+        TickerLookupIndicatorsOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /**
+             * Asof
+             * Format: date
+             */
+            asof: string;
+            /**
+             * Clock
+             * @enum {string}
+             */
+            clock: "record" | "public";
+            /**
+             * Timeframe
+             * @enum {string}
+             */
+            timeframe: "daily" | "weekly";
+            /** Bars */
+            bars: components["schemas"]["IndicatorBarOut"][];
+            /** Lines */
+            lines: components["schemas"]["IndicatorLineOut"][];
+            /** Events */
+            events: components["schemas"]["IndicatorEventOut"][];
+            /** States */
+            states: components["schemas"]["IndicatorStateOut"][];
+            basis: components["schemas"]["IndicatorBasisOut"];
             /** Flag */
             flag: string | null;
         };
@@ -30903,6 +31247,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TickerLookupResolveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ticker_lookup_indicator_catalog_dashboards_ticker_lookup_indicators_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TickerLookupIndicatorCatalogOut"];
+                };
+            };
+        };
+    };
+    ticker_lookup_indicators_dashboards_ticker_lookup__security_id__indicators_get: {
+        parameters: {
+            query: {
+                /** @description 1 to 8 indicator specs, each a catalog name with optional numbers in catalog order, like rsi(14) or macd(12,26,9); numbers left off take their defaults */
+                spec: string[];
+                /** @description as-of date; nothing public after it is read */
+                asof: string;
+                /** @description the bar timeframe */
+                tf?: "daily" | "weekly";
+                /** @description how many bars to draw (the newest ones) */
+                points?: number;
+            };
+            header?: never;
+            path: {
+                security_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TickerLookupIndicatorsOut"];
                 };
             };
             /** @description Validation Error */

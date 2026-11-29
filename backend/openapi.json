@@ -10172,6 +10172,133 @@
         }
       }
     },
+    "/dashboards/ticker-lookup/indicators": {
+      "get": {
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "Ticker Lookup Indicator Catalog",
+        "description": "The indicator catalog of the per-name read: each indicator's name, label and description, its parameters\n(default, min, max), the bar fields it reads, its output lines (unit, decimals, pane), its literal guide\nlevels and its warm-up window at the default numbers; the timeframes; and the read's limits. Every value it\ndescribes is a literal reading of the tape. Static, no database read.",
+        "operationId": "ticker_lookup_indicator_catalog_dashboards_ticker_lookup_indicators_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TickerLookupIndicatorCatalogOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dashboards/ticker-lookup/{security_id}/indicators": {
+      "get": {
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "Ticker Lookup Indicators",
+        "description": "Technical indicators for one company at the as-of, any company in the security master, on a card or not.\nThe bars are the same stored bars its display readings read, on the same clock: what was public by the end of\nthe as-of on a past one (a bar version recorded later is not read), never a bar dated after it. Each value at a\nbar is computed from exactly its own warm-up window of bars, so a value does not depend on how many points are\ndrawn; a short tape reads ``null`` with a note. Weekly bars group the daily ones by week. Returns the drawn\nbars, one line per output with its values aligned to them, the dated crossings, the relations holding on the\nlast bar, the basis (numbers by name, windows, bars used, the read window, a stale note) and the company's\nprice data flag. Custom numbers apply to this read only and are never stored. Display only, no cache; 404 for\nan unknown id, 422 for a spec outside the catalog.",
+        "operationId": "ticker_lookup_indicators_dashboards_ticker_lookup__security_id__indicators_get",
+        "parameters": [
+          {
+            "name": "security_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Security Id"
+            }
+          },
+          {
+            "name": "spec",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\([0-9., ]*\\))?$"
+              },
+              "minItems": 1,
+              "maxItems": 8,
+              "description": "1 to 8 indicator specs, each a catalog name with optional numbers in catalog order, like rsi(14) or macd(12,26,9); numbers left off take their defaults",
+              "title": "Spec"
+            },
+            "description": "1 to 8 indicator specs, each a catalog name with optional numbers in catalog order, like rsi(14) or macd(12,26,9); numbers left off take their defaults"
+          },
+          {
+            "name": "asof",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "as-of date; nothing public after it is read",
+              "title": "Asof"
+            },
+            "description": "as-of date; nothing public after it is read"
+          },
+          {
+            "name": "tf",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "daily",
+                "weekly"
+              ],
+              "type": "string",
+              "description": "the bar timeframe",
+              "default": "daily",
+              "title": "Tf"
+            },
+            "description": "the bar timeframe"
+          },
+          {
+            "name": "points",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 600,
+              "minimum": 1,
+              "description": "how many bars to draw (the newest ones)",
+              "default": 252,
+              "title": "Points"
+            },
+            "description": "how many bars to draw (the newest ones)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TickerLookupIndicatorsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/dashboards/ticker-lookup/{security_id}/price-window": {
       "get": {
         "tags": [
@@ -35501,6 +35628,587 @@
         "type": "object",
         "title": "InboxCountsOut"
       },
+      "IndicatorBarOut": {
+        "properties": {
+          "d": {
+            "type": "string",
+            "format": "date",
+            "title": "D"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          },
+          "week_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week Start"
+          },
+          "sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sessions"
+          },
+          "partial": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partial"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "d",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+        ],
+        "title": "IndicatorBarOut",
+        "description": "One drawn bar (OHLCV). Daily: as stored on this view's split scale. Weekly: the first open, the highest\nhigh, the lowest low, the last close and the summed volume of its sessions, dated by its last session;\n``week_start`` is its Monday, ``sessions`` how many daily bars it holds, ``partial`` whether the week is\nunfinished at the as-of, and ``label`` says so (\"week of 2026-11-23, partial: 3 sessions\"). A field a bar\nlacks is ``null``, never filled."
+      },
+      "IndicatorBasisOut": {
+        "properties": {
+          "timeframe": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly"
+            ],
+            "title": "Timeframe"
+          },
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          },
+          "specs": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorSpecBasisOut"
+            },
+            "type": "array",
+            "title": "Specs"
+          },
+          "bars_used": {
+            "type": "integer",
+            "title": "Bars Used"
+          },
+          "daily_bars_used": {
+            "type": "integer",
+            "title": "Daily Bars Used"
+          },
+          "read_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Read From"
+          },
+          "data_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Start"
+          },
+          "window_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Start"
+          },
+          "window_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window End"
+          },
+          "stale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale"
+          },
+          "scale_note": {
+            "type": "string",
+            "title": "Scale Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timeframe",
+          "asof",
+          "specs",
+          "bars_used",
+          "daily_bars_used",
+          "read_from",
+          "data_start",
+          "window_start",
+          "window_end",
+          "stale",
+          "scale_note"
+        ],
+        "title": "IndicatorBasisOut",
+        "description": "How the read was made. ``bars_used`` = bars of the timeframe computed on (``daily_bars_used`` before any\nweekly grouping); ``read_from`` = the first day read (a Monday); ``data_start`` = the first bar held;\n``window_start`` / ``window_end`` = the first and last drawn bar; ``stale`` = a note when the last bar is more\nthan 10 days before the as-of, or \"no price bars\"."
+      },
+      "IndicatorCatalogEntryOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "params": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorParamOut"
+            },
+            "type": "array",
+            "title": "Params"
+          },
+          "inputs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Inputs"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorCatalogLineOut"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "pane": {
+            "type": "string",
+            "enum": [
+              "price",
+              "own"
+            ],
+            "title": "Pane"
+          },
+          "guides": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Guides"
+          },
+          "default_spec": {
+            "type": "string",
+            "title": "Default Spec"
+          },
+          "default_window": {
+            "type": "integer",
+            "title": "Default Window"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "description",
+          "params",
+          "inputs",
+          "lines",
+          "pane",
+          "guides",
+          "default_spec",
+          "default_window"
+        ],
+        "title": "IndicatorCatalogEntryOut",
+        "description": "One indicator the per-name read computes. ``inputs`` = the bar fields it reads; ``guides`` = the literal\nlevels drawn as gray reference lines; ``default_spec`` = the spec string at the default numbers and\n``default_window`` its warm-up window L (the bars needed before every line has a value)."
+      },
+      "IndicatorCatalogLineOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "price"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "decimals": {
+            "type": "integer",
+            "title": "Decimals"
+          },
+          "pane": {
+            "type": "string",
+            "enum": [
+              "price",
+              "own"
+            ],
+            "title": "Pane"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "unit",
+          "decimals",
+          "pane"
+        ],
+        "title": "IndicatorCatalogLineOut",
+        "description": "One output line of a catalog indicator at its default numbers. ``unit``: ``price`` for a line in the\nsecurity's price units, ``null`` for a scale-free line; ``pane``: ``price`` (drawn over the price) or ``own``."
+      },
+      "IndicatorEventOut": {
+        "properties": {
+          "d": {
+            "type": "string",
+            "format": "date",
+            "title": "D"
+          },
+          "spec": {
+            "type": "string",
+            "title": "Spec"
+          },
+          "line": {
+            "type": "string",
+            "title": "Line"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "d",
+          "spec",
+          "line",
+          "label"
+        ],
+        "title": "IndicatorEventOut",
+        "description": "A dated crossing on the drawn bars, in literal words (\"RSI(14) crossed below 30\")."
+      },
+      "IndicatorLineOut": {
+        "properties": {
+          "spec": {
+            "type": "string",
+            "title": "Spec"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "pane": {
+            "type": "string",
+            "enum": [
+              "price",
+              "own"
+            ],
+            "title": "Pane"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "price"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "decimals": {
+            "type": "integer",
+            "title": "Decimals"
+          },
+          "window": {
+            "type": "integer",
+            "title": "Window"
+          },
+          "values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Values"
+          },
+          "guides": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Guides"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "spec",
+          "key",
+          "label",
+          "pane",
+          "unit",
+          "decimals",
+          "window",
+          "values",
+          "guides",
+          "notes"
+        ],
+        "title": "IndicatorLineOut",
+        "description": "One computed line, one value per drawn bar (``null`` where its window is short or an input is missing).\n``window`` = the bars this line needs before its first value; ``notes`` say why slots are blank\n(\"n/a: 40/96 bars\"); ``guides`` = the indicator's literal levels."
+      },
+      "IndicatorParamOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "default": {
+            "type": "number",
+            "title": "Default"
+          },
+          "min": {
+            "type": "number",
+            "title": "Min"
+          },
+          "max": {
+            "type": "number",
+            "title": "Max"
+          },
+          "integer": {
+            "type": "boolean",
+            "title": "Integer"
+          },
+          "range": {
+            "type": "string",
+            "title": "Range"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "default",
+          "min",
+          "max",
+          "integer",
+          "range"
+        ],
+        "title": "IndicatorParamOut",
+        "description": "One parameter of a catalog indicator: its default and the range a spec may set (``integer``: whole numbers\nonly); ``range`` states that range in words."
+      },
+      "IndicatorSpecBasisOut": {
+        "properties": {
+          "spec": {
+            "type": "string",
+            "title": "Spec"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Params"
+          },
+          "window": {
+            "type": "integer",
+            "title": "Window"
+          },
+          "line_windows": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Line Windows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "spec",
+          "label",
+          "params",
+          "window",
+          "line_windows"
+        ],
+        "title": "IndicatorSpecBasisOut",
+        "description": "One spec as computed: its canonical string, label, numbers by name, window L and each line's window."
+      },
+      "IndicatorStateOut": {
+        "properties": {
+          "spec": {
+            "type": "string",
+            "title": "Spec"
+          },
+          "line": {
+            "type": "string",
+            "title": "Line"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "since": {
+            "type": "string",
+            "format": "date",
+            "title": "Since"
+          },
+          "since_open_ended": {
+            "type": "boolean",
+            "title": "Since Open Ended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "spec",
+          "line",
+          "label",
+          "since",
+          "since_open_ended"
+        ],
+        "title": "IndicatorStateOut",
+        "description": "A relation that holds on the last bar (\"RSI(14) below 30\") and the date its run began. ``since_open_ended``:\nthe run reaches back to the start of the data or a gap, so it began on or before ``since``."
+      },
       "IngestJobResultOut": {
         "properties": {
           "members": {
@@ -54325,6 +55033,142 @@
         ],
         "title": "TickerLookupIdentityOut",
         "description": "Who the company is: the master's identity (``edgar_url`` from its CIK; ``price_symbol`` only when the\nvendor symbol differs from the ticker; ``former_tickers`` oldest first), its approximate market cap, the 20-day\ndollar volume (from the tape, ``adv_note`` when blank) and ``flag``: the data flags reaching its price readings\n(never hidden)."
+      },
+      "TickerLookupIndicatorCatalogOut": {
+        "properties": {
+          "indicators": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorCatalogEntryOut"
+            },
+            "type": "array",
+            "title": "Indicators"
+          },
+          "timeframes": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "weekly"
+              ]
+            },
+            "type": "array",
+            "title": "Timeframes"
+          },
+          "points_default": {
+            "type": "integer",
+            "title": "Points Default"
+          },
+          "points_max": {
+            "type": "integer",
+            "title": "Points Max"
+          },
+          "specs_max": {
+            "type": "integer",
+            "title": "Specs Max"
+          },
+          "scale_note": {
+            "type": "string",
+            "title": "Scale Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "indicators",
+          "timeframes",
+          "points_default",
+          "points_max",
+          "specs_max",
+          "scale_note"
+        ],
+        "title": "TickerLookupIndicatorCatalogOut",
+        "description": "The indicator catalog of the per-name read: every indicator, the timeframes, and the read's limits (the\npoints drawn by default and at most, the specs one read takes). ``scale_note`` states how price-unit lines\nrelate across as-ofs."
+      },
+      "TickerLookupIndicatorsOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          },
+          "clock": {
+            "type": "string",
+            "enum": [
+              "record",
+              "public"
+            ],
+            "title": "Clock"
+          },
+          "timeframe": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly"
+            ],
+            "title": "Timeframe"
+          },
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorBarOut"
+            },
+            "type": "array",
+            "title": "Bars"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorLineOut"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorEventOut"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "states": {
+            "items": {
+              "$ref": "#/components/schemas/IndicatorStateOut"
+            },
+            "type": "array",
+            "title": "States"
+          },
+          "basis": {
+            "$ref": "#/components/schemas/IndicatorBasisOut"
+          },
+          "flag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "asof",
+          "clock",
+          "timeframe",
+          "bars",
+          "lines",
+          "events",
+          "states",
+          "basis",
+          "flag"
+        ],
+        "title": "TickerLookupIndicatorsOut",
+        "description": "Technical indicators for one company at the as-of, computed on the same stored bars its display readings\nread, on the same clock (``record`` live, ``public`` at a past as-of). ``flag`` = the price data flag that\nreaches this company's price readings at the as-of (named, never hidden), else ``null``. Tape context only:\nevery value is a literal reading of the bars."
       },
       "TickerLookupKindCountOut": {
         "properties": {
