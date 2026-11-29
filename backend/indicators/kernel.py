@@ -124,11 +124,32 @@ def wilder(values: Sequence[Value], p: int) -> list[Value]:
     return windowed(values, wilder_window(p), lambda w: wilder_of_window(w, p))
 
 
-def _rsi_of_window(w: Sequence[float], p: int) -> float | None:
-    gains = [max(w[i] - w[i - 1], 0.0) for i in range(1, len(w))]
-    losses = [max(w[i - 1] - w[i], 0.0) for i in range(1, len(w))]
-    g = wilder_of_window(gains, p)
-    loss = wilder_of_window(losses, p)
+def _clean_windows(values: Sequence[object | None], window: int):
+    """(start, t) for every slot t whose run of ``window`` values ending at t is full and holds no ``None``: the
+    same slots ``windowed`` fills."""
+    last_gap = -1  # index of the most recent None at or before t
+    for t in range(len(values)):
+        if values[t] is None:
+            last_gap = t
+        start = t - window + 1
+        if start < 0 or last_gap >= start:
+            continue
+        yield start, t
+
+
+def _pairwise(values: Sequence[T | None], fn: Callable[[T, T], float]) -> list[float | None]:
+    """``fn(previous, current)`` for each bar after the first, once per series (slot 0 and any slot next to a
+    ``None`` stay ``None``). A window reads a slice of these instead of rebuilding them: a clean window holds
+    no ``None``, so every pair inside it is the same float the per-window loop computed."""
+    out: list[float | None] = [None] * len(values)
+    for i in range(1, len(values)):
+        prev, cur = values[i - 1], values[i]
+        if prev is not None and cur is not None:
+            out[i] = fn(prev, cur)
+    return out
+
+
+def _rsi_of_averages(g: float, loss: float) -> float | None:
     if g + loss == 0.0:
         return None  # no change across the window: RSI is 0/0, never a guessed 50
     # Algebraically 100 - 100 / (1 + g/loss), written so an all-gain window reads 100 without dividing by 0.
@@ -136,28 +157,39 @@ def _rsi_of_window(w: Sequence[float], p: int) -> float | None:
 
 
 def rsi(closes: Sequence[Value], p: int) -> list[Value]:
-    """Wilder's RSI(p)."""
-    return windowed(closes, rsi_window(p), lambda w: _rsi_of_window(w, p))
+    """Wilder's RSI(p). The window of L closes ending at t holds the L - 1 changes ending at t; each change is
+    computed once per series and each window averages its own slice of them, seeded and run forward as ever.
+    """
+    gains = _pairwise(closes, lambda a, b: max(b - a, 0.0))
+    losses = _pairwise(closes, lambda a, b: max(a - b, 0.0))
+    out: list[Value] = [None] * len(closes)
+    for start, t in _clean_windows(closes, rsi_window(p)):
+        g = wilder_of_window(gains[start + 1 : t + 1], p)  # type: ignore[arg-type]
+        loss = wilder_of_window(losses[start + 1 : t + 1], p)  # type: ignore[arg-type]
+        out[t] = _rsi_of_averages(g, loss)
+    return out
 
 
-def _atr_of_window(w: Sequence[tuple[float, float, float]], p: int) -> float:
-    trs = []
-    for i in range(1, len(w)):
-        high, low, _ = w[i]
-        prev_close = w[i - 1][2]
-        trs.append(max(high - low, abs(high - prev_close), abs(low - prev_close)))
-    return wilder_of_window(trs, p)
+def _true_range(prev: tuple[float, float, float], cur: tuple[float, float, float]) -> float:
+    high, low, _ = cur
+    prev_close = prev[2]
+    return max(high - low, abs(high - prev_close), abs(low - prev_close))
 
 
 def atr(
     highs: Sequence[Value], lows: Sequence[Value], closes: Sequence[Value], p: int
 ) -> list[Value]:
-    """Wilder's ATR(p) in price units. A bar missing its high, low or close blanks every window holding it."""
+    """Wilder's ATR(p) in price units. A bar missing its high, low or close blanks every window holding it. Each
+    true range is computed once per series; each window averages its own slice of them."""
     rows: list[tuple[float, float, float] | None] = [
         (h, lo, c) if h is not None and lo is not None and c is not None else None
         for h, lo, c in zip(highs, lows, closes, strict=True)
     ]
-    return windowed(rows, atr_window(p), lambda w: _atr_of_window(w, p))
+    trs = _pairwise(rows, _true_range)
+    out: list[Value] = [None] * len(rows)
+    for start, t in _clean_windows(rows, atr_window(p)):
+        out[t] = wilder_of_window(trs[start + 1 : t + 1], p)  # type: ignore[arg-type]
+    return out
 
 
 def atr_pct(atr_values: Sequence[Value], closes: Sequence[Value]) -> list[Value]:
