@@ -28,6 +28,11 @@ export type LookupFilingDay = components["schemas"]["TickerLookupFilingDayOut"];
 export type LookupFiling = components["schemas"]["TickerLookupFilingOut"];
 export type LookupCardCatalyst = components["schemas"]["TickerLookupCardCatalystOut"];
 export type LookupDecision = components["schemas"]["TickerLookupDecisionOut"];
+export type TickerLookupIndicatorCatalogOut = components["schemas"]["TickerLookupIndicatorCatalogOut"];
+export type TickerLookupIndicatorsOut = components["schemas"]["TickerLookupIndicatorsOut"];
+export type IndicatorCatalogEntry = components["schemas"]["IndicatorCatalogEntryOut"];
+export type IndicatorLine = components["schemas"]["IndicatorLineOut"];
+export type IndicatorBar = components["schemas"]["IndicatorBarOut"];
 
 /** One typed ticker resolved to its company: the exact ticker (the server upper-cases it), else, when asked for, a
  *  former ticker. `null` = no such company (the server's 404). Any other failure throws. */
@@ -73,8 +78,48 @@ export function useTickerLookup(asof: string, securityId: string | null) {
   });
 }
 
+/** The indicator catalog (labels, default specs, lines, guide levels). Static on the server, so read once. */
+export function useIndicatorCatalog() {
+  return useQuery<TickerLookupIndicatorCatalogOut>({
+    queryKey: ["dashboard-ticker-lookup-indicator-catalog"] as const,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/dashboards/ticker-lookup/indicators");
+      if (error || !data) throw error ?? new Error("Could not load the indicator catalog");
+      return data;
+    },
+    staleTime: Infinity,
+  });
+}
+
+/** The chart's bars and indicator lines for one company at the as-of: one read per timeframe and spec set, all
+ *  `points` bars at once (the span buttons only move the visible range). The key holds the company, the as-of,
+ *  the timeframe and the sorted specs. The previous read stays on screen while the next one loads. */
+export function useTickerLookupIndicators(
+  asof: string,
+  securityId: string | null,
+  tf: "daily" | "weekly",
+  specs: readonly string[],
+  points: number,
+) {
+  const sorted = [...specs].sort();
+  return useQuery<TickerLookupIndicatorsOut>({
+    queryKey: ["dashboard-ticker-lookup-indicators", asof, securityId, tf, sorted, points] as const,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/dashboards/ticker-lookup/{security_id}/indicators", {
+        params: { path: { security_id: securityId as string }, query: { asof, tf, points, spec: sorted } },
+      });
+      if (error || !data) throw error ?? new Error("Could not load the indicators");
+      return data;
+    },
+    enabled: securityId != null && sorted.length > 0,
+    staleTime: MONITOR_STALE_MS,
+    placeholderData: keepPreviousData,
+  });
+}
+
 /** As-of-capped daily price bars (with 50d/200d SMAs) and dated event overlays (insider buys/sells,
- *  8-K filings, 13D/G stakes) for one company, independent of whether it sits on any thesis card. */
+ *  8-K filings, 13D/G stakes) for one company, independent of whether it sits on any thesis card. On the page
+ *  it supplies the chart's events; the chart's bars and lines come from the indicator read. */
 export function useTickerLookupPriceWindow(asof: string, securityId: string | null) {
   return useQuery<TickerLookupPriceWindowOut>({
     queryKey: ["dashboard-ticker-lookup-price-window", asof, securityId] as const,
