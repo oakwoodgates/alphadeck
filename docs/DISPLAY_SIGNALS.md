@@ -1,11 +1,11 @@
 # Display signals
 
-Read-only indicators computed from stored facts and shown beside the call: where a name sits against its
-moving averages, its trailing returns, its volume, its insider flow, its fund flows, and two card-level
+Read-only indicators computed from stored facts and shown beside the call: where a name sits against its moving
+averages, its trailing returns, its RSI and ATR, its volume, its insider flow, its fund flows, and two card-level
 readings, basket breadth and the sector rollup. They are never an input to the call (invariant 4). The machine
 computes them on each read; anyone signed in reads them for their own cards on the Board (the basket table, the
-name panel, the rotation strip), the Scoreboard's episode view and the Workbench's fund rail. Read this before
-you add a member or a column that reads one.
+name panel, the rotation strip), the Scoreboard's episode view and the Workbench's fund rail. Read this before you
+add a member or a column that reads one.
 
 ## Code
 
@@ -27,7 +27,8 @@ you add a member or a column that reads one.
 - The package imports none of the call path (`domain.signal`, `domain.config`, `signals.base`,
   `signals.registry`, `signals.common`, `calls`, `pipeline`, `repositories`, `db`, `psycopg`), and nothing in
   `pipeline/` or `calls/` reads the display registry.
-  `tests/signals/display/test_registry.py::test_display_package_cannot_touch_the_call_path` pins both.
+  `tests/signals/display/test_registry.py::test_display_package_cannot_touch_the_call_path` pins both. A member
+  may read the indicator kernel, a stdlib leaf the call path cannot import (`tests/indicators/test_imports.py`).
 - Members read only `DisplayPointInTimeData`: `price_history`, `benchmark_prices`, `insider_txns`,
   `fund_shares` and `split_events`. It is a separate protocol from the detectors' view, so widening it never
   gives a detector a new input.
@@ -73,8 +74,13 @@ scope and `display_bounds()` as its read bounds, so each member trims its own wi
 | `etf_flow` | fund shares, closes | a fund's own creations and redemptions in dollars and as a share of its shares |
 | `vcp` | prices | contraction of successive pullbacks; the loud `coiling` headline only when every condition holds |
 | `price_path` | prices | a series: the last closes behind the sparkline |
+| `rsi` | prices | RSI(14) and the last crossing of each guide level, no headline |
+| `atr` | prices | ATR(14) in price units and ATR% (scale-free), no headline and no events |
 
-Each module names its parameters as constants at the top, and `basis.params` echoes them.
+Each module names its parameters as constants at the top, and `basis.params` echoes them. `sma_position`, `rsi`
+and `atr` compute on the indicator kernel (`backend/indicators/`), so the chip, the Ticker Lookup tape figure and
+the per-name indicator read print the same number for the same bar ([INDICATORS](INDICATORS.md)). `rsi` and `atr`
+stay quiet: no headline, no Board column.
 
 **Insider flow agrees with the call.** The block is labeled open-market, so it applies the call's screens to each
 code-P buy and gives it exactly one character (`_screen`; `BUY_SCREEN_CHARACTERS`): `open_market`, `self_filing`,
@@ -148,4 +154,5 @@ None: each member's parameters are module constants.
 
 ## Related
 
-[CALL_LOGIC](CALL_LOGIC.md), [DETECTORS](DETECTORS.md), [BOARD](BOARD.md), [INVARIANTS](INVARIANTS.md) (1, 4, 6, 7).
+[CALL_LOGIC](CALL_LOGIC.md), [DETECTORS](DETECTORS.md), [BOARD](BOARD.md), [INDICATORS](INDICATORS.md),
+[INVARIANTS](INVARIANTS.md) (1, 4, 6, 7).

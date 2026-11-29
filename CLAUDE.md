@@ -111,7 +111,7 @@ Frame new work by stage (README, Core concepts: SEED, DISCOVER, SURFACE, TRIAGE,
 
 | If you are changing | Read |
 |---|---|
-| A detector, verdict, grade or `exit_by` | `docs/CALL_LOGIC.md`, `docs/DETECTORS.md`, `docs/DISPLAY_SIGNALS.md` |
+| A detector, verdict, grade, `exit_by` or indicator | `docs/CALL_LOGIC.md`, `docs/DETECTORS.md`, `docs/DISPLAY_SIGNALS.md`, `docs/INDICATORS.md` |
 | A filing family, fetch client, cache or vendor call | `docs/FILINGS.md`, `docs/DATA_SOURCES.md`, `docs/INGEST.md` |
 | The nightly pass, the cron sidecar, monitors | `docs/FEED_LOOP.md`, `docs/FEED_MONITORS.md`, `docs/CRON_SIDECAR.md` |
 | Discovery, Build Studio, the Workbench, Playbooks, extraction | `docs/BUILD_STUDIO.md`, `docs/DISCOVERY.md`, `docs/WORKBENCH.md`, `docs/WORKBENCH_SCORING.md`, `docs/EXTRACTOR.md` |
