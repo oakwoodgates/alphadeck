@@ -1643,6 +1643,13 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
    provenance, not an alert; the notice never blinks and carries no color, #7) */
 .wc-cause { color: var(--txt-4); }
 .sb-cutline .sb-whatchanged { font-size: inherit; }
+/* the served re-run's label, shown once under the switcher: a long one clamps to two lines behind a quiet
+   "show all" text toggle (the 84ch measure holds about LONG_LABEL_CHARS, editions.ts, in two lines); the same
+   gray as the lines around it, never a color (#7) */
+.sb-editionlabel { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; max-width: 84ch; }
+.sb-editionlabel-text.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.sb-labeltoggle { font: inherit; color: var(--txt-3); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.sb-labeltoggle:hover { color: var(--txt); }
 .sb-annottoggle { padding: 2px 8px; }
 .sb-annottoggle[aria-pressed="true"] { color: var(--txt); background: var(--panel-2); }
 .sb-metrics { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }

@@ -13,7 +13,15 @@ import { Drawer } from "../components/Drawer";
 import { CompanyDrawer, type CompanyDrawerSelection } from "../dashboards/CompanyDrawer";
 import { ASOF, validAsof } from "../nav";
 import { fmtDate, isPastAsof } from "../util/format";
-import { editionLabel, editionNote, editionTitle, isRerun } from "./editions";
+import {
+  cutNoticeLine,
+  editionLabel,
+  editionLabelLine,
+  editionNote,
+  editionTitle,
+  isLongLabel,
+  isRerun,
+} from "./editions";
 import { lateNightsLine, lateNightsTitle, nextLateOverride } from "./late";
 import { EpisodeRow } from "./EpisodeRow";
 import { EpisodeScorecard } from "./EpisodeScorecard";
@@ -133,6 +141,27 @@ function EditionSwitcher({
           {editionLabel(e)}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** The served re-run's label, shown ONCE (the buttons name only the edition and its cut day). A long label
+ *  clamps to two lines behind a "show all" / "show less" text toggle: local state, nothing stored, and the
+ *  way back is the same toggle. A short label renders whole, with no toggle (a control that does not
+ *  discriminate does not render, WB#3). */
+function EditionLabelLine({ label }: { label: string }) {
+  const [open, setOpen] = useState(false);
+  const long = isLongLabel(label);
+  return (
+    <div className="sb-freshline sb-fresh sb-editionlabel" data-testid="sb-edition-label">
+      <span className={long && !open ? "sb-editionlabel-text clamped" : "sb-editionlabel-text"} title={label}>
+        {label}
+      </span>
+      {long && (
+        <button type="button" className="sb-labeltoggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? "show less" : "show all"}
+        </button>
+      )}
     </div>
   );
 }
@@ -283,6 +312,7 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
   const served = servedEdition?.number ?? 0;
   const rerun = isRerun(served);
   const editionLine = editionNote(servedEdition);
+  const servedLabel = editionLabelLine(servedEdition);
   // Editions S6 — "what changed": the viewed edition against the one before it. The link exists only when
   // there is a "before" (two or more editions, and not the record itself); the view is a drawer, local state
   // like the scorecard's, and its comparison is fetched only while it is open.
@@ -293,7 +323,8 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
   // cut's new edition and the one it replaced (S7's notice) — local state, nothing stored in the browser
   const [changes, setChanges] = useState<[ScoreboardEditionOut, ScoreboardEditionOut] | null>(null);
   // Editions S7 — the quiet notice for seven days after the automatic cut published the newest edition: one
-  // backend-authored line in the freshness-line style (never blinking, no color), with its own link
+  // line built here from the notice's fields (`cutNoticeLine`: number, cut day, count; never the label, which
+  // the label line shows once), in the freshness-line style (never blinking, no color), with its own link
   const cutNotice = editionsQ.data?.notice ?? null;
   const cutPair = noticePair(editionList, cutNotice);
   // the episode-scorecard drawer's open episode — local state only (no URL param this slice); a
@@ -365,10 +396,11 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
               )}
             </div>
           )}
-          {/* the automatic cut's notice (S7) — seven days after a new edition was cut, one quiet line */}
+          {/* the automatic cut's notice (S7) — seven days after a new edition was cut, one quiet line built
+              from the notice's fields */}
           {cutNotice && (
             <div className="sb-freshline sb-fresh sb-cutline" data-testid="sb-cut-notice">
-              {cutNotice.line}
+              {cutNoticeLine(cutNotice)}
               {cutPair && (
                 <>
                   {" · "}
@@ -384,6 +416,8 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
               )}
             </div>
           )}
+          {/* the served re-run's label, once, just above its nights line (keyed so a new edition starts folded) */}
+          {servedLabel && <EditionLabelLine key={served} label={servedLabel} />}
           {editionLine && (
             <div
               className="sb-freshline sb-fresh sb-editionline"

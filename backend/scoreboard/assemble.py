@@ -187,7 +187,7 @@ def assemble_scoreboard(
         first = f"first night {record_began}" if record_began else "no page yet"
         result.summary = ScoreboardSummary(
             banner=(
-                f"EDITION {edition.number} · {edition.label.upper()} — today's rules re-run from each "
+                f"EDITION {edition.number} — today's rules re-run from each "
                 f"company's join date, judged on the public clock; NOT A CLAIM — {first}; "
                 f"{len(eligible)} episodes eligible for metrics (matured + non-censored; gate "
                 f"n<{MIN_N}); open, immature and censored episodes (an arm on an estimated join night "

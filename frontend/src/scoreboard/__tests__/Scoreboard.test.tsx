@@ -1081,7 +1081,7 @@ const RERUN_PAYLOAD = {
   edition: EDITION_1,
   summary: {
     ...PAYLOAD.summary,
-    banner: "EDITION 1 · FIRST RE-RUN — today's rules re-run from each company's join date…",
+    banner: "EDITION 1 — today's rules re-run from each company's join date…",
     n_ingest_flagged: 1,
     reconstructed_nights: ["2026-07-10"],
     late_policy: "n/a",
@@ -1153,10 +1153,14 @@ describe("Scoreboard — editions", () => {
     const { onEditionChange } = renderEditions({ ...PAYLOAD, edition: RECORD_EDITION });
     const group = screen.getByRole("group", { name: "edition" });
     const record = within(group).getByRole("button", { name: "Edition 0 · the original record" });
-    const rerun = within(group).getByRole("button", { name: "Edition 1 · first re-run · cut Oct 22" });
+    const rerun = within(group).getByRole("button", { name: "Edition 1 · cut Oct 22" });
     expect(record).toHaveAttribute("aria-pressed", "true"); // the default read served Edition 0
     expect(rerun).toHaveAttribute("aria-pressed", "false");
+    // the button names the edition and its cut day; its hover leads with the full label
+    expect(rerun.getAttribute("title")).toMatch(/^first re-run · /);
     expect(rerun.getAttribute("title")).toMatch(/727 of 727 join dates estimated/);
+    // Edition 0 is served: it is not a re-run, so no label line
+    expect(screen.queryByTestId("sb-edition-label")).toBeNull();
     fireEvent.click(rerun);
     expect(onEditionChange).toHaveBeenCalledWith(1);
   });
@@ -1175,7 +1179,7 @@ describe("Scoreboard — editions", () => {
     renderEditions(RERUN_PAYLOAD, { edition: 1 });
     const group = screen.getByRole("group", { name: "edition" });
     expect(within(group).getByRole("button", { name: /Edition 1/ })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText(/EDITION 1 · FIRST RE-RUN/)).toBeInTheDocument();
+    expect(screen.getByText(/EDITION 1 — today's rules re-run/)).toBeInTheDocument();
     expect(screen.getByText(/no reconstructed or late nights in a re-run/)).toBeInTheDocument();
     expect(screen.queryByText(/reconstructed by a backfill/)).not.toBeInTheDocument();
     expect(screen.queryByText(/late-recorded/)).not.toBeInTheDocument();
@@ -1185,6 +1189,38 @@ describe("Scoreboard — editions", () => {
     expect(screen.getByRole("button", { name: /Edition return/ })).toBeInTheDocument();
     // the CENSORED mark stays (it marks the exception) and says G12's reason on hover
     expect(screen.getByText("CENSORED").getAttribute("title")).toMatch(/estimated join night/);
+  });
+
+  it("the served re-run's label shows ONCE, on its own line; a short one has no toggle", () => {
+    renderEditions(RERUN_PAYLOAD, { edition: 1 });
+    const line = screen.getByTestId("sb-edition-label");
+    expect(line.textContent).toBe("first re-run");
+    expect(within(line).queryByRole("button")).toBeNull();
+    expect(line.querySelector(".clamped")).toBeNull();
+    // nowhere else on the page: not on a button, not in the banner
+    expect(screen.getAllByText(/first re-run/i)).toHaveLength(1);
+  });
+
+  it("a long label clamps to two lines behind a show all / show less toggle", () => {
+    const label =
+      "data repair: share counts restated after a reverse split; cash and burn re-read from an amended " +
+      "quarterly report; a late insider purchase filing linked to its amendment · rule change: the insider " +
+      "window counts open-market buys only · includes data that arrived since Edition 0";
+    expect(label.length).toBeGreaterThan(160);
+    const long = { ...EDITION_1, label };
+    renderEditions({ ...RERUN_PAYLOAD, edition: long }, { edition: 1, editions: [RECORD_EDITION, long] });
+    const line = screen.getByTestId("sb-edition-label");
+    const toggle = within(line).getByRole("button", { name: "show all" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(line.querySelector(".sb-editionlabel-text.clamped")).not.toBeNull();
+    fireEvent.click(toggle);
+    expect(within(line).getByRole("button", { name: "show less" })).toHaveAttribute("aria-expanded", "true");
+    expect(line.querySelector(".clamped")).toBeNull();
+    fireEvent.click(within(line).getByRole("button", { name: "show less" }));
+    expect(line.querySelector(".sb-editionlabel-text.clamped")).not.toBeNull(); // the way back
+    // the buttons stay short whatever the label's length
+    const group = screen.getByRole("group", { name: "edition" });
+    expect(within(group).getByRole("button", { name: "Edition 1 · cut Oct 22" })).toBeInTheDocument();
   });
 
   it("the same lines DO render on Edition 0 (the record) — the hide is the edition's, not the data's", () => {
@@ -1403,13 +1439,28 @@ describe("Scoreboard — the automatic cut's notice (editions S7)", () => {
     editionsFx.data = { default: 2, editions: [RECORD_EDITION, EDITION_1, EDITION_2], notice: NOTICE };
     const { container } = render(<Scoreboard asof="2026-07-11" onSelect={vi.fn()} edition={1} />);
     const line = screen.getByTestId("sb-cut-notice");
-    expect(line.textContent).toBe(`${NOTICE.line} · see what changed`);
+    // built from the notice's fields, not the wire's `line` (which repeats the label)
+    expect(line.textContent).toBe("Edition 2 was cut Oct 23 · 37 company-nights changed · see what changed");
+    expect(line.textContent).not.toContain(NOTICE.label);
     expect(line.className).toContain("sb-freshline");
     expect(line.className).not.toMatch(/sb-stale|blink/);
     fireEvent.click(within(line).getByRole("button", { name: "see what changed" }));
     expect(diffCalls[diffCalls.length - 1]).toEqual([1, 2, true]);
     const panel = container.querySelector(".drawer-panel") as HTMLElement;
     expect(within(panel).getByText(/Edition 1 → Edition 2/)).toBeInTheDocument();
+  });
+
+  it("an unexplained cut says so on the notice, and one changed company-night reads singular", () => {
+    Object.assign(fx, { data: RERUN_PAYLOAD, isLoading: false, error: null });
+    editionsFx.data = {
+      default: 2,
+      editions: [RECORD_EDITION, EDITION_1, EDITION_2],
+      notice: { ...NOTICE, n_company_nights_changed: 1, unexplained: true },
+    };
+    render(<Scoreboard asof="2026-07-11" onSelect={vi.fn()} edition={1} />);
+    expect(screen.getByTestId("sb-cut-notice").textContent).toBe(
+      "Edition 2 was cut Oct 23 · 1 company-night changed · unexplained change · see what changed",
+    );
   });
 
   it("renders nothing without a notice (no cut in the last seven days, or an older backend)", () => {
