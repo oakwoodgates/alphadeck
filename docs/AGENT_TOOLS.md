@@ -86,6 +86,13 @@ call input.
 
 **Indicators.** `list_indicators` is the catalog of the per-name indicator read and `compute_indicator` one spec read for one company, custom numbers included ([INDICATORS](INDICATORS.md)). The view copies the read's values (numbers by name, window, bars used, each line's `[date, value]` pairs and last value, states, the last ten events, notes, flag) and computes none; a cut reply drops the oldest points first. The catalog answers `asof: null`. Both are tape context, never a call input or an instruction.
 
+**Ticker Lookup.** `lookup_ticker` with no `section` shortens, when over budget, `triggers.events`,
+`filings.newest`, `card_catalysts`, `cards.archived`, `cards.excluded`, `decisions`, then `cards.rows`, each to
+none if it must. Each keeps its total beside it, and `trimmed` maps each shortened list to the section that pages
+all of it (`triggers`, `filings`, `catalysts`, `cards`, `decisions`). The identity, card counts, tape (one figure
+per `_SPECS` row in `dashboards/ticker_lookup.py` at most) and filing counts never shrink; `test_views.py` holds
+that floor under budget on a worst-case page, so a figure that would break the read fails a test first.
+
 **Research reads.** `get_triage`, `get_discovery`, `get_extract` and `get_onboarding` are bounded views over the
 Workbench's GETs; purity, sign-off, include and exclude stay in the Workbench. A share count or cash value is a
 shared value set by the platform and the steward: no tool or prompt tells anyone to ratify one, and a user who
@@ -187,7 +194,8 @@ frontmatter bars. The server's `INSTRUCTIONS` name the prompts and `get_recipe`,
 Every list in a reply is trimmed by one function, `budget.fit`: it measures the compact JSON encoding and keeps the
 longest prefix of the named list that fits the tool's budget (a constant in each view module). When it cuts, the
 reply carries `next_cursor` (the first index not shown) and `next_cursor_for` (which list); pass
-`cursor=<next_cursor>` to continue. A string a view cuts carries its total length beside it. A reply that cannot fit
+`cursor=<next_cursor>` to continue. With several lists, each keeps its total beside it. A string a view cuts carries
+its total length beside it. A reply that cannot fit
 at its smallest fails `output_too_large` naming the parameter that would shrink it.
 `backend/tests/agent_tools/test_views.py` asserts each budget against synthetic fixtures at production sizes.
 
