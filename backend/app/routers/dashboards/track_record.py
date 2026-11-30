@@ -77,6 +77,8 @@ SHARE_COLUMNS = (
     "valid_from",
     "ads_ratio",
     "ads_ratio_status",
+    "ads_shares_per_ads",  # W4 (0222): the exact ratio and a stated change's date (``domain.ads``)
+    "ads_ratio_changes_on",
     "filing_accepted",
     "recorded_at",
     "ingested_at",
@@ -146,7 +148,7 @@ class TrackCapOut(_Wire):
     close_date: date | None
     shares: float | None
     shares_date: date | None
-    ads_ratio: int | None
+    ads_ratio: float | None
     split_factor: float | None
     source: Literal["workbench", "cover"] | None
 

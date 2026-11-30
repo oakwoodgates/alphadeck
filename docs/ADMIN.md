@@ -198,8 +198,8 @@ system rows are re-decided: settle those first.
   note. Unless overridden, the server refuses a factor outside the tape tolerance of the session's first-served step
   (never a Massive.com fill) or no bar, recording URL and override.
 - **Auto-confirmed, announced and set aside** (quiet; set-aside ones grayed). Revoke any confirmed split; Restore
-  undoes a reject or revoke. An automatic set-aside (a distribution, [FILINGS](FILINGS.md)) restores to
-  review; no run touches it after.
+  undoes a reject or revoke. An automatic set-aside (a distribution, or an ADR termination with its sentence and
+  tape steps: [FILINGS](FILINGS.md)) restores to review; no run touches it after.
 - **Split-shaped jumps with no split listed** (loud while one stands, never a page): jumps the split-night hold
   released.
 - **Unplaced split filings** (quiet): the nightly's or long-window check's, each beside its nearest listed split.

@@ -12,6 +12,7 @@ import logging
 import threading
 from collections.abc import Callable, Sequence
 from datetime import date, datetime
+from fractions import Fraction
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
@@ -47,6 +48,7 @@ from app.schemas_api import (
 from db.bitemporal import as_of_many
 from db.clock import db_now
 from db.session import connect_job
+from domain import ads
 from domain.config import DEFAULT_CONFIG
 from domain.enums import (
     Authorship,
@@ -929,25 +931,28 @@ def _enrich_candidates(
         market_cap_usd: float | None = None
         if scored is not None and scored.market_cap.value is not None:
             market_cap_usd = float(scored.market_cap.value)
-        elif shares_val is not None and latest_price is not None:
-            ads_status = sh_row.get("ads_ratio_status") if sh_row else None
-            ads_ratio = sh_row.get("ads_ratio") if sh_row else None
-            if ads_status == "unread":
-                market_cap_usd = None
-            else:
-                listed_splits = pm.get("splits") or ()
+        elif shares_val is not None and latest_price is not None and sh_row is not None:
+            # THE one ADS rule (W4, ``domain.ads.ads_divisor``): a withheld ratio withholds the cap here too — a
+            # "known" row with a missing or bad ratio was priced 1:1 here before (fail-open), never again
+            listed_splits = list(pm.get("splits") or ())
+            read = (
+                ads.ads_divisor(sh_row, listed_splits, latest_price_date)
+                if latest_price_date is not None
+                else (
+                    ads.AdsDivisor(Fraction(1))
+                    if sh_row.get("ads_ratio_status") is None
+                    else ads.AdsDivisor(None, "unread", ads.WITHHELD_UNREAD)
+                )
+            )
+            if not read.withheld:
                 k = (
                     float(
                         scale_after(listed_splits, sh_row["valid_from"], through=latest_price_date)
                     )
-                    if (sh_row and latest_price_date is not None and listed_splits)
+                    if (latest_price_date is not None and listed_splits)
                     else 1.0
                 )
-                divisor = (
-                    float(ads_ratio)
-                    if (ads_status == "known" and ads_ratio and float(ads_ratio) > 0)
-                    else 1.0
-                )
+                divisor = float(read.divisor)  # type: ignore[arg-type]
                 market_cap_usd = round((shares_val / divisor / k) * latest_price, 2)
 
         # Cash / burn / runway

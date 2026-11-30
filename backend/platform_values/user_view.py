@@ -37,6 +37,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 
+from domain import ads
 from domain.burn_pace import RunwayPace, stored_pace
 from domain.cash_currency import currency_symbol
 from domain.platform_values import FACT_TYPES, DerivedState, FactType, ValueState
@@ -87,8 +88,11 @@ class AppliedValue:
     filing_accepted: datetime | None
     set_at: datetime | None
     shares: float | None = None
-    ads_ratio: int | None = None
+    ads_ratio: int | float | None = (
+        None  # ordinary shares per ADS, exact as stored (W4: a fraction allowed)
+    )
     ads_ratio_status: str | None = None
+    ads_ratio_changes_on: date | None = None
     cash_usd: float | None = None
     quarterly_burn_usd: float | None = None
     investments_usd: float | None = None
@@ -154,8 +158,9 @@ def _applied(fact_type: FactType, row: Mapping[str, Any], *, pace: bool = True) 
         return AppliedValue(
             **common,
             shares=_f(row.get("shares")),
-            ads_ratio=row.get("ads_ratio"),
+            ads_ratio=ads.ratio_float(row),
             ads_ratio_status=row.get("ads_ratio_status"),
+            ads_ratio_changes_on=row.get("ads_ratio_changes_on"),
         )
     symbol = currency_symbol(row.get("currency"), source=row.get("source"))
     return AppliedValue(

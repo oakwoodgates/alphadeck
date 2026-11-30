@@ -59,6 +59,7 @@ import psycopg
 
 from db.change_stamp import mark_changed
 from db.write_lock import acquire_company_lock
+from domain import ads
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, ExtractionResult, Tier
 from domain.market_time import market_today
@@ -212,7 +213,13 @@ def _candidate_columns(p: _Planned, outcome: str, extra_flags: tuple[str, ...] =
         "filing_accepted": p.filing_accepted,
     }
     if p.fact_type == "shares_outstanding":
-        cols.update(shares=f.value, ads_ratio=f.ads_ratio, ads_ratio_status=f.ads_ratio_status)
+        cols.update(
+            shares=f.value,
+            ads_ratio=f.ads_ratio,
+            ads_ratio_status=f.ads_ratio_status,
+            ads_shares_per_ads=ads.storage(f.ads_shares_per_ads)[1],
+            ads_ratio_changes_on=f.ads_ratio_changes_on,
+        )
     else:
         cols.update(
             cash_usd=f.cash_usd,
@@ -239,9 +246,18 @@ _SAME = (
     "ytd_burn_days",
     "ads_ratio",
     "ads_ratio_status",
+    "ads_shares_per_ads",
+    "ads_ratio_changes_on",
 )
 _NUMERIC = frozenset(
-    {"shares", "cash_usd", "quarterly_burn_usd", "investments_usd", "ytd_quarterly_burn_usd"}
+    {
+        "shares",
+        "cash_usd",
+        "quarterly_burn_usd",
+        "investments_usd",
+        "ytd_quarterly_burn_usd",
+        "ads_shares_per_ads",
+    }
 )
 
 
@@ -294,6 +310,8 @@ def _apply(conn: psycopg.Connection, security_id: UUID, p: _Planned) -> UUID:
             shares=f.value,  # the extractor's own parse
             ads_ratio=f.ads_ratio,
             ads_ratio_status=f.ads_ratio_status,
+            ads_shares_per_ads=ads.storage(f.ads_shares_per_ads)[1],
+            ads_ratio_changes_on=f.ads_ratio_changes_on,
             filing_accession=p.filing_accession,
             filing_accepted=p.filing_accepted,
             **common,

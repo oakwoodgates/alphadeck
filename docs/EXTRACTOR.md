@@ -189,13 +189,13 @@ are the oracle: `tests/ingest/test_annual_shares.py` and `tests/fixtures/sec_ext
 - **The later as-of date wins** between the cover and companyfacts' `dei` row; a tie goes to the cover, which carries
   the passage. A disagreement flags `source-disagreement`. A count below `annual_implausible_floor_shares` flags
   `implausible-count`, never dropped; one older than `annual_stale_cover_days` flags `stale-cover`.
-- **The ADS ratio: apply where read, withhold where not.** The cover states ordinary shares; the price feed carries
-  the ADS price. `known`: the market cap divides by the ratio read and the fact keeps the ordinary count. `unread`
-  (ADR evidence, no defensible ratio: missing, fractional or conflicting; `ads-ratio-unread`): the market cap is
-  withheld, never guessed at 1:1, because a wrong ratio is a silent multiplying error. No ADR evidence: 1:1, stored
-  NULL/NULL and read as not applicable: every domestic row has it, so "withhold" would blank every market cap
-  (`tests/workbench/test_scoring.py::test_domestic_10q_market_cap_unchanged`). An F-6 filing is a positive ADR signal
-  only; its absence proves nothing.
+- **The ADS ratio: apply where read, withhold where not** (`ingest/edgar/ads_ratio.py`, `domain/ads.py`). The
+  cover states ordinary shares; the price feed carries the ADS price. `known`: the cap divides by the ratio in
+  force on the count's date, exact (0.1 allowed); a dated change sentence beats a stale registration row, and one
+  after the count keeps the old ratio and stores its date. `unread` (no defensible ratio; `ads-ratio-unread`)
+  withholds the cap, never 1:1. `terminated`: a dated ADR termination. Any `ads-*` flag waits for the steward.
+  No ADR evidence: 1:1, stored NULL/NULL (every domestic row;
+  `tests/workbench/test_scoring.py::test_domestic_10q_market_cap_unchanged`). An F-6 is a positive signal only.
 
 ## The annual-statements runway path
 
@@ -319,7 +319,7 @@ no untangling and purity is the user's.
 
 ## Known limits
 
-- An ADS ratio change is read at the next annual filing; a filing stating both ratios withholds the market cap.
+- An ADS ratio change is read at the next annual filing.
 - An annual filer gets no purity candidate.
 - The explain prompt's no-final-figure rule has no structural check; a post-filter for numbers absent from the passage
   is not built.

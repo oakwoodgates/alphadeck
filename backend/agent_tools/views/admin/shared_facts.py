@@ -71,7 +71,7 @@ FIGURES = {
     "cash_burn": ("cash_usd", "quarterly_burn_usd"),
 }
 OPTIONAL_FIGURES = {
-    "shares": ("ads_ratio", "ads_ratio_status"),
+    "shares": ("ads_ratio", "ads_ratio_status", "ads_ratio_changes_on"),
     "cash_burn": ("investments_usd",),
 }
 QUEUE_CANDIDATE_KEYS = ("source", "source_ref", "filing_accession", "filing_accepted")

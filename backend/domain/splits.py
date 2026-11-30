@@ -783,6 +783,108 @@ def related(s: SecEvidence, polygon: PolygonEvidence) -> bool:
     )
 
 
+# --- W4 (steward platform plan, S4): an ADR TERMINATION is not a split of the listed line ------------------------
+#
+# AZN ended its ADR programme on 2026-02-02 and listed its ordinary shares on the NYSE: each pair of ADSs became one
+# ordinary share. Massive.com lists that day as a "1-for-2 reverse split", and the stored tape does not step (the
+# vendor's history is already on the ordinary share's scale). Applying it would put a x2 step INTO the tape and halve
+# the count's cap. ``adr_termination_reason`` sets such a row aside — only on the narrow conjunction below, so a real
+# split is never hidden: a set-aside one shows its reason on Splits and Restore sends it back to review.
+
+ADR_TERMINATION_ASIDE = "Set aside automatically: an ADR termination"
+
+
+@dataclass(frozen=True)
+class AdrTerminationEvidence:
+    """A filing's sentence ending the ADR programme (``ingest/edgar/ads_ratio.read_terminations``): the filing, the
+    date the sentence names, and its words."""
+
+    accession: str
+    form: str
+    filed: date
+    effective_date: date
+    passage: str
+
+
+def _no_step(tape: TapeEvidence | None, session: date, k: Fraction) -> bool:
+    """The tape at ``session`` stays put next to a factor ``k``: both bars read, and the step is nearer 1 than
+    the band ``tape_agreement`` would accept for ``k`` (|ln step| <= |ln k| - ``TAPE_TOLERANCE``: x0.82 .. x1.21
+    for k = 2)."""
+    if tape is None or tape.session != session or tape.step <= 0:
+        return False
+    return abs(math.log(tape.step)) <= abs(math.log(float(k))) - TAPE_TOLERANCE
+
+
+def _pair_is(pair: frozenset[int], k: Fraction) -> bool:
+    """Is an unordered "N-for-M" pair the factor ``k`` either way round (N / M or M / N)?"""
+    if len(pair) != 2 or 0 in pair:
+        return False
+    a, b = sorted(pair)
+    return Fraction(a, b) == k or Fraction(b, a) == k
+
+
+def adr_termination_reason(
+    polygon: PolygonEvidence,
+    sec: Sequence[SecEvidence],
+    terminations: Sequence[AdrTerminationEvidence],
+    stated_ratios: Sequence[Fraction],
+    stated_pairs: Sequence[frozenset[int]],
+    *,
+    first_served: TapeEvidence | None,
+    stored: TapeEvidence | None,
+) -> str | None:
+    """Why this Massive.com row is an ADR termination set aside automatically, or ``None``. ALL of:
+
+    1. Massive.com alone: no SEC filing read for it (its window and the wide forms, ``sec``) states it or relates to
+       it (``related``), and none mentions a split the extractor abstained on.
+    2. A filing's sentence ends the ADR programme (``terminations``) on a date within ``SESSION_TOLERANCE`` sessions
+       of Massive.com's first session.
+    3. The filings state the ADS ratio Massive.com's factor converts: ``k`` = old / new equals 1 / r for a stated r
+       ordinary shares per ADS (``stated_ratios``), or the two numbers of an "on a N-for-M basis" in an ADS sentence
+       (``stated_pairs``; their order is not read, only that N / M or M / N is ``k``).
+    4. The factor is one the tape can tell (|ln k| >= ln ``TAPE_K_MIN``) and the tape does NOT step on that session,
+       read both ways: each bar as first served (``first_served``) and as stored now (``stored``) (``_no_step``).
+
+    The reason names the filing and its sentence, the stated ratio and both steps."""
+    k = price_factor(polygon.split_from, polygon.split_to)
+    if k <= 0 or abs(math.log(float(k))) < math.log(TAPE_K_MIN):
+        return None
+    if any(related(s, polygon) for s in sec) or _abstained(sec):
+        return None
+    near = [
+        t
+        for t in terminations
+        if abs(session_distance(t.effective_date, polygon.execution_date)) <= SESSION_TOLERANCE
+    ]
+    if not near:
+        return None
+    ratio = next((r for r in stated_ratios if r > 0 and 1 / r == k), None)
+    pair = next((p for p in stated_pairs if _pair_is(p, k)), None)
+    if ratio is None and pair is None:
+        return None
+    first = _no_step(first_served, polygon.execution_date, k)
+    now = _no_step(stored, polygon.execution_date, k)
+    if not (first and now):
+        return None
+    t = min(
+        near,
+        key=lambda t: (abs(session_distance(t.effective_date, polygon.execution_date)), t.filed),
+    )
+    if ratio is not None:
+        said = f"each ADS represents {_fmt(Decimal(ratio.numerator) / Decimal(ratio.denominator))} ordinary share(s)"
+    else:
+        a, b = sorted(pair)  # type: ignore[arg-type]
+        said = f"the ADSs represent the ordinary shares on a {b}-for-{a} basis"
+    return (
+        f"{ADR_TERMINATION_ASIDE}: {t.form} {t.accession} (filed {t.filed.isoformat()}) states the ADR programme "
+        f'ended on {t.effective_date.isoformat()} ("{t.passage[:240]}"); the filings state {said}, which is '
+        f"Massive.com's {ratio_label(polygon.split_from, polygon.split_to)} (the ADSs converting into ordinary "
+        f"shares), and the stored tape does not step on {polygon.execution_date.isoformat()} "
+        f"(as stored x{stored.step:.3g}, as first served x{first_served.step:.3g}; a split would be "  # type: ignore[union-attr]
+        f"x{float(k):g}) — not a split of the listed line. Restore returns it to review."
+    )
+
+
 def cluster_sec(
     filings: Sequence[SecEvidence], *, restate_days: int = 0
 ) -> list[list[SecEvidence]]:

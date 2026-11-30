@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -22,6 +23,7 @@ import psycopg
 from db.bitemporal import append_fact
 from db.change_stamp import mark_changed
 from db.session import DEFAULT_TENANT_ID
+from domain import ads
 from domain.scopes import require_write_tenant
 from ingest.edgar.acceptance import cached_listings, filing_date_bound, resolve_listed_filing
 
@@ -124,8 +126,10 @@ def ingest_shares_outstanding(
     note: str | None = None,
     ratified_by: str | None = None,
     vouched: str | None = None,
-    ads_ratio: int | None = None,
+    ads_ratio: int | Decimal | float | None = None,
     ads_ratio_status: str | None = None,
+    ads_shares_per_ads: Decimal | float | None = None,
+    ads_ratio_changes_on: date | None = None,
     tenant_id: UUID = DEFAULT_TENANT_ID,
     recorded_at=None,
     filing_accession: str | None = None,
@@ -144,9 +148,24 @@ def ingest_shares_outstanding(
     ``filing_accession`` / ``filing_accepted`` (F9, migration 0072): the filing whose cover carries this count and
     its acceptance (``shares_publication``) — the version's public instant on history views (``db.public_clock``).
     None/None = the count matches no cover row: the ratification instant stands, as before.
+
+    W4 (migration 0222): the ratio is stored EXACT in ``ads_shares_per_ads`` and, when it is a whole number >= 1,
+    in 0025's integer ``ads_ratio`` too (``domain.ads.storage``). A caller passes it either way: ``ads_ratio`` (any
+    number, a fraction allowed) or ``ads_shares_per_ads``; both given must agree. ``ads_ratio_changes_on`` = the
+    date of a stated ratio change after the count's date, or of the ADR termination (``domain.ads``).
     """
     # platform data (V2, domain.scopes): the data tenant only, refused before any write
     require_write_tenant("fact_shares_outstanding", tenant_id)
+    if (
+        ads_ratio is not None
+        and ads_shares_per_ads is not None
+        and ads.ratio_of({"ads_ratio": ads_ratio})
+        != ads.ratio_of({"ads_shares_per_ads": ads_shares_per_ads})
+    ):
+        raise ValueError(
+            f"ads_ratio {ads_ratio} and ads_shares_per_ads {ads_shares_per_ads} disagree"
+        )
+    whole, exact = ads.storage(ads_shares_per_ads if ads_shares_per_ads is not None else ads_ratio)
     values = {
         "tenant_id": tenant_id,
         "security_id": security_id,
@@ -156,8 +175,10 @@ def ingest_shares_outstanding(
         "note": note,
         "ratified_by": ratified_by,
         "vouched": vouched,
-        "ads_ratio": ads_ratio,
+        "ads_ratio": whole,
         "ads_ratio_status": ads_ratio_status,
+        "ads_shares_per_ads": exact,
+        "ads_ratio_changes_on": ads_ratio_changes_on,
         "valid_from": event_date,
         "filing_accession": filing_accession,
         "filing_accepted": filing_accepted,

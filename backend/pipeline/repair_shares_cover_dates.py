@@ -519,6 +519,9 @@ def apply(conn: psycopg.Connection, result: RepairResult) -> None:
                 "vouched": None,
                 "ads_ratio": old["ads_ratio"],
                 "ads_ratio_status": old["ads_ratio_status"],
+                # W4 (0222): the exact ratio and its change date ride along, or a repair would drop a fraction
+                "ads_shares_per_ads": old.get("ads_shares_per_ads"),
+                "ads_ratio_changes_on": old.get("ads_ratio_changes_on"),
                 "valid_from": f.corrected_asof,
                 "supersedes": old["id"],
                 "note": _note(f),

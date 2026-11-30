@@ -1042,7 +1042,7 @@ class Cap:
     close_date: date | None
     shares: float | None
     shares_date: date | None
-    ads_ratio: int | None
+    ads_ratio: float | None
     split_factor: float | None
 
 

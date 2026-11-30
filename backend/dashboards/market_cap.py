@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal, NamedTuple
 
+from domain import ads
 from domain.market_cap import CapTier, cap_tier
 from domain.market_time import EDGAR_OPEN, edgar_night, market_tz
 from domain.platform_values import pick_current
@@ -92,7 +93,9 @@ class CapCell:
         None  # the ordinary count on file (before the ADS ratio and any split scaling)
     )
     shares_date: date | None = None
-    ads_ratio: int | None = None  # applied when the status is "known"
+    ads_ratio: int | float | None = (
+        None  # ordinary shares per ADS, applied when "known" (0.1 for Genmab, W4)
+    )
     split_factor: float | None = None  # the multiplier put on the count to match the close's scale
 
 
@@ -120,10 +123,11 @@ def cap_cell(reads: CompanyReads) -> CapCell:
     """The approximate market cap, by ``workbench/scoring._market_cap``'s rule (copied; see the module note).
 
     A flagged price history withholds it. No price bars: ``no_price`` ("awaiting price"). A price but no shares
-    fact: ``no_shares`` ("awaiting shares"). ``ads_ratio_status`` ``unread``, or ``known`` with a missing or
-    absurd ratio (a corrupt pairing is treated as unread: fail closed), withholds the cap; ``known`` divides the
-    ordinary count by the ratio; NULL is not applicable and counts 1:1. A split in force with a first session
-    after the count's date and on or before the close's puts the count on the close's scale.
+    fact: ``no_shares`` ("awaiting shares"). The ADS ratio by ``domain.ads.ads_divisor`` (W4, the one rule every cap
+    path shares): ``unread``, a corrupt ``known``, a ratio change after the count the split list does not carry, or
+    a close before an ADR termination withholds the cap (``ads_unread``, the reason in ``note``); ``known`` divides
+    the ordinary count by the ratio (a fraction allowed); a terminated programme and NULL count 1:1. A split in force
+    with a first session after the count's date and on or before the close's puts the count on the close's scale.
     """
     if reads.flag is not None:
         return CapCell(gap="flagged", note=reads.flag)
@@ -134,19 +138,19 @@ def cap_cell(reads: CompanyReads) -> CapCell:
     if sh is None:
         return CapCell(gap="no_shares", close=close, close_date=close_date)
     count, shares_date = float(sh["shares"]), day_of(sh.get("valid_from"))
-    status, ratio = sh.get("ads_ratio_status"), sh.get("ads_ratio")
     base = dict(close=close, close_date=close_date, shares=count, shares_date=shares_date)
-    if status == "unread" or (status == "known" and not (ratio and float(ratio) >= 1)):
-        return CapCell(gap="ads_unread", **base)
-    divisor = float(ratio) if status == "known" else 1.0
+    read = ads.ads_divisor(sh, list(reads.splits), close_date)  # THE one ADS rule (W4)
+    if read.withheld:
+        return CapCell(gap="ads_unread", note=read.reason, **base)
     k = scale_after(list(reads.splits), shares_date, through=close_date) if shares_date else 1
-    cap = count / divisor / float(k) * close
+    cap = count / float(read.divisor) / float(k) * close  # type: ignore[arg-type]
     if cap <= 0:
         return CapCell(gap="no_cap", note="the share count or the close is not positive", **base)
+    known = sh.get("ads_ratio_status") == ads.STATUS_KNOWN
     return CapCell(
         value=float(round(cap)),
         tier=cap_tier(cap),
-        ads_ratio=int(ratio) if status == "known" and ratio else None,
+        ads_ratio=ads.ratio_float(sh) if known else None,
         split_factor=float(1 / k) if k != 1 else None,
         **base,
     )
@@ -237,7 +241,7 @@ def pick_shares(
     """
     if workbench_facts:
         best = pick_current(workbench_facts)  # THE one pick (domain.platform_values, D1 a)
-        shares = {k: best.get(k) for k in ("shares", "valid_from", "ads_ratio", "ads_ratio_status")}
+        shares = {k: best.get(k) for k in ads.SHARE_KEYS}
         return SharesPick(shares, "workbench")
     cover = cover_shares(fundamentals_rows, asof)
     if cover.shares is None:
@@ -309,9 +313,7 @@ def shares_at_event(
     ]
     if known:
         newest = pick_current(known)  # THE one pick over the counts public before the event
-        shares = {
-            k: newest.get(k) for k in ("shares", "valid_from", "ads_ratio", "ads_ratio_status")
-        }
+        shares = {k: newest.get(k) for k in ads.SHARE_KEYS}
         return SharesPick(shares, "workbench")
     public = [
         r

@@ -476,14 +476,20 @@ def test_adxn_nounless_table_row_and_change_history_read_120():
     assert f.ads_ratio == 120 and f.ads_ratio_status == "known"
 
 
-def test_bway_ratio_change_history_is_not_a_conflict():
-    """BWAY's prose narrates *"changed from one ADS representing two ordinary shares to a new ratio of
-    one ADS representing one ordinary share"* while its registration row says 1:1. The FROM-arm is
-    history: reading it as a live value would manufacture a {1, 2} conflict and wrongly suppress a
-    readable 1:1 name."""
+def test_bway_ratio_change_after_the_count_keeps_the_ratio_in_force_on_its_date():
+    """BWAY's 20-F: *"Effective as of March 3, 2026, ... changed from one ADS representing two ordinary shares to a
+    new ratio of one ADS representing one ordinary share"*, beside a registration row that already says 1:1 — and a
+    count dated 2025-12-31. Not a conflict (both sides of the change are explained), but the ratio IN FORCE ON THE
+    COUNT'S DATE is 2 (W4): the cap divides by it and the split list carries the 2026-03-03 change. Until W4 the
+    reader took the new 1, and with the change listed as the ADS's split the cap read 2x too high (prod's Ticker
+    Lookup, 2026-11-30: 755,116,767 at x2.0). The change's date rides on the candidate and flags it.
+    """
     f = _one("BWAY-20f.txt", report_date=date(2025, 12, 31))
     assert f is not None
-    assert f.ads_ratio == 1 and f.ads_ratio_status == "known"
+    assert (f.ads_ratio, f.ads_shares_per_ads, f.ads_ratio_status) == (2, 2.0, "known")
+    assert f.ads_ratio_changes_on == date(2026, 3, 3)
+    assert "ads-ratio-changed-after-count" in f.flags and "ads-ratio-unread" not in f.flags
+    assert "IN FORCE on the count's date" in f.note and "2026-03-03" in f.note
 
 
 def test_imos_twenty_to_one_is_read():
@@ -510,17 +516,24 @@ def test_one_to_one_ratio_names_read_one():
 def test_adr_evidence_without_readable_ratio_is_unread_and_flagged():
     """The fail-closed floor: ADR evidence with NO defensible ratio -> `unread` + the
     `ads-ratio-unread` flag (the scorer withholds the cap; a guessed 1:1 would be silently wrong).
-    SPRC: an F-6 on file but no ratio statement anywhere. EVO: a FRACTIONAL ratio ("each representing
-    one-half of one ordinary share") — real, but never a divisor we apply."""
+    SPRC: an F-6 on file but no ratio statement anywhere."""
     sprc = _one("SPRC-20f.txt", has_f6=True)
     assert sprc is not None
     assert sprc.ads_ratio is None and sprc.ads_ratio_status == "unread"
     assert "ads-ratio-unread" in sprc.flags
     assert "WITHHELD" in sprc.note and "F-6" in sprc.note
+
+
+def test_a_fractional_ratio_is_read_exactly_and_never_auto_applied():
+    """EVO: *"each representing one-half of one ordinary share"* — an ADS worth half a share. Before W4 it was
+    unread (a fraction was never applied); now it reads EXACTLY 0.5 (the cap divides by it: twice the ordinary
+    count prices against the ADS), with no integer ratio and the ``ads-ratio-fraction`` flag, which keeps it from
+    the machine: the steward approves it."""
     evo = _one("EVO-20f.txt", has_f6=True)
     assert evo is not None
-    assert evo.ads_ratio is None and evo.ads_ratio_status == "unread"
-    assert "ads-ratio-unread" in evo.flags
+    assert (evo.ads_ratio, evo.ads_shares_per_ads, evo.ads_ratio_status) == (None, 0.5, "known")
+    assert "ads-ratio-fraction" in evo.flags and "ads-ratio-unread" not in evo.flags
+    assert "ADS ratio 0.5:1" in evo.note
 
 
 def test_xtlb_conflicting_in_document_ratios_are_unread():

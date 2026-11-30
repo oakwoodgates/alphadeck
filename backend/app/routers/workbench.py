@@ -2111,6 +2111,7 @@ def ratify_fact(
             # hand-authored confirm, so the scorer's 1:1 path is byte-identical for them.
             "ads_ratio": req.ads_ratio,
             "ads_ratio_status": req.ads_ratio_status,
+            "ads_ratio_changes_on": req.ads_ratio_changes_on,
         }
         vouched = _vouched(req.estimate, req.shares)
     else:  # cash_burn
