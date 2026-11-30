@@ -21,3 +21,6 @@ value and class flags as its full document.
 | `SRAD-20f.txt` | Sportradar, 20-F for 2025, accession 0001104659-26-035485 | ten Class B shares convert into one Class A: B at 0.1, `class-weighted` |
 | `TIGR-20f.txt` | UP Fintech, 20-F for 2025, accession 0001193125-26-174855 | each Class B "is convertible into one Class A ordinary share": both at 1 |
 | `GLAS-40f.txt`, `GLAS-40f-notes.txt` | Glass House, 40-F for 2025, accession 0001848731-26-000015 (primary and `glasf-20251231_d2.htm`) | the cover alone decides nothing; the exhibit's "not entitled to dividends and are not convertible" leaves the multiple voting shares out: 75,282,908 |
+| `HSAI-20f.txt` | Hesai, 20-F for 2025, accession 0001104659-26-048025 | a printed total ("being the sum of") beside its Class A and Class B parts: 156,145,167, never 312,290,334 |
+| `PRE-20f.txt` | Prenetics, 20-F for 2025, accession 0001628280-26-028623 | a printed total beside Class A, Class B and warrants: 16,874,089 |
+| `FUFU-20f.txt` | BitFuFu, 20-F for 2025, accession 0001213900-26-048533 | a printed total beside Class A and Class B: 166,613,948 |

@@ -17,6 +17,8 @@ from pathlib import Path
 import pytest
 
 from domain.extraction import Tier
+from ingest.edgar import annual_shares
+from ingest.edgar import class_economics as ce
 from ingest.edgar import cover_statements as cs
 from ingest.edgar import inline_xbrl as ix
 from ingest.edgar.annual_shares import (
@@ -334,7 +336,7 @@ def _candidate(name: str, asof: date = date(2025, 12, 31), cf: dict | None = Non
         ("TM", _TM_ASOF, None, [cs.STATEMENTS_DISAGREE]),
         ("ASND", None, None, [cs.COVER_UNCONFIRMED, cs.COVER_INCLUDES_NONOUTSTANDING]),
         ("LZM", None, None, [cs.COVER_UNCONFIRMED, cs.COVER_INCLUDES_NONOUTSTANDING]),
-        ("PRE", None, None, [cs.COVER_TAGS_DISAGREE]),
+        ("PRE", None, 16_874_089, [cs.COVER_UNCONFIRMED]),
     ],
     ids=lambda v: v if isinstance(v, str) else "",
 )
@@ -368,12 +370,29 @@ def test_an_included_count_is_never_read_as_a_class():
     assert "the FIRST is the cover count" in f.note  # not offered: the statements' net is
 
 
-def test_pre_classes_that_contradict_the_cover_tag_give_no_value():
-    """PRE prints "16,874,089 ordinary shares ..., being the sum of 15,293,117 Class A ..., 1,580,972 Class B ...":
-    read as three classes they sum to 33,748,178, but the cover's own tag is 16,874,089."""
+def test_pre_offers_its_printed_total_and_never_the_mistagged_statement():
+    """PRE prints "16,874,089 ordinary shares ..., being the sum of 15,293,117 Class A ..., 1,580,972 Class B ...".
+    W1 reads the total beside its parts (their sum, 16,874,089, the cover's own tag); the statements tag last year's
+    Class A count at this year's date, so nothing confirms it: the cover is offered, unconfirmed."""
     f = _candidate("PRE")
-    assert f.value is None
-    assert "sum to 33,748,178, but the cover's own inline XBRL tags 16,874,089" in f.note
+    assert f.value == 16_874_089
+    # the statements' classes include a treasury member, so they are never summed into a total to compare
+    assert "No financial-statement outstanding count to confirm the cover" in f.note
+
+
+def test_classes_that_do_not_sum_to_the_cover_tag_give_no_value():
+    """The guard behind W1's printed-total rule: PRE's cover read the way W1 first read it (the total as a third class:
+    16,874,089 + 15,293,117 + 1,580,972 = 33,748,178) against the cover's own tag, 16,874,089. Direct input to the
+    pairing step, with the filing's printed figures."""
+    misread = [
+        ce.ShareClass("ordinary shares", 16_874_089, generic=True),
+        ce.ShareClass("Class A Ordinary Shares", 15_293_117, letter="A"),
+        ce.ShareClass("Class B Ordinary Shares", 1_580_972, letter="B"),
+    ]
+    cover, keys, tagged = annual_shares._w2_cover(
+        _raw("PRE"), date(2025, 12, 31), misread, 33_748_178
+    )
+    assert keys is None and cover[0].value == 33_748_178 and tagged == 16_874_089
 
 
 def _cf_toyo() -> dict:
