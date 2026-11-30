@@ -476,13 +476,13 @@ def _read(
                 if not _ECON_RE.search(sent):
                     break
                 idx = _equal_classes(sent, ms, q)
-                if idx is None:
+                if idx is None and _GENERIC_SUBJECT_RE.search(sent[: q.start()]):
                     # "The rights are identical, including liquidation and dividend rights" (HIMS): the classes are
                     # named in the sentence before
                     ps, _ = _sentence(text, max(s - 2, 0), max(s - 2, 0))
                     prev = _mentions(text[ps:s], classes)
                     idx = sorted({m.target for m in prev if m.target != _FOREIGN})
-                if len(idx) >= 2:
+                if idx is not None and len(idx) >= 2:
                     ev = _ev(text, s, e, s + q.start(), s + q.end(), q.group(0))
                     edges.extend(_Edge(a, idx[0], 1.0, "equal", ev) for a in idx[1:])
                 break
@@ -519,6 +519,11 @@ _COMPARED_RE = re.compile(
     r"^[^.;]{0,60}?\b(?:as|to|with)\s+(?:(?:that|those) of\s+)?(?:(?:the|our|other|holders of)\s+)*",
     re.I,
 )
+
+
+# An equal statement whose subject is the classes in general ("The rights are identical", "the rights of the two
+# classes ... are identical"): only then do the classes named in the sentence before count.
+_GENERIC_SUBJECT_RE = re.compile(r"^\s*the rights\b|\b(?:the|these|both|two) classes\b", re.I)
 
 
 def _equal_classes(sent: str, ms: list[_Mention], q: re.Match[str]) -> list[int] | None:
@@ -580,6 +585,12 @@ def _zero_subject(sent: str, ms: list[_Mention], z: re.Match[str]) -> _Mention |
     return _after(ms, z.end())
 
 
+_EACH_N_RE = re.compile(
+    r"\b(?:each|every)\s+" + _NUM + r"\s+(?:\w+\s+){0,2}?(?:shares?\s+of\s+)?(?:the\s+|our\s+)?$",
+    re.I,
+)
+
+
 def _conversion(sent: str, c: re.Match[str], ms: list[_Mention]) -> tuple[int, int, float] | None:
     """(subject, target, ratio) of "<subject> ... convertible into N <target>", "... to <target> on a N:1 basis" or
     "... into <target> on a one-for-one basis"; None when the sentence does not say all three."""
@@ -587,9 +598,16 @@ def _conversion(sent: str, c: re.Match[str], ms: list[_Mention]) -> tuple[int, i
     if subj is None or subj.target == _FOREIGN:
         return None
     rest = sent[c.end() : c.end() + 200]
+    # "Each ten shares of Class B ordinary shares are convertible ... into one share of Class A" (SRAD): N of the
+    # subject convert into M of the target, so one subject share is M/N
+    per = _EACH_N_RE.search(sent[max(0, subj.start - 40) : subj.start])
+    each = parse_number(per.group(1)) if per else 1.0
+    if not each:
+        return None
     tail = _CONVERT_TAIL_RE.match(rest)
     if tail:
         k = parse_number(tail.group(1))
+        k = k / each if k else k
         ref = _after(ms, c.end() + tail.end())
         if k and ref and ref.start - (c.end() + tail.end()) <= 25 and ref.target != _FOREIGN:
             gap = sent[c.end() + tail.end() : ref.start]
@@ -605,7 +623,7 @@ def _conversion(sent: str, c: re.Match[str], ms: list[_Mention]) -> tuple[int, i
             continue
         ratio = k if k is not None else parse_number(hit.group(1))
         if ratio:
-            return subj.target, ref.target, ratio
+            return subj.target, ref.target, ratio / each
     return None
 
 
