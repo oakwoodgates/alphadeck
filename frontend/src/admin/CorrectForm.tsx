@@ -2,16 +2,24 @@ import { useState } from "react";
 
 import type { PlatformCandidateOut, PlatformCorrectIn, PlatformFactType } from "../api/hooks";
 import { cashSymbol, labelCurrency, storedCurrency } from "../components/currency";
+import { FILING_NOT_ON_FILE_WORDS, filingWords } from "./factWords";
 
-// The steward's "Correct" form: the value they type, the filing it comes from, and its date. It starts from the
-// candidate (when one waits), the value shown, or an undone correction's set-aside version ("Correct again"), and
-// refuses to send a blank value, a blank filing URL or a blank date. The server judges the rest (a date older than
-// the value shown is refused with its own sentence, shown beside the form by the block). A cash/burn value also
-// takes its statement currency (an ISO code, e.g. CNY; blank = not recorded, never assumed USD) and the part of the
-// cash that is short-term investments (blank = no split recorded; never negative, never above the cash). A share
-// count's ADS ratio is the ordinary shares per ADS ON THE COUNT'S DATE, a fraction allowed (0.1 = an ADS of
-// one-tenth of a share); its date is a ratio change after the count (with "known") or the day the ADR program
-// ended ("terminated", required).
+// The steward's "Fix" form (S15: the button reads "Fix…", never "Correct…", which read as "mark as correct"; the
+// route and the decision's action key stay `correct`): the value they type, the filing it comes from, and the date
+// the filing states the value as of. It starts from the candidate (when one waits), the value shown, or an undone
+// fix's set-aside version ("Fix again"), and refuses to send a blank value, a blank filing URL or a blank date. The
+// server judges the rest (a date older than the value shown is refused with its own sentence, shown beside the form
+// by the block). A cash/burn value also takes its statement currency (an ISO code, e.g. CNY; blank = not recorded,
+// never assumed USD) and the part of the cash that is short-term investments (blank = no split recorded; never
+// negative, never above the cash).
+//
+// S14: the date is the value's AS-OF date (a cover's "As of November 02, 2026"), not the filing date. A share count
+// shows the filing beside it when one is known (the prefilled candidate's or value's acceptance), else that none is
+// on file: the server then dates the count by a filing on file that states it on that date, or by the save.
+//
+// A share count's ADS ratio is the ordinary shares per ADS ON THE COUNT'S DATE, a fraction allowed (0.1 = an ADS
+// of one-tenth of a share); its date is a ratio change after the count (with "known") or the day the ADR
+// program ended ("terminated", required).
 
 export interface CorrectInit {
   shares: string;
@@ -27,10 +35,13 @@ export interface CorrectInit {
   candidateId?: string;
   /** The label the figures are shown in before a code is typed ("?" for an unread currency, null = "$"). */
   currency?: string | null;
-  /** The ISO code the correction states (blank = not recorded). */
+  /** The ISO code the fix states (blank = not recorded). */
   currencyCode?: string;
   /** The short-term-investment part of the cash (blank = no split recorded). */
   investments?: string;
+  /** Display only, never sent: the filing the prefilled share count was found in (its accession and acceptance). */
+  filingAccession?: string | null;
+  filingAccepted?: string | null;
 }
 
 const str = (n: number | null | undefined) => (n == null ? "" : String(n));
@@ -50,7 +61,7 @@ export const blankInit: CorrectInit = {
   note: "",
 };
 
-/** Prefill from a stored candidate: its own values, filing and date; the correction closes it. */
+/** Prefill from a stored candidate: its own values, filing and date; the fix closes it. */
 export function initFromCandidate(c: PlatformCandidateOut): CorrectInit {
   return {
     shares: str(c.shares),
@@ -66,6 +77,8 @@ export function initFromCandidate(c: PlatformCandidateOut): CorrectInit {
     currency: labelCurrency(c.statement_currency, c.flags),
     currencyCode: c.statement_currency ?? "",
     investments: str(c.investments_usd),
+    filingAccession: c.filing_accession ?? null,
+    filingAccepted: c.filing_accepted ?? null,
   };
 }
 
@@ -82,6 +95,8 @@ export function initFromValue(v: {
   source?: string | null;
   source_ref?: string | null;
   valid_from: string;
+  filing_accession?: string | null;
+  filing_accepted?: string | null;
 }): CorrectInit {
   return {
     shares: str(v.shares),
@@ -96,6 +111,8 @@ export function initFromValue(v: {
     currency: storedCurrency(v),
     currencyCode: v.currency ?? "",
     investments: str(v.investments_usd),
+    filingAccession: v.filing_accession ?? null,
+    filingAccepted: v.filing_accepted ?? null,
   };
 }
 
@@ -246,16 +263,25 @@ export function CorrectForm({
         <input type="text" value={f.sourceRef} onChange={(e) => set("sourceRef", e.target.value)} />
       </label>
       <label className="cf-field">
-        Filing date
+        As of (the date the filing states)
         <input type="date" value={f.eventDate} onChange={(e) => set("eventDate", e.target.value)} />
       </label>
+      {factType === "shares_outstanding" && (
+        <div className="cf-field cf-quiet" data-testid="cf-form-filing">
+          Filing:{" "}
+          {/* the prefilled filing dates only the prefilled count on the prefilled date */}
+          {(f.shares === init.shares && f.eventDate === init.eventDate
+            ? filingWords(init.filingAccession, init.filingAccepted)
+            : null) ?? FILING_NOT_ON_FILE_WORDS}
+        </div>
+      )}
       <label className="cf-field wide">
         Note (optional)
         <input type="text" value={f.note} onChange={(e) => set("note", e.target.value)} />
       </label>
       <div className="cf-row">
         <button type="submit" className="adm-minibtn primary" disabled={!body || busy}>
-          Save correction
+          Save fix
         </button>
         <button type="button" className="adm-minibtn adm-ghost" onClick={onCancel}>
           Cancel

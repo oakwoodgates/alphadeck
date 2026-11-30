@@ -149,7 +149,7 @@ FACT_LEVELS = (
 
 # A candidate missing a figure has no value to approve (the approve route refuses it, 422 ``no_value``): steward W1's
 # multi-class share count whose class economics the filing does not state. The view says so in the Admin page's words.
-NO_VALUE_OFFERED = "No value offered: enter one with Correct…"
+NO_VALUE_OFFERED = "No value offered: enter one with Fix…"
 
 
 def _put_offered(out: dict[str, Any], row: dict[str, Any], slot: str) -> None:

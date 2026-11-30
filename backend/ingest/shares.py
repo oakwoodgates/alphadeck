@@ -94,25 +94,130 @@ def _num(v: Any) -> float | None:
         return None
 
 
-def shares_publication(
-    cache_dir: Path | None, cik: str | int | None, shares: float, as_of: date
-) -> tuple[str | None, datetime | None]:
-    """``count_publication`` from the EDGAR cache ON DISK (the company's companyfacts + submissions index; never a
-    request — the Workbench's get-data just warmed both). ``(None, None)`` when either is not cached.
+# ``https://www.sec.gov/Archives/edgar/data/<cik>/<accession, 18 digits>/<document>`` — one filing's document
+_DOC_RE = re.compile(r"/edgar/data/(\d+)/(\d{18})/([^/?#\s]+)$")
+
+
+def cited_filing(source_ref: str | None) -> tuple[int, str, str] | None:
+    """``(cik, accession, document)`` an EDGAR archive DOCUMENT URL names (the accession dashed,
+    ``0001104659-26-019130``), else ``None`` (an index page, a free-text reference, another host's URL).
     """
-    if cache_dir is None or not cik:
+    m = _DOC_RE.search((source_ref or "").strip())
+    if m is None:
+        return None
+    digits = m.group(2)
+    return int(m.group(1)), f"{digits[:10]}-{digits[10:12]}-{digits[12:]}", m.group(3)
+
+
+def cited_publication(
+    cache_dir: Path | None,
+    cik: str | int | None,
+    source_ref: str | None,
+    shares: float,
+    as_of: date,
+) -> tuple[str | None, datetime | None]:
+    """S13's second basis: ``(accession, acceptance)`` of the CITED filing when its own document states this count
+    on this date, else ``(None, None)``. Read from the EDGAR cache ON DISK only, never a request.
+
+    The document is the one the citation names (``forms/<accession>/<document>``, the immutable file the extractor
+    read). Its inline cover (``inline_xbrl.read_cover``) must be dated exactly ``as_of`` and state exactly
+    ``shares`` as the cover figure, a tagged total or one class's count; a derived count (a weighted, fractional or
+    net-of-treasury figure) matches none and keeps the save time. The citation must be the company's own filing
+    (its CIK, when known), listed in the company's cached submissions index with a filing date the cover is not
+    dated after (``cover_after_filing``). The acceptance is ``count_publication``'s rule: the trusted listed time or
+    the cached header (``resolve_listed_filing``), else the END of the filing date in ET. Never early: the count was
+    in that filing, and the filing was public by then."""
+    from ingest.edgar import inline_xbrl  # local: the extractor's import graph is wide
+    from ingest.edgar.acceptance import filing_date_bound, parse_filing_date
+    from ingest.edgar.extract import cover_after_filing
+
+    cited = cited_filing(source_ref)
+    if cache_dir is None or cited is None:
         return None, None
+    ref_cik, accession, document = cited
+    if cik and int(cik) != ref_cik:
+        return None, None  # another company's filing never dates this company's count
     try:
-        cf = json.loads(
-            (Path(cache_dir) / "companyfacts" / f"CIK{int(cik):010d}.json").read_text(
-                encoding="utf-8"
-            )
+        raw = (Path(cache_dir) / "forms" / accession / document).read_text(
+            encoding="utf-8", errors="replace"
         )
-    except (OSError, ValueError):
+    except OSError:
         return None, None
-    return count_publication(
-        cover_rows(cf), cached_listings(cache_dir, cik), shares, as_of, cache_dir
-    )
+    cover = inline_xbrl.read_cover(raw)
+    if cover is None or cover.asof != as_of:
+        return None, None
+    stated = {cover.figure, *(c.value for c in cover.counted)}
+    if cover.total is not None:
+        stated.add(cover.total.value)
+    if float(shares) not in stated:
+        return None, None
+    listings = cached_listings(cache_dir, ref_cik)
+    listing = listings.get(accession)
+    filed = parse_filing_date(listing[0]) if listing is not None else None
+    if filed is None or cover_after_filing(as_of, filed):
+        return None, None
+    at = resolve_listed_filing(listings, accession, filed, cache_dir).at
+    return accession, at if at is not None else filing_date_bound(filed)
+
+
+# The two bases ``publication_bases`` names: a companyfacts cover row, the cited filing's own inline cover
+BASIS_COMPANYFACTS = "companyfacts"
+BASIS_CITED_COVER = "cited-cover"
+
+
+def publication_bases(
+    cache_dir: Path | None,
+    cik: str | int | None,
+    shares: float,
+    as_of: date,
+    cited: str | None = None,
+) -> list[tuple[datetime, str, str]]:
+    """Every basis that dates this count, as ``(acceptance, accession, basis)``: ``shares_publication``'s inputs
+    (its docstring), each from the EDGAR cache ON DISK. Empty when none holds."""
+    found: list[tuple[datetime, str, str]] = []
+    if cache_dir is not None and cik:
+        try:
+            cf = json.loads(
+                (Path(cache_dir) / "companyfacts" / f"CIK{int(cik):010d}.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+        except (OSError, ValueError):
+            cf = None
+        if cf is not None:
+            accn, at = count_publication(
+                cover_rows(cf), cached_listings(cache_dir, cik), shares, as_of, cache_dir
+            )
+            if accn is not None and at is not None:
+                found.append((at, accn, BASIS_COMPANYFACTS))
+    accn, at = cited_publication(cache_dir, cik, cited, shares, as_of)
+    if accn is not None and at is not None:
+        found.append((at, accn, BASIS_CITED_COVER))
+    return found
+
+
+def shares_publication(
+    cache_dir: Path | None,
+    cik: str | int | None,
+    shares: float,
+    as_of: date,
+    cited: str | None = None,
+) -> tuple[str | None, datetime | None]:
+    """When a share count became public, from the EDGAR cache ON DISK (never a request — the Workbench's get-data
+    and background extraction just warmed it): the EARLIER of two bases, each a filing that states exactly this
+    count on this date (so each is never early, and so is the earlier):
+
+    - **A** — ``count_publication``: the earliest filing whose companyfacts cover row carries it;
+    - **B** — ``cited_publication``: the cited filing (``cited``, the value's ``source_ref``), when its own
+      inline cover states it.
+
+    ``(None, None)`` when neither holds (nothing cached, a derived count, another date): the version then counts
+    from when it was written (``db.public_clock``, late and never early)."""
+    found = publication_bases(cache_dir, cik, shares, as_of, cited)
+    if not found:
+        return None, None
+    at, accn, _basis = min(found)
+    return accn, at
 
 
 def ingest_shares_outstanding(
@@ -145,9 +250,10 @@ def ingest_shares_outstanding(
     market-cap scorer — ``shares`` stays the TRUE ordinary count from the cover; the ratio modulates the
     derivation, never the fact. None/None (every 10-Q name, every legacy row) = not applicable -> 1:1.
 
-    ``filing_accession`` / ``filing_accepted`` (F9, migration 0072): the filing whose cover carries this count and
-    its acceptance (``shares_publication``) — the version's public instant on history views (``db.public_clock``).
-    None/None = the count matches no cover row: the ratification instant stands, as before.
+    ``filing_accession`` / ``filing_accepted`` (F9, migration 0072): the filing that states this count on this date
+    and its acceptance (``shares_publication``: a companyfacts cover row, or the cited filing's own inline cover) —
+    the version's public instant on history views (``db.public_clock``). None/None = no filing on file states it:
+    the ratification instant stands, as before.
 
     W4 (migration 0222): the ratio is stored EXACT in ``ads_shares_per_ads`` and, when it is a whole number >= 1,
     in 0025's integer ``ads_ratio`` too (``domain.ads.storage``). A caller passes it either way: ``ads_ratio`` (any
