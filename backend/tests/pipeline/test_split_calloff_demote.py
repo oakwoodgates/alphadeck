@@ -92,6 +92,9 @@ class _Reader:
     def wide_refs(self, m, lo, hi):
         return {}
 
+    def adr_readings(self, m, refs):
+        return []  # W4: no ADR-termination reading in these windows
+
     def read(self, m, refs, *, confirmed=()):
         out = [refs[a] for a in sorted(refs)]
         for s in out:
