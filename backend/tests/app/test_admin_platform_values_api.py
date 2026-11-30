@@ -548,3 +548,29 @@ def test_the_awaiting_list_is_newest_first_and_omits_decided(world, db):
         (str(second), "OTHR", "cash_burn"),
         (str(first), "DEVCO", "shares_outstanding"),
     ]
+
+
+def test_a_share_count_candidate_with_no_value_offered_cannot_be_approved(world, db):
+    """Steward W1, end to end: DKNG's real candidate (its 10-Q states no class's share of earnings, so the extractor
+    offers no value: ``tests/ingest/test_extract_auto_cases.py``) is written by the machine writer and waits in the
+    queue; Approve is refused (422, "Correct the value instead") and nothing is written. Correct is the way out.
+    """
+    from domain.extraction import ExtractionResult
+    from platform_values import machine
+    from tests.ingest.test_extract_auto_cases import _shares as extracted
+
+    s, sid = world["s"], world["sid"]
+    fact = extracted("DKNG")
+    assert fact.value is None and "class-economics-unread" in fact.flags
+    machine.record_extraction(
+        db, sid, ExtractionResult(facts=[fact]), wait_s=1.0, today=world["asof"]
+    )
+    company = s.get(f"{BASE}/{sid}").json()
+    waiting = company["shares"]["awaiting"]
+    assert waiting["shares"] is None and "class-economics-unread" in waiting["flags"]
+    assert "No value offered" in waiting["note"]
+    before = _counts(db)
+    r = s.post(f"{BASE}/candidates/{waiting['id']}/approve", json={})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"].startswith(PLATFORM_VALUE_SENTENCES["no_value"])
+    assert _counts(db) == before

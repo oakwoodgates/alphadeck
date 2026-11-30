@@ -38,10 +38,14 @@ from typing import Any
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, ExtractionResult, LocatedPassage, Tier
 from domain.market_time import market_today
+from ingest.edgar import class_economics as ce
 from ingest.edgar import inline_xbrl as ix
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.converts import clean_filing_text
 from ingest.edgar.extract import (
+    CLASS_ECONOMICS_CONFLICT,
+    CLASS_ECONOMICS_UNREAD,
+    CLASS_WEIGHTED,
     COVER_AFTER_FILING,
     _doc_url,
     companyfacts_url,
@@ -294,6 +298,56 @@ def _inline_classes(raw: str, report_date: date, printed: list[float]) -> _Inlin
     return classes
 
 
+# THE PRINTED CLASSES (steward W1, 2026-11-30): a cover that prints each class beside its own count ("191,525,129
+# Ordinary Shares and 1,499,800 Class F Shares", LAES; "426,129,798 Class A Shares 261,425,110 Class B Shares", GRFS)
+# names its classes in words, whatever its inline XBRL calls them (GRFS tags its Class B as
+# ``ifrs-full:PreferenceSharesMember``). The words after a count, up to "shares" or "stock", name its class.
+_PRINTED_CLASS_RE = re.compile(
+    r"^\s*(?:shares of (?:the (?:issuer|registrant)['’]s )?)?((?:[A-Za-z][\w’'-]*[\s,]+(?:and\s+)?){0,7}?)"
+    r"(shares?|stock)\b",
+    re.I,
+)
+_NOT_A_CLASS_RE = re.compile(r"\bADSs?\b|\bADRs?\b|depositary|preferred|preference|warrant", re.I)
+_COVER_END_RE = re.compile(r"Indicate by check mark", re.I)
+# the two documents are read as one text for class terms, a sentence never running from one into the other
+_NOTES_JOIN = ". \n"
+
+
+def _printed_classes(segment: str) -> list[ce.ShareClass] | None:
+    """The classes the cover prints, each beside its own count, or None unless it prints two or more distinct classes
+    of common stock and names no class twice (a class printed at two dates is a dating question, not a class one).
+    """
+    end = _COVER_END_RE.search(segment)
+    seg = segment[: end.start()] if end else segment
+    found: list[ce.ShareClass] = []
+    for n in _COUNT_RE.finditer(seg):
+        m = _PRINTED_CLASS_RE.match(seg[n.end() : n.end() + 120])
+        if m is None:
+            continue
+        phrase = f"{m.group(1)}{m.group(2)}"
+        if _NOT_A_CLASS_RE.search(phrase):
+            continue
+        value = float(re.sub(r"[,\s ]", "", n.group(0)))
+        c = ce.class_from_phrase(phrase, re.sub(r"\s+", " ", phrase).strip(" ,"), value)
+        if c is not None:
+            found.append(c)
+    ids = [(c.letter, c.words, c.generic) for c in found]
+    if len(set(ids)) < 2 or len(set(ids)) != len(ids):
+        return None
+    return found
+
+
+def _economics(
+    classes: list[ce.ShareClass], text: str, cfg: ExtractorConfig
+) -> tuple[ce.Weighting, list[str]]:
+    w = ce.weigh(classes, text, cfg=cfg)
+    if w.conflict:
+        return w, [CLASS_ECONOMICS_CONFLICT]
+    if w.unresolved:
+        return w, [CLASS_ECONOMICS_UNREAD]
+    return w, [CLASS_WEIGHTED] if w.ratio else []
+
+
 def _dei_cover_rows(companyfacts: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Every ``dei:EntityCommonStockSharesOutstanding`` row, unscreened."""
     return (
@@ -331,6 +385,8 @@ def extract_annual_shares(
     has_f6_filing: bool = False,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     raw: str | None = None,
+    notes_text: str | None = None,
+    notes_ref: str | None = None,
 ) -> list[ExtractedFact]:
     """Pure + deterministic: (companyfacts-or-None + the CLEANED annual filing text) -> the one
     shares_outstanding FLAG candidate, or ``[]`` when the cover cannot be read (FAIL CLOSED — the
@@ -340,7 +396,8 @@ def extract_annual_shares(
     registration exists on EDGAR for this issuer — POSITIVE ADR evidence for the ratio detector
     (spec §10; its absence proves nothing and is never used as a negative). ``raw``: the same
     document's raw text, whose inline XBRL may tag the cover per class (``_inline_classes``); None reads
-    the cleaned text alone.
+    the cleaned text alone. ``notes_text``: more of the same filing's cleaned text to read class economics from (a
+    40-F's financial-statements exhibit, already fetched for the runway path, at ``notes_ref``); never a count.
     """
     # primary (class-enumeration) instruction, then the secondary (direct-count) phrasing. The primary
     # short-circuits, so the 43 primary names keep their exact behavior; PBM is read by the secondary.
@@ -356,18 +413,27 @@ def extract_annual_shares(
             []
         )  # cue but no parseable count (measured empty across all 48) — same fail-closed reason
     # FIRST number, NEVER a sum of printed numbers: CAJPY's second number is an ADS *subset* of the first
-    # ("1,015,513,368 shares of common stock, including 17,371,450 ADSs"), so summing overstates; CRLBF's four
-    # are real classes but composition is the operator's ratify, guided by the passage. (Deliberately NOT the
-    # 10-Q ``_cover_class_sum`` behavior — a different form with a different cover convention.) The one
-    # exception is the filing's own inline XBRL naming two or more classes of common stock (D5, NVO): their
-    # sum, still multi-value.
+    # ("1,015,513,368 shares of common stock, including 17,371,450 ADSs"), so summing overstates. (Deliberately NOT
+    # the 10-Q cover-class behavior: a different form with a different cover convention.) The exception (steward W1,
+    # replacing D5's plain sum): a cover that names two or more classes of common stock, printed beside their counts
+    # (``_printed_classes``) or tagged per class in its inline XBRL (``_inline_classes``, NVO), offers the classes
+    # weighted by the filing's own words (``class_economics.weigh``), still multi-value; a class the words do not
+    # decide leaves no value (never the first count: LAES's Class F and GRFS's Class B were left out that way).
     printed = [float(re.sub(r"[,\s]", "", n.group(0))) for n in nums]
-    cover_value = first_value = printed[0]
-    classes = (
-        _inline_classes(raw, report_date, printed) if raw is not None and len(nums) > 1 else None
-    )
+    first_value = printed[0]
+    cover_value: float | None = first_value
+    classes = _printed_classes(segment) if len(nums) > 1 else None
+    inline = None
+    if classes is None and raw is not None and len(nums) > 1:
+        inline = _inline_classes(raw, report_date, printed)
+        if inline is not None:
+            classes = [ce.class_from_member(m, ix.member_label(m), v) for m, v in inline.counted]
+    weighting: ce.Weighting | None = None
+    economics: list[str] = []
     if classes is not None:
-        cover_value = classes.figure
+        words = annual_text if not notes_text else f"{annual_text}{_NOTES_JOIN}{notes_text}"
+        weighting, economics = _economics(classes, words, cfg)
+        cover_value = weighting.figure
     cover_asof = report_date
 
     cf = _latest_dei_cover(companyfacts)
@@ -375,6 +441,7 @@ def extract_annual_shares(
     # the filing (NVMI: cf 29,278,401 @2024-12-31 vs cover 31,780,111 @2025-12-31) and is sometimes
     # FRESHER (CMND: cf 158,076 @2026-01-19 beats the 2025-10-31 cover). A tie prefers the cover —
     # it is the value the located passage shows.
+    value: float | None
     if cf is not None and cf[1] > cover_asof:
         value, asof, winner = cf[0], cf[1], "companyfacts"
     else:
@@ -384,23 +451,27 @@ def extract_annual_shares(
     age_days = (today - asof).days
     if age_days > cfg.annual_stale_cover_days:
         flags.append("stale-cover")
-    if cf is not None and cf[0] != cover_value:
+    if cf is not None and cover_value is not None and cf[0] != cover_value:
         flags.append("source-disagreement")
     if len(nums) > 1:
         flags.append("multi-value-cover")
-    if value < cfg.annual_implausible_floor_shares:
+    flags.extend(economics)
+    if value is not None and value < cfg.annual_implausible_floor_shares:
         # emitted anyway — recall #9: a suppressed value is worse than a flagged one. The floor is the
         # backstop for garbage being the LATER value (companyfacts `dei` can carry nonsense: QNTM = 12).
         flags.append("implausible-count")
 
     # the note: the chosen count, its as-of, its AGE IN DAYS, the form — and BOTH values on disagreement
-    cover_part = f"{annual_form} cover count {cover_value:,.0f} as of {cover_asof.isoformat()}"
+    shown = "no value offered" if cover_value is None else f"{cover_value:,.0f}"
+    cover_part = f"{annual_form} cover count {shown} as of {cover_asof.isoformat()}"
     if winner == "cover":
         note = f"{cover_part} ({age_days} days old)"
         if cf is None:
             note += ". No companyfacts to compare (cover-only)."
         elif cf[0] == cover_value:
             note += f"; companyfacts agrees ({cf[0]:,.0f} as of {cf[1].isoformat()})."
+        elif cover_value is None:
+            note += f"; companyfacts' cover row is {cf[0]:,.0f} as of {cf[1].isoformat()} (not offered)."
         else:
             note += (
                 f" — CHOSEN over companyfacts {cf[0]:,.0f} as of {cf[1].isoformat()} "
@@ -416,25 +487,26 @@ def extract_annual_shares(
             f" IMPLAUSIBLY SMALL (< {cfg.annual_implausible_floor_shares:,.0f} shares) — verify "
             "against the cover passage before ratifying; a data-source can carry garbage."
         )
-    if classes is not None:
-        parts = " + ".join(f"{ix.member_label(m)} {v:,.0f}" for m, v in classes.counted)
-        note += (
-            f" The cover carries more than one count; its inline XBRL tags {len(classes.counted)} "
-            f"classes of common stock ({parts}), and their SUM is offered (the first printed count "
-            f"is {first_value:,.0f}); ratify the composition against the passage."
+    if weighting is not None:
+        how = (
+            f"its inline XBRL tags {len(weighting.classes)} classes of common stock"
+            if inline is not None
+            else f"it prints {len(weighting.classes)} classes of common stock beside their counts"
         )
-        if classes.set_aside:
+        note += f" The cover carries more than one count; {how} (the first printed count is {first_value:,.0f}). "
+        note += ce.describe(weighting)
+        if inline is not None and inline.set_aside:
             note += (
                 " Set aside, never summed: "
                 + "; ".join(
-                    f"{ix.member_label(m)} {v:,.0f} ({why})" for m, v, why in classes.set_aside
+                    f"{ix.member_label(m)} {v:,.0f} ({why})" for m, v, why in inline.set_aside
                 )
                 + "."
             )
     elif "multi-value-cover" in flags:
         note += (
-            " The cover carries more than one count (classes / an ADS subset / a second date) — "
-            "the FIRST is offered, never a sum; ratify the composition against the passage."
+            " The cover carries more than one count (an ADS subset / a second date / classes not named beside "
+            "their counts) — the FIRST is offered, never a sum; ratify the composition against the passage."
         )
     _kept, refused = screen_cover_rows(_dei_cover_rows(companyfacts))
     if refused:
@@ -498,6 +570,13 @@ def extract_annual_shares(
                 offset=hoff,
             )
         )
+    if weighting is not None:
+        # the sentences behind each class's weight; one read from ``notes_text`` cites that document
+        cut = len(annual_text) + len(_NOTES_JOIN)
+        for p in ce.passages(weighting, annual_ref):
+            if p.offset is not None and p.offset > len(annual_text) and notes_ref:
+                p = p.model_copy(update={"source_ref": notes_ref, "offset": max(0, p.offset - cut)})
+            passages.append(p)
 
     return [
         ExtractedFact(

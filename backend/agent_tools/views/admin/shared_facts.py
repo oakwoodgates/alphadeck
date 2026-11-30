@@ -147,6 +147,17 @@ FACT_LEVELS = (
 )
 
 
+# A candidate missing a figure has no value to approve (the approve route refuses it, 422 ``no_value``): steward W1's
+# multi-class share count whose class economics the filing does not state. The view says so in the Admin page's words.
+NO_VALUE_OFFERED = "No value offered: enter one with Correct…"
+
+
+def _put_offered(out: dict[str, Any], row: dict[str, Any], slot: str) -> None:
+    """``no_value_offered`` (the Admin page's sentence) only on a flagged candidate missing a figure."""
+    if row.get("outcome", "flag") == "flag" and any(row.get(k) is None for k in FIGURES[slot]):
+        out["no_value_offered"] = NO_VALUE_OFFERED
+
+
 def _figures(row: dict[str, Any], slot: str) -> dict[str, Any]:
     out = pick(row, FIGURES[slot])
     out.update({k: row[k] for k in OPTIONAL_FIGURES[slot] if row.get(k) is not None})
@@ -172,6 +183,7 @@ def _queue_candidate(c: dict[str, Any], slot: str) -> dict[str, Any]:
     out = pick(c, ("id", "event_date", "flags"))
     _put_reason(out, c, QUEUE_NOTE)
     out.update(_figures(c, slot))
+    _put_offered(out, c, slot)
     if slot == "cash_burn":
         out["statement_currency"] = c.get("statement_currency")
     out.update(pick(c, QUEUE_CANDIDATE_KEYS))
@@ -267,6 +279,7 @@ def _waiting(c: dict[str, Any] | None, slot: str, lv: Level) -> dict[str, Any] |
         return None
     out = pick(c, CANDIDATE_KEYS)
     out.update(_figures(c, slot))
+    _put_offered(out, c, slot)
     out.update(_slot_extras(c, slot, ("statement_currency", "pace")))
     put_cut(out, "note", c.get("note"), lv.candidate_note)
     passages = c.get("located_passages") or []
