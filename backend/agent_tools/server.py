@@ -81,6 +81,7 @@ from .views.signals import view_display_signals
 from .views.theses import view_list_theses
 from .views.thesis import view_thesis
 from .views.ticker import view_ticker
+from .window import NightlyState
 
 NAME = "alphadeck"
 VERSION = "2.16.0"
@@ -172,8 +173,17 @@ class _Reply(BaseModel):
     nightly_window: bool | None = Field(
         default=None,
         description=(
-            "true when the hosted endpoint answered inside the nightly window (22:15 to 23:30 market "
-            "time: the pass is writing the record); absent otherwise"
+            "present only when the hosted endpoint answered inside the nightly window hours (22:15 to 23:30 "
+            "market time). true: a pass is running, scheduled or owed, or could not be told (the record may be "
+            "mid-write); false: no pass is scheduled or running tonight (see nightly_window_reason). Absent "
+            "outside the hours"
+        ),
+    )
+    nightly_window_reason: str | None = Field(
+        default=None,
+        description=(
+            "why nightly_window reads as it does: pass running, pass scheduled, catch-up owed, unknown (the "
+            "probe failed) or no pass scheduled or running; present with nightly_window"
         ),
     )
 
@@ -338,12 +348,14 @@ def prompt_held(name: str, principal: Principal) -> bool:
     return PROMPT_SCOPES.get(name, READ) in principal.scopes
 
 
-def _with_window_note(result: Any) -> Any:
-    """The reply with ``"nightly_window": true`` at its top level (structured content and the JSON text alike)."""
+def _with_window_note(result: Any, state: NightlyState) -> Any:
+    """The reply with ``nightly_window`` and its reason at its top level (structured content and the JSON text
+    alike)."""
     if not isinstance(result, types.CallToolResult):
         return result
+    note = {"nightly_window": state.nightly_window, "nightly_window_reason": state.reason}
     if isinstance(result.structured_content, dict):
-        payload = {**result.structured_content, "nightly_window": True}
+        payload = {**result.structured_content, **note}
         return types.CallToolResult(
             content=[types.TextContent(type="text", text=compact(payload))],
             structured_content=payload,
@@ -357,7 +369,7 @@ def _with_window_note(result: Any) -> Any:
     if not isinstance(body, dict):
         return result
     return types.CallToolResult(
-        content=[types.TextContent(type="text", text=compact({**body, "nightly_window": True}))],
+        content=[types.TextContent(type="text", text=compact({**body, **note}))],
         is_error=result.is_error,
     )
 
@@ -367,11 +379,12 @@ class AlphaDeckServer(MCPServer):
     text; ``--trace`` logs one line per call (name, outcome, size, time), never content.
 
     The tool registry is scope-gated: ``tools/list`` shows only the tools whose scope (``SCOPES``) the current
-    principal holds, and ``tools/call`` of any other answers ``forbidden``. ``nightly_window`` (set by the hosted
-    build only) marks a reply inside the nightly window."""
+    principal holds, and ``tools/call`` of any other answers ``forbidden``. ``nightly_state`` (set by the hosted
+    build only; a blocking probe, run in a worker thread) marks a reply inside the nightly window hours.
+    """
 
     trace: bool = False
-    nightly_window: Callable[[], bool] | None = None
+    nightly_state: Callable[[], NightlyState] | None = None
 
     async def list_tools(self) -> list[types.Tool]:
         principal = current_principal()
@@ -398,8 +411,10 @@ class AlphaDeckServer(MCPServer):
             for client in _OPENED.get() or []:
                 await client.aclose()
             _OPENED.reset(opened)
-        if self.nightly_window is not None and self.nightly_window():
-            result = _with_window_note(result)
+        if self.nightly_state is not None:
+            state = await asyncio.to_thread(self.nightly_state)
+            if state.note:
+                result = _with_window_note(result, state)
         if self.trace:
             text = "".join(
                 getattr(block, "text", "") for block in getattr(result, "content", []) or []

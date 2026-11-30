@@ -14,7 +14,13 @@ import httpx
 import pytest
 
 from notify import SlackNotifier, page, post_text
-from notify.logsafe import REDACTED, RedactWebhookUrls, install_redaction, quiet_http_loggers, redact
+from notify.logsafe import (
+    REDACTED,
+    RedactWebhookUrls,
+    install_redaction,
+    quiet_http_loggers,
+    redact,
+)
 
 _SECRET = "T0AAAAAAA/B0BBBBBBB/xYzSecretTokenValue"
 
@@ -92,7 +98,11 @@ def test_a_connect_failure_is_still_logged_at_warning_and_redacted(refused_url, 
     quiet_http_loggers()
     install_redaction()
     delivered, detail = post_text(refused_url, "x", timeout=5)
-    assert delivered is False and detail.startswith("could not reach Slack (") and _SECRET not in detail
+    assert (
+        delivered is False
+        and detail.startswith("could not reach Slack (")
+        and _SECRET not in detail
+    )
     # the notifier's fail-open warning is the loud line for the failure; it names no URL
     page.send_page(date(2026, 11, 30), "boom", notifier=SlackNotifier([refused_url]))
     out = root_log.getvalue()

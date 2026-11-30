@@ -8,7 +8,6 @@ from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from app import errors, warm_hook
-from notify.logsafe import install_redaction, quiet_http_loggers
 from app.auth import require_super_admin, require_user
 from app.health import HealthResponse, compute_health, enforce_boot_visibility
 from app.routers import (
@@ -38,6 +37,7 @@ from app.routers import (
     workbench,
 )
 from domain.settings import get_settings
+from notify.logsafe import install_redaction, quiet_http_loggers
 from workbench.draft_jobs import assert_single_worker
 
 
@@ -191,7 +191,15 @@ def _mount_hosted() -> None:
                 "the hosted /mcp endpoint cannot be mounted"
             ) from exc
         raise
-    mount_hosted(app, settings)
+    from agent_tools.window import NightlyProbes
+    from pipeline import nightly_probe
+
+    # the nightly-window note's two read-only probes (W0/M12); agent_tools may not import the database layer
+    mount_hosted(
+        app,
+        settings,
+        NightlyProbes(lock_held=nightly_probe.lock_held, catch_up_owed=nightly_probe.catch_up_owed),
+    )
     mount_oauth(app, settings)
 
 

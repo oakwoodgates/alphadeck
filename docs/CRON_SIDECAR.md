@@ -99,12 +99,22 @@ lives outside the repo.
 
 The image sets `PYTHONUNBUFFERED=1` and compose caps the service's log, so output lands as it happens.
 
+No log line carries a webhook URL (a credential). `python -m notify.page` runs the root logger at INFO, where
+`httpx` would log each request's full URL, so `notify/logsafe.py` holds `httpx` and `httpcore` at WARNING and
+redacts webhook-shaped URLs on the root handlers; the backend and the stdio MCP server call it too. A webhook that
+an earlier log already holds is rotated by the operator.
+
 ### Backups
 
 - **Nightly:** one unconditional `pipeline.backup` per wake that ran a night, after the pass and its catch-ups.
   Unconditional because its job is to capture the run that just finished, which no earlier dump holds.
 - **At boot:** `pipeline.backup --if-older-than-h BACKUP_MAX_AGE_H`, after the boot catch-up. It dumps only when
-  the newest unlabeled snapshot is that old, so a crash-looping container dumps about once a day.
+  the newest COMPLETE snapshot, labeled or not, is that old, so a crash-looping container dumps about once a day
+  and a deploy's own labeled dump spares the boot a second one. Complete means non-empty, carrying `pg_dump`'s
+  completion trailer in its tail, and at least half the median size of the three complete dumps before it; a file
+  that fails any test leaves the gate due, and a `.tmp` never counts. `pipeline.backup --newest` prints the newest
+  complete snapshot, and a failed backup's page appends that line (or says "NO complete snapshot"). The nightly
+  call stays ungated. The Admin age alarm (`backup_stale_hours`) still reads unlabeled snapshots only (a follow-up).
 - **Format:** a plain-SQL `pg_dump --no-owner` with no DROP statements, written atomically to `data/backups`
   (`/data/backups` in the container; the same host directory is bound on `backend` and `cron`, so it can be
   copied off the box). It replays only into an empty database. The password reaches `pg_dump` through its
@@ -133,7 +143,7 @@ The image sets `PYTHONUNBUFFERED=1` and compose caps the service's log, so outpu
 | The sidecar's schedules | Machine | The compose `cron` service |
 | Changing a schedule or a setting | The operator | Compose env and a cron deploy (`scripts/deploy.sh`) |
 | "Back up now": `POST /admin/backup`, `GET /admin/backup/jobs/{job_id}`; `GET /admin/backups` | Steward | `require_super_admin` on the admin router (`app/main.py`); `tests/app/test_auth_gate.py` |
-| `python -m pipeline.backup` (`--label`, `--prune-dry-run`, `--if-older-than-h`) | The operator | Shell access |
+| `python -m pipeline.backup` (`--label`, `--prune-dry-run`, `--if-older-than-h`, `--newest`) | The operator | Shell access |
 | Restore | The operator, by hand | No route exists |
 
 ## Settings

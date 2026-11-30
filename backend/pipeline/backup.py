@@ -366,7 +366,8 @@ def complete_snapshots(*, base_dir: Path | None = None) -> list[BackupInfo]:
     """The snapshots that are COMPLETE, newest-first (labeled or not; a ``.tmp`` is never listed). Complete =
     non-empty, the ``pg_dump`` trailer in the tail, and at least ``_MIN_SIZE_FRACTION`` of the median size of the
     ``_REFERENCE_DUMPS`` newest trailer-carrying dumps OLDER than it (none older: no size test). Reads only sizes
-    and tails; it fails safe, so a file that cannot be checked is not complete and the gate stays due."""
+    and tails; it fails safe, so a file that cannot be checked is not complete and the gate stays due.
+    """
     d = base_dir or _DEFAULT_BACKUPS
     infos = list_backups(base_dir=d)  # newest-first
     trailer = [_has_trailer(d / i.name) for i in infos]
@@ -374,7 +375,9 @@ def complete_snapshots(*, base_dir: Path | None = None) -> list[BackupInfo]:
     for idx, info in enumerate(infos):
         if not trailer[idx]:
             continue
-        older = [infos[j].bytes for j in range(idx + 1, len(infos)) if trailer[j]][:_REFERENCE_DUMPS]
+        older = [infos[j].bytes for j in range(idx + 1, len(infos)) if trailer[j]][
+            :_REFERENCE_DUMPS
+        ]
         if older and info.bytes < _MIN_SIZE_FRACTION * _median(older):
             continue
         out.append(info)

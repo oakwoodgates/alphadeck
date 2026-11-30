@@ -32,8 +32,7 @@ _WEBHOOK = re.compile(
     r"outlook\.office(?:365)?\.com/webhook/" + _STOP + r"|"
     r"hc-ping\.com/" + _STOP + r"|"
     r"[\w.:-]+/(?:api/)?webhooks?/" + _STOP + r"|"
-    r"[\w.:-]+/services/T[A-Z0-9]+/B[A-Z0-9]+/" + _STOP +
-    r")",
+    r"[\w.:-]+/services/T[A-Z0-9]+/B[A-Z0-9]+/" + _STOP + r")",
     re.IGNORECASE,
 )
 
@@ -58,7 +57,9 @@ class RedactWebhookUrls(logging.Filter):
                 record.exc_text = redact(record.exc_text)
             if record.stack_info:
                 record.stack_info = redact(record.stack_info)
-        except Exception:  # noqa: BLE001 - a log filter must never raise; an unredacted line beats a lost one
+        except (
+            Exception
+        ):  # noqa: BLE001 - a log filter must never raise; an unredacted line beats a lost one
             pass
         return True
 

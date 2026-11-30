@@ -168,7 +168,9 @@ JOB_LOCKS: tuple[tuple[int, str], ...] = (
 # The line plain-text ``pg_dump`` writes at the very end of a COMPLETE dump (pg_backup_archiver.c, every release
 # the repo's images use; newer releases follow it with a ``\\unrestrict`` line, still inside the tail read here).
 # NOT confirmed against a real dump in this repo: no test may run pg_dump. Rehearsal 1 confirms it on the fork.
-DUMP_COMPLETE_MARKER = backup.DUMP_COMPLETE_MARKER  # moved to pipeline.backup (W0/S6); re-exported here
+DUMP_COMPLETE_MARKER = (
+    backup.DUMP_COMPLETE_MARKER
+)  # moved to pipeline.backup (W0/S6); re-exported here
 TAIL_BYTES = backup.TAIL_BYTES
 BACKUP_LABEL = "pre-v2-reset"
 ARCHIVE_LABEL = "v1-history"

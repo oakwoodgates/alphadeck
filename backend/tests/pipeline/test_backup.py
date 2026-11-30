@@ -17,7 +17,6 @@ import pytest
 from domain.settings import get_settings
 from pipeline import backup
 
-
 # what a finished plain-SQL pg_dump ends with (W0/S6: the gate counts only a snapshot carrying the trailer)
 _COMPLETE_BODY = "-- dummy dump\nSELECT 1;\n" + backup.DUMP_COMPLETE_MARKER + "\n"
 
@@ -610,10 +609,18 @@ def test_a_tmp_file_never_counts(tmp_path):
 
 def test_newest_line_names_the_snapshot_or_says_none(tmp_path):
     assert backup.newest_line(base_dir=tmp_path, now=_NOW) == "NO complete snapshot"
-    (tmp_path / f"alphadeck-{_stamp(3)}-pre-deploy.sql").write_text(_COMPLETE_BODY, encoding="utf-8")
-    (tmp_path / f"alphadeck-{_stamp(1)}.sql").write_text("partial", encoding="utf-8")  # newer, incomplete
+    (tmp_path / f"alphadeck-{_stamp(3)}-pre-deploy.sql").write_text(
+        _COMPLETE_BODY, encoding="utf-8"
+    )
+    (tmp_path / f"alphadeck-{_stamp(1)}.sql").write_text(
+        "partial", encoding="utf-8"
+    )  # newer, incomplete
     line = backup.newest_line(base_dir=tmp_path, now=_NOW)
-    assert f"alphadeck-{_stamp(3)}-pre-deploy.sql" in line and "labeled" in line and "3.0 h old" in line
+    assert (
+        f"alphadeck-{_stamp(3)}-pre-deploy.sql" in line
+        and "labeled" in line
+        and "3.0 h old" in line
+    )
 
 
 def test_a_future_dated_snapshot_fails_toward_dumping(tmp_path):
@@ -668,11 +675,15 @@ def test_the_nightly_path_still_dumps_with_a_fresh_complete_snapshot_present(_cl
     assert len(backup.list_backups(base_dir=_cli_dir)) == 2
 
 
-def test_a_failing_gated_dump_exits_nonzero_with_a_labeled_incomplete_file_present(_cli_dir, monkeypatch):
+def test_a_failing_gated_dump_exits_nonzero_with_a_labeled_incomplete_file_present(
+    _cli_dir, monkeypatch
+):
     """An incomplete labeled file must not satisfy the gate; the dump runs, fails LOUD, and the page can name
     the newest complete snapshot (none here)."""
     now = datetime.now(timezone.utc)
-    (_cli_dir / f"alphadeck-{_stamp(1, now=now)}-pre-deploy.sql").write_text("partial", encoding="utf-8")
+    (_cli_dir / f"alphadeck-{_stamp(1, now=now)}-pre-deploy.sql").write_text(
+        "partial", encoding="utf-8"
+    )
 
     def _boom(url: str, dest: Path, *, timeout_s: float) -> None:
         raise RuntimeError("pg_dump exploded")
