@@ -55,7 +55,7 @@ from ingest.edgar.acceptance import (
     resolve_public_acceptance,
 )
 from ingest.edgar.client import EdgarClient
-from ingest.edgar.converts import clean_filing_text
+from ingest.edgar.converts import clean_filing_text, visible_text
 from ingest.edgar.submissions import fetch_submissions, filings_of
 
 # ---------------------------------------------------------------------------------------------------------
@@ -467,7 +467,7 @@ def _inline_shares(
     )
     gap, tol = _eps_gap(cover, eps), cfg.cover_eps_tolerance
     applied = _cover_applies(cover, gap, period_end, filed, tol)
-    passage = _inline_cover_passage(text, ref, cover)
+    passage = _inline_cover_passage(visible_text(raw), ref, cover)
     cf_vals = sorted({float(r["val"]) for r in rows if r["end"] == latest_end})
     cf_row = (
         f"companyfacts' newest cover row: {', '.join(f'{v:,.0f}' for v in cf_vals)} as of {latest_end}"
@@ -606,7 +606,8 @@ def _shown_re(shown: str) -> re.Pattern[str]:
 def _inline_cover_passage(
     text: str, ref: str, cover: inline_xbrl.CoverReading
 ) -> LocatedPassage | None:
-    """The cover passage: the first place in the cleaned text where the cover's counts, as printed, appear in
+    """The cover passage: the first place in the cleaned text (the visible text: ``converts.visible_text``, never the
+    hidden inline-XBRL header, S12) where the cover's counts, as printed, appear in
     document order within ``_COVER_SPAN`` (``_locate``'s first anchor hit was not the cover in 7 of 8 checked
     filings: a convertible-notes or SAFE note). None when they are not found together."""
     counts = sorted(

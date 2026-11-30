@@ -1,182 +1,202 @@
-"""The cover date's bound (2026-10-29): a cover share count dated after its own filing is refused.
+"""Each cover count with its own date (``ingest.edgar.cover_dates``, steward W3: S18 and S10).
 
-ASLE's stored shares fact read 52,990,947 as of 2034-03-05, auto-applied under the 2026-06-30 10-Q's URL. The
-count is AerSale's 10-K/A (0001558370-24-004010, filed 2024-03-27): its page says "as of March 5, 2024", but the
-inline-XBRL context behind the count is instant 2034-03-05, a typo in the filer's own XBRL. companyfacts carries
-it verbatim and the reader took the newest ``end``, so it beat every later cover.
-
-The fixtures are REAL SEC content (``tests/fixtures/edgar/cover_dates/``), copied read-only from the dev EDGAR
-cache on 2026-10-29 (the 10-K/A excerpt fetched that day, once, through the polite client):
-
-- ``ASLE_companyfacts.json`` — data.sec.gov companyfacts for CIK 1754170, cut to ``cik`` / ``entityName`` and the
-  ``dei:EntityCommonStockSharesOutstanding`` node, verbatim (32 rows, the 2034 one included);
-- ``ASLE_submissions.json`` — data.sec.gov submissions, cut to the 10-Q / 10-K / 10-K/A rows of ``recent`` (every
-  array filtered by the same index);
-- ``asle-20260630x10q_cover.txt`` — ``clean_filing_text`` of the 2026-06-30 10-Q (0001104659-26-092710), cut
-  after its first "PART I" (the cover); the shares reader returns the same candidate on the cut as on the whole
-  document (checked when the fixture was cut);
-- ``asle-20231231x10ka_cover_excerpt.htm`` — two verbatim excerpts of the 10-K/A: the XBRL context and the cover
-  sentence carrying the count.
-
-Nothing is edited. The two contract tests at the end state the rule with direct inputs and say so.
+Real covers only (``tests/fixtures/sec_extractor/steward_w3/``, README there): the cleaned text of each 20-F cover as
+the annual reader sees it, and the cut raw 10-Q covers. Every expected date and count below is what the filing prints.
 """
 
 from __future__ import annotations
 
-import json
-import re
 from datetime import date
 from pathlib import Path
 
-from domain.extraction import Tier
-from ingest.edgar import extract as ex
-from ingest.edgar.annual_shares import _latest_dei_cover, extract_annual_shares
+import pytest
 
-_FX = Path(__file__).resolve().parents[1] / "fixtures" / "edgar" / "cover_dates"
-_ANNUAL = Path(__file__).resolve().parents[1] / "fixtures" / "sec_extractor" / "annual"
-_REF = "https://www.sec.gov/Archives/edgar/data/1754170/000110465926092710/asle-20260630x10q.htm"
-_PERIOD = date(2026, 6, 30)  # the 10-Q's period of report
+from ingest.edgar import inline_xbrl as ix
+from ingest.edgar.annual_shares import _COVER_INSTRUCTION_ALT_RE, _COVER_INSTRUCTION_RE
+from ingest.edgar.converts import visible_text
+from ingest.edgar.cover_dates import date_cover, date_of_count
+from ingest.edgar.extract import _inline_cover_passage
 
+_FX = (
+    Path(__file__).resolve().parent.parent / "fixtures" / "sec_extractor" / "steward_w3" / "covers"
+)
+# the annual reader's own segment width (``ExtractorConfig.annual_cover_segment_chars``)
+_SEGMENT = 900
 
-def _cf() -> dict:
-    return json.loads((_FX / "ASLE_companyfacts.json").read_text(encoding="utf-8"))
-
-
-def _cover_rows() -> list[dict]:
-    return _cf()["facts"]["dei"]["EntityCommonStockSharesOutstanding"]["units"]["shares"]
-
-
-def _tenq() -> str:
-    return (_FX / "asle-20260630x10q_cover.txt").read_text(encoding="utf-8")
-
-
-def test_the_2034_date_is_the_filers_own_xbrl_context():
-    """The root cause, on the filing itself: the page says March 5, 2024; the context behind the count says
-    2034-03-05. companyfacts reproduces the context, with the 10-K/A's real filing date."""
-    excerpt = (_FX / "asle-20231231x10ka_cover_excerpt.htm").read_text(encoding="utf-8")
-    ctx = re.search(
-        r'<xbrli:context id="(As_Of_3_5_2034[^"]*)">.*?<xbrli:instant>([^<]+)<', excerpt
-    )
-    assert ctx is not None and ctx.group(2) == "2034-03-05"
-    tag = re.search(
-        r'contextRef="([^"]+)"[^>]*name="dei:EntityCommonStockSharesOutstanding"', excerpt
-    )
-    assert tag is not None and tag.group(1) == ctx.group(1)  # the count is tagged to that context
-    assert "outstanding as of March 5, 2024 was" in excerpt and ">52,990,947<" in excerpt
-    [row] = [r for r in _cover_rows() if r["end"] == "2034-03-05"]
-    assert (row["val"], row["accn"], row["form"], row["filed"]) == (
-        52_990_947,
-        "0001558370-24-004010",
-        "10-K/A",
-        "2024-03-27",
-    )
+# each 20-F's filing date (its submissions row or companyfacts ``filed``)
+FILED = {
+    "SHMD": date(2026, 5, 15),
+    "BOSC": date(2026, 3, 31),
+    "PRZO": date(2026, 3, 26),
+    "SCAG": date(2025, 11, 12),
+    "ATEYY": date(2015, 6, 25),
+    "SGBAF": date(2026, 4, 1),
+    "XNDU": date(2026, 4, 9),
+    "LAES": date(2026, 3, 31),
+    "SRAD": date(2026, 3, 27),
+    "GRFS": date(2026, 4, 17),
+    "TIGR": date(2026, 4, 24),
+}
 
 
-def test_the_old_reader_takes_the_2034_row():
-    """The bug, replayed: the candidate over the UNSCREENED rows is the auto-applied 2034 count."""
-    f = ex._shares_candidate(_cover_rows(), _tenq(), _REF, _PERIOD)
-    assert (f.tier, f.value, f.event_date) == (Tier.AUTO, 52_990_947, date(2034, 3, 5))
+def _segment(name: str) -> str:
+    text = (_FX / f"{name}-20f-cover.txt").read_text(encoding="utf-8")
+    m = _COVER_INSTRUCTION_RE.search(text) or _COVER_INSTRUCTION_ALT_RE.search(text)
+    assert m is not None, name
+    return text[m.end() : m.end() + _SEGMENT]
 
 
-def test_the_rule_bounds_the_cover_by_its_filing_date():
-    assert ex.cover_after_filing(date(2034, 3, 5), date(2024, 3, 27))
-    assert ex.cover_after_filing(date(2026, 8, 8), date(2026, 8, 7))
-    assert not ex.cover_after_filing(
-        date(2026, 8, 7), date(2026, 8, 7)
-    )  # dated its filing day: kept
-    assert not ex.cover_after_filing(date(2026, 8, 3), date(2026, 8, 7))
+def _dating(name: str):
+    return date_cover(_segment(name), FILED[name])
 
 
-def test_the_screen_refuses_exactly_the_2034_row():
-    rows = _cover_rows()
-    kept, refused = ex.screen_cover_rows(rows)
-    assert [(r.asof, r.filed, r.value, r.accession, r.form) for r in refused] == [
-        (date(2034, 3, 5), date(2024, 3, 27), 52_990_947.0, "0001558370-24-004010", "10-K/A")
-    ]
-    assert len(kept) == len(rows) - 1
-    assert all(r["end"] <= r["filed"] for r in kept)
+def _readings(name: str) -> list[tuple[date, str, list[str]]]:
+    return [(r.asof, r.how, [c.shown for c in r.counts]) for r in _dating(name).readings]
 
 
-def test_the_reader_reads_the_10q_cover_and_names_the_refusal():
-    """The fixed reader on the real documents: the 10-Q's own cover count, AUTO, with the refusal visible as a
-    flag and in the note (which the auto-confirm stores with the fact)."""
-    text = _tenq()
-    assert "outstanding as of August 3, 2026 was 47,726,763" in re.sub(r"\s+", " ", text).replace(
-        "​", ""
-    )
-    f = ex._shares(_cf()["facts"], text, _REF, _PERIOD)
-    assert (f.tier, f.value, f.event_date) == (Tier.AUTO, 47_726_763, date(2026, 8, 3))
-    assert f.source_ref == _REF and f.source == "10-q-cover"
-    assert f.flags == [ex.COVER_AFTER_FILING]
-    assert f.note.startswith("Cover-page shares outstanding as of 2026-08-03 (single class).")
-    assert "52,990,947 as of 2034-03-05 (10-K/A 0001558370-24-004010, filed 2024-03-27)" in f.note
+# (ticker, every dated reading oldest first: (as-of, how, counts as printed))
+DATED = [
+    # "On December 31, 2025, the issuer had 43,062,427 ... As of the day of the filing of this annual report, the
+    # issuer had 57,800,864": the later count was never offered (S18)
+    (
+        "SHMD",
+        [
+            (date(2025, 12, 31), "printed", ["43,062,427"]),
+            (date(2026, 5, 15), "filing-day", ["57,800,864"]),
+        ],
+    ),
+    # "7,028,934 ... as of December 31, 2025 and 7,049,810 ... as of March 15, 2026": one sentence, each count before
+    # its own date
+    (
+        "BOSC",
+        [
+            (date(2025, 12, 31), "printed", ["7,028,934"]),
+            (date(2026, 3, 15), "printed", ["7,049,810"]),
+        ],
+    ),
+    # "as of December 31, 2025 and March 25, 2026: 19,666,030 ordinary shares and 23,426,906 ordinary shares,
+    # respectively"
+    (
+        "PRZO",
+        [
+            (date(2025, 12, 31), "printed", ["19,666,030"]),
+            (date(2026, 3, 25), "printed", ["23,426,906"]),
+        ],
+    ),
+    # two sentences; the November 12 count is 72,609,665, not the June 30 one companyfacts dates November 12 (S18)
+    (
+        "SCAG",
+        [
+            (date(2025, 6, 30), "printed", ["72,243,992", "21,734,165"]),
+            (date(2025, 11, 12), "printed", ["72,609,665", "21,734,165"]),
+        ],
+    ),
+    # "On 19 March 2026, the issuer had 557,186,400 shares outstanding, consisting of ...": day-month-year, after the
+    # period end the reader dated it to (2025-12-31)
+    (
+        "SGBAF",
+        [(date(2026, 3, 19), "printed", ["557,186,400", "371,457,600", "185,728,800"])],
+    ),
+    # "As of December 31, 2025, ... had 1 common share ... As of April 2, 2026, the issuer had 255,226,928 Class A
+    # ... and 43,284,436 Class B": a single share is not a grouped count, so the April reading is the only one
+    ("XNDU", [(date(2026, 4, 2), "printed", ["255,226,928", "43,284,436"])]),
+    # "Title of class: Outstanding as of March 31, 2015: Common Stock 174,546,476 American Depositary Shares ..."
+    ("ATEYY", [(date(2015, 3, 31), "printed", ["174,546,476", "1,132,523"])]),
+    # each row repeats its date: one distinct date dates both
+    ("TIGR", [(date(2025, 12, 31), "printed", ["2,747,878,321", "97,611,722"])]),
+]
 
 
-def test_extract_facts_carries_the_fix():
-    """The public entry the Workbench extract + auto-confirm read."""
-    facts = ex.extract_facts(
-        _cf(),
-        _tenq(),
-        _tenq(),
-        tenq_ref=_REF,
-        tenk_ref=_REF,
-        tenq_date=_PERIOD,
-        tenk_date=_PERIOD,
-    )
-    [shares] = [f for f in facts if f.fact_type == "shares_outstanding"]
-    assert (shares.value, shares.event_date) == (47_726_763, date(2026, 8, 3))
+@pytest.mark.parametrize(("name", "expected"), DATED, ids=[n for n, _ in DATED])
+def test_each_count_takes_the_date_its_sentence_states(name, expected):
+    dating = _dating(name)
+    assert _readings(name) == expected
+    assert dating.undated == () and dating.ambiguous == () and dating.after_filing == ()
 
 
-def test_the_annual_reader_refuses_the_row_too():
-    """The annual-cover reader's later-as-of-wins rule would let a mistyped future date win forever."""
-    assert _latest_dei_cover(_cf()) == (47_726_763.0, date(2026, 8, 3))
+@pytest.mark.parametrize(
+    ("name", "asof", "first"),
+    [
+        ("SHMD", date(2026, 5, 15), "57,800,864"),
+        ("BOSC", date(2026, 3, 15), "7,049,810"),
+        ("PRZO", date(2026, 3, 25), "23,426,906"),
+        ("SCAG", date(2025, 11, 12), "72,609,665"),
+        ("SGBAF", date(2026, 3, 19), "557,186,400"),
+        ("XNDU", date(2026, 4, 2), "255,226,928"),
+    ],
+)
+def test_newest_is_the_reading_to_offer(name, asof, first):
+    """S18: the reading to offer is the newest, with its own date; before, the first count went out dated to the
+    period of report (SHMD 43,062,427, BOSC 7,028,934, PRZO 19,666,030 at 2025-12-31; SGBAF and XNDU dated
+    2025-12-31)."""
+    newest = _dating(name).newest
+    assert newest is not None
+    assert newest.asof == asof and newest.counts[0].shown == first
 
 
-def test_annual_contract_a_refused_row_is_flagged_and_named():
-    """CONTRACT (direct inputs, stated): NVMI's real 20-F cover text read beside ASLE's real companyfacts — two
-    issuers' documents, so the VALUE is no claim about either company; what is pinned is that the refused 2034
-    row cannot win the later-as-of rule and is named on the candidate."""
-    [f] = extract_annual_shares(
-        _cf(),
-        (_ANNUAL / "NVMI-20f.txt").read_text(encoding="utf-8"),
-        annual_ref="https://sec.gov/NVMI-20f.txt",
-        annual_form="20-F",
-        report_date=date(2025, 12, 31),
-        today=date(2026, 10, 29),
-    )
-    assert f.event_date == date(2026, 8, 3) and f.value == 47_726_763
-    assert ex.COVER_AFTER_FILING in f.flags
-    assert "52,990,947 as of 2034-03-05" in f.note
+def test_a_filing_day_date_is_marked_as_resolved_from_the_filing_date():
+    newest = _dating("SHMD").newest
+    assert newest is not None and newest.how == "filing-day"
+    assert newest.dates[0].text == "the day of the filing of this annual report"
+    assert _dating("BOSC").newest.how == "printed"  # type: ignore[union-attr]
 
 
-def test_contract_a_mistyped_current_cover_falls_to_stale_cover():
-    """CONTRACT (direct inputs, stated): if the CURRENT filing's own cover row were the mistyped one, the reader
-    does not fall back to AUTO on the previous quarter — it offers that older count as ``stale-cover`` (the
-    operator ratifies from the located cover), with the refusal named. ASLE's real Q1 row + a Q2 row whose date
-    is put in 2036 here."""
-    q1 = next(r for r in _cover_rows() if r["accn"] == "0001104659-26-057983")
-    q2_typo = {
-        **next(r for r in _cover_rows() if r["accn"] == "0001104659-26-092710"),
-        "end": "2036-08-03",
-    }
-    facts = {"dei": {"EntityCommonStockSharesOutstanding": {"units": {"shares": [q1, q2_typo]}}}}
-    f = ex._shares(facts, _tenq(), _REF, _PERIOD)
-    assert (f.tier, f.value, f.event_date) == (Tier.FLAG, 47_252_829, date(2026, 5, 4))
-    assert f.flags == ["stale-cover", ex.COVER_AFTER_FILING]
-    assert "47,726,763 as of 2036-08-03" in f.note
+@pytest.mark.parametrize(
+    ("name", "counts"),
+    [
+        ("LAES", ["191,525,129", "1,499,800"]),
+        ("SRAD", ["221,390,294", "903,670,701"]),
+        ("GRFS", ["426,129,798", "261,425,110"]),
+    ],
+)
+def test_a_cover_that_prints_no_date_leaves_its_counts_undated(name, counts):
+    """Rule zero: the instruction's "as of the close of the period" is not the count's own date, so a bare count is
+    undated (the caller dates it only when the statements agree, else flags it ``count-undated``).
+    """
+    dating = _dating(name)
+    assert dating.readings == () and dating.newest is None
+    assert [c.shown for c in dating.undated] == counts
 
 
-def test_contract_every_row_refused_says_so():
-    """CONTRACT (direct inputs, stated): only the refused row -> no value, and the note does not claim
-    companyfacts has no cover concept."""
-    facts = {
-        "dei": {
-            "EntityCommonStockSharesOutstanding": {
-                "units": {"shares": [r for r in _cover_rows() if r["end"] == "2034-03-05"]}
-            }
-        }
-    }
-    f = ex._shares(facts, "no cover text", _REF, _PERIOD)
-    assert f.value is None and f.flags == ["no-companyfacts", ex.COVER_AFTER_FILING]
-    assert "has no cover-shares concept" not in f.note
-    assert "dated after their own filing" in f.note
+def test_a_reading_dated_after_the_filing_date_is_refused():
+    """The bound, as a contract on the real XNDU cover: with a filing date before its printed April 2, 2026, the
+    reading is refused, never offered."""
+    dating = date_cover(_segment("XNDU"), date(2026, 4, 1))
+    assert dating.readings == ()
+    assert [r.asof for r in dating.after_filing] == [date(2026, 4, 2)]
+
+
+def test_spans_point_at_the_printed_text():
+    dating = _dating("SCAG")
+    newest = dating.newest
+    assert newest is not None
+    c = newest.counts[0]
+    assert dating.text[c.start : c.end] == "72,609,665"
+    d = newest.dates[0]
+    assert dating.text[d.start : d.end] == "November 12, 2025"
+
+
+# --- S10: the 10-Q cover's printed date ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "tagged", "printed", "filed"),
+    [
+        # "The number of shares outstanding of the registrant's Common Stock as of November 3, 2026 was 69,772,815
+        # shares, consisting of 55,220,462 ...": the inline cover tags 2026-11-02
+        ("JETMF", date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 5)),
+        # "As of November 3, 2026, the registrant had 4,015,604 shares of Class A ...": the tag says 2026-11-04
+        ("PIII", date(2026, 11, 4), date(2026, 11, 3), date(2026, 11, 9)),
+    ],
+)
+def test_the_printed_cover_date_is_read_beside_the_tag(name, tagged, printed, filed):
+    """S10: the candidate's date was the inline tag's instant; the cover sentence the passage shows states its own.
+    Read from the located passage (the visible text, S12), the printed date can differ from the tag by a day.
+    """
+    raw = (_FX / f"{name}-10q.htm").read_text(encoding="utf-8")
+    cover = ix.read_cover(raw)
+    assert cover is not None and cover.asof == tagged
+    passage = _inline_cover_passage(visible_text(raw), "ref", cover)
+    assert passage is not None
+    found = date_of_count(passage.excerpt, cover.counted[0].shown, filed)
+    assert found is not None and found.day == printed and found.how == "printed"
