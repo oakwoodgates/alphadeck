@@ -381,6 +381,80 @@ def share_counts_dated_before(conn: psycopg.Connection, cutoff: date) -> list[UU
     return [r["security_id"] for r in rows]
 
 
+def stored_source_refs_for(
+    conn: psycopg.Connection, security_ids: Iterable[UUID], fact_type: FactType
+) -> dict[UUID, set[str]]:
+    """The BATCH twin of ``stored_source_refs``: ``{security_id: every stored version's filing}`` (set-aside versions
+    included) for every id with a stored value, in ONE query."""
+    table = TABLE_OF[fact_type]
+    query = sql.SQL(
+        "SELECT DISTINCT security_id, source_ref FROM {table} WHERE tenant_id = %s AND security_id = ANY(%s)"
+    ).format(table=sql.Identifier(table))
+    out: dict[UUID, set[str]] = {}
+    for r in _all(conn, query, (DATA_TENANT_ID, list(dict.fromkeys(security_ids)))):
+        out.setdefault(r["security_id"], set()).add(r["source_ref"])
+    return out
+
+
+def companies_with_platform_rows(conn: psycopg.Connection) -> set[UUID]:
+    """Every company with a stored value (either table), a candidate or a decision in the data tenant. One query."""
+    rows = _all(
+        conn,
+        "SELECT security_id FROM fact_shares_outstanding WHERE tenant_id = %(t)s "
+        "UNION SELECT security_id FROM fact_cash_burn WHERE tenant_id = %(t)s "
+        "UNION SELECT security_id FROM extraction_candidate WHERE tenant_id = %(t)s "
+        "UNION SELECT security_id FROM platform_value_decision WHERE tenant_id = %(t)s",
+        {"t": DATA_TENANT_ID},
+    )
+    return {r["security_id"] for r in rows}
+
+
+def closing_decisions_for_companies(
+    conn: psycopg.Connection, security_ids: Iterable[UUID]
+) -> list[dict]:
+    """Every ``approve`` / ``correct`` / ``dismiss`` decision of the given companies (data tenant), oldest first, each
+    with ``undone``. One query. A STANDING decision is one with ``undone`` False."""
+    return _all(
+        conn,
+        f"{_DECISION_SELECT} WHERE d.tenant_id = %s AND d.security_id = ANY(%s) "  # noqa: S608
+        "AND d.action = ANY(%s) ORDER BY d.recorded_at, d.id",
+        (DATA_TENANT_ID, list(dict.fromkeys(security_ids)), sorted(CLOSING_ACTIONS)),
+    )
+
+
+def facts_by_id(
+    conn: psycopg.Connection, fact_type: FactType, fact_ids: Iterable[UUID]
+) -> dict[UUID, dict]:
+    """``{fact id: the stored version}`` of one value table (data tenant), each with ``set_aside``. One query."""
+    table = TABLE_OF[fact_type]
+    query = sql.SQL(
+        "SELECT f.*, f.id IN ({aside}) AS set_aside FROM {table} f WHERE f.tenant_id = %s AND f.id = ANY(%s)"
+    ).format(aside=sql.SQL(active_ids_sql(table)), table=sql.Identifier(table))
+    return {r["id"]: r for r in _all(conn, query, (DATA_TENANT_ID, list(dict.fromkeys(fact_ids))))}
+
+
+def candidates_by_id(conn: psycopg.Connection, candidate_ids: Iterable[UUID]) -> dict[UUID, dict]:
+    """``{candidate id: the candidate}`` (data tenant). One query."""
+    rows = _all(
+        conn,
+        "SELECT * FROM extraction_candidate WHERE tenant_id = %s AND id = ANY(%s)",
+        (DATA_TENANT_ID, list(dict.fromkeys(candidate_ids))),
+    )
+    return {r["id"]: r for r in rows}
+
+
+def master_rows(conn: psycopg.Connection, security_ids: Iterable[UUID]) -> dict[UUID, dict]:
+    """``{security_id: {ticker, name, cik, instrument_kind, exchange}}`` from the master (data tenant) for the ids
+    that exist. One query."""
+    rows = _all(
+        conn,
+        "SELECT id, ticker, name, cik, instrument_kind, exchange FROM security_master "
+        "WHERE id = ANY(%s) AND tenant_id = %s",
+        (list(dict.fromkeys(security_ids)), DATA_TENANT_ID),
+    )
+    return {r["id"]: r for r in rows}
+
+
 def companies(conn: psycopg.Connection, security_ids: Iterable[UUID]) -> dict[UUID, dict]:
     """``{security_id: {ticker, name}}`` from the master (data tenant) for the ids that exist."""
     ids: Sequence[UUID] = list(dict.fromkeys(security_ids))
@@ -411,6 +485,12 @@ __all__ = [
     "append_pin",
     "versions",
     "stored_source_refs",
+    "stored_source_refs_for",
+    "companies_with_platform_rows",
+    "closing_decisions_for_companies",
+    "facts_by_id",
+    "candidates_by_id",
+    "master_rows",
     "companies",
     "share_counts_dated_before",
 ]

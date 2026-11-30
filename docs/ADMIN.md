@@ -118,7 +118,7 @@ The steward's way into shared share counts and cash/burn ([PLATFORM_VALUES](PLAT
   Multi-kind companies appear in each matching card. When nothing awaits, one quiet card holds the calm line and
   search.
 - Share count and Cash and burn offer reversible flag filter pills with live counts (`All`, flag slugs, `newer filing`,
-  `held by your pin`, `past the age limit`: a count shown over 18 months old, kept shown) via `section` and `flag`.
+  `held by your pin`, `past the age limit`: shown, over 18 months old) via `section` and `flag`.
 - Rows sit in a sortable table (Ticker, Company, Cards, Details, Waiting; `sort` and `order` on the server) naming what
   waits (open-flag count, flagged candidate, or newer filing beside the shown value with flags) and wait age.
   Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`).
@@ -179,8 +179,8 @@ date that cannot be true"). Each row sits in one bucket judged by the same ladde
 - Quiet: placed by rule, corrected by the filer, decided, dismissed, and held in a Form 4/A.
 
 Each row shows the filing's own words and a suggested date read from the filing, never a model
-(`domain.insider_holds.suggest`; withheld with the filing's date window when contradicted). A row held under two
-securities names its copy. Approve takes a date, by default only a suggestion that agrees; the date must pass the
+(`domain.insider_holds.suggest`; withheld with the filing's date window when contradicted). Peer filings of the
+same trade (`peer_filings`) confirm only the filing's own date; contradicting peers remove agreement. A row held under two securities names its copy. Approve takes a date, by default only a suggestion that agrees; the date must pass the
 year rule and fall on or before the filing's market date (422 otherwise). Dismiss needs a reason; undo returns the
 row to the state before. A decision counts from when it was made, on the public clock. `GET /admin/status` carries
 `insider_holds_owed`.

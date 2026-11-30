@@ -41,6 +41,7 @@ from datetime import date
 
 from notify import HealthEvent, Notifier, get_notifier
 from notify.escape import slack_message
+from notify.logsafe import install_redaction, quiet_http_loggers
 
 _log = logging.getLogger("alphadeck.notify.page")
 
@@ -154,6 +155,9 @@ def main(argv: list[str] | None = None) -> int:
     saying the call itself was malformed, because the shell only calls this when something already failed.
     """
     logging.basicConfig(level=logging.INFO, format="notify.page %(levelname)s: %(message)s")
+    # W0/S5: INFO on the root would otherwise let httpx log the full webhook URL of every page it posts
+    quiet_http_loggers()
+    install_redaction()
     p = _Parser(
         prog="python -m notify.page",
         description="Send ONE failure page (Slack when SLACK_WEBHOOK_URL is set, else a loud log line). "

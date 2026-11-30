@@ -37,6 +37,7 @@ from app.routers import (
     workbench,
 )
 from domain.settings import get_settings
+from notify.logsafe import install_redaction, quiet_http_loggers
 from workbench.draft_jobs import assert_single_worker
 
 
@@ -74,6 +75,11 @@ async def lifespan(app: FastAPI):
         async with hosted.lifespan():
             yield
 
+
+# W0/S5: no secret URL in any log. httpx logs each request line (the full webhook URL) at INFO, so hold it at
+# WARNING for good, whoever configures the root logger later; the backend sets no basicConfig today.
+quiet_http_loggers()
+install_redaction()
 
 app = FastAPI(
     title="Alpha Deck",
@@ -185,7 +191,15 @@ def _mount_hosted() -> None:
                 "the hosted /mcp endpoint cannot be mounted"
             ) from exc
         raise
-    mount_hosted(app, settings)
+    from agent_tools.window import NightlyProbes
+    from pipeline import nightly_probe
+
+    # the nightly-window note's two read-only probes (W0/M12); agent_tools may not import the database layer
+    mount_hosted(
+        app,
+        settings,
+        NightlyProbes(lock_held=nightly_probe.lock_held, catch_up_owed=nightly_probe.catch_up_owed),
+    )
     mount_oauth(app, settings)
 
 

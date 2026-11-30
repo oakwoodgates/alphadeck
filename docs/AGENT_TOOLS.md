@@ -268,8 +268,10 @@ when `ALPHADECK_PUBLIC_ORIGIN` is set. Each user reads only their own workspace.
   A 401 carries `WWW-Authenticate` with
   `resource_metadata` pointing at the RFC 9728 document (`/.well-known/oauth-protected-resource/mcp`), which names
   the connector URL, the authorization server and the two scopes.
-- **The nightly window.** A hosted reply during the nightly pass carries `"nightly_window": true` at its top level,
-  a note and never a refusal (`window.py`). The stdio server leaves the rule to its caller (the skill).
+- **The nightly window.** A hosted reply from 22:15 to 23:30 market time carries `nightly_window` and
+  `nightly_window_reason`, a note and never a refusal (`window.py`). `true`: a pass is running, scheduled or owed, or
+  a probe failed. `false`: none of those (a weekend or holiday). Absent outside the hours. Probes:
+  `pipeline/nightly_probe.py`. The stdio server leaves the rule to its caller (the skill).
 - **nginx.** `location = /mcp` is exact, never a prefix: a redirect to `/mcp/` would strip the Authorization
   header. Buffering is off for event streams. `GET /mcp` answers 405 (there is no server-initiated stream).
 - **Transport checks.** The `Host` header must be the origin's host and a browser `Origin`, when sent, must be the

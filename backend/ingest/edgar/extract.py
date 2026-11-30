@@ -2967,6 +2967,7 @@ def extract_with_annual_fallback(
     *,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     values_only: bool = False,
+    today: date | None = None,
 ) -> ExtractionResult:
     """The extract ROUTE's entry (Retrieval Slices 1 + A): the 10-Q/10-K path when the company's newest
     periodic filing is a 10-Q or 10-K, else the annual path (20-F/40-F, FLAG-only): the cover SHARES candidate
@@ -2980,6 +2981,10 @@ def extract_with_annual_fallback(
 
     ``values_only`` is handed to the periodic path (``extract_for_security``: no second document for purity).
     The annual path already reads one document for both value types, so it has nothing to skip.
+
+    ``today`` is handed to the annual path, which ages its counts and statements by it; None (every production
+    caller) is today's market date there, exactly as before. The verify kit (``platform_values.verify``) pins it so
+    two snapshots of one day read alike. The periodic path reads no clock.
     """
     cik = int(cik)
     subs = fetch_submissions(client, cik)
@@ -2997,7 +3002,9 @@ def extract_with_annual_fallback(
     # the statements-runway extractors from that one text (never a second multi-MB pull).
     from ingest.edgar.annual_runway import annual_facts_for_security
 
-    return annual_facts_for_security(client, cik, cfg=cfg)
+    if today is None:  # the production call, unchanged
+        return annual_facts_for_security(client, cik, cfg=cfg)
+    return annual_facts_for_security(client, cik, cfg=cfg, today=today)
 
 
 def _annual_purity_for_subs(

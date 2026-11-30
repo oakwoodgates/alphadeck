@@ -1,0 +1,167 @@
+"""W0/S5: no secret URL in any log. Real ``httpx.post`` calls against a local stub server (a 500, then a refused
+connection) with the root logger at INFO, the way ``python -m notify.page`` runs it."""
+
+from __future__ import annotations
+
+import io
+import logging
+import socket
+import threading
+from datetime import date
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import httpx
+import pytest
+
+from notify import SlackNotifier, page, post_text
+from notify.logsafe import (
+    REDACTED,
+    RedactWebhookUrls,
+    install_redaction,
+    quiet_http_loggers,
+    redact,
+)
+
+_SECRET = "T0AAAAAAA/B0BBBBBBB/xYzSecretTokenValue"
+
+
+class _Stub500(BaseHTTPRequestHandler):
+    def do_POST(self):  # noqa: N802 - the stdlib's name
+        self.send_response(500)
+        self.end_headers()
+
+    def log_message(self, *a):  # silence the stub's own stderr
+        pass
+
+
+@pytest.fixture
+def stub_url():
+    server = HTTPServer(("127.0.0.1", 0), _Stub500)
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    yield f"http://127.0.0.1:{server.server_port}/services/{_SECRET}"
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def refused_url():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()  # nothing listens: a real connect failure
+    return f"http://127.0.0.1:{port}/services/{_SECRET}"
+
+
+@pytest.fixture
+def root_log():
+    """The root logger at INFO with one handler, as ``notify.page.main`` leaves it; restored afterwards."""
+    root = logging.getLogger()
+    saved = (root.level, list(root.handlers))
+    saved_http = {n: logging.getLogger(n).level for n in ("httpx", "httpcore")}
+    buf = io.StringIO()
+    handler = logging.StreamHandler(buf)
+    handler.setFormatter(logging.Formatter("%(name)s %(levelname)s: %(message)s"))
+    root.handlers = [handler]
+    root.setLevel(logging.INFO)
+    for n in saved_http:
+        logging.getLogger(n).setLevel(logging.NOTSET)
+    yield buf
+    root.handlers = saved[1]
+    root.setLevel(saved[0])
+    for n, lvl in saved_http.items():
+        logging.getLogger(n).setLevel(lvl)
+
+
+def test_the_premise_httpx_logs_the_full_url_at_info(stub_url, root_log):
+    """Without the guard the leak is real: this is what the cron's log held."""
+    post_text(stub_url, "x", timeout=5)
+    assert _SECRET in root_log.getvalue()
+
+
+def test_no_url_at_info_after_the_quiet_helper(stub_url, root_log):
+    quiet_http_loggers()
+    delivered, detail = post_text(stub_url, "x", timeout=5)
+    assert delivered is False and detail == "Slack answered 500"
+    assert _SECRET not in root_log.getvalue() and stub_url not in root_log.getvalue()
+    assert _SECRET not in detail
+
+
+def test_the_filter_alone_redacts_the_url_httpx_logs(stub_url, root_log):
+    install_redaction()  # the quiet helper NOT called: the filter is the second guard
+    post_text(stub_url, "x", timeout=5)
+    out = root_log.getvalue()
+    assert _SECRET not in out and REDACTED in out
+
+
+def test_a_connect_failure_is_still_logged_at_warning_and_redacted(refused_url, root_log):
+    quiet_http_loggers()
+    install_redaction()
+    delivered, detail = post_text(refused_url, "x", timeout=5)
+    assert (
+        delivered is False
+        and detail.startswith("could not reach Slack (")
+        and _SECRET not in detail
+    )
+    # the notifier's fail-open warning is the loud line for the failure; it names no URL
+    page.send_page(date(2026, 11, 30), "boom", notifier=SlackNotifier([refused_url]))
+    out = root_log.getvalue()
+    assert "WARNING" in out and "could not reach Slack" in out
+    assert _SECRET not in out
+
+
+def test_a_url_inside_an_exception_traceback_is_redacted(root_log):
+    install_redaction()
+    try:
+        raise httpx.HTTPStatusError(
+            f"Server error '500' for url 'https://hooks.slack.com/services/{_SECRET}'",
+            request=httpx.Request("POST", "https://hooks.slack.com/x"),
+            response=httpx.Response(500),
+        )
+    except httpx.HTTPStatusError:
+        logging.getLogger("some.lib").error("delivery failed", exc_info=True)
+    out = root_log.getvalue()
+    assert "delivery failed" in out and _SECRET not in out and REDACTED in out
+
+
+def test_the_fallback_post_never_carries_the_url(monkeypatch, refused_url, root_log):
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", refused_url)
+    page._fallback_post("🚨 cron 2026-11-30: FAILED - x")
+    out = root_log.getvalue()
+    assert "could not deliver" in out and _SECRET not in out
+
+
+def test_a_non_secret_url_passes_the_filter_unchanged(root_log):
+    install_redaction()
+    line = "fetched https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0001318605 ok"
+    logging.getLogger("ingest").warning("%s", line)
+    assert line in root_log.getvalue() and REDACTED not in root_log.getvalue()
+    assert redact(line) == line
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://hooks.slack.com/services/T01/B02/abc",
+        "https://discord.com/api/webhooks/123/abcdef",
+        "https://hc-ping.com/0a1b2c3d-1111-2222-3333-444455556666/start",
+    ],
+)
+def test_webhook_shapes_are_redacted(url):
+    assert redact(f"POST {url} done") == f"POST {REDACTED} done"
+
+
+def test_install_redaction_is_idempotent(root_log):
+    install_redaction()
+    install_redaction()
+    handler = logging.getLogger().handlers[0]
+    assert sum(isinstance(f, RedactWebhookUrls) for f in handler.filters) == 1
+
+
+def test_main_wires_both_guards(monkeypatch, root_log):
+    """``notify.page.main`` (the cron's entry) leaves httpx quiet and the root handler filtered."""
+    monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
+    monkeypatch.setattr(page, "send_page", lambda *a, **k: True)
+    page.main(["--asof", "2026-11-30", "--reason", "x"])
+    assert logging.getLogger("httpx").level == logging.WARNING
+    assert logging.getLogger("httpcore").level == logging.WARNING

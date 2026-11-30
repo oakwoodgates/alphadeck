@@ -42,8 +42,10 @@ from the tool only.
 4. **Cost and the nightly window.** A cold dashboard read takes 5 to 45 s (`cache: computed`, `compute_ms`; a hit
    shows `cold_compute_ms`); `get_data_flags` without a thesis is slow; `get_triage` recomputes (about 1.5 s).
    `get_extract` SPENDS: up to 3 EDGAR requests (a steward's 4), a user's daily extract allowance unit and, with
-   `thesis`, one LLM call; only when the operator names the company. No prod read 22:15 to 23:30 ET (the nightly
-   pass): run `date -u` first. Each recipe states its budget: stop at it.
+   `thesis`, one LLM call; only when the operator names the company. No prod read 22:15 to 23:30 ET while a pass
+   runs (the nightly pass): run `date -u` first. A hosted reply inside those hours carries `nightly_window` with a
+   `nightly_window_reason`: `true` means a pass is running, scheduled or owed (or unknown): stop. `false` means no
+   pass is scheduled or running tonight (a weekend or a holiday): reading is fine. Each recipe states its budget: stop at it.
 5. **Privacy.** No card name, basket company name or live ticker in a tracked file, a commit, PR text or a shared
    note; a chat reply may name them. Examples here use `Thesis 01` and `TK01`.
 6. **Stale schemas.** A session keeps the schemas it loaded; after a server change (the `initialize` version), start
