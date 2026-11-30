@@ -52,8 +52,7 @@ TODAY: dict[str, tuple[float | None, date, list[str]]] = {
     "HOOD": (None, date(2026, 9, 30), ["no-companyfacts"]),
     "GEMI": (None, date(2026, 9, 30), ["no-companyfacts"]),
     "META": (None, date(2026, 9, 30), ["no-companyfacts"]),
-    # the steward W1 change: DELL's 10-Q states no class's share of earnings, so no value is offered (it was the sum)
-    "DELL": (None, date(2026, 7, 31), ["dual-class", "class-economics-unread"]),
+    "DELL": (635_812_750, date(2026, 7, 31), ["dual-class"]),
     "CEG": (354_307_379, date(2026, 7, 31), ["stale-cover"]),
     "EXC": (1_023_208_142, date(2026, 3, 31), ["stale-cover"]),
     "ENHA": (None, date(2026, 9, 30), ["no-companyfacts"]),
@@ -192,13 +191,12 @@ def test_multi_class_cover_offers_the_inline_sum_dated_by_the_cover(ticker, valu
 
 def test_dell_is_dated_by_its_cover_not_its_period_end():
     """DELL's candidate is dated by the cover's own as-of date, September 1, 2026, not the 2026-07-31 period end. Its
-    10-Q names four classes and states no class's share of earnings (checked on the full document,
-    0001571996-26-000046): no value is offered, every count and their raw sum in the note (rule zero).
-    """
+    10-Q says the classes "share equally in dividends declared or accumulated and have equal participation rights in
+    undistributed earnings": the sum, each class at 1."""
+    assert TODAY["DELL"][:2] == (635_812_750, date(2026, 7, 31))
     sh = _shares("DELL")
-    assert (sh.value, sh.event_date) == (None, date(2026, 9, 1))
-    assert sh.flags == ["dual-class", "class-economics-unread"]
-    assert "raw sum of the classes 635,812,750, not offered" in sh.note
+    assert (sh.value, sh.event_date, sh.flags) == (635_812_750, date(2026, 9, 1), ["dual-class"])
+    assert "share equally in dividends declared or accumulated" in sh.note
     _assert_cover_passage(sh, "DELL", "September 1, 2026", "43,635,221")
 
 

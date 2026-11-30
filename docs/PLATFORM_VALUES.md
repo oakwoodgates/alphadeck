@@ -170,6 +170,9 @@ readers; [EXTRACTOR](EXTRACTOR.md) "Share classes").
 
 - **The evidence is the filing's own words**: the EPS note, the share-capital note, the cover. The company's own
   per-class basic EPS counts as evidence of equal weights when every class has its own figure, equal as reported.
+  A 10-Q that leaves a class undecided is read beside the company's newest 10-K, which usually states the class
+  rights a 10-Q does not repeat: one more document (cache-first, kept forever), only then; a weight from it quotes the
+  10-K's sentence at the 10-K's link, and the note names its accession (`extract_for_security`).
 - **A class the words do not decide gets no weight, and the candidate no value.** The note lists each class, its count
   and the raw sum, marked not offered; the steward enters the count with Correct. Why: a value marked correct that is
   wrong is the worst outcome, and a default weight of 1 was how voting-only stock got summed.

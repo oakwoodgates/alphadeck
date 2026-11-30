@@ -349,6 +349,8 @@ def test_googl_cover_is_applied_when_its_eps_share_base_agrees():
         ("COIN", 264_763_418, date(2026, 10, 22)),
         ("HIMS", 234_412_422, date(2026, 11, 6)),  # Class A + Class V
         ("CRWV", 556_125_724, date(2026, 10, 30)),  # the sum 0.51% under the base
+        # DELL's classes "share equally in dividends declared or accumulated" (its 10-Q); dated by its cover
+        ("DELL", 635_812_750, date(2026, 9, 1)),
         ("CEG", 351_608_504, date(2026, 10, 31)),  # one count, companyfacts behind
         (
             "EXC",
@@ -408,12 +410,11 @@ def test_a_cover_the_eps_base_does_not_confirm_stays_flag(ticker, value, flags):
     assert _kind(sh) == "flag"
 
 
-@pytest.mark.parametrize("ticker, value", [("AMRC", 53_111_375), ("DELL", 635_812_750)])
+@pytest.mark.parametrize("ticker, value", [("AMRC", 53_111_375)])
 def test_a_cover_whose_filing_states_no_class_economics_is_no_longer_applied(ticker, value):
-    """REGRESSION, REPORTED (steward W1, rule zero): AMRC and DELL were applied at the sum of their classes. Neither
-    10-Q states a class's share of earnings (checked on the full documents, 0001628280-26-072337 and
-    0001571996-26-000046), so no class weight is read: no value is offered, the raw sum in the note.
-    """
+    """Steward W1, rule zero: AMRC's 10-Q states no class's share of earnings (checked on the full document,
+    0001628280-26-072337), so from it alone no class weight is read: no value, the raw sum in the note. Its 10-K
+    states them, and the live wrapper reads it (``test_class_economics.py``)."""
     sh = _shares(ticker)
     assert (sh.tier, sh.value, sh.flags) == (
         Tier.FLAG,

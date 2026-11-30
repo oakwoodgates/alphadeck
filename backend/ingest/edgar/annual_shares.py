@@ -309,8 +309,6 @@ _PRINTED_CLASS_RE = re.compile(
 )
 _NOT_A_CLASS_RE = re.compile(r"\bADSs?\b|\bADRs?\b|depositary|preferred|preference|warrant", re.I)
 _COVER_END_RE = re.compile(r"Indicate by check mark", re.I)
-# the two documents are read as one text for class terms, a sentence never running from one into the other
-_NOTES_JOIN = ". \n"
 
 
 def _printed_classes(segment: str) -> list[ce.ShareClass] | None:
@@ -431,7 +429,7 @@ def extract_annual_shares(
     weighting: ce.Weighting | None = None
     economics: list[str] = []
     if classes is not None:
-        words = annual_text if not notes_text else f"{annual_text}{_NOTES_JOIN}{notes_text}"
+        words = annual_text if not notes_text else f"{annual_text}{ce.TEXT_JOIN}{notes_text}"
         weighting, economics = _economics(classes, words, cfg)
         cover_value = weighting.figure
     cover_asof = report_date
@@ -572,7 +570,7 @@ def extract_annual_shares(
         )
     if weighting is not None:
         # the sentences behind each class's weight; one read from ``notes_text`` cites that document
-        cut = len(annual_text) + len(_NOTES_JOIN)
+        cut = len(annual_text) + len(ce.TEXT_JOIN)
         for p in ce.passages(weighting, annual_ref):
             if p.offset is not None and p.offset > len(annual_text) and notes_ref:
                 p = p.model_copy(update={"source_ref": notes_ref, "offset": max(0, p.offset - cut)})

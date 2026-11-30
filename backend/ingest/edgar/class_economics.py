@@ -139,12 +139,14 @@ def class_from_member(
     generic = member is None
     if member is not None:
         local = member.rsplit(":", 1)[-1]
-        if local in _GENERIC_MEMBERS:
-            generic = True
         name = local[: -len("Member")] if local.endswith("Member") else local
         m = _LETTER_IN_RE.search(name)
         letter = m.group(1) if m else None
         words = _norm_words(re.findall(r"[A-Z][a-z]+|[A-Z]+(?![a-z])", name))
+        # the plain common class under the filer's own name ("HeicoCommonStockMember", which HEI's text calls
+        # "Common Stock" beside its "Class A Common Stock"): no letter, no qualifier
+        if local in _GENERIC_MEMBERS or (letter is None and not words and "Common" in name):
+            generic = True
     alias = class_from_phrase(printed) if printed else None
     if alias is not None and (alias.letter is None or alias.letter == letter):
         words = words or alias.words
@@ -190,12 +192,19 @@ def class_from_phrase(phrase: str | None, label: str = "", value: float = 0.0) -
 # ---------------------------------------------------------------------------------------------------------------
 
 _FOREIGN = -1
+# case-insensitive: "Class A Common Stock" (DELL) as well as "class A common stock" (MSTR)
 _TAIL_QUAL = (
-    r"(?:[\s,]+(?:"
+    r"(?i:(?:[\s,]+(?:"
     + _QUAL_RE
-    + r"|convertible|common|ordinary|capital))*(?:\s+(?:shares?|stock|stoc\s?k))?"
+    + r"|convertible|common|ordinary|capital))*(?:\s+(?:shares?|stock|stoc\s?k))?)"
 )
-_LETTER_RE = re.compile(r"\b[Cc]lass\s+([A-Z]\d?)\b" + _TAIL_QUAL)
+_LETTER_RE = re.compile(r"\b(?:[Cc]lass|[Ss]eries)\s+([A-Z]\d?)\b" + _TAIL_QUAL)
+# "Class A, C and D Common Stock" (UHS): one mention per letter, grouped, so a statement about the list is about each
+_LETTER_LIST_RE = re.compile(
+    r"\b(?:[Cc]lass(?:es)?|[Ss]eries)\s+(?P<list>[A-Z]\d?(?:\s*,\s*[A-Z]\d?)*\s*,?\s*(?:and|or)\s+[A-Z]\d?)\b"
+    + _TAIL_QUAL
+)
+_LIST_LETTER_RE = re.compile(r"\b[A-Z]\d?\b")
 _LETTER_SHARE_RE = re.compile(r"(?<![\w-])([A-Z]\d?)(?:-shares?\b|\s+shares\b)")
 _NAMED_RE = re.compile(
     r"\b((?:"
@@ -218,6 +227,7 @@ class _Mention:
     start: int
     end: int
     target: int  # the index of a cover class, or _FOREIGN
+    group: int = -1  # the start of the "Class A, C and D" list it belongs to, -1 for none
 
 
 def _mentions(s: str, classes: tuple[ShareClass, ...]) -> list[_Mention]:
@@ -231,11 +241,21 @@ def _mentions(s: str, classes: tuple[ShareClass, ...]) -> list[_Mention]:
     def blocked(end: int) -> bool:
         return bool(_BLOCKER_RE.match(s[end : end + 30]))
 
-    for m in _LETTER_RE.finditer(s):
+    for m in _LETTER_LIST_RE.finditer(s):
+        taken.append(m.span())
         if blocked(m.end()):
-            taken.append(m.span())
+            continue
+        for x in _LIST_LETTER_RE.finditer(m.group("list")):
+            at = m.start("list") + x.start()
+            out.append(
+                _Mention(at, at + len(x.group(0)), letters.get(x.group(0), _FOREIGN), m.start())
+            )
+    for m in _LETTER_RE.finditer(s):
+        if not free(*m.span()):
             continue
         taken.append(m.span())
+        if blocked(m.end()):
+            continue
         out.append(_Mention(m.start(), m.end(), letters.get(m.group(1), _FOREIGN)))
     for m in _LETTER_SHARE_RE.finditer(s):
         if m.group(1) in letters and free(*m.span()):
@@ -256,6 +276,11 @@ def _mentions(s: str, classes: tuple[ShareClass, ...]) -> list[_Mention]:
                 taken.append(m.span())
                 out.append(_Mention(m.start(), m.end(), generic[0]))
     return sorted(out, key=lambda x: x.start)
+
+
+def _members(ms: list[_Mention], m: _Mention) -> list[_Mention]:
+    """``m`` with the rest of its "Class A, C and D" list."""
+    return [x for x in ms if x.group == m.group] if m.group >= 0 else [m]
 
 
 def _named_target(words: frozenset[str], classes: tuple[ShareClass, ...]) -> int:
@@ -302,7 +327,8 @@ _ZERO_RE = re.compile(
     re.I,
 )
 _EQUAL_RE = re.compile(
-    r"\bshare (?:equally|ratably)\b|\bparticipate (?:equally|ratably)\b|\bpari passu\b|\brank equally\b"
+    r"\bshare (?:equally|ratably)\b|\bparticipate (?:equally|ratably)\b|\bpari passu\b|\branks? equally\b"
+    r"|\bequal rights with respect to (?:dividends|liquidation)\b"
     r"|\bidentical\b|\b(?:the )?same (?:rights|economic rights|dividend rights)\b"
     r"|\b(?:substantially )?(?:similar|equal|equivalent) (?:dividend and other )?economic rights\b",
     re.I,
@@ -329,7 +355,10 @@ _CONVERT_TAIL_RE = re.compile(
 _BASIS_RE = re.compile(
     r"\bon an? (\d[\d,]*)\s*(?::|-for-|\s+for\s+)\s*(?:1|one)\b(?:\s+basis)?", re.I
 )
-_ONE_FOR_ONE_RE = re.compile(r"\b(?:share-for-share|one-for-one|1-for-1|1:1)\b", re.I)
+# "share for share" (CMCSA, UHS) and "one-to-one" (DELL) are the same 1:1
+_ONE_FOR_ONE_RE = re.compile(
+    r"\b(?:share[- ]for[- ]share|one[- ](?:for|to)[- ]one|1[- ](?:for|to)[- ]1|1:1)\b", re.I
+)
 # a conversion that is an Up-C exchange (a unit paired with voting stock), never a ratio
 _UPC_RE = re.compile(
     r"\bunits?\b|\bLLC\b|\bL\.?P\.?\b|partnership|together with|paired|exchangeco", re.I
@@ -466,25 +495,33 @@ def _read(
         zeros = list(_ZERO_RE.finditer(sent))
         for z in zeros:
             subj = _zero_subject(sent, ms, z)
-            if subj is not None and subj.target != _FOREIGN:
-                zero.setdefault(subj.target, []).append(
-                    _ev(text, s, e, s + z.start(), s + z.end(), z.group(0))
-                )
+            for one in _members(ms, subj) if subj is not None else []:
+                if one.target != _FOREIGN:
+                    zero.setdefault(one.target, []).append(
+                        _ev(text, s, e, s + z.start(), s + z.end(), z.group(0))
+                    )
         if not zeros and not _AS_CONVERTED_RE.search(sent):
             for q in _EQUAL_RE.finditer(sent):
                 if not _ECON_RE.search(sent):
                     break
                 idx = _equal_classes(sent, ms, q)
-                if idx is None and _GENERIC_SUBJECT_RE.search(sent[: q.start()]):
-                    # "The rights are identical, including liquidation and dividend rights" (HIMS): the classes are
-                    # named in the sentence before
-                    ps, _ = _sentence(text, max(s - 2, 0), max(s - 2, 0))
-                    prev = _mentions(text[ps:s], classes)
-                    idx = sorted({m.target for m in prev if m.target != _FOREIGN})
+                if (idx is None or len(idx) < 2) and _GENERIC_SUBJECT_RE.search(sent[: q.start()]):
+                    # the subject is the classes in general: "The rights are identical, including liquidation and
+                    # dividend rights" (HIMS), "The Company has two classes of common stock that are virtually
+                    # identical in all economic respects" (HEI): the classes named before it in this sentence, else
+                    # in the sentence before
+                    named = {m.target for m in ms if m.end <= q.start() and m.target != _FOREIGN}
+                    if len(named) < 2:
+                        ps, _ = _sentence(text, max(s - 2, 0), max(s - 2, 0))
+                        prev = _mentions(text[ps:s], classes)
+                        named |= {m.target for m in prev if m.target != _FOREIGN}
+                    idx = sorted(named)
                 if idx is not None and len(idx) >= 2:
                     ev = _ev(text, s, e, s + q.start(), s + q.end(), q.group(0))
                     edges.extend(_Edge(a, idx[0], 1.0, "equal", ev) for a in idx[1:])
-                break
+                    break
+                # else the sentence's next equal phrase may name its classes ("has the same rights, powers ... and
+                # ranks equally in all matters with the Class A Common Stock", LEU)
         for f in _FRACTION_RE.finditer(sent):
             subj, ref = _before(ms, f.start()), _after(ms, f.end())
             if subj and ref and _FOREIGN not in (subj.target, ref.target):
@@ -504,7 +541,11 @@ def _read(
                 if got is not None:
                     subj, ref, k = got
                     ev = _ev(text, s, e, s + c.start(), s + c.end(), c.group(0))
-                    edges.append(_Edge(subj, ref, k, "converted", ev))
+                    edges.extend(
+                        _Edge(one.target, ref, k, "converted", ev)
+                        for one in _members(ms, subj)
+                        if one.target != _FOREIGN
+                    )
     return zero, [x for x in edges if x.a != x.b]
 
 
@@ -515,7 +556,7 @@ def _read(
 # sentence, where only Class A is "entitled to share ratably").
 _JOIN_RE = re.compile(r"^[\s,]*(?:(?:and|or|&)\s+)?(?:(?:the|our|holders of)\s+)*$", re.I)
 _COMPARED_RE = re.compile(
-    r"^[^.;]{0,60}?\b(?:as|to|with)\s+(?:(?:that|those) of\s+)?(?:(?:the|our|other|holders of)\s+)*",
+    r"^[^.;]{0,60}?\b(?:as|to|with)\s+(?:(?:that|those) of\s+)?(?:(?:the|our|other|each|holders? of)\s+)*",
     re.I,
 )
 
@@ -582,7 +623,8 @@ def _zero_subject(sent: str, ms: list[_Mention], z: re.Match[str]) -> _Mention |
         if inside:
             # two different classes named before the statement in its clause: which one it is about is not read
             # (QNT: "Each share of Class B ... for ... one share of Class A common stock and has no economic rights")
-            return inside[0] if len({m.target for m in inside}) == 1 else None
+            units = {("g", m.group) if m.group >= 0 else ("t", m.target) for m in inside}
+            return inside[0] if len(units) == 1 else None
     return _after(ms, z.end())
 
 
@@ -592,7 +634,9 @@ _EACH_N_RE = re.compile(
 )
 
 
-def _conversion(sent: str, c: re.Match[str], ms: list[_Mention]) -> tuple[int, int, float] | None:
+def _conversion(
+    sent: str, c: re.Match[str], ms: list[_Mention]
+) -> tuple[_Mention, int, float] | None:
     """(subject, target, ratio) of "<subject> ... convertible into N <target>", "... to <target> on a N:1 basis" or
     "... into <target> on a one-for-one basis"; None when the sentence does not say all three."""
     subj = _before(ms, c.start())
@@ -613,18 +657,20 @@ def _conversion(sent: str, c: re.Match[str], ms: list[_Mention]) -> tuple[int, i
         if k and ref and ref.start - (c.end() + tail.end()) <= 25 and ref.target != _FOREIGN:
             gap = sent[c.end() + tail.end() : ref.start]
             if not re.search(r"million|billion|%|\$", gap, re.I):
-                return subj.target, ref.target, k
+                return subj, ref.target, k
     basis = _BASIS_RE.search(rest)
     one = _ONE_FOR_ONE_RE.search(rest)
     for hit, k in ((basis, None), (one, 1.0)):
         if hit is None:
             continue
+        # the target is the first class after the verb, before the basis ("convertible to Class A shares on a 100:1
+        # basis", TRLV) or after it ("convertible, share for share, into Class A common stock", CMCSA)
         ref = _after(ms, c.end())
-        if ref is None or ref.target == _FOREIGN or ref.start > c.end() + hit.start():
+        if ref is None or ref.target == _FOREIGN or ref.start > c.end() + len(rest):
             continue
         ratio = k if k is not None else parse_number(hit.group(1))
         if ratio:
-            return subj.target, ref.target, ratio / each
+            return subj, ref.target, ratio / each
     return None
 
 
@@ -758,6 +804,9 @@ def _solve(comp: list[int], edges: list[_Edge]) -> tuple[dict[int, float], set[i
 # ---------------------------------------------------------------------------------------------------------------
 
 _QUOTE = 420
+# Two documents read as one text for class terms (a filing and its annual report or exhibit): a sentence never
+# runs from one into the other.
+TEXT_JOIN = ". \n"
 
 
 def _q(ev: Evidence) -> str:
@@ -838,6 +887,7 @@ __all__ = [
     "NUMBER_WORDS",
     "ClassWeight",
     "Evidence",
+    "TEXT_JOIN",
     "ShareClass",
     "Weighting",
     "class_from_member",
