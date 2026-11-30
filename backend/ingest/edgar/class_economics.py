@@ -29,7 +29,7 @@ Pure and deterministic: regular expressions over the cleaned filing text (``conv
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import LocatedPassage
@@ -369,7 +369,6 @@ class ClassWeight:
 @dataclass(frozen=True)
 class Weighting:
     classes: tuple[ClassWeight, ...]
-    notes: tuple[str, ...] = field(default=())
 
     @property
     def raw(self) -> float:
