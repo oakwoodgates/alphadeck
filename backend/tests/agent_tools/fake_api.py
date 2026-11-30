@@ -193,7 +193,12 @@ def _auth_me(api: FakeApi, query: dict[str, str]):
         api.me_role is None
     ):  # the default: no login door, so a stdio server stays the plain principal
         return None
-    return 200, {"id": "00000000-0000-0000-0000-00000000fa4e", "role": api.me_role}
+    body = {"id": "00000000-0000-0000-0000-00000000fa4e", "role": api.me_role}
+    if (
+        api.me_account_role is not None
+    ):  # a read-only token's own account role (the API's `account_role`)
+        body["account_role"] = api.me_account_role
+    return 200, body
 
 
 def _admin(api: FakeApi, query: dict[str, str], build: Callable[[], dict]):
@@ -328,6 +333,7 @@ class FakeApi:
         runs_disabled: bool = False,
         steward: bool = True,
         me_role: str | None = None,
+        me_account_role: str | None = None,
         splits: dict | None = None,
         status: dict | None = None,
         queue: list[dict] | None = None,
@@ -343,6 +349,7 @@ class FakeApi:
     ) -> None:
         # GET /auth/me answers this role (None = 404): what a stdio server learns its scopes from
         self.me_role = me_role
+        self.me_account_role = me_account_role
         # the caller is a super admin: /admin/* answers 403 "stewards only" otherwise
         self.steward = steward
         self.splits = splits  # the GET /admin/splits payload (default: afx.splits())

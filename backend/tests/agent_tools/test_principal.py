@@ -484,3 +484,60 @@ def test_the_stdio_principal_of_a_read_only_token_follows_its_capped_role(role, 
     names = set(_listing(principal))
     assert names - TOOLS == (STEWARD_TOOLS if "steward" in scopes else set())
     assert TOOLS <= names
+
+
+# --- W8 M1: a steward account on a read-only token says why the Admin tools are missing -----------------------
+
+
+def _stdio(body):
+    async def go():
+        client = ApiClient("http://127.0.0.1:8001", transport=_me_transport(200, body))
+        try:
+            return await server_mod.stdio_principal(client)
+        finally:
+            await client.aclose()
+
+    return asyncio.run(go())
+
+
+def test_a_steward_account_on_a_read_only_token_logs_why_the_admin_tools_are_hidden(caplog):
+    server_mod._HIDDEN_STEWARD[0] = False
+    body = {
+        "id": "s-1",
+        "role": "user",
+        "account_role": "super_admin",
+        "token": {"principal": "token", "scopes": ["read"]},
+    }
+    with caplog.at_level("WARNING", logger="agent_tools"):
+        principal = _stdio(body)
+    assert principal.scopes == frozenset({"read"})  # nothing is granted: it is only explained
+    assert "lacks the steward scope" in caplog.text and "s-1" not in caplog.text
+    assert server_mod._HIDDEN_STEWARD[0] is True
+    server_mod._HIDDEN_STEWARD[0] = False
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"id": "u", "role": "user", "account_role": "user"},  # a plain user
+        {"id": "u", "role": "user"},  # an API older than account_role
+        {
+            "id": "s",
+            "role": "super_admin",
+            "account_role": "super_admin",
+        },  # a steward with the scope
+    ],
+)
+def test_no_warning_when_nothing_is_hidden(body, caplog):
+    server_mod._HIDDEN_STEWARD[0] = False
+    with caplog.at_level("WARNING", logger="agent_tools"):
+        _stdio(body)
+    assert "steward scope" not in caplog.text and server_mod._HIDDEN_STEWARD[0] is False
+
+
+def test_the_instructions_carry_the_hosted_sentence_only_on_the_hosted_build():
+    from agent_tools.principal import HIDDEN_NOTE, HOSTED_NOTE
+
+    stdio = server_mod.build_server(lambda: _client())
+    assert stdio.instructions == server_mod.INSTRUCTIONS  # a plain stdio caller's text is unchanged
+    assert "Settings > Agents" in HIDDEN_NOTE and "steward scope" in HOSTED_NOTE

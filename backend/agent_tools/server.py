@@ -40,11 +40,15 @@ from .errors import ToolFailure, compact
 from .principal import (
     CURRENT_PRINCIPAL,
     DEFAULT_PRINCIPAL,
+    HIDDEN_NOTE,
+    HIDDEN_WARNING,
+    HOSTED_NOTE,
     KNOWN_SCOPES,
     READ,
     STEWARD,
     Principal,
     scopes_for_role,
+    steward_hidden,
 )
 from .principal import current as current_principal
 from .prompt_args import PROMPT_NAMES, PROMPT_SCOPES, PROMPTS, PromptSpec, bind_values
@@ -539,7 +543,10 @@ def build_server(
     extra: dict[str, Any] = {}
     if auth is not None:
         extra = {"auth": auth, "token_verifier": token_verifier}
-    server = AlphaDeckServer(name=NAME, version=VERSION, instructions=INSTRUCTIONS, **extra)
+    # hosted (``auth`` given) serves many callers: it carries the fixed steward-scope sentence; stdio adds the
+    # per-caller line in ``_serve`` once it knows who the token is
+    instructions = INSTRUCTIONS + (HOSTED_NOTE if auth is not None else "")
+    server = AlphaDeckServer(name=NAME, version=VERSION, instructions=instructions, **extra)
     server.trace = trace
 
     def tool(name: str, description: str, *, scope: str = READ):
@@ -1693,6 +1700,10 @@ def build_server(
     return server
 
 
+# set by ``stdio_principal`` when the stdio token's account is a steward but the token is read-only
+_HIDDEN_STEWARD = [False]
+
+
 async def stdio_principal(client: ApiClient) -> Principal:
     """The stdio caller's principal, from ``GET /auth/me`` with the server's token: its role's scopes. Any failure
     (no token, the API down, the system token) is the plain default, logged by its failure code only; the tools then
@@ -1704,6 +1715,9 @@ async def stdio_principal(client: ApiClient) -> Principal:
         return DEFAULT_PRINCIPAL
     if not isinstance(me, dict):
         return DEFAULT_PRINCIPAL
+    if steward_hidden(me):
+        log.warning(HIDDEN_WARNING)
+        _HIDDEN_STEWARD[0] = True
     subject = me.get("id")
     return Principal(
         scopes_for_role(me.get("role")),
@@ -1715,6 +1729,8 @@ async def stdio_principal(client: ApiClient) -> Principal:
 async def _serve(server: AlphaDeckServer, client: ApiClient) -> None:
     try:
         CURRENT_PRINCIPAL.set(await stdio_principal(client))
+        if _HIDDEN_STEWARD[0]:
+            server._lowlevel_server.instructions = INSTRUCTIONS + HIDDEN_NOTE
         await server.run_stdio_async()
     finally:
         await client.aclose()

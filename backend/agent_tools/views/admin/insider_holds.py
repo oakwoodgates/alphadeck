@@ -54,6 +54,7 @@ BRIEF_KEYS = (
     "period_of_report_as_filed",
     "signature_date_as_filed",
     "filed",
+    "accepted",
     "market_date",
     "suggested_date",
     "agrees",

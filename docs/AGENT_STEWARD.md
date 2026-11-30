@@ -1,0 +1,52 @@
+# Agent steward tools
+
+The steward's side of the MCP server ([AGENT_TOOLS](AGENT_TOOLS.md)): the five Admin read tools, the five review
+recipes and how a steward connects. Everything here is read-only; every action is the steward's click on the Admin page.
+
+**Admin reads.** The steward's five tools read one Admin panel each, live and undated, over the panel's own GET
+(`views/admin/`): `get_splits` (Admin > Splits; `section=unplaced` pages the split filings the list could not place,
+each with the listed split it most likely concerns; `called_off` names the filings that call a listed split off),
+`get_admin_status`, `get_shared_facts` (Admin > Shared facts:
+the queue — optionally narrowed by `section` (`user_flags`, `cash_burn`, `shares_outstanding`) or `flag` (an
+extractor flag slug or `newer-filing`; refused on `user_flags` and `company`) — and `section=company` with `t` for
+the company page, `fact` narrowing it to one value),
+`get_insider_holds` (Admin > Held insider rows, bucketed as the panel is; `section=one` with `t` reads a ticker's
+rows in full) and `get_admin_onboarding` (Admin > Onboarding, failed names first: `get_onboarding`'s view of the
+whole queue). Each view copies the API's values and its order, cuts a long string with its full length beside it and
+pages by `cursor`. The queue is paged by the API, so its `cursor` is the API's `offset`, `pen` (`after`, `only`,
+`exclude`) is passed through on all queue reads (refused on `section=company`), and `section_counts` and `flag_counts`
+(counting non-pen-only companies across the whole queue) ride the reply when present; a company page steps down to
+shorter lists and excerpts until it fits, else answers
+`output_too_large` naming `fact`. A user's email is never shown. A tool reads only: an approval, a fix, a
+dismissal, an added split, a held row's date and an onboarding Retry stay on the panel. The Insider amendments panel
+has no tool: its GET returns every Form 4/A with its evidence (measured on dev: 18.8 to 38 s and 29 MB), so the owed
+amendments are read on the panel.
+
+**A steward on a read-only token.** The gate caps that token's `role` to `user`, so `/auth/me` also reports
+`account_role`, the account's own role. When `account_role` is `super_admin` and the connection lacks `steward`, the
+stdio server logs one warning, adds a line to its instructions saying the Admin tools are hidden and how to fix it,
+and the hosted endpoint logs the same warning per request and carries one fixed sentence in its instructions. Nothing
+is granted: the fix is a token minted in Settings > Agents while signed in as the steward (a token never gains a
+scope after it is minted), or the hosted connector below. The hosted steward connector is
+`claude mcp add --transport http --scope user alphadeck-steward <origin>/mcp` (for the local prod stack
+`http://localhost:8080/mcp`), then `/mcp` to sign in as the steward with OAuth and grant `read steward`. Builder
+agents deny `mcp__alphadeck-steward__*`, as they deny `alphadeck-prod`. Nothing under `agent_tools/` names a tenant: the API scopes every read to the token's workspace.
+
+**The steward's reviews.** The five steward prompts read the Admin panels through the steward tools. Each item they
+report says what waits, the evidence read, an "Agent suggestion:" naming one of the panel's own buttons and a
+"Where:" naming the Admin location. A suggestion is the model's and nothing applies it (invariant 10); a figure,
+date, symbol or CIK is never the model's. No tool reads the Insider amendments panel, so `admin-triage` and
+`insider-review` name it as read by hand. `test_card_data_check.py` bars the word "ratify" from every prompt file;
+each prompt has a call-plan test.
+
+`facts-review` has two modes. With no `section` or `flag` it reads the queue and at most three companies. With either
+(the queue's own filters) it is the pattern mode: it pages the whole set by `next_cursor`, reads a company page only
+for a cell the queue row leaves empty, and returns one table (ticker, action, value, date, source, arithmetic) with
+the rows read against the total. It may propose a figure, never as the filing's: a proposal carries the figure, the
+accession, one quoted line and the arithmetic, names its two independent sources that agree or says "one source
+only: ... not confirmed", and is applied only by the steward's click on the company page. `insider-review` follows
+`next_cursor` to the end (the owed row carries `accepted`, the time the rule judges against). `admin-triage` maps
+each `attention` line of the status reply: the tape cross-check and missing closes go to `price-feed-review`; the
+company-list refresh's conflicts have no tool, recipe or panel, and it says so. The onboarding reply's
+`counts_note` says a parked name (no live basket holds it) is never "stalled" and that `parked` overlaps
+`queued` and `in_progress`.

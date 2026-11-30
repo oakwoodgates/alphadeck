@@ -25,8 +25,10 @@ from tests.agent_tools.steward_prompts import (  # noqa: E402
 )
 
 NAME = "insider-review"
-MAX_CALLS = 4  # the held rows + the owed bucket's next page + at most 2 tickers read in full
-MAX_CHARS = 32_000  # four replies at the 8,000-character reply budget
+MAX_CALLS = (
+    10  # the held rows + the owed bucket's pages to the end + at most 2 tickers read in full
+)
+MAX_CHARS = 64_000  # the recipe's budget (a real owed list of 16 rows is 3 pages)
 
 
 def _run_the_plan(arguments: dict[str, str]):
@@ -39,10 +41,12 @@ def _run_the_plan(arguments: dict[str, str]):
         read = reader(session, spent)
         default = await read("get_insider_holds")  # 1
         rest = None
-        if default["next_cursor"] is not None:  # the default reply was cut
-            rest = await read(  # 2
-                "get_insider_holds", section="owed", cursor=default["next_cursor"]
-            )
+        cursor = default["next_cursor"]
+        pages = [default]
+        while cursor is not None:  # the recipe follows next_cursor to the end
+            rest = await read("get_insider_holds", section="owed", cursor=cursor)
+            pages.append(rest)
+            cursor = rest["next_cursor"]
         # at most 2 tickers: the named one first, then the first owed rows'
         tickers = [arguments["t"]] if "t" in arguments else []
         for row in default["owed"]:
@@ -56,10 +60,10 @@ def _run_the_plan(arguments: dict[str, str]):
     return (*run_in_process(api, steps), spent)
 
 
-def test_the_insider_review_call_plan_costs_at_most_four_calls_and_32000_characters():
+def test_the_insider_review_call_plan_costs_at_most_ten_calls_and_64000_characters():
     listed, prompt, default, rest, ones, spent = _run_the_plan({})
     assert NAME in listed
-    assert tools_called(spent) == ["get_insider_holds"] * 4
+    assert set(tools_called(spent)) == {"get_insider_holds"}
     check_the_spend(spent, calls=MAX_CALLS, chars=MAX_CHARS)
     print("insider-review cost:", len(spent), "calls,", sum(n for _, n in spent), "chars", spent)
     check_the_prompt(NAME, prompt, tool="get_insider_holds", calls=MAX_CALLS, chars=MAX_CHARS)
@@ -72,6 +76,9 @@ def test_the_insider_review_call_plan_costs_at_most_four_calls_and_32000_charact
         rest["owed"][0]["hold_id"] != default["owed"][0]["hold_id"]
     )  # the next page, not the first again
     row = default["owed"][0]
+    assert (
+        row["accepted"] == "2026-11-02T21:30:00Z"
+    )  # the time the rule judges against rides the owed row
     assert row["accession"] and row["filing_url"].startswith("https://www.sec.gov/")
     assert (row["date_as_filed"], row["period_of_report_as_filed"]) == ("10/31/2027", "10/31/2026")
     assert row["signature_date_as_filed"] == "11/02/2026" and row["market_date"] == "2026-11-02"
@@ -90,6 +97,12 @@ def test_a_named_ticker_is_read_in_full_first():
     assert prompt.startswith("Insider review, starting with TK05: ") and "{{" not in prompt
     assert [o["t"] for o in ones] == ["TK05", "TK01"]  # the named one, then the first owed row's
     check_the_spend(spent, calls=MAX_CALLS, chars=MAX_CHARS)
+
+
+def test_the_recipe_follows_the_cursor_to_the_end_and_names_accepted():
+    text = prompt_file(NAME)
+    assert "repeated until next_cursor is null" in text and "accepted" in text
+    assert "once, only when step 1 was cut" not in text
 
 
 def test_the_prompt_reads_held_rows_only_and_names_the_amendments_as_manual():

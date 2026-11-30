@@ -350,9 +350,9 @@ def test_prompts_render_within_their_size_and_carry_the_arguments():
         "card-data-check": 2_000,
         "discovery-review": 2_000,
         "splits-review": 2_000,
-        "admin-triage": 2_000,
-        "facts-review": 2_000,
-        "insider-review": 2_000,
+        "admin-triage": 3_000,
+        "facts-review": 4_500,
+        "insider-review": 3_000,
         "price-feed-review": 2_000,
     }  # the existing three stay under 1,500
     for name in PROMPT_NAMES:

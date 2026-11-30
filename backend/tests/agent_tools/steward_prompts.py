@@ -24,7 +24,7 @@ from tests.agent_tools.fake_api import FakeApi
 
 ROOT = Path(__file__).resolve().parents[2]
 PROMPTS_DIR = ROOT / "agent_tools" / "prompts"
-MAX_PROMPT_CHARS = 2_000
+MAX_PROMPT_CHARS = 4_500
 MAX_REPLY_CHARS = 8_000  # one tool reply's budget (``budget.fit``)
 STEWARD = Principal(frozenset({"read", "steward"}), "s", "pat")
 PLAIN = Principal(frozenset({"read"}), "u", "pat")

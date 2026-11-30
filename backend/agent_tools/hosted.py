@@ -40,7 +40,9 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
+from starlette.datastructures import Headers
 from starlette.middleware.authentication import AuthenticationMiddleware
+from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -48,7 +50,15 @@ from domain.trading_days import parse_run_at
 
 from .client import DEFAULT_TIMEOUT_S, ApiClient
 from .errors import ToolFailure
-from .principal import CURRENT_PRINCIPAL, READ, STEWARD, Principal, scopes_for_role
+from .principal import (
+    CURRENT_PRINCIPAL,
+    HIDDEN_WARNING,
+    READ,
+    STEWARD,
+    Principal,
+    scopes_for_role,
+    steward_hidden,
+)
 from .server import AlphaDeckServer, build_server, track
 from .window import NO_NOTE, NightlyProbes, NightlyState, in_nightly_window, nightly_state
 
@@ -74,6 +84,44 @@ def allowed_hosts(origin: str) -> list[str]:
     if ":" in host:  # an IPv6 literal travels bracketed in a Host header
         host = f"[{host}]"
     return [host, f"{host}:*"]
+
+
+def host_allowed(host: str | None, allowed: list[str]) -> bool:
+    """The SDK's own Host rule (``TransportSecurityMiddleware._validate_host``): an exact value, or ``base:*`` as
+    ``base:`` plus any port."""
+    if not host:
+        return False
+    return host in allowed or any(a.endswith(":*") and host.startswith(a[:-1]) for a in allowed)
+
+
+class _HostGuard:
+    """Answers a request whose ``Host`` the transport would refuse with a JSON body that names the origin the
+    endpoint serves, instead of the SDK's bare "Invalid Host header". Same rule, same status (421); a request it
+    passes is checked again, unchanged, by the SDK."""
+
+    def __init__(self, app: ASGIApp, *, origin: str, connector: str) -> None:
+        self.app = app
+        self.allowed = allowed_hosts(origin)
+        self.origin = origin
+        self.connector = connector
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            host = Headers(scope=scope).get("host")
+            if not host_allowed(host, self.allowed):
+                log.warning("host: refused Host %r; the endpoint serves %s", host, self.origin)
+                body = {
+                    "error": "invalid_host",
+                    "detail": (
+                        f"This MCP endpoint answers only on its own origin, {self.origin}. Connect to "
+                        f"{self.connector} (the Host header must be one of {', '.join(self.allowed)})."
+                    ),
+                    "origin": self.origin,
+                    "connector_url": self.connector,
+                }
+                await JSONResponse(body, status_code=421)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 class MeVerifier:
@@ -104,6 +152,10 @@ class MeVerifier:
             try:
                 me = response.json()
                 info = me.get("token") or {}
+                if steward_hidden(
+                    me
+                ):  # the account is a steward, this bearer is not granted steward
+                    log.warning(HIDDEN_WARNING)
                 if info.get("principal") == "oauth":
                     # an app connected through the OAuth sign-in: its own client id and the scopes the user
                     # granted it (the gate already capped the role by them)
@@ -288,6 +340,7 @@ def build_hosted(
         ),
         backend=BearerAuthBackend(verifier, resource_server_url=AnyHttpUrl(resource_url)),
     )
+    endpoint = _HostGuard(endpoint, origin=public_origin, connector=resource_url)
     routes = [
         Route(MCP_PATH, endpoint=endpoint, methods=["GET", "POST", "DELETE"]),
         *create_protected_resource_routes(
