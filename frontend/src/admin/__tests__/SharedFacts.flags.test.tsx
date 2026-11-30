@@ -192,10 +192,11 @@ describe("the queue cards: User flags card", () => {
     renderCard();
     const ufCard = screen.getByTestId("sf-section-user-flags");
     const r = within(ufCard).getByTestId("sf-row");
-    expect(within(r).getByText("T7")).toBeInTheDocument();
+    expect(within(r).getByRole("link", { name: "T7" })).toBeInTheDocument();
+    expect(within(r).getByRole("link", { name: "Company 7" })).toBeInTheDocument();
     expect(r).toHaveTextContent("2 open flags");
     expect(within(ufCard).getByTestId("sf-section-user-flags-count")).toHaveTextContent("1 owed");
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(r).getByRole("link"));
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(r).getByRole("link", { name: "T7" }));
     expect(screen.getByTestId("where")).toHaveTextContent(`/admin/facts/${ID(7)}`);
   });
 

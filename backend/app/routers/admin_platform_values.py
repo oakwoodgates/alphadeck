@@ -99,6 +99,14 @@ QUEUE_LIMIT_MAX = 200
 QUEUE_OFFSET_MAX = 100_000
 NO_CARDS = CardCount(cards=0, pen_only=False)
 QueueSection = Literal["all", "user_flags", "cash_burn", "shares_outstanding"]
+QueueSort = Literal["cards", "ticker", "name", "waiting"]
+QueueOrder = Literal["asc", "desc"]
+_QUEUE_SORT_DEFAULT: dict[QueueSort, QueueOrder] = {
+    "cards": "desc",
+    "ticker": "asc",
+    "name": "asc",
+    "waiting": "desc",
+}
 # the queue's pseudo-flag: a newer filing waits beside the value shown (not an extractor flag)
 NEWER_FILING_FLAG = "newer-filing"
 ATTEMPTS_SHOWN = 10  # the company read's recent extraction attempts
@@ -947,16 +955,77 @@ def _queue_rows(conn: psycopg.Connection) -> list[_QueueRow]:
     return rows
 
 
+class _Desc:
+    """Reverse-order wrapper for sort keys so one tuple key handles mixed asc/desc fields."""
+
+    __slots__ = ("value",)
+
+    def __init__(self, value: Any) -> None:
+        self.value = value
+
+    def __lt__(self, other: _Desc) -> bool:
+        return other.value < self.value
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _Desc) and self.value == other.value
+
+
+def _queue_sort_key(
+    row: _QueueRow,
+    cards: CardCount,
+    since: datetime,
+    *,
+    sort: QueueSort,
+    order: QueueOrder,
+) -> tuple[Any, ...]:
+    """The queue's sort key: pen-only companies always last; then ``sort`` in ``order`` (blanks/nulls last for
+    ``ticker`` and ``name``; ``waiting`` ``desc`` = longest wait = oldest ``since`` first); then deterministic
+    tie-breakers ending in the security id."""
+    sid = str(row.security_id)
+    if sort == "cards":
+        return (cards.pen_only, -cards.cards if order == "desc" else cards.cards, since, sid)
+    if sort == "ticker":
+        ticker = (row.ticker or "").strip().upper()
+        return (
+            cards.pen_only,
+            not ticker,
+            _Desc(ticker) if order == "desc" else ticker,
+            -cards.cards,
+            since,
+            sid,
+        )
+    if sort == "name":
+        name = (row.name or "").strip().lower()
+        ticker = (row.ticker or "").strip().upper()
+        return (
+            cards.pen_only,
+            not name,
+            _Desc(name) if order == "desc" else name,
+            not ticker,
+            ticker,
+            sid,
+        )
+    # sort == "waiting": desc = longest wait (oldest since) first; asc = shortest wait (newest since) first
+    return (
+        cards.pen_only,
+        since if order == "desc" else _Desc(since),
+        -cards.cards,
+        sid,
+    )
+
+
 def _queue_order(
-    companies: list[_QueueRow], counts: Mapping[UUID, CardCount]
-) -> list[tuple[_QueueRow, CardCount]]:
-    """The queue's order (approved B3 (a), B5 (a); unchanged by W5c's flags, the W5 plan's Q6): pen-only companies
-    last; then most cards first; then the longest wait first (a candidate's or an open user flag's, whichever is
-    older); then the id, so the order is total. A company on no live card counts 0 cards, not pen-only: it sorts
-    just before the pen-only block (a user may flag a company held only on an archived card)."""
-    rows = [(c, counts.get(c.security_id, NO_CARDS)) for c in companies]
-    rows.sort(key=lambda r: (r[1].pen_only, -r[1].cards, r[0].waiting_since, str(r[0].security_id)))
-    return rows
+    rows: list[tuple[_QueueRow, CardCount, datetime]],
+    *,
+    sort: QueueSort = "cards",
+    order: QueueOrder | None = None,
+) -> list[tuple[_QueueRow, CardCount, datetime]]:
+    """Order queue rows: pen-only companies last (B5 (a)), then ``sort`` in ``order`` (or the sort's natural
+    default: ``cards`` desc, ``waiting`` desc = longest wait first, ``ticker`` asc, ``name`` asc), then total
+    tie-breakers ending in the security id. A company on no live card counts 0 cards, not pen-only.
+    """
+    resolved = order or _QUEUE_SORT_DEFAULT[sort]
+    return sorted(rows, key=lambda t: _queue_sort_key(t[0], t[1], t[2], sort=sort, order=resolved))
 
 
 def _has_flag(item: state.AwaitingItem | None, flag: str) -> bool:
@@ -1050,21 +1119,25 @@ def list_queue(
     pen: Literal["after", "only", "exclude"] = Query("after"),
     section: QueueSection = Query("all"),
     flag: str | None = Query(None, min_length=1, max_length=64, pattern=r"^[a-z0-9-]+$"),
+    sort: QueueSort = Query("cards"),
+    order: QueueOrder | None = Query(None),
     conn: psycopg.Connection = Depends(get_conn),
 ) -> PlatformQueueOut:
     """THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open
     flagged candidates as ``/awaiting``) or with an open user flag (``open_flags``, a number only; W5c), with how
-    many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen last,
-    then most cards first, then the longest wait first (the oldest waiting candidate or open user flag). ``pen``:
-    ``after`` (default) lists the pen-only companies after the rest, ``only`` lists only them, ``exclude`` leaves
-    them out. ``section``: ``all`` (default) every company, or only those waiting on ``user_flags``, ``cash_burn``
-    or ``shares_outstanding``; a company waiting on two sections is in both, and its ``waiting_since`` (and the
-    wait that orders it) is that section's own. ``flag``: only the companies whose waiting value in the section
-    carries that flag slug (``newer-filing`` = a newer filing waits beside the value shown); not with
-    ``user_flags``. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and
-    ``pen_only_total`` count every company in the section and flag, whatever the page and ``pen``.
-    ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the whole queue. **422** a
-    parameter out of bounds, or ``flag`` with ``section=user_flags``. Read-only."""
+    many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always
+    last; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;
+    omitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait
+    first, ``ticker`` / ``name`` asc with blanks last). ``pen``: ``after`` (default) lists the pen-only companies
+    after the rest, ``only`` lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every
+    company, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on
+    two sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.
+    ``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a
+    newer filing waits beside the value shown); not with ``user_flags``. ``offset`` / ``limit`` cut the page
+    (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and
+    flag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a
+    pen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.
+    Read-only."""
     if section == "user_flags" and flag is not None:
         raise RequestValidationError(
             [
@@ -1078,15 +1151,18 @@ def list_queue(
     try:
         companies = _queue_rows(conn)
         counts = card_counts(conn, [c.security_id for c in companies])
-        ranked = _queue_order(companies, counts)
-        section_counts, flag_counts = _queue_counts(ranked)
-        # (row, cards, the section's wait): the rows of the section and flag, in the section's order
-        picked = [
-            (r, n, _section_waiting_since(r, section))
-            for r, n in ranked
-            if _in_section(r, section, flag)
-        ]
-        picked.sort(key=lambda t: (t[1].pen_only, -t[1].cards, t[2], str(t[0].security_id)))
+        pairs = [(c, counts.get(c.security_id, NO_CARDS)) for c in companies]
+        section_counts, flag_counts = _queue_counts(pairs)
+        # (row, cards, the section's wait): the rows of the section and flag, in the requested order
+        picked = _queue_order(
+            [
+                (r, n, _section_waiting_since(r, section))
+                for r, n in pairs
+                if _in_section(r, section, flag)
+            ],
+            sort=sort,
+            order=order,
+        )
         pen_only_total = sum(1 for _, n, _w in picked if n.pen_only)
         total = len(picked)
         if pen == "only":

@@ -3135,17 +3135,19 @@ export interface paths {
          * List Queue
          * @description THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open
          *     flagged candidates as ``/awaiting``) or with an open user flag (``open_flags``, a number only; W5c), with how
-         *     many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen last,
-         *     then most cards first, then the longest wait first (the oldest waiting candidate or open user flag). ``pen``:
-         *     ``after`` (default) lists the pen-only companies after the rest, ``only`` lists only them, ``exclude`` leaves
-         *     them out. ``section``: ``all`` (default) every company, or only those waiting on ``user_flags``, ``cash_burn``
-         *     or ``shares_outstanding``; a company waiting on two sections is in both, and its ``waiting_since`` (and the
-         *     wait that orders it) is that section's own. ``flag``: only the companies whose waiting value in the section
-         *     carries that flag slug (``newer-filing`` = a newer filing waits beside the value shown); not with
-         *     ``user_flags``. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and
-         *     ``pen_only_total`` count every company in the section and flag, whatever the page and ``pen``.
-         *     ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the whole queue. **422** a
-         *     parameter out of bounds, or ``flag`` with ``section=user_flags``. Read-only.
+         *     many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always
+         *     last; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;
+         *     omitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait
+         *     first, ``ticker`` / ``name`` asc with blanks last). ``pen``: ``after`` (default) lists the pen-only companies
+         *     after the rest, ``only`` lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every
+         *     company, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on
+         *     two sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.
+         *     ``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a
+         *     newer filing waits beside the value shown); not with ``user_flags``. ``offset`` / ``limit`` cut the page
+         *     (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and
+         *     flag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a
+         *     pen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.
+         *     Read-only.
          */
         get: operations["list_queue_admin_platform_values_queue_get"];
         put?: never;
@@ -29121,6 +29123,8 @@ export interface operations {
                 pen?: "after" | "only" | "exclude";
                 section?: "all" | "user_flags" | "cash_burn" | "shares_outstanding";
                 flag?: string | null;
+                sort?: "cards" | "ticker" | "name" | "waiting";
+                order?: ("asc" | "desc") | null;
             };
             header?: never;
             path?: never;

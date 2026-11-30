@@ -6501,7 +6501,7 @@
           "admin"
         ],
         "summary": "List Queue",
-        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``) or with an open user flag (``open_flags``, a number only; W5c), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen last,\nthen most cards first, then the longest wait first (the oldest waiting candidate or open user flag). ``pen``:\n``after`` (default) lists the pen-only companies after the rest, ``only`` lists only them, ``exclude`` leaves\nthem out. ``section``: ``all`` (default) every company, or only those waiting on ``user_flags``, ``cash_burn``\nor ``shares_outstanding``; a company waiting on two sections is in both, and its ``waiting_since`` (and the\nwait that orders it) is that section's own. ``flag``: only the companies whose waiting value in the section\ncarries that flag slug (``newer-filing`` = a newer filing waits beside the value shown); not with\n``user_flags``. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and\n``pen_only_total`` count every company in the section and flag, whatever the page and ``pen``.\n``section_counts`` and ``flag_counts`` count the companies not only in a pen across the whole queue. **422** a\nparameter out of bounds, or ``flag`` with ``section=user_flags``. Read-only.",
+        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``) or with an open user flag (``open_flags``, a number only; W5c), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always\nlast; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;\nomitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait\nfirst, ``ticker`` / ``name`` asc with blanks last). ``pen``: ``after`` (default) lists the pen-only companies\nafter the rest, ``only`` lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every\ncompany, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on\ntwo sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.\n``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a\nnewer filing waits beside the value shown); not with ``user_flags``. ``offset`` / ``limit`` cut the page\n(``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and\nflag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a\npen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.\nRead-only.",
         "operationId": "list_queue_admin_platform_values_queue_get",
         "parameters": [
           {
@@ -6576,6 +6576,42 @@
                 }
               ],
               "title": "Flag"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "cards",
+                "ticker",
+                "name",
+                "waiting"
+              ],
+              "type": "string",
+              "default": "cards",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order"
             }
           }
         ],

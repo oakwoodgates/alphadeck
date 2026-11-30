@@ -119,9 +119,9 @@ The steward's way into shared share counts and cash/burn ([PLATFORM_VALUES](PLAT
   quiet Shared facts card holds the calm line and search.
 - Share count and Cash and burn offer reversible flag filter pills with live counts (`All`, flag slugs, `newer filing`,
   `held by your pin`) via `section` and `flag`.
-- Rows name the company, card count (never whose), what waits (open-flag count, flagged candidate, or newer filing
-  beside the shown value with flags) and wait age. Discovered-pen-only companies stay uncounted in a quiet folded card
-  below (`pen=only`).
+- Rows sit in a sortable table (Ticker, Company, Cards, Details, Waiting; `sort` and `order` on the server) naming what
+  waits (open-flag count, flagged candidate, or newer filing beside the shown value with flags) and wait age.
+  Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`).
 
 **The company page** shows each value's state, its versions and decisions, and its candidates with the located
 filing passage. A flag candidate offers a plain-English explanation, a grounded aid that never supplies a value

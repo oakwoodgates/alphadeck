@@ -5,8 +5,10 @@ import {
   usePlatformQueue,
   type PlatformQueueFlagCountOut,
   type PlatformQueueItemOut,
+  type PlatformQueueOrder,
   type PlatformQueuePen,
   type PlatformQueueSection,
+  type PlatformQueueSort,
   type PlatformQueueValueOut,
 } from "../api/hooks";
 import { labelCurrency } from "../components/currency";
@@ -17,8 +19,8 @@ import { FACT_TITLE, PINNED_FLAG, day, flagCountWords, valueWords } from "./fact
 
 // The Shared facts section on Admin /admin/facts-flags (V2 W4c): which companies' share count, user flags or cash/burn
 // await the steward, rendered as separate `.adm-card` queue cards in order (Share count, User flags, Cash and burn)
-// with independent paging and server-side flag filter pills, plus a company search bar above the cards. A READ only:
-// it writes nothing (the writes live on the company page, and they refresh every queue slice).
+// with sortable 5-column tables, independent paging, and server-side flag filter pills, plus a company search bar above
+// the cards. A READ only: it writes nothing (the writes live on the company page, and they refresh every queue slice).
 // Honest loudness (#7 / WB#3): nothing waiting is one calm card and no list; each non-empty section card carries a
 // single loud count in its `.adm-h` header (`N owed`, matching every other Admin queue card); empty sections do not
 // render; companies held only in a Discovered pen sit in a quiet folded card below, reversible in one click (WB#1),
@@ -29,6 +31,14 @@ const DAY_MS = 86_400_000;
 
 /** Synthetic flag slug the server accepts for a newer filing waiting beside a shown value. */
 export const NEWER_FILING_FLAG = "newer-filing";
+
+/** Natural initial sort order when clicking an inactive column header. */
+const DEFAULT_ORDER: Record<PlatformQueueSort, PlatformQueueOrder> = {
+  ticker: "asc",
+  name: "asc",
+  cards: "desc",
+  waiting: "desc",
+};
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -103,25 +113,64 @@ function Row({
   now: number;
 }) {
   const waits = rowWaits(item, section);
+  const href = companyFactsPath(item.security_id, asof);
   return (
-    <li
+    <tr
       className={`sf-row${item.pen_only ? " sf-pen" : ""}`}
       data-testid="sf-row"
       data-pen={item.pen_only ? "true" : undefined}
     >
-      <Link to={companyFactsPath(item.security_id, asof)} className="sf-link">
-        <span className="sf-who">
-          <b>{item.ticker ?? "—"}</b> {item.name ?? ""}
-        </span>
-        <span className="sf-cards">
-          on {item.cards} {plural(item.cards, "card", "cards")}
-        </span>
+      <td className="sf-col-ticker">
+        <Link to={href} className="sf-ticker-link">
+          {item.ticker ?? "—"}
+        </Link>
+      </td>
+      <td className="sf-col-company">
+        <Link to={href} className="sf-company-link">
+          {item.name ?? ""}
+        </Link>
+      </td>
+      <td className="sf-col-cards" title={`on ${item.cards} ${plural(item.cards, "card", "cards")}`}>
+        {item.cards}
+      </td>
+      <td className="sf-col-details">
         <span className="sf-what">{waits.join(" · ")}</span>
-        <span className="sf-wait" title={`since ${day(item.waiting_since)}`}>
-          {waitedWords(item.waiting_since, now)}
-        </span>
-      </Link>
-    </li>
+      </td>
+      <td className="sf-col-wait" title={`since ${day(item.waiting_since)}`}>
+        {waitedWords(item.waiting_since, now)}
+      </td>
+    </tr>
+  );
+}
+
+function SortHeader({
+  col,
+  label,
+  className,
+  sort,
+  order,
+  onSort,
+}: {
+  col: PlatformQueueSort;
+  label: string;
+  className: string;
+  sort: PlatformQueueSort;
+  order: PlatformQueueOrder;
+  onSort: (c: PlatformQueueSort) => void;
+}) {
+  const active = sort === col;
+  const ariaSort = !active ? "none" : order === "asc" ? "ascending" : "descending";
+  return (
+    <th scope="col" className={className} aria-sort={ariaSort}>
+      <button type="button" className={`sf-sort${active ? " on" : ""}`} onClick={() => onSort(col)}>
+        {label}
+        {active && (
+          <span className="sf-sort-arrow" aria-hidden="true">
+            {order === "asc" ? "▲" : "▼"}
+          </span>
+        )}
+      </button>
+    </th>
   );
 }
 
@@ -186,17 +235,20 @@ function Pager({
   );
 }
 
-/** One paged slice of the queue under one (pen, section, flag) filter. A page the data moved out from under (the last
- *  row was just decided) steps back one page rather than showing nothing. Each new page starts again at its first rows. */
-function QueuePageList({
+/** One paged, sortable table slice of the queue under one (pen, section, flag, sort, order) filter. A page the data
+ *  moved out from under (the last row was just decided) steps back one page rather than showing nothing. */
+function QueuePageTable({
   pen,
   section,
   flag,
+  sort,
+  order,
   fallbackTotal,
   offset,
   limit,
   onOffset,
   onLimit,
+  onSort,
   onClearFlag,
   enabled,
   asof,
@@ -204,16 +256,19 @@ function QueuePageList({
   pen: PlatformQueuePen;
   section: PlatformQueueSection;
   flag: string | null;
+  sort: PlatformQueueSort;
+  order: PlatformQueueOrder;
   fallbackTotal: number;
   offset: number;
   limit: number;
   onOffset: (o: number) => void;
   onLimit: (fn: (n: number) => number) => void;
+  onSort: (col: PlatformQueueSort) => void;
   onClearFlag?: () => void;
   enabled: boolean;
   asof: string | null;
 }) {
-  const q = usePlatformQueue(offset, pen, enabled, section, flag);
+  const q = usePlatformQueue(offset, pen, enabled, section, flag, sort, order);
   const items = q.data?.items ?? [];
   useEffect(() => {
     if (q.data && !q.isPlaceholderData && items.length === 0 && offset > 0) {
@@ -254,11 +309,26 @@ function QueuePageList({
   };
   return (
     <>
-      <ul className="sf-list" data-testid={pen === "only" ? "sf-pen-list" : "sf-queue"}>
-        {shown.map((it) => (
-          <Row key={it.security_id} item={it} section={section} asof={asof} now={now} />
-        ))}
-      </ul>
+      <div className="adm-tblscroll">
+        <table className="sf-table" data-testid={pen === "only" ? "sf-pen-list" : "sf-queue"}>
+          <thead>
+            <tr>
+              <SortHeader col="ticker" label="Ticker" className="sf-col-ticker" sort={sort} order={order} onSort={onSort} />
+              <SortHeader col="name" label="Company" className="sf-col-company" sort={sort} order={order} onSort={onSort} />
+              <SortHeader col="cards" label="Cards" className="sf-col-cards" sort={sort} order={order} onSort={onSort} />
+              <th scope="col" className="sf-col-details">
+                Details
+              </th>
+              <SortHeader col="waiting" label="Waiting" className="sf-col-wait" sort={sort} order={order} onSort={onSort} />
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((it) => (
+              <Row key={it.security_id} item={it} section={section} asof={asof} now={now} />
+            ))}
+          </tbody>
+        </table>
+      </div>
       <Pager
         offset={offset}
         total={listTotal}
@@ -272,7 +342,7 @@ function QueuePageList({
 }
 
 /** One queue section as its own `.adm-card` (Share count, User flags, or Cash and burn), carrying one loud count in
- *  its `.adm-h` header, optional reversible flag filter pills, and an independent pager. */
+ *  its `.adm-h` header, optional reversible flag filter pills, sortable columns, and an independent pager. */
 function QueueSectionCard({
   section,
   title,
@@ -289,12 +359,24 @@ function QueueSectionCard({
   asof: string | null;
 }) {
   const [activeFlag, setActiveFlag] = useState<string | null>(null);
+  const [sort, setSort] = useState<PlatformQueueSort>("cards");
+  const [order, setOrder] = useState<PlatformQueueOrder>("desc");
   const [offset, setOffset] = useState(0);
   const [limit, setLimit] = useState(SHOWN_STEP);
 
   const visibleFlags = (flagCounts ?? []).filter((f) => f.count > 0);
   const selectFlag = (f: string | null) => {
     setActiveFlag(f);
+    setOffset(0);
+    setLimit(SHOWN_STEP);
+  };
+  const toggleSort = (col: PlatformQueueSort) => {
+    if (sort === col) {
+      setOrder((o) => (o === "asc" ? "desc" : "asc"));
+    } else {
+      setSort(col);
+      setOrder(DEFAULT_ORDER[col]);
+    }
     setOffset(0);
     setLimit(SHOWN_STEP);
   };
@@ -345,15 +427,18 @@ function QueueSectionCard({
           })}
         </div>
       )}
-      <QueuePageList
+      <QueuePageTable
         pen="exclude"
         section={section}
         flag={activeFlag}
+        sort={sort}
+        order={order}
         fallbackTotal={sectionTotal}
         offset={offset}
         limit={limit}
         onOffset={setOffset}
         onLimit={setLimit}
+        onSort={toggleSort}
         onClearFlag={() => selectFlag(null)}
         enabled
         asof={asof}
@@ -362,20 +447,35 @@ function QueueSectionCard({
   );
 }
 
-/** Folded Discovered-pen-only list: lazy-loaded only when opened, keeping mixed type prefixes (section="all"). */
-function PenQueueList({ total, asof }: { total: number; asof: string | null }) {
+/** Folded Discovered-pen-only table: lazy-loaded only when opened, keeping mixed type prefixes (section="all"). */
+function PenQueueTable({ total, asof }: { total: number; asof: string | null }) {
+  const [sort, setSort] = useState<PlatformQueueSort>("cards");
+  const [order, setOrder] = useState<PlatformQueueOrder>("desc");
   const [offset, setOffset] = useState(0);
   const [limit, setLimit] = useState(SHOWN_STEP);
+  const toggleSort = (col: PlatformQueueSort) => {
+    if (sort === col) {
+      setOrder((o) => (o === "asc" ? "desc" : "asc"));
+    } else {
+      setSort(col);
+      setOrder(DEFAULT_ORDER[col]);
+    }
+    setOffset(0);
+    setLimit(SHOWN_STEP);
+  };
   return (
-    <QueuePageList
+    <QueuePageTable
       pen="only"
       section="all"
       flag={null}
+      sort={sort}
+      order={order}
       fallbackTotal={total}
       offset={offset}
       limit={limit}
       onOffset={setOffset}
       onLimit={setLimit}
+      onSort={toggleSort}
       enabled
       asof={asof}
     />
@@ -477,7 +577,7 @@ export function SharedFacts() {
             >
               {penTotal} more {plural(penTotal, "is", "are")} only in a Discovered pen: {showPen ? "hide" : "show"}
             </button>
-            {showPen && <PenQueueList total={penTotal} asof={asof} />}
+            {showPen && <PenQueueTable total={penTotal} asof={asof} />}
           </div>
         </section>
       )}
