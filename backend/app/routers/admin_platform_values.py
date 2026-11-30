@@ -56,6 +56,7 @@ from app.errors import (
 )
 from app.routers.workbench import COMPANY_BUSY
 from db.write_lock import CompanyLockBusy
+from domain import ads
 from domain.burn_pace import stored_pace
 from domain.cash_currency import currency_symbol
 from domain.extraction import LocatedPassage
@@ -109,6 +110,8 @@ _QUEUE_SORT_DEFAULT: dict[QueueSort, QueueOrder] = {
 }
 # the queue's pseudo-flag: a newer filing waits beside the value shown (not an extractor flag)
 NEWER_FILING_FLAG = "newer-filing"
+# a share count shown past the age limit (steward W3): listed for review, never dropped
+PAST_AGE_LIMIT = "past-age-limit"
 ATTEMPTS_SHOWN = 10  # the company read's recent extraction attempts
 # the company read's page of CLOSED user flags (newest closed first); every open one is always listed
 FLAGS_CLOSED_LIMIT_DEFAULT = flags.CLOSED_SHOWN
@@ -169,8 +172,11 @@ class PlatformCandidateOut(BaseModel):
     statement_currency: str | None = None
     # the investment part inside ``cash_usd`` as the extractor read it (0208); None = no split recorded
     investments_usd: float | None = None
-    ads_ratio: int | None = None
+    # ordinary shares per ADS (a fraction allowed: 0.1, W4) and the date of a stated change after the count or of
+    # the ADR termination (``domain.ads``)
+    ads_ratio: float | None = None
     ads_ratio_status: str | None = None
+    ads_ratio_changes_on: date | None = None
     filing_accession: str | None = None
     filing_accepted: datetime | None = None
     note: str | None = None
@@ -202,8 +208,11 @@ class PlatformAppliedValueOut(BaseModel):
         None  # the burn's year-to-date pace (0209 columns, else the note)
     )
     shares: float | None = None
-    ads_ratio: int | None = None
+    # ordinary shares per ADS (a fraction allowed: 0.1, W4) and the date of a stated change after the count or of
+    # the ADR termination (``domain.ads``)
+    ads_ratio: float | None = None
     ads_ratio_status: str | None = None
+    ads_ratio_changes_on: date | None = None
     filing_accession: str | None = None
     filing_accepted: datetime | None = None
     cash_usd: float | None = None
@@ -364,12 +373,24 @@ class PlatformQueueValueOut(BaseModel):
     value: PlatformAppliedValueOut | None = None
 
 
+class PlatformAgedValueOut(BaseModel):
+    """A share count shown past the age limit (steward W3): the value (it stays shown), its age in days and the
+    limit (``ExtractorConfig.shares_max_age_days``). It waits for review: a newer count (Fix, or a newer filing).
+    """
+
+    value: PlatformAppliedValueOut
+    age_days: int
+    limit_days: int
+
+
 class PlatformQueueItemOut(BaseModel):
     """One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every
     workspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``
-    the oldest of its waiting candidates and its open user flags; ``shares`` / ``cash_burn`` the candidate that
-    waits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number only, never
-    whose or what note). A company with open user flags and no waiting candidate has both values None.
+    the oldest of its waiting candidates, its open user flags and its aged share count; ``shares`` / ``cash_burn`` the
+    candidate that waits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number
+    only, never whose or what note); ``aged_shares`` its share count shown past the age limit (steward W3, flag
+    ``past-age-limit``), None otherwise. A company with only open user flags or only an aged share count has both
+    values None.
     """
 
     security_id: UUID
@@ -381,6 +402,7 @@ class PlatformQueueItemOut(BaseModel):
     shares: PlatformQueueValueOut | None = None
     cash_burn: PlatformQueueValueOut | None = None
     open_flags: int = 0
+    aged_shares: PlatformAgedValueOut | None = None
 
 
 class PlatformQueueFlagCountOut(BaseModel):
@@ -481,9 +503,10 @@ class PlatformApproveIn(BaseModel):
 
 
 class _CorrectBase(BaseModel):
-    """The filing the value comes from (``source_ref``, required) and its date (``event_date``: on or after the
-    value shown and not after today), an optional ``note``, and an optional ``candidate_id`` the correction
-    closes (this company's and type's, still open)."""
+    """The filing the value comes from (``source_ref``, required) and the value's as-of date, the date the filing
+    states it as of, never its filing date (``event_date``: on or after the value shown and not after today), an
+    optional ``note``, and an optional ``candidate_id`` the fix closes (this company's and type's, still open).
+    """
 
     source_ref: UrlText
     event_date: RequestDate
@@ -492,12 +515,16 @@ class _CorrectBase(BaseModel):
 
 
 class PlatformCorrectSharesIn(_CorrectBase):
-    """A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``) or ``unread``."""
+    """A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``: ordinary shares
+    per ADS, a fraction allowed — 0.1 for an ADS of one-tenth of a share), ``unread``, or ``terminated`` (the ADR
+    program ended on ``ads_ratio_changes_on``). ``ads_ratio_changes_on`` with ``known``: a ratio change effective
+    after the count's date (the ratio given is the one in force on the count's date)."""
 
     fact_type: Literal["shares_outstanding"]
     shares: Shares
     ads_ratio: AdsRatio | None = None
-    ads_ratio_status: Literal["known", "unread"] | None = None
+    ads_ratio_status: Literal["known", "unread", "terminated"] | None = None
+    ads_ratio_changes_on: RequestDate | None = None
 
 
 class PlatformCorrectCashBurnIn(_CorrectBase):
@@ -602,8 +629,9 @@ def _candidate(
         quarterly_burn_usd=_f(c.get("quarterly_burn_usd")),
         statement_currency=c.get("statement_currency"),
         investments_usd=_f(c.get("investments_usd")),
-        ads_ratio=c.get("ads_ratio"),
+        ads_ratio=ads.ratio_float(c),
         ads_ratio_status=c.get("ads_ratio_status"),
+        ads_ratio_changes_on=c.get("ads_ratio_changes_on"),
         filing_accession=c.get("filing_accession"),
         filing_accepted=c.get("filing_accepted"),
         note=c.get("note"),
@@ -647,8 +675,9 @@ def _value_fields(v: Mapping[str, Any]) -> dict[str, Any]:
         note=v.get("note"),
         pace=_pace(v),
         shares=_f(v.get("shares")),
-        ads_ratio=v.get("ads_ratio"),
+        ads_ratio=ads.ratio_float(v),
         ads_ratio_status=v.get("ads_ratio_status"),
+        ads_ratio_changes_on=v.get("ads_ratio_changes_on"),
         filing_accession=v.get("filing_accession"),
         filing_accepted=v.get("filing_accepted"),
         cash_usd=_f(v.get("cash_usd")),
@@ -901,6 +930,16 @@ def list_awaiting(
         conn.rollback()
 
 
+def _aged_out(aged: state.AgedValue | None) -> PlatformAgedValueOut | None:
+    if aged is None:
+        return None
+    return PlatformAgedValueOut(
+        value=PlatformAppliedValueOut(**_value_fields(aged.value)),
+        age_days=aged.age_days,
+        limit_days=aged.limit_days,
+    )
+
+
 def _queue_value(item: state.AwaitingItem | None) -> PlatformQueueValueOut | None:
     if item is None:
         return None
@@ -922,12 +961,19 @@ class _QueueRow:
     name: str | None
     awaiting: state.AwaitingCompany | None
     open_flags: flags.OpenFlags | None
+    aged: state.AgedValue | None = None
+
+    @property
+    def shares(self) -> state.AwaitingItem | None:
+        return self.awaiting.shares if self.awaiting is not None else None
 
     @property
     def waiting_since(self) -> datetime:
         since = [self.awaiting.waiting_since] if self.awaiting is not None else []
         if self.open_flags is not None:
             since.append(self.open_flags.oldest_opened_at)
+        if self.aged is not None:
+            since.append(self.aged.since)
         return min(since)
 
 
@@ -938,9 +984,12 @@ def _queue_rows(conn: psycopg.Connection) -> list[_QueueRow]:
     """
     companies = {c.security_id: c for c in state.awaiting_companies(conn)}
     open_flags = flags.open_by_company(conn)
-    names = repo.companies(conn, [sid for sid in open_flags if sid not in companies])
+    aged = state.aged_share_counts(conn)
+    names = repo.companies(
+        conn, [sid for sid in dict.fromkeys([*open_flags, *aged]) if sid not in companies]
+    )
     rows = []
-    for sid in dict.fromkeys([*companies, *open_flags]):
+    for sid in dict.fromkeys([*companies, *open_flags, *aged]):
         c = companies.get(sid)
         master = names.get(sid) or {}
         rows.append(
@@ -950,6 +999,7 @@ def _queue_rows(conn: psycopg.Connection) -> list[_QueueRow]:
                 name=c.name if c is not None else master.get("name"),
                 awaiting=c,
                 open_flags=open_flags.get(sid),
+                aged=aged.get(sid),
             )
         )
     return rows
@@ -1054,9 +1104,12 @@ def _in_section(row: _QueueRow, section: QueueSection, flag: str | None) -> bool
         return row.open_flags is not None and row.open_flags.count > 0
     if section == "all" and flag is None:
         return True
+    aged = row.aged is not None and section in ("all", "shares_outstanding")
+    if flag == PAST_AGE_LIMIT:
+        return aged
     items = _section_items(row, section)
     if flag is None:
-        return any(i is not None for i in items)
+        return aged or any(i is not None for i in items)
     return any(_has_flag(i, flag) for i in items)
 
 
@@ -1068,6 +1121,8 @@ def _section_waiting_since(row: _QueueRow, section: QueueSection) -> datetime:
         assert row.open_flags is not None
         return row.open_flags.oldest_opened_at
     (item,) = _section_items(row, section)
+    if item is None and section == "shares_outstanding" and row.aged is not None:
+        return row.aged.since
     assert item is not None
     return item.candidate["recorded_at"]
 
@@ -1077,6 +1132,8 @@ def _flag_counts(
 ) -> list[PlatformQueueFlagCountOut]:
     counts: Counter[str] = Counter()
     for r in rows:
+        if value == "shares" and r.aged is not None:
+            counts[PAST_AGE_LIMIT] += 1
         item = getattr(r.awaiting, value) if r.awaiting is not None else None
         if item is None:
             continue
@@ -1101,9 +1158,7 @@ def _queue_counts(
             cash_burn=sum(
                 1 for r in rows if r.awaiting is not None and r.awaiting.cash_burn is not None
             ),
-            shares_outstanding=sum(
-                1 for r in rows if r.awaiting is not None and r.awaiting.shares is not None
-            ),
+            shares_outstanding=sum(1 for r in rows if r.shares is not None or r.aged is not None),
         ),
         PlatformQueueFlagCountsOut(
             cash_burn=_flag_counts(rows, "cash_burn"),
@@ -1124,7 +1179,9 @@ def list_queue(
     conn: psycopg.Connection = Depends(get_conn),
 ) -> PlatformQueueOut:
     """THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open
-    flagged candidates as ``/awaiting``) or with an open user flag (``open_flags``, a number only; W5c), with how
+    flagged candidates as ``/awaiting``), with an open user flag (``open_flags``, a number only; W5c), or with a
+    share count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays
+    shown; it waits for a newer count), with how
     many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always
     last; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;
     omitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait
@@ -1133,7 +1190,8 @@ def list_queue(
     company, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on
     two sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.
     ``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a
-    newer filing waits beside the value shown); not with ``user_flags``. ``offset`` / ``limit`` cut the page
+    newer filing waits beside the value shown; ``past-age-limit`` = the share count shown is past the age limit);
+    not with ``user_flags``. ``offset`` / ``limit`` cut the page
     (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and
     flag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a
     pen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.
@@ -1151,7 +1209,12 @@ def list_queue(
     try:
         companies = _queue_rows(conn)
         counts = card_counts(conn, [c.security_id for c in companies])
-        pairs = [(c, counts.get(c.security_id, NO_CARDS)) for c in companies]
+        # a company listed only for an aged share count is listed only while a card holds it (a meter shows it)
+        pairs = [
+            (c, counts.get(c.security_id, NO_CARDS))
+            for c in companies
+            if c.awaiting is not None or c.open_flags is not None or c.security_id in counts
+        ]
         section_counts, flag_counts = _queue_counts(pairs)
         # (row, cards, the section's wait): the rows of the section and flag, in the requested order
         picked = _queue_order(
@@ -1183,6 +1246,7 @@ def list_queue(
                         _queue_value(c.awaiting.cash_burn) if c.awaiting is not None else None
                     ),
                     open_flags=c.open_flags.count if c.open_flags is not None else 0,
+                    aged_shares=_aged_out(c.aged),
                 )
                 for c, n, since in picked[offset : offset + limit]
             ],
@@ -1272,7 +1336,9 @@ def approve_candidate(
     user: CurrentUser = Depends(require_super_admin),
 ) -> CompanyValuesOut:
     """APPROVE a flagged candidate: its own value (filing, date, ADS fields) becomes the company's value, stamped
-    with your email, and the candidate is closed. Undo with ``POST .../decisions/{id}/undo``. **404** unknown
+    with your email, and the candidate is closed. A share count keeps the candidate's filing and acceptance (else a
+    filing on file that states the count on its date), so history views count it from that filing, never from the
+    click unless no filing on file states it. Undo with ``POST .../decisions/{id}/undo``. **404** unknown
     candidate; **409** already decided, a value with a later date is shown (the detail names it), or the company
     is busy; **422** a "nothing" candidate, a flag without a complete value, or a date after today.
     """
@@ -1287,12 +1353,16 @@ def correct_value(
     conn: psycopg.Connection = Depends(get_conn),
     user: CurrentUser = Depends(require_super_admin),
 ) -> CompanyValuesOut:
-    """CORRECT the company's value by hand, citing the filing (``source_ref``) and its date (``event_date``),
-    stamped with your email (``source`` ``ratified``). It is written only when it will be shown: dated on or after
-    the value shown and not after today (approved decision D1 (a)). With ``candidate_id`` it also closes that
-    candidate. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
+    """FIX the company's value by hand (the Admin page's Fix; the action is ``correct``), citing the filing
+    (``source_ref``) and the date the filing states the value as of (``event_date``), stamped with your email
+    (``source`` ``ratified``). It is written only when it will be shown: dated on or after the value shown and not
+    after today (approved decision D1 (a)). With ``candidate_id`` it also closes that candidate. A share count counts
+    on history views from the candidate's filing when it keeps the candidate's count and date, else from a filing on
+    file that states the count on that date (a companyfacts cover row, or the cited filing's own cover), else from
+    the save: late, never early. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
     with a later date is shown (the detail names its date and filing), the candidate is decided or not this
-    company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known``, a
+    company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known`` (or a
+    ``terminated`` status without its date), a
     currency that is not an ISO code, or an investment part below zero or above the cash.
     """
     if isinstance(body, PlatformCorrectSharesIn):
@@ -1300,6 +1370,7 @@ def correct_value(
             "shares": body.shares,
             "ads_ratio": body.ads_ratio,
             "ads_ratio_status": body.ads_ratio_status,
+            "ads_ratio_changes_on": body.ads_ratio_changes_on,
         }
     else:
         values = {

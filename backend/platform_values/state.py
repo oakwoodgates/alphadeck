@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -263,7 +263,51 @@ def awaiting_companies(
     ]
 
 
+@dataclass(frozen=True)
+class AgedValue:
+    """A share count shown past the age limit (steward W3, S20): the value the meters show (``value``, kept shown,
+    never dropped), its age in days on the read's market date and the limit. ``since``: the first day it was past
+    the limit (midnight UTC), the queue's wait."""
+
+    security_id: UUID
+    value: Mapping[str, Any]
+    age_days: int
+    limit_days: int
+
+    @property
+    def since(self) -> datetime:
+        day = self.value["valid_from"] + timedelta(days=self.limit_days + 1)
+        return datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+
+
+def aged_share_counts(
+    conn: psycopg.Connection,
+    *,
+    asof: date | None = None,
+    limit_days: int | None = None,
+) -> dict[UUID, AgedValue]:
+    """Every company whose SHOWN share count (``read_states``, the meters' own pick) is dated more than the age limit
+    (``ExtractorConfig.shares_max_age_days``, 18 months) before ``asof`` (today's market date): the steward's queue
+    lists it as ``past-age-limit`` for review; the value stays shown. Two reads: the stored rows' newest dates (a
+    prefilter) and the states of those companies. Read-only."""
+    from domain.config import DEFAULT_EXTRACTOR_CONFIG
+    from ingest.edgar.share_age import past_age_limit
+
+    day = asof or market_today()
+    limit = DEFAULT_EXTRACTOR_CONFIG.shares_max_age_days if limit_days is None else limit_days
+    ids = repo.share_counts_dated_before(conn, day - timedelta(days=limit))
+    out: dict[UUID, AgedValue] = {}
+    for sid, st in read_states(conn, ids, "shares_outstanding", asof=day).items():
+        shown = st.meter_value
+        if shown is None or not past_age_limit(shown["valid_from"], day, limit):
+            continue
+        out[sid] = AgedValue(sid, shown, (day - shown["valid_from"]).days, limit)
+    return out
+
+
 __all__ = [
+    "AgedValue",
+    "aged_share_counts",
     "CANDIDATES_SHOWN",
     "DECISIONS_SHOWN",
     "winners",

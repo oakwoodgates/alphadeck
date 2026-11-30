@@ -103,9 +103,11 @@ from ingest.edgar.annual_shares import (
     _companyfacts_or_none,
     _latest_annual_filing,
     extract_annual_shares,
+    with_interim,
 )
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.extract import _days, _doc_url
+from ingest.edgar.share_age import apply_age_limit
 from ingest.edgar.submissions import fetch_submissions, filings_of
 
 _DAYS_PER_YEAR = 365.25
@@ -2053,7 +2055,11 @@ def annual_facts_for_security(
         notes_text=exhibit.text if exhibit is not None else None,
         notes_ref=exhibit.source_ref if exhibit is not None else None,
         annual_accession=accession,
+        filed=date.fromisoformat(filings_of(subs, form)[0]["filed"]),
     )
+    # a newer tagged 6-K's count replaces the annual one (steward W3, S22); the age limit last (S20)
+    shares = with_interim(client, cik, subs, shares, text, cfg=cfg, today=when)
+    shares = [apply_age_limit(f, when, cfg) for f in shares]
     if isinstance(resolved, StatementsDeferred):
         runway: list[ExtractedFact] = []
         runway_reason: str | None = resolved.reason

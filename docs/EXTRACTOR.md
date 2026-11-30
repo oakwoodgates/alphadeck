@@ -14,7 +14,8 @@ share count or cash candidate: [PLATFORM_VALUES](PLATFORM_VALUES.md). When the m
 |---|---|
 | The candidate model: `Tier`, `ExtractedFact` (every flag listed in its comments), `LocatedPassage`, `ExtractionResult` | `domain/extraction.py` |
 | Routing and the periodic (10-Q/10-K) path: `extract_with_annual_fallback`, `extract_for_security`, `extract_facts`; the user's entry `extract_purity_for_security` | `ingest/edgar/extract.py` |
-| Annual cover shares (20-F, 40-F) | `ingest/edgar/annual_shares.py` |
+| Annual cover shares (20-F, 40-F); each count's date; a newer tagged 6-K | `ingest/edgar/annual_shares.py`, `cover_dates.py`, `interim_6k.py` |
+| The age limit | `ingest/edgar/share_age.py` |
 | Annual statements cash and burn; the annual entry `annual_facts_for_security` | `ingest/edgar/annual_runway.py` |
 | Where annual statements come from | `ingest/edgar/statement_sources.py` |
 | The year-to-date pace | `domain/burn_pace.py` |
@@ -24,10 +25,8 @@ share count or cash candidate: [PLATFORM_VALUES](PLATFORM_VALUES.md). When the m
 
 ## Rules on every path
 
-- **A candidate or estimate is never a fact row.** The as-of read (`db/bitemporal.as_of`) has no ratifier filter and
-  feeds the call's detectors, so a stored estimate would reach calls without an error
-  ([invariant 3](INVARIANTS.md#3-the-model-augments-it-never-sources-a-number-or-a-firing)). Cache outside the
-  `fact_*` tables, never inside.
+- **A candidate or estimate is never a fact row**: the as-of read feeds the detectors with no ratifier filter
+  ([invariant 3](INVARIANTS.md#3-the-model-augments-it-never-sources-a-number-or-a-firing)).
 - **It locates; it never invents.** A value is a filed number or a sum of filed numbers of one date. A gap is never
   filled by subtraction, and a check line is never an addend.
 - **Missing is not zero.** A missing input is its own flag with no value; a missing component is said missing in the
@@ -45,10 +44,8 @@ share count or cash candidate: [PLATFORM_VALUES](PLATFORM_VALUES.md). When the m
 | `GET /workbench/securities/{id}/extract` | steward | `extract_with_annual_fallback` | every candidate, both paths |
 | the same route, and the `get_extract` agent tool on a user's token | plain user | `extract_purity_for_security` | purity only |
 
-A plain user's extract reads the submissions index, companyfacts and one document (the latest 10-K, else 10-Q), never
-the values filing, an annual document or an exhibit. A company whose newest periodic filing is a 20-F or 40-F answers
-`purity-not-covered` after the submissions read (`tests/ingest/test_extract_purity.py`,
-`tests/app/test_user_fetches.py`).
+A plain user's extract reads one document (the latest 10-K, else 10-Q); an annual filer answers
+`purity-not-covered` (`tests/ingest/test_extract_purity.py`).
 
 ## Routing: which path, which filing
 
@@ -93,6 +90,8 @@ anchors a person to a wrong number.
   filing date (companyfacts carries no acceptance time); the annual reader applies it too
   (`tests/ingest/test_cover_dates.py`). `pipeline.repair_shares_cover_dates` re-dates stored versions (the
   `data-repair` skill).
+- **The printed cover date** (`_printed_date`): a count whose printed "as of" date differs from its tag's is dated
+  by the print, FLAG, `cover-date-disagrees` (JETMF, PIII).
 - **The filing's own cover** (`_inline_shares`, `ingest/edgar/inline_xbrl.py`): companyfacts also misses combined
   filings for months, so a FLAG count is re-read from the raw document already fetched; AUTO when the EPS share base
   confirms it ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)). Counted: the cover facts at their latest instant,
@@ -199,15 +198,24 @@ are the oracle: `tests/ingest/test_annual_shares.py` and `tests/fixtures/sec_ext
   be offered). Cover wording that includes treasury, the company's own, unvested, escrow or reserved shares:
   `cover-includes-nonoutstanding`, no value unless the net is offered. Printed classes that do not sum to the cover's
   tag: `cover-tags-disagree`, no value.
+- **Each count is dated by its own sentence** (`cover_dates.py`): "as of", "as at" or an opening "On"; "the day of
+  the filing" is the filing date (`date-from-filing-day`). The newest reading is offered, and the statements read, at
+  its date. Unpairable dates: `count-date-ambiguous`; a date after the filing is refused. A bare count takes the cover
+  tags' date, else the period end: `count-undated` unless the statements there agree. companyfacts dating a printed
+  count elsewhere: `cover-date-disagrees` (SCAG).
+- **A newer tagged 6-K** (`interim_6k.py`): the newest 6-K whose row says `isXBRL`, its period after the offered
+  count, gives its tagged outstanding counts at that period (index headers plus up to `interim_scan_max` documents;
+  a press release is never tagged). Classes are weighted like the cover's; issued only or conflicting tags: no value.
+  FLAG, `source` `interim-6k`; unreadable: the cover candidate flags `interim-unread`.
+- **The age limit** (`share_age.py`, `shares_max_age_days`, both paths): an older count is never offered (no value,
+  `no-current-sec-count`, the old count in the note).
 - **The later as-of date wins** between the cover and companyfacts' `dei` row (a later one: `cover-unconfirmed`); a
   tie goes to the cover. A disagreement flags `source-disagreement`. A count below `annual_implausible_floor_shares`
   flags `implausible-count`, never dropped; one older than `annual_stale_cover_days` flags `stale-cover`.
-- **The ADS ratio: apply where read, withhold where not.** The cover states ordinary shares; the price feed carries
-  the ADS price. `known`: the market cap divides by the ratio. `unread` (ADR evidence, no defensible ratio;
-  `ads-ratio-unread`): the market cap is withheld, never guessed at 1:1, because a wrong ratio is a silent
-  multiplying error. No ADR evidence: 1:1, stored NULL/NULL and read as not applicable, or every domestic market cap
-  would blank (`tests/workbench/test_scoring.py::test_domestic_10q_market_cap_unchanged`). An F-6 filing is a
-  positive ADR signal only.
+- **The ADS ratio** (`ads_ratio.py`, `domain/ads.py`): `known` divides the cap by the exact ratio in force on the
+  reading's date (a dated change beats a stale row). `unread` (`ads-ratio-unread`), or a
+  close before a dated termination, withholds it, never 1:1. No ADR evidence:
+  1:1 (`tests/workbench/test_scoring.py::test_domestic_10q_market_cap_unchanged`); an F-6 is positive evidence only.
 
 ## The annual-statements runway path
 
@@ -261,7 +269,8 @@ The tests are the oracle: `tests/ingest/test_annual_*.py`, `test_statement_sourc
 A `LocatedPassage` is deterministic retrieval over the cleaned filing text, an anchor and a fixed window (`_locate`),
 never a model's reading; its `kind` names the place (cover, statements, class-economics, balance-sheet, cash-flow,
 segment, business-description), with the filing's link. Purity passages are wider and ranked by how many financial figures they hold (`_segment_passages`).
-The annual cover passage is purpose-built (`annual_cover_segment_chars`). Screens show passages inline
+The annual cover passage is purpose-built (`annual_cover_segment_chars`). A passage is cut from the visible text
+(`converts.visible_text`), never the hidden inline-XBRL header (VPG). Screens show passages inline
 (`LocatedPassages.tsx`): reading the passage is the decision.
 
 ## Purity: what a plain user's extract returns
@@ -272,26 +281,16 @@ it. With `thesis_id`, `propose_purity` proposes an on-thesis percentage read onl
 `estimate_source='llm_proposed'`; a proposal not grounded, outside 0 to 100 or naming no segment is discarded, and any
 model failure leaves the candidate HUMAN. Fake-client tests prove the plumbing only; groundedness takes a live run.
 
-The user confirms or overrides in `FactsPanel.tsx`: `POST /workbench/facts` writes `revenue_mix` in their workspace,
-`ratified_by` their email, `vouched` `confirmed` or `overridden` (provenance, never a scoring input). The flow:
-[WORKBENCH](WORKBENCH.md) "Purity and shared values". "Fundamentals loaded" on the draft screen
-(`memberHasFundamentals` in `frontend/src/workbench/format.ts`) means a purity or runway pip, a stored runway fact, or
-a market cap or share count on file; the row badge shows only once some basket name has one.
+The user confirms or overrides in `FactsPanel.tsx` (`POST /workbench/facts`, their workspace; `vouched` is
+provenance, never a scoring input): [WORKBENCH](WORKBENCH.md) "Purity and shared values".
 
 ## The explain seam
 
-The steward's aid for a FLAG candidate: `explain_flag` drafts at most two sentences on what the flagged figure is made
-of, grounded in its located passages. The Explain button on a waiting candidate (`CompanyFacts.tsx`) posts it to
-`POST /workbench/facts/explain`. FLAG only.
-
-- **It can never become a fact.** The route takes no database connection and writes nothing, and no ratify request has
-  an explanation field; the missing write path is the guarantee, the prompt a courtesy
-  (`tests/app/test_workbench_api.py::test_explaining_writes_no_fact`,
-  `::test_explanation_has_no_path_into_a_ratified_fact`).
-- **Components and direction only.** The prompt allows the passage's figures and an adjustment's direction, never the
-  adjusted value; only a live run tests it, and the lever if it slips is a stronger `llm_model`.
-- **Fail-open.** No key, a timeout or an ungrounded draft returns 200 with `grounded: false`, never a 5xx. A draft
-  shows a "drafted" badge.
+`explain_flag` drafts at most two sentences on what a FLAG candidate's figure is made of, grounded in its passages
+(the Explain button, `POST /workbench/facts/explain`). It can never become a fact: the route writes nothing and no
+ratify request has an explanation field (`tests/app/test_workbench_api.py::test_explaining_writes_no_fact`). The prompt
+allows components and direction, never the adjusted value. Fail-open: no key, a timeout or an ungrounded draft returns
+200 with `grounded: false`.
 
 ## Contracts
 
@@ -327,10 +326,8 @@ of, grounded in its located passages. The Explain button on a waiting candidate 
 
 ## Known limits
 
-- An ADS ratio change is read at the next annual filing; a filing stating both ratios withholds the market cap.
-- An annual filer gets no purity candidate.
-- The explain prompt's no-final-figure rule has no structural check; a post-filter for numbers absent from the passage
-  is not built.
+- An ADS ratio change is read at the next annual filing.
+- An annual filer gets no purity candidate. An untagged 6-K is never read: its count is dated by a column header.
 - The periodic cover-date bound is the filing date, not the acceptance.
 
 ## Related

@@ -71,7 +71,7 @@ FIGURES = {
     "cash_burn": ("cash_usd", "quarterly_burn_usd"),
 }
 OPTIONAL_FIGURES = {
-    "shares": ("ads_ratio", "ads_ratio_status"),
+    "shares": ("ads_ratio", "ads_ratio_status", "ads_ratio_changes_on"),
     "cash_burn": ("investments_usd",),
 }
 QUEUE_CANDIDATE_KEYS = ("source", "source_ref", "filing_accession", "filing_accepted")
@@ -149,7 +149,7 @@ FACT_LEVELS = (
 
 # A candidate missing a figure has no value to approve (the approve route refuses it, 422 ``no_value``): steward W1's
 # multi-class share count whose class economics the filing does not state. The view says so in the Admin page's words.
-NO_VALUE_OFFERED = "No value offered: enter one with Correct…"
+NO_VALUE_OFFERED = "No value offered: enter one with Fix…"
 
 
 def _put_offered(out: dict[str, Any], row: dict[str, Any], slot: str) -> None:
@@ -218,6 +218,14 @@ def _queue_row(item: dict[str, Any]) -> dict[str, Any]:
     )
     out["shares"] = _queue_value(item.get("shares"), "shares")
     out["cash_burn"] = _queue_value(item.get("cash_burn"), "cash_burn")
+    aged = item.get("aged_shares")
+    if aged:
+        # a share count shown past the age limit (steward W3): it stays shown, and waits for a newer count
+        out["aged_shares"] = {
+            "value": _queue_shown(aged.get("value") or {}, "shares"),
+            "age_days": aged.get("age_days"),
+            "limit_days": aged.get("limit_days"),
+        }
     return out
 
 

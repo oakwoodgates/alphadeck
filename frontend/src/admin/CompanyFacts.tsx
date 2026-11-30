@@ -40,6 +40,7 @@ import {
   UNDO_OF_UNDO_WORDS,
   annualWords,
   attemptWords,
+  countsFromWords,
   day,
   decisionWords,
   explainBody,
@@ -59,7 +60,7 @@ import {
 
 // The steward's company page (V2 W4b, /admin/facts/:securityId): a company's share count and cash/burn, each with its
 // state, who set it and when, its filing and date, the evidence behind a waiting candidate, the six actions
-// (Approve, Correct, Dismiss, Undo, Pin, Unpin) and the history. Workbench interaction principles: every action
+// (Approve, Fix, Dismiss, Undo, Pin, Unpin; Fix is the `correct` action, S15) and the history. Workbench interaction principles: every action
 // has a way back on this page (an undo cannot itself be undone, so the page says to decide again); nothing
 // vanishes (a dismissed candidate and an undone decision stay on screen, gray); loudness marks only what awaits
 // the steward. A refusal shows the server's own sentence, as given, inside the block that made the call.
@@ -88,7 +89,7 @@ interface FlagProps {
   onOlder: () => void;
 }
 
-/** The fact type a write was made for (every write's variables carry it; a correction's body does). */
+/** The fact type a write was made for (every write's variables carry it; a fix's body does). */
 function factTypeOfVars(vars: unknown): string | null {
   const v = vars as { factType?: string; body?: { fact_type?: string } } | undefined;
   return v?.factType ?? v?.body?.fact_type ?? null;
@@ -198,7 +199,7 @@ function CandidateEvidence({ c }: { c: PlatformCandidateOut }) {
 
 /** Extract now (W4d): a quiet button that reads the company's latest SEC filings on a click, the honest note of what
  *  it can change, and, after a click, one line per value type (or the failure's reason, or the server's refusal,
- *  exactly as sent). It is not a steward decision, so there is no Undo here: the way back is Correct or Pin. */
+ *  exactly as sent). It is not a steward decision, so there is no Undo here: the way back is Fix or Pin. */
 function ExtractNow({
   securityId,
   extract,
@@ -402,13 +403,13 @@ function ValueBlock({
                 </button>
               </>
             ) : (
-              // no value to approve (rule zero): the server refuses it too; Correct is the way to enter one
+              // no value to approve (rule zero): the server refuses it too; Fix is the way to enter one
               <span className="cf-quiet" data-testid="cf-no-value-offered">
                 {NO_VALUE_OFFERED_WORDS}
               </span>
             )}
             <button type="button" className="adm-minibtn" disabled={busy} onClick={() => setForm(initFromCandidate(waiting))}>
-              Correct…
+              Fix…
             </button>
             <button type="button" className="adm-minibtn" disabled={busy} onClick={() => setDismissOpen((o) => !o)}>
               Dismiss…
@@ -454,7 +455,7 @@ function ValueBlock({
           {decisionWords(undoneOne)} was undone.{" "}
           {undoneOne.action === "correct" && canCorrectAgain(undoneOne) ? (
             <button type="button" className="adm-minibtn" disabled={busy} onClick={() => correctAgain(undoneOne)}>
-              Correct again
+              Fix again
             </button>
           ) : (
             <span>{UNDO_OF_UNDO_WORDS}</span>
@@ -480,7 +481,7 @@ function ValueBlock({
             disabled={busy}
             onClick={() => setForm(value ? initFromValue(value) : blankInit)}
           >
-            Correct…
+            Fix…
           </button>
         )}
         <input
@@ -542,6 +543,12 @@ function ValueBlock({
                 <li key={x.id} data-testid="cf-version-row" className={x.set_aside ? "cf-undone" : undefined}>
                   {valueWords(v.fact_type, x, storedCurrency(x))} · dated {day(x.valid_from)} · <FilingLink href={x.source_ref} /> ·{" "}
                   {setWords(x.ratified_by, x.recorded_at)}
+                  {countsFromWords(v.fact_type, x) && (
+                    <span className="cf-quiet" data-testid="cf-version-counts-from">
+                      {" "}
+                      · {countsFromWords(v.fact_type, x)}
+                    </span>
+                  )}
                   {x.set_aside && (
                     <b>
                       {" "}
@@ -575,7 +582,7 @@ function ValueBlock({
                   )}
                   {d.undone && canCorrectAgain(d) && (
                     <button type="button" className="adm-minibtn" disabled={busy} onClick={() => correctAgain(d)}>
-                      Correct again
+                      Fix again
                     </button>
                   )}
                 </li>

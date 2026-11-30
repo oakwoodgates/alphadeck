@@ -548,10 +548,23 @@ def _annual(
         has_f6_filing=has_f6,
     )
     assert "cover-unconfirmed" in fact.flags  # the premise: cover text alone is one source
+    # steward W3: the cover's own printed date dates the count, so each test's ``today`` is that date plus the age
+    # it needs (``_at``)
+    assert (today - fact.event_date).days == age_days
     if not confirmed:
         return fact
     flags = [f if f != "cover-unconfirmed" else "statements-agree" for f in fact.flags]
     return fact.model_copy(update={"flags": flags})
+
+
+# The date each fixture cover prints beside its count (steward W3 dates a cover count by its own sentence):
+# TSM's "as of December 31, 2025", ARM's March 31, 2026.
+_PRINTED = {"TSM": date(2025, 12, 31), "ARM": date(2026, 3, 31)}
+
+
+def _at(age_days: int, cover: str = "TSM") -> date:
+    """The market date on which the fixture cover's count is ``age_days`` old."""
+    return _PRINTED[cover] + timedelta(days=age_days)
 
 
 def _tsm(age_days: int, today: date, *, confirmed: bool = True) -> ExtractedFact:
@@ -561,7 +574,7 @@ def _tsm(age_days: int, today: date, *, confirmed: bool = True) -> ExtractedFact
 def test_an_annual_cover_the_statements_do_not_confirm_waits_for_the_steward(db):
     """Rule zero check 2 (steward W2): TSM's real cover read alone carries ``cover-unconfirmed``; within the age cap
     and otherwise clean, it still queues."""
-    today = market_today()
+    today = _at(300)
     sid = _company(db, "TSMU")
     fact = _tsm(300, today, confirmed=False)
     out = _record(db, sid, ExtractionResult(facts=[fact]), today=today)
@@ -575,7 +588,7 @@ def test_an_annual_cover_the_statements_do_not_confirm_waits_for_the_steward(db)
 
 
 def test_an_annual_only_count_within_the_cap_is_applied_from_the_filing(db):
-    today = market_today()
+    today = _at(300)
     fact = _tsm(300, today)
     assert (fact.tier, fact.source, sorted(fact.flags)) == (  # the premise: before PR 5 it queued
         Tier.FLAG,
@@ -616,7 +629,7 @@ def test_an_annual_only_count_within_the_cap_is_applied_from_the_filing(db):
 
 
 def test_an_annual_count_applied_twice_writes_one_fact(db):
-    today = market_today()
+    today = _at(300)
     sid = _company(db, "TSMB")
     result = ExtractionResult(facts=[_tsm(300, today)], runway_empty_reason="cash-generative")
     _record(db, sid, result, today=today)
@@ -631,7 +644,7 @@ def test_an_annual_count_applied_twice_writes_one_fact(db):
 
 
 def test_an_annual_one_to_one_count_is_applied_with_its_ratio(db):
-    today = market_today()
+    today = _at(200, "ARM")
     sid = _company(db, "ARMA")
     fact = _annual("ARM-20f.txt", ARM_REF, 200, today, has_f6=True)
     out = _record(db, sid, ExtractionResult(facts=[fact]), today=today)
@@ -646,7 +659,7 @@ def test_an_annual_one_to_one_count_is_applied_with_its_ratio(db):
 
 @pytest.mark.parametrize("age", [401, 1_415], ids=["401-days", "years-old"])
 def test_an_annual_count_older_than_the_cap_waits_for_the_steward(db, age):
-    today = market_today()
+    today = _at(age)
     sid = _company(db, "TSMC")
     out = _record(db, sid, ExtractionResult(facts=[_tsm(age, today)]), today=today)
     assert (out["shares_outstanding"].applied, out["shares_outstanding"].reason) == (
@@ -677,7 +690,7 @@ def test_an_annual_count_older_than_the_cap_waits_for_the_steward(db, age):
     ],
 )
 def test_an_annual_count_with_any_other_flag_waits_for_the_steward(db, extra):
-    today = market_today()
+    today = _at(300)
     sid = _company(db, "TSMD")
     fact = _tsm(300, today)
     fact = fact.model_copy(update={"flags": [*fact.flags, extra]})
@@ -689,7 +702,7 @@ def test_an_annual_count_with_any_other_flag_waits_for_the_steward(db, extra):
 
 
 def test_an_annual_count_with_an_unread_ads_ratio_waits_for_the_steward(db):
-    today = market_today()
+    today = _at(300)
     sid = _company(db, "TSME")
     fact = _tsm(300, today).model_copy(update={"ads_ratio": None, "ads_ratio_status": "unread"})
     out = _record(db, sid, ExtractionResult(facts=[fact]), today=today)
@@ -698,7 +711,7 @@ def test_an_annual_count_with_an_unread_ads_ratio_waits_for_the_steward(db):
 
 
 def test_a_pinned_companys_annual_count_waits_for_the_steward(db):
-    today = market_today()
+    today = _at(300)
     sid = _company(db, "TSMF")
     repo.append_pin(
         db, security_id=sid, fact_type="shares_outstanding", action="pin", decided_by=STEWARD
@@ -713,7 +726,7 @@ def test_a_pinned_companys_annual_count_waits_for_the_steward(db):
 
 
 def test_an_annual_count_older_than_the_value_shown_is_skipped(db):
-    today = market_today()
+    today = _at(300)
     sid = _company(db, "TSMG")
     ingest_shares_outstanding(
         db,
@@ -747,7 +760,7 @@ def test_stale_cover_on_a_quarterly_cover_still_waits_for_the_steward(db):
 )
 def test_annual_cash_and_burn_still_waits_for_the_steward(db, flags):
     """The rule is for share counts only (operator decision): an annual cash and burn value stays queued."""
-    today = market_today()
+    today = _at(300)
     sid = _company(db, "ACSH")
     cash = _cash(d=today - timedelta(days=100), tier=Tier.FLAG, flags=flags).model_copy(
         update={"source": "annual-statements", "statement_currency": "EUR"}
@@ -762,7 +775,7 @@ def test_an_annual_count_queued_before_the_rule_leaves_the_queue_once_applied(db
     """A candidate the machine recorded for the same filing before this rule existed stops waiting: the applied
     value has the same date, so the state drops the older-or-equal flag (no row is deleted; History keeps it).
     """
-    today = market_today()
+    today = _at(300)
     sid = _company(db, "TSMH")
     fact = _tsm(300, today)
     repo.append_candidate(
@@ -866,7 +879,7 @@ def _seed_quarterly(db, sid: UUID, d: date, *, by: str | None) -> UUID:
 
 
 def test_a_same_day_annual_cover_replaces_the_machines_quarterly_count_by_appending(db):
-    today = market_today()
+    today = _at(300)
     fact = _tsm(300, today)
     sid = _company(db, "BTCX")
     old = _seed_quarterly(db, sid, fact.event_date, by="auto")
@@ -902,7 +915,7 @@ def test_a_same_day_annual_cover_replaces_the_machines_quarterly_count_by_append
 
 
 def test_a_same_day_flagged_annual_cover_is_a_candidate_and_the_shown_value_stays(db):
-    today = market_today()
+    today = _at(300)
     fact = _tsm(300, today)
     fact = fact.model_copy(update={"flags": [*fact.flags, "multi-value-cover"]})
     sid = _company(db, "CURX")
@@ -925,7 +938,7 @@ def test_a_same_day_flagged_annual_cover_is_a_candidate_and_the_shown_value_stay
 
 @pytest.mark.parametrize("by", ["operator", STEWARD], ids=["carried-GFUZ", "steward"])
 def test_a_same_day_annual_cover_never_replaces_a_verified_quarterly_value(db, by):
-    today = market_today()
+    today = _at(300)
     fact = _tsm(300, today)
     sid = _company(db, "GFZX")
     old = _seed_quarterly(db, sid, fact.event_date, by=by)

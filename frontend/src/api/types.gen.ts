@@ -3135,7 +3135,9 @@ export interface paths {
         /**
          * List Queue
          * @description THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open
-         *     flagged candidates as ``/awaiting``) or with an open user flag (``open_flags``, a number only; W5c), with how
+         *     flagged candidates as ``/awaiting``), with an open user flag (``open_flags``, a number only; W5c), or with a
+         *     share count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays
+         *     shown; it waits for a newer count), with how
          *     many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always
          *     last; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;
          *     omitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait
@@ -3144,7 +3146,8 @@ export interface paths {
          *     company, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on
          *     two sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.
          *     ``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a
-         *     newer filing waits beside the value shown); not with ``user_flags``. ``offset`` / ``limit`` cut the page
+         *     newer filing waits beside the value shown; ``past-age-limit`` = the share count shown is past the age limit);
+         *     not with ``user_flags``. ``offset`` / ``limit`` cut the page
          *     (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and
          *     flag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a
          *     pen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.
@@ -3244,7 +3247,9 @@ export interface paths {
         /**
          * Approve Candidate
          * @description APPROVE a flagged candidate: its own value (filing, date, ADS fields) becomes the company's value, stamped
-         *     with your email, and the candidate is closed. Undo with ``POST .../decisions/{id}/undo``. **404** unknown
+         *     with your email, and the candidate is closed. A share count keeps the candidate's filing and acceptance (else a
+         *     filing on file that states the count on its date), so history views count it from that filing, never from the
+         *     click unless no filing on file states it. Undo with ``POST .../decisions/{id}/undo``. **404** unknown
          *     candidate; **409** already decided, a value with a later date is shown (the detail names it), or the company
          *     is busy; **422** a "nothing" candidate, a flag without a complete value, or a date after today.
          */
@@ -3266,12 +3271,16 @@ export interface paths {
         put?: never;
         /**
          * Correct Value
-         * @description CORRECT the company's value by hand, citing the filing (``source_ref``) and its date (``event_date``),
-         *     stamped with your email (``source`` ``ratified``). It is written only when it will be shown: dated on or after
-         *     the value shown and not after today (approved decision D1 (a)). With ``candidate_id`` it also closes that
-         *     candidate. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
+         * @description FIX the company's value by hand (the Admin page's Fix; the action is ``correct``), citing the filing
+         *     (``source_ref``) and the date the filing states the value as of (``event_date``), stamped with your email
+         *     (``source`` ``ratified``). It is written only when it will be shown: dated on or after the value shown and not
+         *     after today (approved decision D1 (a)). With ``candidate_id`` it also closes that candidate. A share count counts
+         *     on history views from the candidate's filing when it keeps the candidate's count and date, else from a filing on
+         *     file that states the count on that date (a companyfacts cover row, or the cited filing's own cover), else from
+         *     the save: late, never early. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
          *     with a later date is shown (the detail names its date and filing), the candidate is decided or not this
-         *     company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known``, a
+         *     company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known`` (or a
+         *     ``terminated`` status without its date), a
          *     currency that is not an ISO code, or an investment part below zero or above the cash.
          */
         post: operations["correct_value_admin_platform_values__security_id__correct_post"];
@@ -14042,6 +14051,10 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Shares Per Ads */
+            ads_shares_per_ads?: number | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Ytd Quarterly Burn Usd */
             ytd_quarterly_burn_usd?: number | null;
             /** Ytd Burn Days */
@@ -14094,6 +14107,10 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Shares Per Ads */
+            ads_shares_per_ads?: number | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Ytd Quarterly Burn Usd */
             ytd_quarterly_burn_usd?: number | null;
             /** Ytd Burn Days */
@@ -19194,6 +19211,18 @@ export interface components {
          */
         PlacementStatus: "placed" | "verify" | "ambiguous" | "absent";
         /**
+         * PlatformAgedValueOut
+         * @description A share count shown past the age limit (steward W3): the value (it stays shown), its age in days and the
+         *     limit (``ExtractorConfig.shares_max_age_days``). It waits for review: a newer count (Fix, or a newer filing).
+         */
+        PlatformAgedValueOut: {
+            value: components["schemas"]["PlatformAppliedValueOut"];
+            /** Age Days */
+            age_days: number;
+            /** Limit Days */
+            limit_days: number;
+        };
+        /**
          * PlatformAppliedValueOut
          * @description One stored fact version: ``valid_from`` the filing's date, ``ratified_by`` who set it (``auto``, an email,
          *     or ``operator`` for a carried V1 row), ``vouched`` confirm/override provenance. ``source_ref`` is ``None`` on
@@ -19234,6 +19263,8 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Filing Accession */
             filing_accession?: string | null;
             /** Filing Accepted */
@@ -19336,6 +19367,8 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Filing Accession */
             filing_accession?: string | null;
             /** Filing Accepted */
@@ -19395,7 +19428,10 @@ export interface components {
         };
         /**
          * PlatformCorrectSharesIn
-         * @description A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``) or ``unread``.
+         * @description A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``: ordinary shares
+         *     per ADS, a fraction allowed — 0.1 for an ADS of one-tenth of a share), ``unread``, or ``terminated`` (the ADR
+         *     program ended on ``ads_ratio_changes_on``). ``ads_ratio_changes_on`` with ``known``: a ratio change effective
+         *     after the count's date (the ratio given is the one in force on the count's date).
          */
         PlatformCorrectSharesIn: {
             /** Source Ref */
@@ -19419,7 +19455,9 @@ export interface components {
             /** Ads Ratio */
             ads_ratio?: number | null;
             /** Ads Ratio Status */
-            ads_ratio_status?: ("known" | "unread") | null;
+            ads_ratio_status?: ("known" | "unread" | "terminated") | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
         };
         /**
          * PlatformDecisionOut
@@ -19643,9 +19681,11 @@ export interface components {
          * PlatformQueueItemOut
          * @description One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every
          *     workspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``
-         *     the oldest of its waiting candidates and its open user flags; ``shares`` / ``cash_burn`` the candidate that
-         *     waits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number only, never
-         *     whose or what note). A company with open user flags and no waiting candidate has both values None.
+         *     the oldest of its waiting candidates, its open user flags and its aged share count; ``shares`` / ``cash_burn`` the
+         *     candidate that waits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number
+         *     only, never whose or what note); ``aged_shares`` its share count shown past the age limit (steward W3, flag
+         *     ``past-age-limit``), None otherwise. A company with only open user flags or only an aged share count has both
+         *     values None.
          */
         PlatformQueueItemOut: {
             /**
@@ -19679,6 +19719,7 @@ export interface components {
              * @default 0
              */
             open_flags: number;
+            aged_shares?: components["schemas"]["PlatformAgedValueOut"] | null;
         };
         /**
          * PlatformQueueOut
@@ -19914,6 +19955,8 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Filing Accession */
             filing_accession?: string | null;
             /** Filing Accepted */
@@ -21039,7 +21082,9 @@ export interface components {
             /** Ads Ratio */
             ads_ratio?: number | null;
             /** Ads Ratio Status */
-            ads_ratio_status?: ("known" | "unread") | null;
+            ads_ratio_status?: ("known" | "unread" | "terminated") | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
         };
         /**
          * ReadThroughCardOut
@@ -24595,6 +24640,8 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Cash Usd */
             cash_usd?: number | null;
             /** Quarterly Burn Usd */

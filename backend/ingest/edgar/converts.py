@@ -79,6 +79,19 @@ def clean_filing_text(html: str) -> str:
     return re.sub(r"\s+", " ", _html.unescape(t)).strip()
 
 
+# An inline-XBRL document's hidden header: the ``ix:hidden`` facts and the ``ix:resources`` contexts, which no reader
+# of the printed page sees.
+_IX_HEADER_RE = re.compile(r"(?is)<ix:header\b.*?</ix:header\s*>")
+
+
+def visible_text(html: str) -> str:
+    """``clean_filing_text`` of what the printed page shows: the inline-XBRL header (hidden facts, contexts) dropped.
+    A located passage is cut from this text, so it quotes the page a person can check, never the hidden dump (VPG's
+    cover passage was "12,297,543 12,256,197 ... 1,022,887", its hidden facts, steward issue S12).
+    """
+    return clean_filing_text(_IX_HEADER_RE.sub(" ", html))
+
+
 def _one(text: str, pattern: str, field: str) -> str:
     m = re.search(pattern, text, re.IGNORECASE)
     if not m:

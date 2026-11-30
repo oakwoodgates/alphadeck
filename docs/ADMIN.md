@@ -115,20 +115,20 @@ The steward's way into shared share counts and cash/burn ([PLATFORM_VALUES](PLAT
 
 - A company search above up to three separate queue cards in order — Share count, User flags, Cash and burn — each
   rendered only when non-empty (invariant 7), carrying its loud owed count in the card title and paged independently.
-  Multi-kind companies appear in each matching card with that section's item and wait. When nothing awaits, a single
-  quiet Shared facts card holds the calm line and search.
+  Multi-kind companies appear in each matching card. When nothing awaits, one quiet card holds the calm line and
+  search.
 - Share count and Cash and burn offer reversible flag filter pills with live counts (`All`, flag slugs, `newer filing`,
-  `held by your pin`) via `section` and `flag`.
+  `held by your pin`, `past the age limit`: shown, over 18 months old) via `section` and `flag`.
 - Rows sit in a sortable table (Ticker, Company, Cards, Details, Waiting; `sort` and `order` on the server) naming what
   waits (open-flag count, flagged candidate, or newer filing beside the shown value with flags) and wait age.
   Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`).
 
 **The company page** shows each value's state, its versions and decisions, and its candidates with the located
 filing passage. A flag candidate offers a plain-English explanation, a grounded aid that never supplies a value
-(`POST /workbench/facts/explain`, steward only). The six decisions (approve, correct, dismiss, undo, pin, unpin)
-follow [PLATFORM_VALUES](PLATFORM_VALUES.md), "The steward": an undo sets the decision aside and offers it again
-(a correction comes back prefilled), and a pin shows who pinned and why. Users' flags on the value are closed or
-reopened here ([VALUE_FLAGS](VALUE_FLAGS.md), "The steward's side"). Extract now runs background extraction's
+(`POST /workbench/facts/explain`, steward only). The decisions (Approve, Fix, Dismiss, Undo, Pin, Unpin; Fix's
+action key is `correct`) follow [PLATFORM_VALUES](PLATFORM_VALUES.md), "The steward": an undo sets the decision aside
+and offers it again (a fix comes back prefilled); a pin shows who and why. Value flags are
+closed or reopened here ([VALUE_FLAGS](VALUE_FLAGS.md), "The steward's side"). Extract now runs background extraction's
 per-company step on a click, recorded as a steward attempt ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)); it is not
 a decision and has no undo. Each value's history lists the recent extraction attempts.
 

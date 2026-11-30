@@ -902,3 +902,53 @@ def test_the_statement_count_does_not_depend_on_sort_or_order(world, db, monkeyp
             seen.clear()
             assert s.get(QUEUE, params=params).status_code == 200
             assert len(seen) == base, (params, seen)
+
+
+# --- a share count shown past the age limit (steward W3, S20) -----------------------------------------------------
+
+
+def _aged_scene(world, db) -> dict[str, uuid.UUID]:
+    """Share counts on file, no candidate: OLD 549 days old (past the 548-day limit), EDGE exactly 548 (not past),
+    GONE 900 days old on no live card."""
+    asof = world["asof"]
+    ids = {t: _company(db, t) for t in ("OLD", "EDGE", "GONE")}
+    _card(world, db, "a", [(ids["OLD"], "Fuel"), (ids["EDGE"], "Fuel")])
+    _value(db, ids["OLD"], asof - timedelta(days=549))
+    _value(db, ids["EDGE"], asof - timedelta(days=548))
+    _value(db, ids["GONE"], asof - timedelta(days=900))
+    return ids
+
+
+def test_a_share_count_past_the_age_limit_is_listed_and_stays_shown(world, db):
+    """Rule zero: an approved or applied count past 18 months is never dropped; the queue lists it for review as
+    ``past-age-limit`` with its age, and the value shown is unchanged. A count at the limit is not listed, nor one
+    on no live card (no meter shows it)."""
+    ids = _aged_scene(world, db)
+    before = _counts(db)
+    got = _body(world, section="shares_outstanding")
+    assert [i["ticker"] for i in got["items"]] == ["OLD"]
+    (row,) = got["items"]
+    assert row["shares"] is None
+    aged = row["aged_shares"]
+    assert (aged["age_days"], aged["limit_days"]) == (549, 548)
+    assert aged["value"]["shares"] == 10_000_000
+    assert aged["value"]["valid_from"] == (world["asof"] - timedelta(days=549)).isoformat()
+    assert got["section_counts"]["shares_outstanding"] == 1
+    assert {"flag": "past-age-limit", "count": 1} in got["flag_counts"]["shares_outstanding"]
+    assert _tickers(world, flag="past-age-limit") == ["OLD"]
+    assert _tickers(world, section="shares_outstanding", flag="newer-filing") == []
+    # the read writes nothing, and the value is still the one shown
+    assert _counts(db) == before
+    from platform_values import state
+
+    assert (
+        state.read_state(db, ids["OLD"], "shares_outstanding", asof=world["asof"]).value["shares"]
+        == 10_000_000
+    )
+
+
+def test_an_aged_count_waits_from_the_day_it_passed_the_limit(world, db):
+    _aged_scene(world, db)
+    """549 days old today: it passed the 548-day limit today, so it has waited since today."""
+    (row,) = _body(world, section="shares_outstanding")["items"]
+    assert row["waiting_since"].startswith(world["asof"].isoformat())

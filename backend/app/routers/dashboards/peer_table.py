@@ -49,6 +49,7 @@ from dashboards.peer_table import (
     scopes,
 )
 from dashboards.peer_table import peer_table as compute_peer_table
+from domain import ads
 from domain.enums import ContextRole
 from domain.market_cap import CapTier
 from domain.market_time import serve_view
@@ -160,7 +161,7 @@ class PeerCapOut(_Wire):
     close_date: date | None
     shares: float | None
     shares_date: date | None
-    ads_ratio: int | None
+    ads_ratio: float | None
     split_factor: float | None
 
 
@@ -459,7 +460,7 @@ def read_company(
     shares = None
     if shares_facts:
         best = pick_current(shares_facts)  # THE one pick (domain.platform_values)
-        shares = {k: best.get(k) for k in ("shares", "valid_from", "ads_ratio", "ads_ratio_status")}
+        shares = {k: best.get(k) for k in ads.SHARE_KEYS}
     cash_facts = pit.cash_burn_facts(sid)
     price = flag is None
 

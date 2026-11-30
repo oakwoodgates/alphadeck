@@ -17,7 +17,7 @@ pages by `cursor`. The queue is paged by the API, so its `cursor` is the API's `
 `exclude`) is passed through on all queue reads (refused on `section=company`), and `section_counts` and `flag_counts`
 (counting non-pen-only companies across the whole queue) ride the reply when present; a company page steps down to
 shorter lists and excerpts until it fits, else answers
-`output_too_large` naming `fact`. A user's email is never shown. A tool reads only: an approval, a correction, a
+`output_too_large` naming `fact`. A user's email is never shown. A tool reads only: an approval, a fix, a
 dismissal, an added split, a held row's date and an onboarding Retry stay on the panel. The Insider amendments panel
 has no tool: its GET returns every Form 4/A with its evidence (measured on dev: 18.8 to 38 s and 29 MB), so the owed
 amendments are read on the panel.

@@ -45,8 +45,9 @@ def on_card_companies(conn: psycopg.Connection) -> list[dict]:
 def periodic_filings(
     conn: psycopg.Connection, security_ids: Iterable[UUID]
 ) -> dict[UUID, list[dict]]:
-    """``{security_id: [{form, accession, filed, accepted}, ...]}``: every stored 10-Q / 10-K / 20-F / 40-F in the
-    data tenant's filing index (``fact_filing_index``), one row per accession (its newest version). One query.
+    """``{security_id: [{form, accession, filed, accepted}, ...]}``: every stored 10-Q / 10-K / 20-F / 40-F, and every
+    6-K stored as carrying XBRL (migration 0221, steward W3), in the data tenant's filing index
+    (``fact_filing_index``), one row per accession (its newest version). One query.
     """
     ids = list(dict.fromkeys(security_ids))
     out: dict[UUID, list[dict]] = {sid: [] for sid in ids}
@@ -56,7 +57,8 @@ def periodic_filings(
         cur.execute(
             "SELECT DISTINCT ON (security_id, accession) security_id, form, accession, filed, accepted "
             "FROM fact_filing_index "
-            "WHERE tenant_id = %s AND security_id = ANY(%s) AND form = ANY(%s) "
+            "WHERE tenant_id = %s AND security_id = ANY(%s) "
+            "AND (form = ANY(%s) OR (form = '6-K' AND is_xbrl IS TRUE)) "
             "ORDER BY security_id, accession, recorded_at DESC, id DESC",
             (DATA_TENANT_ID, ids, _PERIODIC_FORMS),
         )

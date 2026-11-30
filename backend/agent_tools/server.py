@@ -1522,7 +1522,8 @@ def build_server(
         "candidate's evidence: its flags, reason, figures, filing and filing date, a passage count and the "
         "value shown. total counts every company waiting and pen_only_total those only on a pen; section_counts "
         "(user_flags, cash_burn, shares_outstanding) and flag_counts (cash_burn, shares_outstanding, including "
-        "newer-filing for pending newer filings beside a shown value) count non-pen-only companies across the "
+        "newer-filing for pending newer filings beside a shown value, and past-age-limit for a share count shown "
+        "past the 18-month limit, which rides the row as aged_shares) count non-pen-only companies across the "
         "whole queue. section=user_flags, cash_burn or shares_outstanding narrows the queue to one section "
         "(ordered by that section's wait time); flag narrows the default queue, cash_burn or shares_outstanding "
         "to one extractor flag slug or newer-filing (refused on section=user_flags or section=company). "
@@ -1535,7 +1536,7 @@ def build_server(
         + QUARTERLY_BURN_SIGN
         + ". A figure here is the extractor's, the filing's or the "
         "steward's, never the model's. Reads only: a value changes only on the company page (Approve, "
-        "Correct, Dismiss). Steward scope.",
+        "Fix, Dismiss). Steward scope.",
         scope=STEWARD,
     )
     async def get_shared_facts(

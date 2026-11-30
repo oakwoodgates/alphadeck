@@ -277,10 +277,11 @@ def _annual(t: str, form: str = "20-F", notes: bool = False, report: date = date
     [
         # LAES: 191,525,129 Ordinary Shares + 1,499,800 Class F Shares, each F "five times greater than any amount
         # paid ... against each Ordinary Share" (it was the first class alone). Its 6-K count is W3's.
-        ("LAES", 199_024_129, ["class-weighted", "cover-unconfirmed"]),
+        # W3: its cover prints no date beside the counts and no statement agrees here, so "count-undated"
+        ("LAES", 199_024_129, ["class-weighted", "cover-unconfirmed", "count-undated"]),
         # GRFS: Class A + Class B ("share pari passu"); the cover's issued count. This text fixture has no inline XBRL,
         # so no statement confirms it (W2: the full document's statements give 680,575,312, test_cover_statements)
-        ("GRFS", 687_554_908, ["cover-unconfirmed"]),
+        ("GRFS", 687_554_908, ["cover-unconfirmed", "count-undated"]),  # W3: undated, as LAES
         # XNDU: Class A multiple + Class B subordinate voting shares "have the same rights and privileges except" votes
         ("XNDU", 298_511_364, ["cover-unconfirmed"]),
         # SGBAF: 371,457,600 A + 185,728,800 B x 0.4

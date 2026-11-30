@@ -114,7 +114,15 @@ class ExtractedFact(DomainModel):
     #             is offered) | "cover-tags-disagree" (printed classes do not sum to the cover's tag: NO value)
     #             | "statement-count-conflict" (two different statement figures for one class)
     #             | "statement-class-not-on-cover" (the statements count a lettered class the cover does not name)
-    # cash   -> "ytd-raw" | "possible-one-time" | "stale-cash"
+    #           | each count's own date (``ingest.edgar.cover_dates``, steward W3): "date-from-filing-day" ("as of the
+    #             day of the filing": the filing date) | "count-date-ambiguous" (a sentence's dates cannot be paired
+    #             with its counts) | "count-undated" (a bare count, no statement agreeing: its date is provisional)
+    #             | "cover-date-disagrees" (a printed date and a tag's date for the count differ: the print is used)
+    #           | a newer tagged 6-K (``ingest.edgar.interim_6k``, source "interim-6k"): "interim-6k" always |
+    #             "interim-issued-only" / "interim-count-unlocated" / "interim-classes-differ" /
+    #             "interim-after-filing" (NO value) | on the annual candidate, "interim-unread" (the 6-K was not read)
+    #           | "no-current-sec-count" (older than ``shares_max_age_days``: NO value, ``ingest.edgar.share_age``)
+    # cash   ->"ytd-raw" | "possible-one-time" | "stale-cash"
     #           | "cash-tags-disagree" (two balance-sheet cash tags of one date contradict each other: a
     #             narrower line exceeds a wider one, SOAR's zero cash-and-equivalents beside 8.4M of cash)
     #           | "investments-unreconciled" (cash + short-term investments miss the same-dated combined
@@ -174,6 +182,13 @@ class ExtractedFact(DomainModel):
     # 10-Q candidate). Rides the ratify body into ``fact_shares_outstanding`` as derivation metadata.
     ads_ratio: int | None = None
     ads_ratio_status: str | None = None
+    # W4 (migration 0222): the ratio EXACT (``ads_shares_per_ads``: ordinary shares per ADS IN FORCE ON THE COUNT'S
+    # DATE, a fraction allowed — Genmab 0.1; ``ads_ratio`` above is set only when it is a whole number >= 1), and
+    # ``ads_ratio_changes_on`` = the effective date of a ratio change the filing states AFTER the count's date
+    # (status "known") or of the ADR termination (status "terminated": the program ended, the count prices 1:1
+    # against the ordinary line from that day). The cap reads both through ``domain.ads.ads_divisor``.
+    ads_shares_per_ads: float | None = None
+    ads_ratio_changes_on: date | None = None
     # THE BURN PACE (V2 extractor correctness PR 3; operator decision D3, ``domain.burn_pace``) — cash_burn, the
     # quarterly path only. ``ytd_quarterly_burn_usd`` = the year to date ending on the burn's end, scaled to one
     # quarter (burn sign: positive = burning); ``ytd_burn_days`` its span. None when there is no separate year to

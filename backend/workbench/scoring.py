@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from domain import ads
 from domain.burn_pace import stored_pace
 from domain.cash_currency import currency_symbol
 from domain.config import DEFAULT_CONFIG, CallConfig
@@ -211,9 +212,22 @@ def _shares_prov(sh: dict[str, Any]) -> Provenance:
         sh,
         shares=float(sh["shares"]),
         shares_asof=sh["valid_from"].isoformat(),
-        ads_ratio=sh.get("ads_ratio"),
+        ads_ratio=ads.ratio_float(sh),
         ads_ratio_status=sh.get("ads_ratio_status"),
+        ads_ratio_changes_on=(
+            sh["ads_ratio_changes_on"].isoformat() if sh.get("ads_ratio_changes_on") else None
+        ),
     )
+
+
+# the provenance ref of a withheld cap, by ``domain.ads.AdsDivisor.kind`` (unread keeps its old ref)
+_WITHHELD_REF = {
+    "unread": "market-cap:ads-ratio-unread",
+    "change_unlisted": "market-cap:ads-ratio-change-unlisted",
+    "before_termination": "market-cap:ads-terminated",
+    "split_after_termination": "market-cap:ads-terminated",
+    "unknown_status": "market-cap:ads-ratio-unread",
+}
 
 
 def _market_cap(pit: PointInTimeData, sid) -> ScoredFigure:
@@ -260,26 +274,32 @@ def _market_cap(pit: PointInTimeData, sid) -> ScoredFigure:
     price_prov = Provenance(
         source="price", ref=f"price:{latest['d']}", detail={"close": float(latest["close"])}
     )
-    status = sh.get("ads_ratio_status")
-    ratio = sh.get("ads_ratio")
-    if status == "unread" or (status == "known" and not (ratio and float(ratio) >= 1)):
-        # ("known" with a missing/absurd ratio is a corrupt pairing the writer never produces —
-        # treated as unread, because fail-closed is the only safe read of an inconsistent row.)
-        withheld = Provenance(
-            source="computed",
-            ref="market-cap:ads-ratio-unread",
-            detail={"note": words.CAP_ADS_UNREAD},
-        )
-        return ScoredFigure(
-            pips=None, value=None, provenance=[_shares_prov(sh), price_prov, withheld]
-        )
-    divisor = float(ratio) if status == "known" else 1  # NULL/NULL -> not applicable -> 1:1
-    provenance = [_shares_prov(sh), price_prov]
     # S2 — a split between the share count and the close: the count is as of the cover date, the close is
     # on the post-split scale, so the count is put on the close's scale (a 1-for-16 split: shares / 16). Only
     # splits in force with a first session AFTER the count's date and on or before the price's — a count
     # dated on or after the split is already post-split. Recorded by the view's ``known_at`` (#1).
     listed = [listed_from_row(r) for r in pit.split_events(sid)]
+    # THE ADS RATIO (W4): one rule for every cap path (``domain.ads.ads_divisor``) — "unread", a corrupt "known", a
+    # ratio change after the count the split list does not carry, or a close before an ADR termination WITHHOLDS
+    # the cap; NULL/NULL is not applicable -> 1:1.
+    read = ads.ads_divisor(sh, listed, latest["d"])
+    if read.withheld:
+        withheld = Provenance(
+            source="computed",
+            ref=_WITHHELD_REF.get(read.kind or "", "market-cap:ads-ratio-unread"),
+            detail={
+                "note": (
+                    words.CAP_ADS_UNREAD
+                    if read.kind == "unread"
+                    else f"The cap is withheld: {read.reason}."
+                )
+            },
+        )
+        return ScoredFigure(
+            pips=None, value=None, provenance=[_shares_prov(sh), price_prov, withheld]
+        )
+    divisor = float(read.divisor)  # type: ignore[arg-type]
+    provenance = [_shares_prov(sh), price_prov]
     k = scale_after(listed, sh["valid_from"], through=latest["d"])  # exact (a Fraction)
     if k != 1:
         splits = [
