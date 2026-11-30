@@ -112,13 +112,17 @@ def world(db, pinned_today, monkeypatch):
     CACHE.clear()
 
 
-def _company(db, ticker: str) -> uuid.UUID:
+_UNSET = object()
+
+
+def _company(db, ticker: str | None, *, name: str | None | object = _UNSET) -> uuid.UUID:
     sid = uuid.uuid4()
+    resolved_name = f"{ticker} Corp" if name is _UNSET else name
     with db.cursor() as cur:
         cur.execute(
             "INSERT INTO security_master (id, tenant_id, ticker, name, cik, valid_from) "
             "VALUES (%s, %s, %s, %s, '0000000007', '2026-01-01')",
-            (sid, DATA_TENANT_ID, ticker, f"{ticker} Corp"),
+            (sid, DATA_TENANT_ID, ticker, resolved_name),
         )
     db.commit()
     return sid
@@ -304,6 +308,10 @@ def test_the_pen_parameter_and_paging(world, db):
         {"flag": "Newer-Filing"},
         {"flag": "has space"},
         {"flag": "x" * 65},
+        {"sort": "unknown"},
+        {"sort": "x" * 100},
+        {"order": "up"},
+        {"order": ""},
     ],
 )
 def test_every_query_parameter_is_bounded(world, db, params):
@@ -760,3 +768,137 @@ def test_the_statement_count_does_not_depend_on_section_or_flag(world, db, monke
         len(s.get(QUEUE, params={"section": "cash_burn", "flag": "ytd-raw"}).json()["items"]) == 10
     )
     assert len(seen) == base, seen
+
+
+# --- server-side sorting (cards, ticker, name, waiting) -----------------------------------------------------------
+
+
+def test_default_sort_is_cards_desc_and_cards_asc_puts_fewest_first(world, db):
+    _scene(world, db)
+    baseline = _body(world)
+    assert _body(world, sort="cards") == baseline
+    assert _body(world, sort="cards", order="desc") == baseline
+    # cards asc: 0 cards first, then 1-card companies by longest wait, then 3-card BIG; pen-only STILL last
+    assert _tickers(world, sort="cards", order="asc") == [
+        "ZERO",
+        "OLD1",
+        "BOTH",
+        "NEW1",
+        "BIG",
+        "PEN",
+    ]
+    assert _tickers(world, sort="cards", order="asc", pen="exclude") == [
+        "ZERO",
+        "OLD1",
+        "BOTH",
+        "NEW1",
+        "BIG",
+    ]
+
+
+def test_sort_by_waiting_orders_by_section_wait_with_pen_last(world, db):
+    _scene(world, db)
+    # _scene candidate order: PEN, OLD1, BOTH (cash), BIG, NEW1, BOTH (shares), ZERO
+    # waiting default (desc) = longest wait (oldest waiting_since) first; pen-only STILL last
+    assert _tickers(world, sort="waiting") == ["OLD1", "BOTH", "BIG", "NEW1", "ZERO", "PEN"]
+    assert _tickers(world, sort="waiting", order="desc") == [
+        "OLD1",
+        "BOTH",
+        "BIG",
+        "NEW1",
+        "ZERO",
+        "PEN",
+    ]
+    # waiting asc = shortest wait (newest waiting_since) first; pen-only STILL last
+    assert _tickers(world, sort="waiting", order="asc") == [
+        "ZERO",
+        "NEW1",
+        "BIG",
+        "BOTH",
+        "OLD1",
+        "PEN",
+    ]
+    # per-section wait: in shares_outstanding, BOTH's shares candidate came AFTER NEW1
+    assert _tickers(world, section="shares_outstanding", sort="waiting", order="desc") == [
+        "OLD1",
+        "BIG",
+        "NEW1",
+        "BOTH",
+        "ZERO",
+        "PEN",
+    ]
+    assert _tickers(world, section="shares_outstanding", sort="waiting", order="asc") == [
+        "ZERO",
+        "BOTH",
+        "NEW1",
+        "BIG",
+        "OLD1",
+        "PEN",
+    ]
+
+
+def test_sort_by_ticker_and_name_case_insensitive_with_nulls_and_pen_last(world, db):
+    d = world["asof"] - timedelta(days=10)
+    z = _company(db, "ZZZ", name="alpha holdings")
+    b = _company(db, "beta", name="Beta Corp")
+    a = _company(db, "AAA", name="Zebra Inc")
+    dup_name = _company(db, "MMM", name="Beta Corp")  # same name as beta, tie-break by ticker
+    no_ticker = _company(db, None, name="Middle Co")
+    blank_name = _company(db, "CCC", name="   ")
+    no_name = _company(db, "DDD", name=None)
+    pen = _company(db, "AAA0", name="000 Pen Corp")
+
+    _card(
+        world,
+        db,
+        "a",
+        [
+            (z, "Fuel"),
+            (b, "Fuel"),
+            (a, "Fuel"),
+            (dup_name, "Fuel"),
+            (no_ticker, "Fuel"),
+            (blank_name, "Fuel"),
+            (no_name, "Fuel"),
+            (pen, "Discovered"),
+        ],
+    )
+    for sid in (z, b, a, dup_name, no_ticker, blank_name, no_name, pen):
+        _flag(db, sid, d)
+
+    def ids(**params) -> list[str]:
+        return [i["security_id"] for i in _body(world, **params)["items"]]
+
+    # ticker asc (default): AAA, beta, CCC, DDD, MMM, ZZZ, then null ticker, then pen-only
+    want_ticker_asc = [str(s) for s in (a, b, blank_name, no_name, dup_name, z, no_ticker, pen)]
+    assert ids(sort="ticker") == want_ticker_asc
+    assert ids(sort="ticker", order="asc") == want_ticker_asc
+    # ticker desc: ZZZ, MMM, DDD, CCC, beta, AAA, then null ticker STILL last before pen-only
+    want_ticker_desc = [str(s) for s in (z, dup_name, no_name, blank_name, b, a, no_ticker, pen)]
+    assert ids(sort="ticker", order="desc") == want_ticker_desc
+
+    # name asc (default): alpha holdings, Beta Corp (beta before MMM), Middle Co, Zebra Inc,
+    # then blank/null names (tie-break by ticker: CCC before DDD), then pen-only
+    want_name_asc = [str(s) for s in (z, b, dup_name, no_ticker, a, blank_name, no_name, pen)]
+    assert ids(sort="name") == want_name_asc
+    assert ids(sort="name", order="asc") == want_name_asc
+    # name desc: Zebra Inc, Middle Co, Beta Corp (tie-break ticker asc: beta before MMM), alpha holdings,
+    # then blank/null names STILL last before pen-only
+    want_name_desc = [str(s) for s in (a, no_ticker, b, dup_name, z, blank_name, no_name, pen)]
+    assert ids(sort="name", order="desc") == want_name_desc
+
+
+def test_the_statement_count_does_not_depend_on_sort_or_order(world, db, monkeypatch):
+    _scene(world, db)
+    s = world["s"]
+    assert s.get(QUEUE).status_code == 200  # warm-up
+    seen = _statements(monkeypatch)
+    assert s.get(QUEUE).status_code == 200
+    base = len(seen)
+    assert base > 0
+    for sort in ("cards", "ticker", "name", "waiting"):
+        for order in (None, "asc", "desc"):
+            params = {"sort": sort} if order is None else {"sort": sort, "order": order}
+            seen.clear()
+            assert s.get(QUEUE, params=params).status_code == 200
+            assert len(seen) == base, (params, seen)

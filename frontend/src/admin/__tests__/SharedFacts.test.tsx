@@ -8,9 +8,10 @@ import { SharedFacts } from "../SharedFacts";
 // Shared facts on /admin/facts-flags over a mocked queue read: quiet single card when nothing waits (one calm line,
 // no list), separate `.adm-card` cards in order (Share count, User flags, Cash and burn) rendered only when non-empty
 // with one `.adm-loud` count in each card's `.adm-h` header (#7), compact company search above the cards, reversible
-// server-side flag filter pills (WB#1 / WB#3), cleaned-up section copy without redundant prefixes, Discovered-pen-only
-// rows in their own quiet folded card (not asked for until opened, keeping prefixes in the mixed pen list), independent
-// paging per card (50 to a page, 25 at a time), no "Other work" footer, a row opens the company page, and nothing writes.
+// server-side flag filter pills (WB#1 / WB#3), sortable 5-column tables (Ticker, Company, Cards, Details, Waiting)
+// with independent sort/page state per card, cleaned-up section copy without redundant prefixes, Discovered-pen-only
+// rows in their own quiet folded card (not asked for until opened, keeping prefixes in the mixed pen list), no "Other
+// work" footer, ticker and company links open the company page, and nothing writes.
 
 interface QueueCall {
   offset: number;
@@ -18,6 +19,8 @@ interface QueueCall {
   enabled: boolean;
   section: string;
   flag: string | null;
+  sort: string;
+  order: string | null;
 }
 
 const h = vi.hoisted(() => ({
@@ -27,6 +30,8 @@ const h = vi.hoisted(() => ({
     pen: string,
     section: string,
     flag: string | null,
+    sort: string,
+    order: string | null,
   ) => Record<string, unknown>,
   writes: vi.fn(),
 }));
@@ -38,10 +43,12 @@ vi.mock("../../api/hooks", () => ({
     enabled = true,
     section = "all",
     flag: string | null = null,
+    sort = "cards",
+    order: string | null = null,
   ) => {
-    h.calls.push({ offset, pen, enabled, section, flag });
+    h.calls.push({ offset, pen, enabled, section, flag, sort, order });
     return enabled
-      ? h.pages(offset, pen, section, flag)
+      ? h.pages(offset, pen, section, flag, sort, order)
       : { data: undefined, isLoading: false, isError: false, error: null };
   },
   useResolveSecurities: () => ({ data: undefined, isFetching: false, isError: false, error: null }),
@@ -160,7 +167,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("SharedFacts: nothing waiting", () => {
-  it("shows one calm Shared facts card with search, no section cards, no list and no toggle", () => {
+  it("shows one calm Shared facts card with search, no section cards, no table and no toggle", () => {
     renderCard();
     const root = screen.getByTestId("adm-shared-facts");
     expect(root.querySelectorAll("section.adm-card")).toHaveLength(1);
@@ -183,7 +190,7 @@ describe("SharedFacts: nothing waiting", () => {
   });
 });
 
-describe("SharedFacts: separate section cards and cleaned-up copy", () => {
+describe("SharedFacts: separate section cards, 5-column table, and cleaned-up copy", () => {
   beforeEach(() => {
     const sc = { user_flags: 0, cash_burn: 1, shares_outstanding: 2 };
     const fc = {
@@ -210,13 +217,12 @@ describe("SharedFacts: separate section cards and cleaned-up copy", () => {
     };
   });
 
-  it("renders separate .adm-card cards with Share count first, one .adm-loud per card, search above, and no Other work", () => {
+  it("renders separate .adm-card cards with Share count first, distinct Ticker/Company/Cards/Details/Waiting cells, and one .adm-loud per card", () => {
     renderCard();
     const search = screen.getByLabelText("Find a company (ticker or name)");
     const sharesCard = screen.getByTestId("sf-section-shares");
     const cashCard = screen.getByTestId("sf-section-cash-burn");
 
-    // Separate <section class="adm-card"> elements; User flags is 0 so absent
     expect(sharesCard.tagName).toBe("SECTION");
     expect(sharesCard.className).toContain("adm-card");
     expect(cashCard.tagName).toBe("SECTION");
@@ -241,24 +247,32 @@ describe("SharedFacts: separate section cards and cleaned-up copy", () => {
     expect(cashCount).toHaveAttribute("title", "1 company awaits you");
     expect(cashCount.closest(".adm-h")).not.toBeNull();
 
-    // Share count row: no "share count: " prefix
+    // 5 distinct cells in Share count row
     const sharesRowEl = within(sharesCard).getAllByTestId("sf-row")[0];
-    expect(sharesRowEl).toHaveTextContent("T2");
-    expect(sharesRowEl).toHaveTextContent("Company 2");
-    expect(sharesRowEl).toHaveTextContent("on 3 cards");
-    expect(sharesRowEl).toHaveTextContent("12,345,678 shares, dated 2026-09-30, flagged stale-cover");
-    expect(sharesRowEl).not.toHaveTextContent("share count:");
-    expect(sharesRowEl).toHaveTextContent("waiting 3 days");
+    const shCells = within(sharesRowEl).getAllByRole("cell");
+    expect(shCells).toHaveLength(5);
+    expect(shCells[0]).toHaveTextContent("T2");
+    expect(shCells[1]).toHaveTextContent("Company 2");
+    expect(shCells[2]).toHaveTextContent("3");
+    expect(shCells[2]).toHaveAttribute("title", "on 3 cards");
+    expect(shCells[3]).toHaveTextContent("12,345,678 shares, dated 2026-09-30, flagged stale-cover");
+    expect(shCells[3]).not.toHaveTextContent("share count:");
+    expect(shCells[4]).toHaveTextContent("waiting 3 days");
+    expect(shCells[4]).toHaveAttribute("title", "since 2026-11-12");
 
-    // Cash and burn row: no "cash and burn: " prefix; newer filing appends its flags
+    // 5 distinct cells in Cash and burn row
     const cashRowEl = within(cashCard).getByTestId("sf-row");
-    expect(cashRowEl).toHaveTextContent("T1");
-    expect(cashRowEl).toHaveTextContent("on 0 cards");
-    expect(cashRowEl).toHaveTextContent(
+    const cbCells = within(cashRowEl).getAllByRole("cell");
+    expect(cbCells).toHaveLength(5);
+    expect(cbCells[0]).toHaveTextContent("T1");
+    expect(cbCells[1]).toHaveTextContent("Company 1");
+    expect(cbCells[2]).toHaveTextContent("0");
+    expect(cbCells[2]).toHaveAttribute("title", "on 0 cards");
+    expect(cbCells[3]).toHaveTextContent(
       "a newer filing (2026-09-30) waits beside the value shown, flagged possible-one-time",
     );
-    expect(cashRowEl).not.toHaveTextContent("cash and burn:");
-    expect(cashRowEl).toHaveTextContent("waiting 5 days");
+    expect(cbCells[3]).not.toHaveTextContent("cash and burn:");
+    expect(cbCells[4]).toHaveTextContent("waiting 5 days");
   });
 
   it("renders Share count, User flags, then Cash and burn as separate cards in exact order when all three wait", () => {
@@ -283,14 +297,16 @@ describe("SharedFacts: separate section cards and cleaned-up copy", () => {
     }
   });
 
-  it("says 'on 1 card' and a single company in the singular", () => {
+  it("uses singular title for 1 card and 1 company", () => {
     const sc = { shares_outstanding: 1 };
     h.pages = (_o, pen, section) =>
       pen === "exclude" ? page(section === "shares_outstanding" ? [row(7)] : [], 1, 0, sc) : EMPTY_PEN;
     renderCard();
     expect(screen.getByTestId("sf-section-shares-count")).toHaveTextContent("1 owed");
     expect(screen.getByTestId("sf-section-shares-count")).toHaveAttribute("title", "1 company awaits you");
-    expect(screen.getByTestId("sf-row")).toHaveTextContent("on 1 card");
+    const cells = within(screen.getByTestId("sf-row")).getAllByRole("cell");
+    expect(cells[2]).toHaveTextContent("1");
+    expect(cells[2]).toHaveAttribute("title", "on 1 card");
   });
 
   it("shows a company waiting on both Share count and Cash and burn in both cards with each section's item and wait", () => {
@@ -392,17 +408,104 @@ describe("SharedFacts: separate section cards and cleaned-up copy", () => {
     expect(unread).not.toHaveTextContent("of which");
   });
 
-  it("a row is a link to the company's page", async () => {
+  it("both Ticker and Company links open the company page", async () => {
     renderCard();
+    const user = userEvent.setup();
     const sharesRow = within(screen.getByTestId("sf-section-shares")).getAllByTestId("sf-row")[0];
-    await userEvent.setup().click(within(sharesRow).getByRole("link"));
+    await user.click(within(sharesRow).getByRole("link", { name: "T2" }));
     expect(screen.getByTestId("where")).toHaveTextContent(`/admin/facts/${ID(2)}`);
+
+    const cashRowEl = within(screen.getByTestId("sf-section-cash-burn")).getByTestId("sf-row");
+    await user.click(within(cashRowEl).getByRole("link", { name: "Company 1" }));
+    expect(screen.getByTestId("where")).toHaveTextContent(`/admin/facts/${ID(1)}`);
   });
 
   it("carries the company search box and writes nothing", () => {
     renderCard();
     expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
     expect(h.writes).not.toHaveBeenCalled();
+  });
+});
+
+describe("SharedFacts: sortable columns (server-side sort + order)", () => {
+  const manyShares = (from: number, n: number) => Array.from({ length: n }, (_, i) => row(from + i));
+
+  beforeEach(() => {
+    const sc = { shares_outstanding: 70, cash_burn: 2 };
+    h.pages = (offset, pen, section) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      if (section === "shares_outstanding") {
+        return page(manyShares(offset + 1, Math.min(50, Math.max(0, 70 - offset))), 70, 0, sc);
+      }
+      if (section === "cash_burn") {
+        return page([cashRow(1), cashRow(2)], 2, 0, sc);
+      }
+      return page([], 72, 0, sc);
+    };
+  });
+
+  it("defaults to Cards descending, toggles asc/desc per column, keeps Details unsortable, and resets offset on sort change", async () => {
+    renderCard();
+    const user = userEvent.setup();
+    const sharesCard = screen.getByTestId("sf-section-shares");
+    const cashCard = screen.getByTestId("sf-section-cash-burn");
+
+    const thOf = (card: HTMLElement, name: string) =>
+      within(card).getByRole("columnheader", { name: new RegExp(`^${name}`) });
+
+    // Default: Cards descending, others none; Details has no sort button
+    expect(thOf(sharesCard, "Cards")).toHaveAttribute("aria-sort", "descending");
+    expect(thOf(sharesCard, "Ticker")).toHaveAttribute("aria-sort", "none");
+    expect(thOf(sharesCard, "Company")).toHaveAttribute("aria-sort", "none");
+    expect(thOf(sharesCard, "Waiting")).toHaveAttribute("aria-sort", "none");
+    expect(within(thOf(sharesCard, "Details")).queryByRole("button")).toBeNull();
+    expect(
+      h.calls.some((c) => c.section === "shares_outstanding" && c.sort === "cards" && c.order === "desc"),
+    ).toBe(true);
+
+    // Move to page 2 first so we can verify changing sort resets offset back to 0 and limit to 25
+    await user.click(within(sharesCard).getByRole("button", { name: "show 25 more" }));
+    await user.click(within(sharesCard).getByRole("button", { name: "Next" }));
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("51–70 of 70");
+
+    // Click Ticker -> activates asc, resets offset to 0 and limit to 25
+    await user.click(within(sharesCard).getByRole("button", { name: /Ticker/ }));
+    expect(thOf(sharesCard, "Ticker")).toHaveAttribute("aria-sort", "ascending");
+    expect(thOf(sharesCard, "Cards")).toHaveAttribute("aria-sort", "none");
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("1–25 of 70");
+    expect(
+      h.calls.some((c) => c.section === "shares_outstanding" && c.sort === "ticker" && c.order === "asc" && c.offset === 0),
+    ).toBe(true);
+
+    // Click Ticker again -> toggles to desc
+    await user.click(within(sharesCard).getByRole("button", { name: /Ticker/ }));
+    expect(thOf(sharesCard, "Ticker")).toHaveAttribute("aria-sort", "descending");
+    expect(
+      h.calls.some((c) => c.section === "shares_outstanding" && c.sort === "ticker" && c.order === "desc"),
+    ).toBe(true);
+
+    // Click Company -> natural default asc
+    await user.click(within(sharesCard).getByRole("button", { name: /Company/ }));
+    expect(thOf(sharesCard, "Company")).toHaveAttribute("aria-sort", "ascending");
+    expect(
+      h.calls.some((c) => c.section === "shares_outstanding" && c.sort === "name" && c.order === "asc"),
+    ).toBe(true);
+
+    // Click Waiting -> natural default desc (longest wait first), then toggle asc
+    await user.click(within(sharesCard).getByRole("button", { name: /Waiting/ }));
+    expect(thOf(sharesCard, "Waiting")).toHaveAttribute("aria-sort", "descending");
+    expect(
+      h.calls.some((c) => c.section === "shares_outstanding" && c.sort === "waiting" && c.order === "desc"),
+    ).toBe(true);
+    await user.click(within(sharesCard).getByRole("button", { name: /Waiting/ }));
+    expect(thOf(sharesCard, "Waiting")).toHaveAttribute("aria-sort", "ascending");
+    expect(
+      h.calls.some((c) => c.section === "shares_outstanding" && c.sort === "waiting" && c.order === "asc"),
+    ).toBe(true);
+
+    // Cash and burn kept its own independent default sort (Cards descending)
+    expect(thOf(cashCard, "Cards")).toHaveAttribute("aria-sort", "descending");
+    expect(thOf(cashCard, "Waiting")).toHaveAttribute("aria-sort", "none");
   });
 });
 
@@ -562,7 +665,7 @@ describe("SharedFacts: Discovered-pen-only companies", () => {
     expect(h.calls.some((c) => c.pen === "only" && c.enabled)).toBe(false);
   });
 
-  it("open inside the quiet card as a mixed list keeping type prefixes, and close again in one click", async () => {
+  it("open inside the quiet card as a mixed table keeping type prefixes, and close again in one click", async () => {
     renderCard();
     const user = userEvent.setup();
     await user.click(screen.getByTestId("sf-pen-toggle"));
@@ -571,7 +674,7 @@ describe("SharedFacts: Discovered-pen-only companies", () => {
     const penRows = within(penList).getAllByTestId("sf-row");
     expect(penRows).toHaveLength(2);
     expect(penRows.every((r) => r.dataset.pen === "true")).toBe(true);
-    // Mixed pen-only list keeps prefixes ("share count:", "cash and burn:", "1 flag from a user")
+    // Mixed pen-only table keeps prefixes ("share count:", "cash and burn:", "1 flag from a user")
     expect(penRows[0]).toHaveTextContent("share count: 12,345,678 shares");
     expect(penRows[1]).toHaveTextContent("cash and burn: $54,460,036 cash");
     expect(penRows[1]).toHaveTextContent("1 flag from a user");
@@ -657,7 +760,9 @@ describe("SharedFacts: independent paging by fifty per section card", () => {
     const user = userEvent.setup();
     const sharesCard = screen.getByTestId("sf-section-shares");
     expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(25);
-    expect(within(sharesCard).getAllByTestId("sf-row")[0]).toHaveTextContent("T1 Company 1");
+    const firstCells = within(within(sharesCard).getAllByTestId("sf-row")[0]).getAllByRole("cell");
+    expect(firstCells[0]).toHaveTextContent("T1");
+    expect(firstCells[1]).toHaveTextContent("Company 1");
     await user.click(within(sharesCard).getByTestId("sf-more"));
     expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(50);
     expect(within(sharesCard).queryByTestId("sf-more")).toBeNull();
