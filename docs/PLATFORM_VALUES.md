@@ -142,12 +142,18 @@ and the steward's Extract now, both through `platform_values.extraction.extract_
 ### The annual share-count rule
 
 An annual foreign filer's cover count (20-F or 40-F) always carries the FLAG tier. The machine applies it as AUTO
-when `domain.platform_values.annual_shares_auto_eligible` holds: source `annual-cover`, a finite count, flags only
-from `ANNUAL_ONLY_FLAGS`, an ADS ratio `known` (at least 1) or absent, and an as-of date 0 to
-`ExtractorConfig.annual_shares_auto_max_age_days` days old. Anything else, and a pinned company, still queues. The
-applied fact keeps its real as-of date and acceptance, and its note says it was applied as an annual figure. Share
-counts only: annual cash and burn always wait for the steward. Tests: `tests/domain/test_platform_values.py`,
-`tests/platform_values/test_machine.py`.
+when `domain.platform_values.annual_shares_auto_eligible` holds: source `annual-cover`, a finite count, the
+filing's financial statements confirming it (`statements-agree`), other flags only from `ANNUAL_ONLY_FLAGS`, an ADS
+ratio `known` (at least 1) or absent, and an as-of date 0 to `ExtractorConfig.annual_shares_auto_max_age_days` days
+old. Anything else, and a pinned company, still queues. The applied fact keeps its real as-of date and acceptance,
+and its note says it was applied as an annual figure. Share counts only: annual cash and burn always wait for the
+steward. Tests: `tests/domain/test_platform_values.py`, `tests/platform_values/test_machine.py`.
+
+**Two sources, never the cover alone** (operator 2026-11-30): a 20-F cover's "outstanding" is often its issued count,
+treasury included. The extractor checks the cover against the same filing's statements ([EXTRACTOR](EXTRACTOR.md)
+"The statements check"); a cover with no statement figure behind it (`cover-unconfirmed`) or a later companyfacts
+cover count is offered but never applied. A cover the statements show to be issued offers their outstanding count;
+a gap they do not explain, or cover wording that includes shares not outstanding, offers no value.
 
 **The same-day annual tie** (`annual_cover_replaces`): when the value shown is the machine's own quarterly-cover
 count (`10-q-cover`) dated the same day as an accepted annual cover count, the machine appends the annual count,

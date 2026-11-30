@@ -201,6 +201,9 @@ def test_cmnd_prefers_fresher_companyfacts_over_cover():
     assert "source-disagreement" in f.flags
     assert "1,499,838" in f.note and "158,076" in f.note  # both values stated where ratified
     assert f.located_passages and f.located_passages[0].kind == "cover"
+    # steward W2: no financial statements stand behind the later companyfacts count, so it is never applied alone
+    assert "cover-unconfirmed" in f.flags and "statements-agree" not in f.flags
+    assert "No financial statements stand behind the later companyfacts count" in f.note
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -231,7 +234,13 @@ def test_crlbf_multiclass_cover_offers_no_value():
     f = _one("CRLBF-40f.txt", form="40-F")
     assert f is not None
     assert f.value is None
-    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", "class-economics-unread"]
+    assert f.flags == [
+        "annual-cover",
+        "stale-cover",
+        "multi-value-cover",
+        "class-economics-unread",
+        "cover-unconfirmed",  # W2: no statement figure in this fixture
+    ]
     assert "raw sum of the classes 502,755,064, not offered" in f.note
     assert "343,232,815" in f.located_passages[0].excerpt  # the other classes are visible to ratify
 
@@ -603,7 +612,13 @@ def test_nvo_inline_classes_are_weighed_by_the_filings_words():
     f = _sr_shares("NVO")
     assert f.value is None
     assert f.event_date == date(2025, 12, 31)
-    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", "class-economics-unread"]
+    assert f.flags == [
+        "annual-cover",
+        "stale-cover",
+        "multi-value-cover",
+        "class-economics-unread",
+        "cover-unconfirmed",  # W2: no statement figure in this fixture
+    ]
     assert (
         "1,074,872,000" in f.note and "3,390,128,000" in f.note
     )  # both classes named where ratified
@@ -618,7 +633,13 @@ def test_azn_preference_shares_are_never_summed():
     """
     f = _sr_shares("AZN")
     assert f.value == 1_550_907_927  # never + 50,000
-    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", "ads-ratio-unread"]
+    assert f.flags == [
+        "annual-cover",
+        "stale-cover",
+        "multi-value-cover",
+        "cover-unconfirmed",  # W2: the cover-only fixture carries no statement figure
+        "ads-ratio-unread",
+    ]
 
 
 def test_kep_single_inline_count_is_unchanged():

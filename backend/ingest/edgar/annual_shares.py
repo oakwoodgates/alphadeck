@@ -31,7 +31,7 @@ shares), two or more such classes, each printed on the cover, are offered as the
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
@@ -39,6 +39,7 @@ from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, ExtractionResult, LocatedPassage, Tier
 from domain.market_time import market_today
 from ingest.edgar import class_economics as ce
+from ingest.edgar import cover_statements as cs
 from ingest.edgar import inline_xbrl as ix
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.converts import clean_filing_text
@@ -309,6 +310,10 @@ _PRINTED_CLASS_RE = re.compile(
 )
 _NOT_A_CLASS_RE = re.compile(r"\bADSs?\b|\bADRs?\b|depositary|preferred|preference|warrant", re.I)
 _COVER_END_RE = re.compile(r"Indicate by check mark", re.I)
+_INCLUDED_COUNT_RE = re.compile(
+    r"\b(?:including|includes|included|inclusive\s+of)(?:\s+(?:an?\s+)?(?:aggregate\s+of|total\s+of))?\W*$",
+    re.I,
+)
 # the two documents are read as one text for class terms, a sentence never running from one into the other
 _NOTES_JOIN = ". \n"
 
@@ -321,6 +326,10 @@ def _printed_classes(segment: str) -> list[ce.ShareClass] | None:
     seg = segment[: end.start()] if end else segment
     found: list[ce.ShareClass] = []
     for n in _COUNT_RE.finditer(seg):
+        if _INCLUDED_COUNT_RE.search(seg[max(0, n.start() - 30) : n.start()]):
+            # a count the cover says the one before includes is a part of it, never a class (steward W2: TOYO's
+            # "including 1,046,957 unvested restricted shares", LZM's "includes 1,725,000 ... held in escrow")
+            continue
         m = _PRINTED_CLASS_RE.match(seg[n.end() : n.end() + 120])
         if m is None:
             continue
@@ -346,6 +355,102 @@ def _economics(
     if w.unresolved:
         return w, [CLASS_ECONOMICS_UNREAD]
     return w, [CLASS_WEIGHTED] if w.ratio else []
+
+
+@dataclass(frozen=True)
+class _StatementsCheck:
+    """The cover checked against the filing's own financial statements (steward W2, ``cover_statements``): the
+    verdict, and the value it offers (the cover's, the statements' outstanding count weighed like the cover, or
+    None)."""
+
+    verdict: cs.Verdict
+    value: float | None
+
+
+def _w2_cover(
+    raw: str | None,
+    report_date: date,
+    classes: list[ce.ShareClass] | None,
+    cover_value: float | None,
+) -> tuple[list[cs.CoverClass], list[str] | None, float | None]:
+    """The cover's counts to pair with the statements, keyed like the statements' tags: through the cover's own
+    inline members (GRFS prints "Class A Shares" but tags ``ifrs-full:OrdinarySharesMember``, as its statements do).
+    With W1's classes: each class matched to the one inline cover count of the same value, and ``keys`` gives each
+    class's key in W1's order; a class with no single match leaves the classes compared as one total (``keys`` None),
+    and when the cover's own tags sum to another figure, that figure is returned third (the classes read from the
+    printed cover are not what the cover tags). Without: the one count, or the inline classes that sum to it.
+    """
+    inline = cs.read_cover_classes(raw, report_date) if raw is not None else None
+    if classes is not None:
+        found = [[c for c in inline or () if c.value == cls.value] for cls in classes]
+        keys = [m[0].key for m in found if len(m) == 1]
+        if len(keys) == len(classes) and len(set(keys)) == len(keys):
+            return [m[0] for m in found], keys, None
+        total = sum(cls.value for cls in classes)
+        tagged = sum(c.value for c in inline) if inline else None
+        cover = [cs.CoverClass("", "the cover's classes", total)]
+        return cover, None, tagged if tagged is not None and tagged != total else None
+    if cover_value is None:
+        return [], None, None
+    if inline and sum(c.value for c in inline) == cover_value:
+        return list(inline), None, None
+    return [cs.CoverClass("", "common stock", cover_value)], None, None
+
+
+def _statements_check(
+    raw: str | None,
+    report_date: date,
+    annual_ref: str,
+    segment: str,
+    classes: list[ce.ShareClass] | None,
+    cover_value: float | None,
+    words: str,
+    companyfacts: dict[str, Any] | None,
+    accession: str | None,
+    cfg: ExtractorConfig,
+) -> _StatementsCheck | None:
+    """Pair the cover with the statements' outstanding and issued counts, read the cover's own wording, and decide
+    (``cover_statements.decide``). A reconciled cover offers the statements' outstanding count per class, weighed by
+    the same words as the cover (``class_economics.weigh``): a class the words do not decide leaves no value.
+    """
+    cover, keys, tagged = _w2_cover(raw, report_date, classes, cover_value)
+    if not cover:
+        return None
+    if tagged is not None:
+        # PRE prints "16,874,089 ordinary shares ..., being the sum of 15,293,117 Class A ... 1,580,972 Class B":
+        # a total beside its parts reads as three classes. The cover's own tags say otherwise: no value.
+        note = (
+            f"The classes read from the printed cover sum to {cover[0].value:,.0f}, but the cover's own inline XBRL "
+            f"tags {tagged:,.0f}; no value is offered."
+        )
+        return _StatementsCheck(cs.Verdict((cs.COVER_TAGS_DISAGREE,), None, note), None)
+    counts = (
+        cs.read_statement_counts(raw, report_date, annual_ref)
+        if raw is not None
+        else cs.StatementCounts(report_date, {}, {})
+    )
+    check = cs.by_companyfacts(
+        cs.cross_check(cover, counts),
+        cs.companyfacts_outstanding(companyfacts, report_date, accession),
+    )
+    end = _COVER_END_RE.search(segment)
+    verdict = cs.decide(check, cs.cover_wording(segment[: end.start()] if end else segment))
+    if verdict.offer == "cover":
+        return _StatementsCheck(verdict, cover_value)
+    if verdict.offer != "net" or check.net is None:
+        return _StatementsCheck(verdict, None)
+    net = {c.key: c.value for c in check.net}
+    if classes is not None and keys is not None:
+        weighed = ce.weigh(
+            [replace(cls, value=net[k]) for cls, k in zip(classes, keys, strict=True)],
+            words,
+            cfg=cfg,
+        )
+        return _StatementsCheck(verdict, weighed.figure)
+    if classes is None and len(check.net) == 1:
+        return _StatementsCheck(verdict, check.net[0].value)
+    # two or more classes the cover's own reading did not weigh: no value, never a plain sum
+    return _StatementsCheck(verdict, None)
 
 
 def _dei_cover_rows(companyfacts: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -387,6 +492,7 @@ def extract_annual_shares(
     raw: str | None = None,
     notes_text: str | None = None,
     notes_ref: str | None = None,
+    annual_accession: str | None = None,
 ) -> list[ExtractedFact]:
     """Pure + deterministic: (companyfacts-or-None + the CLEANED annual filing text) -> the one
     shares_outstanding FLAG candidate, or ``[]`` when the cover cannot be read (FAIL CLOSED — the
@@ -398,6 +504,15 @@ def extract_annual_shares(
     document's raw text, whose inline XBRL may tag the cover per class (``_inline_classes``); None reads
     the cleaned text alone. ``notes_text``: more of the same filing's cleaned text to read class economics from (a
     40-F's financial-statements exhibit, already fetched for the runway path, at ``notes_ref``); never a count.
+    ``annual_accession``: the filing's accession, which picks companyfacts' outstanding row from this filing when the
+    document tags none (``cover_statements.by_companyfacts``).
+
+    THE STATEMENTS CHECK (steward W2, ``cover_statements``): the cover is checked against the same filing's
+    financial statements. Agreement adds ``statements-agree``, which the annual share-count rule requires; a cover
+    the statements show to be issued offers their outstanding count (``statement-net-offered``); a gap they do not
+    explain, or cover wording that includes shares not outstanding, offers no value; no statement figure keeps the
+    cover, flagged ``cover-unconfirmed``. A later companyfacts cover count has no statements behind it: it is offered
+    flagged ``cover-unconfirmed``.
     """
     # primary (class-enumeration) instruction, then the secondary (direct-count) phrasing. The primary
     # short-circuits, so the 43 primary names keep their exact behavior; PBM is read by the secondary.
@@ -430,8 +545,8 @@ def extract_annual_shares(
             classes = [ce.class_from_member(m, ix.member_label(m), v) for m, v in inline.counted]
     weighting: ce.Weighting | None = None
     economics: list[str] = []
+    words = annual_text if not notes_text else f"{annual_text}{_NOTES_JOIN}{notes_text}"
     if classes is not None:
-        words = annual_text if not notes_text else f"{annual_text}{_NOTES_JOIN}{notes_text}"
         weighting, economics = _economics(classes, words, cfg)
         cover_value = weighting.figure
     cover_asof = report_date
@@ -442,10 +557,25 @@ def extract_annual_shares(
     # FRESHER (CMND: cf 158,076 @2026-01-19 beats the 2025-10-31 cover). A tie prefers the cover —
     # it is the value the located passage shows.
     value: float | None
+    statements: _StatementsCheck | None = None
     if cf is not None and cf[1] > cover_asof:
         value, asof, winner = cf[0], cf[1], "companyfacts"
     else:
         value, asof, winner = cover_value, cover_asof, "cover"
+        statements = _statements_check(
+            raw,
+            report_date,
+            annual_ref,
+            segment,
+            classes,
+            cover_value,
+            words,
+            companyfacts,
+            annual_accession,
+            cfg,
+        )
+        if statements is not None:
+            value = statements.value
 
     flags = ["annual-cover"]
     age_days = (today - asof).days
@@ -456,6 +586,11 @@ def extract_annual_shares(
     if len(nums) > 1:
         flags.append("multi-value-cover")
     flags.extend(economics)
+    if statements is not None:
+        flags.extend(statements.verdict.flags)
+    else:
+        # a later companyfacts cover count (or a cover with no count to check): no statement stands behind it
+        flags.append(cs.COVER_UNCONFIRMED)
     if value is not None and value < cfg.annual_implausible_floor_shares:
         # emitted anyway — recall #9: a suppressed value is worse than a flagged one. The floor is the
         # backstop for garbage being the LATER value (companyfacts `dei` can carry nonsense: QNTM = 12).
@@ -504,10 +639,23 @@ def extract_annual_shares(
                 + "."
             )
     elif "multi-value-cover" in flags:
+        first_offered = statements is None or statements.verdict.offer == "cover"
         note += (
             " The cover carries more than one count (an ADS subset / a second date / classes not named beside "
-            "their counts) — the FIRST is offered, never a sum; ratify the composition against the passage."
+            "their counts) — the FIRST is "
+            + ("offered" if first_offered else "the cover count")
+            + ", never a sum; ratify the composition against the passage."
         )
+    if statements is not None:
+        note += f" {statements.verdict.note}"
+        if statements.verdict.offer == "net":
+            note += (
+                f" Offered: the statements' outstanding count, {statements.value:,.0f}."
+                if statements.value is not None
+                else " No value offered: the outstanding counts could not be weighed like the cover's classes."
+            )
+    elif winner == "companyfacts":
+        note += " No financial statements stand behind the later companyfacts count; confirm it against its filing."
     _kept, refused = screen_cover_rows(_dei_cover_rows(companyfacts))
     if refused:
         flags.append(COVER_AFTER_FILING)
@@ -577,6 +725,9 @@ def extract_annual_shares(
             if p.offset is not None and p.offset > len(annual_text) and notes_ref:
                 p = p.model_copy(update={"source_ref": notes_ref, "offset": max(0, p.offset - cut)})
             passages.append(p)
+    if statements is not None:
+        # the statement figures the cover was checked against, each where the filing prints it
+        passages.extend(statements.verdict.passages)
 
     return [
         ExtractedFact(
@@ -678,6 +829,8 @@ def annual_shares_for_security(
         has_f6_filing=has_f6,
         cfg=cfg,
         raw=raw,
+        # the newest filing of the winning form: the row ``_latest_annual_filing`` read
+        annual_accession=filings_of(subs, form)[0]["accession"],
     )
     if not facts:
         return ExtractionResult(facts=[], empty_reason="cover-not-located")

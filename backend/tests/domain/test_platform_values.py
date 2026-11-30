@@ -24,6 +24,7 @@ from domain.extraction import ExtractedFact, Tier
 from domain.platform_values import (
     ANNUAL_ONLY_FLAGS,
     FACT_TYPES,
+    STATEMENTS_AGREE_FLAG,
     TABLE_OF,
     ValueState,
     annual_shares_auto_eligible,
@@ -474,7 +475,7 @@ CAP = 400
 def annual(
     age_days: int = 300,
     *,
-    flags=("annual-cover", "stale-cover"),
+    flags=("annual-cover", "stale-cover", "statements-agree"),
     source: str = "annual-cover",
     fact_type: str = "shares_outstanding",
     ads: tuple[int | None, str | None] = (5, "known"),
@@ -504,10 +505,25 @@ def test_the_age_cap_is_a_named_dial_defaulting_to_400_days():
 
 @pytest.mark.parametrize(
     "flags",
-    [("annual-cover",), ("annual-cover", "stale-cover"), ("stale-cover", "annual-cover")],
+    [
+        ("annual-cover", "statements-agree"),
+        ("annual-cover", "stale-cover", "statements-agree"),
+        ("statements-agree", "stale-cover", "annual-cover"),
+    ],
 )
 def test_an_annual_only_count_within_the_cap_is_eligible(flags):
     assert annual_shares_auto_eligible(annual(flags=flags), TODAY, CAP)
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [("annual-cover",), ("annual-cover", "stale-cover"), ("annual-cover", "cover-unconfirmed")],
+)
+def test_a_cover_the_statements_do_not_confirm_is_never_eligible(flags):
+    """Rule zero check 2 (steward W2): the cover alone is one source; only ``statements-agree`` (the filing's
+    financial statements equal the cover) lets the annual rule apply it."""
+    assert STATEMENTS_AGREE_FLAG == "statements-agree"
+    assert not annual_shares_auto_eligible(annual(flags=flags), TODAY, CAP)
 
 
 @pytest.mark.parametrize(
@@ -532,14 +548,23 @@ def test_a_count_dated_after_today_is_not_eligible():
         "implausible-count",
         "cover-after-filing",
         "pinned",
+        # steward W2: a net figure, a gap, the cover's own wording, a tag mismatch, a conflict
+        "statement-net-offered",
+        "statements-disagree",
+        "cover-unconfirmed",
+        "cover-includes-nonoutstanding",
+        "cover-tags-disagree",
+        "statement-count-conflict",
         "a-flag-nobody-has-named-yet",  # an unknown flag queues; it never applies
     ],
 )
 def test_any_other_flag_beside_the_annual_ones_queues(extra):
     assert not annual_shares_auto_eligible(
-        annual(flags=("annual-cover", "stale-cover", extra)), TODAY, CAP
+        annual(flags=("annual-cover", "stale-cover", "statements-agree", extra)), TODAY, CAP
     )
-    assert not annual_shares_auto_eligible(annual(flags=("annual-cover", extra)), TODAY, CAP)
+    assert not annual_shares_auto_eligible(
+        annual(flags=("annual-cover", "statements-agree", extra)), TODAY, CAP
+    )
 
 
 @pytest.mark.parametrize(

@@ -8,6 +8,7 @@ filing's own figures, read by hand from the passages these tests also assert. OF
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import date
 from functools import cache
@@ -15,9 +16,14 @@ from pathlib import Path
 
 import pytest
 
+from domain.extraction import Tier
 from ingest.edgar import cover_statements as cs
 from ingest.edgar import inline_xbrl as ix
-from ingest.edgar.annual_shares import _COVER_INSTRUCTION_ALT_RE, _COVER_INSTRUCTION_RE
+from ingest.edgar.annual_shares import (
+    _COVER_INSTRUCTION_ALT_RE,
+    _COVER_INSTRUCTION_RE,
+    extract_annual_shares,
+)
 from ingest.edgar.converts import clean_filing_text
 
 _ANNUAL = Path(__file__).resolve().parent.parent / "fixtures" / "sec_extractor" / "annual"
@@ -66,9 +72,9 @@ _CASES = [
     ("TIGR", None, "disagree", (cs.STATEMENTS_DISAGREE,), None),
     ("XP", None, "disagree", (cs.STATEMENTS_DISAGREE,), None),
     ("TM", _TM_ASOF, "disagree", (cs.STATEMENTS_DISAGREE,), None),
-    ("VIK", None, "agree", (), "cover"),
-    ("ZEPP", None, "agree", (), "cover"),
-    ("SRAD", None, "agree", (cs.COVER_INCLUDES_NONOUTSTANDING,), None),
+    ("VIK", None, "agree", (cs.STATEMENTS_AGREE,), "cover"),
+    ("ZEPP", None, "agree", (cs.STATEMENTS_AGREE,), "cover"),
+    ("SRAD", None, "agree", (cs.STATEMENTS_AGREE, cs.COVER_INCLUDES_NONOUTSTANDING), None),
     ("ASND", None, "unconfirmed", (cs.COVER_UNCONFIRMED, cs.COVER_INCLUDES_NONOUTSTANDING), None),
     ("LZM", None, "unconfirmed", (cs.COVER_UNCONFIRMED, cs.COVER_INCLUDES_NONOUTSTANDING), None),
     ("ETOR", None, "unconfirmed", (cs.COVER_UNCONFIRMED,), "cover"),
@@ -240,9 +246,9 @@ def test_inclusion_wording_is_read_from_the_cover(name, category, quote):
 
 
 def test_excluding_wording_and_plain_covers_never_flag():
-    """ZEPP's "excluding ... reserved for future issuances ... and treasury" is the net form. Every earlier annual
+    """ZEPP's "excluding ... reserved for future issuances ... and treasury" is the net form. Every other annual
     cover fixture (CAJPY's "including 17,371,450 ADSs", CRLBF's "issued and outstanding", NVS, the 40-Fs) reads
-    clean too."""
+    clean too, except W1's text cut of SRAD's cover, the same treasury wording."""
     assert _run("ZEPP")[3] == ()
     covers = 0
     for p in sorted(_ANNUAL.rglob("*")):
@@ -253,7 +259,8 @@ def test_excluding_wording_and_plain_covers_never_flag():
         if not (_COVER_INSTRUCTION_RE.search(text) or _COVER_INSTRUCTION_ALT_RE.search(text)):
             continue
         covers += 1
-        assert cs.cover_wording(_segment(text)) == (), p.name
+        expected = ["treasury"] if p.name == "SRAD-20f.txt" else []
+        assert [w.category for w in cs.cover_wording(_segment(text))] == expected, p.name
     assert covers >= 20  # the fixture set the claim rests on is really there
 
 
@@ -285,3 +292,129 @@ def test_the_module_names_no_prefill_tier():
     """The caller sets the tier; this module never names the pre-fill one (the annual path's source-scan idiom)."""
     src = Path(cs.__file__).read_text(encoding="utf-8")
     assert "AUTO" not in src and "Tier" not in src
+
+
+# --- the annual candidate, wired (steward W2 on W1) -----------------------------------------------------------------
+
+_BASE = ["annual-cover", "stale-cover", "multi-value-cover"]
+
+
+def _candidate(name: str, asof: date = date(2025, 12, 31), cf: dict | None = None):
+    raw = _raw(name)
+    (f,) = extract_annual_shares(
+        cf,
+        clean_filing_text(raw),
+        annual_ref=f"https://example.invalid/{name}",
+        annual_form="20-F",
+        report_date=asof,
+        today=date(2026, 11, 30),
+        raw=raw,
+    )
+    assert f.tier is Tier.FLAG and f.source == "annual-cover"
+    return f
+
+
+@pytest.mark.parametrize(
+    "name,asof,value,flags",
+    [
+        ("GRFS", None, 680_575_312, [cs.STATEMENT_NET_OFFERED]),
+        ("BULL", None, 523_450_709, [cs.STATEMENT_NET_OFFERED]),
+        ("TOYO", None, 36_712_040, [cs.STATEMENT_NET_OFFERED, cs.COVER_INCLUDES_NONOUTSTANDING]),
+        ("VIK", None, 445_678_425, [cs.STATEMENTS_AGREE]),
+        ("ZEPP", None, 234_886_003, [cs.STATEMENTS_AGREE]),
+        ("ETOR", None, 82_851_422, [cs.COVER_UNCONFIRMED]),
+        (
+            "SRAD",
+            None,
+            None,
+            ["class-weighted", cs.STATEMENTS_AGREE, cs.COVER_INCLUDES_NONOUTSTANDING],
+        ),
+        ("TIGR", None, None, [cs.STATEMENTS_DISAGREE]),
+        ("XP", None, None, [cs.STATEMENTS_DISAGREE]),
+        ("TM", _TM_ASOF, None, [cs.STATEMENTS_DISAGREE]),
+        ("ASND", None, None, [cs.COVER_UNCONFIRMED, cs.COVER_INCLUDES_NONOUTSTANDING]),
+        ("LZM", None, None, [cs.COVER_UNCONFIRMED, cs.COVER_INCLUDES_NONOUTSTANDING]),
+        ("PRE", None, None, [cs.COVER_TAGS_DISAGREE]),
+    ],
+    ids=lambda v: v if isinstance(v, str) else "",
+)
+def test_the_annual_candidate_offers_what_the_statements_support(name, asof, value, flags):
+    """The whole annual candidate on each real 20-F (W1's class weighing, then W2's statements check). GRFS, BULL and
+    TOYO give the steward's verified counts; a gap the filing does not explain, or cover wording that includes shares
+    not outstanding, gives no value; only VIK and ZEPP carry ``statements-agree`` without a doubt beside it.
+    """
+    f = _candidate(name, asof or date(2025, 12, 31))
+    assert f.value == value
+    assert f.flags == [*_BASE, *flags]
+
+
+def test_grfs_net_is_weighed_by_the_same_words_as_its_cover():
+    """W1 weighs GRFS's Class A and B at 1 ("share pari passu"), 687,554,908 on the cover; the same weights on the
+    statements' outstanding counts give 680,575,312, every figure cited."""
+    f = _candidate("GRFS")
+    assert "Weighted count 687,554,908" in f.note
+    assert "Offered: the statements' outstanding count, 680,575,312." in f.note
+    kinds = [p.kind for p in f.located_passages]
+    assert kinds[0] == "cover" and "class-economics" in kinds and "statements" in kinds
+    assert any("Balance at 31 December 2025" in p.excerpt for p in f.located_passages)
+
+
+def test_an_included_count_is_never_read_as_a_class():
+    """TOYO's "37,758,997 ordinary shares ... (including 1,046,957 unvested restricted shares ...)": the second count
+    is part of the first, so W1's printed-class reader sees one class and nothing is left unweighed.
+    """
+    f = _candidate("TOYO")
+    assert "class-economics-unread" not in f.flags
+    assert "the FIRST is the cover count" in f.note  # not offered: the statements' net is
+
+
+def test_pre_classes_that_contradict_the_cover_tag_give_no_value():
+    """PRE prints "16,874,089 ordinary shares ..., being the sum of 15,293,117 Class A ..., 1,580,972 Class B ...":
+    read as three classes they sum to 33,748,178, but the cover's own tag is 16,874,089."""
+    f = _candidate("PRE")
+    assert f.value is None
+    assert "sum to 33,748,178, but the cover's own inline XBRL tags 16,874,089" in f.note
+
+
+def _cf_toyo() -> dict:
+    return json.loads((_FX / "cf-TOYO.json").read_text(encoding="utf-8"))
+
+
+def test_companyfacts_row_is_read_only_from_this_filing():
+    cf = _cf_toyo()
+    row = cs.companyfacts_outstanding(cf, date(2025, 12, 31), "0001213900-26-037921")
+    assert row == cs.CompanyfactsRow(
+        "us-gaap:CommonStockSharesOutstanding", 36_712_040, "0001213900-26-037921"
+    )
+    assert cs.companyfacts_outstanding(cf, date(2025, 12, 31), "0001213900-25-086967") is None
+    assert cs.companyfacts_outstanding(cf, date(2025, 6, 30), "0001213900-26-037921") is None
+    assert cs.companyfacts_outstanding(cf, date(2025, 12, 31), None) is None
+
+
+def test_companyfacts_confirms_or_contradicts_only_an_unread_cover():
+    """TOYO's companyfacts row (36,712,040, from its own 20-F) against its cover (37,758,997): with no statement
+    figure read it contradicts the cover, and no value is offered; where the document's statements were read, the
+    row changes nothing."""
+    row = cs.companyfacts_outstanding(_cf_toyo(), date(2025, 12, 31), "0001213900-26-037921")
+    cover = cs.read_cover_classes(_raw("TOYO"), date(2025, 12, 31))
+    blind = cs.cross_check(cover, cs.StatementCounts(date(2025, 12, 31), {}, {}))
+    assert blind.outcome == "unconfirmed"
+    checked = cs.by_companyfacts(blind, row)
+    assert checked.outcome == "disagree" and checked.companyfacts == row
+    verdict = cs.decide(checked, ())
+    assert verdict.flags == (cs.STATEMENTS_DISAGREE,) and verdict.offer is None
+    assert "(0001213900-26-037921), 36,712,040, differs from the cover's 37,758,997" in verdict.note
+    read = _run("TOYO")[2]
+    assert cs.by_companyfacts(read, row) is read
+    # the wired candidate with companyfacts and the accession: the document's own statements decide
+    (f,) = extract_annual_shares(
+        _cf_toyo(),
+        clean_filing_text(_raw("TOYO")),
+        annual_ref="https://example.invalid/TOYO",
+        annual_form="20-F",
+        report_date=date(2025, 12, 31),
+        today=date(2026, 11, 30),
+        raw=_raw("TOYO"),
+        annual_accession="0001213900-26-037921",
+    )
+    assert f.value == 36_712_040

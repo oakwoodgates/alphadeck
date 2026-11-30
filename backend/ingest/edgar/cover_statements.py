@@ -16,7 +16,8 @@ table or a second axis is another question), and only with its located passage (
 THE OUTCOMES (``cross_check``), per cover class paired with the statement's class by its key (``class_key``):
 
 - ``agree``: every class's outstanding figure equals the cover at the statement's printed precision (VIK's statements
-  print to the thousand). The cover is confirmed: no flag.
+  print to the thousand). The cover is confirmed, flagged ``statements-agree``: the only way an annual cover meets
+  the annual share-count rule (``domain.platform_values.annual_shares_auto_eligible``).
 - ``reconciled``: a class differs, and the filing explains it: the cover equals that class's tagged ISSUED count and
   the outstanding count is below it. The statements' outstanding figure per class is offered (``net``), flagged
   ``statement-net-offered``. Never computed: issued minus treasury is not subtracted here, the filing's own
@@ -26,7 +27,9 @@ THE OUTCOMES (``cross_check``), per cover class paired with the statement's clas
   PRE's balance sheet tags last year's Class A count at this year's date (its share-capital note says otherwise), and
   the two look the same in the tags, so neither offers the statement figure.
 - ``unconfirmed``: no statement figure for some class, flagged ``cover-unconfirmed``; the cover is offered as before,
-  for the steward to confirm, never applied on its own.
+  for the steward to confirm, never applied on its own. When the document tags no outstanding count at all,
+  companyfacts' undimensioned row from the same accession may confirm or contradict it (``by_companyfacts``), never
+  be offered.
 
 THE COVER'S OWN WORDS (``cover_wording``): "inclusive of ... treasury" (SRAD), "including ... held by the registrant
 and its consolidated subsidiaries" (ASND), "including ... unvested restricted shares" (TOYO), "includes ... held in
@@ -51,11 +54,16 @@ from domain.extraction import LocatedPassage
 from ingest.edgar import inline_xbrl as ix
 from ingest.edgar.converts import clean_filing_text
 
+# the one flag that marks a confirmation, not a doubt: the annual share-count rule
+# (``domain.platform_values.annual_shares_auto_eligible``) requires it
+STATEMENTS_AGREE = "statements-agree"
 COVER_UNCONFIRMED = "cover-unconfirmed"
 STATEMENTS_DISAGREE = "statements-disagree"
 STATEMENT_NET_OFFERED = "statement-net-offered"
 COVER_INCLUDES_NONOUTSTANDING = "cover-includes-nonoutstanding"
 STATEMENT_COUNT_CONFLICT = "statement-count-conflict"
+# the classes read from the printed cover do not sum to what the cover's own inline XBRL tags (the caller's check)
+COVER_TAGS_DISAGREE = "cover-tags-disagree"
 
 OUTSTANDING_CONCEPTS = frozenset({"CommonStockSharesOutstanding", "NumberOfSharesOutstanding"})
 ISSUED_CONCEPTS = frozenset({"CommonStockSharesIssued", "NumberOfSharesIssued"})
@@ -144,6 +152,18 @@ class CrossCheck:
     conflicts: tuple[str, ...] = ()
     # the statements' total when the cover classes were compared as a whole (a total-only statement)
     total: StatementCount | None = None
+    # the companyfacts row that confirmed or contradicted the cover when the document tags no outstanding count
+    # (``by_companyfacts``)
+    companyfacts: CompanyfactsRow | None = None
+
+
+@dataclass(frozen=True)
+class CompanyfactsRow:
+    """An undimensioned outstanding-share row of companyfacts, filed with this very annual filing."""
+
+    concept: str
+    value: float
+    accession: str
 
 
 @dataclass(frozen=True)
@@ -367,6 +387,44 @@ def cross_check(cover: Sequence[CoverClass], counts: StatementCounts) -> CrossCh
     return CrossCheck("agree", pairs, None, conflicts)
 
 
+# the undimensioned outstanding-share concepts companyfacts carries, by taxonomy
+_CF_OUTSTANDING = (
+    ("us-gaap", "CommonStockSharesOutstanding"),
+    ("ifrs-full", "NumberOfSharesOutstanding"),
+)
+
+
+def companyfacts_outstanding(
+    companyfacts: dict | None, asof: date, accession: str | None
+) -> CompanyfactsRow | None:
+    """The undimensioned outstanding-share row companyfacts holds from THIS filing (its accession) at the cover's
+    date: the fallback when the document read carries no outstanding tag (a 40-F whose statements sit in an exhibit).
+    None when there is no such row, or the rows give two different values."""
+    if not companyfacts or not accession:
+        return None
+    found: set[tuple[str, float]] = set()
+    for ns, concept in _CF_OUTSTANDING:
+        units = companyfacts.get("facts", {}).get(ns, {}).get(concept, {}).get("units", {})
+        for r in units.get("shares", []):
+            if r.get("end") == asof.isoformat() and r.get("accn") == accession:
+                found.add((f"{ns}:{concept}", float(r["val"])))
+    if len({v for _, v in found}) != 1:
+        return None
+    concept, value = sorted(found)[0]
+    return CompanyfactsRow(concept, value, accession)
+
+
+def by_companyfacts(check: CrossCheck, row: CompanyfactsRow | None) -> CrossCheck:
+    """Confirm or contradict an ``unconfirmed`` cover that no statement figure was read for, with the filing's own
+    companyfacts row (the cover's classes summed against its total). It only confirms or disagrees: a companyfacts
+    row is never offered, having no located passage."""
+    if row is None or check.outcome != "unconfirmed" or any(p.outstanding for p in check.pairs):
+        return check
+    figure = sum(p.cover.value for p in check.pairs)
+    outcome: Outcome = "agree" if figure == row.value else "disagree"
+    return CrossCheck(outcome, check.pairs, None, check.conflicts, companyfacts=row)
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # the cover's own words
 # ---------------------------------------------------------------------------------------------------------------
@@ -454,7 +512,16 @@ def _pair_sentence(p: Pair) -> str:
 def describe(check: CrossCheck, wording: Sequence[WordingHit]) -> str:
     """The note sentences for the cross-check and the wording: both figures and the gap per class."""
     parts = "; ".join(_pair_sentence(p) for p in check.pairs)
-    if check.outcome == "agree" and check.total is None:
+    cf = check.companyfacts
+    if cf is not None:
+        figure = _n(sum(p.cover.value for p in check.pairs))
+        verb = "equals" if check.outcome == "agree" else "differs from"
+        note = (
+            f"The document tags no outstanding count; companyfacts' {cf.concept} row from this filing "
+            f"({cf.accession}), {_n(cf.value)}, {verb} the cover's {figure}"
+            + ("." if check.outcome == "agree" else "; no value is offered.")
+        )
+    elif check.outcome == "agree" and check.total is None:
         note = f"The financial statements' outstanding count agrees with the cover ({parts})."
     elif check.outcome == "agree" and check.total is not None:
         note = (
@@ -491,7 +558,8 @@ def describe(check: CrossCheck, wording: Sequence[WordingHit]) -> str:
 def decide(check: CrossCheck, wording: Sequence[WordingHit]) -> Verdict:
     """The flags, the value to offer and the note (operator 2026-11-30, the W2 plan's Q1):
 
-    - ``agree``: the cover, no flag; ``reconciled``: the statements' outstanding figures, ``statement-net-offered``.
+    - ``agree``: the cover, ``statements-agree`` (the second source the annual share-count rule requires);
+      ``reconciled``: the statements' outstanding figures, ``statement-net-offered``.
     - ``disagree``: no value, ``statements-disagree``; ``unconfirmed``: the cover, ``cover-unconfirmed``.
     - cover wording (``cover-includes-nonoutstanding``): no value, unless the statements reconcile the cover and give
       the net figure (TOYO), which is then offered.
@@ -500,6 +568,7 @@ def decide(check: CrossCheck, wording: Sequence[WordingHit]) -> Verdict:
     offer: Literal["cover", "net"] | None
     if check.outcome == "agree":
         offer = "cover"
+        flags.append(STATEMENTS_AGREE)
     elif check.outcome == "reconciled":
         offer = "net"
         flags.append(STATEMENT_NET_OFFERED)
@@ -528,10 +597,13 @@ def decide(check: CrossCheck, wording: Sequence[WordingHit]) -> Verdict:
 
 __all__ = [
     "COVER_INCLUDES_NONOUTSTANDING",
+    "COVER_TAGS_DISAGREE",
     "COVER_UNCONFIRMED",
+    "STATEMENTS_AGREE",
     "STATEMENTS_DISAGREE",
     "STATEMENT_COUNT_CONFLICT",
     "STATEMENT_NET_OFFERED",
+    "CompanyfactsRow",
     "CoverClass",
     "CrossCheck",
     "Pair",
@@ -539,7 +611,9 @@ __all__ = [
     "StatementCounts",
     "Verdict",
     "WordingHit",
+    "by_companyfacts",
     "class_key",
+    "companyfacts_outstanding",
     "cover_wording",
     "cross_check",
     "decide",

@@ -277,17 +277,19 @@ def _annual(t: str, form: str = "20-F", notes: bool = False, report: date = date
     [
         # LAES: 191,525,129 Ordinary Shares + 1,499,800 Class F Shares, each F "five times greater than any amount
         # paid ... against each Ordinary Share" (it was the first class alone). Its 6-K count is W3's.
-        ("LAES", 199_024_129, ["class-weighted"]),
-        # GRFS: Class A + Class B ("share pari passu"); the cover's issued count, not net of treasury (W2)
-        ("GRFS", 687_554_908, []),
+        ("LAES", 199_024_129, ["class-weighted", "cover-unconfirmed"]),
+        # GRFS: Class A + Class B ("share pari passu"); the cover's issued count. This text fixture has no inline XBRL,
+        # so no statement confirms it (W2: the full document's statements give 680,575,312, test_cover_statements)
+        ("GRFS", 687_554_908, ["cover-unconfirmed"]),
         # XNDU: Class A multiple + Class B subordinate voting shares "have the same rights and privileges except" votes
-        ("XNDU", 298_511_364, []),
+        ("XNDU", 298_511_364, ["cover-unconfirmed"]),
         # SGBAF: 371,457,600 A + 185,728,800 B x 0.4
-        ("SGBAF", 445_749_120, ["class-weighted"]),
-        # SRAD: ten B convert into one A; the cover includes treasury shares (W2): still the steward's
-        ("SRAD", 311_757_364.1, ["class-weighted"]),
+        ("SGBAF", 445_749_120, ["class-weighted", "cover-unconfirmed"]),
+        # SRAD: ten B convert into one A (weighted 311,757,364.1); the cover says it is "inclusive of ... treasury",
+        # so no value is offered (W2)
+        ("SRAD", None, ["class-weighted", "cover-unconfirmed", "cover-includes-nonoutstanding"]),
         # TIGR: each Class B "is convertible into one Class A ordinary share"
-        ("TIGR", 2_845_490_043, []),
+        ("TIGR", 2_845_490_043, ["cover-unconfirmed"]),
     ],
 )
 def test_the_annual_cover_weighs_its_printed_classes(ticker, value, extra):
@@ -295,6 +297,14 @@ def test_the_annual_cover_weighs_its_printed_classes(ticker, value, extra):
     assert f.value == value
     assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", *extra]
     assert any(p.kind == "class-economics" for p in f.located_passages)
+
+
+def test_srad_is_still_weighed_though_its_cover_offers_no_value():
+    """W2 withholds SRAD's value for its treasury wording; the weighing is still shown for the steward."""
+    f = _annual("SRAD")
+    assert f.value is None
+    assert "Weighted count 311,757,364" in f.note
+    assert '"inclusive of Class A and Class B shares held in treasury"' in f.note
 
 
 def test_glas_reads_its_class_terms_from_the_40f_financial_statements():
@@ -305,7 +315,7 @@ def test_glas_reads_its_class_terms_from_the_40f_financial_statements():
     assert without.value is None and "class-economics-unread" in without.flags
     f = _annual("GLAS", "40-F", notes=True)
     assert f.value == 75_282_908
-    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover"]
+    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", "cover-unconfirmed"]
     assert any(
         p.kind == "class-economics" and p.source_ref == "https://sec.gov/GLAS-notes"
         for p in f.located_passages

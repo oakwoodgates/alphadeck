@@ -517,20 +517,27 @@ def test_a_failed_write_leaves_nothing_behind(db, monkeypatch):
 
 # --- the annual share-count rule (PR 5): an annual-only count within the cap is applied ---------------------------
 #
-# A 20-F / 40-F cover count is always a FLAG from the extractor. When its ONLY flags are the annual ones
-# (``annual-cover``, ``stale-cover``) and it is no older than ``annual_shares_auto_max_age_days`` (400), the machine
-# applies it like an AUTO value: stamped ``auto``, state "from the filing", its real as-of date and ADS ratio kept,
-# and the same pin / already-on-file / older-than-on-file / after-today rules. Anything else still queues. The
-# counts come from the real cover fixtures (TSM: ratio 5; ARM: ratio 1) read by the real annual extractor.
+# A 20-F / 40-F cover count is always a FLAG from the extractor. When the filing's financial statements confirm it
+# (``statements-agree``, steward W2) and its other flags are the annual ones (``annual-cover``, ``stale-cover``), and
+# it is no older than ``annual_shares_auto_max_age_days`` (400), the machine applies it like an AUTO value: stamped
+# ``auto``, state "from the filing", its real as-of date and ADS ratio kept, and the same pin / already-on-file /
+# older-than-on-file / after-today rules. Anything else still queues. The counts come from the real cover fixtures
+# (TSM: ratio 5; ARM: ratio 1) read by the real annual extractor. Those fixtures are cover text with no statements, so
+# the extractor flags them ``cover-unconfirmed``; ``_annual(confirmed=True)`` swaps that for ``statements-agree``, the
+# input the machine's rule reads (a direct-input contract: the statements check itself is pinned on real filings in
+# ``tests/ingest/test_cover_statements.py``).
 
 ANNUAL_FX = Path(__file__).resolve().parent.parent / "fixtures" / "sec_extractor" / "annual"
 TSM_REF = "https://www.sec.gov/Archives/edgar/data/1046179/tsm-20f.htm"
 ARM_REF = "https://www.sec.gov/Archives/edgar/data/1973239/arm-20f.htm"
 
 
-def _annual(fname: str, ref: str, age_days: int, today: date, *, has_f6: bool) -> ExtractedFact:
+def _annual(
+    fname: str, ref: str, age_days: int, today: date, *, has_f6: bool, confirmed: bool = True
+) -> ExtractedFact:
     """The real annual cover extractor over a fixture cover, its period of report ``age_days`` before ``today``
-    (no companyfacts: the cover alone, so the only flags are the annual ones)."""
+    (no companyfacts: the cover alone). ``confirmed``: as if its statements agreed (see the section comment).
+    """
     (fact,) = extract_annual_shares(
         None,
         (ANNUAL_FX / fname).read_text(encoding="utf-8"),
@@ -540,11 +547,31 @@ def _annual(fname: str, ref: str, age_days: int, today: date, *, has_f6: bool) -
         today=today,
         has_f6_filing=has_f6,
     )
-    return fact
+    assert "cover-unconfirmed" in fact.flags  # the premise: cover text alone is one source
+    if not confirmed:
+        return fact
+    flags = [f if f != "cover-unconfirmed" else "statements-agree" for f in fact.flags]
+    return fact.model_copy(update={"flags": flags})
 
 
-def _tsm(age_days: int, today: date) -> ExtractedFact:
-    return _annual("TSM-20f.txt", TSM_REF, age_days, today, has_f6=False)
+def _tsm(age_days: int, today: date, *, confirmed: bool = True) -> ExtractedFact:
+    return _annual("TSM-20f.txt", TSM_REF, age_days, today, has_f6=False, confirmed=confirmed)
+
+
+def test_an_annual_cover_the_statements_do_not_confirm_waits_for_the_steward(db):
+    """Rule zero check 2 (steward W2): TSM's real cover read alone carries ``cover-unconfirmed``; within the age cap
+    and otherwise clean, it still queues."""
+    today = market_today()
+    sid = _company(db, "TSMU")
+    fact = _tsm(300, today, confirmed=False)
+    out = _record(db, sid, ExtractionResult(facts=[fact]), today=today)
+    assert (out["shares_outstanding"].applied, out["shares_outstanding"].reason) == (
+        False,
+        "flagged",
+    )
+    assert _counts(db, sid)["fact_shares_outstanding"] == 0
+    (cand,) = _candidates(db, sid, "shares_outstanding")
+    assert sorted(cand["flags"]) == ["annual-cover", "cover-unconfirmed", "stale-cover"]
 
 
 def test_an_annual_only_count_within_the_cap_is_applied_from_the_filing(db):
@@ -553,7 +580,7 @@ def test_an_annual_only_count_within_the_cap_is_applied_from_the_filing(db):
     assert (fact.tier, fact.source, sorted(fact.flags)) == (  # the premise: before PR 5 it queued
         Tier.FLAG,
         "annual-cover",
-        ["annual-cover", "stale-cover"],
+        ["annual-cover", "stale-cover", "statements-agree"],
     )
     sid = _company(db, "TSMA")
     out = _record(db, sid, ExtractionResult(facts=[fact]), today=today)
@@ -628,7 +655,10 @@ def test_an_annual_count_older_than_the_cap_waits_for_the_steward(db, age):
     )
     assert _counts(db, sid)["fact_shares_outstanding"] == 0
     (cand,) = _candidates(db, sid, "shares_outstanding")
-    assert (cand["outcome"], sorted(cand["flags"])) == ("flag", ["annual-cover", "stale-cover"])
+    assert (cand["outcome"], sorted(cand["flags"])) == (
+        "flag",
+        ["annual-cover", "stale-cover", "statements-agree"],
+    )
     assert f"({age} days old)" in cand["note"]  # its age rides the note the steward reads
     st = state.read_state(db, sid, "shares_outstanding", asof=today)
     assert st.state == ValueState.AWAITING_STEWARD
@@ -679,7 +709,7 @@ def test_a_pinned_companys_annual_count_waits_for_the_steward(db):
     assert (o.applied, o.reason) == (False, "pinned")
     assert _counts(db, sid)["fact_shares_outstanding"] == 0
     (cand,) = _candidates(db, sid, "shares_outstanding")
-    assert cand["flags"] == ["annual-cover", "stale-cover", "pinned"]
+    assert cand["flags"] == ["annual-cover", "stale-cover", "statements-agree", "pinned"]
 
 
 def test_an_annual_count_older_than_the_value_shown_is_skipped(db):
