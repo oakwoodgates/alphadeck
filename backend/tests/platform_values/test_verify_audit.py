@@ -1,0 +1,364 @@
+"""The verify kit's audit of standing share counts (``platform_values.audit``, ``python -m pipeline.verify_values
+audit``).
+
+What is pinned:
+
+- the ADS sentence check over the filing sentences quoted in the issue log: Genmab's "one-tenth of one ordinary
+  share" (today's parser reads it as 1; the audit says HIGH, a fraction word) and LGHL's ratio change, verbatim as
+  the log quotes it (the parser reads the registration-table row as 1; the audit says HIGH, a ratio-change sentence
+  and a table row only); the repo's real 20-F covers as controls (TSM's "five (5)" under a stored 1 is HIGH; ARM's
+  genuine one-for-one is the plain, not HIGH, finding);
+- every other check from direct input (first of a multi-class cover, a class sum, the statement cross-check, a
+  value the cover does not print, 18 months old, a carried V1 value, an OTC ADR's shape), and ``single-source-auto``
+  counted but never LOUD;
+- on the database: the audit reads every standing count read-only (every table's count unchanged), lists a value
+  whose filing is not cached as UNAUDITED; ``--apply`` refuses inside the nightly window and for an account that is
+  not an active steward, raises ONE flag per LOUD value as the steward (note opening "Audit:", ``seen_fact_id`` the
+  value shown, no allowance charged), and a second run writes none (the table is counted).
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from domain.market_time import market_today
+from domain.scopes import DATA_TENANT_ID
+from domain.settings import get_settings
+from ingest.edgar import annual_shares as ann
+from ingest.edgar.converts import clean_filing_text
+from ingest.shares import ingest_shares_outstanding
+from pipeline import verify_values as cli
+from platform_values import audit as au
+from tests.workspaces import new_workspace
+
+_FX = Path(__file__).resolve().parent.parent / "fixtures" / "sec_extractor" / "annual"
+CFG = ann.DEFAULT_EXTRACTOR_CONFIG
+COVER = (
+    "Indicate the number of outstanding shares of each of the issuer's classes of capital or common stock as of "
+    "the close of the period covered by the annual report: 64,000,000 ordinary shares."
+)
+# Genmab's ADS wording, as the issue log quotes it (S16)
+GMAB = (
+    "Securities registered or to be registered pursuant to Section 12(b) of the Act. Title of each class: "
+    "American Depositary Shares, each representing one-tenth of one ordinary share. Name of each exchange on "
+    "which registered: The Nasdaq Stock Market LLC. " + COVER
+)
+# LGHL's ratio change, VERBATIM as the issue log quotes it (S17, its ellipsis included), after a registration table
+# whose ADS row is a separate cell from its "each representing" text
+LGHL_QUOTE = (
+    "Effective from November 26, 2025, the ratio ... changed from one (1) ADS representing one (1) Class A "
+    "ordinary shares to one (1) ADS representing thirty two thousand and five hundred (32,500)"
+)
+LGHL = (
+    "Securities registered or to be registered pursuant to Section 12(b) of the Act: Title of each class "
+    "American Depositary Shares   each representing one (1) Class A ordinary share   LGHL   Nasdaq. "
+    + COVER
+    + " Item 12. Description of securities other than equity securities. "
+    + LGHL_QUOTE
+    + ". Our ADSs trade on Nasdaq."
+)
+
+
+def _text(name: str) -> str:
+    return (_FX / name).read_text(encoding="utf-8")
+
+
+# --- the ADS sentence check --------------------------------------------------------------------------------------
+
+
+def test_genmabs_one_tenth_is_read_as_one_today_and_the_audit_says_HIGH():
+    m = ann._COVER_INSTRUCTION_RE.search(GMAB)
+    assert ann._detect_ads_ratio(GMAB, m.start(), False, CFG)[:2] == ("known", 1)  # the defect
+    f = au.ads_one_findings(GMAB, has_f6=False)
+    assert f.check == "ads-one-unproven" and f.severity == au.HIGH
+    assert "a fraction word" in f.detail and "one-tenth of one ordinary share" in f.detail
+
+
+def test_lghls_ratio_change_is_read_from_the_table_row_and_the_audit_says_HIGH():
+    m = ann._COVER_INSTRUCTION_RE.search(LGHL)
+    assert ann._detect_ads_ratio(LGHL, m.start(), False, CFG)[:2] == ("known", 1)  # the defect
+    f = au.ads_one_findings(LGHL, has_f6=False)
+    assert f.severity == au.HIGH
+    assert "a ratio-change sentence" in f.detail and "thirty two thousand" in f.detail
+    assert "only a registration-table row states it" in f.detail
+
+
+def test_the_real_20F_covers_as_controls():
+    tsm = au.ads_one_findings(_text("TSM-20f.txt"), has_f6=False)  # five (5) under a stored 1
+    assert tsm.severity == au.HIGH and "parenthesized 5" in tsm.detail
+    arm = au.ads_one_findings(_text("ARM-20f.txt"), has_f6=False)  # a genuine one-for-one in prose
+    assert arm.severity == au.NORMAL and "each representing one Ordinary Share" in arm.detail
+    none = au.ads_one_findings(COVER, has_f6=False)
+    assert none.severity == au.HIGH and "no ratio statement" in none.detail
+    assert au.ads_one_findings(None, has_f6=False).severity == au.NORMAL  # not cached: still listed
+
+
+# --- the other checks, from direct input -------------------------------------------------------------------------
+
+
+def _row(value: float, **kw) -> au.AuditRow:
+    base = dict(
+        security_id=uuid4(),
+        ticker="ACME",
+        fact_id=uuid4(),
+        value=value,
+        valid_from=date(2025, 12, 31),
+        source="annual-cover",
+        source_ref="https://www.sec.gov/Archives/edgar/data/7/000000000726000001/a.htm",
+        ratified_by="auto",
+        ads_ratio=None,
+        ads_ratio_status=None,
+    )
+    base.update(kw)
+    return au.AuditRow(**base)
+
+
+def _checks(row: au.AuditRow, **kw) -> dict[str, au.Finding]:
+    args = dict(
+        text=None,
+        companyfacts=None,
+        companyfacts_known=False,
+        annual=False,
+        has_f6=False,
+        exchange=None,
+        note=None,
+        has_decision=False,
+        has_candidate=False,
+        today=date(2026, 7, 23),
+    )
+    args.update(kw)
+    return {f.check: f for f in au.audit_value(row, **args)}
+
+
+def _cf(on: str, value: float) -> dict:
+    return {
+        "facts": {
+            "ifrs-full": {
+                "NumberOfSharesOutstanding": {"units": {"shares": [{"end": on, "val": value}]}}
+            }
+        }
+    }
+
+
+def test_first_of_a_multi_class_cover_and_a_value_the_cover_does_not_print():
+    crlbf = clean_filing_text(_text("CRLBF-40f.txt"))
+    printed = au.cover_counts(crlbf)
+    assert printed and len(printed) == 4
+    got = _checks(_row(printed[0]), text=crlbf, annual=True, companyfacts_known=True)
+    assert (
+        "first-of-multi-class" in got and f"{printed[3]:,.0f}" in got["first-of-multi-class"].detail
+    )
+    got = _checks(_row(12_345), text=crlbf, annual=True, companyfacts_known=True)
+    assert "value-not-in-passage" in got and "first-of-multi-class" not in got
+    note = (
+        "companyfacts count 9 as of 2026-01-19 (10 days old) — CHOSEN over the 20-F cover count 8"
+    )
+    assert "value-not-in-passage" in _checks(_row(9), annual=True, note=note)
+
+
+def test_the_statement_cross_check():
+    on = "2025-12-31"
+    got = _checks(_row(100), annual=True, companyfacts=_cf(on, 100), companyfacts_known=True)
+    assert "no-statement-crosscheck" not in got and "statement-disagrees" not in got
+    got = _checks(_row(100), annual=True, companyfacts=_cf(on, 90), companyfacts_known=True)
+    assert "+10" in got["statement-disagrees"].detail
+    got = _checks(
+        _row(100), annual=True, companyfacts=_cf("2025-06-30", 100), companyfacts_known=True
+    )
+    assert "no-statement-crosscheck" in got
+    got = _checks(
+        _row(100), annual=True, companyfacts=None, companyfacts_known=True
+    )  # a cached 404
+    assert "no companyfacts" in got["no-statement-crosscheck"].detail
+    assert "no-statement-crosscheck" not in _checks(
+        _row(100), annual=True
+    )  # not cached: UNAUDITED instead
+
+
+def test_class_sum_stale_carried_otc_shape_and_single_source():
+    assert "class-sum-unweighted" in _checks(_row(5), note="Multiple share classes observed — ...")
+    today = date(2026, 7, 23)
+    assert "stale-18m" in _checks(_row(5, valid_from=date(2025, 1, 20)), today=today)  # 549 days
+    assert "stale-18m" not in _checks(_row(5, valid_from=date(2025, 1, 21)), today=today)  # 548
+    carried = _row(5, ratified_by="operator")
+    assert "carried-v1" in _checks(carried)
+    assert "carried-v1" not in _checks(carried, has_decision=True)
+    assert "carried-v1" not in _checks(carried, has_candidate=True)
+    otc = _checks(_row(5, ticker="ABCDY"), exchange="OTC")
+    assert otc["adr-suspected-1to1"].detail.startswith("HEURISTIC")
+    assert "adr-suspected-1to1" not in _checks(_row(5, ticker="ABCDY"), exchange="Nasdaq")
+    single = _row(5, source="10-q-cover")
+    got = au.audit_value(
+        single,
+        text=None,
+        companyfacts=None,
+        companyfacts_known=False,
+        annual=False,
+        has_f6=False,
+        exchange=None,
+        note="Cover-page shares outstanding as of 2026-06-30 (single class).",
+        has_decision=False,
+        has_candidate=False,
+        today=today,
+    )
+    single.findings = got
+    assert [f.check for f in got] == ["single-source-auto"] and not single.loud
+
+
+# --- on the database ---------------------------------------------------------------------------------------------
+
+
+def _company(db, ticker: str, cik: int) -> UUID:
+    sid = uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, name, cik, valid_from) VALUES (%s, %s, %s, %s, %s, %s)",
+            (sid, DATA_TENANT_ID, ticker, f"{ticker} Corp", str(cik), date(2026, 1, 1)),
+        )
+    return sid
+
+
+def _user(db, role: str) -> str:
+    email = f"{uuid4().hex}@example.test"
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO app_user (id, email, display_name, password_hash, role, workspace_id) "
+            "VALUES (%s, %s, 'u', 'x', %s, %s)",
+            (uuid4(), email, role, new_workspace(db, "audit")),
+        )
+    return email
+
+
+def _count(db, table: str) -> int:
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute(f"SELECT count(*) AS n FROM {table}")  # noqa: S608 — fixed names
+        n = cur.fetchone()["n"]
+    db.rollback()
+    return n
+
+
+def _world(db, cache: Path) -> dict[str, UUID]:
+    """GENMAB: an annual count stored at ADS 1 known, its filing cached; OLDV1: a carried V1 count 18+ months old
+    citing no filing; CLEAN: a recent single-source periodic AUTO whose filing is not cached."""
+    base = get_settings().sec_archives_base
+    acc = "0000000801-26-000001"
+    ref = f"{base}/801/{acc.replace('-', '')}/gmab-20f.htm"
+    (cache / "forms" / acc).mkdir(parents=True)
+    (cache / "forms" / acc / "gmab-20f.htm").write_text(GMAB, encoding="utf-8")
+    (cache / "submissions").mkdir(parents=True)
+    subs = {"filings": {"recent": {"form": ["20-F"], "accessionNumber": [acc]}}}
+    (cache / "submissions" / "CIK0000000801.json").write_text(json.dumps(subs), encoding="utf-8")
+    (cache / "companyfacts").mkdir(parents=True)
+    (cache / "companyfacts" / "CIK0000000801.json").write_text('{"facts": {}}', encoding="utf-8")
+    ids = {"GENMAB": _company(db, "GENMAB", 801), "OLDV1": _company(db, "OLDV1", 802),
+           "CLEAN": _company(db, "CLEAN", 803)}  # fmt: skip
+    common = dict(tenant_id=DATA_TENANT_ID)
+    ingest_shares_outstanding(
+        db, ids["GENMAB"], shares=64_000_000, source="annual-cover", source_ref=ref,
+        event_date=date(2025, 12, 31), ratified_by="auto", ads_ratio=1, ads_ratio_status="known", **common,
+    )  # fmt: skip
+    ingest_shares_outstanding(
+        db, ids["OLDV1"], shares=9_000_000, source="10-q-cover", source_ref="https://example.test/v1",
+        event_date=date(2024, 1, 31), ratified_by="operator", **common,
+    )  # fmt: skip
+    ingest_shares_outstanding(
+        db, ids["CLEAN"], shares=7_000_000, source="10-q-cover",
+        source_ref=f"{base}/803/000000080326000002/c-10q.htm", event_date=market_today(),
+        ratified_by="auto", note=f"Cover-page shares outstanding as of {market_today()} (single class).",
+        **common,
+    )  # fmt: skip
+    db.commit()
+    return ids
+
+
+def test_the_audit_reads_every_standing_count_and_writes_nothing(db, tmp_path):
+    cache = tmp_path / "edgar_cache"
+    ids = _world(db, cache)
+    tables = (
+        "fact_shares_outstanding",
+        "value_flag",
+        "extraction_candidate",
+        "platform_value_decision",
+    )
+    before = {t: _count(db, t) for t in tables}
+    lines: list[str] = []
+    rc = cli.run_audit(today=None, out=tmp_path / "audit", cache_dir=cache, echo=lines.append)
+    assert {t: _count(db, t) for t in tables} == before
+    assert rc == cli.EXIT_LOUD
+    doc = json.loads((tmp_path / "audit.json").read_text(encoding="utf-8"))
+    rows = {r["ticker"]: r for r in doc["rows"]}
+    assert set(rows) == set(ids)
+    gm = {f["check"]: f for f in rows["GENMAB"]["findings"]}
+    assert gm["ads-one-unproven"]["severity"] == "high" and "no-statement-crosscheck" in gm
+    assert {f["check"] for f in rows["OLDV1"]["findings"]} == {"stale-18m", "carried-v1"}
+    assert "the value cites no EDGAR filing document" in rows["OLDV1"]["unaudited"]
+    assert [f["check"] for f in rows["CLEAN"]["findings"]] == ["single-source-auto"]
+    assert (
+        not rows["CLEAN"]["loud"] and rows["CLEAN"]["unaudited"]
+    )  # listed UNAUDITED, never skipped
+    assert doc["counts"]["single-source-auto"] == 1 and doc["counts"]["live_fetches"] == 0
+    md = (tmp_path / "audit.md").read_text(encoding="utf-8")
+    loud = md.split("## LOUD (2)")[1].split("## UNAUDITED")[0]
+    assert loud.index("GENMAB") < loud.index("OLDV1") and "CLEAN" not in loud  # HIGH first
+
+
+def test_apply_refuses_in_the_window_and_for_a_non_steward(db, tmp_path, monkeypatch):
+    cache = tmp_path / "edgar_cache"
+    _world(db, cache)
+    steward, plain = _user(db, "super_admin"), _user(db, "user")
+    db.commit()
+    out: list[str] = []
+    rc = cli.run_audit(
+        today=None, out=None, cache_dir=cache, apply=True, as_email=plain, echo=out.append
+    )
+    assert rc == cli.EXIT_USAGE and "not an active steward" in out[-1]
+    monkeypatch.setattr(
+        cli, "_window_now", lambda now: (datetime(2026, 1, 1, 22), datetime(2026, 1, 1, 23))
+    )
+    rc = cli.run_audit(
+        today=None, out=None, cache_dir=cache, apply=True, as_email=steward, echo=out.append
+    )
+    assert rc == 75 and "nightly window" in out[-1]
+    assert _count(db, "value_flag") == 0
+
+
+def test_apply_raises_one_flag_per_loud_value_once(db, tmp_path):
+    cache = tmp_path / "edgar_cache"
+    ids = _world(db, cache)
+    steward = _user(db, "super_admin")
+    db.commit()
+    allowance = _count(db, "user_action_count")
+    out: list[str] = []
+    rc = cli.run_audit(
+        today=None, out=None, cache_dir=cache, apply=True, as_email=steward, echo=out.append
+    )
+    assert rc == 0 and "2 flags raised" in out[-1]
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT f.*, u.email FROM value_flag f JOIN app_user u ON u.id = f.user_id ORDER BY f.opened_at"
+        )
+        flags = [dict(r) for r in cur.fetchall()]
+        cur.execute(
+            "SELECT security_id, id FROM fact_shares_outstanding WHERE security_id = ANY(%s)",
+            ([ids["GENMAB"], ids["OLDV1"]],),
+        )
+        facts = {r["security_id"]: r["id"] for r in cur.fetchall()}
+    db.rollback()
+    assert {f["security_id"] for f in flags} == {ids["GENMAB"], ids["OLDV1"]}  # never CLEAN
+    for f in flags:
+        assert f["email"] == steward and f["value_type"] == "shares_outstanding"
+        assert f["note"].startswith("Audit:") and len(f["note"]) <= au.NOTE_MAX
+        assert f["seen_fact_id"] == facts[f["security_id"]] and f["closed_at"] is None
+    assert _count(db, "user_action_count") == allowance  # no allowance charged
+    assert _count(db, "fact_shares_outstanding") == 3  # no value changed
+    # a second run writes none: every loud value already has an open flag
+    rc = cli.run_audit(
+        today=None, out=None, cache_dir=cache, apply=True, as_email=steward, echo=out.append
+    )
+    assert rc == 0 and _count(db, "value_flag") == 2
+    assert "0 flags raised" in out[-1] and "2 skipped (an open flag already)" in out[-1]

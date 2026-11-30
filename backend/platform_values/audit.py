@@ -72,9 +72,12 @@ _FRACTION_RE = re.compile(
 )
 # a ratio-change sentence (LGHL: "Effective from November 26, 2025, the ratio ... changed from one (1) ADS ...")
 _RATIO_CHANGE_RE = re.compile(
-    r"\beffective\b[^.]{0,300}?\bchang(?:e|ed|es|ing)\b|\bratio\b[^.]{0,120}?\bchang(?:e|ed|es)\b",
+    r"\beffective\b(?:[^.]|\.\.\.){0,300}?\bchang(?:e|ed|es|ing)\b"
+    r"|\bratio\b(?:[^.]|\.\.\.){0,120}?\bchang(?:e|ed|es)\b",
     re.IGNORECASE,
 )
+# a sentence ends at a period that is not part of an ellipsis or a number, followed by white space
+_SENTENCE_END_RE = re.compile(r"(?<!\.)\.(?!\.)(?=\s|$)")
 _PAREN_INT_RE = re.compile(r"\(\s*([\d,]+)\s*\)")
 _STATEMENT_TAGS: tuple[tuple[str, str], ...] = (
     ("us-gaap", "CommonStockSharesOutstanding"),
@@ -134,9 +137,12 @@ class AuditRow:
 
 def _sentence(text: str, offset: int, length: int, cap: int = 320) -> str:
     """The sentence around ``text[offset:offset + length]``, whitespace collapsed, at most ``cap`` characters."""
-    start = text.rfind(".", 0, offset) + 1
-    end = text.find(".", offset + length)
-    end = len(text) if end < 0 else end + 1
+    ends = [m.end() for m in _SENTENCE_END_RE.finditer(text, max(0, offset - cap * 4), offset)]
+    start = ends[-1] if ends else max(0, offset - cap * 4)
+    nxt = _SENTENCE_END_RE.search(text, offset + length)
+    end = nxt.end() if nxt else len(text)
+    if end - start > cap * 2:  # a run-on "sentence" (a table): keep a window around the match
+        start, end = max(start, offset - cap // 3), min(end, offset + length + cap // 2)
     s = re.sub(r"\s+", " ", text[start:end]).strip()
     return s if len(s) <= cap else s[: cap - 1] + "…"
 
