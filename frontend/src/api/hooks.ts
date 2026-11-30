@@ -2311,6 +2311,7 @@ export function useCompanyValues(securityId: string | undefined) {
 export type PlatformQueueOut = components["schemas"]["PlatformQueueOut"];
 export type PlatformQueueItemOut = components["schemas"]["PlatformQueueItemOut"];
 export type PlatformQueueValueOut = components["schemas"]["PlatformQueueValueOut"];
+export type PlatformAgedValueOut = components["schemas"]["PlatformAgedValueOut"];
 export type PlatformQueueFlagCountOut = components["schemas"]["PlatformQueueFlagCountOut"];
 export type PlatformQueueSectionCountsOut = components["schemas"]["PlatformQueueSectionCountsOut"];
 export type PlatformQueueFlagCountsOut = components["schemas"]["PlatformQueueFlagCountsOut"];

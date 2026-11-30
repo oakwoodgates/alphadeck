@@ -141,19 +141,22 @@ def filings_of(submissions: dict[str, Any], form: str) -> list[dict[str, str]]:
 
 def index_filings(submissions: dict[str, Any]) -> list[dict[str, str]]:
     """EVERY row of the submissions ``filings.recent`` arrays, ALL forms, in EDGAR's (reverse-chrono) order:
-    ``{form, accession, primary_doc, filed, accepted_raw}`` — the filing index the Filing Stream lists
+    ``{form, accession, primary_doc, filed, accepted_raw, is_xbrl}`` — the filing index the Filing Stream lists
     (``pipeline.ingest_thesis._filing_index_leg``). Raw strings, never judged here: a blank or malformed field is
     handed on as ``""`` so the leg can COUNT the row it cannot store (never silently dropped, #9).
 
     ``recent`` ONLY — EDGAR's ``filings.files[]`` pages hold the older history, and reading them would cost extra
     SEC requests; ``recent`` reaches back at least a year or 1,000 filings, whichever is further. Defensive on
-    short parallel arrays (a missing entry reads ``""``), like ``filings_of``. Pure."""
+    short parallel arrays (a missing entry reads ``""``), like ``filings_of``. ``is_xbrl`` is the row's ``isXBRL`` as
+    given ("1", "0" or ""): a tagged 6-K carries financial statements (steward W3, ``ingest.edgar.interim_6k``). Pure.
+    """
     recent = submissions.get("filings", {}).get("recent", {})
     forms = recent.get("form", []) or []
     accns = recent.get("accessionNumber", []) or []
     docs = recent.get("primaryDocument", []) or []
     dates = recent.get("filingDate", []) or []
     accepts = recent.get("acceptanceDateTime", []) or []
+    xbrl = recent.get("isXBRL", []) or []
 
     def at(arr: list[Any], i: int) -> str:
         v = arr[i] if i < len(arr) else None
@@ -167,6 +170,7 @@ def index_filings(submissions: dict[str, Any]) -> list[dict[str, str]]:
             "primary_doc": at(docs, i),
             "filed": at(dates, i),
             "accepted_raw": at(accepts, i),
+            "is_xbrl": at(xbrl, i),
         }
         for i in range(n)
     ]

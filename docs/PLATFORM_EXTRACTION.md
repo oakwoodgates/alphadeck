@@ -53,9 +53,10 @@ outcome, with `run_kind`, `inputs_key` and `live_fetches` (the SEC requests it m
 A failure is never a candidate, so it never hides a value awaiting the steward.
 
 **The inputs key** (`extraction.inputs_key`) names what the extractor reads: the CIK plus the accession of the
-newest 10-Q, 10-K, 20-F and 40-F (`PERIODIC_FORMS`, exact form match: an amendment, an 8-K or a 6-K never changes
-it). An attempt records the key from the submissions index it read; the gate computes the current key from the
-stored filing index (`fact_filing_index`).
+newest 10-Q, 10-K, 20-F and 40-F (`PERIODIC_FORMS`, exact form match: an amendment or an 8-K never changes it), plus
+`|6-K:<accession>` for the newest 6-K carrying XBRL (`TAGGED_6K`): a press release never changes it, since the
+index keeps `isXBRL` (`fact_filing_index.is_xbrl`, migration 0221; older rows NULL, never counted). An attempt records the key from the submissions index it read; the gate
+computes the current key from the stored filing index (`fact_filing_index`).
 
 ## When a company is due
 
@@ -211,11 +212,15 @@ company gets its values from the next onboarding run or the nightly.
   of either value is an undecided flag the steward's queue lists (`state.awaiting`: awaiting, or pending beside a
   value), whatever `due` says. It leaves out, and counts, ETFs, companies on no live card, and a company whose other
   value's newest candidate a standing steward decision closes (approve, correct or dismiss), since a changed
-  candidate would re-queue over it; the dry run names those for Extract now. The machine writer keeps every other
+  candidate would re-queue over it (the dry run names them). The machine writer keeps every other
   decision standing: an identical candidate writes nothing, a steward's value of the same filing is
   `already_on_file`, and a pinned company gets a `pinned` candidate. Attempts carry run kind `backfill`. A
   re-extracted company still waits, so a rescan resumes with `--since`, which skips a company with a `done` attempt
   since that instant; a stopped or bounded rescan prints the instant.
+- **The annual rescan** (`--rescan annual`, `extraction.annual_rescan_list`): every annual-path company on a live
+  card, the share count only (`WorkItem.fact_types`), whatever `due` says. A newer count waits beside an approved
+  value, never over it. First run: the dry run, then `--apply
+  --max-names 50 --budget-s 900` outside the nightly window, resumed with `--since`.
 
 | Exit | Meaning |
 |---|---|

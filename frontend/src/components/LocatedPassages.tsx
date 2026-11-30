@@ -18,7 +18,12 @@ const FALLBACK_CLAMP_CHARS = 420;
  *  operator writes it from the located statements), not a warm alarm. The loud ⚠ is reserved for the
  *  judgment exceptions (one-time, stale, raw-YTD, dual-class) — honest loudness: a flag that alarms
  *  on a mere data gap drowns the flags that mark real composition risk. */
-export const MISSING_FLAGS = new Set(["no-companyfacts", "no-cashflow-column", "no-cash-instant"]);
+export const MISSING_FLAGS = new Set([
+  "no-companyfacts",
+  "no-cashflow-column",
+  "no-cash-instant",
+  "no-current-sec-count",
+]);
 
 function sameBooleans(a: boolean[], b: boolean[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);

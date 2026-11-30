@@ -17,6 +17,9 @@ it (``dashboards/filings.py``); no detector, call or grade reads it.
   date and its ET time is within EDGAR's hours (``acceptance.trusted_listed``, request-free); otherwise NULL,
   and the set-aside is counted. Never a header fetch here: an index row's acceptance is display, and the public
   clock dates the row by ``filed``.
+- **Tagged or not** (migration 0221, steward W3): ``is_xbrl`` is the row's ``isXBRL``, so the extraction gate can
+  tell a 6-K that carries tagged financial statements from a press release without a request. Rows stored before
+  0221 stay NULL (insert-only), and NULL never counts as tagged.
 - **No-lookahead.** ``valid_from = filed`` (the public date); ``recorded_at`` is left to the DB's ``now()``,
   NEVER backdated (invariant #1).
 """
@@ -45,6 +48,17 @@ SKIP_BAD_DATE = "unreadable filing date"
 SKIP_LISTED_TWICE = "listed twice in the index (the first listing is stored)"
 # every reason a skip can start with (the bad-date one carries the raw value after it)
 SKIP_REASONS: tuple[str, ...] = (SKIP_NO_ACCESSION, SKIP_NO_FORM, SKIP_BAD_DATE, SKIP_LISTED_TWICE)
+
+
+def parse_is_xbrl(raw: object) -> bool | None:
+    """The submissions row's ``isXBRL`` (1 / 0, as a number or a string) as a boolean; None when it is missing or
+    unreadable (never guessed: a NULL row never makes a 6-K count as tagged, steward W3)."""
+    text = str(raw if raw is not None else "").strip().lower()
+    if text in ("1", "true"):
+        return True
+    if text in ("0", "false"):
+        return False
+    return None
 
 
 @dataclass(frozen=True)
@@ -122,6 +136,7 @@ def ingest_filing_index(
             "filed": filed,
             "primary_doc": str(r.get("primary_doc") or "").strip() or None,
             "accepted": accepted,
+            "is_xbrl": parse_is_xbrl(r.get("is_xbrl")),
             "source_ref": filing_index_url(cik, accession),
             "valid_from": filed,
         }

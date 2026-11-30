@@ -23,6 +23,7 @@ Order is total everywhere (``recorded_at``, then ``id``), so two reads of the sa
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from datetime import date
 from typing import Any
 from uuid import UUID
 
@@ -367,6 +368,19 @@ def stored_source_refs(
     return {r["source_ref"] for r in _all(conn, query, (DATA_TENANT_ID, security_id))}
 
 
+def share_counts_dated_before(conn: psycopg.Connection, cutoff: date) -> list[UUID]:
+    """The companies whose NEWEST stored share-count row (data tenant, any version) is dated before ``cutoff``: the
+    ones whose shown count may be past the age limit (steward W3). A prefilter only: the caller reads the value
+    shown (``platform_values.state``) and judges its own date. One query."""
+    rows = _all(
+        conn,
+        "SELECT security_id FROM fact_shares_outstanding WHERE tenant_id = %s "
+        "GROUP BY security_id HAVING max(valid_from) < %s ORDER BY security_id",
+        (DATA_TENANT_ID, cutoff),
+    )
+    return [r["security_id"] for r in rows]
+
+
 def stored_source_refs_for(
     conn: psycopg.Connection, security_ids: Iterable[UUID], fact_type: FactType
 ) -> dict[UUID, set[str]]:
@@ -478,4 +492,5 @@ __all__ = [
     "candidates_by_id",
     "master_rows",
     "companies",
+    "share_counts_dated_before",
 ]

@@ -1,0 +1,11 @@
+-- Filing index: whether a filing carries XBRL (steward W3, 2026-11-30).
+--
+-- A foreign filer's 6-K that carries XBRL carries tagged financial statements (its half-year or quarterly report);
+-- a press release on 6-K never does. The share-count extractor reads such a 6-K's tagged outstanding count
+-- (``ingest.edgar.interim_6k``), and the extraction gate (``platform_values.extraction``) makes a company due when a
+-- new one is filed. The gate reads the stored index, so the index keeps the submissions row's ``isXBRL``.
+--
+-- ADDITIVE: one nullable column. The table is insert-only (0070's no_update trigger): rows stored before this
+-- migration stay NULL, and NULL never counts as tagged (a NULL 6-K never makes a company due). Nothing is
+-- backfilled, renamed or dropped; every existing row reads the same as before.
+ALTER TABLE fact_filing_index ADD COLUMN IF NOT EXISTS is_xbrl boolean;

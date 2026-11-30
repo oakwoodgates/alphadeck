@@ -209,9 +209,17 @@ def test_a_snapshot_is_the_extractors_own_reading_and_writes_nothing(db, tmp_pat
             assert got["fact"] == want, (t, ft)
         assert {r["status"] for r in rows[t]["reads"]} <= {"hit", "404-marker"}
         assert any(r["key"].startswith("forms/") and r["size"] for r in rows[t]["reads"])
-    # the cover-only oracle values ride through untouched (GLAS and CRLBF have no companyfacts)
-    assert rows["GLAS"]["values"]["shares_outstanding"]["fact"]["value"] == 75_282_908
-    assert rows["CRLBF"]["values"]["shares_outstanding"]["fact"]["value"] == 158_940_757
+    # the cover-only names (GLAS and CRLBF have no companyfacts) ride through untouched: the snapshot's share count is
+    # the extractor's own reading of the same cache, whatever the extractor reads (W1 weighs classes by the filing's
+    # words, so GLAS's cover-only text, with no class terms, now gives no value)
+    for t in ("GLAS", "CRLBF"):
+        cik = next(c for name, c, *_ in COMPANIES if name == t)
+        ref = edgar_extract.extract_with_annual_fallback(
+            PlainClient(cache_dir=cache, allow_live=False), str(cik), values_only=True, today=TODAY
+        )
+        want = next((f.value for f in ref.facts if f.fact_type == "shares_outstanding"), None)
+        got = rows[t]["values"]["shares_outstanding"]["fact"] or {}
+        assert got.get("value") == want, t
 
 
 def test_a_missing_document_is_not_cached_and_a_raising_extractor_is_an_error(db, tmp_path):
