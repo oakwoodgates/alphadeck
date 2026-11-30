@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from itertools import combinations
 from typing import Any
 
@@ -1114,6 +1114,13 @@ def _is_one_time_candidate(concept: str, cfg: ExtractorConfig = DEFAULT_EXTRACTO
 # year to date has the same start. One of the same tag starting at most ``ExtractorConfig.ytd_start_slack_days`` away
 # is subtracted and the quarter offered flagged, never AUTO (operator decision A5, 2026-11-26).
 YTD_DERIVED_ACROSS_FILINGS = "ytd-derived-across-filings"
+# A QUARTER DERIVED ACROSS THE TWO OPERATING-CASH TAGS (W6, steward platform plan 2026-11-30). A filer that moves its
+# year to date from the plain total to the continuing-operations tag mid-year leaves no same-tag prior. The two tags
+# measure the same thing only when no discontinued component exists, so the subtraction is offered only when
+# ``_across_tags_prior`` proves it, and then always flagged, never AUTO (Rule zero).
+YTD_DERIVED_ACROSS_TAGS = "ytd-derived-across-tags"
+# Look-back for the proof: rows ending within this many days before the year to date's start are read.
+_ACROSS_TAGS_LOOKBACK_DAYS = 400
 
 
 @dataclass(frozen=True)
@@ -1135,6 +1142,10 @@ class _Quarter:
     ytd_start: str = ""
     prior_start: str = ""
     prior_accn: str = ""
+    prior_concept: str = (
+        ""  # the subtracted year to date's tag when it is not ``concept`` (across tags)
+    )
+    prior_value: float = 0.0
 
     @property
     def days(self) -> int:
@@ -1190,6 +1201,20 @@ def _quarter(facts: dict, cfg: ExtractorConfig) -> _Quarter | None:
                 prior_start=near["start"],
                 prior_accn=near.get("accn") or "",
             )
+        across = _across_tags_prior(facts, concept, row)
+        if across is not None:
+            return _Quarter(
+                float(row["val"]) - float(across["val"]),
+                across["end"],
+                row["end"],
+                YTD_DERIVED_ACROSS_TAGS,
+                concept,
+                ytd_start=row["start"],
+                prior_start=across["start"],
+                prior_accn=across.get("accn") or "",
+                prior_concept=_OCF,
+                prior_value=float(across["val"]),
+            )
         return _Quarter(float(row["val"]), row["start"], row["end"], "ytd-raw", concept)
     return _Quarter(
         float(row["val"]) - float(prior["val"]),
@@ -1222,6 +1247,74 @@ def _near_start_prior(durations: list[dict], row: dict, slack: int) -> dict | No
     return min(
         (r for r in near if r["end"] == end),
         key=lambda r: (_start_gap(r["start"], row["start"]), r.get("filed", ""), r["start"]),
+    )
+
+
+def _across_tags_prior(facts: dict, concept: str, row: dict) -> dict | None:
+    """The plain-total year to date to subtract from ``row`` (a continuing-operations year to date with no same-tag
+    prior), or None: every guard below must hold, else the caller keeps ``ytd-raw`` (Rule zero: a flag beats a value
+    marked right that is wrong).
+
+    - Only continuing -> plain. A plain current tag stays ``ytd-raw`` (the plain total is the statement's total).
+    - The plain row starts on EXACTLY ``row``'s start and ends inside (start, end): same fiscal year to date.
+    - No discontinued component anywhere near the period: any concept in any taxonomy named ``*DiscontinuedOperations*``
+      or ``*DisposalGroup*`` with a row ending since ``_ACROSS_TAGS_LOOKBACK_DAYS`` before the start refuses. A plain total
+      includes discontinued cash flow and a continuing one excludes it, so the difference would mix two measures
+      (KULR: H1 2026 plain, nine months continuing, Auto-Vibe discontinued).
+    - The two tags AGREE: they share at least one (start, end) period since the lookback and every shared period
+      carries the same set of values under both. A recast prior period (KULR's 2025 nine months, -31.0M plain
+      against -22.6M continuing) refuses; no shared period at all is no proof, so it refuses.
+    - USD only (companyfacts of one CIK: one filer).
+    """
+    if concept != _OCF_CONTINUING:
+        return None
+    floor = (
+        date.fromisoformat(row["start"]) - timedelta(days=_ACROSS_TAGS_LOOKBACK_DAYS)
+    ).isoformat()
+    for tax, node in facts.items():
+        if not isinstance(node, dict):
+            continue
+        for name, body in node.items():
+            low = name.lower()
+            if ("discontinuedoperations" in low or "disposalgroup" in low) and any(
+                r["end"] >= floor for rows in body.get("units", {}).values() for r in rows
+            ):
+                return None
+    plain = [r for r in _rows(facts, "us-gaap", _OCF, "USD") if r.get("start")]
+    cont = [r for r in _rows(facts, "us-gaap", _OCF_CONTINUING, "USD") if r.get("start")]
+
+    def by_period(rows: list[dict]) -> dict[tuple[str, str], set[float]]:
+        out: dict[tuple[str, str], set[float]] = {}
+        for r in rows:
+            if r["end"] >= floor:
+                out.setdefault((r["start"], r["end"]), set()).add(float(r["val"]))
+        return out
+
+    p, c = by_period(plain), by_period(cont)
+    shared = p.keys() & c.keys()
+    if not shared or any(p[k] != c[k] for k in shared):
+        return None
+    prior = [
+        r for r in plain if r["start"] == row["start"] and row["start"] < r["end"] < row["end"]
+    ]
+    if not prior:
+        return None
+    end = max(r["end"] for r in prior)
+    # one value only: a restated prior (two filings, two values) is not a single figure to subtract
+    at_end = [r for r in prior if r["end"] == end]
+    if len({float(r["val"]) for r in at_end}) != 1:
+        return None
+    return min(at_end, key=lambda r: r.get("filed", ""))
+
+
+def _across_tags_sentence(q: _Quarter) -> str:
+    """The note's sentence for a quarter derived across the two operating-cash tags."""
+    accn = f" ({q.prior_accn})" if q.prior_accn else ""
+    return (
+        f"the quarter is this year to date {q.ytd_start} → {q.end} ({q.concept}) minus the earlier year to date "
+        f"{q.prior_start} → {q.start}{accn} under {q.prior_concept} ({_m(q.prior_value)}): same start, no discontinued "
+        "concept in companyfacts and the two tags agree on every period they share; confirm the continuing-operations "
+        "measure in the filing before approving"
     )
 
 
@@ -2000,6 +2093,11 @@ def _cash_burn(
                 ", derived across filings (YTD − the previous filing's YTD, see the flag)"
             )
             checks.append(_across_sentence(q))
+        elif basis == YTD_DERIVED_ACROSS_TAGS:
+            # FLAG-only (W6): same start, the two tags proven to measure the same thing; never AUTO
+            flags.append(YTD_DERIVED_ACROSS_TAGS)
+            basis_suffix = ", derived across tags (YTD − the plain-total YTD, see the flag)"
+            checks.append(_across_tags_sentence(q))
         elif basis == "ytd-raw":
             flags.append("ytd-raw")
             basis_suffix = " — the RAW year-to-date, NOT a quarter (see the flag)"
@@ -2120,7 +2218,13 @@ def _cash_burn(
         (
             "cash-flow",
             ["operating activities", "cash flows"],
-            {"burn-span", "burn-off-period", COMPANYFACTS_BEHIND, YTD_DERIVED_ACROSS_FILINGS}
+            {
+                "burn-span",
+                "burn-off-period",
+                COMPANYFACTS_BEHIND,
+                YTD_DERIVED_ACROSS_FILINGS,
+                YTD_DERIVED_ACROSS_TAGS,
+            }
             & set(flags),
         ),
         (
@@ -3105,6 +3209,7 @@ __all__ = [
     "PriorFiling",
     "RefusedCover",
     "YTD_DERIVED_ACROSS_FILINGS",
+    "YTD_DERIVED_ACROSS_TAGS",
     "cover_after_filing",
     "extract_annual_purity_for_security",
     "extract_facts",

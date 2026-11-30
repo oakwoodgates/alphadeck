@@ -139,11 +139,12 @@ tag lists are constants in `ingest/edgar/extract.py`, pinned by
 ### The burn
 
 - **Operating cash flow** is read under its most current label (`_OCF` or `_OCF_CONTINUING`; on a tie the plain
-  total). A derivation subtracts within one tag only.
-- **One quarter of the cited filing.** A year-to-date column minus the same-start prior is a derived quarter: AUTO,
-  stated in the note. Without one, a prior of the same tag starting at most `ytd_start_slack_days` (7) days away (a
-  52/53-week year) is subtracted, flagged `ytd-derived-across-filings`; else the raw year to date is flagged
-  `ytd-raw`, never offered as a quarter. The span must lie within `quarterly_span_min_days` to
+  total).
+- **One quarter of the cited filing.** A year-to-date column minus the same-tag, same-start prior is a derived
+  quarter: AUTO, stated in the note. Else a same-tag prior starting at most `ytd_start_slack_days` (7) days away (a
+  52/53-week year) is subtracted, flagged `ytd-derived-across-filings`; else the plain total's of the same start,
+  flagged `ytd-derived-across-tags`, only with no discontinued concept tagged and both tags agreeing on a shared
+  period (`_across_tags_prior`; KULR stays `ytd-raw`); else the raw year to date, flagged `ytd-raw`. The span must lie within `quarterly_span_min_days` to
   `quarterly_span_max_days` (`burn-span`) and end on the cited period (`burn-off-period`); the cash must be of that
   date (`stale-cash` older, `cash-after-period` newer). Each failure offers the value as found; nothing turns a flag
   into AUTO.
