@@ -55,22 +55,35 @@ def refused_url():
 
 @pytest.fixture
 def root_log():
-    """The root logger at INFO with one handler, as ``notify.page.main`` leaves it; restored afterwards."""
+    """The root logger at INFO with one handler, as ``notify.page.main`` leaves it, and the httpx loggers in
+    their library-default state whatever an earlier test in this worker did (``app.main`` calls
+    ``quiet_http_loggers()`` at import, and the MCP server at startup). All state touched is restored.
+    """
     root = logging.getLogger()
-    saved = (root.level, list(root.handlers))
-    saved_http = {n: logging.getLogger(n).level for n in ("httpx", "httpcore")}
+    saved_root = (root.level, list(root.handlers), logging.root.manager.disable)
+    names = ("httpx", "httpcore")
+    saved_http = {
+        n: (lg.level, lg.disabled, lg.propagate, list(lg.handlers), list(lg.filters))
+        for n, lg in ((n, logging.getLogger(n)) for n in names)
+    }
     buf = io.StringIO()
     handler = logging.StreamHandler(buf)
     handler.setFormatter(logging.Formatter("%(name)s %(levelname)s: %(message)s"))
     root.handlers = [handler]
     root.setLevel(logging.INFO)
-    for n in saved_http:
-        logging.getLogger(n).setLevel(logging.NOTSET)
+    logging.disable(logging.NOTSET)
+    for n in names:
+        lg = logging.getLogger(n)
+        lg.setLevel(logging.NOTSET)
+        lg.disabled, lg.propagate, lg.handlers, lg.filters = False, True, [], []
     yield buf
-    root.handlers = saved[1]
-    root.setLevel(saved[0])
-    for n, lvl in saved_http.items():
-        logging.getLogger(n).setLevel(lvl)
+    root.handlers = saved_root[1]
+    root.setLevel(saved_root[0])
+    logging.disable(saved_root[2])
+    for n, (lvl, dis, prop, hs, fs) in saved_http.items():
+        lg = logging.getLogger(n)
+        lg.setLevel(lvl)
+        lg.disabled, lg.propagate, lg.handlers, lg.filters = dis, prop, hs, fs
 
 
 def test_the_premise_httpx_logs_the_full_url_at_info(stub_url, root_log):
