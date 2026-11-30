@@ -300,6 +300,18 @@ def _detect_ads_ratio(
         both_for[c.new] = both_for.get(c.new, False) or c.both_forms
         if c.old is not None:
             explained.add(c.old)
+    placed = [
+        c
+        for c in changes.changes
+        if c.month_only and c.effective.replace(day=1) <= count_date <= c.effective
+    ]
+    if placed:
+        # a change dated by its month alone, in the count's own month: before or after the count is unknown
+        return _unread(
+            f"a ratio change dated only by its month ({placed[0].effective:%B %Y}) falls in the count's month",
+            hits,
+            (placed[0].sentence, placed[0].start),
+        )
     by_date: dict[date, set[Fraction]] = {}
     for c in changes.changes:
         by_date.setdefault(c.effective, set()).add(c.new)

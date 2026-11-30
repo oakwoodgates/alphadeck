@@ -32,9 +32,10 @@ from fractions import Fraction
 from ingest.edgar.split_filing import (
     _ADS_FIRST,
     _ADS_MENTION,
-    _CONDITIONAL,
     _DATE,
     _FROM,
+    _MONTH_YEAR,
+    _MONTHS,
     _NEW_FIRST,
     _SHARES_FIRST,
     _parse_date,
@@ -221,6 +222,9 @@ class RatioChange:
     end: int
     sentence: str
     both_forms: bool
+    month_only: bool = (
+        False  # dated by a month and year alone: ``effective`` is that month's last day
+    )
 
 
 @dataclass(frozen=True)
@@ -241,14 +245,20 @@ class ChangeRead:
 
 
 _RATIO_WORD = re.compile(r"\bratio\b", re.IGNORECASE)
+# a conditional or hypothetical sentence never dates a change: "may" only in lower case ("On May 16, 2024, we
+# effected the change ..." is PDC's dated change, which split_filing's case-blind ``_CONDITIONAL`` read as the modal)
+_CONDITIONAL = re.compile(
+    r"\b(?:if|might|could|whether|in\s+the\s+event)\b|(?-i:\bmay\b)", re.IGNORECASE
+)
 _CHANGE_WORD = re.compile(r"\b(?:chang\w*|adjust\w*|revis\w*|amend\w*|modif\w*)\b", re.IGNORECASE)
 _TO = re.compile(r"\bto\b", re.IGNORECASE)
 # the NEW ratio alone: an amount right after "to" ("adjusting it to one (1) ADS representing ...", "to a new ratio of")
 _TO_NEW = re.compile(r"\bto\s+(?:(?:a|the)\s+(?:new\s+)?ratio\s+of\s+)?$", re.IGNORECASE)
 # an announcement or a plan dates the news, never the change's effect ("On February 17, 2026, the Company announced
-# that its Board of Directors approved a change in the ratio ...", BWAY's 20-F): its amounts are loose
+# that its Board of Directors approved a change in the ratio ...", BWAY's 20-F): its amounts are loose. An approval
+# alone is not one ("... effected ... upon the approval of our shareholders", ATHM's 20-F)
 _ANNOUNCED = re.compile(
-    r"\b(?:announc\w*|approv\w*|intend\w*|plans?|planned|propos\w*|expect\w*)\b", re.IGNORECASE
+    r"\b(?:announc\w*|intend\w*|plans?|planned|propos\w*|expect\w*)\b", re.IGNORECASE
 )
 # a sentence ends at a period (or a footnote marker) followed by a space and a capital, a quote, a bracket, a
 # digit or another marker — never inside a number ("$0.0001") or an abbreviation in lower case ("U.S. holders")
@@ -296,6 +306,17 @@ def _dates(sentence: str) -> set[date]:
     return out
 
 
+def _month_end(sentence: str) -> date | None:
+    """The one month-and-year a sentence names ("In February 2021"), as that month's last day; ``None`` for none or
+    two."""
+    found: set[date] = set()
+    for m in _MONTH_YEAR.finditer(sentence):
+        month, year = _MONTHS[m.group("m")[:3].lower()], int(m.group("y"))
+        nxt = date(year + (month == 12), month % 12 + 1, 1)
+        found.add(date.fromordinal(nxt.toordinal() - 1))
+    return next(iter(found)) if len(found) == 1 else None
+
+
 def read_changes(text: str) -> ChangeRead:
     """Every ADS ratio-change sentence of ``text`` (module docstring). A sentence counts when it names an ADS, the
     word "ratio" and a change verb. Readable when it states exactly two distinct amounts in "from" OLD "to" NEW order
@@ -323,6 +344,11 @@ def read_changes(text: str) -> ChangeRead:
             continue
         readable = _order(sentence, amounts)
         when = _dates(sentence)
+        month_only = False
+        if not when:
+            end_of_month = _month_end(sentence)
+            if end_of_month is not None:
+                when, month_only = {end_of_month}, True
         if (
             readable is not None
             and len(when) == 1
@@ -339,6 +365,7 @@ def read_changes(text: str) -> ChangeRead:
                     end=e,
                     sentence=words[:400],
                     both_forms=both,
+                    month_only=month_only,
                 )
             )
             continue
@@ -392,7 +419,7 @@ _TERMINATED = re.compile(
 )
 # never a hypothetical or a future: the boilerplate "the depositary may terminate the deposit agreement"
 _NOT_DONE = re.compile(
-    r"\b(?:if|may|might|could|would|should|shall|will|whether|unless|upon|in\s+the\s+event|expects?|"
+    r"(?-i:\bmay\b)|\b(?:if|might|could|would|should|shall|will|whether|unless|upon|in\s+the\s+event|expects?|"
     r"intends?|plans?)\b",
     re.IGNORECASE,
 )
