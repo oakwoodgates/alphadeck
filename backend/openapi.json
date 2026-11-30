@@ -6501,7 +6501,7 @@
           "admin"
         ],
         "summary": "List Queue",
-        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``) or with an open user flag (``open_flags``, a number only; W5c), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always\nlast; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;\nomitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait\nfirst, ``ticker`` / ``name`` asc with blanks last). ``pen``: ``after`` (default) lists the pen-only companies\nafter the rest, ``only`` lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every\ncompany, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on\ntwo sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.\n``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a\nnewer filing waits beside the value shown); not with ``user_flags``. ``offset`` / ``limit`` cut the page\n(``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and\nflag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a\npen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.\nRead-only.",
+        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``), with an open user flag (``open_flags``, a number only; W5c), or with a\nshare count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays\nshown; it waits for a newer count), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always\nlast; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;\nomitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait\nfirst, ``ticker`` / ``name`` asc with blanks last). ``pen``: ``after`` (default) lists the pen-only companies\nafter the rest, ``only`` lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every\ncompany, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on\ntwo sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.\n``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a\nnewer filing waits beside the value shown; ``past-age-limit`` = the share count shown is past the age limit);\nnot with ``user_flags``. ``offset`` / ``limit`` cut the page\n(``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and\nflag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a\npen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.\nRead-only.",
         "operationId": "list_queue_admin_platform_values_queue_get",
         "parameters": [
           {
@@ -44662,6 +44662,29 @@
         ],
         "title": "PlacementStatus"
       },
+      "PlatformAgedValueOut": {
+        "properties": {
+          "value": {
+            "$ref": "#/components/schemas/PlatformAppliedValueOut"
+          },
+          "age_days": {
+            "type": "integer",
+            "title": "Age Days"
+          },
+          "limit_days": {
+            "type": "integer",
+            "title": "Limit Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "age_days",
+          "limit_days"
+        ],
+        "title": "PlatformAgedValueOut",
+        "description": "A share count shown past the age limit (steward W3): the value (it stays shown), its age in days and the\nlimit (``ExtractorConfig.shares_max_age_days``). It waits for review: a newer count (Fix, or a newer filing)."
+      },
       "PlatformAppliedValueOut": {
         "properties": {
           "id": {
@@ -45971,6 +45994,16 @@
             "type": "integer",
             "title": "Open Flags",
             "default": 0
+          },
+          "aged_shares": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlatformAgedValueOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -45979,7 +46012,7 @@
           "waiting_since"
         ],
         "title": "PlatformQueueItemOut",
-        "description": "One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every\nworkspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``\nthe oldest of its waiting candidates and its open user flags; ``shares`` / ``cash_burn`` the candidate that\nwaits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number only, never\nwhose or what note). A company with open user flags and no waiting candidate has both values None."
+        "description": "One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every\nworkspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``\nthe oldest of its waiting candidates, its open user flags and its aged share count; ``shares`` / ``cash_burn`` the\ncandidate that waits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number\nonly, never whose or what note); ``aged_shares`` its share count shown past the age limit (steward W3, flag\n``past-age-limit``), None otherwise. A company with only open user flags or only an aged share count has both\nvalues None."
       },
       "PlatformQueueOut": {
         "properties": {

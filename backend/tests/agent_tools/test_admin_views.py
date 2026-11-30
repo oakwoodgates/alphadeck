@@ -1473,6 +1473,28 @@ def test_queue_view_keeps_backward_compatibility_when_counts_are_absent():
         sf.view(minimal_payload, ResearchRequest(section="company", t="TK01", flag="dual-class"))
 
 
+def test_a_queue_row_carries_its_aged_share_count_only_when_the_api_states_one():
+    """Steward W3: a share count shown past the age limit rides the row as ``aged_shares`` (the value shown, its age
+    and the limit), copied from the API; a row without one has no such key."""
+    from agent_tools.views.admin import shared_facts as sf
+    from agent_tools.views.research.common import ResearchRequest
+
+    items = afx.queue_items(2, 0)
+    items[0] = {
+        **items[0],
+        "aged_shares": {
+            "value": {"valid_from": "2025-05-30", "ratified_by": "s@pv.test", "shares": 10_000_000},
+            "age_days": 549,
+            "limit_days": 548,
+        },
+    }
+    reply = sf.view({"items": items, "total": 2, "pen_only_total": 0}, ResearchRequest())
+    aged = reply["items"][0]["aged_shares"]
+    assert (aged["age_days"], aged["limit_days"]) == (549, 548)
+    assert aged["value"]["valid_from"] == "2025-05-30" and aged["value"]["shares"] == 10_000_000
+    assert "aged_shares" not in reply["items"][1]
+
+
 # --- get_insider_holds ---------------------------------------------------------------------------------------------
 
 

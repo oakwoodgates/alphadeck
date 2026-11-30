@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router";
 
 import {
   usePlatformQueue,
+  type PlatformAgedValueOut,
   type PlatformQueueFlagCountOut,
   type PlatformQueueItemOut,
   type PlatformQueueOrder,
@@ -31,6 +32,8 @@ const DAY_MS = 86_400_000;
 
 /** Synthetic flag slug the server accepts for a newer filing waiting beside a shown value. */
 export const NEWER_FILING_FLAG = "newer-filing";
+/** Synthetic flag slug for a share count shown past the age limit (18 months): it stays shown and waits for review. */
+export const PAST_AGE_LIMIT_FLAG = "past-age-limit";
 
 /** Natural initial sort order when clicking an inactive column header. */
 const DEFAULT_ORDER: Record<PlatformQueueSort, PlatformQueueOrder> = {
@@ -54,7 +57,18 @@ export function waitedWords(sinceIso: string, now: number = Date.now()): string 
 const flagWords = (f: string) => (f === PINNED_FLAG ? "held by your pin" : f);
 
 /** Pill label for a flag filter slug ("newer-filing" -> "newer filing", "pinned" -> "held by your pin", raw slug otherwise). */
-export const flagPillLabel = (f: string): string => (f === NEWER_FILING_FLAG ? "newer filing" : flagWords(f));
+export const flagPillLabel = (f: string): string =>
+  f === NEWER_FILING_FLAG ? "newer filing" : f === PAST_AGE_LIMIT_FLAG ? "past the age limit" : flagWords(f);
+
+/** A share count shown past the age limit, in words: the value and its date, its age and the limit. Quiet: it stays
+ *  shown (never dropped) until a newer count arrives or you enter one. */
+export function agedWords(aged: PlatformAgedValueOut, withPrefix = true): string {
+  const prefix = withPrefix ? `${FACT_TITLE.shares_outstanding.toLowerCase()}: ` : "";
+  return (
+    `${prefix}${valueWords("shares_outstanding", aged.value)}, dated ${day(aged.value.valid_from)}, is ` +
+    `${aged.age_days} days old, past the ${aged.limit_days}-day limit; it stays shown until a newer count`
+  );
+}
 
 /** User-flag count inside the User flags card: count only, never whose or what note. */
 export function openFlagCountWords(n: number): string {
@@ -90,11 +104,14 @@ function rowWaits(item: PlatformQueueItemOut, section: PlatformQueueSection): st
     return item.cash_burn ? [waitingWords("cash_burn", item.cash_burn, false)] : [];
   }
   if (section === "shares_outstanding") {
-    return item.shares ? [waitingWords("shares_outstanding", item.shares, false)] : [];
+    const waits = item.shares ? [waitingWords("shares_outstanding", item.shares, false)] : [];
+    if (item.aged_shares) waits.push(agedWords(item.aged_shares, false));
+    return waits;
   }
   // Mixed list (folded Discovered-pen-only view): keep the type prefixes so each item says what waits.
   const waits: string[] = [];
   if (item.shares) waits.push(waitingWords("shares_outstanding", item.shares, true));
+  if (item.aged_shares) waits.push(agedWords(item.aged_shares, true));
   if (item.cash_burn) waits.push(waitingWords("cash_burn", item.cash_burn, true));
   // a count only (never whose or what note); a company with only a flag has no candidate words, just this
   if ((item.open_flags ?? 0) > 0) waits.push(flagCountWords(item.open_flags ?? 0));
