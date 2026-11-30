@@ -34,6 +34,7 @@ import { ClosedFlags, OpenFlags } from "./FlagsFromUsers";
 import {
   EXTRACT_NOTE,
   FACT_TITLE,
+  NO_VALUE_OFFERED_WORDS,
   PINNED_FLAG,
   PINNED_HELD_WORDS,
   UNDO_OF_UNDO_WORDS,
@@ -46,6 +47,7 @@ import {
   isOpen,
   isStanding,
   lowerFirst,
+  offersValue,
   paceWords,
   pinEventOf,
   pinWords,
@@ -380,17 +382,31 @@ function ValueBlock({
         <div className="cf-candidate" data-testid="cf-candidate">
           <CandidateEvidence c={waiting} />
           <div className="cf-row">
-            <input
-              type="text"
-              className="cf-note"
-              aria-label="Approve note (optional)"
-              placeholder="Note (optional)"
-              value={approveNote}
-              onChange={(e) => setApproveNote(e.target.value)}
-            />
-            <button type="button" className="adm-minibtn primary" disabled={busy} onClick={() => approve(waiting, approveNote)}>
-              Approve
-            </button>
+            {offersValue(waiting) ? (
+              <>
+                <input
+                  type="text"
+                  className="cf-note"
+                  aria-label="Approve note (optional)"
+                  placeholder="Note (optional)"
+                  value={approveNote}
+                  onChange={(e) => setApproveNote(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="adm-minibtn primary"
+                  disabled={busy}
+                  onClick={() => approve(waiting, approveNote)}
+                >
+                  Approve
+                </button>
+              </>
+            ) : (
+              // no value to approve (rule zero): the server refuses it too; Correct is the way to enter one
+              <span className="cf-quiet" data-testid="cf-no-value-offered">
+                {NO_VALUE_OFFERED_WORDS}
+              </span>
+            )}
             <button type="button" className="adm-minibtn" disabled={busy} onClick={() => setForm(initFromCandidate(waiting))}>
               Correct…
             </button>
@@ -587,11 +603,12 @@ function ValueBlock({
                     ) : (
                       <> · open</>
                     ))}{" "}
-                  {reopenedOlder && (
+                  {reopenedOlder && offersValue(c) && (
                     <button type="button" className="adm-minibtn" disabled={busy} onClick={() => approve(c)}>
                       Approve
                     </button>
                   )}
+                  {reopenedOlder && !offersValue(c) && <span className="cf-quiet">{NO_VALUE_OFFERED_WORDS}</span>}
                 </li>
               );
             })}
