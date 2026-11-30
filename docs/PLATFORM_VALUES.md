@@ -143,8 +143,8 @@ and the steward's Extract now, both through `platform_values.extraction.extract_
 
 An annual foreign filer's cover count (20-F or 40-F) always carries the FLAG tier. The machine applies it as AUTO
 when `domain.platform_values.annual_shares_auto_eligible` holds: source `annual-cover`, a finite count, the
-filing's financial statements confirming it (`statements-agree`), other flags only from `ANNUAL_ONLY_FLAGS`, an ADS
-ratio `known` (at least 1) or absent, and an as-of date 0 to `ExtractorConfig.annual_shares_auto_max_age_days` days
+filing's financial statements confirming it (`statements-agree`), other flags only from `ANNUAL_ONLY_FLAGS` (never a fractional, changed or terminated ADS
+ratio: each carries an `ads-*` flag), an ADS ratio `known` (at least 1) or absent, and an as-of date 0 to `ExtractorConfig.annual_shares_auto_max_age_days` days
 old. Anything else, and a pinned company, still queues. The applied fact keeps its real as-of date and acceptance,
 and its note says it was applied as an annual figure. Share counts only: annual cash and burn always wait for the
 steward. Tests: `tests/domain/test_platform_values.py`, `tests/platform_values/test_machine.py`.

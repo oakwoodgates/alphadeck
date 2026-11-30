@@ -54,7 +54,7 @@ from psycopg.pq import TransactionStatus
 
 from db.change_stamp import mark_changed
 from db.write_lock import acquire_company_lock
-from domain import market_time
+from domain import ads, market_time
 from domain.burn_pace import drop_pace
 from domain.platform_values import (
     TABLE_OF,
@@ -81,7 +81,9 @@ CANDIDATE_SOURCE_FALLBACK = "extractor"
 # so is its year-to-date pace, ``ytd_quarterly_burn_usd`` with its span ``ytd_burn_days`` (both or neither, 0209).
 _PACE_KEYS = ("ytd_quarterly_burn_usd", "ytd_burn_days")
 _VALUE_KEYS: dict[str, frozenset[str]] = {
-    "shares_outstanding": frozenset({"shares", "ads_ratio", "ads_ratio_status"}),
+    "shares_outstanding": frozenset(
+        {"shares", "ads_ratio", "ads_ratio_status", "ads_ratio_changes_on"}
+    ),
     "cash_burn": frozenset(
         {"cash_usd", "quarterly_burn_usd", "currency", "investments_usd", *_PACE_KEYS}
     ),
@@ -298,6 +300,7 @@ def _write_fact(
             shares=shares,
             ads_ratio=values.get("ads_ratio"),
             ads_ratio_status=values.get("ads_ratio_status"),
+            ads_ratio_changes_on=values.get("ads_ratio_changes_on"),
             filing_accession=filing_accession,
             filing_accepted=filing_accepted,
             **common,
@@ -317,6 +320,17 @@ def _write_fact(
     )
 
 
+def _same_ads(cand: Mapping[str, Any], values: Mapping[str, Any]) -> bool:
+    """W4: does the fix state the candidate's ADS reading too (status, exact ratio, change date)? A fix that changes
+    the ratio is another statement than the one the candidate's filing was found to carry, so it never inherits that
+    filing's acceptance as its own."""
+    return (
+        cand.get("ads_ratio_status") == values.get("ads_ratio_status")
+        and ads.ratio_of(cand) == ads.ratio_of({"ads_ratio": values.get("ads_ratio")})
+        and cand.get("ads_ratio_changes_on") == values.get("ads_ratio_changes_on")
+    )
+
+
 def _candidate_publication(
     cand: Mapping[str, Any], values: Mapping[str, Any], event_date: date
 ) -> dict[str, Any]:
@@ -332,6 +346,7 @@ def _candidate_publication(
         or values.get("shares") is None
         or float(cand["shares"]) != float(values["shares"])
         or cand.get("event_date") != event_date
+        or not _same_ads(cand, values)
     ):
         return {}
     return {
@@ -387,11 +402,24 @@ def _check_values(fact_type: FactType, values: Mapping[str, Any]) -> None:
         _check_cash_parts(values)
     if fact_type == "shares_outstanding":
         ratio, status = values.get("ads_ratio"), values.get("ads_ratio_status")
-        if status not in (None, "known", "unread") or (status == "known") != (ratio is not None):
+        changes_on = values.get("ads_ratio_changes_on")
+        bad = (
+            status not in (None, *ads.STATUSES)
+            or (status == ads.STATUS_KNOWN) != (ratio is not None)
+            or (status == ads.STATUS_TERMINATED and changes_on is None)
+            or (status in (None, ads.STATUS_UNREAD) and changes_on is not None)
+        )
+        if not bad and ratio is not None:
+            try:
+                ads.storage(ratio)
+            except ValueError:
+                bad = True
+        if bad:
             raise PlatformValueInvalid(
                 "bad_ads",
-                "an ADS ratio goes with ads_ratio_status 'known', and 'known' needs a ratio; "
-                "'unread' carries no ratio",
+                "an ADS ratio (above zero, an exact decimal) goes with ads_ratio_status 'known', and 'known' needs "
+                "a ratio; 'unread' carries no ratio; 'terminated' carries no ratio and needs ads_ratio_changes_on "
+                "(the day the ADR program ended); a change date goes only with 'known' or 'terminated'",
             )
 
 
@@ -431,6 +459,9 @@ def approve(
                 "there is nothing to approve",
             )
         values = {k: current.get(_CANDIDATE_COLUMN.get(k, k)) for k in _VALUE_KEYS[fact_type]}
+        if fact_type == "shares_outstanding":
+            # W4: the candidate's EXACT ratio (0222), never its integer column alone (a fraction has none)
+            values["ads_ratio"] = ads.ratio_float(current)
         missing = [k for k in _REQUIRED[fact_type] if values.get(k) is None]
         if missing:
             raise PlatformValueInvalid(
@@ -502,7 +533,8 @@ def correct(
     With ``candidate_id`` the decision also closes that candidate (it must be this company's and type's, and
     open).
 
-    ``values``: shares ``{shares, ads_ratio?, ads_ratio_status?}``; cash/burn ``{cash_usd, quarterly_burn_usd,
+    ``values``: shares ``{shares, ads_ratio?, ads_ratio_status?, ads_ratio_changes_on?}`` (W4: a ratio may be a
+    fraction; ``domain.ads``); cash/burn ``{cash_usd, quarterly_burn_usd,
     currency?, investments_usd?, ytd_quarterly_burn_usd?, ytd_burn_days?}`` (an ISO code; a non-negative part no
     larger than the cash; the pace with its span: else 422). A cash/burn correction that does not state the pace
     stores none, and the machine-written pace is dropped from its note (``domain.burn_pace.drop_pace``).

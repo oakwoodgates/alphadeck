@@ -1,0 +1,364 @@
+<SEC-DOCUMENT>0001654954-26-000464.txt : 20260120
+<SEC-HEADER>0001654954-26-000464.hdr.sgml : 20260120
+<ACCEPTANCE-DATETIME>20260120071812
+ACCESSION NUMBER:		0001654954-26-000464
+CONFORMED SUBMISSION TYPE:	6-K
+PUBLIC DOCUMENT COUNT:		1
+CONFORMED PERIOD OF REPORT:	20260120
+FILED AS OF DATE:		20260120
+DATE AS OF CHANGE:		20260120
+
+FILER:
+
+	COMPANY DATA:	
+		COMPANY CONFORMED NAME:			ASTRAZENECA PLC
+		CENTRAL INDEX KEY:			0000901832
+		STANDARD INDUSTRIAL CLASSIFICATION:	PHARMACEUTICAL PREPARATIONS [2834]
+		ORGANIZATION NAME:           	03 Life Sciences
+		EIN:				000000000
+		STATE OF INCORPORATION:			X0
+		FISCAL YEAR END:			1231
+
+	FILING VALUES:
+		FORM TYPE:		6-K
+		SEC ACT:		1934 Act
+		SEC FILE NUMBER:	001-11960
+		FILM NUMBER:		26541130
+
+	BUSINESS ADDRESS:	
+		ADDRESS IS A NON US LOCATION: 	YES
+		STREET 1:		1 FRANCIS CRICK AVENUE
+		STREET 2:		CAMBRIDGE BIOMEDICAL CAMPUS
+		CITY:			CAMBRIDGE
+		PROVINCE COUNTRY:   	X0
+		ZIP:			CB2 0AA
+		BUSINESS PHONE:		011 44 20 7304 5000
+
+	MAIL ADDRESS:	
+		ADDRESS IS A NON US LOCATION: 	YES
+		STREET 1:		1 FRANCIS CRICK AVENUE
+		STREET 2:		CAMBRIDGE BIOMEDICAL CAMPUS
+		CITY:			CAMBRIDGE
+		PROVINCE COUNTRY:   	X0
+		ZIP:			CB2 0AA
+
+	FORMER COMPANY:	
+		FORMER CONFORMED NAME:	ZENECA GROUP PLC
+		DATE OF NAME CHANGE:	19930422
+</SEC-HEADER>
+<DOCUMENT>
+<TYPE>6-K
+<SEQUENCE>1
+<FILENAME>a4875p.htm
+<DESCRIPTION>ASTRAZENECA TO COMPLETE DIRECT LISTING ON NYSE
+<TEXT>
+<html>
+<head>
+<!-- Document created using Blueprint(R) - powered by Issuer Services - www.issuerservices.net -->
+<!-- Copyright 2026 Issuer Services -->
+<title>a4875p</title>
+</head>
+<body style="font-family: Times New Roman; font-size: 13px;">
+<div id="pgbrk" style="width: 100%; margin-left: 0px; text-indent: 0px; margin-right: 0px">
+<div id="hdr">
+<div style="text-align: left; width: 100%; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+</div>
+</div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-weight: bold; font-family: Times New Roman; font-size: 13px">
+FORM 6-K</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">SECURITIES
+AND EXCHANGE COMMISSION</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Washington,
+D.C. 20549</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Report
+of Foreign Issuer</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Pursuant
+to Rule 13a-16 or 15d-16 of</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">the
+Securities Exchange Act of 1934</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">For the
+month of January<font style="font-weight: bold">&#xA0;</font>2026&#xA0;</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Commission
+File Number: 001-11960</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-weight: bold; font-family: Times New Roman; font-size: 13px">
+AstraZeneca PLC</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">1
+Francis Crick Avenue</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Cambridge
+Biomedical Campus</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Cambridge
+CB2 0AA</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">United
+Kingdom</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Indicate
+by check mark whether the registrant files or will file annual
+reports under cover of Form 20-F or Form 40-F.</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Form
+20-F X Form 40-F __</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Indicate
+by check mark if the registrant is submitting the Form 6-K in paper
+as permitted by Regulation S-T Rule 101(b)(1):</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Indicate
+by check mark if the registrant is submitting the Form 6-K in paper
+as permitted by Regulation S-T Rule 101(b)(7): ______</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Indicate
+by check mark whether the registrant by furnishing the information
+contained in this Form is also thereby furnishing the information
+to the Commission pursuant to Rule 12g3-2(b) under the Securities
+Exchange Act of 1934.</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Yes __
+No X</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">If
+&#x201C;Yes&#x201D; is marked, indicate below the file number
+assigned to the Registrant in connection with Rule 12g3-2(b):
+82-_____________</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-weight: bold; font-family: Times New Roman; font-size: 13px">
+AstraZeneca PLC</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">INDEX
+TO EXHIBITS</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="margin-left: 0px; display: table;">
+<div style="display: table-row">
+<div style="text-align: left; display: table-cell; width: 24px">
+<font style="font-weight: bold; font-style: italic; font-family: Times New Roman; font-size: 13px">
+1.</font></div>
+<div style="text-align: justify; display: table-cell"><font style="font-weight: bold; font-style: italic; font-family: Times New Roman; font-size: 13px">
+AstraZeneca to complete direct listing on NYSE</font></div>
+</div>
+</div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px"><font style="color: #000000">
+20 January 2026</font></font></div>
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="color: #000000; font-family: Times New Roman; font-size: 13px">
+&#xA0;</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-weight: bold; color: #000000; font-family: Times New Roman; font-size: 16px">
+AstraZeneca to complete direct listing of ordinary shares and all
+US debt securities on the New York Stock Exchange</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-style: italic; color: #000000; font-family: Times New Roman; font-size: 16px">
+Ticker symbol for ordinary shares will remain AZN</font></div>
+<div style="text-align: justify; margin-left: 48px; margin-right: 0px; text-indent: 0px">
+<font style="color: #000000; font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="color: #000000; font-family: Times New Roman; font-size: 13px">
+AstraZeneca PLC ("AstraZeneca") today provided notice of the
+voluntary withdrawal from listing on The Nasdaq Stock Market LLC
+("Nasdaq") of (i) its American Depositary Shares (the "ADSs"),
+representing AstraZeneca's ordinary shares of $0.25 each (the
+"Ordinary Shares") on a two-for-one basis and (ii) debt securities
+issued by AstraZeneca or its wholly-owned subsidiary AstraZeneca
+Finance LLC and guaranteed by AstraZeneca (the "Debt Securities").
+As previously announced on 29 September 2025, AstraZeneca plans to
+complete a direct listing of its Ordinary Shares and the Debt
+Securities on the New York Stock Exchange (the "NYSE"), which will
+be effective after market close on 30 January 2026. The direct
+listing is a part of AstraZeneca's shareholder approved plan to
+harmonise its share listing structure to deliver a global listing
+for global investors in a global company. Following implementation
+of the Harmonised Listing Structure, shareholders will be able to
+trade their interests in the Ordinary Shares across the London
+Stock Exchange, Nasdaq Stockholm and the NYSE.</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="color: #000000; font-family: Times New Roman; font-size: 13px">
+&#xA0;</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="color: #000000; font-family: Times New Roman; font-size: 13px">
+The listing of the ADSs and the Debt Securities on Nasdaq is
+expected to cease on 30 January 2026 and the Ordinary Shares and
+Debt Securities are expected to commence trading on the NYSE from
+Monday, 2 February 2026. The Ordinary Shares will continue to be
+listed under the ticker symbol "AZN".</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="color: #000000; font-family: Times New Roman; font-size: 13px">
+&#xA0;</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-weight: bold; color: #000000; font-family: Times New Roman; font-size: 13px">
+Debt securities</font></div>
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="color: #000000; font-family: Times New Roman; font-size: 13px">
+For details on the Debt Securities, including outstanding US
+dollar-denominated and US-listed debt securities please visit
+https://www.astrazeneca.com/investor-relations/debt-investors.html.</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="color: #000000; font-family: Times New Roman; font-size: 13px">
+&#xA0;</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-weight: bold; color: #000000; font-family: Times New Roman; font-size: 13px">
+AstraZeneca</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="color: #000000; font-family: Times New Roman; font-size: 13px">
+AstraZeneca (LSE/STO/Nasdaq: AZN) is a global, science-led
+biopharmaceutical company that focuses on the discovery,
+development, and commercialisation of prescription medicines in
+Oncology, Rare Diseases, and BioPharmaceuticals, including
+Cardiovascular, Renal &amp; Metabolism, and Respiratory &amp;
+Immunology. Based in Cambridge, UK, AstraZeneca's innovative
+medicines are sold in more than 125 countries and used by millions
+of patients worldwide. Please visit astrazeneca.com and follow the
+Company on social media @AstraZeneca. The contents of AstraZeneca's
+website do not form part of this document and no one should rely on
+such websites or the contents thereof in reading this
+document.</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-weight: bold; color: #000000; font-family: Times New Roman; font-size: 13px">
+&#xA0;</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-weight: bold; color: #000000; font-family: Times New Roman; font-size: 13px">
+Contacts</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px"><font style="color: #000000">
+For details on how to contact the Investor Relations Team, please
+click&#xA0;</font><font style="text-decoration: underline; color: #0000FF">here</font><font style="color: #000000">.
+For Media contacts, click&#xA0;</font><font style="text-decoration: underline; color: #0000FF">here</font><font style="color: #000000">.</font></font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-weight: bold; color: #000000; font-family: Times New Roman; font-size: 13px">
+Matthew Bowden</font></div>
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-weight: bold; color: #000000; font-family: Times New Roman; font-size: 13px">
+Company Secretary</font></div>
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-weight: bold; color: #000000; font-family: Times New Roman; font-size: 13px">
+AstraZeneca PLC</font></div>
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="color: #000000; font-family: Times New Roman; font-size: 13px">
+&#xA0;</font></div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-style: italic; color: #000000; font-family: Times New Roman; font-size: 13px">
+&#xA0;</font></div>
+<div style="text-align: center; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="text-decoration: underline; font-family: Times New Roman; font-size: 13px">
+SIGNATURES</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Pursuant
+to the requirements of the Securities Exchange Act of 1934, the
+Registrant has duly caused this report to be signed on its behalf
+by the undersigned, thereunto duly authorized.</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div>
+<table cellpadding="0" cellspacing="0" style="width: 100%; font-family: Times New Roman; font-size: 13px">
+<tr>
+<td style="vertical-align: top; width: 71%">
+<div><font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+</td>
+<td style="vertical-align: top; width: 29%">
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">AstraZeneca
+PLC</font></div>
+</td>
+</tr></table>
+</div>
+<div style="text-align: justify; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px"><font style="font-size: 13px">
+Date:</font> 20 January 2026</font></div>
+<div><font style="font-family: Times New Roman; font-size: 10">&#xA0;</font></div>
+<div>
+<table cellpadding="0" cellspacing="0" style="width: 100%; font-family: Times New Roman; font-size: 13px">
+<tr>
+<td style="vertical-align: top; width: 71%">
+<div><font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+</td>
+<td style="vertical-align: top; width: 29%">
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">By: /s/
+Matthew Bowden</font></div>
+</td>
+</tr><tr>
+<td style="vertical-align: top; width: 71%">
+<div><font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+</td>
+<td style="vertical-align: top; width: 29%">
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Name:
+Matthew Bowden</font></div>
+</td>
+</tr><tr>
+<td style="vertical-align: top; width: 71%">
+<div><font style="font-family: Times New Roman; font-size: 13px">&#xA0;</font></div>
+</td>
+<td style="vertical-align: top; width: 29%">
+<div style="text-align: left; margin-left: 0px; margin-right: 0px; text-indent: 0px">
+<font style="font-family: Times New Roman; font-size: 13px">Title:
+Company Secretary</font></div>
+</td>
+</tr></table>
+</div>
+<div id="pgbrk" style="width: 100%; margin-left: 0px; text-indent: 0px; margin-right: 0px">
+<div id="pb" style="text-align: center; margin-left: 0px; margin-right: 0px; margin-bottom: 6px; width: 100%; height: 1px; background-color: rgb(255, 255, 255);">
+<!--page break--></div>
+</div>
+</body>
+</html>
+</TEXT>
+</DOCUMENT>
+</SEC-DOCUMENT>

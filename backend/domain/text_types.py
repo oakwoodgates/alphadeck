@@ -88,7 +88,8 @@ INDICATOR_POINTS_MAX = 600  # bars drawn by one read
 # numbers
 MIX_PCT_MIN, MIX_PCT_MAX = 0.0, 100.0
 SHARES_MAX = 1e13  # largest stored share count: 6.1e10
-ADS_RATIO_MIN, ADS_RATIO_MAX = 1, 1_000_000
+# ordinary shares per ADS: a fraction allowed (W4: Genmab 0.1), down to a ten-thousandth of a share
+ADS_RATIO_MIN, ADS_RATIO_MAX = 0.0001, 1_000_000
 MONEY_ABS_MAX = 1e15  # cash and quarterly burn, either sign (largest stored: 2.8e12)
 # a currency: an ISO 4217 code, three capital letters (the steward states a cash/burn value's statement currency;
 # the same rule as the stored column's check, migration 0208)
@@ -229,7 +230,7 @@ CurrencyCode = Annotated[
 DecisionAmount = Annotated[
     float, _FINITE, Ge(0), Le(DECISION_AMOUNT_MAX), Bounded("decision_amount")
 ]
-AdsRatio = Annotated[int, Ge(ADS_RATIO_MIN), Le(ADS_RATIO_MAX), Bounded("ads_ratio")]
+AdsRatio = Annotated[float, _FINITE, Ge(ADS_RATIO_MIN), Le(ADS_RATIO_MAX), Bounded("ads_ratio")]
 
 # --- dates --------------------------------------------------------------------------------------------------------
 

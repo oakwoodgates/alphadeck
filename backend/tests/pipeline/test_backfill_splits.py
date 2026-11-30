@@ -833,10 +833,10 @@ class _GpusReader:
         return None
 
     def refs(self, conn, m, lo, hi):
-        return [_GPUS_8K.accession]
+        return {_GPUS_8K.accession: None}  # a SecReader returns accession -> FilingRef
 
     def wide_refs(self, m, lo, hi):
-        return []
+        return {}
 
     def read(self, m, refs, *, confirmed=()):
         return ([_GPUS_8K] if refs else []), 0

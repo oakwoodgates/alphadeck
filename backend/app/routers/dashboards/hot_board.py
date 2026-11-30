@@ -59,6 +59,7 @@ from dashboards.hot_board import (
 )
 from dashboards.market_cap import CompanyReads, Gap, cap_cell
 from dashboards.series import session_calendar
+from domain import ads
 from domain.enums import Grade, Kind, State, Verdict
 from domain.links import HttpUrlOut
 from domain.market_cap import CapTier
@@ -166,7 +167,7 @@ class HotCapOut(_Wire):
     close_date: date | None
     shares: float | None
     shares_date: date | None
-    ads_ratio: int | None
+    ads_ratio: float | None
     split_factor: float | None
 
 
@@ -378,7 +379,7 @@ def read_tape(
     shares = None
     if shares_facts:
         best = pick_current(shares_facts)  # THE one pick (domain.platform_values)
-        shares = {k: best.get(k) for k in ("shares", "valid_from", "ads_ratio", "ads_ratio_status")}
+        shares = {k: best.get(k) for k in ads.SHARE_KEYS}
     cap = cap_cell(
         CompanyReads(
             close=close,

@@ -188,6 +188,30 @@ def test_a_fix_keeping_the_candidates_count_and_date_inherits_its_filing(db, tmp
     _visible_from(db, sid, ACCEPTED)
 
 
+def test_a_fix_changing_the_ads_reading_never_inherits_the_candidates_filing(db, tmp_path):
+    """W4: the same count on the same date with another ADS reading is another statement than the one the candidate's
+    filing was found to carry. With an empty cache nothing else could date it, so it counts from the save.
+    """
+    cache = fx.build(tmp_path / "full", "CEG")
+    sid = _company(db)
+    cid = _extract(db, sid, cache)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": SHARES, "ads_ratio": 0.1, "ads_ratio_status": "known"},
+        source_ref=CEG.url,
+        event_date=AS_OF,
+        by=STEWARD,
+        candidate_id=cid,
+        cache_dir=empty,
+    )
+    (v,) = _versions(db, sid)
+    assert (v["filing_accession"], v["filing_accepted"]) == (None, None)
+
+
 def test_a_fix_with_another_count_counts_from_the_save(db, tmp_path):
     """A derived count no filing states (here the cover less 8,504 shares) never inherits the candidate's filing and
     finds none on file: it counts from when it was saved, never earlier."""

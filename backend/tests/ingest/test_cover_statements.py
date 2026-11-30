@@ -323,7 +323,8 @@ def _candidate(name: str, asof: date = date(2025, 12, 31), cf: dict | None = Non
         ("BULL", None, 523_450_709, [cs.STATEMENT_NET_OFFERED]),
         ("TOYO", None, 36_712_040, [cs.STATEMENT_NET_OFFERED, cs.COVER_INCLUDES_NONOUTSTANDING]),
         ("VIK", None, 445_678_425, [cs.STATEMENTS_AGREE]),
-        ("ZEPP", None, 234_886_003, [cs.STATEMENTS_AGREE]),
+        # W4: ZEPP's ratio (16) is read from its dated 2024-09-16 change, so it carries ``ads-ratio-changed``
+        ("ZEPP", None, 234_886_003, [cs.STATEMENTS_AGREE, "ads-ratio-changed"]),
         ("ETOR", None, 82_851_422, [cs.COVER_UNCONFIRMED]),
         (
             "SRAD",

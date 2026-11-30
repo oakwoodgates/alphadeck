@@ -125,9 +125,9 @@ The steward's way into shared share counts and cash/burn ([PLATFORM_VALUES](PLAT
 
 **The company page** shows each value's state, its versions and decisions, and its candidates with the located
 filing passage. A flag candidate offers a plain-English explanation, a grounded aid that never supplies a value
-(`POST /workbench/facts/explain`, steward only). The six decisions (Approve, Fix, Dismiss, Undo, Pin, Unpin; Fix's
+(`POST /workbench/facts/explain`, steward only). The decisions (Approve, Fix, Dismiss, Undo, Pin, Unpin; Fix's
 action key is `correct`) follow [PLATFORM_VALUES](PLATFORM_VALUES.md), "The steward": an undo sets the decision aside
-and offers it again (a fix comes back prefilled), and a pin shows who pinned and why. Users' flags on the value are
+and offers it again (a fix comes back prefilled); a pin shows who and why. Value flags are
 closed or reopened here ([VALUE_FLAGS](VALUE_FLAGS.md), "The steward's side"). Extract now runs background extraction's
 per-company step on a click, recorded as a steward attempt ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)); it is not
 a decision and has no undo. Each value's history lists the recent extraction attempts.

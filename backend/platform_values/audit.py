@@ -57,6 +57,7 @@ import psycopg
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.platform_values import ANNUAL_COVER_SOURCE, QUARTERLY_COVER_SOURCE, ratifier_kind
 from ingest import CacheMiss
+from ingest.edgar import ads_ratio
 from ingest.edgar import annual_shares as ann
 from ingest.edgar.client import CachedNotFound, InvalidBody
 from ingest.edgar.converts import clean_filing_text
@@ -85,7 +86,7 @@ _FRACTION_RE = re.compile(
 # names no ADS; "Each ADS represents one ordinary share" has no change word (it is evidence FOR 1:1).
 _CHANGE_WORD_RE = re.compile(r"\bchang(?:e|ed|es|ing)\b", re.IGNORECASE)
 _DEPOSITARY_RE = re.compile(r"\bADSs?\b|\bADRs?\b|\bdepositar", re.IGNORECASE)
-_NUMBER = r"(?:\d[\d,]*|" + "|".join(sorted(ann._RATIO_WORDS, key=len, reverse=True)) + r")\b"
+_NUMBER = r"(?:\d[\d,]*|" + "|".join(sorted(ads_ratio._UNITS, key=len, reverse=True)) + r")\b"
 _RATIO_WORD_RE = re.compile(r"\bratio\b", re.IGNORECASE)
 _REPRESENTS_NUMBER_RE = re.compile(
     r"\brepresent(?:s|ing)?\W{1,4}(?:\(\s*)?" + _NUMBER, re.IGNORECASE
@@ -213,7 +214,8 @@ def ads_one_findings(
         )
     m = ann._COVER_INSTRUCTION_RE.search(text) or ann._COVER_INSTRUCTION_ALT_RE.search(text)
     cue = m.start() if m else len(text)
-    _status, _ratio, hits = ann._detect_ads_ratio(text, cue, has_f6, cfg)
+    # the statements the reader finds (W4's reading; its hits do not depend on the count's date)
+    hits = ann._detect_ads_ratio(text, cue, has_f6, cfg, date.max).hits
     why: list[str] = []
     best = next((h for h in hits if h[2] is not None), hits[0] if hits else None)
     quote = _sentence(text, best[1], len(best[0])) if best else ""

@@ -11,6 +11,8 @@ connection and must start with no open transaction, so every seed is committed f
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from fractions import Fraction
 from uuid import UUID, uuid4
 
 import pytest
@@ -334,6 +336,15 @@ def test_correct_with_a_decided_candidate_is_refused(db):
         {"ads_ratio": 5},  # a ratio with no status
         {"ads_ratio_status": "known"},  # known with no ratio
         {"ads_ratio": 5, "ads_ratio_status": "unread"},  # unread with a ratio
+        {"ads_ratio_status": "terminated"},  # W4: a termination needs its day
+        {
+            "ads_ratio": 1,
+            "ads_ratio_status": "terminated",
+            "ads_ratio_changes_on": D2,
+        },  # and no ratio
+        {"ads_ratio_status": "unread", "ads_ratio_changes_on": D2},  # a change date with unread
+        {"ads_ratio": Fraction(1, 3), "ads_ratio_status": "known"},  # no exact decimal form
+        {"ads_ratio": 0, "ads_ratio_status": "known"},  # not above zero
     ],
 )
 def test_correct_refuses_a_bad_ads_pairing(db, ads):
@@ -351,6 +362,88 @@ def test_correct_refuses_a_bad_ads_pairing(db, ads):
         )
     assert exc.value.kind == "bad_ads"
     assert _counts(db) == before
+
+
+def _stored_ads(db, fact_id) -> tuple:
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT ads_ratio, ads_ratio_status, ads_shares_per_ads, ads_ratio_changes_on "
+            "FROM fact_shares_outstanding WHERE id = %s",
+            (fact_id,),
+        )
+        r = cur.fetchone()
+    db.rollback()
+    return (
+        r["ads_ratio"],
+        r["ads_ratio_status"],
+        r["ads_shares_per_ads"],
+        r["ads_ratio_changes_on"],
+    )
+
+
+def test_correct_stores_a_fractional_ratio_exactly_and_a_termination_with_its_day(db):
+    """W4: Genmab's ADS is one-tenth of a share: 0.1 stored exact (no integer); a terminated program stores its
+    day and no ratio; a whole ratio with a later change keeps its integer and the change's date."""
+    sid = _company(db)
+    frac = steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": 64_000_000, "ads_ratio": 0.1, "ads_ratio_status": "known"},
+        source_ref=NEW_REF,
+        event_date=D1,
+        by=STEWARD,
+    )
+    assert _stored_ads(db, frac.fact_id) == (None, "known", Decimal("0.1"), None)
+    changed = steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {
+            "shares": 39_165_806,
+            "ads_ratio": 2,
+            "ads_ratio_status": "known",
+            "ads_ratio_changes_on": date(2026, 7, 1),
+        },
+        source_ref=OTHER_REF,
+        event_date=D2,
+        by=STEWARD,
+    )
+    assert _stored_ads(db, changed.fact_id) == (2, "known", Decimal(2), date(2026, 7, 1))
+
+
+def test_correct_stores_a_termination_with_its_day(db):
+    sid = _company(db)
+    out = steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {
+            "shares": 1_550_907_927,
+            "ads_ratio_status": "terminated",
+            "ads_ratio_changes_on": D1,
+        },
+        source_ref=NEW_REF,
+        event_date=D2,
+        by=STEWARD,
+    )
+    assert _stored_ads(db, out.fact_id) == (None, "terminated", None, D1)
+
+
+def test_approve_carries_the_candidates_exact_fraction(db):
+    """The approve path reads the candidate's EXACT column (0222): an integer column alone would drop 0.1."""
+    sid = _company(db)
+    cid = _flag(
+        db,
+        sid,
+        shares=64_000_000,
+        ads_ratio=None,
+        ads_ratio_status="known",
+        ads_shares_per_ads=Decimal("0.1"),
+    )
+    out = steward.approve(db, cid, by=STEWARD)
+    assert _stored_ads(db, out.fact_id) == (None, "known", Decimal("0.1"), None)
 
 
 def test_correct_cash_burn(db):

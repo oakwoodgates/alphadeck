@@ -40,12 +40,14 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
+from domain import ads
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, LocatedPassage, Tier
 from domain.settings import get_settings
 from ingest.edgar import class_economics as ce
 from ingest.edgar import cover_statements as cs
 from ingest.edgar import inline_xbrl as ix
+from ingest.edgar.ads_ratio import AdsReading
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.converts import visible_text
 from ingest.edgar.extract import CLASS_ECONOMICS_CONFLICT, CLASS_ECONOMICS_UNREAD, CLASS_WEIGHTED
@@ -296,6 +298,7 @@ def interim_fact(
     annual_text: str,
     today: date,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
+    ads_at: AdsReading | None = None,
 ) -> ExtractedFact:
     """The share-count candidate from a readable 6-K (``reading.readable``), newer than the 20-F's ``annual``
     candidate: always ``Tier.FLAG``, source ``interim-6k``, dated by the statements' period end. Two or more classes
@@ -351,10 +354,27 @@ def interim_fact(
         f" Newer than the {annual.source} candidate ({annual_value} as of {annual.event_date.isoformat()}, "
         "not offered). A 6-K count is always the steward's to confirm: it has no cover beside it."
     )
-    if annual.ads_ratio_status == "known" and annual.ads_ratio is not None:
-        note += f" ADS ratio {annual.ads_ratio}:1, read from the 20-F."
-    elif annual.ads_ratio_status == "unread":
-        flags.append("ads-ratio-unread")
+    # the ADS ratio comes from the 20-F (W4): ``ads_at`` = its reading AT THE 6-K'S PERIOD END, a ratio change between
+    # the two dates included; without it (a caller that read none) the 20-F candidate's own reading, unchanged
+    if ads_at is not None:
+        status, changes_on = ads_at.status, ads_at.changes_on
+        ratio_int, ratio_exact = ads.storage(ads_at.ratio)
+        flags.extend(ads_at.flags)
+        if status == "known":
+            note += f" {ads_at.why}, read from the 20-F at the 6-K's date."
+        elif status == "terminated":
+            note += f" No ADS ratio applies: {ads_at.why}."
+        elif status == "unread":
+            note += f" The 20-F's ADS ratio is UNREAD ({ads_at.why}): the market cap is withheld."
+    else:
+        status, changes_on = annual.ads_ratio_status, annual.ads_ratio_changes_on
+        ratio_int, ratio_exact = annual.ads_ratio, annual.ads_shares_per_ads
+        if status == "known" and ads.ratio_of(
+            {"ads_ratio": ratio_int, "ads_shares_per_ads": ratio_exact}
+        ):
+            shown = ratio_exact if ratio_exact is not None else ratio_int
+            note += f" ADS ratio {shown:g}:1, read from the 20-F."
+        flags.extend(f for f in annual.flags if f.startswith("ads-"))
     return ExtractedFact(
         fact_type="shares_outstanding",
         tier=Tier.FLAG,
@@ -365,8 +385,10 @@ def interim_fact(
         flags=flags,
         located_passages=[*passages, *annual.located_passages[:1]],
         note=note,
-        ads_ratio=annual.ads_ratio,
-        ads_ratio_status=annual.ads_ratio_status,
+        ads_ratio=ratio_int,
+        ads_ratio_status=status,
+        ads_shares_per_ads=None if ratio_exact is None else float(ratio_exact),
+        ads_ratio_changes_on=changes_on,
     )
 
 

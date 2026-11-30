@@ -33,7 +33,7 @@ export function fmtMoney(n: number, currency?: string | null): string {
 type Valued = Pick<
   PlatformAppliedValueOut,
   "shares" | "ads_ratio" | "ads_ratio_status" | "cash_usd" | "quarterly_burn_usd" | "investments_usd"
->;
+> & { ads_ratio_changes_on?: string | null };
 
 /** The value in words: "52,113,000 shares", "ADS ratio 2", "$890,000,000 cash, quarterly burn $314,678,000"; a
  *  stored investment part adds "(of which short-term investments $X)" after the cash (none recorded: no split). */
@@ -45,8 +45,12 @@ export function valueWords(
   if (factType === "shares_outstanding") {
     if (v.shares == null) return "no share count";
     let out = `${fmtInt(v.shares)} shares`;
-    if (v.ads_ratio_status === "known" && v.ads_ratio != null) out += `, ADS ratio ${v.ads_ratio}`;
-    else if (v.ads_ratio_status === "unread") out += ", ADS ratio unread";
+    if (v.ads_ratio_status === "known" && v.ads_ratio != null) {
+      out += `, ADS ratio ${v.ads_ratio}`;
+      if (v.ads_ratio_changes_on) out += ` (changes on ${v.ads_ratio_changes_on})`;
+    } else if (v.ads_ratio_status === "unread") out += ", ADS ratio unread";
+    else if (v.ads_ratio_status === "terminated")
+      out += `, ADR program ended${v.ads_ratio_changes_on ? ` on ${v.ads_ratio_changes_on}` : ""}`;
     return out;
   }
   const parts: string[] = [];

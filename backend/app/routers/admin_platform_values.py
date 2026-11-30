@@ -56,6 +56,7 @@ from app.errors import (
 )
 from app.routers.workbench import COMPANY_BUSY
 from db.write_lock import CompanyLockBusy
+from domain import ads
 from domain.burn_pace import stored_pace
 from domain.cash_currency import currency_symbol
 from domain.extraction import LocatedPassage
@@ -171,8 +172,11 @@ class PlatformCandidateOut(BaseModel):
     statement_currency: str | None = None
     # the investment part inside ``cash_usd`` as the extractor read it (0208); None = no split recorded
     investments_usd: float | None = None
-    ads_ratio: int | None = None
+    # ordinary shares per ADS (a fraction allowed: 0.1, W4) and the date of a stated change after the count or of
+    # the ADR termination (``domain.ads``)
+    ads_ratio: float | None = None
     ads_ratio_status: str | None = None
+    ads_ratio_changes_on: date | None = None
     filing_accession: str | None = None
     filing_accepted: datetime | None = None
     note: str | None = None
@@ -204,8 +208,11 @@ class PlatformAppliedValueOut(BaseModel):
         None  # the burn's year-to-date pace (0209 columns, else the note)
     )
     shares: float | None = None
-    ads_ratio: int | None = None
+    # ordinary shares per ADS (a fraction allowed: 0.1, W4) and the date of a stated change after the count or of
+    # the ADR termination (``domain.ads``)
+    ads_ratio: float | None = None
     ads_ratio_status: str | None = None
+    ads_ratio_changes_on: date | None = None
     filing_accession: str | None = None
     filing_accepted: datetime | None = None
     cash_usd: float | None = None
@@ -508,12 +515,16 @@ class _CorrectBase(BaseModel):
 
 
 class PlatformCorrectSharesIn(_CorrectBase):
-    """A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``) or ``unread``."""
+    """A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``: ordinary shares
+    per ADS, a fraction allowed — 0.1 for an ADS of one-tenth of a share), ``unread``, or ``terminated`` (the ADR
+    program ended on ``ads_ratio_changes_on``). ``ads_ratio_changes_on`` with ``known``: a ratio change effective
+    after the count's date (the ratio given is the one in force on the count's date)."""
 
     fact_type: Literal["shares_outstanding"]
     shares: Shares
     ads_ratio: AdsRatio | None = None
-    ads_ratio_status: Literal["known", "unread"] | None = None
+    ads_ratio_status: Literal["known", "unread", "terminated"] | None = None
+    ads_ratio_changes_on: RequestDate | None = None
 
 
 class PlatformCorrectCashBurnIn(_CorrectBase):
@@ -618,8 +629,9 @@ def _candidate(
         quarterly_burn_usd=_f(c.get("quarterly_burn_usd")),
         statement_currency=c.get("statement_currency"),
         investments_usd=_f(c.get("investments_usd")),
-        ads_ratio=c.get("ads_ratio"),
+        ads_ratio=ads.ratio_float(c),
         ads_ratio_status=c.get("ads_ratio_status"),
+        ads_ratio_changes_on=c.get("ads_ratio_changes_on"),
         filing_accession=c.get("filing_accession"),
         filing_accepted=c.get("filing_accepted"),
         note=c.get("note"),
@@ -663,8 +675,9 @@ def _value_fields(v: Mapping[str, Any]) -> dict[str, Any]:
         note=v.get("note"),
         pace=_pace(v),
         shares=_f(v.get("shares")),
-        ads_ratio=v.get("ads_ratio"),
+        ads_ratio=ads.ratio_float(v),
         ads_ratio_status=v.get("ads_ratio_status"),
+        ads_ratio_changes_on=v.get("ads_ratio_changes_on"),
         filing_accession=v.get("filing_accession"),
         filing_accepted=v.get("filing_accepted"),
         cash_usd=_f(v.get("cash_usd")),
@@ -1348,7 +1361,8 @@ def correct_value(
     file that states the count on that date (a companyfacts cover row, or the cited filing's own cover), else from
     the save: late, never early. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
     with a later date is shown (the detail names its date and filing), the candidate is decided or not this
-    company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known``, a
+    company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known`` (or a
+    ``terminated`` status without its date), a
     currency that is not an ISO code, or an investment part below zero or above the cash.
     """
     if isinstance(body, PlatformCorrectSharesIn):
@@ -1356,6 +1370,7 @@ def correct_value(
             "shares": body.shares,
             "ads_ratio": body.ads_ratio,
             "ads_ratio_status": body.ads_ratio_status,
+            "ads_ratio_changes_on": body.ads_ratio_changes_on,
         }
     else:
         values = {

@@ -16,11 +16,17 @@ import { FILING_NOT_ON_FILE_WORDS, filingWords } from "./factWords";
 // S14: the date is the value's AS-OF date (a cover's "As of November 02, 2026"), not the filing date. A share count
 // shows the filing beside it when one is known (the prefilled candidate's or value's acceptance), else that none is
 // on file: the server then dates the count by a filing on file that states it on that date, or by the save.
+//
+// A share count's ADS ratio is the ordinary shares per ADS ON THE COUNT'S DATE, a fraction allowed (0.1 = an ADS
+// of one-tenth of a share); its date is a ratio change after the count (with "known") or the day the ADR
+// program ended ("terminated", required).
 
 export interface CorrectInit {
   shares: string;
-  adsStatus: "" | "known" | "unread";
+  adsStatus: AdsStatus;
   adsRatio: string;
+  /** A ratio change after the count's date (known) or the ADR termination (terminated); blank = none. */
+  adsChangesOn?: string;
   cash: string;
   burn: string;
   sourceRef: string;
@@ -39,13 +45,15 @@ export interface CorrectInit {
 }
 
 const str = (n: number | null | undefined) => (n == null ? "" : String(n));
-const adsStatusOf = (s: string | null | undefined): "" | "known" | "unread" =>
-  s === "known" || s === "unread" ? s : "";
+type AdsStatus = "" | "known" | "unread" | "terminated";
+const adsStatusOf = (s: string | null | undefined): AdsStatus =>
+  s === "known" || s === "unread" || s === "terminated" ? s : "";
 
 export const blankInit: CorrectInit = {
   shares: "",
   adsStatus: "",
   adsRatio: "",
+  adsChangesOn: "",
   cash: "",
   burn: "",
   sourceRef: "",
@@ -59,6 +67,7 @@ export function initFromCandidate(c: PlatformCandidateOut): CorrectInit {
     shares: str(c.shares),
     adsStatus: adsStatusOf(c.ads_ratio_status),
     adsRatio: str(c.ads_ratio),
+    adsChangesOn: c.ads_ratio_changes_on ?? "",
     cash: str(c.cash_usd),
     burn: str(c.quarterly_burn_usd),
     sourceRef: c.source_ref ?? "",
@@ -78,6 +87,7 @@ export function initFromValue(v: {
   shares?: number | null;
   ads_ratio?: number | null;
   ads_ratio_status?: string | null;
+  ads_ratio_changes_on?: string | null;
   cash_usd?: number | null;
   quarterly_burn_usd?: number | null;
   currency?: string | null;
@@ -92,6 +102,7 @@ export function initFromValue(v: {
     shares: str(v.shares),
     adsStatus: adsStatusOf(v.ads_ratio_status),
     adsRatio: str(v.ads_ratio),
+    adsChangesOn: v.ads_ratio_changes_on ?? "",
     cash: str(v.cash_usd),
     burn: str(v.quarterly_burn_usd),
     sourceRef: v.source_ref ?? "",
@@ -123,12 +134,18 @@ export function correctBody(factType: PlatformFactType, f: CorrectInit): Platfor
   };
   if (factType === "shares_outstanding") {
     if (!isNum(f.shares)) return null;
-    if (f.adsStatus === "known" && !isNum(f.adsRatio)) return null;
+    if (f.adsStatus === "known" && !(isNum(f.adsRatio) && Number(f.adsRatio) > 0)) return null;
+    const changesOn = (f.adsChangesOn ?? "").trim();
+    if (f.adsStatus === "terminated" && !changesOn) return null;
     return {
       fact_type: "shares_outstanding",
       shares: Number(f.shares),
       ...(f.adsStatus === "known" ? { ads_ratio: Number(f.adsRatio), ads_ratio_status: "known" as const } : {}),
       ...(f.adsStatus === "unread" ? { ads_ratio_status: "unread" as const } : {}),
+      ...(f.adsStatus === "terminated" ? { ads_ratio_status: "terminated" as const } : {}),
+      ...((f.adsStatus === "known" || f.adsStatus === "terminated") && changesOn
+        ? { ads_ratio_changes_on: changesOn }
+        : {}),
       ...common,
     };
   }
@@ -185,12 +202,26 @@ export function CorrectForm({
               <option value="">not an ADS</option>
               <option value="known">known</option>
               <option value="unread">unread</option>
+              <option value="terminated">ADR program ended</option>
             </select>
           </label>
           {f.adsStatus === "known" && (
             <label className="cf-field">
               ADS ratio
-              <input type="number" step="any" value={f.adsRatio} onChange={(e) => set("adsRatio", e.target.value)} />
+              <input
+                type="number"
+                step="any"
+                min={0}
+                placeholder="ordinary shares per ADS; 0.1 = one-tenth of a share"
+                value={f.adsRatio}
+                onChange={(e) => set("adsRatio", e.target.value)}
+              />
+            </label>
+          )}
+          {(f.adsStatus === "known" || f.adsStatus === "terminated") && (
+            <label className="cf-field">
+              {f.adsStatus === "terminated" ? "ADR program ended on" : "Ratio changes on (blank = no change after the count)"}
+              <input type="date" value={f.adsChangesOn ?? ""} onChange={(e) => set("adsChangesOn", e.target.value)} />
             </label>
           )}
         </>

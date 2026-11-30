@@ -33,16 +33,20 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 from datetime import date
+from fractions import Fraction
 from typing import Any
 
+from domain import ads
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, ExtractionResult, LocatedPassage, Tier
 from domain.market_time import market_today
+from ingest.edgar import ads_ratio
 from ingest.edgar import class_economics as ce
 from ingest.edgar import cover_dates as cd
 from ingest.edgar import cover_statements as cs
 from ingest.edgar import inline_xbrl as ix
 from ingest.edgar import interim_6k as i6
+from ingest.edgar.ads_ratio import AdsReading
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.converts import clean_filing_text
 from ingest.edgar.extract import (
@@ -106,15 +110,8 @@ _EXCERPT_TAIL_CHARS = 140
 # suppresses the cap; no evidence at all computes 1:1 with the assumption recorded. Better detection later
 # moves a name from suppressed→correct, never from wrong→right.
 
-# word-numbers: covers spelled ratios ("five", "ten", "twenty") and compounds ("four hundred",
-# "one hundred and twenty" — both real; a naive single-token map read "four hundred" as 4).
-_RATIO_WORDS = {
-    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
-    "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
-    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30,
-    "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
-}  # fmt: skip
-_RATIO_MULT = {"hundred": 100, "thousand": 1000}
+# Word numbers, compounds ("four hundred", "thirty two thousand and five hundred") and fractions ("one-tenth of
+# one") are read by ``ingest/edgar/ads_ratio.parse_ratio_phrase`` (W4), exactly.
 
 # the number-phrase chunk each arm captures: lazily up to the word "share(s)"
 _NP = r"(.{1,40}?)\s*(?:new\s+)?(?:ordinary|common|equity|Ordinary|Common)?\s*[Ss]hares?\b"
@@ -159,51 +156,55 @@ _SR_FALLBACK_PRE = (
 )
 
 
-def _parse_ratio_phrase(chunk: str) -> int | None:
-    """``'five (5)'``->5 · ``'20'``->20 · ``'four hundred ( 400 )'``->400 · ``'one hundred and
-    twenty'``->120 · fractional (``'one-half of one'``) or junk -> None (never a guess). Parenthesized
-    digits must AGREE with the words — a disagreement is unparseable, not a choice."""
-    if re.search(r"\bhalf\b|\bquarter\b|\bthird\b", chunk, re.IGNORECASE):
-        return (
-            None  # a fractional ratio is real (1 ADS = half a share) but never a divisor we apply
-        )
-    paren = re.search(r"\(\s*([\d,]+)\s*\)", chunk)
-    paren_val = int(paren.group(1).replace(",", "")) if paren else None
-    tokens = re.findall(r"[a-z]+|\d[\d,]*", chunk.lower().replace("-", " "))
-    cur = 0
-    seen = False
-    for t in tokens:
-        if t == "and":
-            continue
-        if t[0].isdigit():
-            if (
-                seen
-            ):  # a bare digit AFTER words is the parenthesized restatement, cross-checked below
-                continue
-            cur += int(t.replace(",", ""))
-            seen = True
-        elif t in _RATIO_WORDS:
-            cur += _RATIO_WORDS[t]
-            seen = True
-        elif t in _RATIO_MULT:
-            cur = max(cur, 1) * _RATIO_MULT[t]
-            seen = True
-        else:
-            break  # a non-number word ends the phrase ("the right to receive …" never starts one)
-    if not seen or (paren_val is not None and paren_val != cur):
+def _ratio_text(v: Fraction) -> str:
+    """A ratio in the note's words: ``5`` · ``0.1`` · ``32,500`` (exact; a non-terminating fraction as ``1/3``)."""
+    if v.denominator == 1:
+        return f"{v.numerator:,}"
+    d = ads.exact_decimal(v)
+    return format(d, "f") if d is not None else f"{v.numerator}/{v.denominator}"
+
+
+def ads_reading_at(
+    annual_text: str,
+    at: date,
+    *,
+    has_f6_filing: bool,
+    cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
+) -> AdsReading | None:
+    """The annual filing's ADS reading for a count dated ``at`` (``_detect_ads_ratio``): W3's 6-K count takes the
+    20-F's ratio IN FORCE ON THE 6-K'S DATE, a change between the two dates included. ``None`` when the cover
+    instruction is not located (no registration block to read)."""
+    m = _COVER_INSTRUCTION_RE.search(annual_text) or _COVER_INSTRUCTION_ALT_RE.search(annual_text)
+    if m is None:
         return None
-    return cur
+    return _detect_ads_ratio(annual_text, m.start(), has_f6_filing, cfg, at)
+
+
+def _unread(why: str, hits, evidence=None) -> AdsReading:
+    return AdsReading("unread", None, None, ("ads-ratio-unread",), why, hits, evidence)
 
 
 def _detect_ads_ratio(
-    text: str, cue_start: int, has_f6_filing: bool, cfg: ExtractorConfig
-) -> tuple[str | None, int | None, list[tuple[str, int, int | None]]]:
-    """(status, ratio, hits) over the CLEANED annual text. status: ``"known"`` (exactly one defensible
-    ratio read) · ``"unread"`` (ADR evidence but no/fractional/CONFLICTING ratio — suppress the cap) ·
-    ``None`` (no ADR evidence — 1:1). ``hits`` = (matched text, offset, parsed value|None) for the
-    note + the evidence passage. Evidence = any ratio-shaped phrase, an ADS/ADR mention inside the
-    cover's securities-registered block, or an F-6-family filing on record — F-6 is a POSITIVE signal
-    only; its absence never implies "not an ADR" (a 5:1 name with no recent F-6 was measured)."""
+    text: str,
+    cue_start: int,
+    has_f6_filing: bool,
+    cfg: ExtractorConfig,
+    count_date: date,
+) -> AdsReading:
+    """The ADS reading of the CLEANED annual text for a count dated ``count_date`` (``AdsReading``).
+
+    Evidence = any ratio-shaped phrase, an ADS/ADR mention inside the cover's securities-registered block, or an
+    F-6-family filing on record (a POSITIVE signal only: its absence never implies "not an ADR").
+
+    THE RATIO IN FORCE ON THE COUNT'S DATE (W4, S17): every cap path divides the count by the ratio and then by the
+    listed splits between the count's date and the close (``domain.ads.ads_divisor``), and the split list carries
+    an ADS ratio change as the ADS's own split. So a readable change (``ads_ratio.read_changes``) on or before the
+    count's date sets the ratio (its NEW side: LGHL's 32,500 of 2025-11-26 over its stale registration row's 1);
+    one after it leaves its OLD side in force and records its date (BWAY: 2 on 2025-12-31, changing 2026-03-03).
+    A plain statement equal to a side of a stated change is history (explained); any other distinct value is a
+    conflict. A ratio above ``annual_ads_ratio_max`` needs its words and digits both stated and agreeing, and never
+    exceeds ``annual_ads_ratio_ceiling``; one below ``annual_ads_ratio_floor`` is unread.
+    """
     sr = text.lower().find(_SR_ANCHOR)
     if 0 <= sr < cue_start and cue_start - sr <= _SR_MAX_SPAN:
         region_start, region = sr, text[sr:cue_start]
@@ -211,9 +212,11 @@ def _detect_ads_ratio(
         region_start = max(0, cue_start - _SR_FALLBACK_PRE)
         region = text[region_start:cue_start]
 
-    values: set[int] = set()
-    hits: list[tuple[str, int, int | None]] = []
+    changes = ads_ratio.read_changes(text)
+    values: dict[Fraction, bool] = {}  # value -> stated with words and digits agreeing somewhere
+    hits: list[tuple[str, int, Fraction | None]] = []
     evidence = has_f6_filing or bool(_ADS_MENTION_RE.search(region))
+    first_hit: tuple[str, int] | None = None
     for arm, scope, base in (
         (_ADS_ARM_A, text, 0),
         (_ADS_ARM_C, text, 0),
@@ -228,19 +231,154 @@ def _detect_ads_ratio(
                 r"ADS|ADR|American [Dd]epositar", h.group(0)
             ):
                 continue  # the noun group is optional in arm A's grammar; outside the block, demand it
-            v = _parse_ratio_phrase(h.group(1))
-            hits.append((re.sub(r"\s+", " ", h.group(0))[:120], base + h.start(), v))
+            if changes.covers(base + h.start()):
+                continue  # inside a readable change sentence: the change reads it, with its date
+            p = ads_ratio.parse_ratio_phrase(h.group(1))
+            v = None if p is None else p.value
+            htext = re.sub(r"\s+", " ", h.group(0))[:120]
+            hits.append((htext, base + h.start(), v))
             evidence = True
-            if v is not None:
-                values.add(v)
-    if len(values) == 1:
-        v = next(iter(values))
-        if 1 <= v <= cfg.annual_ads_ratio_max:
-            return "known", v, hits
-        return "unread", None, hits  # absurd — evidence yes, defensible divisor no
-    if evidence:  # zero parses, or CONFLICTING distinct values (a mid-change filing states both)
-        return "unread", None, hits
-    return None, None, hits
+            if p is not None:
+                values[p.value] = values.get(p.value, False) or p.both_forms
+                if first_hit is None:
+                    first_hit = (htext, base + h.start())
+    for v, both, off, sentence in changes.loose:
+        hits.append((sentence[:120], off, v))
+        values[v] = values.get(v, False) or both
+        evidence = True
+    if changes.changes or changes.unparseable:
+        evidence = True
+
+    # an ADR TERMINATION: a dated past-tense sentence, and a cover that lists no ADS any more (a sentence about an
+    # older program beside a listed ADS is a conflict, never a termination)
+    ended = ads_ratio.read_terminations(text)
+    if ended:
+        t = max(ended, key=lambda x: x.effective)
+        if _ADS_MENTION_RE.search(region):
+            return _unread(
+                f"a sentence states the ADR program was terminated on {t.effective.isoformat()} "
+                f'("{t.sentence[:160]}") while the cover still lists an ADS',
+                hits,
+                (t.sentence, t.offset),
+            )
+        return AdsReading(
+            "terminated",
+            None,
+            t.effective,
+            ("ads-terminated",),
+            f'the ADR program was terminated on {t.effective.isoformat()} ("{t.sentence[:200]}"): the count '
+            f"prices 1:1 against the ordinary line from that day, when no split is listed between the count's "
+            f"date and the close; before it the cap is WITHHELD",
+            hits,
+            (t.sentence, t.offset),
+        )
+    if changes.unparseable:
+        return _unread(
+            f"a ratio-change sentence states an amount whose words and digits disagree "
+            f'("{changes.unparseable[0][:160]}")',
+            hits,
+        )
+    if changes.loose and not changes.changes:
+        # a ratio change the reader can neither order nor date, and no readable change beside it: the ratio in
+        # force on the count's date is unknown (the issue log's cut LGHL quote: "from one (1) ADS representing one (1)
+        # Class A ordinary shares to one (1) ADS representing thirty two thousand and five hundred (32,500)")
+        return _unread(
+            f'a ratio-change sentence cannot be read with its date ("{changes.loose[0][3][:160]}")',
+            hits,
+        )
+    if not evidence:
+        return AdsReading(None, None, None, (), "", hits, None)
+
+    flags: list[str] = []
+    chosen: Fraction | None = None
+    changes_on: date | None = None
+    source: tuple[str, int] | None = None
+    both_for: dict[Fraction, bool] = dict(values)
+    explained: set[Fraction] = set()
+    for c in changes.changes:
+        explained.add(c.new)
+        both_for[c.new] = both_for.get(c.new, False) or c.both_forms
+        if c.old is not None:
+            explained.add(c.old)
+    by_date: dict[date, set[Fraction]] = {}
+    for c in changes.changes:
+        by_date.setdefault(c.effective, set()).add(c.new)
+    if any(len(v) > 1 for v in by_date.values()):
+        return _unread("two ratio changes state different new ratios on one date", hits)
+    before = sorted(
+        (c for c in changes.changes if c.effective <= count_date), key=lambda c: c.effective
+    )
+    after = sorted(
+        (c for c in changes.changes if c.effective > count_date), key=lambda c: c.effective
+    )
+    if after:
+        if len({c.effective for c in after}) > 1:
+            return _unread("more than one ratio change is stated after the count's date", hits)
+        nxt = after[0]
+        if nxt.old is None:
+            return _unread(
+                f"a ratio change effective {nxt.effective.isoformat()}, after the count's date, states no "
+                "ratio before it",
+                hits,
+                (nxt.sentence, nxt.start),
+            )
+        if before and before[-1].new != nxt.old:
+            return _unread("the stated ratio changes do not chain", hits, (nxt.sentence, nxt.start))
+        chosen, changes_on, source = nxt.old, nxt.effective, (nxt.sentence, nxt.start)
+        flags.append("ads-ratio-changed-after-count")
+    elif before:
+        last = before[-1]
+        chosen, source = last.new, (last.sentence, last.start)
+        flags.append("ads-ratio-changed")
+    if chosen is not None:
+        stray = sorted(set(values) - explained - {chosen})
+        if stray:
+            return _unread(
+                f"CONFLICTING ratios stated ({', '.join(_ratio_text(v) for v in sorted({*stray, chosen}))})",
+                hits,
+                source,
+            )
+    elif len(values) == 1:
+        chosen = next(iter(values))
+        source = first_hit
+    elif len(values) > 1:
+        return _unread(
+            f"CONFLICTING ratios stated ({', '.join(_ratio_text(v) for v in sorted(values))})", hits
+        )
+    else:
+        return _unread(
+            "no defensible ratio statement found"
+            + (" (an F-6 is on file)" if has_f6_filing else ""),
+            hits,
+        )
+
+    if chosen < Fraction(str(cfg.annual_ads_ratio_floor)) or chosen > cfg.annual_ads_ratio_ceiling:
+        return _unread(
+            f"the ratio read ({_ratio_text(chosen)}) is outside the plausible range", hits, source
+        )
+    if chosen > cfg.annual_ads_ratio_max and not both_for.get(chosen, False):
+        return _unread(
+            f"the ratio read ({_ratio_text(chosen)}) is above {cfg.annual_ads_ratio_max:,} and its words and "
+            "digits are not both stated",
+            hits,
+            source,
+        )
+    if ads.exact_decimal(chosen) is None:
+        return _unread(
+            f"the ratio read ({_ratio_text(chosen)}) has no exact decimal form", hits, source
+        )
+    if chosen.denominator != 1:
+        flags.append("ads-ratio-fraction")
+    why = f"ADS ratio {_ratio_text(chosen)}:1 read from the filing"
+    if "ads-ratio-changed" in flags:
+        why += f" (the ratio change effective {before[-1].effective.isoformat()})"
+    if changes_on is not None:
+        why += (
+            f", the ratio IN FORCE on the count's date: the filing states a change to "
+            f"{_ratio_text(after[0].new)} effective {changes_on.isoformat()}, after it. The split list must "
+            "carry that change as a live split, or the cap is withheld"
+        )
+    return AdsReading("known", chosen, changes_on, tuple(flags), why, hits, source)
 
 
 # The cover's class axes: a us-gaap filer tags a cover count per StatementClassOfStockAxis member, an IFRS
@@ -869,29 +1007,25 @@ def extract_annual_shares(
         flags.append(COVER_AFTER_FILING)
         note += f" {refused_cover_note(refused)}"
 
-    # the ADS ratio (spec §10) — the count stays the true ORDINARY count; the ratio rides as
-    # derivation metadata for the market-cap scorer (apply where read, suppress where not).
-    ads_status, ads_ratio, ads_hits = _detect_ads_ratio(annual_text, m.start(), has_f6_filing, cfg)
+    # the ADS ratio (spec §10, W4) — the count stays the true ORDINARY count; the ratio IN FORCE ON THE COUNT'S
+    # DATE rides as derivation metadata for the market cap (apply where read, suppress where not).
+    reading = _detect_ads_ratio(annual_text, m.start(), has_f6_filing, cfg, asof)
+    ads_status, ads_hits = reading.status, reading.hits
+    flags.extend(reading.flags)
     if ads_status == "known":
-        note += (
-            f" ADS ratio {ads_ratio}:1 read from the filing — the market cap divides this ordinary "
-            f"count by {ads_ratio} to price against the ADS."
-        )
+        r = _ratio_text(reading.ratio)  # type: ignore[arg-type]
+        note += f" {reading.why} — the market cap divides this ordinary count by {r} to price against the ADS."
+    elif ads_status == "terminated":
+        note += f" No ADS ratio applies: {reading.why}."
     elif ads_status == "unread":
-        flags.append("ads-ratio-unread")
-        distinct = sorted({v for _, _, v in ads_hits if v is not None})
-        why = (
-            f"CONFLICTING ratios stated ({', '.join(str(v) for v in distinct)})"
-            if len(distinct) > 1
-            else "no defensible ratio statement found"
-            + (" (an F-6 is on file)" if has_f6_filing else "")
-        )
         note += (
-            f" ADR evidence present but the ADS ratio is UNREAD — {why}. The market cap is "
+            f" ADR evidence present but the ADS ratio is UNREAD — {reading.why}. The market cap is "
             "WITHHELD rather than guessed at 1:1; the ordinary count above is still the fact."
         )
     else:
         note += " No ADS/ADR evidence on the cover — the count prices 1:1 against the listed line."
+    ads_int, ads_exact = ads.storage(reading.ratio)
+    ads_exact_f = None if ads_exact is None else float(ads_exact)
 
     # the located passage — REQUIRED evidence (no passage -> no fact, enforced by the fail-closed
     # returns above): a bit before the instruction, through the LAST matched count + a tail, so the
@@ -908,12 +1042,16 @@ def extract_annual_shares(
             offset=m.start(),
         )
     ]
-    if ads_hits:
+    best: tuple[str, int] | None = reading.evidence
+    if best is None and ads_hits:
         # the ratio's OWN evidence rides too (#6): the first parsed statement (the one that set the
         # value), else the first ratio-shaped hit — so the operator ratifies the division against the
         # filing's words, not a bare number. F-6-only evidence has no text site; the note carries it.
-        best = next((h for h in ads_hits if h[2] is not None), ads_hits[0])
-        htext, hoff, _ = best
+        h = next((h for h in ads_hits if h[2] is not None), ads_hits[0])
+        best = (h[0], h[1])
+    if best is not None:
+        # a change or termination sentence (``reading.evidence``) is the passage that set the reading
+        htext, hoff = best
         hexcerpt = re.sub(
             r"\s+", " ", annual_text[max(0, hoff - 60) : hoff + len(htext) + 100]
         ).strip()
@@ -948,8 +1086,10 @@ def extract_annual_shares(
             flags=flags,
             located_passages=passages,
             note=note,
-            ads_ratio=ads_ratio,
+            ads_ratio=ads_int,
             ads_ratio_status=ads_status,
+            ads_shares_per_ads=ads_exact_f,
+            ads_ratio_changes_on=reading.changes_on,
         )
     ]
 
@@ -1046,7 +1186,7 @@ def annual_shares_for_security(
     )
     if not facts:
         return ExtractionResult(facts=[], empty_reason="cover-not-located")
-    facts = with_interim(client, cik, subs, facts, text, cfg=cfg, today=when)
+    facts = with_interim(client, cik, subs, facts, text, cfg=cfg, today=when, has_f6_filing=has_f6)
     return ExtractionResult(facts=[apply_age_limit(f, when, cfg) for f in facts])
 
 
@@ -1059,6 +1199,7 @@ def with_interim(
     *,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     today: date,
+    has_f6_filing: bool = False,
 ) -> list[ExtractedFact]:
     """THE 6-K READER (steward W3, S22, ``interim_6k``): the annual share-count candidate, replaced by the newest tagged
     6-K's count when one is dated after it (always FLAG, the 20-F reading named in its note), or flagged
@@ -1075,8 +1216,14 @@ def with_interim(
     if reading is None or not reading.readable:
         newer = i6.interim_unread(annual, filing, why, reading)
     else:
-        newer = i6.interim_fact(annual, reading, annual_text=annual_text, today=today, cfg=cfg)
+        # W4: the 20-F's ADS ratio in force on the 6-K's own period end (a change between the two dates included)
+        ads_at = ads_reading_at(
+            annual_text, reading.period_end, has_f6_filing=has_f6_filing, cfg=cfg
+        )
+        newer = i6.interim_fact(
+            annual, reading, annual_text=annual_text, today=today, cfg=cfg, ads_at=ads_at
+        )
     return [newer if f is annual else f for f in facts]
 
 
-__all__ = ["extract_annual_shares", "annual_shares_for_security", "with_interim"]
+__all__ = ["ads_reading_at", "extract_annual_shares", "annual_shares_for_security", "with_interim"]
