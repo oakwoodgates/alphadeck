@@ -446,7 +446,12 @@ def test_another_workspace_never_shares(cache, views, selects):
     assert views.baskets == [SIDS] * 4 and cache.piece_count() == stored
 
 
-def test_outside_a_page_compute_every_company_is_read_and_nothing_is_stored(cache, views, selects):
+def test_outside_a_page_compute_every_company_is_read_and_nothing_is_stored(
+    cache, views, selects, monkeypatch
+):
+    # the process-global cache may hold pieces an earlier test in this worker stored: give the test a fresh,
+    # disk-less one (monkeypatch restores the real one after), so it asserts only what THIS read stored
+    monkeypatch.setattr(cache_mod, "CACHE", DashboardCache())
     one = _read()()
     two = _read()()
     assert one == two and list(one) == SIDS
