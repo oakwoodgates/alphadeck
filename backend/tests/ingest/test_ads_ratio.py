@@ -109,6 +109,42 @@ def test_a_change_sentence_reads_old_new_and_its_one_date():
     ]
 
 
+def test_a_may_date_is_a_date_never_the_modal_may():
+    """PDC's 20-F (0001213900-26-100218): a case-blind "may" read "On May 16, 2024" as a conditional, so the change was
+    loose and the cap withheld (the dev compare, 2026-11-30)."""
+    read = ads_ratio.read_changes(
+        "On May 16, 2024, we effected the change to the ratio of our ADSs to Ordinary Shares, from one (1) ADS "
+        "representing one (1) Ordinary Share to one (1) ADS representing five (5) Ordinary Shares."
+    )
+    assert [(c.old, c.new, c.effective) for c in read.changes] == [
+        (Fraction(1), Fraction(5), date(2024, 5, 16))
+    ]
+
+
+def test_a_change_dated_by_its_month_is_placed_by_the_months_last_day():
+    """ATHM's 20-F (0001193125-26-155932): "In February 2021 we effected ... upon the approval of our shareholders" —
+    a month and year, and an approval that is no announcement. Read as of 2021-02-28, the latest it can be; a count in
+    that same month cannot be placed against it, so that reading withholds."""
+    athm = (
+        "In February 2021 we effected a 4-for-1 share split and an ADS-to-ordinary share ratio adjustment from one ADS "
+        "representing one Class A ordinary share to one ADS representing four ordinary shares upon the approval of "
+        "our shareholders, which applies to all share numbers in this annual report retrospectively."
+    )
+    (c,) = ads_ratio.read_changes(athm).changes
+    assert (c.old, c.new, c.effective, c.month_only) == (
+        Fraction(1),
+        Fraction(4),
+        date(2021, 2, 28),
+        True,
+    )
+    # the real cut (its cover through the count, and that sentence): 4 on the 2025-12-31 count, as the steward approved
+    text = (_W4 / "ATHM-20f.txt").read_text(encoding="utf-8")
+    year_end = ads_reading_at(text, date(2025, 12, 31), has_f6_filing=True)
+    assert (year_end.status, year_end.ratio) == ("known", Fraction(4))
+    inside = ads_reading_at(text, date(2021, 2, 15), has_f6_filing=True)
+    assert inside.status == "unread" and "February 2021" in inside.why
+
+
 def test_an_announcement_dates_the_news_never_the_change():
     """BWAY's own 20-F also states the change on its ANNOUNCEMENT day (2026-02-17): its amounts are loose (plain
     statements), never a second change on another date."""
