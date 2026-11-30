@@ -2052,6 +2052,7 @@ def annual_facts_for_security(
         raw=raw,
         notes_text=exhibit.text if exhibit is not None else None,
         notes_ref=exhibit.source_ref if exhibit is not None else None,
+        annual_accession=accession,
     )
     if isinstance(resolved, StatementsDeferred):
         runway: list[ExtractedFact] = []

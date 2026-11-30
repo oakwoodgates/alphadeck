@@ -1,0 +1,209 @@
+{
+ "_fixture": "companyfacts/CIK0001985273.json from the EDGAR cache (sha256 c35017b14b14a6c1), cut to the share-count concepts; every kept row verbatim",
+ "cik": "0001985273",
+ "entityName": "TOYO Co., Ltd",
+ "facts": {
+  "dei": {
+   "EntityCommonStockSharesOutstanding": {
+    "label": "Entity Common Stock, Shares Outstanding",
+    "description": "Indicate number of shares or other units outstanding of each of registrant's classes of capital or common stock or other ownership interests, if and as stated on cover of related periodic report. Where multiple classes or units exist define each class/interest by adding class of stock items such as Common Class A [Member], Common Class B [Member] or Partnership Interest [Member] onto the Instrument [Domain] of the Entity Listings, Instrument.",
+    "units": {
+     "shares": [
+      {
+       "end": "2024-12-31",
+       "val": 46595743,
+       "accn": "0001213900-25-042062",
+       "fy": 2024,
+       "fp": "FY",
+       "form": "20-F",
+       "filed": "2025-05-12",
+       "frame": "CY2024Q4I"
+      },
+      {
+       "end": "2025-12-31",
+       "val": 37758997,
+       "accn": "0001213900-26-037921",
+       "fy": 2025,
+       "fp": "FY",
+       "form": "20-F",
+       "filed": "2026-04-01",
+       "frame": "CY2025Q4I"
+      }
+     ]
+    }
+   }
+  },
+  "us-gaap": {
+   "CommonStockSharesOutstanding": {
+    "label": "Common Stock, Shares, Outstanding",
+    "description": "Number of shares of common stock outstanding. Common stock represent the ownership interest in a corporation.",
+    "units": {
+     "shares": [
+      {
+       "end": "2023-12-31",
+       "val": 41000000,
+       "accn": "0001213900-24-071115",
+       "fy": 2024,
+       "fp": "Q2",
+       "form": "6-K",
+       "filed": "2024-08-20"
+      },
+      {
+       "end": "2023-12-31",
+       "val": 41000000,
+       "accn": "0001213900-25-042062",
+       "fy": 2024,
+       "fp": "FY",
+       "form": "20-F",
+       "filed": "2025-05-12",
+       "frame": "CY2023Q4I"
+      },
+      {
+       "end": "2024-06-30",
+       "val": 41000000,
+       "accn": "0001213900-24-071115",
+       "fy": 2024,
+       "fp": "Q2",
+       "form": "6-K",
+       "filed": "2024-08-20",
+       "frame": "CY2024Q2I"
+      },
+      {
+       "end": "2024-12-31",
+       "val": 33595743,
+       "accn": "0001213900-25-042062",
+       "fy": 2024,
+       "fp": "FY",
+       "form": "20-F",
+       "filed": "2025-05-12"
+      },
+      {
+       "end": "2024-12-31",
+       "val": 33595743,
+       "accn": "0001213900-25-086967",
+       "fy": 2025,
+       "fp": "Q2",
+       "form": "6-K",
+       "filed": "2025-09-12"
+      },
+      {
+       "end": "2024-12-31",
+       "val": 33595743,
+       "accn": "0001213900-26-037921",
+       "fy": 2025,
+       "fp": "FY",
+       "form": "20-F",
+       "filed": "2026-04-01",
+       "frame": "CY2024Q4I"
+      },
+      {
+       "end": "2025-06-30",
+       "val": 35308040,
+       "accn": "0001213900-25-086967",
+       "fy": 2025,
+       "fp": "Q2",
+       "form": "6-K",
+       "filed": "2025-09-12",
+       "frame": "CY2025Q2I"
+      },
+      {
+       "end": "2025-12-31",
+       "val": 36712040,
+       "accn": "0001213900-26-037921",
+       "fy": 2025,
+       "fp": "FY",
+       "form": "20-F",
+       "filed": "2026-04-01",
+       "frame": "CY2025Q4I"
+      }
+     ]
+    }
+   },
+   "CommonStockSharesIssued": {
+    "label": "Common Stock, Shares, Issued",
+    "description": "Total number of common shares of an entity that have been sold or granted to shareholders (includes common shares that were issued, repurchased and remain in the treasury). These shares represent capital invested by the firm's shareholders and owners, and may be all or only a portion of the number of shares authorized. Shares issued include shares outstanding and shares held in the treasury.",
+    "units": {
+     "shares": [
+      {
+       "end": "2023-12-31",
+       "val": 41000000,
+       "accn": "0001213900-24-071115",
+       "fy": 2024,
+       "fp": "Q2",
+       "form": "6-K",
+       "filed": "2024-08-20"
+      },
+      {
+       "end": "2023-12-31",
+       "val": 41000000,
+       "accn": "0001213900-25-042062",
+       "fy": 2024,
+       "fp": "FY",
+       "form": "20-F",
+       "filed": "2025-05-12",
+       "frame": "CY2023Q4I"
+      },
+      {
+       "end": "2024-06-30",
+       "val": 41000000,
+       "accn": "0001213900-24-071115",
+       "fy": 2024,
+       "fp": "Q2",
+       "form": "6-K",
+       "filed": "2024-08-20",
+       "frame": "CY2024Q2I"
+      },
+      {
+       "end": "2024-12-31",
+       "val": 46595743,
+       "accn": "0001213900-25-042062",
+       "fy": 2024,
+       "fp": "FY",
+       "form": "20-F",
+       "filed": "2025-05-12"
+      },
+      {
+       "end": "2024-12-31",
+       "val": 46595743,
+       "accn": "0001213900-25-086967",
+       "fy": 2025,
+       "fp": "Q2",
+       "form": "6-K",
+       "filed": "2025-09-12"
+      },
+      {
+       "end": "2024-12-31",
+       "val": 46595743,
+       "accn": "0001213900-26-037921",
+       "fy": 2025,
+       "fp": "FY",
+       "form": "20-F",
+       "filed": "2026-04-01",
+       "frame": "CY2024Q4I"
+      },
+      {
+       "end": "2025-06-30",
+       "val": 35308040,
+       "accn": "0001213900-25-086967",
+       "fy": 2025,
+       "fp": "Q2",
+       "form": "6-K",
+       "filed": "2025-09-12",
+       "frame": "CY2025Q2I"
+      },
+      {
+       "end": "2025-12-31",
+       "val": 37758997,
+       "accn": "0001213900-26-037921",
+       "fy": 2025,
+       "fp": "FY",
+       "form": "20-F",
+       "filed": "2026-04-01",
+       "frame": "CY2025Q4I"
+      }
+     ]
+    }
+   }
+  }
+ }
+}

@@ -96,7 +96,8 @@ class Context:
 class InlineFact:
     """One ``ix:nonFraction`` fact: ``value`` with scale and sign applied (None when the printed text is not a
     number), the printed text as shown, its context, its offset in the raw document and its ``unitRef`` (``unit``,
-    an id: ``read_units`` gives its measure)."""
+    an id: ``read_units`` gives its measure). ``decimals`` is the precision the filing printed it at (-3: to the
+    thousand); None when the fact is exact (``INF``) or states no precision."""
 
     concept: str
     value: float | None
@@ -104,6 +105,7 @@ class InlineFact:
     context: Context
     offset: int
     unit: str = ""
+    decimals: int | None = None
 
 
 @dataclass(frozen=True)
@@ -286,8 +288,26 @@ def read_facts(
                 value = None
         if value is not None and attrs.get("sign") == "-":
             value = -value
-        out.append(InlineFact(concept, value, shown, c, m.start(), attrs.get("unitRef", "")))
+        out.append(
+            InlineFact(
+                concept,
+                value,
+                shown,
+                c,
+                m.start(),
+                attrs.get("unitRef", ""),
+                decimals=_decimals(attrs.get("decimals")),
+            )
+        )
     return out
+
+
+def _decimals(attr: str | None) -> int | None:
+    """The ``decimals`` attribute as an integer; None for ``INF``, a missing attribute or one that is not a number."""
+    try:
+        return int(attr) if attr is not None and attr.strip().upper() != "INF" else None
+    except ValueError:
+        return None
 
 
 def table_spans(raw: str) -> list[tuple[int, int]]:
