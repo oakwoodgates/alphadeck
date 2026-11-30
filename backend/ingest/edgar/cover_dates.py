@@ -40,7 +40,7 @@ from typing import Literal
 # A share count with grouped thousands, both separators (``385,417,665`` and NVS's ``1 908 151 679``); the same shape
 # as ``annual_shares._COUNT_RE``. A four-digit year never matches: ``\d{1,3}`` cannot span it and no digit triplet
 # follows its separator.
-COUNT_RE = re.compile(r"\b\d{1,3}(?:[,\s ]\d{3})+\b")
+COUNT_RE = re.compile(r"\b\d{1,3}(?:[,\s\u00a0]\d{3})+\b")
 
 _MONTHS = {
     "january": 1,
@@ -115,10 +115,22 @@ _ABBREVIATIONS = frozenset(
     }
 )
 _DOTTED_ABBR_RE = re.compile(r"(?:[A-Za-z]\.)+[A-Za-z]$")
-_INVISIBLE_RE = re.compile("[​-‍⁠﻿]")
+_INVISIBLE_RE = re.compile("[\u200b-\u200d\u2060\ufeff]")
 _RESPECTIVELY_RE = re.compile(r"\brespectively\b", re.I)
 
 How = Literal["printed", "filing-day"]
+
+# The flags a dated reading can raise (the callers: ``annual_shares`` and the 10-Q reader in ``extract``).
+COUNT_UNDATED = (
+    "count-undated"  # no date of its own, and no statement count at the period end agrees
+)
+COUNT_DATE_AMBIGUOUS = "count-date-ambiguous"  # a sentence's dates cannot be paired with its counts
+DATE_FROM_FILING_DAY = (
+    "date-from-filing-day"  # "as of the day of the filing": dated by the filing date
+)
+COVER_DATE_DISAGREES = (
+    "cover-date-disagrees"  # the printed date and a tag's date for the count differ
+)
 
 
 @dataclass(frozen=True)
@@ -254,7 +266,7 @@ def _counts_in(sentence: str, base: int, dates: list[CoverDate]) -> list[CoverCo
         s, e = base + m.start(), base + m.end()
         if any(d.start <= s < d.end for d in dates):
             continue
-        out.append(CoverCount(float(re.sub(r"[,\s ]", "", m.group(0))), m.group(0), s, e))
+        out.append(CoverCount(float(re.sub(r"[,\s\u00a0]", "", m.group(0))), m.group(0), s, e))
     return out
 
 
@@ -333,7 +345,11 @@ def date_of_count(text: str, shown: str, filed: date) -> CoverDate | None:
 
 
 __all__ = [
+    "COUNT_DATE_AMBIGUOUS",
     "COUNT_RE",
+    "COUNT_UNDATED",
+    "COVER_DATE_DISAGREES",
+    "DATE_FROM_FILING_DAY",
     "CoverCount",
     "CoverDate",
     "CoverDating",

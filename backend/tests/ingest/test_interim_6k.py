@@ -14,7 +14,9 @@ from pathlib import Path
 
 import pytest
 
+from domain.extraction import Tier
 from ingest.edgar import interim_6k as i6
+from ingest.edgar.annual_shares import extract_annual_shares, with_interim
 
 _FX = (
     Path(__file__).resolve().parent.parent / "fixtures" / "sec_extractor" / "steward_w3" / "interim"
@@ -155,3 +157,81 @@ def test_two_requests_read_the_6k():
         f"forms/{_LAES_6K}/{_EX99}",
     ]
     assert reading.source_ref.endswith(f"/1951222/{_LAES_6K.replace('-', '')}/{_EX99}")
+
+
+# --- the candidate, end to end ---------------------------------------------------------------------------------
+
+_LAES_20F = (
+    Path(__file__).resolve().parent.parent
+    / "fixtures"
+    / "sec_extractor"
+    / "annual"
+    / "steward-2026-11-30"
+    / "LAES-20f.txt"
+)
+_LAES_20F_URL = (
+    "https://www.sec.gov/Archives/edgar/data/1951222/000110465926037706/laes-20251231x20f.htm"
+)
+_TODAY = date(2026, 11, 30)
+
+
+def _laes_annual():
+    text = _LAES_20F.read_text(encoding="utf-8")
+    [fact] = extract_annual_shares(
+        None,
+        text,
+        annual_ref=_LAES_20F_URL,
+        annual_form="20-F",
+        report_date=date(2025, 12, 31),
+        today=_TODAY,
+        filed=date(2026, 3, 31),
+    )
+    return fact, text
+
+
+def test_laes_6k_count_replaces_the_year_end_count_as_a_candidate():
+    """S22, end to end on the real filings: the 20-F cover (W1's LAES fixture) weighs 191,525,129 ordinary and
+    1,499,800 F shares to 199,024,129 at 2025-12-31; the half-year 6-K's tagged counts at 2026-06-30, weighed by the
+    same words (each F share five times an ordinary share's dividend), give 223,430,764 + 5 x 1,499,800 = 230,929,764,
+    the steward's verified value. FLAG, source ``interim-6k``, dated by the statements' period end; the 20-F reading
+    is named in the note, and two documents were fetched."""
+    annual, text = _laes_annual()
+    assert annual.value == 199_024_129 and annual.event_date == date(2025, 12, 31)
+    client = _Client()
+    [fact] = with_interim(client, 1951222, _subs("LAES"), [annual], text, today=_TODAY)  # type: ignore[arg-type]
+    assert fact.value == 230_929_764
+    assert fact.event_date == date(2026, 6, 30)
+    assert fact.tier is Tier.FLAG
+    assert fact.source == i6.INTERIM_SOURCE
+    assert fact.source_ref.endswith(f"/1951222/{_LAES_6K.replace('-', '')}/{_EX99}")
+    assert fact.flags == [i6.INTERIM_6K, "class-weighted"]
+    assert "199,024,129 as of 2025-12-31" in fact.note
+    assert any(
+        "Total number of fully paid-in outstanding shares" in p.excerpt
+        for p in fact.located_passages
+    )
+    assert len(client.keys) == 2
+
+
+def test_no_newer_tagged_6k_leaves_the_candidate_and_makes_no_request():
+    """A candidate already dated at or after the newest tagged 6-K's period end is unchanged."""
+    annual, text = _laes_annual()
+    later = annual.model_copy(update={"event_date": date(2026, 6, 30)})
+    client = _Client()
+    out = with_interim(client, 1951222, _subs("LAES"), [later], text, today=_TODAY)  # type: ignore[arg-type]
+    assert out == [later]
+    assert client.keys == []
+
+
+def test_a_6k_that_cannot_be_read_flags_the_year_end_candidate():
+    """The same 6-K when no fetched document tags a count (the document list served in place of the exhibit): the
+    20-F candidate stays, flagged ``interim-unread`` with the reason; never silently current."""
+    annual, text = _laes_annual()
+    client = _Client()
+    listing = (_FX / "LAES-6k-documents.txt").read_text(encoding="utf-8")
+    client.texts[f"forms/{_LAES_6K}/{_EX99}"] = listing
+    client.texts[f"forms/{_LAES_6K}/{_WRAPPER}"] = listing
+    [fact] = with_interim(client, 1951222, _subs("LAES"), [annual], text, today=_TODAY)  # type: ignore[arg-type]
+    assert fact.value == annual.value and fact.event_date == annual.event_date
+    assert fact.flags == [*annual.flags, i6.INTERIM_UNREAD]
+    assert "could not be read: no-share-count" in fact.note

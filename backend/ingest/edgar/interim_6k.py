@@ -24,10 +24,12 @@ COST (``fetch_interim``). The index headers (one request: which documents the fi
 and the 6-K document in that order, at most ``ExtractorConfig.interim_scan_max`` (2), stopping at the first that tags
 a count. Every document of an accession is cached for good (``forms/``), so a 6-K is fetched once.
 
-THE STAND-IN. The statement reader is steward W2's ``cover_statements.read_statement_counts`` (outstanding and issued
-per class at an instant, each with its passage). Until W2 lands, ``_statement_counts`` below is a marked local stand-in
-with the same rules; the wiring replaces it with W2's reader. Pure and deterministic apart from ``fetch_interim``:
-regular expressions and the inline facts, no model (invariant 3), every figure with its passage (invariant 6).
+THE CANDIDATE (``interim_fact``). The classes are weighed by the filing's own words (steward W1,
+``class_economics.weigh``, over the 6-K's text and the 20-F's), so LAES's F shares count five times; a single tagged
+total beside a 20-F whose classes do not weigh 1 each is ``interim-classes-differ``. The candidate is ``Tier.FLAG``,
+source ``interim-6k``, dated by the statements' period end, and names the 20-F reading it is newer than. Pure and
+deterministic apart from ``fetch_interim``: regular expressions and the inline facts, no model (invariant 3), every
+figure with its passage (invariant 6).
 """
 
 from __future__ import annotations
@@ -39,35 +41,33 @@ from datetime import date
 from typing import Any
 
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
-from domain.extraction import LocatedPassage
+from domain.extraction import ExtractedFact, LocatedPassage, Tier
 from domain.settings import get_settings
+from ingest.edgar import class_economics as ce
+from ingest.edgar import cover_statements as cs
 from ingest.edgar import inline_xbrl as ix
 from ingest.edgar.client import EdgarClient
-from ingest.edgar.converts import clean_filing_text
+from ingest.edgar.converts import visible_text
+from ingest.edgar.extract import CLASS_ECONOMICS_CONFLICT, CLASS_ECONOMICS_UNREAD, CLASS_WEIGHTED
 
 INTERIM_SOURCE = "interim-6k"
 INTERIM_6K = "interim-6k"
 INTERIM_ISSUED_ONLY = "interim-issued-only"
 INTERIM_AFTER_FILING = "interim-after-filing"
-STATEMENT_COUNT_CONFLICT = "statement-count-conflict"  # steward W2's flag, the same meaning
-
-OUTSTANDING_CONCEPTS = frozenset({"CommonStockSharesOutstanding", "NumberOfSharesOutstanding"})
-ISSUED_CONCEPTS = frozenset({"CommonStockSharesIssued", "NumberOfSharesIssued"})
-_CLASS_AXES = frozenset({"StatementClassOfStockAxis", "ClassesOfShareCapitalAxis"})
-# members never read as a class: an ADR line, warrants, a fully diluted figure, exchangeable units. A preferred or
-# preference member stays (GRFS tags its Class B common shares ``ifrs-full:PreferenceSharesMember``), as in W2.
-_NOT_A_CLASS = frozenset(
-    {
-        "an ADR line, a subset of the ordinary shares",
-        "warrants",
-        "a fully diluted figure",
-        "exchangeable units",
-    }
+INTERIM_COUNT_UNLOCATED = "interim-count-unlocated"
+INTERIM_CLASSES_DIFFER = "interim-classes-differ"
+INTERIM_UNREAD = (
+    "interim-unread"  # rides the 20-F candidate when a newer tagged 6-K could not be read
 )
+
 # one <DOCUMENT> of an accession's SGML header (the index headers, or a full submission): TYPE, SEQUENCE, FILENAME
 _SGML_DOC_RE = re.compile(r"<TYPE>([^<\s]+)\s*<SEQUENCE>[^<]*<FILENAME>([^<\s]+)", re.I)
 _HTM = (".htm", ".html")
-_IX_HEADER_RE = re.compile(r"(?is)<ix:header\b.*?</ix:header\s*>")
+_IX_HIDDEN_RE = re.compile(r"(?is)<ix:hidden\b.*?</ix:hidden\s*>")
+# the class weights that make a single tagged total unusable: the 20-F weighed its classes unequally, or could not
+_UNEQUAL_CLASSES = frozenset({CLASS_WEIGHTED, CLASS_ECONOMICS_UNREAD, CLASS_ECONOMICS_CONFLICT})
+# the two documents read as one text for class terms (``annual_shares._NOTES_JOIN``)
+_JOIN = ". \n"
 
 
 @dataclass(frozen=True)
@@ -109,6 +109,8 @@ class InterimReading:
     outstanding: tuple[InterimCount, ...]
     issued: tuple[InterimCount, ...]
     flags: tuple[str, ...]
+    # the document's visible text, where the class terms are read
+    text: str = ""
 
     @property
     def readable(self) -> bool:
@@ -180,109 +182,42 @@ def document_candidates(header: str, primary_doc: str) -> list[str]:
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# reading (the W2 stand-in)
+# reading
 # ---------------------------------------------------------------------------------------------------------------
-
-_RAW_BEFORE = 6_000
-_RAW_AFTER = 3_000
-_EXCERPT_BEFORE = 240
-_EXCERPT_AFTER = 160
-
-
-def _class_member(c: ix.Context) -> tuple[bool, str | None]:
-    """(usable, member): undimensioned, or one member of a class axis that is a class."""
-    if c.other_axis:
-        return False, None
-    if not c.members:
-        return True, None
-    if len(c.members) != 1 or c.members[0][0] not in _CLASS_AXES:
-        return False, None
-    member = c.members[0][1]
-    return ix.set_aside_reason(member) not in _NOT_A_CLASS, member
-
-
-def _passage(raw: str, f: ix.InlineFact, source_ref: str) -> LocatedPassage | None:
-    """The printed text around the fact, cleaned from a raw window snapped to tag edges; None when the figure is not
-    printed where the fact sits. STAND-IN for W2's ``_statement_passage``."""
-    if not f.shown:
-        return None
-    lo = max(0, f.offset - _RAW_BEFORE)
-    start = raw.rfind(">", 0, lo) + 1 if lo else 0
-    end = raw.find("<", min(len(raw), f.offset + _RAW_AFTER))
-    end = len(raw) if end < 0 else end
-    before = clean_filing_text(raw[start : f.offset])
-    text = clean_filing_text(raw[start:end])
-    hit = re.compile(rf"(?<![\d.,]){re.escape(f.shown)}(?![\d]|[.,]\d)").search(
-        text, max(0, len(before) - 5)
-    )
-    if hit is None or hit.start() > len(before) + 200:
-        return None
-    excerpt = text[max(0, hit.start() - _EXCERPT_BEFORE) : hit.end() + _EXCERPT_AFTER].strip()
-    return LocatedPassage(
-        kind="statements", source_ref=source_ref, anchor=f.shown, excerpt=f"… {excerpt} …"
-    )
-
-
-def _statement_counts(
-    raw: str, asof: date, source_ref: str
-) -> tuple[dict[str, InterimCount], dict[str, InterimCount], tuple[str, ...]]:
-    """(outstanding, issued, conflicts) at ``asof``, by class key. STAND-IN for steward W2's
-    ``cover_statements.read_statement_counts`` (same concepts, members and rules); replaced at the wiring. A fact in
-    the hidden header or one whose figure is not printed where it sits is never read."""
-    ctx = ix.read_contexts(raw)
-    hidden = [(m.start(), m.end()) for m in _IX_HEADER_RE.finditer(raw)]
-    values: dict[tuple[str, str], set[float]] = {}
-    first: dict[tuple[str, str], ix.InlineFact] = {}
-    for f in ix.read_facts(raw, OUTSTANDING_CONCEPTS | ISSUED_CONCEPTS, ctx):
-        if f.context.instant != asof or f.value is None:
-            continue
-        if any(a <= f.offset < b for a, b in hidden):
-            continue
-        usable, member = _class_member(f.context)
-        if not usable:
-            continue
-        kind = "outstanding" if f.concept in OUTSTANDING_CONCEPTS else "issued"
-        k = (kind, ix.class_key(member))
-        values.setdefault(k, set()).add(f.value)
-        first.setdefault(k, f)
-    conflicts = sorted({key for (_, key), vals in values.items() if len(vals) > 1})
-    out: dict[str, InterimCount] = {}
-    iss: dict[str, InterimCount] = {}
-    for (kind, key), f in first.items():
-        if key in conflicts:
-            continue
-        passage = _passage(raw, f, source_ref)
-        if passage is None:
-            continue
-        member = next((m for _, m in f.context.members), None)
-        count = InterimCount(key, member, float(f.value or 0.0), f.shown, passage)
-        (out if kind == "outstanding" else iss)[key] = count
-    return out, iss, tuple(conflicts)
 
 
 def read_interim(raw: str, filing: TaggedSixK, source_ref: str) -> InterimReading | None:
     """The tagged counts of one 6-K document at its period end (the module docstring), or None when it tags no
     outstanding or issued count there. The period end is the document's own ``dei:DocumentPeriodEndDate``, else the
-    submissions ``reportDate``."""
+    submissions ``reportDate``. The counts are steward W2's statement reader's
+    (``cover_statements.read_statement_counts``), run on the document without its ``ix:hidden`` block, so a hidden
+    fact is never read even where its digits appear in the hidden dump."""
     ctx = ix.read_contexts(raw)
     period = ix.document_period_end(raw, ctx) or filing.report_date
-    out, iss, conflicts = _statement_counts(raw, period, source_ref)
-    if not out and not iss and not conflicts:
+    counts = cs.read_statement_counts(_IX_HIDDEN_RE.sub(" ", raw), period, source_ref)
+    if not counts.outstanding and not counts.issued and not counts.conflicts:
         return None
     flags = [INTERIM_6K]
-    if any(k not in out for k in iss):
+    if any(k not in counts.outstanding for k in counts.issued):
         flags.append(INTERIM_ISSUED_ONLY)
-    if conflicts:
-        flags.append(STATEMENT_COUNT_CONFLICT)
+    if counts.conflicts:
+        flags.append(cs.STATEMENT_COUNT_CONFLICT)
+    if counts.unlocated:
+        flags.append(INTERIM_COUNT_UNLOCATED)
     if period > filing.filed:
         flags.append(INTERIM_AFTER_FILING)
+
+    def mine(c: cs.StatementCount) -> InterimCount:
+        return InterimCount(c.key, c.member, c.value, c.shown, c.passage)
+
     return InterimReading(
         filing=filing,
         source_ref=source_ref,
         period_end=period,
-        outstanding=tuple(out.values()),
-        issued=tuple(iss.values()),
+        outstanding=tuple(mine(c) for c in counts.outstanding.values()),
+        issued=tuple(mine(c) for c in counts.issued.values()),
         flags=tuple(flags),
+        text=visible_text(raw),
     )
 
 
@@ -322,13 +257,148 @@ def fetch_interim(
     return None, "no-share-count"
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# the candidate
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def _n(v: float) -> str:
+    return f"{v:,.0f}"
+
+
+def _classes(
+    reading: InterimReading, annual: ExtractedFact
+) -> tuple[list[InterimCount] | None, str]:
+    """The counts to weigh, or None with the reason: an undimensioned total beside class counts is dropped when it is
+    their sum; a single tagged total stands only when the 20-F's classes each weighed 1 (or it had one).
+    """
+    counts = list(reading.outstanding)
+    total = next((c for c in counts if c.key == ""), None)
+    parts = [c for c in counts if c.key != ""]
+    if total is not None and parts:
+        if total.value != sum(c.value for c in parts):
+            return None, (
+                f"the 6-K tags a total {_n(total.value)} beside classes that sum to "
+                f"{_n(sum(c.value for c in parts))}"
+            )
+        counts = parts
+    if len(counts) == 1 and _UNEQUAL_CLASSES & set(annual.flags):
+        return None, (
+            "the 6-K tags one count, while the 20-F's classes do not each weigh one share"
+        )
+    return counts, ""
+
+
+def interim_fact(
+    annual: ExtractedFact,
+    reading: InterimReading,
+    *,
+    annual_text: str,
+    today: date,
+    cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
+) -> ExtractedFact:
+    """The share-count candidate from a readable 6-K (``reading.readable``), newer than the 20-F's ``annual``
+    candidate: always ``Tier.FLAG``, source ``interim-6k``, dated by the statements' period end. Two or more classes
+    are weighed by the filing's own words (the 6-K's text, then the 20-F's); a class the words do not decide, or a
+    tagged total that cannot be split like the 20-F's classes, leaves no value."""
+    flags = [INTERIM_6K]
+    counts, why = _classes(reading, annual)
+    value: float | None = None
+    weighting: ce.Weighting | None = None
+    passages: list[LocatedPassage] = []
+    for c in reading.outstanding:
+        if not any(c.shown in p.excerpt for p in passages):
+            passages.append(c.passage)
+    if counts is None:
+        flags.append(INTERIM_CLASSES_DIFFER)
+    elif len(counts) == 1:
+        value = counts[0].value
+    else:
+        words = f"{reading.text}{_JOIN}{annual_text}"
+        weighting = ce.weigh(
+            [ce.class_from_member(c.member, c.label, c.value) for c in counts], words, cfg=cfg
+        )
+        if weighting.conflict:
+            flags.append(CLASS_ECONOMICS_CONFLICT)
+        elif weighting.unresolved:
+            flags.append(CLASS_ECONOMICS_UNREAD)
+        elif weighting.ratio:
+            flags.append(CLASS_WEIGHTED)
+        value = weighting.figure
+        # the class terms' passages cite the 6-K; one read past its text is the 20-F's
+        cut = len(reading.text) + len(_JOIN)
+        for p in ce.passages(weighting, reading.source_ref):
+            if p.offset is not None and p.offset > len(reading.text):
+                p = p.model_copy(
+                    update={"source_ref": annual.source_ref, "offset": max(0, p.offset - cut)}
+                )
+            passages.append(p)
+    age = (today - reading.period_end).days
+    if age > cfg.annual_stale_cover_days:
+        flags.append("stale-cover")
+    shown = " + ".join(f"{c.label} {c.shown}" for c in reading.outstanding)
+    note = (
+        f"Interim financial statements tagged in 6-K {reading.filing.accession} (filed "
+        f"{reading.filing.filed.isoformat()}): outstanding {shown} as of {reading.period_end.isoformat()} "
+        f"({age} days old), dated by the filing's inline XBRL (the printed table dates its columns)."
+    )
+    if counts is None:
+        note += f" No value is offered: {why}."
+    elif weighting is not None:
+        note += f" {ce.describe(weighting)}"
+    annual_value = "no value" if annual.value is None else _n(annual.value)
+    note += (
+        f" Newer than the {annual.source} candidate ({annual_value} as of {annual.event_date.isoformat()}, "
+        "not offered). A 6-K count is always the steward's to confirm: it has no cover beside it."
+    )
+    if annual.ads_ratio_status == "known" and annual.ads_ratio is not None:
+        note += f" ADS ratio {annual.ads_ratio}:1, read from the 20-F."
+    elif annual.ads_ratio_status == "unread":
+        flags.append("ads-ratio-unread")
+    return ExtractedFact(
+        fact_type="shares_outstanding",
+        tier=Tier.FLAG,
+        value=value,
+        source=INTERIM_SOURCE,
+        source_ref=reading.source_ref,
+        event_date=reading.period_end,
+        flags=flags,
+        located_passages=[*passages, *annual.located_passages[:1]],
+        note=note,
+        ads_ratio=annual.ads_ratio,
+        ads_ratio_status=annual.ads_ratio_status,
+    )
+
+
+def interim_unread(
+    annual: ExtractedFact, filing: TaggedSixK, why: str, reading: InterimReading | None
+) -> ExtractedFact:
+    """The 20-F candidate, flagged ``interim-unread`` with the reason, when a newer tagged 6-K could not be read: the
+    year-end count stays visible as what it is, never silently current."""
+    flags = sorted(set(reading.flags) - {INTERIM_6K}) if reading is not None else [why]
+    note = (
+        f"{annual.note} A newer tagged 6-K ({filing.accession}, period {filing.report_date.isoformat()}) could not "
+        f"be read: {', '.join(flags)}."
+    ).strip()
+    return annual.model_copy(
+        update={
+            "flags": [*annual.flags, INTERIM_UNREAD],
+            "note": note,
+        }
+    )
+
+
 __all__ = [
     "INTERIM_6K",
     "INTERIM_AFTER_FILING",
+    "INTERIM_CLASSES_DIFFER",
+    "INTERIM_COUNT_UNLOCATED",
     "INTERIM_ISSUED_ONLY",
     "INTERIM_SOURCE",
-    "STATEMENT_COUNT_CONFLICT",
+    "INTERIM_UNREAD",
     "InterimCount",
+    "interim_fact",
+    "interim_unread",
     "InterimReading",
     "TaggedSixK",
     "document_candidates",

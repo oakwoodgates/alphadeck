@@ -48,8 +48,9 @@ from typing import Any
 from domain.burn_pace import YtdPace, money, pace_caveat, pace_segment
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, ExtractionResult, LocatedPassage, Tier
+from domain.market_time import market_today
 from domain.settings import get_settings
-from ingest.edgar import class_economics, inline_xbrl
+from ingest.edgar import class_economics, cover_dates, inline_xbrl
 from ingest.edgar.acceptance import (
     filing_date_bound,
     parse_filing_date,
@@ -57,6 +58,7 @@ from ingest.edgar.acceptance import (
 )
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.converts import clean_filing_text, visible_text
+from ingest.edgar.share_age import apply_age_limit
 from ingest.edgar.submissions import fetch_submissions, filings_of
 
 # ---------------------------------------------------------------------------------------------------------
@@ -336,6 +338,8 @@ def _shares(
     fact = _shares_candidate(rows, tenq_text, ref, period_end)
     if raw is not None and fact.tier is Tier.FLAG:
         fact = _inline_shares(fact, rows, raw, tenq_text, ref, period_end, filed, cfg)
+    if raw is not None:
+        fact = _printed_date(fact, raw, ref, filed)
     if not refused:
         return fact
     note = fact.note
@@ -354,6 +358,43 @@ def _shares(
 
 def _with(flags: list[str], flag: str) -> list[str]:
     return flags if flag in flags else [*flags, flag]
+
+
+def _printed_date(fact: ExtractedFact, raw: str, ref: str, filed: date | None) -> ExtractedFact:
+    """THE PRINTED COVER DATE (steward W3, S10): the cover sentence the passage shows states its own "as of" date, and
+    a filer's inline tag can carry another (JETMF prints November 3, 2026 and tags 2026-11-02; PIII prints November 3
+    and tags 2026-11-04). When the count's tag date and its printed date differ, the printed date is used (what the
+    steward checks against), the candidate is FLAG with ``cover-date-disagrees`` and the note names both. Unchanged
+    when the cover's tag date is not the candidate's, no printed sentence holds the count, it states no single date,
+    or the filing date is unknown; a printed date after the filing is never used."""
+    if filed is None:
+        return fact
+    cover = inline_xbrl.read_cover(raw)
+    if cover is None or cover.asof != fact.event_date:
+        return fact
+    passage = _inline_cover_passage(visible_text(raw), ref, cover)
+    if passage is None:
+        return fact
+    printed = cover_dates.date_of_count(passage.excerpt, cover.counted[0].shown, filed)
+    if printed is None or printed.how != "printed" or printed.day == cover.asof:
+        return fact
+    if printed.day > filed:
+        return fact
+    located = fact.located_passages
+    if not any(cover.counted[0].shown in p.excerpt for p in located):
+        located = [passage, *located]
+    return fact.model_copy(
+        update={
+            "tier": Tier.FLAG,
+            "event_date": printed.day,
+            "flags": _with(fact.flags, cover_dates.COVER_DATE_DISAGREES),
+            "located_passages": located,
+            "note": (
+                f'{fact.note} The cover prints "{printed.text}" for this count, while its inline XBRL dates it '
+                f"{cover.asof.isoformat()}: the printed date is used; confirm it against the passage."
+            ).strip(),
+        }
+    )
 
 
 def _shares_candidate(
@@ -2841,8 +2882,13 @@ def extract_with_annual_fallback(
     cik = int(cik)
     subs = fetch_submissions(client, cik)
     if not _takes_annual_path(subs):
+        # the age limit (steward W3, S20): a share count older than the limit is not offered
+        today = market_today()
         return ExtractionResult(
-            facts=extract_for_security(client, cik, cfg=cfg, values_only=values_only)
+            facts=[
+                apply_age_limit(f, today, cfg)
+                for f in extract_for_security(client, cik, cfg=cfg, values_only=values_only)
+            ]
         )
     # Lazy import keeps the module DAG acyclic: the annual modules import this module's URL helpers.
     # annual_facts_for_security fetches the annual document ONCE and feeds BOTH the cover-shares and

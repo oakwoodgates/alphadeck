@@ -6,15 +6,28 @@ the annual reader sees it, and the cut raw 10-Q covers. Every expected date and 
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from pathlib import Path
 
 import pytest
 
+from domain.extraction import Tier
+from ingest.edgar import extract as ex
 from ingest.edgar import inline_xbrl as ix
-from ingest.edgar.annual_shares import _COVER_INSTRUCTION_ALT_RE, _COVER_INSTRUCTION_RE
-from ingest.edgar.converts import visible_text
-from ingest.edgar.cover_dates import date_cover, date_of_count
+from ingest.edgar.annual_shares import (
+    _COVER_INSTRUCTION_ALT_RE,
+    _COVER_INSTRUCTION_RE,
+    extract_annual_shares,
+)
+from ingest.edgar.converts import clean_filing_text, visible_text
+from ingest.edgar.cover_dates import (
+    COUNT_UNDATED,
+    COVER_DATE_DISAGREES,
+    DATE_FROM_FILING_DAY,
+    date_cover,
+    date_of_count,
+)
 from ingest.edgar.extract import _inline_cover_passage
 
 _FX = (
@@ -200,3 +213,112 @@ def test_the_printed_cover_date_is_read_beside_the_tag(name, tagged, printed, fi
     assert passage is not None
     found = date_of_count(passage.excerpt, cover.counted[0].shown, filed)
     assert found is not None and found.day == printed and found.how == "printed"
+
+
+@pytest.mark.parametrize(
+    ("name", "tagged", "printed", "filed"),
+    [
+        ("JETMF", date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 5)),
+        ("PIII", date(2026, 11, 4), date(2026, 11, 3), date(2026, 11, 9)),
+    ],
+)
+def test_the_10q_candidate_takes_the_printed_date_and_flags_the_tag(name, tagged, printed, filed):
+    """S10 through the 10-Q share reader: the candidate was dated by the inline tag (JETMF 2026-11-02, PIII
+    2026-11-04); now it is dated by the printed cover date, FLAG, ``cover-date-disagrees``, both dates in the note.
+    Neither company has a ``dei`` cover row in companyfacts (their cover counts are per class, which companyfacts
+    drops), so the reader starts from no rows, as it does live."""
+    raw = (_FX / f"{name}-10q.htm").read_text(encoding="utf-8")
+    fact = ex._shares({}, clean_filing_text(raw), "ref", date(2026, 9, 30), raw=raw, filed=filed)
+    assert fact.event_date == printed
+    assert fact.tier is Tier.FLAG
+    assert COVER_DATE_DISAGREES in fact.flags
+    assert tagged.isoformat() in fact.note
+    assert any("November 3, 2026" in p.excerpt for p in fact.located_passages)
+
+
+# --- the annual reader, wired (S18) ----------------------------------------------------------------------------
+
+_REPORT = {"SCAG": date(2025, 6, 30), "ATEYY": date(2015, 3, 31)}
+_TODAY = date(2026, 11, 30)
+
+
+# W1's fixtures carry the class terms beside the cover (the class weights are read from them)
+_W1 = _FX.parents[1] / "annual" / "steward-2026-11-30"
+_TEXT = {
+    "SGBAF": _W1 / "SGBAF-20f.txt",
+    "XNDU": _W1 / "XNDU-20f.txt",
+    "LAES": _W1 / "LAES-20f.txt",
+    "GRFS": _W1 / "GRFS-20f.txt",
+}
+
+
+def _annual(name: str, cf: dict | None = None):
+    [fact] = extract_annual_shares(
+        cf,
+        _TEXT.get(name, _FX / f"{name}-20f-cover.txt").read_text(encoding="utf-8"),
+        annual_ref="ref",
+        annual_form="20-F",
+        report_date=_REPORT.get(name, date(2025, 12, 31)),
+        today=_TODAY,
+        filed=FILED[name],
+    )
+    return fact
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "asof", "flag"),
+    [
+        # before: 43,062,427 at 2025-12-31 (the year-end count; the filing-day count was skipped)
+        ("SHMD", 57_800_864, date(2026, 5, 15), DATE_FROM_FILING_DAY),
+        # before: 7,028,934 at 2025-12-31
+        ("BOSC", 7_049_810, date(2026, 3, 15), None),
+        # before: 19,666,030 at 2025-12-31
+        ("PRZO", 23_426_906, date(2026, 3, 25), None),
+        # before: the classes at 2025-12-31
+        ("SGBAF", 445_749_120, date(2026, 3, 19), None),
+        ("XNDU", 298_511_364, date(2026, 4, 2), None),
+    ],
+)
+def test_the_annual_candidate_is_the_newest_reading_at_its_own_date(name, value, asof, flag):
+    """The newest dated reading is offered, dated by its own sentence, with the older readings in the note. The
+    classes of SGBAF and XNDU are weighed by W1 on that reading's sentence (SGBAF's B shares at 40%). A later-dated
+    count has no statement figure at its date, so it is never confirmed (``cover-unconfirmed``)."""
+    fact = _annual(name)
+    assert fact.value == value and fact.event_date == asof
+    assert fact.tier is Tier.FLAG
+    assert "cover-unconfirmed" in fact.flags
+    assert "statements-agree" not in fact.flags
+    if flag is not None:
+        assert flag in fact.flags
+    assert "dated by its own sentence" in fact.note
+
+
+def test_scag_companyfacts_pairing_is_refused_for_the_cover_pairing():
+    """S18: companyfacts dates SCAG's June 30 count (72,243,992) at November 12, 2025, so it won as the later row.
+    The cover prints 72,609,665 as of November 12, 2025: that is offered, flagged ``cover-date-disagrees`` and
+    ``source-disagreement``."""
+    cf = json.loads((_FX / "cf-SCAG.json").read_text(encoding="utf-8"))
+    fact = _annual("SCAG", cf)
+    assert fact.value == 72_609_665 and fact.event_date == date(2025, 11, 12)
+    assert COVER_DATE_DISAGREES in fact.flags and "source-disagreement" in fact.flags
+    assert "the cover prints that count as of 2025-06-30" in fact.note
+
+
+@pytest.mark.parametrize(("name", "value"), [("LAES", 199_024_129), ("GRFS", 687_554_908)])
+def test_an_undated_cover_without_statements_is_flagged_count_undated(name, value):
+    """Rule zero (operator decision on Q1): a cover count with no date of its own, and no statement count at the
+    period end that agrees (W1's text fixtures carry no statements), is ``count-undated``; the period end is its
+    provisional date and the note says so in words."""
+    fact = _annual(name)
+    assert fact.value == value and fact.event_date == date(2025, 12, 31)
+    assert COUNT_UNDATED in fact.flags
+    assert "provisional" in fact.note
+
+
+def test_an_undated_cover_with_no_value_is_not_flagged_undated():
+    """SRAD's bare count offers no value (its class terms are not in this cut), so there is no date to confirm: the
+    note says the cover prints no date, and no ``count-undated``."""
+    fact = _annual("SRAD")
+    assert fact.value is None
+    assert COUNT_UNDATED not in fact.flags
+    assert "The cover prints no date beside its count (no value is offered" in fact.note
