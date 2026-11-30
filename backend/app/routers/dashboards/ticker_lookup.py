@@ -65,6 +65,7 @@ from dashboards.ticker_lookup import (
     with_live_entries,
 )
 from db.clock import db_now
+from domain import ads
 from domain.call import CallCard
 from domain.config import DEFAULT_CONFIG
 from domain.links import HttpUrlOut
@@ -306,7 +307,7 @@ def read_company(pit: PointInTimeData, sid: UUID, asof: date, is_etf: bool) -> C
     shares = None
     if facts:
         best = pick_current(facts)  # THE one pick (domain.platform_values)
-        shares = {k: best.get(k) for k in ("shares", "valid_from", "ads_ratio", "ads_ratio_status")}
+        shares = {k: best.get(k) for k in ads.SHARE_KEYS}
     return CompanyRead(
         signals=signals,
         asked=asked,
@@ -623,7 +624,7 @@ class TickerLookupCapOut(_Wire):
     close_date: date | None
     shares: float | None
     shares_date: date | None
-    ads_ratio: int | None
+    ads_ratio: float | None
     split_factor: float | None
 
 

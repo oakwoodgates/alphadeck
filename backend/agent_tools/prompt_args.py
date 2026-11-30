@@ -38,6 +38,39 @@ def check_compare(start: str, end: str, group_by: str, group: str | None) -> Non
         )
 
 
+FACT_SECTIONS = ("user_flags", "cash_burn", "shares_outstanding")
+_FLAG = re.compile(r"^[a-z0-9-]{1,64}$")
+
+
+def check_facts(t: str | None, section: str | None, flag: str | None) -> None:
+    """Validate the arguments of ``facts-review`` (the queue's own filters): ``section`` one of the queue sections,
+    ``flag`` a slug, neither beside ``t``, and ``flag`` not with ``section=user_flags``. Raises ``ValueError(rule)``.
+    """
+    if section is not None and section not in FACT_SECTIONS:
+        raise ValueError(f"section must be one of: {', '.join(FACT_SECTIONS)}.")
+    if flag is not None and not _FLAG.match(flag):
+        raise ValueError(
+            "flag must be a slug of lowercase letters, digits and hyphens (e.g. ytd-raw)."
+        )
+    if (section is not None or flag is not None) and t:
+        raise ValueError(
+            "t reads one company; section and flag read a whole set. Give one or the other."
+        )
+    if flag is not None and section == "user_flags":
+        raise ValueError("flag cannot be combined with section=user_flags.")
+
+
+def _facts_mode(v: dict) -> str:
+    if v["section"] is None and v["flag"] is None:
+        return "STANDARD (no section or flag given)"
+    given = ", ".join(f"{k}={v[k]}" for k in ("section", "flag") if v[k] is not None)
+    return f"PATTERN ({given})"
+
+
+def _facts_filters(v: dict) -> str:
+    return ", ".join(f'{k}="{v[k]}"' for k in ("section", "flag") if v[k] is not None)
+
+
 class PromptSpec:
     """One guided read: its name (= the file under ``prompts/``), what it says in ``prompts/list``, its arguments
     as ``(name, required, default)`` in the order the client sees them, an optional pre-render ``check`` (called with
@@ -136,10 +169,16 @@ PROMPTS: tuple[PromptSpec, ...] = (
     PromptSpec(
         "facts-review",
         "The share counts and cash-and-burn values waiting on Admin > Shared facts: each candidate's own figure "
-        "beside its located filing passage. The model suggests Approve, Dismiss or the company page, never a "
-        "figure. Steward scope.",
-        (("t", False, None),),
-        derived={"t_clause": lambda v: f", starting with {v['t']}" if v["t"] else ""},
+        "beside its located filing passage. The model suggests Approve, Dismiss or the company page, and may "
+        "propose a figure with its sources and arithmetic, labeled a proposal. With section or flag (the "
+        "queue's filters) it reads every row in that set and returns one table. Steward scope.",
+        (("t", False, None), ("section", False, None), ("flag", False, None)),
+        check=check_facts,
+        derived={
+            "t_clause": lambda v: f", starting with {v['t']}" if v["t"] else "",
+            "mode": _facts_mode,
+            "filters": _facts_filters,
+        },
         scope="steward",
     ),
     PromptSpec(

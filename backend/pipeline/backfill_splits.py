@@ -64,12 +64,14 @@ import argparse
 import hashlib
 import json
 import logging
+import math
 import sys
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -77,7 +79,7 @@ from uuid import UUID
 import psycopg
 
 from domain import trading_days
-from domain.market_time import market_today
+from domain.market_time import market_today, market_tz
 from domain.settings import get_settings
 from domain.split_calloffs import refuse_called_off
 from domain.splits import (
@@ -87,17 +89,22 @@ from domain.splits import (
     STATUS_NEEDS_REVIEW,
     STATUS_REJECTED,
     STATUSES,
+    TAPE_K_MIN,
+    AdrTerminationEvidence,
     CallOff,
     PolygonEvidence,
     SecEvidence,
     SplitDecision,
+    TapeEvidence,
+    adr_termination_reason,
     decide,
+    price_factor,
     ratio_label,
     related,
     same_ratio,
 )
 from ingest import CacheMiss
-from ingest.edgar import split_calloff, split_filing
+from ingest.edgar import ads_ratio, split_calloff, split_filing
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.form8k import filing_index_url
 from ingest.edgar.split_filing import (
@@ -774,6 +781,8 @@ class SecReader:
         self.evidence: dict[str, SecEvidence | None] = {}
         # the accessions THIS reader was asked for (``evidence`` may be a memo shared across companies)
         self.read_here: set[str] = set()
+        # W4: each filing's ADR-termination reading (``adr_reading``), read once a run; ``None`` = unreadable
+        self.adr: dict[str, AdrReading | None] = {}
 
     def index(self, m: Member) -> dict[str, Any] | None:
         """The company's submissions index (``None`` when it has no CIK or the read failed)."""
@@ -848,6 +857,156 @@ class SecReader:
             else:
                 read.append(ev)
         return read, unread
+
+    def adr_readings(self, m: Member, refs: dict[str, FilingRef]) -> list[AdrReading]:
+        """W4: each filing's ADR-termination reading (``adr_reading``) over ``refs``, the same documents
+        ``read_filing`` reads through the same EDGAR client and cache keys. A filing that cannot be read is
+        skipped (it reads no termination: the row then stays in review)."""
+        out: list[AdrReading] = []
+        for acc in sorted(refs):
+            if acc not in self.adr:
+                try:
+                    self.adr[acc] = adr_reading(self.edgar, m.cik, refs[acc])  # type: ignore[arg-type]
+                except Exception as e:
+                    if not _tolerable(e):
+                        raise
+                    self.adr[acc] = None
+            got = self.adr[acc]
+            if got is not None:
+                out.append(got)
+        return out
+
+
+@dataclass(frozen=True)
+class AdrReading:
+    """One filing's W4 reading for the split list's ADR-termination rule: its termination sentences and the ADS
+    ratios it states (``ingest/edgar/ads_ratio``)."""
+
+    terminations: tuple[AdrTerminationEvidence, ...]
+    ratios: tuple[Fraction, ...]
+    pairs: tuple[frozenset[int], ...]
+
+
+def adr_reading(client: EdgarClient, cik: str, ref: FilingRef) -> AdrReading:
+    """Fetch one filing as ``read_filing`` does (a wide periodic report's primary document, else the full
+    submission) and read its ADR-termination sentences and stated ADS ratios. Reads only."""
+    if ref.form in PRIMARY_ONLY_FORMS and ref.primary:
+        raw = client.get_text(
+            _document_url(cik, ref.accession, ref.primary),
+            f"forms/{ref.accession}/{ref.primary}",
+        )
+        texts = [split_filing.document_text(raw)]
+    else:
+        raw = client.get_text(
+            _filing_url(cik, ref.accession), f"forms/{ref.accession}/{ref.accession}.txt"
+        )
+        texts = [split_filing.document_text(d.raw) for d in submission_documents(raw)]
+    terms: list[AdrTerminationEvidence] = []
+    ratios: set[Fraction] = set()
+    pairs: set[frozenset[int]] = set()
+    for text in texts:
+        for t in ads_ratio.read_terminations(text):
+            terms.append(
+                AdrTerminationEvidence(
+                    accession=ref.accession,
+                    form=ref.form,
+                    filed=ref.filed,
+                    effective_date=t.effective,
+                    passage=t.sentence,
+                )
+            )
+        exact, basis = ads_ratio.stated_magnitudes(text)
+        ratios |= exact
+        pairs |= basis
+    return AdrReading(tuple(terms), tuple(sorted(ratios)), tuple(pairs))
+
+
+# the tape around a candidate session: the farthest prior bar, as ``detect_splits.tape_at`` reads it
+_TAPE_PRIOR_MAX_DAYS = 14
+
+
+def tapes_at(
+    conn: psycopg.Connection, *, tenant_id: UUID, security_id: UUID, session: date
+) -> tuple[TapeEvidence | None, TapeEvidence | None]:
+    """W4: the stored tape at ``session`` read two ways — (each bar as FIRST served, never a Massive.com fill: what
+    ``detect_splits.tape_at`` reads; each bar as STORED now, its newest version: the scale the store serves). Each
+    is ``None`` when the bar or the prior bar (within ``_TAPE_PRIOR_MAX_DAYS``) is missing or not positive. A READ.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT p.d, p.close, p.volume, p.recorded_at, EXISTS (SELECT 1 FROM price_bar_fill f "
+            "WHERE f.tenant_id = p.tenant_id AND f.security_id = p.security_id AND f.d = p.d "
+            "AND f.bar_recorded_at = p.recorded_at) AS filled FROM fact_price_eod p "
+            "WHERE p.tenant_id = %s AND p.security_id = %s AND p.d BETWEEN %s AND %s "
+            "ORDER BY p.d, p.recorded_at, p.id",
+            (tenant_id, security_id, session - timedelta(days=_TAPE_PRIOR_MAX_DAYS), session),
+        )
+        rows = cur.fetchall()
+    first: dict[date, dict[str, Any]] = {}
+    newest: dict[date, dict[str, Any]] = {}
+    for r in rows:
+        if not r["filled"] and r["d"] not in first:
+            first[r["d"]] = r
+        newest[r["d"]] = r
+
+    def tape(by_day: dict[date, dict[str, Any]]) -> TapeEvidence | None:
+        bar = by_day.get(session)
+        prior_days = [d for d in by_day if d < session]
+        if bar is None or not prior_days:
+            return None
+        prior = by_day[max(prior_days)]
+        if not bar["close"] or not prior["close"] or bar["close"] <= 0 or prior["close"] <= 0:
+            return None
+        return TapeEvidence(
+            session=session,
+            prior=prior["d"],
+            prior_close=float(prior["close"]),
+            close=float(bar["close"]),
+            prior_volume=None if prior["volume"] is None else float(prior["volume"]),
+            volume=None if bar["volume"] is None else float(bar["volume"]),
+            prior_served_before=prior["recorded_at"].astimezone(market_tz()).date() < session,
+        )
+
+    return tape(first), tape(newest)
+
+
+def with_adr_termination(
+    conn: psycopg.Connection,
+    reader: SecReader,
+    m: Member,
+    d: SplitDecision,
+    poly: PolygonEvidence,
+    sec: list[SecEvidence],
+    refs: dict[str, FilingRef],
+) -> SplitDecision:
+    """W4 (S4): a needs-review Massive.com-only row set aside as an ADR termination when
+    ``domain.splits.adr_termination_reason`` says so (``rejected``, the reason first on its note); any other
+    decision comes back unchanged. The filings are read only for a factor the tape can tell (cheap check first).
+    """
+    if d.status != STATUS_NEEDS_REVIEW or d.value_source != SOURCE_POLYGON or not m.cik:
+        return d
+    k = price_factor(poly.split_from, poly.split_to)
+    if k <= 0 or abs(math.log(float(k))) < math.log(TAPE_K_MIN):
+        return d
+    readings = reader.adr_readings(m, refs)
+    terms = [t for r in readings for t in r.terminations]
+    if not terms:
+        return d
+    first, stored = tapes_at(
+        conn, tenant_id=m.tenant_id, security_id=m.security_id, session=poly.execution_date
+    )
+    why = adr_termination_reason(
+        poly,
+        sec,
+        terms,
+        [x for r in readings for x in r.ratios],
+        [x for r in readings for x in r.pairs],
+        first_served=first,
+        stored=stored,
+    )
+    if why is None:
+        return d
+    return replace(d, status=STATUS_REJECTED, note=f"{why} {d.note}")
 
 
 @dataclass(frozen=True)
@@ -944,7 +1103,8 @@ def decide_polygon_group(
     verdict last goes through ``refuse_called_off`` over every filing read for it."""
     poly = group[0]
     lo, hi = _window(poly.execution_date)
-    read, unread = reader.read(m, reader.refs(conn, m, lo, hi), confirmed=confirmed)
+    refs = reader.refs(conn, m, lo, hi)
+    read, unread = reader.read(m, refs, confirmed=confirmed)
     d = decide(
         poly,
         read,
@@ -955,11 +1115,21 @@ def decide_polygon_group(
     )
     wide_read: list[SecEvidence] = []
     wide_unread = 0
+    wide: dict[str, FilingRef] = {}
     if d.status in (STATUS_NEEDS_REVIEW, STATUS_REJECTED) and m.cik:
         wide = reader.wide_refs(m, *wide_window(poly.execution_date))
         if wide:
             wide_read, wide_unread = reader.read(m, wide, confirmed=confirmed)
             d = with_wide(d, poly, read, unread, wide_read, wide_unread, asof=asof)
+    if (
+        m.cik
+        and reader.submissions.get(m.cik) is not None
+        and unread == 0
+        and wide_unread == 0
+        and not (len(group) > 1 and _conflicting(group))
+    ):
+        # W4 (S4): every filing read, one Massive.com ratio — an ADR termination may set it aside
+        d = with_adr_termination(conn, reader, m, d, poly, [*read, *wide_read], {**refs, **wide})
     if m.cik and reader.submissions.get(m.cik) is None:
         d = replace(d, note=d.note + " The company's SEC filing index could not be read.")
     if not m.cik:

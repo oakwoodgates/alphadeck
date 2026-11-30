@@ -57,7 +57,8 @@ export interface paths {
         /**
          * Me
          * @description The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is
-         *     and its scopes (an app connected through the OAuth sign-in names its `client_id`). The hosted agent tools
+         *     and its scopes (an app connected through the OAuth sign-in names its `client_id`). `account_role` is the
+         *     account's own role beside the capped `role`. The hosted agent tools
          *     endpoint reads this to know what the caller may do.
          */
         get: operations["me_auth_me_get"];
@@ -3246,7 +3247,9 @@ export interface paths {
         /**
          * Approve Candidate
          * @description APPROVE a flagged candidate: its own value (filing, date, ADS fields) becomes the company's value, stamped
-         *     with your email, and the candidate is closed. Undo with ``POST .../decisions/{id}/undo``. **404** unknown
+         *     with your email, and the candidate is closed. A share count keeps the candidate's filing and acceptance (else a
+         *     filing on file that states the count on its date), so history views count it from that filing, never from the
+         *     click unless no filing on file states it. Undo with ``POST .../decisions/{id}/undo``. **404** unknown
          *     candidate; **409** already decided, a value with a later date is shown (the detail names it), or the company
          *     is busy; **422** a "nothing" candidate, a flag without a complete value, or a date after today.
          */
@@ -3268,12 +3271,16 @@ export interface paths {
         put?: never;
         /**
          * Correct Value
-         * @description CORRECT the company's value by hand, citing the filing (``source_ref``) and its date (``event_date``),
-         *     stamped with your email (``source`` ``ratified``). It is written only when it will be shown: dated on or after
-         *     the value shown and not after today (approved decision D1 (a)). With ``candidate_id`` it also closes that
-         *     candidate. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
+         * @description FIX the company's value by hand (the Admin page's Fix; the action is ``correct``), citing the filing
+         *     (``source_ref``) and the date the filing states the value as of (``event_date``), stamped with your email
+         *     (``source`` ``ratified``). It is written only when it will be shown: dated on or after the value shown and not
+         *     after today (approved decision D1 (a)). With ``candidate_id`` it also closes that candidate. A share count counts
+         *     on history views from the candidate's filing when it keeps the candidate's count and date, else from a filing on
+         *     file that states the count on that date (a companyfacts cover row, or the cited filing's own cover), else from
+         *     the save: late, never early. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
          *     with a later date is shown (the detail names its date and filing), the candidate is decided or not this
-         *     company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known``, a
+         *     company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known`` (or a
+         *     ``terminated`` status without its date), a
          *     currency that is not an ISO code, or an investment part below zero or above the cash.
          */
         post: operations["correct_value_admin_platform_values__security_id__correct_post"];
@@ -8576,6 +8583,8 @@ export interface components {
          * AuthMeOut
          * @description The signed-in caller. For a bearer, `token` says which kind and its scopes (and an app's `role` is
          *     `super_admin` only when the user is one AND granted it `steward`); omitted for a browser session.
+         *     `account_role` is the account's own role, before a read-only bearer's cap: a steward's read-only token reads
+         *     `role: user` with `account_role: super_admin`, so a client can tell why the Admin tools are hidden.
          */
         AuthMeOut: {
             /**
@@ -8598,6 +8607,8 @@ export interface components {
              */
             workspace_id: string;
             token?: components["schemas"]["MeTokenOut"] | null;
+            /** Account Role */
+            account_role?: ("user" | "super_admin") | null;
         };
         /**
          * Authorship
@@ -14040,6 +14051,10 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Shares Per Ads */
+            ads_shares_per_ads?: number | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Ytd Quarterly Burn Usd */
             ytd_quarterly_burn_usd?: number | null;
             /** Ytd Burn Days */
@@ -14092,6 +14107,10 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Shares Per Ads */
+            ads_shares_per_ads?: number | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Ytd Quarterly Burn Usd */
             ytd_quarterly_burn_usd?: number | null;
             /** Ytd Burn Days */
@@ -19244,6 +19263,8 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Filing Accession */
             filing_accession?: string | null;
             /** Filing Accepted */
@@ -19346,6 +19367,8 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Filing Accession */
             filing_accession?: string | null;
             /** Filing Accepted */
@@ -19405,7 +19428,10 @@ export interface components {
         };
         /**
          * PlatformCorrectSharesIn
-         * @description A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``) or ``unread``.
+         * @description A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``: ordinary shares
+         *     per ADS, a fraction allowed — 0.1 for an ADS of one-tenth of a share), ``unread``, or ``terminated`` (the ADR
+         *     program ended on ``ads_ratio_changes_on``). ``ads_ratio_changes_on`` with ``known``: a ratio change effective
+         *     after the count's date (the ratio given is the one in force on the count's date).
          */
         PlatformCorrectSharesIn: {
             /** Source Ref */
@@ -19429,7 +19455,9 @@ export interface components {
             /** Ads Ratio */
             ads_ratio?: number | null;
             /** Ads Ratio Status */
-            ads_ratio_status?: ("known" | "unread") | null;
+            ads_ratio_status?: ("known" | "unread" | "terminated") | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
         };
         /**
          * PlatformDecisionOut
@@ -19927,6 +19955,8 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Filing Accession */
             filing_accession?: string | null;
             /** Filing Accepted */
@@ -21052,7 +21082,9 @@ export interface components {
             /** Ads Ratio */
             ads_ratio?: number | null;
             /** Ads Ratio Status */
-            ads_ratio_status?: ("known" | "unread") | null;
+            ads_ratio_status?: ("known" | "unread" | "terminated") | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
         };
         /**
          * ReadThroughCardOut
@@ -24608,6 +24640,8 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Cash Usd */
             cash_usd?: number | null;
             /** Quarterly Burn Usd */

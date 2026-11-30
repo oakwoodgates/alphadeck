@@ -69,7 +69,7 @@
           "auth"
         ],
         "summary": "Me",
-        "description": "The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is\nand its scopes (an app connected through the OAuth sign-in names its `client_id`). The hosted agent tools\nendpoint reads this to know what the caller may do.",
+        "description": "The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is\nand its scopes (an app connected through the OAuth sign-in names its `client_id`). `account_role` is the\naccount's own role beside the capped `role`. The hosted agent tools\nendpoint reads this to know what the caller may do.",
         "operationId": "me_auth_me_get",
         "responses": {
           "200": {
@@ -6811,7 +6811,7 @@
           "admin"
         ],
         "summary": "Approve Candidate",
-        "description": "APPROVE a flagged candidate: its own value (filing, date, ADS fields) becomes the company's value, stamped\nwith your email, and the candidate is closed. Undo with ``POST .../decisions/{id}/undo``. **404** unknown\ncandidate; **409** already decided, a value with a later date is shown (the detail names it), or the company\nis busy; **422** a \"nothing\" candidate, a flag without a complete value, or a date after today.",
+        "description": "APPROVE a flagged candidate: its own value (filing, date, ADS fields) becomes the company's value, stamped\nwith your email, and the candidate is closed. A share count keeps the candidate's filing and acceptance (else a\nfiling on file that states the count on its date), so history views count it from that filing, never from the\nclick unless no filing on file states it. Undo with ``POST .../decisions/{id}/undo``. **404** unknown\ncandidate; **409** already decided, a value with a later date is shown (the detail names it), or the company\nis busy; **422** a \"nothing\" candidate, a flag without a complete value, or a date after today.",
         "operationId": "approve_candidate_admin_platform_values_candidates__candidate_id__approve_post",
         "parameters": [
           {
@@ -6872,7 +6872,7 @@
           "admin"
         ],
         "summary": "Correct Value",
-        "description": "CORRECT the company's value by hand, citing the filing (``source_ref``) and its date (``event_date``),\nstamped with your email (``source`` ``ratified``). It is written only when it will be shown: dated on or after\nthe value shown and not after today (approved decision D1 (a)). With ``candidate_id`` it also closes that\ncandidate. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value\nwith a later date is shown (the detail names its date and filing), the candidate is decided or not this\ncompany's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known``, a\ncurrency that is not an ISO code, or an investment part below zero or above the cash.",
+        "description": "FIX the company's value by hand (the Admin page's Fix; the action is ``correct``), citing the filing\n(``source_ref``) and the date the filing states the value as of (``event_date``), stamped with your email\n(``source`` ``ratified``). It is written only when it will be shown: dated on or after the value shown and not\nafter today (approved decision D1 (a)). With ``candidate_id`` it also closes that candidate. A share count counts\non history views from the candidate's filing when it keeps the candidate's count and date, else from a filing on\nfile that states the count on that date (a companyfacts cover row, or the cited filing's own cover), else from\nthe save: late, never early. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value\nwith a later date is shown (the detail names its date and filing), the candidate is decided or not this\ncompany's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known`` (or a\n``terminated`` status without its date), a\ncurrency that is not an ISO code, or an investment part below zero or above the cash.",
         "operationId": "correct_value_admin_platform_values__security_id__correct_post",
         "parameters": [
           {
@@ -18534,6 +18534,21 @@
                 "type": "null"
               }
             ]
+          },
+          "account_role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "super_admin"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Role"
           }
         },
         "type": "object",
@@ -18545,7 +18560,7 @@
           "workspace_id"
         ],
         "title": "AuthMeOut",
-        "description": "The signed-in caller. For a bearer, `token` says which kind and its scopes (and an app's `role` is\n`super_admin` only when the user is one AND granted it `steward`); omitted for a browser session."
+        "description": "The signed-in caller. For a bearer, `token` says which kind and its scopes (and an app's `role` is\n`super_admin` only when the user is one AND granted it `steward`); omitted for a browser session.\n`account_role` is the account's own role, before a read-only bearer's cap: a steward's read-only token reads\n`role: user` with `account_role: super_admin`, so a client can tell why the Admin tools are hidden."
       },
       "Authorship": {
         "type": "string",
@@ -31762,6 +31777,29 @@
             ],
             "title": "Ads Ratio Status"
           },
+          "ads_shares_per_ads": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Shares Per Ads"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
+          },
           "ytd_quarterly_burn_usd": {
             "anyOf": [
               {
@@ -31927,9 +31965,9 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer",
+                "type": "number",
                 "maximum": 1000000.0,
-                "minimum": 1.0
+                "minimum": 0.0001
               },
               {
                 "type": "null"
@@ -31948,6 +31986,31 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_shares_per_ads": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000.0,
+                "minimum": 0.0001
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Shares Per Ads"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "ytd_quarterly_burn_usd": {
             "anyOf": [
@@ -34532,7 +34595,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -43158,7 +43221,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -44781,7 +44844,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -44799,6 +44862,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "filing_accession": {
             "anyOf": [
@@ -45106,7 +45181,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -45124,6 +45199,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "filing_accession": {
             "anyOf": [
@@ -45374,9 +45461,9 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer",
+                "type": "number",
                 "maximum": 1000000.0,
-                "minimum": 1.0
+                "minimum": 0.0001
               },
               {
                 "type": "null"
@@ -45390,7 +45477,8 @@
                 "type": "string",
                 "enum": [
                   "known",
-                  "unread"
+                  "unread",
+                  "terminated"
                 ]
               },
               {
@@ -45398,6 +45486,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           }
         },
         "type": "object",
@@ -45408,7 +45508,7 @@
           "shares"
         ],
         "title": "PlatformCorrectSharesIn",
-        "description": "A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``) or ``unread``."
+        "description": "A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``: ordinary shares\nper ADS, a fraction allowed \u2014 0.1 for an ADS of one-tenth of a share), ``unread``, or ``terminated`` (the ADR\nprogram ended on ``ads_ratio_changes_on``). ``ads_ratio_changes_on`` with ``known``: a ratio change effective\nafter the count's date (the ratio given is the one in force on the count's date)."
       },
       "PlatformDecisionOut": {
         "properties": {
@@ -46541,7 +46641,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -46559,6 +46659,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "filing_accession": {
             "anyOf": [
@@ -49219,9 +49331,9 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer",
+                "type": "number",
                 "maximum": 1000000.0,
-                "minimum": 1.0
+                "minimum": 0.0001
               },
               {
                 "type": "null"
@@ -49235,7 +49347,8 @@
                 "type": "string",
                 "enum": [
                   "known",
-                  "unread"
+                  "unread",
+                  "terminated"
                 ]
               },
               {
@@ -49243,6 +49356,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           }
         },
         "type": "object",
@@ -54277,7 +54402,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -56452,7 +56577,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -58121,7 +58246,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -58139,6 +58264,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "cash_usd": {
             "anyOf": [

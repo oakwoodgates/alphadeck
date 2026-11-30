@@ -423,7 +423,7 @@ def _fact(card, **over) -> dict:
         (
             {"ads_ratio": 0},
             ("body", "shares_outstanding", "ads_ratio"),
-            "greater than or equal to 1",
+            "greater than or equal to 0.0001",  # W4: a fraction is a ratio (Genmab 0.1)
         ),
         (
             {"ads_ratio": 1_000_001},

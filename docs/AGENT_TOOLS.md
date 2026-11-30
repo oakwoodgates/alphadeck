@@ -106,24 +106,7 @@ and answer `asof: null`. `get_build_studio` reads a card's Build Studio state at
 runs). `get_playbooks` lists Umbrella Playbooks or reads one playbook's rotation strip, combined universe, ETF
 sleeves and catalysts (display only).
 
-**Admin reads.** The steward's five tools read one Admin panel each, live and undated, over the panel's own GET
-(`views/admin/`): `get_splits` (Admin > Splits; `section=unplaced` pages the split filings the list could not place,
-each with the listed split it most likely concerns; `called_off` names the filings that call a listed split off),
-`get_admin_status`, `get_shared_facts` (Admin > Shared facts:
-the queue — optionally narrowed by `section` (`user_flags`, `cash_burn`, `shares_outstanding`) or `flag` (an
-extractor flag slug or `newer-filing`; refused on `user_flags` and `company`) — and `section=company` with `t` for
-the company page, `fact` narrowing it to one value),
-`get_insider_holds` (Admin > Held insider rows, bucketed as the panel is; `section=one` with `t` reads a ticker's
-rows in full) and `get_admin_onboarding` (Admin > Onboarding, failed names first: `get_onboarding`'s view of the
-whole queue). Each view copies the API's values and its order, cuts a long string with its full length beside it and
-pages by `cursor`. The queue is paged by the API, so its `cursor` is the API's `offset`, `pen` (`after`, `only`,
-`exclude`) is passed through on all queue reads (refused on `section=company`), and `section_counts` and `flag_counts`
-(counting non-pen-only companies across the whole queue) ride the reply when present; a company page steps down to
-shorter lists and excerpts until it fits, else answers
-`output_too_large` naming `fact`. A user's email is never shown. A tool reads only: an approval, a correction, a
-dismissal, an added split, a held row's date and an onboarding Retry stay on the panel. The Insider amendments panel
-has no tool: its GET returns every Form 4/A with its evidence (measured on dev: 18.8 to 38 s and 29 MB), so the owed
-amendments are read on the panel.
+The steward's five Admin reads are described in [AGENT_STEWARD](AGENT_STEWARD.md) (Admin reads).
 
 ## Scopes
 
@@ -142,7 +125,9 @@ need `steward`. Three layers hold the line:
 
 So a steward's session or a connector granted `read steward` lists 24 tools and 12 prompts; a plain user, or a
 steward's app granted `read` only, lists 19 and 7. The stdio server learns its scopes once, from `GET /auth/me`
-with its token. Nothing under `agent_tools/` names a tenant: the API scopes every read to the token's workspace.
+with its token.
+
+A steward whose token lacks the `steward` scope sees the plain set, and the server says why: see [AGENT_STEWARD](AGENT_STEWARD.md) (A steward on a read-only token).
 
 ## Prompts, recipes and the Claude Code skill
 
@@ -161,19 +146,15 @@ and it says what it did not read.
 | `discovery-review` | `thesis` | `read` |
 | `splits-review` | `t?` | `steward` |
 | `admin-triage` | none | `steward` |
-| `facts-review` | `t?` | `steward` |
+| `facts-review` | `t?`, `section?`, `flag?` | `steward` |
 | `insider-review` | `t?` | `steward` |
 | `price-feed-review` | none | `steward` |
 
 `compare-rotation` refuses a broken argument rule (`prompt_args.check_compare`) before any read, as an
-invalid-params error. `test_server.py` caps each prompt file's size.
+invalid-params error; `facts-review` does the same for `check_facts` (`section` one of the queue's, `flag` a slug,
+neither beside `t`, no `flag` with `section=user_flags`). `test_server.py` caps each prompt file's size.
 
-**The steward's reviews.** The five steward prompts read the Admin panels through the steward tools. Each item they
-report says what waits, the evidence read, an "Agent suggestion:" naming one of the panel's own buttons and a
-"Where:" naming the Admin location. A suggestion is the model's and nothing applies it (invariant 10); a figure,
-date, symbol or CIK is never the model's. No tool reads the Insider amendments panel, so `admin-triage` and
-`insider-review` name it as read by hand. `test_card_data_check.py` bars the word "ratify" from every prompt file;
-each prompt has a call-plan test.
+The five steward prompts, their two modes and what they may propose are in [AGENT_STEWARD](AGENT_STEWARD.md) (The steward's reviews).
 
 **Recipes.** A recipe is a prompt read as a tool result, for a client that cannot run an MCP prompt (a Claude Code
 session's model cannot; a hosted client may not offer prompts). `get_recipe()` lists the recipes the caller holds,
@@ -231,7 +212,8 @@ The SDK (`mcp`) is a base dependency (the API image mounts the hosted server); t
   steward's token also lists the steward's tools and recipes, so a trader and a steward each keep their own entry
   and token. A client's config holds only the URL and the token; the server enforces the rest. The endpoint accepts
   only the origin's own host in `Host`, so a client on one machine uses the origin's host exactly (`localhost`, not
-  `127.0.0.1`, when the origin is `http://localhost:<port>`).
+  `127.0.0.1`, when the origin is `http://localhost:<port>`). Any other `Host` answers 421 with a JSON body that
+  names the origin and the connector URL (`error: invalid_host`), and the API logs the refused host.
 - **Claude Code.** `claude mcp add --transport http <name> <url> --header "Authorization: Bearer <token>"` adds the
   URL. `.claude/agents/builder.md` denies builder agents the name `alphadeck-prod`, so a hosted entry for prod takes
   that name; an entry with another name is not covered by the deny. Other MCP clients take the same URL and header,

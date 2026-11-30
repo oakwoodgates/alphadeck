@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime
+from fractions import Fraction
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -71,7 +72,8 @@ def _text(name: str) -> str:
 
 def test_genmabs_one_tenth_is_read_as_one_today_and_the_audit_says_HIGH():
     m = ann._COVER_INSTRUCTION_RE.search(GMAB)
-    assert ann._detect_ads_ratio(GMAB, m.start(), False, CFG)[:2] == ("known", 1)  # the defect
+    r = ann._detect_ads_ratio(GMAB, m.start(), False, CFG, date(2025, 12, 31))
+    assert (r.status, r.ratio) == ("known", Fraction(1, 10))  # the defect (read as 1), fixed by W4
     f = au.ads_one_findings(GMAB, has_f6=False)
     assert f.check == "ads-one-unproven" and f.severity == au.HIGH
     assert "a fraction word" in f.detail and "one-tenth of one ordinary share" in f.detail
@@ -79,7 +81,11 @@ def test_genmabs_one_tenth_is_read_as_one_today_and_the_audit_says_HIGH():
 
 def test_lghls_ratio_change_is_read_from_the_table_row_and_the_audit_says_HIGH():
     m = ann._COVER_INSTRUCTION_RE.search(LGHL)
-    assert ann._detect_ads_ratio(LGHL, m.start(), False, CFG)[:2] == ("known", 1)  # the defect
+    r = ann._detect_ads_ratio(LGHL, m.start(), False, CFG, date(2025, 12, 31))
+    # the defect (read as 1): W4 withholds it — this cut quote states no shares noun after (32,500), so its change
+    # cannot be ordered or dated, and an unreadable change never leaves the stale row standing (the real 20-F reads
+    # 32,500: tests/ingest/test_ads_ratio.py)
+    assert (r.status, r.ratio) == ("unread", None)
     f = au.ads_one_findings(LGHL, has_f6=False)
     assert f.severity == au.HIGH
     assert "a ratio-change sentence" in f.detail and "thirty two thousand" in f.detail

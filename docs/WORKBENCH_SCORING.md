@@ -32,9 +32,12 @@ cutoff. How a filed value is parsed: [EXTRACTOR](EXTRACTOR.md). The shared share
 | runway | months at last quarter's pace: `cash_usd` over a third of `quarterly_burn_usd`, from the one picked value (`pick_current`); a burn of 0 or less reads the top pip | `fact_cash_burn` (platform value) |
 | catalysts | the count of live catalysts (`catalyst_conviction.liveness`, the call's own window) and their grade: none 0, one flip 1, one core 2, then the multi and dense counts | `fact_catalyst` |
 | dilution | the raw convertible overhang (`dilution_clock.overhang_pct`); the top bar reuses the risk veto's `dilution_overhang_severe_pct`; converts below the first bar read 0, no converts "—" | `fact_dilution` |
-| market cap (a figure, no pips) | the latest close times the picked share count, divided by a `known` ADS ratio and put on the close's split scale | `fact_price_eod`, `fact_shares_outstanding`, the split list |
+| market cap (a figure, no pips) | the latest close times the picked share count, divided by its ADS ratio (`domain.ads.ads_divisor`) and put on the close's split scale | `fact_price_eod`, `fact_shares_outstanding`, the split list |
 
-With one input missing, market cap shows the other with a note naming the gap; an `unread` ADS ratio withholds it;
+With one input missing, market cap shows the other with a note naming the gap. Every cap path reads the ADS ratio
+through `domain.ads.ads_divisor`: `unread`, a `known` row with no ratio above zero, a ratio change after the
+count's date that the split list does not carry as a live split, or a close before an ADR termination withholds
+it; a `known` ratio (a fraction allowed) divides the count; a terminated program counts 1:1;
 a split between the count's date and the close rescales the count (`tests/workbench/test_market_cap_split.py`).
 
 ## Cutoff rationale

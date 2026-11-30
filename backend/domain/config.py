@@ -1118,11 +1118,15 @@ class ExtractorConfig(DomainModel):
     # suppressed (recall #9 — a suppressed value is worse than a flagged one). QNTM's companyfacts
     # `dei` claims 12 shares against a cover of 3,887,729. PROPOSED dial (spec §9), not a measured fact.
     annual_implausible_floor_shares: float = 1_000.0
-    # The ADS-ratio absurdity ceiling (spec §10.3): a parsed ratio above this is treated as UNREAD
-    # (suppress), never applied. Real ratios in the measured universe run 1..120; deep-discount ADRs
-    # can genuinely reach several hundred (a 400:1 was measured mid-conflict), so the ceiling sits an
-    # order above the observed range rather than hugging it.
+    # The ADS-ratio absurdity bound (spec §10.3): a parsed ratio above this is read only when its words AND its
+    # digits state it and agree ("thirty two thousand and five hundred (32,500)", LGHL's 2025-11-26 change, W4);
+    # otherwise it is UNREAD (suppress), never applied. Real ratios in the measured universe run 1..120, a few
+    # several hundred (BLRX 600), LGHL 32,500 after three changes.
     annual_ads_ratio_max: int = 1000
+    # ...and nothing above this hard ceiling, or below this floor (an ADS of a thousandth of a share), is read at
+    # all (W4: Genmab's ADS is one-tenth of one ordinary share, 0.1).
+    annual_ads_ratio_ceiling: int = 100_000
+    annual_ads_ratio_floor: float = 0.001
     # The annual share-count rule (the extractor plan's PR 5, ``domain.platform_values.annual_shares_auto_eligible``):
     # the machine writer APPLIES an annual-cover count whose only flags are the annual ones (`annual-cover`,
     # `stale-cover`) when its own as-of date is at most this many days before today (market clock); an older one

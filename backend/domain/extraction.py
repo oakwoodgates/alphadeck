@@ -143,6 +143,8 @@ class ExtractedFact(DomainModel):
     #             period: the filing's own inline-XBRL rows at the period end are read beside it, CEG's Q3)
     #           | "ytd-derived-across-filings" (no earlier year to date of the same start: one of the same tag
     #             starting a few days off is subtracted and the quarter offered, FUBO's 52/53-week 10-K)
+    #           | "ytd-derived-across-tags" (a continuing-operations year to date minus the plain total's year to date
+    #             of the same start, offered only when no discontinued component exists and the tags agree: W6)
     #           | "no-companyfacts" | "no-cashflow-column" | "no-cash-instant"  (missing-data: value None)
     # annual cash (``annual-statements``, always FLAG; PR 4 adds the last six):
     #           "annual-statements" | "unit-scale-unread" | "column-ambiguous" | "stale-runway"
@@ -180,6 +182,13 @@ class ExtractedFact(DomainModel):
     # 10-Q candidate). Rides the ratify body into ``fact_shares_outstanding`` as derivation metadata.
     ads_ratio: int | None = None
     ads_ratio_status: str | None = None
+    # W4 (migration 0222): the ratio EXACT (``ads_shares_per_ads``: ordinary shares per ADS IN FORCE ON THE COUNT'S
+    # DATE, a fraction allowed — Genmab 0.1; ``ads_ratio`` above is set only when it is a whole number >= 1), and
+    # ``ads_ratio_changes_on`` = the effective date of a ratio change the filing states AFTER the count's date
+    # (status "known") or of the ADR termination (status "terminated": the program ended, the count prices 1:1
+    # against the ordinary line from that day). The cap reads both through ``domain.ads.ads_divisor``.
+    ads_shares_per_ads: float | None = None
+    ads_ratio_changes_on: date | None = None
     # THE BURN PACE (V2 extractor correctness PR 3; operator decision D3, ``domain.burn_pace``) — cash_burn, the
     # quarterly path only. ``ytd_quarterly_burn_usd`` = the year to date ending on the burn's end, scaled to one
     # quarter (burn sign: positive = burning); ``ytd_burn_days`` its span. None when there is no separate year to

@@ -2,18 +2,31 @@ import { useState } from "react";
 
 import type { PlatformCandidateOut, PlatformCorrectIn, PlatformFactType } from "../api/hooks";
 import { cashSymbol, labelCurrency, storedCurrency } from "../components/currency";
+import { FILING_NOT_ON_FILE_WORDS, filingWords } from "./factWords";
 
-// The steward's "Correct" form: the value they type, the filing it comes from, and its date. It starts from the
-// candidate (when one waits), the value shown, or an undone correction's set-aside version ("Correct again"), and
-// refuses to send a blank value, a blank filing URL or a blank date. The server judges the rest (a date older than
-// the value shown is refused with its own sentence, shown beside the form by the block). A cash/burn value also
-// takes its statement currency (an ISO code, e.g. CNY; blank = not recorded, never assumed USD) and the part of the
-// cash that is short-term investments (blank = no split recorded; never negative, never above the cash).
+// The steward's "Fix" form (S15: the button reads "Fix…", never "Correct…", which read as "mark as correct"; the
+// route and the decision's action key stay `correct`): the value they type, the filing it comes from, and the date
+// the filing states the value as of. It starts from the candidate (when one waits), the value shown, or an undone
+// fix's set-aside version ("Fix again"), and refuses to send a blank value, a blank filing URL or a blank date. The
+// server judges the rest (a date older than the value shown is refused with its own sentence, shown beside the form
+// by the block). A cash/burn value also takes its statement currency (an ISO code, e.g. CNY; blank = not recorded,
+// never assumed USD) and the part of the cash that is short-term investments (blank = no split recorded; never
+// negative, never above the cash).
+//
+// S14: the date is the value's AS-OF date (a cover's "As of November 02, 2026"), not the filing date. A share count
+// shows the filing beside it when one is known (the prefilled candidate's or value's acceptance), else that none is
+// on file: the server then dates the count by a filing on file that states it on that date, or by the save.
+//
+// A share count's ADS ratio is the ordinary shares per ADS ON THE COUNT'S DATE, a fraction allowed (0.1 = an ADS
+// of one-tenth of a share); its date is a ratio change after the count (with "known") or the day the ADR
+// program ended ("terminated", required).
 
 export interface CorrectInit {
   shares: string;
-  adsStatus: "" | "known" | "unread";
+  adsStatus: AdsStatus;
   adsRatio: string;
+  /** A ratio change after the count's date (known) or the ADR termination (terminated); blank = none. */
+  adsChangesOn?: string;
   cash: string;
   burn: string;
   sourceRef: string;
@@ -22,20 +35,25 @@ export interface CorrectInit {
   candidateId?: string;
   /** The label the figures are shown in before a code is typed ("?" for an unread currency, null = "$"). */
   currency?: string | null;
-  /** The ISO code the correction states (blank = not recorded). */
+  /** The ISO code the fix states (blank = not recorded). */
   currencyCode?: string;
   /** The short-term-investment part of the cash (blank = no split recorded). */
   investments?: string;
+  /** Display only, never sent: the filing the prefilled share count was found in (its accession and acceptance). */
+  filingAccession?: string | null;
+  filingAccepted?: string | null;
 }
 
 const str = (n: number | null | undefined) => (n == null ? "" : String(n));
-const adsStatusOf = (s: string | null | undefined): "" | "known" | "unread" =>
-  s === "known" || s === "unread" ? s : "";
+type AdsStatus = "" | "known" | "unread" | "terminated";
+const adsStatusOf = (s: string | null | undefined): AdsStatus =>
+  s === "known" || s === "unread" || s === "terminated" ? s : "";
 
 export const blankInit: CorrectInit = {
   shares: "",
   adsStatus: "",
   adsRatio: "",
+  adsChangesOn: "",
   cash: "",
   burn: "",
   sourceRef: "",
@@ -43,12 +61,13 @@ export const blankInit: CorrectInit = {
   note: "",
 };
 
-/** Prefill from a stored candidate: its own values, filing and date; the correction closes it. */
+/** Prefill from a stored candidate: its own values, filing and date; the fix closes it. */
 export function initFromCandidate(c: PlatformCandidateOut): CorrectInit {
   return {
     shares: str(c.shares),
     adsStatus: adsStatusOf(c.ads_ratio_status),
     adsRatio: str(c.ads_ratio),
+    adsChangesOn: c.ads_ratio_changes_on ?? "",
     cash: str(c.cash_usd),
     burn: str(c.quarterly_burn_usd),
     sourceRef: c.source_ref ?? "",
@@ -58,6 +77,8 @@ export function initFromCandidate(c: PlatformCandidateOut): CorrectInit {
     currency: labelCurrency(c.statement_currency, c.flags),
     currencyCode: c.statement_currency ?? "",
     investments: str(c.investments_usd),
+    filingAccession: c.filing_accession ?? null,
+    filingAccepted: c.filing_accepted ?? null,
   };
 }
 
@@ -66,6 +87,7 @@ export function initFromValue(v: {
   shares?: number | null;
   ads_ratio?: number | null;
   ads_ratio_status?: string | null;
+  ads_ratio_changes_on?: string | null;
   cash_usd?: number | null;
   quarterly_burn_usd?: number | null;
   currency?: string | null;
@@ -73,11 +95,14 @@ export function initFromValue(v: {
   source?: string | null;
   source_ref?: string | null;
   valid_from: string;
+  filing_accession?: string | null;
+  filing_accepted?: string | null;
 }): CorrectInit {
   return {
     shares: str(v.shares),
     adsStatus: adsStatusOf(v.ads_ratio_status),
     adsRatio: str(v.ads_ratio),
+    adsChangesOn: v.ads_ratio_changes_on ?? "",
     cash: str(v.cash_usd),
     burn: str(v.quarterly_burn_usd),
     sourceRef: v.source_ref ?? "",
@@ -86,6 +111,8 @@ export function initFromValue(v: {
     currency: storedCurrency(v),
     currencyCode: v.currency ?? "",
     investments: str(v.investments_usd),
+    filingAccession: v.filing_accession ?? null,
+    filingAccepted: v.filing_accepted ?? null,
   };
 }
 
@@ -107,12 +134,18 @@ export function correctBody(factType: PlatformFactType, f: CorrectInit): Platfor
   };
   if (factType === "shares_outstanding") {
     if (!isNum(f.shares)) return null;
-    if (f.adsStatus === "known" && !isNum(f.adsRatio)) return null;
+    if (f.adsStatus === "known" && !(isNum(f.adsRatio) && Number(f.adsRatio) > 0)) return null;
+    const changesOn = (f.adsChangesOn ?? "").trim();
+    if (f.adsStatus === "terminated" && !changesOn) return null;
     return {
       fact_type: "shares_outstanding",
       shares: Number(f.shares),
       ...(f.adsStatus === "known" ? { ads_ratio: Number(f.adsRatio), ads_ratio_status: "known" as const } : {}),
       ...(f.adsStatus === "unread" ? { ads_ratio_status: "unread" as const } : {}),
+      ...(f.adsStatus === "terminated" ? { ads_ratio_status: "terminated" as const } : {}),
+      ...((f.adsStatus === "known" || f.adsStatus === "terminated") && changesOn
+        ? { ads_ratio_changes_on: changesOn }
+        : {}),
       ...common,
     };
   }
@@ -169,12 +202,26 @@ export function CorrectForm({
               <option value="">not an ADS</option>
               <option value="known">known</option>
               <option value="unread">unread</option>
+              <option value="terminated">ADR program ended</option>
             </select>
           </label>
           {f.adsStatus === "known" && (
             <label className="cf-field">
               ADS ratio
-              <input type="number" step="any" value={f.adsRatio} onChange={(e) => set("adsRatio", e.target.value)} />
+              <input
+                type="number"
+                step="any"
+                min={0}
+                placeholder="ordinary shares per ADS; 0.1 = one-tenth of a share"
+                value={f.adsRatio}
+                onChange={(e) => set("adsRatio", e.target.value)}
+              />
+            </label>
+          )}
+          {(f.adsStatus === "known" || f.adsStatus === "terminated") && (
+            <label className="cf-field">
+              {f.adsStatus === "terminated" ? "ADR program ended on" : "Ratio changes on (blank = no change after the count)"}
+              <input type="date" value={f.adsChangesOn ?? ""} onChange={(e) => set("adsChangesOn", e.target.value)} />
             </label>
           )}
         </>
@@ -216,16 +263,25 @@ export function CorrectForm({
         <input type="text" value={f.sourceRef} onChange={(e) => set("sourceRef", e.target.value)} />
       </label>
       <label className="cf-field">
-        Filing date
+        As of (the date the filing states)
         <input type="date" value={f.eventDate} onChange={(e) => set("eventDate", e.target.value)} />
       </label>
+      {factType === "shares_outstanding" && (
+        <div className="cf-field cf-quiet" data-testid="cf-form-filing">
+          Filing:{" "}
+          {/* the prefilled filing dates only the prefilled count on the prefilled date */}
+          {(f.shares === init.shares && f.eventDate === init.eventDate
+            ? filingWords(init.filingAccession, init.filingAccepted)
+            : null) ?? FILING_NOT_ON_FILE_WORDS}
+        </div>
+      )}
       <label className="cf-field wide">
         Note (optional)
         <input type="text" value={f.note} onChange={(e) => set("note", e.target.value)} />
       </label>
       <div className="cf-row">
         <button type="submit" className="adm-minibtn primary" disabled={!body || busy}>
-          Save correction
+          Save fix
         </button>
         <button type="button" className="adm-minibtn adm-ghost" onClick={onCancel}>
           Cancel

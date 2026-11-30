@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from domain import ads
 from domain.data_flags import (
     BAR,
     FEED_STOPPED,
@@ -682,20 +683,28 @@ def market_cap_flag(
     if not shares:
         return None
     sh_date = _day(shares["valid_from"])
-    status = shares.get("ads_ratio_status")
-    ratio = shares.get("ads_ratio")
     groups = (MARKET_CAP,)
-    if last_bar is not None and (
-        status == "unread" or (status == "known" and not (ratio and float(ratio) >= 1))
-    ):
+    # the ADS ratio by THE one rule (W4, ``domain.ads.ads_divisor``): whatever withholds the cap flags it here
+    read = (
+        ads.ads_divisor(shares, [listed_from_row(r) for r in split_rows], last_bar)
+        if last_bar is not None
+        else None
+    )
+    if read is not None and read.withheld:
         return DataFlag(
             kind=MKTCAP_SHARES,
             level=KNOWN_WRONG,
             reason=(
                 "Market cap withheld: this name trades as an ADR, and the ordinary shares per ADS could not "
                 "be read from its filing, so the cap is not guessed at 1:1."
+                if read.kind == "unread"
+                else f"Market cap withheld: {read.reason}."
             ),
-            clears="Clears when a share count with a known ratio is ratified (Workbench).",
+            clears=(
+                "Clears when a share count with a known ratio is ratified (Workbench)."
+                if read.kind == "unread"
+                else "Clears when the split list carries the change (Splits) or the steward sets the count."
+            ),
             since=sh_date,
             affects=groups,
             columns=all_cells(groups),

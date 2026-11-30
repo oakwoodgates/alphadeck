@@ -66,8 +66,10 @@ fact_catalyst / fact_dilution  date       ``valid_from`` — the announcement da
                                           days too early (a record can appear after its action date);
                                           its work-period start only when the award carries no record
                                           date
-fact_shares_outstanding        published  F9 (2026-11): the ACCEPTANCE of the filing whose companyfacts cover
-                                          row carries the version's count on its date (``filing_accepted`` —
+fact_shares_outstanding        published  F9 (2026-11): the ACCEPTANCE of a filing that states the version's
+                                          count on its date — its companyfacts cover row, or (S13) the cited
+                                          filing's own inline cover (``ingest.shares.shares_publication``;
+                                          ``filing_accepted`` —
                                           on any version of the fact stating that same count and date: one
                                           publication), else the version's ``recorded_at`` (an operator-typed
                                           count counts from its ratification); then the RUNNING MAX over the

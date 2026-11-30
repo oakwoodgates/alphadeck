@@ -117,3 +117,12 @@ def test_the_prompt_names_every_panel_the_amendments_as_manual_and_the_follow_up
 
 def test_the_admin_triage_recipe_is_the_prompt_and_a_plain_principal_is_refused():
     assert check_the_gate(NAME, {}).startswith("Admin triage: ")
+
+
+def test_the_triage_maps_every_attention_line_or_says_none_exists():
+    text = prompt_file(NAME)
+    assert "master_refresh" in text and "NO tool, recipe or panel" in text
+    assert "price-feed-review" in text and "tape_crosscheck" in text and "missing_closes" in text
+    assert "attention, no tool maps it" in text
+    # a parked onboarding name is never stalled, and parked is not extra to queued and in_progress
+    assert 'never "stalled"' in text and "not extra" in text

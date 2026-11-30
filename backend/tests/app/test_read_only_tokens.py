@@ -170,6 +170,8 @@ def test_a_stewards_read_token_is_a_plain_user(ro, db):
     assert r.status_code == 403 and r.json() == {"detail": "stewards only"}
     me = _call("GET", "/auth/me", token).json()
     assert me["role"] == "user" and me["token"]["scopes"] == ["read"]
+    # W8 M1: the account's own role still says "steward", so a client can tell why the Admin tools are hidden
+    assert me["account_role"] == "super_admin"
 
 
 def test_a_demoted_stewards_read_steward_token_reads_as_a_plain_user(ro, db):
@@ -179,6 +181,7 @@ def test_a_demoted_stewards_read_steward_token_reads_as_a_plain_user(ro, db):
     assert _call("GET", "/admin/status", token).json() == {"detail": "stewards only"}
     me = _call("GET", "/auth/me", token).json()
     assert me["role"] == "user" and me["token"]["scopes"] == ["read"]  # the ceiling, never a grant
+    assert me["account_role"] == "user"  # demoted: the account itself is no steward either
     assert _stored_scopes(db, token) == ["read", "steward"]  # the row is untouched
     auth.set_role(db, ro["s"], "super_admin")  # the inverse
     db.commit()
@@ -207,6 +210,7 @@ def test_a_full_stewards_token_keeps_the_full_role(ro, db):
     me = _call("GET", "/auth/me", token).json()
     assert me["role"] == "super_admin"
     assert me["token"] == {"principal": "token", "scopes": ["read", "steward"]}
+    assert me["account_role"] == "super_admin"
     assert _call("GET", "/account/tokens", token).status_code == 200
 
 

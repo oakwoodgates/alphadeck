@@ -33,7 +33,7 @@ export function fmtMoney(n: number, currency?: string | null): string {
 type Valued = Pick<
   PlatformAppliedValueOut,
   "shares" | "ads_ratio" | "ads_ratio_status" | "cash_usd" | "quarterly_burn_usd" | "investments_usd"
->;
+> & { ads_ratio_changes_on?: string | null };
 
 /** The value in words: "52,113,000 shares", "ADS ratio 2", "$890,000,000 cash, quarterly burn $314,678,000"; a
  *  stored investment part adds "(of which short-term investments $X)" after the cash (none recorded: no split). */
@@ -45,8 +45,12 @@ export function valueWords(
   if (factType === "shares_outstanding") {
     if (v.shares == null) return "no share count";
     let out = `${fmtInt(v.shares)} shares`;
-    if (v.ads_ratio_status === "known" && v.ads_ratio != null) out += `, ADS ratio ${v.ads_ratio}`;
-    else if (v.ads_ratio_status === "unread") out += ", ADS ratio unread";
+    if (v.ads_ratio_status === "known" && v.ads_ratio != null) {
+      out += `, ADS ratio ${v.ads_ratio}`;
+      if (v.ads_ratio_changes_on) out += ` (changes on ${v.ads_ratio_changes_on})`;
+    } else if (v.ads_ratio_status === "unread") out += ", ADS ratio unread";
+    else if (v.ads_ratio_status === "terminated")
+      out += `, ADR program ended${v.ads_ratio_changes_on ? ` on ${v.ads_ratio_changes_on}` : ""}`;
     return out;
   }
   const parts: string[] = [];
@@ -132,6 +136,49 @@ export function setWords(ratifiedBy: string | null | undefined, recordedAt: stri
   return `${whoWords(ratifiedBy)} on ${day(recordedAt)}`;
 }
 
+/** An instant as SEC's clock reads it: "2026-11-09 23:59 ET" (Eastern time, 24-hour). */
+export function etWhen(instant: string): string {
+  const d = new Date(instant);
+  if (Number.isNaN(d.getTime())) return instant;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")} ET`;
+}
+
+/** The filing a share count was found in, as the Fix form shows it beside the as-of date: "accepted 2026-11-09 23:59
+ *  ET · 0001868275-26-000119", or null when no filing on file states the count on its date. */
+export function filingWords(
+  accession: string | null | undefined,
+  accepted: string | null | undefined,
+): string | null {
+  if (!accepted) return null;
+  return `accepted ${etWhen(accepted)}${accession ? ` · ${accession}` : ""}`;
+}
+
+export const FILING_NOT_ON_FILE_WORDS =
+  "not on file: the value counts from when you save it, unless a filing on file states this count on this date";
+
+/** When a stored SHARE COUNT counts from on history views (S13, invariant #1): its filing's acceptance, or the save.
+ *  Cash and burn always counts from the save, so it says nothing (a line true of every row is noise). */
+export function countsFromWords(
+  factType: string,
+  x: Pick<PlatformAppliedValueOut, "filing_accession" | "filing_accepted">,
+): string | null {
+  if (factType !== "shares_outstanding") return null;
+  if (x.filing_accepted) {
+    return `counts from ${etWhen(x.filing_accepted)}${x.filing_accession ? ` (filing ${x.filing_accession})` : ""}`;
+  }
+  return "counts from when it was saved (no filing on file states this count on this date)";
+}
+
 /** The flag that says a clean value was held back because the company is pinned. */
 export const PINNED_FLAG = "pinned";
 export const PINNED_HELD_WORDS =
@@ -162,7 +209,7 @@ export function undoOf(d: PlatformDecisionOut, all: PlatformDecisionOut[]): Plat
 
 const ACTION_PAST: Record<string, string> = {
   approve: "Approved",
-  correct: "Corrected",
+  correct: "Fixed", // the action key stays `correct` (the wire); the page calls it Fix (S15)
   dismiss: "Dismissed",
   undo: "Undid",
 };
@@ -189,7 +236,7 @@ export function offersValue(c: PlatformCandidateOut): boolean {
   return c.cash_usd != null && c.quarterly_burn_usd != null;
 }
 
-export const NO_VALUE_OFFERED_WORDS = "No value offered: enter one with Correct…";
+export const NO_VALUE_OFFERED_WORDS = "No value offered: enter one with Fix…";
 
 /** The candidate in the extractor's shape, for the explain route (which explains only a FLAG). `value` is the
  *  share count; the stored candidate's own basis rides as `source` ("extractor" when none was stored). */
@@ -300,15 +347,16 @@ export function paceWords(
 export const FLAGS_HEADING = "Flags from users";
 export const KEPT_NOTE_HINT = "The user reads this note.";
 export const KEPT_NOTE_REQUIRED = "Closing a flag as kept needs a note for the user.";
-export const FIXED_NEEDS_CORRECTION = "Correct the value first, then close the flag as fixed.";
-export const LINKED_UNDONE_WORDS = "linked correction since undone";
+export const FIXED_NEEDS_CORRECTION = "Fix the value first, then close the flag as fixed.";
+export const LINKED_UNDONE_WORDS = "linked fix since undone";
 
 /** The queue row's mark: a count only, never whose or what note. */
 export function flagCountWords(n: number): string {
   return n === 1 ? "1 flag from a user" : `${n} flags from users`;
 }
 
-/** The newest STANDING approve or correct of a value, from its decisions (newest first): what a "fixed" close names. */
+/** The newest STANDING approve or fix (action `correct`) of a value, from its decisions (newest first): what a "fixed"
+ *  close names. */
 export function fixingDecision(decisions: PlatformDecisionOut[]): PlatformDecisionOut | undefined {
   return decisions.find((d) => (d.action === "approve" || d.action === "correct") && !d.undone);
 }
