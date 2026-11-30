@@ -13,6 +13,7 @@ free, the machine writer, exactly one attempt row. Nothing here is a call input.
     python -m pipeline.extract_values --apply --max-names 200 --budget-s 1800 --ticker OKLO --ticker LEU
     python -m pipeline.extract_values --rescan awaiting          # DRY RUN of the rescan (W1-R, below)
     python -m pipeline.extract_values --rescan awaiting --apply [--since 2026-11-27T15:04:05+00:00]
+    python -m pipeline.extract_values --rescan annual            # DRY RUN of the annual rescan (steward W3)
 
 THE DRY RUN (the default) reads the work list and the EDGAR cache ON DISK, nothing else: it builds no client,
 makes no SEC request, opens its database session read-only and writes no file. Per company and in total it says
@@ -56,6 +57,12 @@ every decision standing: an identical candidate writes nothing, a steward's valu
 ``--since`` (a company with a ``done`` attempt at or after that instant is skipped); a stopped or bounded rescan
 prints the instant to pass.
 
+THE ANNUAL RESCAN (steward W3), ``--rescan annual``: ``platform_values.extraction.annual_rescan_list``, every
+company on a live card whose newest periodic filing is a 20-F or 40-F, the share count only. It re-reads each cover
+with its counts' own dates and the newest tagged 6-K (two or three more requests each, in the plan). The steward's
+approvals stand: a newer count arrives as a candidate beside the value (pending), never over it. The dry run lists
+each company with its tagged 6-K and the request bound; everything else is the rescan's.
+
 DECISION B4 (tightened 2026-11-15). The nightly leg and the onboarding step take no never-extracted company until
 a backfill has EXTRACTED at least one company: a ``backfill`` attempt with status ``done`` (applied, a candidate
 recorded, or nothing found; ``backfill_applied``). Failed (a cache-only ``not cached`` error included), busy and
@@ -92,6 +99,7 @@ from ingest.edgar.client import (
 )
 from ingest.edgar.companyfacts_gate import companyfacts_due
 from ingest.edgar.extract import _newer, _takes_annual_path
+from ingest.edgar.interim_6k import newest_tagged_6k
 from ingest.edgar.submissions import filings_of
 from pipeline.extraction_run_log import write_extraction_run
 from pipeline.onboarding import window_bounds
@@ -107,6 +115,7 @@ from platform_values.extraction import (
     ExtractionRun,
     RescanList,
     WorkItem,
+    annual_rescan_list,
     backfill_applied,
     extractable,
     rescan_list,
@@ -119,8 +128,9 @@ NAME = "extract-values"
 RUN_KIND = "backfill"
 EXIT_FAILED = 1
 EXIT_USAGE = 2
-# ``--rescan`` modes (W1-R): ``awaiting`` = the steward's queue.
-RESCAN_MODES: tuple[str, ...] = ("awaiting",)
+# ``--rescan`` modes: ``awaiting`` = the steward's queue (W1-R); ``annual`` = every annual-path company, share count
+# only (steward W3: the dated covers and the tagged 6-Ks, the 42 year-end approvals rechecked).
+RESCAN_MODES: tuple[str, ...] = ("awaiting", "annual")
 # Companies the rescan's dry run names as left out for a standing decision (the rest are counted).
 _NAMED_MAX = 30
 
@@ -132,6 +142,8 @@ CANNOT_KNOW: tuple[str, ...] = (
     "the exact bytes of a document not on disk (the index's size is the whole filing's, an upper bound) and of an "
     "index or companyfacts refresh (estimated from the cached copy)",
     "for an annual filer, whether its statements are in the primary document or an exhibit (the exhibit bound)",
+    "for a tagged 6-K, which of its documents tags the share counts (up to interim_scan_max), and whether the annual "
+    "cover's own later-dated count makes the 6-K unneeded",
     "for a company whose index is not cached, which documents it needs at all",
     "SEC throttling (429 pauses) and how much of the one global SEC budget the Workbench's lane takes meanwhile",
     "the CPU time per company (parsing): the time shown is a floor from the request rate alone",
@@ -358,6 +370,26 @@ def plan_company(item: WorkItem, *, cache_dir: Path, now: datetime) -> CompanyPl
     base.docs.append(_doc_plan(cache_dir, subs, form, row))
     base.docs.append(_companyfacts_plan(cache_dir, cik, subs, now_ts))
     base.extra_max = exhibit_bound()
+    # a tagged 6-K newer than the annual filing's period (steward W3, ``ingest.edgar.interim_6k``): its index headers,
+    # then up to ``interim_scan_max`` documents (an upper bound: a later-dated cover count can make it unneeded)
+    try:
+        period = date.fromisoformat(row.get("report_date") or row["filed"])
+    except ValueError:
+        period = None
+    six_k = newest_tagged_6k(dict(subs), after=period) if period is not None else None
+    if six_k is not None:
+        headers = f"forms/{six_k.accession}/{six_k.accession}-index-headers.html"
+        base.filing += f" + tagged 6-K {six_k.accession}"
+        base.docs.append(
+            DocPlan(
+                key=headers,
+                kind="document",
+                label=f"6-K index headers {six_k.accession}",
+                on_disk=(cache_dir / headers).exists(),
+                bytes_on_disk=_size(cache_dir / headers),
+            )
+        )
+        base.extra_max += DEFAULT_EXTRACTOR_CONFIG.interim_scan_max
     return base
 
 
@@ -541,16 +573,22 @@ def _scope(
     return scoped, unknown, not_due
 
 
-def _rescan_left_out(rl: RescanList, since: datetime | None) -> str:
-    """What the rescan left out of the queue's companies, in one parenthesis."""
-    parts = [
-        f"{len(rl.decided):,} with a steward decision standing on the other value",
-        f"{rl.etf:,} ETF",
-        f"{rl.off_card:,} on no live card",
-    ]
+def _rescan_left_out(rl: RescanList, since: datetime | None, mode: str = "awaiting") -> str:
+    """What the rescan left out of its companies (the queue's, or the annual path's), in one parenthesis."""
+    parts = (
+        []
+        if mode == "annual"
+        else [f"{len(rl.decided):,} with a steward decision standing on the other value"]
+    )
+    parts += [f"{rl.etf:,} ETF", f"{rl.off_card:,} on no live card"]
     if since is not None:
         parts.append(f"{rl.done_since:,} re-extracted since {since.isoformat()}")
-    return f"the queue lists {rl.waiting:,} companies; left out: " + ", ".join(parts)
+    head = (
+        f"{rl.waiting:,} annual-path companies on a live card"
+        if mode == "annual"
+        else f"the queue lists {rl.waiting:,} companies"
+    )
+    return f"{head}; left out: " + ", ".join(parts)
 
 
 def _decided_line(rl: RescanList) -> str | None:
@@ -732,12 +770,15 @@ def _run(
         at = now()
         rl: RescanList | None = None
         if rescan:
-            rl = rescan_list(conn, now=at, since=since)
+            listing = annual_rescan_list if rescan == "annual" else rescan_list
+            rl = listing(conn, now=at, since=since)
             items = list(rl.items)
-            left_out = _rescan_left_out(rl, since)
+            left_out = _rescan_left_out(rl, since, rescan)
             not_listed = (
-                "is not rescanned (nothing of it waits for the steward, a steward decision stands on its other "
-                "value, or it was re-extracted since --since)"
+                "is not rescanned (not on the annual path, or it was re-extracted since --since)"
+                if rescan == "annual"
+                else "is not rescanned (nothing of it waits for the steward, a steward decision stands on its "
+                "other value, or it was re-extracted since --since)"
             )
         else:
             wl = work_list(conn, now=at, include_never=True)
@@ -958,7 +999,9 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="awaiting: re-extract every company with a candidate waiting for the steward (awaiting, or pending "
         "beside a value), whatever 'due' says; never an ETF, a company on no live card, or one with a steward "
-        "decision standing on its other value (still a dry run without --apply)",
+        "decision standing on its other value. annual: re-extract the share count of every annual-path company on "
+        "a live card (20-F / 40-F covers and newer tagged 6-Ks); a steward's value is never overwritten, a newer "
+        "count waits beside it (still a dry run without --apply)",
     )
     p.add_argument(
         "--since",

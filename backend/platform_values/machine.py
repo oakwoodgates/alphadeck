@@ -353,6 +353,7 @@ def record_extraction(
     cache_dir: Path | None = None,
     cik: str | int | None = None,
     today: date | None = None,
+    fact_types: tuple[FactType, ...] = FACT_TYPES,
 ) -> dict[FactType, MachineOutcome]:
     """Turn ``result`` (the deterministic extractor's, already fetched) into platform values for ``security_id``:
     a fact stamped ``auto``, a candidate, or nothing, per value type (the module docstring has the rules).
@@ -361,11 +362,12 @@ def record_extraction(
     what is on file under it, writes both types in ONE transaction with the company's change stamp, COMMITS, then
     releases. Any open transaction on ``conn`` is committed with it, so call it with none. A fault rolls back and
     re-raises. ``cache_dir`` / ``cik``: where to read a share count's filing acceptance (the EDGAR cache on disk;
-    ``cik`` defaults to the one in the filing URL). ``today`` defaults to today's market date.
+    ``cik`` defaults to the one in the filing URL). ``today`` defaults to today's market date. ``fact_types``: the
+    value types to write (both by default; the annual rescan writes the share count only, steward W3).
     """
     day = today or market_today()
     planned = [
-        plan(result, ft, cache_dir=cache_dir, cik=cik, today=day) for ft in FACT_TYPES
+        plan(result, ft, cache_dir=cache_dir, cik=cik, today=day) for ft in fact_types
     ]  # no database
     lock = acquire_company_lock(conn, security_id, wait_s=wait_s)
     with lock:  # released only after the commit below

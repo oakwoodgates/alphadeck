@@ -4,7 +4,8 @@
 CLI and the onboarding step are later PRs):
 
 - **The gate (pure).** ``inputs_key`` names exactly what the extractor reads: the company's CIK plus the newest
-  10-Q, 10-K, 20-F and 40-F (``PERIODIC_FORMS``, exact match, like ``ingest.edgar.submissions.filings_of``).
+  10-Q, 10-K, 20-F and 40-F (``PERIODIC_FORMS``, exact match, like ``ingest.edgar.submissions.filings_of``), and
+  the newest 6-K that carries XBRL (``TAGGED_6K``, steward W3).
   ``due`` decides from a company's attempts and its stored filing index whether it is due: ``never`` (no attempt),
   ``new_filing`` (a periodic filing newer than the ones its last attempt read, public for ``hold_h`` hours, so
   companyfacts has caught up), or ``retry`` (the last attempt failed fewer than ``retry_max`` times in a row on the
@@ -42,12 +43,13 @@ import psycopg
 
 from db.write_lock import CompanyLockBusy
 from domain.market_time import market_date_of, market_tz
-from domain.platform_values import FACT_TYPES, ValueState
+from domain.platform_values import FACT_TYPES, FactType, ValueState
 from domain.settings import get_settings
 from ingest import CacheMiss
 from ingest.edgar.acceptance import filing_date_bound, parse_filing_date, resolve_public_acceptance
 from ingest.edgar.client import CachedNotFound, InvalidBody
 from ingest.edgar.extract import extract_with_annual_fallback
+from ingest.edgar.filing_index import parse_is_xbrl
 from ingest.edgar.submissions import fetch_submissions, index_filings
 from platform_values.cards import card_counts
 from platform_values.machine import MachineOutcome, record_extraction
@@ -58,6 +60,11 @@ from repositories import platform_value_repo as value_repo
 # The forms the extractor chooses from (``ingest.edgar.extract``: the 10-Q / 10-K periodic path, else the 20-F /
 # 40-F annual path). Exact match: an amendment (10-Q/A) or a current report (8-K, 6-K) is never read.
 PERIODIC_FORMS: tuple[str, ...] = ("10-Q", "10-K", "20-F", "40-F")
+# A 6-K that carries XBRL (its tagged financial statements; steward W3, ``ingest.edgar.interim_6k``): it joins the
+# inputs key as a fifth form, so a newly filed one makes a foreign filer due. An untagged 6-K (a press release) never
+# does: the loaders below keep a 6-K only when its row says it is tagged.
+TAGGED_6K = "6-K"
+KEY_FORMS: tuple[str, ...] = (*PERIODIC_FORMS, TAGGED_6K)
 
 DueReason = Literal["never", "new_filing", "retry", "rescan"]
 AttemptStatus = Literal["done", "error", "busy", "skipped"]
@@ -108,7 +115,7 @@ def _norm_cik(cik: str | int | None) -> str:
 def _latest(filings: Iterable[PeriodicFiling]) -> dict[str, PeriodicFiling]:
     out: dict[str, PeriodicFiling] = {}
     for f in filings:
-        if f.form not in PERIODIC_FORMS:
+        if f.form not in KEY_FORMS:
             continue
         cur = out.get(f.form)
         if cur is None or f._order() > cur._order():
@@ -117,19 +124,22 @@ def _latest(filings: Iterable[PeriodicFiling]) -> dict[str, PeriodicFiling]:
 
 
 def inputs_key(cik: str | int | None, filings: Iterable[PeriodicFiling]) -> str:
-    """``"<cik>|10-Q:<acc>|10-K:<acc>|20-F:<acc>|40-F:<acc>"`` (an empty part when the company has none). Pure;
+    """``"<cik>|10-Q:<acc>|10-K:<acc>|20-F:<acc>|40-F:<acc>"`` (an empty part when the company has none), plus
+    ``"|6-K:<acc>"`` only when the company has a tagged 6-K (a key stored before steward W3 reads the same). Pure;
     the same answer from the stored filing index and from the submissions JSON."""
     latest = _latest(filings)
     parts = [
         f"{form}:{latest[form].accession if form in latest else ''}" for form in PERIODIC_FORMS
     ]
+    if TAGGED_6K in latest:
+        parts.append(f"{TAGGED_6K}:{latest[TAGGED_6K].accession}")
     return "|".join([_norm_cik(cik), *parts])
 
 
 def parse_inputs_key(key: str) -> tuple[str, dict[str, str]]:
     """``inputs_key``'s inverse: ``(cik, {form: accession or ""})``."""
     head, *parts = (key or "").split("|")
-    accs = dict.fromkeys(PERIODIC_FORMS, "")
+    accs = dict.fromkeys(KEY_FORMS, "")
     for part in parts:
         form, _, acc = part.partition(":")
         if form in accs:
@@ -174,7 +184,7 @@ def due(
     if attempts[0].status == "busy":
         return Due("retry", "busy")  # another writer held it: not a failure, take it next time
     ref = next(a for a in attempts if a.status != "busy")
-    public = [f for f in filings if f.form in PERIODIC_FORMS and f.public_at <= now]
+    public = [f for f in filings if f.form in KEY_FORMS and f.public_at <= now]
     ref_cik, _ = parse_inputs_key(ref.inputs_key)
     if _norm_cik(cik) != ref_cik:
         return Due("new_filing", "cik changed")
@@ -212,12 +222,14 @@ def filings_from_rows(rows: Iterable[Mapping]) -> list[PeriodicFiling]:
 
 
 def filings_from_submissions(submissions: Mapping[str, Any]) -> list[PeriodicFiling]:
-    """The periodic filings of a submissions JSON (``filings.recent``), with the trusted acceptance (the F7 rule,
-    request-free) or None. A row with no readable accession or filing date is skipped."""
+    """The periodic filings of a submissions JSON (``filings.recent``) and its tagged 6-Ks, with the trusted acceptance
+    (the F7 rule, request-free) or None. A row with no readable accession or filing date is skipped.
+    """
     out = []
     for r in index_filings(dict(submissions)):
         filed = parse_filing_date(r["filed"])
-        if r["form"] not in PERIODIC_FORMS or not r["accession"] or filed is None:
+        tagged = r["form"] == TAGGED_6K and parse_is_xbrl(r.get("is_xbrl")) is True
+        if (r["form"] not in PERIODIC_FORMS and not tagged) or not r["accession"] or filed is None:
             continue
         accepted = resolve_public_acceptance(r["accepted_raw"] or None, filed).at
         out.append(PeriodicFiling(r["form"], r["accession"], filed, accepted))
@@ -246,6 +258,8 @@ class WorkItem:
     reason: DueReason
     note: str
     inputs_key: str
+    # the value types the run writes for it (the annual rescan: the share count only, steward W3)
+    fact_types: tuple[FactType, ...] = FACT_TYPES
 
 
 @dataclass(frozen=True)
@@ -455,6 +469,72 @@ def rescan_list(
     return RescanList(items, len(ids), tuple(sorted(decided)), etf, off_card, done_since)
 
 
+# The annual path's forms: a company whose newest periodic filing is one of these is read from its 20-F / 40-F cover
+# (``ingest.edgar.extract._takes_annual_path``, judged here on the stored index).
+_ANNUAL_FORMS = frozenset({"20-F", "40-F"})
+
+
+def _annual_path(filings: Sequence[PeriodicFiling]) -> bool:
+    periodic = [f for f in filings if f.form in PERIODIC_FORMS]
+    if not periodic:
+        return False
+    return max(periodic, key=lambda f: f._order()).form in _ANNUAL_FORMS
+
+
+def annual_rescan_list(
+    conn: psycopg.Connection,
+    *,
+    now: datetime | None = None,
+    since: datetime | None = None,
+) -> RescanList:
+    """THE ANNUAL RESCAN (steward W3): every company on a live card whose newest periodic filing in the stored index
+    is a 20-F or 40-F (the annual path), re-extracted WHATEVER ``due`` SAYS, the share count only
+    (``WorkItem.fact_types``). It re-reads each annual cover with its own dates and the newest tagged 6-K. A
+    steward's decision is never overwritten: an identical candidate writes nothing, a newer one waits beside the
+    approved value (pending), a pinned company gets a ``pinned`` candidate. Cash and burn is not written, so no cash
+    decision is disturbed. Left out and counted: ETFs, and with ``since`` a company with a ``done`` attempt at or
+    after it (the resume). Order: the work list's. No network."""
+    at = now or datetime.now(timezone.utc)
+    companies = {c["security_id"]: c for c in repo.on_card_companies(conn)}
+    ids = list(companies)
+    filings = repo.periodic_filings(conn, ids)
+    annual = [sid for sid in ids if _annual_path(filings_from_rows(filings.get(sid, [])))]
+    counts = card_counts(conn, annual)
+    attempts = repo.latest_attempts(conn, annual, per_company=_ATTEMPTS_READ) if since else {}
+    items: list[WorkItem] = []
+    etf = off_card = done_since = 0
+    for sid in annual:
+        c, count = companies[sid], counts.get(sid)
+        if count is None:
+            off_card += 1
+            continue
+        if not extractable(c):
+            etf += 1
+            continue
+        if since is not None and any(
+            a["status"] == "done" and a["recorded_at"] >= since for a in attempts.get(sid, [])
+        ):
+            done_since += 1
+            continue
+        fs = filings_from_rows(filings.get(sid, []))
+        items.append(
+            WorkItem(
+                security_id=sid,
+                ticker=c["ticker"],
+                cik=c["cik"],
+                instrument_kind=c["instrument_kind"],
+                cards=count.cards,
+                pen_only=count.pen_only,
+                reason="rescan",
+                note="annual path, share count only",
+                inputs_key=inputs_key(c["cik"], [f for f in fs if f.public_at <= at]),
+                fact_types=("shares_outstanding",),
+            )
+        )
+    items.sort(key=lambda i: (i.pen_only, -i.cards, i.ticker or "", str(i.security_id)))
+    return RescanList(items, len(annual), (), etf, off_card, done_since)
+
+
 # --- the per-company step ------------------------------------------------------------------------------------------
 
 _ERROR_MAX = 200  # the table's check: one line, at most 200 characters
@@ -545,6 +625,7 @@ def extract_one(
             wait_s=wait_s,
             cache_dir=getattr(client, "cache_dir", None),
             cik=company.cik,
+            fact_types=company.fact_types,
         )
     except CompanyLockBusy:
         status, detail = "busy", "company busy"
@@ -857,6 +938,9 @@ def _finish(run: ExtractionRun, seconds: float) -> ExtractionRun:
 
 
 __all__ = [
+    "annual_rescan_list",
+    "KEY_FORMS",
+    "TAGGED_6K",
     "KILL_SWITCHED",
     "PERIODIC_FORMS",
     "AttemptResult",
