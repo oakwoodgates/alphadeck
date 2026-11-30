@@ -1,0 +1,400 @@
+"""Which share classes count, read from the filing's own words (steward W1; ``ingest.edgar.class_economics``).
+
+The operator's rule (2026-11-30): a company's share count is the classes that share in the listed company's earnings.
+Every case below is a real filing: the 10-Q fixtures in ``tests/fixtures/sec_extractor/inline/`` (cut-down raw
+documents; README there) and the annual cover cuts in ``tests/fixtures/sec_extractor/annual/steward-2026-11-30/``
+(cleaned text, verbatim; README there). Rule zero: a class the words do not decide gets no weight and the candidate
+no value; AUTO needs the weighted count and the company's own EPS share base to agree, and the base to tell the
+weighting apart from every other choice of classes.
+
+The new 10-Q fixtures are read through ``extract_facts`` with no companyfacts (``_NO_CF``): this exercises the filing's
+own inline cover, which is where the classes are tagged; each filing date is the submissions index's.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from domain.config import DEFAULT_EXTRACTOR_CONFIG
+from domain.extraction import ExtractedFact, Tier
+from ingest.edgar import class_economics as ce
+from ingest.edgar import extract as ex
+from ingest.edgar import inline_xbrl as ix
+from ingest.edgar.annual_shares import extract_annual_shares
+from ingest.edgar.converts import clean_filing_text
+
+_SEC = Path(__file__).resolve().parent.parent / "fixtures" / "sec_extractor"
+_INLINE = _SEC / "inline"
+_ANNUAL = _SEC / "annual" / "steward-2026-11-30"
+_NO_CF: dict = {"facts": {}}
+
+# (cik, accession, primary document, filed, period of report): the cached submissions index of each
+FILINGS: dict[str, tuple[int, str, str, str, str]] = {
+    "SPIR": (1816017, "0001628280-26-072823", "spir-20260930.htm", "2026-11-10", "2026-09-30"),
+    "STDN": (2086716, "0001628280-26-073090", "nucl-20260930.htm", "2026-11-12", "2026-09-30"),
+    "RSI": (1793659, "0001793659-26-000053", "rsi-20260930.htm", "2026-10-29", "2026-09-30"),
+    "GTBIF": (1795139, "0001193125-26-447252", "gtbif-20260930.htm", "2026-11-04", "2026-09-30"),
+    "TRLV": (1754195, "0001754195-26-000089", "tcnnf-20260930.htm", "2026-11-05", "2026-09-30"),
+    "CHTR": (1091667, "0001091667-26-000073", "chtr-20260930.htm", "2026-11-06", "2026-09-30"),
+    "FTRA": (
+        2131853,
+        "0001213900-26-115647",
+        "ea0310053-10q_future1.htm",
+        "2026-11-04",
+        "2026-09-30",
+    ),
+    "SAAQ": (
+        2091222,
+        "0001213900-26-119711",
+        "ea0310959-10q_space.htm",
+        "2026-11-13",
+        "2026-09-30",
+    ),
+}
+
+
+def _raw(t: str) -> str:
+    return (_INLINE / f"{t}-10q.htm").read_text(encoding="utf-8")
+
+
+def _url(t: str) -> str:
+    cik, acc, doc, _f, _p = FILINGS[t]
+    return f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc.replace('-', '')}/{doc}"
+
+
+def _shares(t: str) -> ExtractedFact:
+    _cik, _acc, _doc, filed, period = FILINGS[t]
+    raw = _raw(t)
+    text = clean_filing_text(raw)
+    pe = date.fromisoformat(period)
+    facts = ex.extract_facts(
+        _NO_CF,
+        text,
+        text,
+        tenq_ref=_url(t),
+        tenk_ref=_url(t),
+        tenq_date=pe,
+        tenk_date=pe,
+        tenq_raw=raw,
+        tenq_filed=date.fromisoformat(filed),
+    )
+    return next(f for f in facts if f.fact_type == "shares_outstanding")
+
+
+# --- the periodic path: every case ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "ticker, tier, value, flags",
+    [
+        # "Class B common stock has no economic rights": Class A alone, +0.24% from the EPS base, and the base picks
+        # it out (the raw sum is 3.2% off): applied. The steward's verified value.
+        ("SPIR", Tier.AUTO, 39_261_216, []),
+        # a SPAC's per-class EPS facts list the shares twice (S7): counted once, the base agrees exactly
+        ("FTRA", Tier.AUTO, 28_750_000, []),
+        ("SAAQ", Tier.AUTO, 31_311_667, []),
+        # Class A and B "share equally"; the quarter's IPO moves the weighted average (S23): no class claimed outside
+        ("STDN", Tier.FLAG, 157_830_205, ["dual-class", "eps-base-disagrees"]),
+        # Class V outside earnings by the words, but Class A (114.9M) and Class V (115.7M) are each within 2% of the
+        # 115.7M base: the base cannot confirm which class is in
+        ("RSI", Tier.FLAG, 114_931_862, ["dual-class", "class-weight-unconfirmed"]),
+        # multiple and super voting shares "exchangeable for 100 Subordinate Voting Shares" (S9): x100, never AUTO
+        ("GTBIF", Tier.FLAG, 219_310_022, ["dual-class", "class-weighted"]),
+        # Class B "convertible to Class A shares on a 100:1 basis" (the cover's own words)
+        ("TRLV", Tier.FLAG, 192_813_955, ["dual-class", "class-weighted"]),
+        # Class A, B and C "are identical except with respect to certain voting, transfer and conversion rights": the
+        # two single-share classes count, the base is 2.13% away
+        ("CHTR", Tier.FLAG, 114_454_222, ["dual-class", "eps-base-disagrees"]),
+    ],
+)
+def test_the_periodic_candidate_weighs_each_class_by_the_filings_words(ticker, tier, value, flags):
+    sh = _shares(ticker)
+    assert (sh.tier, sh.value, sh.flags) == (tier, value, flags)
+    assert "class-outside-eps" not in sh.flags
+    assert any(p.kind == "class-economics" for p in sh.located_passages)
+
+
+def test_spir_names_the_sentence_and_the_raw_sum():
+    sh = _shares("SPIR")
+    assert "Common Class B 1,169,753 x0" in sh.note
+    assert "Class B common stock has no economic rights" in sh.note
+    assert (
+        "Common Class A 39,261,216 x1 (the only class the filing does not place outside earnings)"
+        in sh.note
+    )
+    assert "The raw sum of the classes, 40,430,969, is not offered." in sh.note
+    assert "applied automatically" in sh.note
+    (p,) = [p for p in sh.located_passages if p.kind == "class-economics"]
+    assert "Class B common stock has no economic rights" in p.excerpt and p.source_ref == _url(
+        "SPIR"
+    )
+
+
+def test_gtbif_quotes_the_conversion_and_offers_the_as_converted_count():
+    """The steward's correction (2026-11-30): 198,084,922 + 25,561 x 100 + 186,690 x 100 = 219,310,022; the EPS base
+    218,624,002 agrees (0.31%), but a ratio is never AUTO in W1."""
+    sh = _shares("GTBIF")
+    assert "Multiple Converted Voting Shares 25,561 x100" in sh.note
+    assert "Super Voting Shares 186,690 x100" in sh.note
+    assert "exchangeable for 100 Subordinate Voting Shares" in sh.note
+    assert "The raw sum of the classes, 198,297,173, is not offered." in sh.note
+
+
+def test_rsi_says_why_the_base_cannot_confirm():
+    sh = _shares("RSI")
+    assert "but so is another choice of classes" in sh.note
+    assert "does not participate in the Company’s earnings" in sh.note
+
+
+def test_ftra_counts_the_spac_per_class_eps_once():
+    """S7: FTRA's EPS share base is tagged under redemption-status members AND class members (57.5M summed). The
+    tags pair exactly, so each is counted once (28.75M), and the per-class basic EPS ($0.07 each) is the weight-1
+    evidence."""
+    raw = _raw("FTRA")
+    cfg = DEFAULT_EXTRACTOR_CONFIG
+    eps = ix.eps_share_base(
+        raw, date(2026, 9, 30), cfg.quarterly_span_min_days, cfg.pace_ytd_max_days
+    )
+    assert eps is not None and eps.figure == 28_750_000
+    assert sorted(v for _, v in eps.doubled) == [5_750_000, 23_000_000]
+    sh = _shares("FTRA")
+    assert "the same for every class" in sh.note
+    assert "The per-class facts list the same shares twice" in sh.note
+
+
+def test_tem_eps_base_tagged_without_its_scale_is_named_not_read_as_a_class_outside():
+    """S8: TEM's EPS share base is tagged 181,311 (thousands, no ``scale``). The weighted count 182,401,637 is not a
+    sliver of it: the factor is named, never applied (one reading, not two)."""
+    from tests.ingest.test_extract_auto_cases import _shares as auto_shares
+
+    sh = auto_shares("TEM")
+    assert (sh.tier, sh.flags) == (Tier.FLAG, ["dual-class", "eps-base-unscaled"])
+    assert "is the weighted count over 1,000" in sh.note
+    assert "x1,000 = 181,311,000" in sh.note
+
+
+# --- the weighting itself: real sentences, direct inputs ----------------------------------------------------------
+
+
+def _w(text: str, *classes: ce.ShareClass, **kw) -> ce.Weighting:
+    return ce.weigh(classes, text, **kw)
+
+
+A = ce.ShareClass("Class A", 39_261_216, letter="A")
+B = ce.ShareClass("Class B", 1_169_753, letter="B")
+SPIR_ZERO = (
+    "Class B common stock has no economic rights, and therefore, has been excluded from the computation of basic "
+    "and diluted net loss per share."
+)
+
+
+def test_with_no_words_no_class_is_weighted():
+    """Rule zero: a class whose economics the text does not state is never weighted 1 by default."""
+    w = _w("", A, B)
+    assert w.figure is None
+    assert [c.how for c in w.classes] == ["unread", "unread"]
+    assert "raw sum of the classes 40,430,969, not offered" in ce.describe(w)
+
+
+def test_a_class_stated_outside_earnings_that_has_its_own_eps_count_is_a_conflict():
+    """Direct-input contract: SPIR's zero sentence beside a per-class EPS share count for Class B (``eps_classes``)
+    disagree, so nothing is offered."""
+    w = _w(SPIR_ZERO, A, B, eps_classes=frozenset({1}))
+    assert w.figure is None and w.conflict
+    assert [c.how for c in w.classes] == ["only", "conflict"]
+
+
+def test_a_class_named_with_units_is_not_the_stock_class():
+    """GLXY's 10-Q: "The GDH LP Class A Units and GDH LP Class B Units ranked pari passu to all distributions from GDH
+    LP." Units of the operating partnership are not the listed company's stock: no relation is read.
+    """
+    s = "The GDH LP Class A Units and GDH LP Class B Units ranked pari passu to all distributions from GDH LP."
+    assert [c.how for c in _w(s, A, B).classes] == ["unread", "unread"]
+
+
+def test_a_token_class_with_no_stated_economics_is_left_out_and_named():
+    """Operator default (2026-11-30): CHTR's cover counts (114,454,220 Class A, 1 Class B, 1 Class C) with no words
+    for the two single shares (a direct input: the text is only the Class A sentence) -> Class A alone, the tokens
+    named. At most ``token_class_max_shares`` and under ``token_class_max_fraction`` of the weighted total.
+    """
+    a = ce.ShareClass("Common Class A", 114_454_220, letter="A")
+    b = ce.ShareClass("Common Class B", 1, letter="B")
+    c = ce.ShareClass("Common Class C", 1, letter="C")
+    w = _w("", a, b, c)
+    assert w.figure == 114_454_220
+    assert [x.how for x in w.classes] == ["only", "token", "token"]
+    assert "left out (a token class whose economics the filing does not state)" in ce.describe(w)
+
+
+def test_a_fraction_of_the_economic_rights_is_applied():
+    """SES S.A.'s 20-F: "Each B-share has 40% of the economic rights of an A-share." """
+    a = ce.ShareClass("Class A shares", 371_457_600, letter="A")
+    b = ce.ShareClass("Class B shares", 185_728_800, letter="B")
+    w = _w("Each B-share has 40% of the economic rights of an A-share.", a, b)
+    assert [x.weight for x in w.classes] == [1.0, 0.4]
+    assert w.figure == 445_749_120 and w.ratio
+
+
+def test_n_shares_converting_into_one_is_a_fraction():
+    """Sportradar's 20-F: "Each ten shares of Class B ordinary shares are convertible at any time at the option of the
+    holder into one share of Class A ordinary shares." One Class B share is a tenth of a Class A share.
+    """
+    s = (
+        "Each ten shares of Class B ordinary shares are convertible at any time at the option of the holder into one "
+        "share of Class A ordinary shares."
+    )
+    a = ce.ShareClass("Class A ordinary shares", 221_390_294, letter="A")
+    b = ce.ShareClass("Class B ordinary shares", 903_670_701, letter="B")
+    assert [x.weight for x in _w(s, a, b).classes] == [1.0, 0.1]
+
+
+# --- the annual cover path ------------------------------------------------------------------------------------------
+
+
+def _annual(t: str, form: str = "20-F", notes: bool = False, report: date = date(2025, 12, 31)):
+    suffix = "40f" if form == "40-F" else "20f"
+    text = (_ANNUAL / f"{t}-{suffix}.txt").read_text(encoding="utf-8")
+    nt = (_ANNUAL / f"{t}-{suffix}-notes.txt").read_text(encoding="utf-8") if notes else None
+    (f,) = extract_annual_shares(
+        None,
+        text,
+        annual_ref=f"https://sec.gov/{t}",
+        annual_form=form,
+        report_date=report,
+        today=date(2026, 11, 30),
+        notes_text=nt,
+        notes_ref=f"https://sec.gov/{t}-notes" if notes else None,
+    )
+    assert f.tier is Tier.FLAG and f.source == "annual-cover"  # never AUTO on this path
+    return f
+
+
+@pytest.mark.parametrize(
+    "ticker, value, extra",
+    [
+        # LAES: 191,525,129 Ordinary Shares + 1,499,800 Class F Shares, each F "five times greater than any amount
+        # paid ... against each Ordinary Share" (it was the first class alone). Its 6-K count is W3's.
+        ("LAES", 199_024_129, ["class-weighted", "cover-unconfirmed"]),
+        # GRFS: Class A + Class B ("share pari passu"); the cover's issued count. This text fixture has no inline XBRL,
+        # so no statement confirms it (W2: the full document's statements give 680,575,312, test_cover_statements)
+        ("GRFS", 687_554_908, ["cover-unconfirmed"]),
+        # XNDU: Class A multiple + Class B subordinate voting shares "have the same rights and privileges except" votes
+        ("XNDU", 298_511_364, ["cover-unconfirmed"]),
+        # SGBAF: 371,457,600 A + 185,728,800 B x 0.4
+        ("SGBAF", 445_749_120, ["class-weighted", "cover-unconfirmed"]),
+        # SRAD: ten B convert into one A (weighted 311,757,364.1); the cover says it is "inclusive of ... treasury",
+        # so no value is offered (W2)
+        ("SRAD", None, ["class-weighted", "cover-unconfirmed", "cover-includes-nonoutstanding"]),
+        # TIGR: each Class B "is convertible into one Class A ordinary share"
+        ("TIGR", 2_845_490_043, ["cover-unconfirmed"]),
+    ],
+)
+def test_the_annual_cover_weighs_its_printed_classes(ticker, value, extra):
+    f = _annual(ticker)
+    assert f.value == value
+    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", *extra]
+    assert any(p.kind == "class-economics" for p in f.located_passages)
+
+
+def test_srad_is_still_weighed_though_its_cover_offers_no_value():
+    """W2 withholds SRAD's value for its treasury wording; the weighing is still shown for the steward."""
+    f = _annual("SRAD")
+    assert f.value is None
+    assert "Weighted count 311,757,364" in f.note
+    assert '"inclusive of Class A and Class B shares held in treasury"' in f.note
+
+
+@pytest.mark.parametrize(
+    "ticker, total, parts",
+    [
+        # "156,145,167 ordinary shares outstanding ... being the sum of 129,146,306 Class B ordinary shares ... and
+        # 26,998,861 Class A ordinary shares" (offered 312,290,334 before)
+        ("HSAI", 156_145_167, "129,146,306"),
+        # "16,874,089 ordinary shares issued and outstanding ... being the sum of 15,293,117 Class A Ordinary Shares,
+        # 1,580,972 Class B Ordinary Shares, and 17,352,363 Warrants" (the warrants never a class)
+        ("PRE", 16_874_089, "15,293,117"),
+        # "166,613,948 ordinary shares issued and outstanding, being the sum of (i) 31,613,948 Class A ordinary shares
+        # and (ii) 135,000,000 Class B ordinary shares": the steward's approved count
+        ("FUFU", 166_613_948, "31,613,948"),
+    ],
+)
+def test_a_printed_total_is_never_added_to_its_own_parts(ticker, total, parts):
+    """A printed count equal, exactly, to the sum of the others is their total: the parts are weighed (here each at
+    1, by the filing's words), the total kept beside them as a check."""
+    f = _annual(ticker)
+    assert f.value == total
+    # W2: these text cuts carry no inline XBRL, so no statement confirms the cover
+    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", "cover-unconfirmed"]
+    assert (
+        parts in f.note and f"their total, ordinary shares {total:,.0f}, not added again" in f.note
+    )
+
+
+def test_glas_reads_its_class_terms_from_the_40f_financial_statements():
+    """GLAS's 40-F cover document states no class's economics; its financial-statements exhibit says "Multiple Voting
+    Shares are not entitled to dividends and are not convertible": the subordinate, restricted and limited voting
+    shares alone, the sentence cited at the exhibit."""
+    without = _annual("GLAS", "40-F")
+    assert without.value is None and "class-economics-unread" in without.flags
+    f = _annual("GLAS", "40-F", notes=True)
+    assert f.value == 75_282_908
+    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", "cover-unconfirmed"]
+    assert any(
+        p.kind == "class-economics" and p.source_ref == "https://sec.gov/GLAS-notes"
+        for p in f.located_passages
+    )
+
+
+# --- the newest 10-K as a second source of class terms (the live wrapper) ------------------------------------------
+
+AMRC_Q = ("10-Q", "0001628280-26-072337", "amrc-20260930.htm", "2026-11-09", "2026-09-30")
+AMRC_K = ("10-K", "0001628280-26-013574", "amrc_20251231x10-k.htm", "2026-03-03", "2025-12-31")
+DELL_Q = ("10-Q", "0001571996-26-000046", "dell-20260731.htm", "2026-09-08", "2026-07-31")
+DELL_K = ("10-K", "0001571996-26-000008", "dell-20260130.htm", "2026-03-16", "2026-01-30")
+
+
+def _live(ticker: str, cik: int, q: tuple, k: tuple, k_fixture: str | None):
+    """``extract_for_security`` (values only, as background extraction runs it) over the cached submissions rows of
+    the 10-Q and the 10-K, the 10-Q fixture and, when given, the 10-K cut; returns (shares, documents read).
+    """
+    from tests.ingest.test_extract_auto_cases import _cf, _Client
+
+    docs = {
+        f"forms/{q[1]}/{q[2]}": (
+            _raw(ticker)
+            if ticker in FILINGS
+            else (_INLINE / f"{ticker}-10q.htm").read_text(encoding="utf-8")
+        )
+    }
+    if k_fixture:
+        docs[f"forms/{k[1]}/{k[2]}"] = (_INLINE / k_fixture).read_text(encoding="utf-8")
+    client = _Client(_cf("inline", ticker), [q, k], docs)
+    facts = ex.extract_for_security(client, cik, values_only=True)  # type: ignore[arg-type]
+    return next(f for f in facts if f.fact_type == "shares_outstanding"), client.read
+
+
+def test_a_10q_silent_on_class_terms_reads_them_from_the_newest_10k():
+    """AMRC's 10-Q states no class's economics; its 10-K (0001628280-26-013574) does. One more document is read, the
+    weights come from its sentences (cited at the 10-K's URL, named in the note), and the EPS share base confirms the
+    sum: applied, as before W1."""
+    sh, read = _live("AMRC", 1488139, AMRC_Q, AMRC_K, "AMRC-10k-classes.htm")
+    assert (sh.tier, sh.value, sh.flags) == (Tier.AUTO, 53_111_375, [])
+    assert read == [f"forms/{AMRC_Q[1]}/{AMRC_Q[2]}", f"forms/{AMRC_K[1]}/{AMRC_K[2]}"]
+    assert "newest annual report (10-K 0001628280-26-013574)" in sh.note
+    k_url = (
+        "https://www.sec.gov/Archives/edgar/data/1488139/000162828026013574/amrc_20251231x10-k.htm"
+    )
+    assert any(p.kind == "class-economics" and p.source_ref == k_url for p in sh.located_passages)
+
+
+def test_a_10q_that_states_its_class_terms_reads_no_10k():
+    """DELL's 10-Q says its classes "share equally in dividends declared or accumulated and have equal participation
+    rights in undistributed earnings": applied from the 10-Q alone, its 10-K never read (the fallback costs a document
+    only when the current filing is silent)."""
+    sh, read = _live("DELL", 1571996, DELL_Q, DELL_K, None)
+    assert (sh.tier, sh.value, sh.flags) == (Tier.AUTO, 635_812_750, [])
+    assert read == [f"forms/{DELL_Q[1]}/{DELL_Q[2]}"]
+    assert "newest annual report" not in sh.note

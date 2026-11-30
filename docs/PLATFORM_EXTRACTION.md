@@ -115,14 +115,13 @@ gives back the flagged offer (`tests/ingest/test_extract_auto_cases.py`).
 
 | Case | Dial (default) | AUTO when |
 |---|---|---|
-| Cover count | `cover_eps_tolerance` (0.02) | the cover tags its counts at one as-of date, on or after the period end and not after the filing date; every count is a plain class of common stock (no ADR line, preferred class, warrants, total beside its parts or class-less member beside classes; another registrant's count is set aside); the sum is within 2% of the same filing's EPS share base for the cited period |
+| Cover count | `cover_eps_tolerance` (0.02) | the cover tags its counts at one as-of date, on or after the period end and not after the filing date; every count is a plain class of common stock (no ADR line, preferred class, warrants, total beside its parts or class-less member beside classes; another registrant's count is set aside); every class is weighted 0 or 1 by the filing's own words ([PLATFORM_VALUES](PLATFORM_VALUES.md) "Which share classes count"); the weighted count is within 2% of the same filing's EPS share base for the cited period, and the base tells that weighting apart from every other choice of whole classes |
 | Cash behind companyfacts | `cash_auto_companyfacts_behind` (on) | the figures are the registrant's own undimensioned facts and every cash check passes on them, the one-time check on the offered quarter's own reconciliation lines (a derived quarter's derived the same way) |
 | Debt-securities tags | `debt_securities_counted` (on) | `DebtSecuritiesCurrent` and `DebtSecuritiesNoncurrent` count like the other investment tags: per role the largest, never a sum |
 | Aggregate working capital | `operating_capital_routine` (on) | `IncreaseDecreaseInOperatingCapital` is routine working capital, never `possible-one-time` |
 
 - **Why the EPS share base:** an inline fact wraps the printed number, so the cover and its text are one reading;
-  the basic weighted-average count is the filing's independent one. Within the tolerance, a cover above the base is
-  not `class-outside-eps`. An applied count is dated by its cover, after the period-end candidate the same filing
+  the basic weighted-average count is the filing's independent one. An applied count is dated by its cover, after the period-end candidate the same filing
   queued, so that candidate stops waiting (`tests/platform_values/test_machine.py`).
 - **Cash two quarters behind:** the quarter needs the previous 10-Q's own year to date. `extract_for_security` reads
   that document (one more request, cache-first) only when `_needs_previous_quarter` says so. A check that cannot run,
