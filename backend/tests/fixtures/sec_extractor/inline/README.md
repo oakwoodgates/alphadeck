@@ -57,6 +57,8 @@ passage of the old reader excepted: its first anchor hit sits in the notes the c
 | CHTR | 0001091667-26-000073 | 2026-11-06 | 2026-09-30 | Class A, B and C "identical except" voting: the single B and C shares count; the base is 2.13% away |
 | FTRA | 0001213900-26-115647 | 2026-11-04 | 2026-09-30 | a SPAC's per-class EPS facts listed twice: counted once; equal per-class basic EPS: applied |
 | SAAQ | 0001213900-26-119711 | 2026-11-13 | 2026-09-30 | the founder shares "are identical to the Class A ordinary shares"; the doubled EPS facts counted once: applied |
+| IPFX | 0001213900-26-119683 | 2026-11-13 | 2026-09-30 | a sentence on "Class B-1 common stock of New Quantum Space" (the combined company) never weights the SPAC's own Class B (block appended from the full document); no value |
+| ARXS | 0001193125-26-437000 | 2026-10-29 | 2026-09-30 | a single convertible share entitled to dividends "on an as-converted basis": never a token; no value |
 
 `AMRC-10k-classes.htm` is AMRC's 10-K (0001628280-26-013574, filed 2026-03-03) cut to the block elements of the two
 sentences the class-economics reader quotes from it, verbatim, inside a bare `html` and `body`: the 10-K read as a

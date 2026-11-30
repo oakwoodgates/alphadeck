@@ -89,10 +89,9 @@ QUALIFIERS = (
     "limited",
     "nonvoting",
     "voting",
+    "convertible",
 )
-_QUAL_RE = (
-    r"(?:subordinate|multiple|super|proportionate|special|restricted|limited|non-?\s?voting|voting)"
-)
+_QUAL_RE = r"(?:subordinate|multiple|super|proportionate|special|restricted|limited|non-?\s?voting|voting|convertible)"
 _GENERIC_MEMBERS = frozenset({"CommonStockMember", "OrdinarySharesMember", "CommonSharesMember"})
 
 
@@ -198,13 +197,21 @@ _TAIL_QUAL = (
     + _QUAL_RE
     + r"|convertible|common|ordinary|capital))*(?:\s+(?:shares?|stock|stoc\s?k))?)"
 )
-_LETTER_RE = re.compile(r"\b(?:[Cc]lass|[Ss]eries)\s+([A-Z]\d?)\b" + _TAIL_QUAL)
+# "Class B-1" is its own class (B1), never "Class B" (IPFX's 10-Q names the post-combination company's B-1 shares)
+_LETTER_RE = re.compile(r"\b(?:[Cc]lass|[Ss]eries)\s+([A-Z](?:-?\d)?)\b" + _TAIL_QUAL)
 # "Class A, C and D Common Stock" (UHS): one mention per letter, grouped, so a statement about the list is about each
 _LETTER_LIST_RE = re.compile(
-    r"\b(?:[Cc]lass(?:es)?|[Ss]eries)\s+(?P<list>[A-Z]\d?(?:\s*,\s*[A-Z]\d?)*\s*,?\s*(?:and|or)\s+[A-Z]\d?)\b"
-    + _TAIL_QUAL
+    r"\b(?:[Cc]lass(?:es)?|[Ss]eries)\s+(?P<list>[A-Z](?:-?\d)?(?:\s*,\s*[A-Z](?:-?\d)?)*\s*,?\s*(?:and|or)\s+"
+    r"[A-Z](?:-?\d)?)\b" + _TAIL_QUAL
 )
-_LIST_LETTER_RE = re.compile(r"\b[A-Z]\d?\b")
+_LIST_LETTER_RE = re.compile(r"\b[A-Z](?:-?\d)?\b")
+# A class of another entity's stock: "... shares of Class B-1 common stock of New Quantum Space" (IPFX, a SPAC
+# describing the company after its combination), "of the combined company". Such a mention never names the
+# registrant's own class.
+_OTHER_ENTITY_RE = re.compile(
+    r"^(?:[^.;]|\.(?=\d)){0,80}?\bof\s+(?:New\s+[A-Z]|the\s+(?:combined|post-combination|surviving|target)\b)",
+    re.I,
+)
 _LETTER_SHARE_RE = re.compile(r"(?<![\w-])([A-Z]\d?)(?:-shares?\b|\s+shares\b)")
 _NAMED_RE = re.compile(
     r"\b((?:"
@@ -241,6 +248,9 @@ def _mentions(s: str, classes: tuple[ShareClass, ...]) -> list[_Mention]:
     def blocked(end: int) -> bool:
         return bool(_BLOCKER_RE.match(s[end : end + 30]))
 
+    def own(target: int, end: int) -> int:
+        return _FOREIGN if _OTHER_ENTITY_RE.match(s[end : end + 120]) else target
+
     for m in _LETTER_LIST_RE.finditer(s):
         taken.append(m.span())
         if blocked(m.end()):
@@ -248,7 +258,12 @@ def _mentions(s: str, classes: tuple[ShareClass, ...]) -> list[_Mention]:
         for x in _LIST_LETTER_RE.finditer(m.group("list")):
             at = m.start("list") + x.start()
             out.append(
-                _Mention(at, at + len(x.group(0)), letters.get(x.group(0), _FOREIGN), m.start())
+                _Mention(
+                    at,
+                    at + len(x.group(0)),
+                    own(letters.get(x.group(0).replace("-", ""), _FOREIGN), m.end()),
+                    m.start(),
+                )
             )
     for m in _LETTER_RE.finditer(s):
         if not free(*m.span()):
@@ -256,7 +271,11 @@ def _mentions(s: str, classes: tuple[ShareClass, ...]) -> list[_Mention]:
         taken.append(m.span())
         if blocked(m.end()):
             continue
-        out.append(_Mention(m.start(), m.end(), letters.get(m.group(1), _FOREIGN)))
+        out.append(
+            _Mention(
+                m.start(), m.end(), own(letters.get(m.group(1).replace("-", ""), _FOREIGN), m.end())
+            )
+        )
     for m in _LETTER_SHARE_RE.finditer(s):
         if m.group(1) in letters and free(*m.span()):
             taken.append(m.span())
@@ -471,9 +490,12 @@ def _ev(text: str, s: int, e: int, a0: int, a1: int, anchor: str) -> Evidence:
 
 def _read(
     text: str, classes: tuple[ShareClass, ...]
-) -> tuple[dict[int, list[Evidence]], list[_Edge]]:
-    """Every zero statement (by class) and every relation between two classes the text states."""
+) -> tuple[dict[int, list[Evidence]], list[_Edge], dict[int, list[Evidence]]]:
+    """Every zero statement (by class), every relation between two classes the text states, and the classes whose
+    terms a sentence states without a weight read from it (``stated``: "entitled to receive dividends ... on an
+    as-converted basis", a conversion into a number of shares the sentence does not give)."""
     zero: dict[int, list[Evidence]] = {}
+    stated: dict[int, list[Evidence]] = {}
     edges: list[_Edge] = []
     spans: set[tuple[int, int]] = set()
     trig = re.compile(
@@ -535,9 +557,21 @@ def _read(
                 if k and subj and ref and _FOREIGN not in (subj.target, ref.target):
                     ev = _ev(text, s, e, s + x.start(), s + x.end(), x.group(0))
                     edges.append(_Edge(subj.target, ref.target, k, "multiple", ev))
+        for a in _AS_CONVERTED_RE.finditer(sent):
+            for m in ms:
+                if m.target != _FOREIGN:
+                    stated.setdefault(m.target, []).append(
+                        _ev(text, s, e, s + a.start(), s + a.end(), a.group(0))
+                    )
         if not _UPC_RE.search(sent):
             for c in _CONVERT_RE.finditer(sent):
                 got = _conversion(sent, c, ms)
+                if got is None:
+                    subj = _before(ms, c.start())
+                    if subj is not None and subj.target != _FOREIGN:
+                        stated.setdefault(subj.target, []).append(
+                            _ev(text, s, e, s + c.start(), s + c.end(), c.group(0))
+                        )
                 if got is not None:
                     subj, ref, k = got
                     ev = _ev(text, s, e, s + c.start(), s + c.end(), c.group(0))
@@ -546,7 +580,7 @@ def _read(
                         for one in _members(ms, subj)
                         if one.target != _FOREIGN
                     )
-    return zero, [x for x in edges if x.a != x.b]
+    return zero, [x for x in edges if x.a != x.b], stated
 
 
 # The classes an equal statement is about: the run of classes named just before it in its clause, joined only by
@@ -687,7 +721,7 @@ def weigh(
     count of their own (a class stated outside earnings that has one is a conflict)."""
     cl = tuple(classes)
     n = len(cl)
-    zero, edges = _read(text, cl)
+    zero, edges, stated = _read(text, cl)
     if eps_per_share is not None and n >= 2:
         edges.extend(_Edge(i, 0, 1.0, "equal", eps_per_share) for i in range(1, n))
     conflict: dict[int, list[Evidence]] = {}
@@ -700,7 +734,11 @@ def weigh(
     tokens = {
         i
         for i, c in enumerate(cl)
-        if c.value <= cfg.token_class_max_shares and i not in zero and i not in touched
+        if c.value <= cfg.token_class_max_shares
+        and i not in zero
+        and i not in touched
+        and i
+        not in stated  # its terms are stated but give no weight: never a token (ARXS's convertible share)
     }
     nonzero = [i for i in range(n) if i not in zero and i not in tokens]
     weights: dict[int, float] = {}
@@ -709,6 +747,11 @@ def weigh(
     for x in edges:
         evid[x.a].append(x.ev)
         evid[x.b].append(x.ev)
+    for i, evs in stated.items():
+        if (
+            cl[i].value <= cfg.token_class_max_shares
+        ):  # shown only where it kept a class from being a token
+            evid[i].extend(evs)
     if not nonzero and not tokens:
         # every class stated outside earnings: no class is the unit, so nothing can be counted
         for i in zero:
@@ -841,6 +884,10 @@ def describe(w: Weighting) -> str:
         elif c.how == "conflict":
             quotes = "; ".join(_q(e) for e in c.evidence[:2])
             parts.append(f"{v}: the filing's readings disagree ({quotes})")
+        elif c.evidence:
+            parts.append(
+                f"{v}: its terms are stated without a weight that can be read ({_q(c.evidence[0])})"
+            )
         else:
             parts.append(
                 f"{v}: no sentence stating its share of earnings, dividends or liquidation was located"

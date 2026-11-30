@@ -53,6 +53,14 @@ FILINGS: dict[str, tuple[int, str, str, str, str]] = {
         "2026-11-13",
         "2026-09-30",
     ),
+    "IPFX": (
+        2102041,
+        "0001213900-26-119683",
+        "ea0311752-10q_inflection6.htm",
+        "2026-11-13",
+        "2026-09-30",
+    ),
+    "ARXS": (2093536, "0001193125-26-437000", "arxs-20260930.htm", "2026-10-29", "2026-09-30"),
 }
 
 
@@ -174,6 +182,41 @@ def test_tem_eps_base_tagged_without_its_scale_is_named_not_read_as_a_class_outs
     assert (sh.tier, sh.flags) == (Tier.FLAG, ["dual-class", "eps-base-unscaled"])
     assert "is the weighted count over 1,000" in sh.note
     assert "x1,000 = 181,311,000" in sh.note
+
+
+def test_another_entitys_class_never_decides_the_registrants():
+    """IPFX (a SPAC): "the paired non-economic voting shares of Class B-1 common stock of New Quantum Space" describes
+    the company after its combination. "Class B-1" is not the cover's Class B, and a class "of New ..." is another
+    entity's: its founder Class B is not weighted 0 (it was, offering Class A alone). The 10-Q states no class's
+    economics of its own, so no value; the raw sum 33,733,333 (the steward's count) is in the note.
+    """
+    sh = _shares("IPFX")
+    assert (sh.tier, sh.value, sh.flags) == (
+        Tier.FLAG,
+        None,
+        ["dual-class", "class-economics-unread"],
+    )
+    assert " x0 " not in sh.note
+    assert "raw sum of the classes 33,733,333, not offered" in sh.note
+
+
+def test_a_one_share_class_whose_terms_are_stated_is_never_a_token():
+    """ARXS: Class A and B "are identical, except with respect to voting" (each at 1), but its single convertible
+    share "is entitled to receive dividends, if any, on an as-converted basis" (into 1.25% of the fully diluted
+    shares): its terms are stated and give no weight, so it is not left out as a token (that offered 430,721,882)
+    and not counted at 1 either: no value, its sentence quoted."""
+    sh = _shares("ARXS")
+    assert (sh.tier, sh.value, sh.flags) == (
+        Tier.FLAG,
+        None,
+        ["dual-class", "class-economics-unread"],
+    )
+    assert (
+        "Convertible Common Stock 1: its terms are stated without a weight that can be read"
+        in sh.note
+    )
+    assert "on an as-converted basis" in sh.note
+    assert "Common Class A 90,045,099 x1" in sh.note
 
 
 # --- the weighting itself: real sentences, direct inputs ----------------------------------------------------------
