@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SharedFacts } from "../SharedFacts";
+import { SharedFacts, agedWords, flagPillLabel } from "../SharedFacts";
 
 // Shared facts on /admin/facts-flags over a mocked queue read: quiet single card when nothing waits (one calm line,
 // no list), separate `.adm-card` cards in order (Share count, User flags, Cash and burn) rendered only when non-empty
@@ -811,5 +811,20 @@ describe("SharedFacts: loading and error", () => {
     expect(screen.getByTestId("sf-error")).toBeInTheDocument();
     expect(screen.queryByText("Nothing awaits you")).toBeNull();
     expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
+  });
+});
+
+describe("SharedFacts: a share count shown past the age limit (steward W3)", () => {
+  it("says the value, its date, its age and the limit, and that it stays shown", () => {
+    const aged = {
+      value: { valid_from: "2025-05-30", shares: 10_000_000 },
+      age_days: 549,
+      limit_days: 548,
+    } as unknown as Parameters<typeof agedWords>[0];
+    expect(agedWords(aged, false)).toBe(
+      "10,000,000 shares, dated 2025-05-30, is 549 days old, past the 548-day limit; it stays shown until a newer count",
+    );
+    expect(agedWords(aged)).toMatch(/^share count: 10,000,000 shares/);
+    expect(flagPillLabel("past-age-limit")).toBe("past the age limit");
   });
 });

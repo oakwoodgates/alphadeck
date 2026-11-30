@@ -16,6 +16,9 @@ description: >-
 - **Label a deliberate recovery point.** Retention keeps only the newest unlabeled snapshots, and a labeled one
   is pruned once it is both old and outside the newest labeled set (`docs/CRON_SIDECAR.md`, "Backups"). Copy a
   point you need longer off the box.
+- **The boot gate counts complete snapshots, labeled or not.** A deploy's labeled dump a few minutes old spares the
+  boot a second dump; an empty, truncated or implausibly small file never counts. `python -m pipeline.backup
+  --newest` (dumps nothing) names the newest complete snapshot (`docs/CRON_SIDECAR.md`, "Backups").
 - Never restore while a nightly pass is running. Never print the ops token or the database password.
 - A dump taken before the running images' newest migrations needs the matching older images: retag them and
   start them with `up -d --no-build` before any newer backend boots against the restored database, because the

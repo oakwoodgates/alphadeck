@@ -13,16 +13,20 @@ No database, no network.
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
 from platform_values.extraction import (
     PERIODIC_FORMS,
+    TAGGED_6K,
     AttemptRow,
     Due,
     PeriodicFiling,
     due,
+    filings_from_submissions,
     inputs_key,
     parse_inputs_key,
 )
@@ -77,16 +81,49 @@ def test_the_key_names_the_cik_and_the_newest_filing_of_each_form():
     assert key == "1234567|10-Q:0001-26-000002|10-K:0001-26-000001|20-F:|40-F:"
     assert parse_inputs_key(key) == (
         "1234567",
-        {"10-Q": "0001-26-000002", "10-K": "0001-26-000001", "20-F": "", "40-F": ""},
+        {"10-Q": "0001-26-000002", "10-K": "0001-26-000001", "20-F": "", "40-F": "", "6-K": ""},
     )
     # the CIK is normalized: zero padding never makes two keys differ
     assert inputs_key("1234567", [Q2, K1]) == inputs_key(CIK, [K1, Q2])
 
 
-@pytest.mark.parametrize("form", ["10-Q/A", "10-K/A", "8-K", "6-K", "20-F/A", "4"])
+@pytest.mark.parametrize("form", ["10-Q/A", "10-K/A", "8-K", "6-K/A", "20-F/A", "4"])
 def test_the_key_ignores_every_other_form(form):
     noise = _f(form, "0009-26-999999", date(2026, 11, 1))
     assert inputs_key(CIK, [*BASE, noise]) == inputs_key(CIK, BASE)
+
+
+def test_a_tagged_6k_adds_a_fifth_part_and_an_old_key_reads_the_same():
+    """Steward W3: a 6-K the loaders keep (one that carries XBRL) joins the key, so a new one makes the company due;
+    a key without the part (stored before W3) parses with an empty 6-K."""
+    six_k = _f(TAGGED_6K, "0009-26-000066", date(2026, 9, 14))
+    key = inputs_key(CIK, [*BASE, six_k])
+    assert key == f"{inputs_key(CIK, BASE)}|6-K:0009-26-000066"
+    assert parse_inputs_key(key)[1]["6-K"] == "0009-26-000066"
+    assert parse_inputs_key(inputs_key(CIK, BASE))[1]["6-K"] == ""
+
+
+def test_the_submissions_loader_keeps_only_a_tagged_6k():
+    """LAES's real submissions rows (20-F, 40-F and 6-K rows; ``tests/fixtures/sec_extractor/steward_w3/``): of 112
+    6-Ks only the three half-year reports carry XBRL, and only they are kept; the press releases never make the
+    company due."""
+    subs = json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "fixtures"
+            / "sec_extractor"
+            / "steward_w3"
+            / "interim"
+            / "subs-LAES.json"
+        ).read_text(encoding="utf-8")
+    )
+    kept = [f for f in filings_from_submissions(subs) if f.form == TAGGED_6K]
+    assert [f.accession for f in kept] == [
+        "0001213900-26-099476",
+        "0001193805-25-001277",
+        "0001193805-24-001159",
+    ]
+    assert sum(1 for f in subs["filings"]["recent"]["form"] if f == "6-K") == 112
 
 
 @pytest.mark.parametrize("form", PERIODIC_FORMS)

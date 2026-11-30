@@ -188,22 +188,22 @@ def test_nvmi_prefers_fresher_cover_over_lagging_companyfacts():
     assert "29,278,401" in f.note and "2024-12-31" in f.note
 
 
-def test_cmnd_prefers_fresher_companyfacts_over_cover():
-    """THE test that proves the rule is *later-as-of-wins*, NOT *prefer-the-document*: CMND's cover
-    (report 2025-10-31) reads 1,499,838, but companyfacts carries 158,076 as of 2026-01-19 — FRESHER
-    than the filing. Without this case a lazy "cover always wins" shortcut passes everything else.
-    The fact still carries the located COVER passage (the value's provenance trail stays visible).
-    """
+def test_cmnd_offers_the_covers_own_later_count():
+    """CMND's cover (report 2025-10-31) prints "as of October 31, 2025 and January 19, 2026: 1,499,838 common shares
+    and 158,076 common shares, respectively". Before steward W3 the first count went out dated 2025-10-31 and
+    companyfacts' 158,076 as of 2026-01-19 won as the later row (the later-as-of rule, still in force for a
+    companyfacts row newer than every cover reading). Now the cover's own newest reading is offered, dated by its own
+    sentence, and companyfacts agrees with it; the older reading is named in the note. No statement figure stands at
+    2026-01-19, so it is never applied alone."""
     f = _one("CMND-20f.txt", cf=_cf("CMND"), report_date=date(2025, 10, 31))
     assert f is not None
-    assert f.value == 158_076  # companyfacts, the later as-of
+    assert f.value == 158_076  # the cover's own January 19 reading
     assert f.event_date == date(2026, 1, 19)
-    assert "source-disagreement" in f.flags
-    assert "1,499,838" in f.note and "158,076" in f.note  # both values stated where ratified
+    assert "source-disagreement" not in f.flags
+    assert "companyfacts agrees (158,076 as of 2026-01-19)" in f.note
+    assert "1,499,838 as of 2025-10-31 (older, not offered)" in f.note
     assert f.located_passages and f.located_passages[0].kind == "cover"
-    # steward W2: no financial statements stand behind the later companyfacts count, so it is never applied alone
     assert "cover-unconfirmed" in f.flags and "statements-agree" not in f.flags
-    assert "No financial statements stand behind the later companyfacts count" in f.note
 
 
 # ---------------------------------------------------------------------------------------------------------

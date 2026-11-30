@@ -115,10 +115,10 @@ The steward's way into shared share counts and cash/burn ([PLATFORM_VALUES](PLAT
 
 - A company search above up to three separate queue cards in order — Share count, User flags, Cash and burn — each
   rendered only when non-empty (invariant 7), carrying its loud owed count in the card title and paged independently.
-  Multi-kind companies appear in each matching card with that section's item and wait. When nothing awaits, a single
-  quiet Shared facts card holds the calm line and search.
+  Multi-kind companies appear in each matching card. When nothing awaits, one quiet card holds the calm line and
+  search.
 - Share count and Cash and burn offer reversible flag filter pills with live counts (`All`, flag slugs, `newer filing`,
-  `held by your pin`) via `section` and `flag`.
+  `held by your pin`, `past the age limit`: shown, over 18 months old) via `section` and `flag`.
 - Rows sit in a sortable table (Ticker, Company, Cards, Details, Waiting; `sort` and `order` on the server) naming what
   waits (open-flag count, flagged candidate, or newer filing beside the shown value with flags) and wait age.
   Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`).
@@ -179,8 +179,8 @@ date that cannot be true"). Each row sits in one bucket judged by the same ladde
 - Quiet: placed by rule, corrected by the filer, decided, dismissed, and held in a Form 4/A.
 
 Each row shows the filing's own words and a suggested date read from the filing, never a model
-(`domain.insider_holds.suggest`; withheld with the filing's date window when contradicted). A row held under two
-securities names its copy. Approve takes a date, by default only a suggestion that agrees; the date must pass the
+(`domain.insider_holds.suggest`; withheld with the filing's date window when contradicted). Peer filings of the
+same trade (`peer_filings`) confirm only the filing's own date; contradicting peers remove agreement. A row held under two securities names its copy. Approve takes a date, by default only a suggestion that agrees; the date must pass the
 year rule and fall on or before the filing's market date (422 otherwise). Dismiss needs a reason; undo returns the
 row to the state before. A decision counts from when it was made, on the public clock. `GET /admin/status` carries
 `insider_holds_owed`.
@@ -198,8 +198,8 @@ system rows are re-decided: settle those first.
   note. Unless overridden, the server refuses a factor outside the tape tolerance of the session's first-served step
   (never a Massive.com fill) or no bar, recording URL and override.
 - **Auto-confirmed, announced and set aside** (quiet; set-aside ones grayed). Revoke any confirmed split; Restore
-  undoes a reject or revoke. An automatic set-aside (a distribution, or an ADR termination with its sentence and
-  tape steps: [FILINGS](FILINGS.md)) restores to review; no run touches it after.
+  undoes a reject or revoke. An automatic set-aside (a distribution, [FILINGS](FILINGS.md)) restores to
+  review; no run touches it after.
 - **Split-shaped jumps with no split listed** (loud while one stands, never a page): jumps the split-night hold
   released.
 - **Unplaced split filings** (quiet): the nightly's or long-window check's, each beside its nearest listed split.

@@ -41,22 +41,24 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from itertools import combinations
 from typing import Any
 
 from domain.burn_pace import YtdPace, money, pace_caveat, pace_segment
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, ExtractionResult, LocatedPassage, Tier
+from domain.market_time import market_today
 from domain.settings import get_settings
-from ingest.edgar import class_economics, inline_xbrl
+from ingest.edgar import class_economics, cover_dates, inline_xbrl
 from ingest.edgar.acceptance import (
     filing_date_bound,
     parse_filing_date,
     resolve_public_acceptance,
 )
 from ingest.edgar.client import EdgarClient
-from ingest.edgar.converts import clean_filing_text
+from ingest.edgar.converts import clean_filing_text, visible_text
+from ingest.edgar.share_age import apply_age_limit
 from ingest.edgar.submissions import fetch_submissions, filings_of
 
 # ---------------------------------------------------------------------------------------------------------
@@ -382,6 +384,8 @@ def _shares(
     fact = _shares_candidate(rows, tenq_text, ref, period_end, terms)
     if raw is not None and fact.tier is Tier.FLAG:
         fact = _inline_shares(fact, rows, raw, tenq_text, ref, period_end, filed, cfg, terms)
+    if raw is not None:
+        fact = _printed_date(fact, raw, ref, filed)
     if not refused:
         return fact
     note = fact.note
@@ -400,6 +404,43 @@ def _shares(
 
 def _with(flags: list[str], flag: str) -> list[str]:
     return flags if flag in flags else [*flags, flag]
+
+
+def _printed_date(fact: ExtractedFact, raw: str, ref: str, filed: date | None) -> ExtractedFact:
+    """THE PRINTED COVER DATE (steward W3, S10): the cover sentence the passage shows states its own "as of" date, and
+    a filer's inline tag can carry another (JETMF prints November 3, 2026 and tags 2026-11-02; PIII prints November 3
+    and tags 2026-11-04). When the count's tag date and its printed date differ, the printed date is used (what the
+    steward checks against), the candidate is FLAG with ``cover-date-disagrees`` and the note names both. Unchanged
+    when the cover's tag date is not the candidate's, no printed sentence holds the count, it states no single date,
+    or the filing date is unknown; a printed date after the filing is never used."""
+    if filed is None:
+        return fact
+    cover = inline_xbrl.read_cover(raw)
+    if cover is None or cover.asof != fact.event_date:
+        return fact
+    passage = _inline_cover_passage(visible_text(raw), ref, cover)
+    if passage is None:
+        return fact
+    printed = cover_dates.date_of_count(passage.excerpt, cover.counted[0].shown, filed)
+    if printed is None or printed.how != "printed" or printed.day == cover.asof:
+        return fact
+    if printed.day > filed:
+        return fact
+    located = fact.located_passages
+    if not any(cover.counted[0].shown in p.excerpt for p in located):
+        located = [passage, *located]
+    return fact.model_copy(
+        update={
+            "tier": Tier.FLAG,
+            "event_date": printed.day,
+            "flags": _with(fact.flags, cover_dates.COVER_DATE_DISAGREES),
+            "located_passages": located,
+            "note": (
+                f'{fact.note} The cover prints "{printed.text}" for this count, while its inline XBRL dates it '
+                f"{cover.asof.isoformat()}: the printed date is used; confirm it against the passage."
+            ).strip(),
+        }
+    )
 
 
 def _shares_candidate(
@@ -566,7 +607,7 @@ def _inline_shares(
         raw, period_end, cfg.quarterly_span_min_days, cfg.pace_ytd_max_days, contexts
     )
     tol = cfg.cover_eps_tolerance
-    passage = _inline_cover_passage(text, ref, cover)
+    passage = _inline_cover_passage(visible_text(raw), ref, cover)
     located = [passage] if passage else fact.located_passages
     cf_vals = sorted({float(r["val"]) for r in rows if r["end"] == latest_end})
     cf_row = (
@@ -892,7 +933,8 @@ def _shown_re(shown: str) -> re.Pattern[str]:
 def _inline_cover_passage(
     text: str, ref: str, cover: inline_xbrl.CoverReading
 ) -> LocatedPassage | None:
-    """The cover passage: the first place in the cleaned text where the cover's counts, as printed, appear in
+    """The cover passage: the first place in the cleaned text (the visible text: ``converts.visible_text``, never the
+    hidden inline-XBRL header, S12) where the cover's counts, as printed, appear in
     document order within ``_COVER_SPAN`` (``_locate``'s first anchor hit was not the cover in 7 of 8 checked
     filings: a convertible-notes or SAFE note). None when they are not found together."""
     counts = sorted(
@@ -1114,6 +1156,13 @@ def _is_one_time_candidate(concept: str, cfg: ExtractorConfig = DEFAULT_EXTRACTO
 # year to date has the same start. One of the same tag starting at most ``ExtractorConfig.ytd_start_slack_days`` away
 # is subtracted and the quarter offered flagged, never AUTO (operator decision A5, 2026-11-26).
 YTD_DERIVED_ACROSS_FILINGS = "ytd-derived-across-filings"
+# A QUARTER DERIVED ACROSS THE TWO OPERATING-CASH TAGS (W6, steward platform plan 2026-11-30). A filer that moves its
+# year to date from the plain total to the continuing-operations tag mid-year leaves no same-tag prior. The two tags
+# measure the same thing only when no discontinued component exists, so the subtraction is offered only when
+# ``_across_tags_prior`` proves it, and then always flagged, never AUTO (Rule zero).
+YTD_DERIVED_ACROSS_TAGS = "ytd-derived-across-tags"
+# Look-back for the proof: rows ending within this many days before the year to date's start are read.
+_ACROSS_TAGS_LOOKBACK_DAYS = 400
 
 
 @dataclass(frozen=True)
@@ -1135,6 +1184,10 @@ class _Quarter:
     ytd_start: str = ""
     prior_start: str = ""
     prior_accn: str = ""
+    prior_concept: str = (
+        ""  # the subtracted year to date's tag when it is not ``concept`` (across tags)
+    )
+    prior_value: float = 0.0
 
     @property
     def days(self) -> int:
@@ -1190,6 +1243,20 @@ def _quarter(facts: dict, cfg: ExtractorConfig) -> _Quarter | None:
                 prior_start=near["start"],
                 prior_accn=near.get("accn") or "",
             )
+        across = _across_tags_prior(facts, concept, row)
+        if across is not None:
+            return _Quarter(
+                float(row["val"]) - float(across["val"]),
+                across["end"],
+                row["end"],
+                YTD_DERIVED_ACROSS_TAGS,
+                concept,
+                ytd_start=row["start"],
+                prior_start=across["start"],
+                prior_accn=across.get("accn") or "",
+                prior_concept=_OCF,
+                prior_value=float(across["val"]),
+            )
         return _Quarter(float(row["val"]), row["start"], row["end"], "ytd-raw", concept)
     return _Quarter(
         float(row["val"]) - float(prior["val"]),
@@ -1222,6 +1289,74 @@ def _near_start_prior(durations: list[dict], row: dict, slack: int) -> dict | No
     return min(
         (r for r in near if r["end"] == end),
         key=lambda r: (_start_gap(r["start"], row["start"]), r.get("filed", ""), r["start"]),
+    )
+
+
+def _across_tags_prior(facts: dict, concept: str, row: dict) -> dict | None:
+    """The plain-total year to date to subtract from ``row`` (a continuing-operations year to date with no same-tag
+    prior), or None: every guard below must hold, else the caller keeps ``ytd-raw`` (Rule zero: a flag beats a value
+    marked right that is wrong).
+
+    - Only continuing -> plain. A plain current tag stays ``ytd-raw`` (the plain total is the statement's total).
+    - The plain row starts on EXACTLY ``row``'s start and ends inside (start, end): same fiscal year to date.
+    - No discontinued component anywhere near the period: any concept in any taxonomy named ``*DiscontinuedOperations*``
+      or ``*DisposalGroup*`` with a row ending since ``_ACROSS_TAGS_LOOKBACK_DAYS`` before the start refuses. A plain total
+      includes discontinued cash flow and a continuing one excludes it, so the difference would mix two measures
+      (KULR: H1 2026 plain, nine months continuing, Auto-Vibe discontinued).
+    - The two tags AGREE: they share at least one (start, end) period since the lookback and every shared period
+      carries the same set of values under both. A recast prior period (KULR's 2025 nine months, -31.0M plain
+      against -22.6M continuing) refuses; no shared period at all is no proof, so it refuses.
+    - USD only (companyfacts of one CIK: one filer).
+    """
+    if concept != _OCF_CONTINUING:
+        return None
+    floor = (
+        date.fromisoformat(row["start"]) - timedelta(days=_ACROSS_TAGS_LOOKBACK_DAYS)
+    ).isoformat()
+    for tax, node in facts.items():
+        if not isinstance(node, dict):
+            continue
+        for name, body in node.items():
+            low = name.lower()
+            if ("discontinuedoperations" in low or "disposalgroup" in low) and any(
+                r["end"] >= floor for rows in body.get("units", {}).values() for r in rows
+            ):
+                return None
+    plain = [r for r in _rows(facts, "us-gaap", _OCF, "USD") if r.get("start")]
+    cont = [r for r in _rows(facts, "us-gaap", _OCF_CONTINUING, "USD") if r.get("start")]
+
+    def by_period(rows: list[dict]) -> dict[tuple[str, str], set[float]]:
+        out: dict[tuple[str, str], set[float]] = {}
+        for r in rows:
+            if r["end"] >= floor:
+                out.setdefault((r["start"], r["end"]), set()).add(float(r["val"]))
+        return out
+
+    p, c = by_period(plain), by_period(cont)
+    shared = p.keys() & c.keys()
+    if not shared or any(p[k] != c[k] for k in shared):
+        return None
+    prior = [
+        r for r in plain if r["start"] == row["start"] and row["start"] < r["end"] < row["end"]
+    ]
+    if not prior:
+        return None
+    end = max(r["end"] for r in prior)
+    # one value only: a restated prior (two filings, two values) is not a single figure to subtract
+    at_end = [r for r in prior if r["end"] == end]
+    if len({float(r["val"]) for r in at_end}) != 1:
+        return None
+    return min(at_end, key=lambda r: r.get("filed", ""))
+
+
+def _across_tags_sentence(q: _Quarter) -> str:
+    """The note's sentence for a quarter derived across the two operating-cash tags."""
+    accn = f" ({q.prior_accn})" if q.prior_accn else ""
+    return (
+        f"the quarter is this year to date {q.ytd_start} → {q.end} ({q.concept}) minus the earlier year to date "
+        f"{q.prior_start} → {q.start}{accn} under {q.prior_concept} ({_m(q.prior_value)}): same start, no discontinued "
+        "concept in companyfacts and the two tags agree on every period they share; confirm the continuing-operations "
+        "measure in the filing before approving"
     )
 
 
@@ -2000,6 +2135,11 @@ def _cash_burn(
                 ", derived across filings (YTD − the previous filing's YTD, see the flag)"
             )
             checks.append(_across_sentence(q))
+        elif basis == YTD_DERIVED_ACROSS_TAGS:
+            # FLAG-only (W6): same start, the two tags proven to measure the same thing; never AUTO
+            flags.append(YTD_DERIVED_ACROSS_TAGS)
+            basis_suffix = ", derived across tags (YTD − the plain-total YTD, see the flag)"
+            checks.append(_across_tags_sentence(q))
         elif basis == "ytd-raw":
             flags.append("ytd-raw")
             basis_suffix = " — the RAW year-to-date, NOT a quarter (see the flag)"
@@ -2120,7 +2260,13 @@ def _cash_burn(
         (
             "cash-flow",
             ["operating activities", "cash flows"],
-            {"burn-span", "burn-off-period", COMPANYFACTS_BEHIND, YTD_DERIVED_ACROSS_FILINGS}
+            {
+                "burn-span",
+                "burn-off-period",
+                COMPANYFACTS_BEHIND,
+                YTD_DERIVED_ACROSS_FILINGS,
+                YTD_DERIVED_ACROSS_TAGS,
+            }
             & set(flags),
         ),
         (
@@ -2925,6 +3071,7 @@ def extract_with_annual_fallback(
     *,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     values_only: bool = False,
+    today: date | None = None,
 ) -> ExtractionResult:
     """The extract ROUTE's entry (Retrieval Slices 1 + A): the 10-Q/10-K path when the company's newest
     periodic filing is a 10-Q or 10-K, else the annual path (20-F/40-F, FLAG-only): the cover SHARES candidate
@@ -2938,19 +3085,30 @@ def extract_with_annual_fallback(
 
     ``values_only`` is handed to the periodic path (``extract_for_security``: no second document for purity).
     The annual path already reads one document for both value types, so it has nothing to skip.
+
+    ``today`` is handed to the annual path, which ages its counts and statements by it; None (every production
+    caller) is today's market date there, exactly as before. The verify kit (``platform_values.verify``) pins it so
+    two snapshots of one day read alike. The periodic path reads no clock.
     """
     cik = int(cik)
     subs = fetch_submissions(client, cik)
     if not _takes_annual_path(subs):
+        # the age limit (steward W3, S20): a share count older than the limit is not offered
+        today = market_today()
         return ExtractionResult(
-            facts=extract_for_security(client, cik, cfg=cfg, values_only=values_only)
+            facts=[
+                apply_age_limit(f, today, cfg)
+                for f in extract_for_security(client, cik, cfg=cfg, values_only=values_only)
+            ]
         )
     # Lazy import keeps the module DAG acyclic: the annual modules import this module's URL helpers.
     # annual_facts_for_security fetches the annual document ONCE and feeds BOTH the cover-shares and
     # the statements-runway extractors from that one text (never a second multi-MB pull).
     from ingest.edgar.annual_runway import annual_facts_for_security
 
-    return annual_facts_for_security(client, cik, cfg=cfg)
+    if today is None:  # the production call, unchanged
+        return annual_facts_for_security(client, cik, cfg=cfg)
+    return annual_facts_for_security(client, cik, cfg=cfg, today=today)
 
 
 def _annual_purity_for_subs(
@@ -3098,6 +3256,7 @@ __all__ = [
     "PriorFiling",
     "RefusedCover",
     "YTD_DERIVED_ACROSS_FILINGS",
+    "YTD_DERIVED_ACROSS_TAGS",
     "cover_after_filing",
     "extract_annual_purity_for_security",
     "extract_facts",

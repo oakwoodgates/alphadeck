@@ -155,6 +155,13 @@ treasury included. The extractor checks the cover against the same filing's stat
 cover count is offered but never applied. A cover the statements show to be issued offers their outstanding count;
 a gap they do not explain, or cover wording that includes shares not outstanding, offers no value.
 
+**The age limit** (operator default 2026-11-30): a share count more than
+`ExtractorConfig.shares_max_age_days` (548, about 18 months) old is never offered (the extractor's
+`no-current-sec-count`, [EXTRACTOR](EXTRACTOR.md)). A value already shown that passes it stays shown, never dropped:
+the steward's queue lists it as `past-age-limit` (`state.aged_share_counts`, the row's `aged_shares`) while a live card
+holds the company, until a newer count arrives or the steward enters one. A 6-K count (`interim-6k`) is never applied:
+it waits beside the value shown.
+
 **The same-day annual tie** (`annual_cover_replaces`): when the value shown is the machine's own quarterly-cover
 count (`10-q-cover`) dated the same day as an accepted annual cover count, the machine appends the annual count,
 and the pick shows it as the newest write. Never over a steward's or carried value. The new row keeps its own date

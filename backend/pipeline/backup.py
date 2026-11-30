@@ -26,8 +26,12 @@ must never shrink the safety net), and the atomic ``tmp -> os.replace`` means a 
 the list. Every removed file is logged by name. ``--prune-dry-run`` prints exactly what a prune would remove
 (``plan_prune``, the same pure plan the real prune applies) and removes nothing.
 
-The AGE GATE (M3, 2026-10-16): ``--if-older-than-h H`` dumps only when the newest UNLABELED snapshot is at
-least H hours old (or there is none), and otherwise prints one no-op line and exits 0. The cron sidecar
+The AGE GATE (M3, 2026-10-16): ``--if-older-than-h H`` dumps only when the newest COMPLETE snapshot (labeled or
+not, W0/S6) is at least H hours old (or there is none), and otherwise prints one no-op line and exits 0. A
+snapshot is COMPLETE when it is non-empty, carries ``pg_dump``'s completion trailer in its last ``TAIL_BYTES`` and
+is at least half the median size of the three newest complete dumps before it, so a deploy's labeled dump
+satisfies the gate (no double dump) while a truncated or empty file never does. ``--newest`` prints the newest
+complete snapshot (the cron's failure page names it). The cron sidecar
 calls it on boot, after its catch-up. MEASURED: the nightly dump rode only the in-loop wake, so a night the
 sidecar caught up at BOOT got no dump, and around 10-12 there was none for about 4 days. The gate lets the
 boot dump without a crash-looping container dumping on every restart (at H=20, about one a day). The
@@ -63,6 +67,19 @@ _SUFFIX = ".sql"
 _TS = "%Y%m%dT%H%M%S"
 
 _log = logging.getLogger("alphadeck.backup")
+
+# The line plain-text ``pg_dump`` writes at the very end of a COMPLETE dump (pg_backup_archiver.c; newer releases
+# follow it with an unrestrict line, still inside the tail read here). ``pipeline.v2_reset`` re-exports both.
+DUMP_COMPLETE_MARKER = "-- PostgreSQL database dump complete"
+TAIL_BYTES = 4096
+# W0/S6: a dump smaller than this fraction of the median of the complete dumps before it is not complete.
+_MIN_SIZE_FRACTION = 0.5
+_REFERENCE_DUMPS = 3
+
+
+def dump_is_complete(tail: bytes) -> bool:
+    """Does this tail of a plain-SQL dump carry ``pg_dump``'s completion trailer? PURE."""
+    return DUMP_COMPLETE_MARKER.encode("ascii") in tail
 
 
 @dataclass
@@ -310,20 +327,78 @@ def list_backups(*, base_dir: Path | None = None) -> list[BackupInfo]:
 def fresh_snapshot(
     max_age_h: float, *, base_dir: Path | None = None, now: datetime | None = None
 ) -> BackupInfo | None:
-    """The M3 age gate, PURE over the dir listing: the newest UNLABELED snapshot when it is younger than
-    ``max_age_h`` hours (a dump is NOT due), else ``None`` (due: no unlabeled snapshot exists, or the newest
-    one is at least that old). Age is read from the filename timestamp, the same ``created_at`` the list and
-    the Admin "last snapshot" age show. A LABELED dump never counts: it is a deliberate recovery point outside
-    the rolling window, not the nightly. A FUTURE-dated newest snapshot (the clock went backwards) counts as
-    not fresh, so the gate fails toward dumping, never toward a silent skip.
+    """The M3 age gate, PURE over the dir listing: the newest COMPLETE snapshot, labeled or not (W0/S6), when it
+    is younger than ``max_age_h`` hours (a dump is NOT due), else ``None`` (due: no complete snapshot exists, or
+    the newest complete one is at least that old). A deploy's labeled dump therefore satisfies the gate, and an
+    empty, truncated or implausibly small file never does. Age is read from the filename timestamp, the same
+    ``created_at`` the list and the Admin "last snapshot" age show. A FUTURE-dated newest complete snapshot (the
+    clock went backwards) counts as not fresh, so the gate fails toward dumping, never toward a silent skip.
     """
     now = now or datetime.now(timezone.utc)
-    for info in list_backups(base_dir=base_dir):  # newest-first
-        if info.labeled:
+    info = newest_complete_snapshot(base_dir=base_dir)
+    if info is None:
+        return None
+    age = now - info.created_at
+    return info if timedelta(0) <= age < timedelta(hours=max_age_h) else None
+
+
+def _has_trailer(path: Path) -> bool:
+    """Non-empty and ``pg_dump``'s trailer in the file's last ``TAIL_BYTES``. An unreadable file is not complete
+    (the gate then fails toward dumping)."""
+    try:
+        size = path.stat().st_size
+        if size == 0:
+            return False
+        with path.open("rb") as f:
+            f.seek(max(0, size - TAIL_BYTES))
+            return dump_is_complete(f.read())
+    except OSError:
+        return False
+
+
+def _median(values: list[int]) -> float:
+    s = sorted(values)
+    mid = len(s) // 2
+    return float(s[mid]) if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
+
+
+def complete_snapshots(*, base_dir: Path | None = None) -> list[BackupInfo]:
+    """The snapshots that are COMPLETE, newest-first (labeled or not; a ``.tmp`` is never listed). Complete =
+    non-empty, the ``pg_dump`` trailer in the tail, and at least ``_MIN_SIZE_FRACTION`` of the median size of the
+    ``_REFERENCE_DUMPS`` newest trailer-carrying dumps OLDER than it (none older: no size test). Reads only sizes
+    and tails; it fails safe, so a file that cannot be checked is not complete and the gate stays due.
+    """
+    d = base_dir or _DEFAULT_BACKUPS
+    infos = list_backups(base_dir=d)  # newest-first
+    trailer = [_has_trailer(d / i.name) for i in infos]
+    out: list[BackupInfo] = []
+    for idx, info in enumerate(infos):
+        if not trailer[idx]:
             continue
-        age = now - info.created_at
-        return info if timedelta(0) <= age < timedelta(hours=max_age_h) else None
-    return None
+        older = [infos[j].bytes for j in range(idx + 1, len(infos)) if trailer[j]][
+            :_REFERENCE_DUMPS
+        ]
+        if older and info.bytes < _MIN_SIZE_FRACTION * _median(older):
+            continue
+        out.append(info)
+    return out
+
+
+def newest_complete_snapshot(*, base_dir: Path | None = None) -> BackupInfo | None:
+    """The newest COMPLETE snapshot (see ``complete_snapshots``), or ``None``."""
+    done = complete_snapshots(base_dir=base_dir)
+    return done[0] if done else None
+
+
+def newest_line(*, base_dir: Path | None = None, now: datetime | None = None) -> str:
+    """One plain line naming the newest COMPLETE snapshot, or saying there is none (the failure page's tail)."""
+    now = now or datetime.now(timezone.utc)
+    info = newest_complete_snapshot(base_dir=base_dir)
+    if info is None:
+        return "NO complete snapshot"
+    age_h = (now - info.created_at).total_seconds() / 3600
+    kind = "labeled" if info.labeled else "unlabeled"
+    return f"newest complete snapshot: {info.name} ({kind}, {age_h:.1f} h old)"
 
 
 def plan_prune(
@@ -504,12 +579,18 @@ def main(argv: list[str] | None = None) -> None:
         "its size and the rule that selected it) and the bytes it would free",
     )
     mode.add_argument(
+        "--newest",
+        action="store_true",
+        help="dump NOTHING: print the newest COMPLETE snapshot (name, labeled or not, age), or say there is "
+        "none; the cron's failure page appends this line",
+    )
+    mode.add_argument(
         "--if-older-than-h",
         type=float,
         default=None,
         metavar="H",
-        help="M3 age gate: dump ONLY if the newest UNLABELED snapshot is at least H hours old (or there "
-        "is none); otherwise print a no-op line and exit 0 — the cron sidecar's boot call",
+        help="M3 age gate: dump ONLY if the newest COMPLETE snapshot (labeled or not) is at least H hours old "
+        "(or there is none); otherwise print a no-op line and exit 0 — the cron sidecar's boot call",
     )
     p.add_argument(
         "--dir",
@@ -524,6 +605,9 @@ def main(argv: list[str] | None = None) -> None:
         for line in prune_dry_run_lines(base_dir=base_dir):
             print(line)
         return
+    if args.newest:
+        print(newest_line(base_dir=base_dir))
+        return
     if args.if_older_than_h is not None:
         now = datetime.now(timezone.utc)
         h = args.if_older_than_h
@@ -531,11 +615,11 @@ def main(argv: list[str] | None = None) -> None:
         if fresh is not None:
             age_h = (now - fresh.created_at).total_seconds() / 3600
             print(
-                f"backup: skipped — the newest unlabeled snapshot {fresh.name} is {age_h:.1f} h old "
+                f"backup: skipped — the newest complete snapshot {fresh.name} is {age_h:.1f} h old "
                 f"(< {h:g} h)"
             )
             return
-        print(f"backup: due — no unlabeled snapshot younger than {h:g} h")
+        print(f"backup: due — no complete snapshot younger than {h:g} h")
     result = run_backup(label=args.label, base_dir=base_dir)
     tail = f" · pruned {len(result.pruned)}" if result.pruned else ""
     print(f"backup: wrote {result.name} ({result.bytes} bytes){tail}")

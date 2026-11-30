@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from ingest.edgar import ads_ratio
-from ingest.edgar.annual_shares import extract_annual_shares
+from ingest.edgar.annual_shares import ads_reading_at, extract_annual_shares
 
 _FX = Path(__file__).resolve().parent.parent / "fixtures" / "sec_extractor" / "annual"
 _W4 = _FX / "w4-2026-11-30"
@@ -212,3 +212,19 @@ def test_a_termination_beside_a_listed_ads_is_unread_never_terminated():
     )
     assert (f.ads_ratio_status, f.ads_ratio_changes_on) == ("unread", None)
     assert "ads-ratio-unread" in f.flags and "still lists an ADS" in f.note
+
+
+def test_a_6k_count_takes_the_20f_ratio_in_force_on_its_own_date():
+    """W3's 6-K count (dated by its period end) takes the 20-F's ADS ratio IN FORCE ON THE 6-K'S DATE: BWAY's 20-F
+    states 2 until the change of 2026-03-03, then 1, so a 6-K before the change keeps 2 and the change's date, one after
+    it reads 1 from the change."""
+    text = (_FX / "BWAY-20f.txt").read_text(encoding="utf-8")
+    before = ads_reading_at(text, date(2026, 1, 31), has_f6_filing=True)
+    assert (before.status, before.ratio, before.changes_on) == (
+        "known",
+        Fraction(2),
+        date(2026, 3, 3),
+    )
+    after = ads_reading_at(text, date(2026, 6, 30), has_f6_filing=True)
+    assert (after.status, after.ratio, after.changes_on) == ("known", Fraction(1), None)
+    assert "ads-ratio-changed" in after.flags

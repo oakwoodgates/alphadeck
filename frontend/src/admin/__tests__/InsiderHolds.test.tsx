@@ -553,6 +553,12 @@ describe("InsiderHolds", () => {
       "the written month and day (2021-12-03) in the latest year on or before the filing's market date (2021-03-18)",
       "2020-12-03",
     ],
+    [
+      "peer_filings",
+      "from the same trade in other insiders' filings",
+      "the period of report of a one-row filing; the row's written date (2022-07-30) fits neither it nor the filing, so it does not agree on its own; the same trade (A, $0.748) in other insiders' filings of the same issuer (0001415889-22-007687 and 0001415889-22-007688) is dated the same day, a second source, so it agrees",
+      "2022-06-30",
+    ],
   ])("an agreeing suggestion from the %s says where the filing writes it once, in the API's words, and keeps its Use button", (basis, chip, words, day) => {
     serve({
       owed: [{ ...KIDS, suggested_date: day, suggestion_basis: basis, suggestion_words: `${day}: ${words}` }],

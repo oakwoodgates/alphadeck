@@ -172,6 +172,28 @@ def _with_paren(rest: str, value: Fraction, *, words: bool) -> Parsed | None:
     return Parsed(value, words)
 
 
+@dataclass(frozen=True)
+class AdsReading:
+    """What the ADS reader made of one annual filing (``annual_shares._detect_ads_ratio``).
+
+    ``status``: ``known`` (one defensible ratio IN FORCE ON THE COUNT'S DATE) · ``unread`` (ADR evidence but no
+    defensible ratio: none, an unknown fraction, a non-terminating one, a conflict, an unreadable change) ·
+    ``terminated`` (a dated sentence ends the ADR program and the cover lists no ADS) · ``None`` (no ADR evidence:
+    1:1). ``ratio`` = ordinary shares per ADS, exact (``known`` only). ``changes_on`` = the effective date of a
+    change the filing states after the count's date (``known``) or of the termination (``terminated``). ``flags``
+    are the ADS flags the candidate carries (each keeps it from the machine: ``domain.platform_values``); ``why``
+    the note's sentence; ``hits`` every statement read (text, offset, value or None); ``evidence`` = the (text,
+    offset) that set the reading, shown as its located passage."""
+
+    status: str | None
+    ratio: Fraction | None
+    changes_on: date | None
+    flags: tuple[str, ...]
+    why: str
+    hits: list[tuple[str, int, Fraction | None]]
+    evidence: tuple[str, int] | None
+
+
 # --- ratio changes ----------------------------------------------------------------------------------------------
 
 

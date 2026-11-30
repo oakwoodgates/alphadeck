@@ -42,8 +42,11 @@ from domain.extraction import ExtractedFact, ExtractionResult, LocatedPassage, T
 from domain.market_time import market_today
 from ingest.edgar import ads_ratio
 from ingest.edgar import class_economics as ce
+from ingest.edgar import cover_dates as cd
 from ingest.edgar import cover_statements as cs
 from ingest.edgar import inline_xbrl as ix
+from ingest.edgar import interim_6k as i6
+from ingest.edgar.ads_ratio import AdsReading
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.converts import clean_filing_text
 from ingest.edgar.extract import (
@@ -56,6 +59,7 @@ from ingest.edgar.extract import (
     refused_cover_note,
     screen_cover_rows,
 )
+from ingest.edgar.share_age import apply_age_limit
 from ingest.edgar.submissions import fetch_submissions, filings_of
 
 # The SEC form instruction ITSELF — the discriminator between a real annual cover and a footnote
@@ -160,26 +164,20 @@ def _ratio_text(v: Fraction) -> str:
     return format(d, "f") if d is not None else f"{v.numerator}/{v.denominator}"
 
 
-@dataclass(frozen=True)
-class AdsReading:
-    """What the ADS reader made of one annual filing (``_detect_ads_ratio``).
-
-    ``status``: ``known`` (one defensible ratio IN FORCE ON THE COUNT'S DATE) · ``unread`` (ADR evidence but no
-    defensible ratio: none, an unknown fraction, a non-terminating one, a conflict, an unreadable change) ·
-    ``terminated`` (a dated sentence ends the ADR program and the cover lists no ADS) · ``None`` (no ADR evidence:
-    1:1). ``ratio`` = ordinary shares per ADS, exact (``known`` only). ``changes_on`` = the effective date of a
-    change the filing states after the count's date (``known``) or of the termination (``terminated``). ``flags``
-    are the ADS flags the candidate carries (each keeps it from the machine: ``domain.platform_values``); ``why``
-    the note's sentence; ``hits`` every statement read (text, offset, value or None); ``evidence`` = the (text,
-    offset) that set the reading, shown as its located passage."""
-
-    status: str | None
-    ratio: Fraction | None
-    changes_on: date | None
-    flags: tuple[str, ...]
-    why: str
-    hits: list[tuple[str, int, Fraction | None]]
-    evidence: tuple[str, int] | None
+def ads_reading_at(
+    annual_text: str,
+    at: date,
+    *,
+    has_f6_filing: bool,
+    cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
+) -> AdsReading | None:
+    """The annual filing's ADS reading for a count dated ``at`` (``_detect_ads_ratio``): W3's 6-K count takes the
+    20-F's ratio IN FORCE ON THE 6-K'S DATE, a change between the two dates included. ``None`` when the cover
+    instruction is not located (no registration block to read)."""
+    m = _COVER_INSTRUCTION_RE.search(annual_text) or _COVER_INSTRUCTION_ALT_RE.search(annual_text)
+    if m is None:
+        return None
+    return _detect_ads_ratio(annual_text, m.start(), has_f6_filing, cfg, at)
 
 
 def _unread(why: str, hits, evidence=None) -> AdsReading:
@@ -278,6 +276,14 @@ def _detect_ads_ratio(
         return _unread(
             f"a ratio-change sentence states an amount whose words and digits disagree "
             f'("{changes.unparseable[0][:160]}")',
+            hits,
+        )
+    if changes.loose and not changes.changes:
+        # a ratio change the reader can neither order nor date, and no readable change beside it: the ratio in
+        # force on the count's date is unknown (the issue log's cut LGHL quote: "from one (1) ADS representing one (1)
+        # Class A ordinary shares to one (1) ADS representing thirty two thousand and five hundred (32,500)")
+        return _unread(
+            f'a ratio-change sentence cannot be read with its date ("{changes.loose[0][3][:160]}")',
             hits,
         )
     if not evidence:
@@ -603,14 +609,16 @@ def _statements_check(
     accession: str | None,
     cfg: ExtractorConfig,
     weighting: ce.Weighting | None = None,
+    at: date | None = None,
 ) -> _StatementsCheck | None:
     """Pair the cover with the statements' outstanding and issued counts, read the cover's own wording, and decide
     (``cover_statements.decide``). A reconciled cover offers the statements' outstanding count per class, weighed by
     the same words as the cover (``class_economics.weigh``): a class the words do not decide leaves no value. A class
     the weighing leaves out (weight 0, or a token class) is not compared: it is not in the count (WSHP's trust-held
-    Class B, which its balance sheet shows as nil).
+    Class B, which its balance sheet shows as nil). ``at``: the date of the count offered (steward W3: the date its
+    own sentence prints, or the cover tags' date for a bare count); the statements are read there and nowhere else.
     """
-    at = _cover_instant(raw, report_date)
+    at = at if at is not None else _cover_instant(raw, report_date)
     cover, keys, tagged = _w2_cover(raw, at, classes, cover_value, _printed_letter(segment))
     if not cover:
         return None
@@ -645,8 +653,8 @@ def _statements_check(
     if at != report_date:
         verdict = replace(
             verdict,
-            note=f"{verdict.note} The cover's counts are tagged at {at.isoformat()}, after the period of report; "
-            "the statements were read at that date.",
+            note=f"{verdict.note} The count offered is dated {at.isoformat()}, after the period of report; the "
+            "statements were read at that date.",
         )
     if left_out:
         named = "; ".join(f"{c.label} {c.value:,.0f}" for c in left_out)
@@ -674,6 +682,85 @@ def _statements_check(
         return _StatementsCheck(verdict, check.net[0].value)
     # two or more classes the cover's own reading did not weigh: no value, never a plain sum
     return _StatementsCheck(verdict, None)
+
+
+def _dating_words(
+    dating: cd.CoverDating,
+    newest: cd.DatedReading | None,
+    cf: tuple[float, date] | None,
+    winner: str,
+    statements: _StatementsCheck | None,
+    value: float | None,
+    asof: date,
+) -> tuple[str, list[str]]:
+    """The note sentences and flags of the cover's dating (steward W3): the date the offered count's own sentence
+    states (``date-from-filing-day`` for "the day of the filing"), the older readings beside it; a cover whose counts
+    cannot be paired with their dates (``count-date-ambiguous``) or are dated after the filing; a bare count dated by
+    the statements, or flagged ``count-undated`` with ``asof`` (the cover tags' date, else the period end) as a
+    provisional date; and companyfacts dating a count the cover prints at another date (``cover-date-disagrees``,
+    SCAG)."""
+    flags: list[str] = []
+    parts: list[str] = []
+    if newest is not None:
+        own = next(d for d in newest.dates if d.day == newest.asof)
+        if newest.how == "filing-day":
+            flags.append(cd.DATE_FROM_FILING_DAY)
+            parts.append(
+                f'The count offered is dated by its own sentence, "as of {own.text}": the filing date, '
+                f"{newest.asof.isoformat()}."
+            )
+        else:
+            parts.append(f'The count offered is dated by its own sentence ("{own.text}").')
+        if dating.older:
+            older = "; ".join(
+                f"{', '.join(c.shown for c in r.counts)} as of {r.asof.isoformat()}"
+                for r in dating.older
+            )
+            parts.append(f"The cover also prints {older} (older, not offered).")
+    if dating.ambiguous:
+        flags.append(cd.COUNT_DATE_AMBIGUOUS)
+        parts.append(
+            "A cover sentence states more than one date and its counts cannot be paired with them"
+            + ("; no value is offered." if newest is None else "; its counts are not offered.")
+        )
+    if dating.after_filing:
+        flags.append(COVER_AFTER_FILING)
+        refused = "; ".join(
+            f"{', '.join(c.shown for c in r.counts)} as of {r.asof.isoformat()}"
+            for r in dating.after_filing
+        )
+        parts.append(f"Refused, dated after the filing: {refused}.")
+    if newest is None and not dating.ambiguous and not dating.after_filing and winner == "cover":
+        if statements is not None and cs.STATEMENTS_AGREE in statements.verdict.flags:
+            parts.append(
+                "The cover prints no date beside its count; the financial statements' outstanding count at "
+                f"{asof.isoformat()} agrees, which dates it."
+            )
+        elif statements is not None and statements.verdict.offer == "net":
+            parts.append(
+                "The cover prints no date beside its count; the count offered is the financial statements' own, "
+                f"dated by them ({asof.isoformat()})."
+            )
+        elif value is None:
+            parts.append(
+                "The cover prints no date beside its count (no value is offered, for the reasons above or below)."
+            )
+        else:
+            flags.append(cd.COUNT_UNDATED)
+            parts.append(
+                "The cover prints no date beside its count and no statement count at that date agrees, so the "
+                f"date {asof.isoformat()} (the cover tags' date, else the period end the SEC instruction names) is "
+                "provisional: confirm it against the filing."
+            )
+    if cf is not None and dating.readings:
+        printed_at = {c.value: r.asof for r in dating.readings for c in r.counts}
+        if cf[0] in printed_at and printed_at[cf[0]] != cf[1]:
+            flags.append(cd.COVER_DATE_DISAGREES)
+            parts.append(
+                f"companyfacts dates {cf[0]:,.0f} {cf[1].isoformat()}, but the cover prints that count as of "
+                f"{printed_at[cf[0]].isoformat()}: the cover's own pairing is used."
+            )
+    return (" " + " ".join(parts)) if parts else "", flags
 
 
 def _dei_cover_rows(companyfacts: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -716,6 +803,7 @@ def extract_annual_shares(
     notes_text: str | None = None,
     notes_ref: str | None = None,
     annual_accession: str | None = None,
+    filed: date | None = None,
 ) -> list[ExtractedFact]:
     """Pure + deterministic: (companyfacts-or-None + the CLEANED annual filing text) -> the one
     shares_outstanding FLAG candidate, or ``[]`` when the cover cannot be read (FAIL CLOSED — the
@@ -728,7 +816,12 @@ def extract_annual_shares(
     the cleaned text alone. ``notes_text``: more of the same filing's cleaned text to read class economics from (a
     40-F's financial-statements exhibit, already fetched for the runway path, at ``notes_ref``); never a count.
     ``annual_accession``: the filing's accession, which picks companyfacts' outstanding row from this filing when the
-    document tags none (``cover_statements.by_companyfacts``).
+    document tags none (``cover_statements.by_companyfacts``). ``filed``: the filing date, what "as of the day of the
+    filing" means and the bound no cover date may pass (``today`` when omitted).
+
+    THE DATED READING (steward W3, ``cover_dates``): every count is paired with the date its own sentence states, and
+    the newest reading is offered at that date (SHMD's filing-day count, XNDU's April 2). A cover that prints no date
+    is read at the period of report and dated only if the statements agree there, else ``count-undated``.
 
     THE STATEMENTS CHECK (steward W2, ``cover_statements``): the cover is checked against the same filing's
     financial statements. Agreement adds ``statements-agree``, which the annual share-count rule requires; a cover
@@ -757,14 +850,31 @@ def extract_annual_shares(
     # (``_printed_classes``) or tagged per class in its inline XBRL (``_inline_classes``, NVO), offers the classes
     # weighted by the filing's own words (``class_economics.weigh``), still multi-value; a class the words do not
     # decide leaves no value (never the first count: LAES's Class F and GRFS's Class B were left out that way).
-    printed = [float(re.sub(r"[,\s]", "", n.group(0))) for n in nums]
+    # THE DATED READING (steward W3, S18): each count is paired with the date its own sentence states
+    # (``cover_dates``), and the NEWEST reading is the one offered, dated by its own date. A cover that prints no date
+    # beside its counts is read as before, at the period of report, dated only if the statements agree (below).
+    dating = cd.date_cover(segment, filed or today)
+    newest = dating.newest
+    unreadable = newest is None and (bool(dating.ambiguous) or bool(dating.after_filing))
+    if newest is not None:
+        read_seg = segment[newest.start : newest.end]
+        printed = list(newest.values)
+        cover_asof = newest.asof
+    else:
+        read_seg = segment
+        printed = [float(re.sub(r"[,\s]", "", n.group(0))) for n in nums]
+        # no date printed beside the counts: the cover's own inline tags date them when they sit at one later date
+        # (XNDU-like, W2's ``_cover_instant``), else the period of report, provisional until the statements agree
+        cover_asof = _cover_instant(raw, report_date)
     first_value = printed[0]
-    cover_value: float | None = first_value
-    printed_cover = _printed_classes(segment) if len(nums) > 1 else None
+    cover_value: float | None = None if unreadable else first_value
+    # W1's printed classes, read on the offered reading's own sentences only (a class printed at two dates is two
+    # readings, never two classes)
+    printed_cover = _printed_classes(read_seg) if len(printed) > 1 and not unreadable else None
     classes = printed_cover.classes if printed_cover is not None else None
     inline = None
-    if classes is None and raw is not None and len(nums) > 1:
-        inline = _inline_classes(raw, report_date, printed)
+    if classes is None and raw is not None and len(printed) > 1 and not unreadable:
+        inline = _inline_classes(raw, cover_asof, printed)
         if inline is not None:
             classes = [ce.class_from_member(m, ix.member_label(m), v) for m, v in inline.counted]
     weighting: ce.Weighting | None = None
@@ -773,7 +883,6 @@ def extract_annual_shares(
     if classes is not None:
         weighting, economics = _economics(classes, words, cfg)
         cover_value = weighting.figure
-    cover_asof = report_date
 
     cf = _latest_dei_cover(companyfacts)
     # THE RULE IS LATER-AS-OF-WINS, not prefer-the-document (spec §3.4): companyfacts sometimes LAGS
@@ -786,6 +895,7 @@ def extract_annual_shares(
         value, asof, winner = cf[0], cf[1], "companyfacts"
     else:
         value, asof, winner = cover_value, cover_asof, "cover"
+        # at the reading's own date: a count dated after the period end has no statement figure behind it
         statements = _statements_check(
             raw,
             report_date,
@@ -798,6 +908,7 @@ def extract_annual_shares(
             annual_accession,
             cfg,
             weighting,
+            at=cover_asof,
         )
         if statements is not None:
             value = statements.value
@@ -816,6 +927,10 @@ def extract_annual_shares(
     else:
         # a later companyfacts cover count (or a cover with no count to check): no statement stands behind it
         flags.append(cs.COVER_UNCONFIRMED)
+    dated_note, dated_flags = _dating_words(
+        dating, newest, cf, winner, statements, value, cover_asof
+    )
+    flags.extend(dated_flags)
     if value is not None and value < cfg.annual_implausible_floor_shares:
         # emitted anyway — recall #9: a suppressed value is worse than a flagged one. The floor is the
         # backstop for garbage being the LATER value (companyfacts `dei` can carry nonsense: QNTM = 12).
@@ -842,6 +957,7 @@ def extract_annual_shares(
             f"companyfacts count {value:,.0f} as of {asof.isoformat()} ({age_days} days old) — "
             f"CHOSEN over the {cover_part} (later as-of wins). Ratify against the located cover."
         )
+    note += dated_note
     if "implausible-count" in flags:
         note += (
             f" IMPLAUSIBLY SMALL (< {cfg.annual_implausible_floor_shares:,.0f} shares) — verify "
@@ -1051,22 +1167,63 @@ def annual_shares_for_security(
     # nothing (spec §10).
     forms = subs.get("filings", {}).get("recent", {}).get("form", [])
     has_f6 = any(str(f).startswith("F-6") for f in forms)
+    row = filings_of(subs, form)[
+        0
+    ]  # the newest filing of the winning form: the row ``_latest_annual_filing`` read
+    when = today or market_today()
     facts = extract_annual_shares(
         _companyfacts_or_none(client, cik),
         text,
         annual_ref=url,
         annual_form=form,
         report_date=report_dt,
-        today=today or market_today(),
+        today=when,
         has_f6_filing=has_f6,
         cfg=cfg,
         raw=raw,
-        # the newest filing of the winning form: the row ``_latest_annual_filing`` read
-        annual_accession=filings_of(subs, form)[0]["accession"],
+        annual_accession=row["accession"],
+        filed=date.fromisoformat(row["filed"]),
     )
     if not facts:
         return ExtractionResult(facts=[], empty_reason="cover-not-located")
-    return ExtractionResult(facts=facts)
+    facts = with_interim(client, cik, subs, facts, text, cfg=cfg, today=when, has_f6_filing=has_f6)
+    return ExtractionResult(facts=[apply_age_limit(f, when, cfg) for f in facts])
 
 
-__all__ = ["extract_annual_shares", "annual_shares_for_security"]
+def with_interim(
+    client: EdgarClient,
+    cik: int,
+    subs: dict[str, Any],
+    facts: list[ExtractedFact],
+    annual_text: str,
+    *,
+    cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
+    today: date,
+    has_f6_filing: bool = False,
+) -> list[ExtractedFact]:
+    """THE 6-K READER (steward W3, S22, ``interim_6k``): the annual share-count candidate, replaced by the newest tagged
+    6-K's count when one is dated after it (always FLAG, the 20-F reading named in its note), or flagged
+    ``interim-unread`` when that 6-K cannot be read. No tagged 6-K newer than the candidate: unchanged, no request.
+    Cost: the 6-K's index headers and up to ``cfg.interim_scan_max`` documents, cached for good."""
+    shares = [f for f in facts if f.fact_type == "shares_outstanding"]
+    if len(shares) != 1:
+        return facts
+    annual = shares[0]
+    filing = i6.newest_tagged_6k(subs, after=annual.event_date)
+    if filing is None:
+        return facts
+    reading, why = i6.fetch_interim(client, cik, filing, cfg)
+    if reading is None or not reading.readable:
+        newer = i6.interim_unread(annual, filing, why, reading)
+    else:
+        # W4: the 20-F's ADS ratio in force on the 6-K's own period end (a change between the two dates included)
+        ads_at = ads_reading_at(
+            annual_text, reading.period_end, has_f6_filing=has_f6_filing, cfg=cfg
+        )
+        newer = i6.interim_fact(
+            annual, reading, annual_text=annual_text, today=today, cfg=cfg, ads_at=ads_at
+        )
+    return [newer if f is annual else f for f in facts]
+
+
+__all__ = ["ads_reading_at", "extract_annual_shares", "annual_shares_for_security", "with_interim"]

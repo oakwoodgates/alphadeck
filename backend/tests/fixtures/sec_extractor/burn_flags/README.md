@@ -23,3 +23,9 @@ same candidate (values, flags, note; the located passages differ only where the 
 | FUBO | 0001628280-26-074590 | 2026-11-18 | 2026-09-30 | a 10-K whose year starts 2025-09-28, three days before its 10-Qs' (2025-10-01): the quarter derived across filings, `ytd-derived-across-filings` |
 | AMSC | 0001437749-26-034936 | 2026-11-04 | 2026-09-30 | six months (April-September) tagged from 2026-01-01, 90 days off its first quarter's start: stays `ytd-raw` |
 | KULR | 0001104659-26-124824 | 2026-11-10 | 2026-09-30 | nine months under the continuing-operations tag, earlier quarters under the plain one: stays `ytd-raw` (one tag only) |
+
+`ORBT-cf.json`, `NNDM-cf.json` and `WMS-cf.json` (W6, `test_burn_across_tags.py`) are companyfacts only, read from the
+steward review's cache on 2026-11-30 and cut to the two operating-cash-flow tags plus every concept named
+`*DiscontinuedOperations*` or `*DisposalGroup*`, rows ending 2025 or later (ORBT: 2013 or later). Every kept row is
+verbatim. ORBT is the one company of the 19 `ytd-raw` candidates whose tag switch passes the cross-tag guards; NNDM and WMS
+are refused for tagged discontinued operations.

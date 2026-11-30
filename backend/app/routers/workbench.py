@@ -309,7 +309,9 @@ def search_securities(
     """
     # a FORMER ticker matches too (the company-list refresh renames a row in place and keeps the old one):
     # typing the ticker the operator remembers still finds the company
-    matches = master.search(conn, q, tenant_id=DATA_TENANT_ID, limit=limit, include_former=True)
+    matches = master.search(
+        conn, q, tenant_id=DATA_TENANT_ID, limit=limit, include_former=True, ranked=True
+    )
     return [
         SecurityMatchOut(
             security_id=m.id,

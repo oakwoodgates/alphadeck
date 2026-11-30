@@ -110,6 +110,8 @@ _QUEUE_SORT_DEFAULT: dict[QueueSort, QueueOrder] = {
 }
 # the queue's pseudo-flag: a newer filing waits beside the value shown (not an extractor flag)
 NEWER_FILING_FLAG = "newer-filing"
+# a share count shown past the age limit (steward W3): listed for review, never dropped
+PAST_AGE_LIMIT = "past-age-limit"
 ATTEMPTS_SHOWN = 10  # the company read's recent extraction attempts
 # the company read's page of CLOSED user flags (newest closed first); every open one is always listed
 FLAGS_CLOSED_LIMIT_DEFAULT = flags.CLOSED_SHOWN
@@ -371,12 +373,24 @@ class PlatformQueueValueOut(BaseModel):
     value: PlatformAppliedValueOut | None = None
 
 
+class PlatformAgedValueOut(BaseModel):
+    """A share count shown past the age limit (steward W3): the value (it stays shown), its age in days and the
+    limit (``ExtractorConfig.shares_max_age_days``). It waits for review: a newer count (Fix, or a newer filing).
+    """
+
+    value: PlatformAppliedValueOut
+    age_days: int
+    limit_days: int
+
+
 class PlatformQueueItemOut(BaseModel):
     """One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every
     workspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``
-    the oldest of its waiting candidates and its open user flags; ``shares`` / ``cash_burn`` the candidate that
-    waits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number only, never
-    whose or what note). A company with open user flags and no waiting candidate has both values None.
+    the oldest of its waiting candidates, its open user flags and its aged share count; ``shares`` / ``cash_burn`` the
+    candidate that waits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number
+    only, never whose or what note); ``aged_shares`` its share count shown past the age limit (steward W3, flag
+    ``past-age-limit``), None otherwise. A company with only open user flags or only an aged share count has both
+    values None.
     """
 
     security_id: UUID
@@ -388,6 +402,7 @@ class PlatformQueueItemOut(BaseModel):
     shares: PlatformQueueValueOut | None = None
     cash_burn: PlatformQueueValueOut | None = None
     open_flags: int = 0
+    aged_shares: PlatformAgedValueOut | None = None
 
 
 class PlatformQueueFlagCountOut(BaseModel):
@@ -914,6 +929,16 @@ def list_awaiting(
         conn.rollback()
 
 
+def _aged_out(aged: state.AgedValue | None) -> PlatformAgedValueOut | None:
+    if aged is None:
+        return None
+    return PlatformAgedValueOut(
+        value=PlatformAppliedValueOut(**_value_fields(aged.value)),
+        age_days=aged.age_days,
+        limit_days=aged.limit_days,
+    )
+
+
 def _queue_value(item: state.AwaitingItem | None) -> PlatformQueueValueOut | None:
     if item is None:
         return None
@@ -935,12 +960,19 @@ class _QueueRow:
     name: str | None
     awaiting: state.AwaitingCompany | None
     open_flags: flags.OpenFlags | None
+    aged: state.AgedValue | None = None
+
+    @property
+    def shares(self) -> state.AwaitingItem | None:
+        return self.awaiting.shares if self.awaiting is not None else None
 
     @property
     def waiting_since(self) -> datetime:
         since = [self.awaiting.waiting_since] if self.awaiting is not None else []
         if self.open_flags is not None:
             since.append(self.open_flags.oldest_opened_at)
+        if self.aged is not None:
+            since.append(self.aged.since)
         return min(since)
 
 
@@ -951,9 +983,12 @@ def _queue_rows(conn: psycopg.Connection) -> list[_QueueRow]:
     """
     companies = {c.security_id: c for c in state.awaiting_companies(conn)}
     open_flags = flags.open_by_company(conn)
-    names = repo.companies(conn, [sid for sid in open_flags if sid not in companies])
+    aged = state.aged_share_counts(conn)
+    names = repo.companies(
+        conn, [sid for sid in dict.fromkeys([*open_flags, *aged]) if sid not in companies]
+    )
     rows = []
-    for sid in dict.fromkeys([*companies, *open_flags]):
+    for sid in dict.fromkeys([*companies, *open_flags, *aged]):
         c = companies.get(sid)
         master = names.get(sid) or {}
         rows.append(
@@ -963,6 +998,7 @@ def _queue_rows(conn: psycopg.Connection) -> list[_QueueRow]:
                 name=c.name if c is not None else master.get("name"),
                 awaiting=c,
                 open_flags=open_flags.get(sid),
+                aged=aged.get(sid),
             )
         )
     return rows
@@ -1067,9 +1103,12 @@ def _in_section(row: _QueueRow, section: QueueSection, flag: str | None) -> bool
         return row.open_flags is not None and row.open_flags.count > 0
     if section == "all" and flag is None:
         return True
+    aged = row.aged is not None and section in ("all", "shares_outstanding")
+    if flag == PAST_AGE_LIMIT:
+        return aged
     items = _section_items(row, section)
     if flag is None:
-        return any(i is not None for i in items)
+        return aged or any(i is not None for i in items)
     return any(_has_flag(i, flag) for i in items)
 
 
@@ -1081,6 +1120,8 @@ def _section_waiting_since(row: _QueueRow, section: QueueSection) -> datetime:
         assert row.open_flags is not None
         return row.open_flags.oldest_opened_at
     (item,) = _section_items(row, section)
+    if item is None and section == "shares_outstanding" and row.aged is not None:
+        return row.aged.since
     assert item is not None
     return item.candidate["recorded_at"]
 
@@ -1090,6 +1131,8 @@ def _flag_counts(
 ) -> list[PlatformQueueFlagCountOut]:
     counts: Counter[str] = Counter()
     for r in rows:
+        if value == "shares" and r.aged is not None:
+            counts[PAST_AGE_LIMIT] += 1
         item = getattr(r.awaiting, value) if r.awaiting is not None else None
         if item is None:
             continue
@@ -1114,9 +1157,7 @@ def _queue_counts(
             cash_burn=sum(
                 1 for r in rows if r.awaiting is not None and r.awaiting.cash_burn is not None
             ),
-            shares_outstanding=sum(
-                1 for r in rows if r.awaiting is not None and r.awaiting.shares is not None
-            ),
+            shares_outstanding=sum(1 for r in rows if r.shares is not None or r.aged is not None),
         ),
         PlatformQueueFlagCountsOut(
             cash_burn=_flag_counts(rows, "cash_burn"),
@@ -1137,7 +1178,9 @@ def list_queue(
     conn: psycopg.Connection = Depends(get_conn),
 ) -> PlatformQueueOut:
     """THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open
-    flagged candidates as ``/awaiting``) or with an open user flag (``open_flags``, a number only; W5c), with how
+    flagged candidates as ``/awaiting``), with an open user flag (``open_flags``, a number only; W5c), or with a
+    share count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays
+    shown; it waits for a newer count), with how
     many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always
     last; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;
     omitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait
@@ -1146,7 +1189,8 @@ def list_queue(
     company, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on
     two sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.
     ``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a
-    newer filing waits beside the value shown); not with ``user_flags``. ``offset`` / ``limit`` cut the page
+    newer filing waits beside the value shown; ``past-age-limit`` = the share count shown is past the age limit);
+    not with ``user_flags``. ``offset`` / ``limit`` cut the page
     (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and
     flag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a
     pen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.
@@ -1164,7 +1208,12 @@ def list_queue(
     try:
         companies = _queue_rows(conn)
         counts = card_counts(conn, [c.security_id for c in companies])
-        pairs = [(c, counts.get(c.security_id, NO_CARDS)) for c in companies]
+        # a company listed only for an aged share count is listed only while a card holds it (a meter shows it)
+        pairs = [
+            (c, counts.get(c.security_id, NO_CARDS))
+            for c in companies
+            if c.awaiting is not None or c.open_flags is not None or c.security_id in counts
+        ]
         section_counts, flag_counts = _queue_counts(pairs)
         # (row, cards, the section's wait): the rows of the section and flag, in the requested order
         picked = _queue_order(
@@ -1196,6 +1245,7 @@ def list_queue(
                         _queue_value(c.awaiting.cash_burn) if c.awaiting is not None else None
                     ),
                     open_flags=c.open_flags.count if c.open_flags is not None else 0,
+                    aged_shares=_aged_out(c.aged),
                 )
                 for c, n, since in picked[offset : offset + limit]
             ],

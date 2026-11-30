@@ -291,7 +291,7 @@ def test_fubo_text_only_gives_the_same_offer():
 @pytest.mark.parametrize(
     "ticker",
     [
-        "KULR",  # nine months under the continuing-operations tag; the earlier quarters under the plain one
+        "KULR",  # nine months under the continuing tag, earlier quarters under the plain one: the tags disagree on 2025 (test_burn_across_tags.py)
         "AMSC",  # six months tagged from 2026-01-01, 90 days off the first quarter's 2026-04-01
     ],
 )

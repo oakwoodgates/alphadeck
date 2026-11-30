@@ -13,6 +13,7 @@ from ingest.edgar.filing_index import (
     SKIP_NO_ACCESSION,
     SKIP_NO_FORM,
     ingest_filing_index,
+    parse_is_xbrl,
 )
 from ingest.edgar.form8k import filing_index_url
 from ingest.edgar.submissions import index_filings
@@ -59,6 +60,7 @@ def test_index_filings_returns_EVERY_form_in_recent_in_edgar_order():
         "primary_doc": "d424b5.htm",
         "filed": "2026-06-03",
         "accepted_raw": "2026-06-03T14:00:00.000Z",
+        "is_xbrl": "",
     }
     assert rows[1]["accepted_raw"] == ""
 
@@ -84,8 +86,16 @@ def test_index_filings_is_defensive_on_short_arrays_and_reads_recent_ONLY():
             "primary_doc": "",
             "filed": "2026-06-01",
             "accepted_raw": "",
+            "is_xbrl": "",
         },
-        {"form": "8-K", "accession": "", "primary_doc": "", "filed": "", "accepted_raw": ""},
+        {
+            "form": "8-K",
+            "accession": "",
+            "primary_doc": "",
+            "filed": "",
+            "accepted_raw": "",
+            "is_xbrl": "",
+        },
     ]
     assert index_filings({}) == [] and index_filings({"filings": {}}) == []
 
@@ -256,3 +266,48 @@ def test_the_store_writes_under_the_given_tenant(db, security_id):
             "SELECT tenant_id FROM fact_filing_index WHERE security_id = %s", (security_id,)
         )
         assert cur.fetchone()["tenant_id"] == DEFAULT_TENANT_ID and out.appended == 1
+
+
+# --- whether a filing carries XBRL (migration 0221, steward W3) ---------------------------------------------------
+
+
+def test_is_xbrl_reads_the_submissions_flag_and_never_guesses():
+    assert [parse_is_xbrl(v) for v in (1, "1", True, "true", 0, "0", False, "", None, "yes")] == [
+        True,
+        True,
+        True,
+        True,
+        False,
+        False,
+        False,
+        None,
+        None,
+        None,
+    ]
+
+
+def test_the_store_keeps_whether_a_6k_is_tagged_count_the_table(db, security_id):
+    """LAES's rows shape: a tagged half-year 6-K and an untagged press-release 6-K; a row with no flag stays NULL."""
+    subs = _subs(
+        [
+            ("6-K", "0001234567-26-000003", "pr.htm", "2026-09-25"),
+            ("6-K", "0001234567-26-000002", "h1.htm", "2026-09-14"),
+            ("20-F", "0001234567-26-000001", "f.htm", "2026-03-31"),
+        ]
+    )
+    subs["filings"]["recent"]["isXBRL"] = [0, 1]  # the 20-F's entry missing: never guessed
+    before = _count(db, security_id)
+    ingest_filing_index(db, security_id, CIK, index_filings(subs))
+    db.commit()
+    assert _count(db, security_id) == before + 3
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT accession, is_xbrl FROM fact_filing_index WHERE security_id = %s ORDER BY accession",
+            (security_id,),
+        )
+        got = {r["accession"]: r["is_xbrl"] for r in cur.fetchall()}
+    assert got == {
+        "0001234567-26-000001": None,
+        "0001234567-26-000002": True,
+        "0001234567-26-000003": False,
+    }

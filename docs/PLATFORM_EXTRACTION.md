@@ -19,6 +19,7 @@ replay or editions engine names it
 | The onboarding job's step | `pipeline/onboarding.py` (`_extraction_step`) |
 | The backfill CLI | `pipeline/extract_values.py` |
 | Run files in `data/extraction_runs/` | `pipeline/extraction_run_log.py` |
+| The verify kit (snapshot, compare, audit) and its CLI | `platform_values/verify.py`, `platform_values/audit.py`, `pipeline/verify_values.py` |
 
 The code lives under `platform_values/`, not `domain/`, so it never moves the editions fingerprint; the extractor's
 dials (`ExtractorConfig` in `domain/config.py`) do.
@@ -52,9 +53,10 @@ outcome, with `run_kind`, `inputs_key` and `live_fetches` (the SEC requests it m
 A failure is never a candidate, so it never hides a value awaiting the steward.
 
 **The inputs key** (`extraction.inputs_key`) names what the extractor reads: the CIK plus the accession of the
-newest 10-Q, 10-K, 20-F and 40-F (`PERIODIC_FORMS`, exact form match: an amendment, an 8-K or a 6-K never changes
-it). An attempt records the key from the submissions index it read; the gate computes the current key from the
-stored filing index (`fact_filing_index`).
+newest 10-Q, 10-K, 20-F and 40-F (`PERIODIC_FORMS`, exact form match: an amendment or an 8-K never changes it), plus
+`|6-K:<accession>` for the newest 6-K carrying XBRL (`TAGGED_6K`): a press release never changes it, since the
+index keeps `isXBRL` (`fact_filing_index.is_xbrl`, migration 0221; older rows NULL, never counted). An attempt records the key from the submissions index it read; the gate
+computes the current key from the stored filing index (`fact_filing_index`).
 
 ## When a company is due
 
@@ -210,11 +212,15 @@ company gets its values from the next onboarding run or the nightly.
   of either value is an undecided flag the steward's queue lists (`state.awaiting`: awaiting, or pending beside a
   value), whatever `due` says. It leaves out, and counts, ETFs, companies on no live card, and a company whose other
   value's newest candidate a standing steward decision closes (approve, correct or dismiss), since a changed
-  candidate would re-queue over it; the dry run names those for Extract now. The machine writer keeps every other
+  candidate would re-queue over it (the dry run names them). The machine writer keeps every other
   decision standing: an identical candidate writes nothing, a steward's value of the same filing is
   `already_on_file`, and a pinned company gets a `pinned` candidate. Attempts carry run kind `backfill`. A
   re-extracted company still waits, so a rescan resumes with `--since`, which skips a company with a `done` attempt
   since that instant; a stopped or bounded rescan prints the instant.
+- **The annual rescan** (`--rescan annual`, `extraction.annual_rescan_list`): every annual-path company on a live
+  card, the share count only (`WorkItem.fact_types`), whatever `due` says. A newer count waits beside an approved
+  value, never over it. First run: the dry run, then `--apply
+  --max-names 50 --budget-s 900` outside the nightly window, resumed with `--since`.
 
 | Exit | Meaning |
 |---|---|
@@ -224,6 +230,51 @@ company gets its values from the next onboarding run or the nightly.
 | 75 | refused or stopped by the window, another backfill or a running pass; the rest stays due |
 
 Tests: `tests/pipeline/test_extract_values.py`, `tests/pipeline/test_extraction_run_log.py`.
+
+## Verifying an extractor change
+
+An extractor or machine change ships only after it is shown not to create or hide an error: a flag is better than
+a wrong value marked correct, and a fix that removes a flag without proof is not a fix. The verify kit,
+`python -m pipeline.verify_values`, is how that is proven. The operator runs it on dev; it is read-only except the
+audit's `--apply`. Flags and exit codes: `--help`.
+
+- **`snapshot`** runs one checkout's extractor over every company on a live card plus every company with a stored
+  value, candidate or decision in the data tenant (ETFs are excluded and named), through
+  `extract_with_annual_fallback` on a cache-only client: no SEC request, and a snapshot that made one exits
+  non-zero. Per company and value type it records the extractor's fact (every field), the machine's plan
+  (`machine.plan`, which applies the annual share-count rule, so AUTO means what the machine would apply) and what
+  the machine would do now on the read-only state. Per company: its status (`ok`, `not-cached`, `no-cik` or
+  `error:<Class>`) and every cache file read, with size and mtime. The header carries a hash of the extractor's and
+  the machine's sources. A companyfacts 404 cached on disk reads as the 404 it records (the cover-only path).
+- **`compare`** reads two snapshots taken for the same `--today` (it refuses two days) and the answer key: each
+  standing steward approve or correct whose fact is shown now (a superseded one is kept and labeled), the standing
+  dismissals, and the candidates the steward worked. A reading matches an answer by the accession in its
+  `source_ref`, else by its date, and must equal it exactly: the share count with its ADS divisor, or the cash and
+  burn (and the currency when the answer records one). Every company and value type gets one class
+  (`verify.CLASSES`). The LOUD ones are `AUTO-ON-DISMISSED`, `DIFFERS-AUTO` (a silent error), `NEWER-FILING-AUTO`,
+  `LOST`, `FLAG-REMOVED`, `FLAG-TO-AUTO` (each checked by hand against its filing) and `AUTO-TO-AUTO-NEW`. The rest
+  are `AUTO-TO-FLAG`, `DIFFERS-FLAG`, `MATCH` (a count only), `INPUTS-DIFFER` (a cache file both read changed),
+  `MOVED`, `UNCHANGED` and `UNCOMPARABLE` (not cached, no CIK, an error, or missing from one snapshot). Equal code
+  hashes print a warning. It writes `.md`, `.csv` (every row) and `.json`.
+- **`audit`** re-reads every share count shown today against its own filing and companyfacts in the cache and
+  lists what rule zero names: an ADS ratio of 1 the filing does not prove (high when the evidence has a fraction
+  word, a sentence that changes the depositary ratio, another parenthesized number, or only a table row), an OTC
+  ADR's shape at 1:1, the first count of a multi-class cover (not when it is the others' total), an unweighted
+  class sum, a 20-F or 40-F count with no companyfacts statement count of its date (or one that disagrees beyond its
+  rounding), a count the cover does not print (never on a steward's correction), an 18-month-old value, and a V1
+  value with nothing behind it. A periodic AUTO from the cover tag alone is counted, not loud. A steward-set value
+  whose only findings are structural is listed apart as reviewed, not loud. A value whose documents are not cached
+  is listed unaudited. `--apply --as <steward>` (the operator's, after a backup) raises one
+  flag per loud value as that steward, note opening `Audit:`; no allowance, no Slack message, no value changed
+  (invariant 10). It refuses in the nightly window and during a pass, and skips a value with an open flag.
+
+Both checkouts run as one-off containers of the dev image on the dev network, with the checkout's `backend` mounted
+read-only over `/app`, the dev database URL and the dev appdata volume read-only (the EDGAR cache, refreshed from
+prod by the `dev-stack` skill). The baseline is a checkout of `main` that has the kit; the change's branch must
+carry it too (a branch without the `today=` seam on `extract_with_annual_fallback` fails at start). A discovery
+change still re-scores recall (`recall-rescore`).
+
+Tests: `tests/platform_values/test_verify_classify.py`, `test_verify_snapshot.py`, `test_verify_audit.py`.
 
 ## Settings and the kill switch
 

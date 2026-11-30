@@ -218,6 +218,14 @@ def _queue_row(item: dict[str, Any]) -> dict[str, Any]:
     )
     out["shares"] = _queue_value(item.get("shares"), "shares")
     out["cash_burn"] = _queue_value(item.get("cash_burn"), "cash_burn")
+    aged = item.get("aged_shares")
+    if aged:
+        # a share count shown past the age limit (steward W3): it stays shown, and waits for a newer count
+        out["aged_shares"] = {
+            "value": _queue_shown(aged.get("value") or {}, "shares"),
+            "age_days": aged.get("age_days"),
+            "limit_days": aged.get("limit_days"),
+        }
     return out
 
 

@@ -3134,7 +3134,9 @@ export interface paths {
         /**
          * List Queue
          * @description THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open
-         *     flagged candidates as ``/awaiting``) or with an open user flag (``open_flags``, a number only; W5c), with how
+         *     flagged candidates as ``/awaiting``), with an open user flag (``open_flags``, a number only; W5c), or with a
+         *     share count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays
+         *     shown; it waits for a newer count), with how
          *     many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always
          *     last; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;
          *     omitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait
@@ -3143,7 +3145,8 @@ export interface paths {
          *     company, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on
          *     two sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.
          *     ``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a
-         *     newer filing waits beside the value shown); not with ``user_flags``. ``offset`` / ``limit`` cut the page
+         *     newer filing waits beside the value shown; ``past-age-limit`` = the share count shown is past the age limit);
+         *     not with ``user_flags``. ``offset`` / ``limit`` cut the page
          *     (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and
          *     flag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a
          *     pen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.
@@ -5806,9 +5809,11 @@ export interface components {
          *     amendment_row); ``why`` = why the filer's own amendment decides it (``filer_corrected`` only);
          *     ``filing_night`` = the night it counts from when placed by the rule. ``suggested_date`` = the suggestion
          *     (``None`` = withheld because the filing contradicts it, or none can be made); ``agrees`` = it fits the filing's
-         *     period of report (a ``00YY`` year read as ``20YY``) and the filing's balances, so Approve may take it with no
-         *     date; ``suggestion_basis`` = where it comes from (``footnote`` / ``sibling_row`` / ``period_of_report`` — the
-         *     filing writes it —, ``arithmetic`` — the written month and day, a year back —, ``period_of_report_one_row``);
+         *     period of report (a ``00YY`` year read as ``20YY``) and the filing's balances and no other insider's filing of
+         *     the same trade contradicts it, so Approve may take it with no date; ``suggestion_basis`` = where it comes from
+         *     (``footnote`` / ``sibling_row`` / ``period_of_report`` — the filing writes it —, ``arithmetic`` — the written
+         *     month and day, a year back —, ``period_of_report_one_row``, ``peer_filings`` — the same trade, code and price,
+         *     in other insiders' filings of the same issuer, agreeing with the filing's own date or, alone, not agreeing);
          *     ``suggestion_words`` = the same in plain words, or why no date is offered; ``window_from`` / ``window_to`` =
          *     the filing's own range for the row (``None`` when unknown). ``copies`` = the same filing row held under the
          *     issuer's other securities, each decided on its own. ``market_date`` = the filing's market date, the latest
@@ -19196,6 +19201,18 @@ export interface components {
          */
         PlacementStatus: "placed" | "verify" | "ambiguous" | "absent";
         /**
+         * PlatformAgedValueOut
+         * @description A share count shown past the age limit (steward W3): the value (it stays shown), its age in days and the
+         *     limit (``ExtractorConfig.shares_max_age_days``). It waits for review: a newer count (Fix, or a newer filing).
+         */
+        PlatformAgedValueOut: {
+            value: components["schemas"]["PlatformAppliedValueOut"];
+            /** Age Days */
+            age_days: number;
+            /** Limit Days */
+            limit_days: number;
+        };
+        /**
          * PlatformAppliedValueOut
          * @description One stored fact version: ``valid_from`` the filing's date, ``ratified_by`` who set it (``auto``, an email,
          *     or ``operator`` for a carried V1 row), ``vouched`` confirm/override provenance. ``source_ref`` is ``None`` on
@@ -19654,9 +19671,11 @@ export interface components {
          * PlatformQueueItemOut
          * @description One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every
          *     workspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``
-         *     the oldest of its waiting candidates and its open user flags; ``shares`` / ``cash_burn`` the candidate that
-         *     waits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number only, never
-         *     whose or what note). A company with open user flags and no waiting candidate has both values None.
+         *     the oldest of its waiting candidates, its open user flags and its aged share count; ``shares`` / ``cash_burn`` the
+         *     candidate that waits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number
+         *     only, never whose or what note); ``aged_shares`` its share count shown past the age limit (steward W3, flag
+         *     ``past-age-limit``), None otherwise. A company with only open user flags or only an aged share count has both
+         *     values None.
          */
         PlatformQueueItemOut: {
             /**
@@ -19690,6 +19709,7 @@ export interface components {
              * @default 0
              */
             open_flags: number;
+            aged_shares?: components["schemas"]["PlatformAgedValueOut"] | null;
         };
         /**
          * PlatformQueueOut

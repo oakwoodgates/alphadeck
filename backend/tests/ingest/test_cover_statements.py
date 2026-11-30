@@ -438,9 +438,11 @@ def test_a_class_outside_the_count_is_not_compared():
 def test_a_cover_dated_after_the_period_is_checked_at_its_own_date():
     """XNDU's 20-F for 2025 tags its listed classes at 2026-04-02; at 2025-12-31 its statements show the shell's
     single share. The statements are read at the cover's date (none there): unconfirmed, never a disagreement with
-    the shell."""
+    the shell. Steward W3: the count is also dated there (its sentence prints "As of April 2, 2026"), and the statements
+    are read at the offered count's own date."""
     f = _candidate("XNDU")
-    assert "The cover's counts are tagged at 2026-04-02, after the period of report" in f.note
+    assert f.event_date == date(2026, 4, 2)
+    assert "The count offered is dated 2026-04-02, after the period of report" in f.note
     assert "statements outstanding 1," not in f.note
 
 

@@ -114,7 +114,15 @@ class ExtractedFact(DomainModel):
     #             is offered) | "cover-tags-disagree" (printed classes do not sum to the cover's tag: NO value)
     #             | "statement-count-conflict" (two different statement figures for one class)
     #             | "statement-class-not-on-cover" (the statements count a lettered class the cover does not name)
-    # cash   -> "ytd-raw" | "possible-one-time" | "stale-cash"
+    #           | each count's own date (``ingest.edgar.cover_dates``, steward W3): "date-from-filing-day" ("as of the
+    #             day of the filing": the filing date) | "count-date-ambiguous" (a sentence's dates cannot be paired
+    #             with its counts) | "count-undated" (a bare count, no statement agreeing: its date is provisional)
+    #             | "cover-date-disagrees" (a printed date and a tag's date for the count differ: the print is used)
+    #           | a newer tagged 6-K (``ingest.edgar.interim_6k``, source "interim-6k"): "interim-6k" always |
+    #             "interim-issued-only" / "interim-count-unlocated" / "interim-classes-differ" /
+    #             "interim-after-filing" (NO value) | on the annual candidate, "interim-unread" (the 6-K was not read)
+    #           | "no-current-sec-count" (older than ``shares_max_age_days``: NO value, ``ingest.edgar.share_age``)
+    # cash   ->"ytd-raw" | "possible-one-time" | "stale-cash"
     #           | "cash-tags-disagree" (two balance-sheet cash tags of one date contradict each other: a
     #             narrower line exceeds a wider one, SOAR's zero cash-and-equivalents beside 8.4M of cash)
     #           | "investments-unreconciled" (cash + short-term investments miss the same-dated combined
@@ -135,6 +143,8 @@ class ExtractedFact(DomainModel):
     #             period: the filing's own inline-XBRL rows at the period end are read beside it, CEG's Q3)
     #           | "ytd-derived-across-filings" (no earlier year to date of the same start: one of the same tag
     #             starting a few days off is subtracted and the quarter offered, FUBO's 52/53-week 10-K)
+    #           | "ytd-derived-across-tags" (a continuing-operations year to date minus the plain total's year to date
+    #             of the same start, offered only when no discontinued component exists and the tags agree: W6)
     #           | "no-companyfacts" | "no-cashflow-column" | "no-cash-instant"  (missing-data: value None)
     # annual cash (``annual-statements``, always FLAG; PR 4 adds the last six):
     #           "annual-statements" | "unit-scale-unread" | "column-ambiguous" | "stale-runway"
