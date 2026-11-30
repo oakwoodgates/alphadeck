@@ -4,14 +4,13 @@ import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SharedFacts } from "../SharedFacts";
-import type { AdminTab } from "../tabs";
 
-// The Shared facts card over a mocked queue read: quiet when nothing waits (one calm line, no list), loud only in the
-// card title for the unique count of companies needing the steward (#7), stacked sections (User flags, Cash and burn,
-// Share count) rendered only when non-empty with plain-color headers, reversible server-side flag filter pills
-// (WB#1 / WB#3), cleaned-up section copy without redundant prefixes, Discovered-pen-only rows folded behind a count
-// (not asked for until opened, keeping prefixes in the mixed pen list), independent paging per section (50 to a page,
-// 25 at a time), a row opens the company page, and nothing on the card writes.
+// Shared facts on /admin/facts-flags over a mocked queue read: quiet single card when nothing waits (one calm line,
+// no list), separate `.adm-card` cards in order (Share count, User flags, Cash and burn) rendered only when non-empty
+// with one `.adm-loud` count in each card's `.adm-h` header (#7), compact company search above the cards, reversible
+// server-side flag filter pills (WB#1 / WB#3), cleaned-up section copy without redundant prefixes, Discovered-pen-only
+// rows in their own quiet folded card (not asked for until opened, keeping prefixes in the mixed pen list), independent
+// paging per card (50 to a page, 25 at a time), no "Other work" footer, a row opens the company page, and nothing writes.
 
 interface QueueCall {
   offset: number;
@@ -142,10 +141,10 @@ function Where() {
   return <span data-testid="where">{loc.pathname + loc.search}</span>;
 }
 
-function renderCard(props: { other?: { one: string; many: string; tab: AdminTab; count: number }[] } = {}) {
+function renderCard() {
   render(
     <MemoryRouter initialEntries={["/admin"]}>
-      <SharedFacts {...props} />
+      <SharedFacts />
       <Where />
     </MemoryRouter>,
   );
@@ -161,17 +160,20 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("SharedFacts: nothing waiting", () => {
-  it("shows the search and one calm line, no sections, no list and no toggle", () => {
+  it("shows one calm Shared facts card with search, no section cards, no list and no toggle", () => {
     renderCard();
-    expect(screen.getByTestId("adm-shared-facts")).toBeInTheDocument();
+    const root = screen.getByTestId("adm-shared-facts");
+    expect(root.querySelectorAll("section.adm-card")).toHaveLength(1);
     expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
     const line = screen.getByText("Nothing awaits you");
     expect(line.className).not.toMatch(/loud/);
+    expect(root.querySelectorAll(".adm-loud")).toHaveLength(0);
+    expect(screen.queryByTestId("sf-section-shares")).toBeNull();
     expect(screen.queryByTestId("sf-section-user-flags")).toBeNull();
     expect(screen.queryByTestId("sf-section-cash-burn")).toBeNull();
-    expect(screen.queryByTestId("sf-section-shares")).toBeNull();
     expect(screen.queryByTestId("sf-queue")).toBeNull();
     expect(screen.queryByTestId("sf-pen-toggle")).toBeNull();
+    expect(screen.queryByTestId("sf-other")).toBeNull();
   });
 
   it("asks for the non-pen queue only, and fires no write", () => {
@@ -181,14 +183,15 @@ describe("SharedFacts: nothing waiting", () => {
   });
 });
 
-describe("SharedFacts: stacked sections and cleaned-up copy", () => {
+describe("SharedFacts: separate section cards and cleaned-up copy", () => {
   beforeEach(() => {
-    const sc = { user_flags: 0, cash_burn: 1, shares_outstanding: 1 };
+    const sc = { user_flags: 0, cash_burn: 1, shares_outstanding: 2 };
     const fc = {
       cash_burn: [{ flag: "newer-filing", count: 1 }],
-      shares_outstanding: [{ flag: "stale-cover", count: 1 }],
+      shares_outstanding: [{ flag: "stale-cover", count: 2 }],
     };
-    const sharesItem = row(2, { cards: 3 });
+    const sharesItem1 = row(2, { cards: 3 });
+    const sharesItem2 = row(4, { cards: 1 });
     const cashItem = row(1, {
       cards: 0,
       shares: null,
@@ -202,30 +205,53 @@ describe("SharedFacts: stacked sections and cleaned-up copy", () => {
     h.pages = (_offset, pen, section) => {
       if (pen !== "exclude") return EMPTY_PEN;
       if (section === "cash_burn") return page([cashItem], 1, 0, sc, fc);
-      if (section === "shares_outstanding") return page([sharesItem], 1, 0, sc, fc);
-      return page([sharesItem, cashItem], 5, 3, sc, fc);
+      if (section === "shares_outstanding") return page([sharesItem1, sharesItem2], 2, 0, sc, fc);
+      return page([sharesItem1, sharesItem2, cashItem], 6, 3, sc, fc);
     };
   });
 
-  it("keeps one loud count in the card title and renders only non-empty sections in order with plain headers", () => {
+  it("renders separate .adm-card cards with Share count first, one .adm-loud per card, search above, and no Other work", () => {
     renderCard();
-    const card = screen.getByTestId("adm-shared-facts");
-    const count = screen.getByTestId("sf-count");
-    expect(count).toHaveTextContent("2 owed");
-    expect(count.className).toMatch(/loud/);
-    expect(count.closest(".adm-h")).not.toBeNull();
-    expect(count).toHaveAttribute("title", "2 companies await you");
-    // strictly one .adm-loud on the whole card (#7)
-    expect(card.querySelectorAll(".adm-loud")).toHaveLength(1);
+    const search = screen.getByLabelText("Find a company (ticker or name)");
+    const sharesCard = screen.getByTestId("sf-section-shares");
+    const cashCard = screen.getByTestId("sf-section-cash-burn");
 
-    // User flags is 0 -> absent; Cash and burn precedes Share count
+    // Separate <section class="adm-card"> elements; User flags is 0 so absent
+    expect(sharesCard.tagName).toBe("SECTION");
+    expect(sharesCard.className).toContain("adm-card");
+    expect(cashCard.tagName).toBe("SECTION");
+    expect(cashCard.className).toContain("adm-card");
     expect(screen.queryByTestId("sf-section-user-flags")).toBeNull();
-    const cashSec = screen.getByTestId("sf-section-cash-burn");
-    const sharesSec = screen.getByTestId("sf-section-shares");
-    expect(cashSec.compareDocumentPosition(sharesSec) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId("sf-other")).toBeNull();
+
+    // Order: search above Share count card, Share count card before Cash and burn card
+    expect(search.compareDocumentPosition(sharesCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sharesCard.compareDocumentPosition(cashCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // One .adm-loud per section card, inside its .adm-h header
+    expect(sharesCard.querySelectorAll(".adm-loud")).toHaveLength(1);
+    const sharesCount = screen.getByTestId("sf-section-shares-count");
+    expect(sharesCount).toHaveTextContent("2 owed");
+    expect(sharesCount).toHaveAttribute("title", "2 companies await you");
+    expect(sharesCount.closest(".adm-h")).not.toBeNull();
+
+    expect(cashCard.querySelectorAll(".adm-loud")).toHaveLength(1);
+    const cashCount = screen.getByTestId("sf-section-cash-burn-count");
+    expect(cashCount).toHaveTextContent("1 owed");
+    expect(cashCount).toHaveAttribute("title", "1 company awaits you");
+    expect(cashCount.closest(".adm-h")).not.toBeNull();
+
+    // Share count row: no "share count: " prefix
+    const sharesRowEl = within(sharesCard).getAllByTestId("sf-row")[0];
+    expect(sharesRowEl).toHaveTextContent("T2");
+    expect(sharesRowEl).toHaveTextContent("Company 2");
+    expect(sharesRowEl).toHaveTextContent("on 3 cards");
+    expect(sharesRowEl).toHaveTextContent("12,345,678 shares, dated 2026-09-30, flagged stale-cover");
+    expect(sharesRowEl).not.toHaveTextContent("share count:");
+    expect(sharesRowEl).toHaveTextContent("waiting 3 days");
 
     // Cash and burn row: no "cash and burn: " prefix; newer filing appends its flags
-    const cashRowEl = within(cashSec).getByTestId("sf-row");
+    const cashRowEl = within(cashCard).getByTestId("sf-row");
     expect(cashRowEl).toHaveTextContent("T1");
     expect(cashRowEl).toHaveTextContent("on 0 cards");
     expect(cashRowEl).toHaveTextContent(
@@ -233,33 +259,28 @@ describe("SharedFacts: stacked sections and cleaned-up copy", () => {
     );
     expect(cashRowEl).not.toHaveTextContent("cash and burn:");
     expect(cashRowEl).toHaveTextContent("waiting 5 days");
-
-    // Share count row: no "share count: " prefix
-    const sharesRowEl = within(sharesSec).getByTestId("sf-row");
-    expect(sharesRowEl).toHaveTextContent("T2");
-    expect(sharesRowEl).toHaveTextContent("Company 2");
-    expect(sharesRowEl).toHaveTextContent("on 3 cards");
-    expect(sharesRowEl).toHaveTextContent("12,345,678 shares, dated 2026-09-30, flagged stale-cover");
-    expect(sharesRowEl).not.toHaveTextContent("share count:");
-    expect(sharesRowEl).toHaveTextContent("waiting 3 days");
   });
 
-  it("renders User flags, Cash and burn, and Share count in exact stacked order when all three wait", () => {
-    const sc = { user_flags: 1, cash_burn: 1, shares_outstanding: 1 };
+  it("renders Share count, User flags, then Cash and burn as separate cards in exact order when all three wait", () => {
+    const sc = { shares_outstanding: 1, user_flags: 1, cash_burn: 1 };
     h.pages = (_o, pen, section) => {
       if (pen !== "exclude") return EMPTY_PEN;
+      if (section === "shares_outstanding") return page([row(3)], 1, 0, sc);
       if (section === "user_flags") return page([row(1, { shares: null, open_flags: 1 })], 1, 0, sc);
       if (section === "cash_burn") return page([cashRow(2)], 1, 0, sc);
-      if (section === "shares_outstanding") return page([row(3)], 1, 0, sc);
       return page([], 3, 0, sc);
     };
     renderCard();
+    const sh = screen.getByTestId("sf-section-shares");
     const uf = screen.getByTestId("sf-section-user-flags");
     const cb = screen.getByTestId("sf-section-cash-burn");
-    const sh = screen.getByTestId("sf-section-shares");
+    expect(sh.compareDocumentPosition(uf) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(uf.compareDocumentPosition(cb) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(cb.compareDocumentPosition(sh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByTestId("adm-shared-facts").querySelectorAll(".adm-loud")).toHaveLength(1);
+    for (const card of [sh, uf, cb]) {
+      expect(card.tagName).toBe("SECTION");
+      expect(card.className).toContain("adm-card");
+      expect(card.querySelectorAll(".adm-loud")).toHaveLength(1);
+    }
   });
 
   it("says 'on 1 card' and a single company in the singular", () => {
@@ -267,12 +288,12 @@ describe("SharedFacts: stacked sections and cleaned-up copy", () => {
     h.pages = (_o, pen, section) =>
       pen === "exclude" ? page(section === "shares_outstanding" ? [row(7)] : [], 1, 0, sc) : EMPTY_PEN;
     renderCard();
-    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 owed");
-    expect(screen.getByTestId("sf-count")).toHaveAttribute("title", "1 company awaits you");
+    expect(screen.getByTestId("sf-section-shares-count")).toHaveTextContent("1 owed");
+    expect(screen.getByTestId("sf-section-shares-count")).toHaveAttribute("title", "1 company awaits you");
     expect(screen.getByTestId("sf-row")).toHaveTextContent("on 1 card");
   });
 
-  it("shows a company waiting on both Cash and burn and Share count in both sections with each section's item and wait", () => {
+  it("shows a company waiting on both Share count and Cash and burn in both cards with each section's item and wait", () => {
     const sc = { cash_burn: 1, shares_outstanding: 1 };
     const bothCash = row(3, {
       waiting_since: "2026-11-10T00:00:00Z",
@@ -309,14 +330,6 @@ describe("SharedFacts: stacked sections and cleaned-up copy", () => {
       return page([], 1, 0, sc);
     };
     renderCard();
-    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 owed");
-
-    const cbRow = within(screen.getByTestId("sf-section-cash-burn")).getByTestId("sf-row");
-    expect(cbRow).toHaveTextContent("T3");
-    expect(cbRow).toHaveTextContent("$54,460,036 cash, quarterly burn $32,278,872, dated 2026-09-30, flagged ytd-raw");
-    expect(cbRow).not.toHaveTextContent("shares");
-    expect(cbRow).not.toHaveTextContent("cash and burn:");
-    expect(cbRow).toHaveTextContent("waiting 5 days");
 
     const shRow = within(screen.getByTestId("sf-section-shares")).getByTestId("sf-row");
     expect(shRow).toHaveTextContent("T3");
@@ -326,6 +339,13 @@ describe("SharedFacts: stacked sections and cleaned-up copy", () => {
     expect(shRow).not.toHaveTextContent("cash");
     expect(shRow).not.toHaveTextContent("share count:");
     expect(shRow).toHaveTextContent("waiting 2 days");
+
+    const cbRow = within(screen.getByTestId("sf-section-cash-burn")).getByTestId("sf-row");
+    expect(cbRow).toHaveTextContent("T3");
+    expect(cbRow).toHaveTextContent("$54,460,036 cash, quarterly burn $32,278,872, dated 2026-09-30, flagged ytd-raw");
+    expect(cbRow).not.toHaveTextContent("shares");
+    expect(cbRow).not.toHaveTextContent("cash and burn:");
+    expect(cbRow).toHaveTextContent("waiting 5 days");
   });
 
   it("omits ', flagged ...' on a newer filing beside a shown value when flags are empty, and translates 'pinned'", () => {
@@ -374,12 +394,12 @@ describe("SharedFacts: stacked sections and cleaned-up copy", () => {
 
   it("a row is a link to the company's page", async () => {
     renderCard();
-    const sharesRow = within(screen.getByTestId("sf-section-shares")).getByTestId("sf-row");
+    const sharesRow = within(screen.getByTestId("sf-section-shares")).getAllByTestId("sf-row")[0];
     await userEvent.setup().click(within(sharesRow).getByRole("link"));
     expect(screen.getByTestId("where")).toHaveTextContent(`/admin/facts/${ID(2)}`);
   });
 
-  it("the card carries the company search box and writes nothing", () => {
+  it("carries the company search box and writes nothing", () => {
     renderCard();
     expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
     expect(h.writes).not.toHaveBeenCalled();
@@ -439,23 +459,23 @@ describe("SharedFacts: flag filter pills (WB#1 reversibility & server-side filte
   it("renders All + flag pills with live counts, translates newer-filing and pinned, and filters server-side", async () => {
     renderCard();
     const user = userEvent.setup();
-    const cashSec = screen.getByTestId("sf-section-cash-burn");
-    const sharesSec = screen.getByTestId("sf-section-shares");
+    const cashCard = screen.getByTestId("sf-section-cash-burn");
+    const sharesCard = screen.getByTestId("sf-section-shares");
 
-    const allPill = within(cashSec).getByTestId("sf-pill-all");
+    const allPill = within(cashCard).getByTestId("sf-pill-all");
     expect(allPill).toHaveTextContent("All 3");
     expect(allPill).toHaveAttribute("aria-pressed", "true");
     expect(allPill.className).toContain("on");
 
-    const invPill = within(cashSec).getByTestId("sf-pill-investments-unreconciled");
+    const invPill = within(cashCard).getByTestId("sf-pill-investments-unreconciled");
     expect(invPill).toHaveTextContent("investments-unreconciled 2");
-    const newerPill = within(cashSec).getByTestId("sf-pill-newer-filing");
+    const newerPill = within(cashCard).getByTestId("sf-pill-newer-filing");
     expect(newerPill).toHaveTextContent("newer filing 1");
-    const pinPill = within(cashSec).getByTestId("sf-pill-pinned");
+    const pinPill = within(cashCard).getByTestId("sf-pill-pinned");
     expect(pinPill).toHaveTextContent("held by your pin 1");
 
-    expect(within(cashSec).getAllByTestId("sf-row")).toHaveLength(3);
-    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(2);
+    expect(within(cashCard).getAllByTestId("sf-row")).toHaveLength(3);
+    expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(2);
 
     // Click 'newer filing' pill: filters Cash and burn server-side without disturbing Share count
     await user.click(newerPill);
@@ -464,21 +484,21 @@ describe("SharedFacts: flag filter pills (WB#1 reversibility & server-side filte
     expect(
       h.calls.some((c) => c.section === "cash_burn" && c.flag === "newer-filing" && c.offset === 0),
     ).toBe(true);
-    expect(within(cashSec).getAllByTestId("sf-row")).toHaveLength(1);
-    expect(within(cashSec).getByTestId("sf-row")).toHaveTextContent("T3");
-    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(2);
+    expect(within(cashCard).getAllByTestId("sf-row")).toHaveLength(1);
+    expect(within(cashCard).getByTestId("sf-row")).toHaveTextContent("T3");
+    expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(2);
 
     // WB#1 Reversibility: clicking the active pill again clears back to All
     await user.click(newerPill);
     expect(allPill).toHaveAttribute("aria-pressed", "true");
     expect(newerPill).toHaveAttribute("aria-pressed", "false");
-    expect(within(cashSec).getAllByTestId("sf-row")).toHaveLength(3);
+    expect(within(cashCard).getAllByTestId("sf-row")).toHaveLength(3);
 
     // Selecting another pill then clicking All clears back to All
     await user.click(invPill);
-    expect(within(cashSec).getAllByTestId("sf-row")).toHaveLength(2);
+    expect(within(cashCard).getAllByTestId("sf-row")).toHaveLength(2);
     await user.click(allPill);
-    expect(within(cashSec).getAllByTestId("sf-row")).toHaveLength(3);
+    expect(within(cashCard).getAllByTestId("sf-row")).toHaveLength(3);
   });
 
   it("renders no pill bar when flag_counts is empty (WB#3)", () => {
@@ -486,8 +506,8 @@ describe("SharedFacts: flag filter pills (WB#1 reversibility & server-side filte
     h.pages = (_o, pen, section) =>
       pen === "exclude" ? page(section === "cash_burn" ? [cashRow(1, {}, { flags: [] })] : [], 1, 0, plainSc) : EMPTY_PEN;
     renderCard();
-    const cashSec = screen.getByTestId("sf-section-cash-burn");
-    expect(within(cashSec).queryByTestId("sf-section-cash-burn-pills")).toBeNull();
+    const cashCard = screen.getByTestId("sf-section-cash-burn");
+    expect(within(cashCard).queryByTestId("sf-section-cash-burn-pills")).toBeNull();
   });
 
   it("never strands the user if a filtered flag has 0 matching rows", async () => {
@@ -500,11 +520,11 @@ describe("SharedFacts: flag filter pills (WB#1 reversibility & server-side filte
     };
     renderCard();
     const user = userEvent.setup();
-    const cashSec = screen.getByTestId("sf-section-cash-burn");
-    await user.click(within(cashSec).getByTestId("sf-pill-ytd-raw"));
-    expect(within(cashSec).getByText(/No companies match this flag/)).toBeInTheDocument();
-    await user.click(within(cashSec).getByRole("button", { name: "Show all" }));
-    expect(within(cashSec).getAllByTestId("sf-row")).toHaveLength(1);
+    const cashCard = screen.getByTestId("sf-section-cash-burn");
+    await user.click(within(cashCard).getByTestId("sf-pill-ytd-raw"));
+    expect(within(cashCard).getByText(/No companies match this flag/)).toBeInTheDocument();
+    await user.click(within(cashCard).getByRole("button", { name: "Show all" }));
+    expect(within(cashCard).getAllByTestId("sf-row")).toHaveLength(1);
   });
 });
 
@@ -527,15 +547,22 @@ describe("SharedFacts: Discovered-pen-only companies", () => {
     };
   });
 
-  it("are not counted as waiting and not asked for until the toggle opens", () => {
+  it("sit in their own quiet card below the active cards, uncounted and not asked for until opened", () => {
     renderCard();
-    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 owed");
+    const sharesCard = screen.getByTestId("sf-section-shares");
+    const penCard = screen.getByTestId("sf-pen-card");
+    expect(penCard.tagName).toBe("SECTION");
+    expect(penCard.className).toContain("adm-card");
+    expect(penCard.querySelectorAll(".adm-loud")).toHaveLength(0);
+    expect(sharesCard.compareDocumentPosition(penCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    expect(screen.getByTestId("sf-section-shares-count")).toHaveTextContent("1 owed");
     expect(screen.getByTestId("sf-pen-toggle")).toHaveTextContent("2 more are only in a Discovered pen");
     expect(screen.getAllByTestId("sf-row")).toHaveLength(1);
     expect(h.calls.some((c) => c.pen === "only" && c.enabled)).toBe(false);
   });
 
-  it("open below the sections as a mixed list keeping type prefixes, and close again in one click", async () => {
+  it("open inside the quiet card as a mixed list keeping type prefixes, and close again in one click", async () => {
     renderCard();
     const user = userEvent.setup();
     await user.click(screen.getByTestId("sf-pen-toggle"));
@@ -555,7 +582,7 @@ describe("SharedFacts: Discovered-pen-only companies", () => {
     expect(screen.getAllByTestId("sf-row")).toHaveLength(1);
   });
 
-  it("only pen companies: the line stays calm and the toggle is the one thing to open", async () => {
+  it("only pen companies: the Shared facts card stays calm and the quiet pen card opens below", async () => {
     h.pages = (_o, pen) => (pen === "only" ? page([row(8, { pen_only: true })], 1, 1) : page([], 1, 1));
     renderCard();
     const line = screen.getByText("Nothing awaits you");
@@ -566,7 +593,7 @@ describe("SharedFacts: Discovered-pen-only companies", () => {
   });
 });
 
-describe("SharedFacts: independent paging by fifty per section", () => {
+describe("SharedFacts: independent paging by fifty per section card", () => {
   const manyShares = (from: number, n: number) => Array.from({ length: n }, (_, i) => row(from + i));
   const manyCash = (from: number, n: number) => Array.from({ length: n }, (_, i) => cashRow(from + i));
 
@@ -592,51 +619,51 @@ describe("SharedFacts: independent paging by fifty per section", () => {
   it("pages Share count and Cash and burn independently, and resets offset/limit when switching flag", async () => {
     renderCard();
     const user = userEvent.setup();
-    const cashSec = screen.getByTestId("sf-section-cash-burn");
-    const sharesSec = screen.getByTestId("sf-section-shares");
+    const cashCard = screen.getByTestId("sf-section-cash-burn");
+    const sharesCard = screen.getByTestId("sf-section-shares");
 
-    expect(within(cashSec).getByTestId("sf-range")).toHaveTextContent("1–25 of 70");
-    expect(within(sharesSec).getByTestId("sf-range")).toHaveTextContent("1–25 of 120");
-    expect(within(sharesSec).getByRole("button", { name: "Previous" })).toBeDisabled();
-    expect(within(sharesSec).queryByRole("button", { name: "Next" })).toBeNull();
+    expect(within(cashCard).getByTestId("sf-range")).toHaveTextContent("1–25 of 70");
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("1–25 of 120");
+    expect(within(sharesCard).getByRole("button", { name: "Previous" })).toBeDisabled();
+    expect(within(sharesCard).queryByRole("button", { name: "Next" })).toBeNull();
 
     // Advance Share count to page 2 (offset 50)
-    await user.click(within(sharesSec).getByRole("button", { name: "show 25 more" }));
-    expect(within(sharesSec).getByTestId("sf-range")).toHaveTextContent("1–50 of 120");
-    await user.click(within(sharesSec).getByRole("button", { name: "Next" }));
+    await user.click(within(sharesCard).getByRole("button", { name: "show 25 more" }));
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("1–50 of 120");
+    await user.click(within(sharesCard).getByRole("button", { name: "Next" }));
     expect(h.calls.some((c) => c.section === "shares_outstanding" && c.offset === 50 && c.pen === "exclude")).toBe(true);
-    expect(within(sharesSec).getByTestId("sf-range")).toHaveTextContent("51–75 of 120");
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("51–75 of 120");
 
     // Cash and burn stayed untouched at 1-25 of 70
-    expect(within(cashSec).getByTestId("sf-range")).toHaveTextContent("1–25 of 70");
+    expect(within(cashCard).getByTestId("sf-range")).toHaveTextContent("1–25 of 70");
 
     // Advance Cash and burn to page 2, then filter by ytd-raw -> resets Cash and burn offset to 0 & limit to 25
-    await user.click(within(cashSec).getByRole("button", { name: "show 25 more" }));
-    await user.click(within(cashSec).getByRole("button", { name: "Next" }));
-    expect(within(cashSec).getByTestId("sf-range")).toHaveTextContent("51–70 of 70");
-    await user.click(within(cashSec).getByTestId("sf-pill-ytd-raw"));
-    expect(within(cashSec).getByTestId("sf-range")).toHaveTextContent("1–25 of 60");
-    await user.click(within(cashSec).getByRole("button", { name: "show 25 more" }));
-    await user.click(within(cashSec).getByRole("button", { name: "Next" }));
+    await user.click(within(cashCard).getByRole("button", { name: "show 25 more" }));
+    await user.click(within(cashCard).getByRole("button", { name: "Next" }));
+    expect(within(cashCard).getByTestId("sf-range")).toHaveTextContent("51–70 of 70");
+    await user.click(within(cashCard).getByTestId("sf-pill-ytd-raw"));
+    expect(within(cashCard).getByTestId("sf-range")).toHaveTextContent("1–25 of 60");
+    await user.click(within(cashCard).getByRole("button", { name: "show 25 more" }));
+    await user.click(within(cashCard).getByRole("button", { name: "Next" }));
     expect(h.calls.some((c) => c.section === "cash_burn" && c.flag === "ytd-raw" && c.offset === 50)).toBe(true);
-    expect(within(cashSec).getByTestId("sf-range")).toHaveTextContent("51–60 of 60");
+    expect(within(cashCard).getByTestId("sf-range")).toHaveTextContent("51–60 of 60");
 
     // Share count stayed on 51-75 of 120 throughout
-    expect(within(sharesSec).getByTestId("sf-range")).toHaveTextContent("51–75 of 120");
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("51–75 of 120");
   });
 
   it("shows a page's first 25 rows, 25 more on request, and fewer again", async () => {
     renderCard();
     const user = userEvent.setup();
-    const sharesSec = screen.getByTestId("sf-section-shares");
-    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(25);
-    expect(within(sharesSec).getAllByTestId("sf-row")[0]).toHaveTextContent("T1 Company 1");
-    await user.click(within(sharesSec).getByTestId("sf-more"));
-    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(50);
-    expect(within(sharesSec).queryByTestId("sf-more")).toBeNull();
-    await user.click(within(sharesSec).getByTestId("sf-fewer"));
-    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(25);
-    expect(within(sharesSec).queryByTestId("sf-fewer")).toBeNull();
+    const sharesCard = screen.getByTestId("sf-section-shares");
+    expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(25);
+    expect(within(sharesCard).getAllByTestId("sf-row")[0]).toHaveTextContent("T1 Company 1");
+    await user.click(within(sharesCard).getByTestId("sf-more"));
+    expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(50);
+    expect(within(sharesCard).queryByTestId("sf-more")).toBeNull();
+    await user.click(within(sharesCard).getByTestId("sf-fewer"));
+    expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(25);
+    expect(within(sharesCard).queryByTestId("sf-fewer")).toBeNull();
   });
 
   it("one page of 40: the first 25, then 'show 15 more', and no Previous or Next", async () => {
@@ -644,14 +671,14 @@ describe("SharedFacts: independent paging by fifty per section", () => {
     h.pages = (_o, pen, section) =>
       pen === "exclude" ? page(section === "shares_outstanding" ? manyShares(1, 40) : [], 40, 0, sc) : EMPTY_PEN;
     renderCard();
-    const sharesSec = screen.getByTestId("sf-section-shares");
-    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(25);
-    expect(within(sharesSec).getByTestId("sf-range")).toHaveTextContent("1–25 of 40");
-    expect(within(sharesSec).queryByRole("button", { name: "Next" })).toBeNull();
-    expect(within(sharesSec).queryByRole("button", { name: "Previous" })).toBeNull();
-    await userEvent.setup().click(within(sharesSec).getByRole("button", { name: "show 15 more" }));
-    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(40);
-    expect(within(sharesSec).getByTestId("sf-range")).toHaveTextContent("1–40 of 40");
+    const sharesCard = screen.getByTestId("sf-section-shares");
+    expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(25);
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("1–25 of 40");
+    expect(within(sharesCard).queryByRole("button", { name: "Next" })).toBeNull();
+    expect(within(sharesCard).queryByRole("button", { name: "Previous" })).toBeNull();
+    await userEvent.setup().click(within(sharesCard).getByRole("button", { name: "show 15 more" }));
+    expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(40);
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("1–40 of 40");
   });
 
   it("no pager when one page holds 25 or fewer rows", () => {
@@ -679,28 +706,5 @@ describe("SharedFacts: loading and error", () => {
     expect(screen.getByTestId("sf-error")).toBeInTheDocument();
     expect(screen.queryByText("Nothing awaits you")).toBeNull();
     expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
-  });
-});
-
-describe("SharedFacts: the one line of other work", () => {
-  it("names only the counts above zero, each a link to the tab that holds it", () => {
-    renderCard({
-      other: [
-        { one: "split to review", many: "splits to review", tab: "prices-splits", count: 2 },
-        { one: "held insider row", many: "held insider rows", tab: "insiders", count: 0 },
-        { one: "insider amendment owed", many: "insider amendments owed", tab: "insiders", count: 1 },
-      ],
-    });
-    const line = screen.getByTestId("sf-other");
-    expect(line).toHaveTextContent("Other work: 2 splits to review · 1 insider amendment owed");
-    const links = within(line).getAllByRole("link");
-    expect(links).toHaveLength(2);
-    expect(links[0]).toHaveAttribute("href", "/admin/prices-splits");
-    expect(links[1]).toHaveAttribute("href", "/admin/insiders");
-  });
-
-  it("is absent when there is none", () => {
-    renderCard({ other: [{ one: "split to review", many: "splits to review", tab: "prices-splits", count: 0 }] });
-    expect(screen.queryByTestId("sf-other")).toBeNull();
   });
 });

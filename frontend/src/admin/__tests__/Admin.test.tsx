@@ -1552,7 +1552,7 @@ describe("Admin — the Shared facts card (V2 W4c)", () => {
     expect(screen.queryByTestId("adm-fresh")).toBeNull();
   });
 
-  it("names a waiting company loudly and links the other work with a count", () => {
+  it("names a waiting company loudly in its section card and renders no Other work footer", () => {
     h.queue = {
       data: {
         items: [
@@ -1563,12 +1563,29 @@ describe("Admin — the Shared facts card (V2 W4c)", () => {
             cards: 2,
             pen_only: false,
             waiting_since: "2026-07-10T00:00:00Z",
-            shares: null,
+            shares: {
+              state: "awaiting_steward",
+              candidate: {
+                id: "00000000-0000-4000-8000-000000000900",
+                security_id: "00000000-0000-4000-8000-000000000001",
+                fact_type: "shares_outstanding",
+                outcome: "flag",
+                flags: ["stale-cover"],
+                passages_unreadable: 0,
+                recorded_at: "2026-07-10T00:00:00Z",
+                shares: 1000000,
+                event_date: "2026-06-30",
+              },
+              value: null,
+            },
             cash_burn: null,
+            open_flags: 0,
           },
         ],
         total: 1,
         pen_only_total: 0,
+        section_counts: { shares_outstanding: 1, user_flags: 0, cash_burn: 0 },
+        flag_counts: { shares_outstanding: [{ flag: "stale-cover", count: 1 }], cash_burn: [] },
       },
       isLoading: false,
       isError: false,
@@ -1579,13 +1596,8 @@ describe("Admin — the Shared facts card (V2 W4c)", () => {
       data: { ...STATUS_CURRENT, splits_needs_review: 2 },
     };
     renderAdmin("facts-flags");
-    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 owed");
-    expect(screen.getByTestId("sf-other")).toHaveTextContent("2 splits to review");
-    // the other work sits on another tab now: the count is a link to it
-    expect(within(screen.getByTestId("sf-other")).getByRole("link", { name: "2 splits to review" })).toHaveAttribute(
-      "href",
-      "/admin/prices-splits",
-    );
+    expect(screen.getByTestId("sf-section-shares-count")).toHaveTextContent("1 owed");
+    expect(screen.queryByTestId("sf-other")).toBeNull();
   });
 
   it("is not shown while the status is unavailable", () => {

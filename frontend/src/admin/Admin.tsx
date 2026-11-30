@@ -17,8 +17,6 @@ import {
   useBackups,
   useCreateBackup,
   useDailyRunJob,
-  useInsiderAmendments,
-  useInsiderHolds,
   useStartDailyRun,
 } from "../api/hooks";
 import { ASOF, adminTabPath, scoreboardPath, validAsof } from "../nav";
@@ -31,7 +29,7 @@ import { useAdminOwed, type OwedQueue } from "./owed";
 import { PriceFeedRepairs, repairHandledIds } from "./PriceFeedRepairs";
 import { DataFlagList } from "./DataFlagList";
 import { useShowAll } from "./fold";
-import { SharedFacts, type OtherWork } from "./SharedFacts";
+import { SharedFacts } from "./SharedFacts";
 import { SplitList } from "./SplitList";
 import { ADMIN_DEFAULT_TAB, ADMIN_TABS, adminTabLabel, isAdminTab, type AdminTab } from "./tabs";
 
@@ -551,31 +549,6 @@ export function Admin({ header, tab, onSelectTab }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backupJobStatus]);
 
-  // The one line of other work under Shared facts: only counts this page already reads (the status card's splits,
-  // and the held-rows and amendments panels' own reads, cached under the same keys), only those above zero.
-  const holdsQ = useInsiderHolds();
-  const amendsQ = useInsiderAmendments();
-  const otherWork: OtherWork[] = [
-    {
-      one: "split to review",
-      many: "splits to review",
-      tab: "prices-splits",
-      count: statusQ.data?.splits_needs_review ?? 0,
-    },
-    {
-      one: "held insider row",
-      many: "held insider rows",
-      tab: "insiders",
-      count: holdsQ.data?.counts?.owed ?? holdsQ.data?.owed?.length ?? 0,
-    },
-    {
-      one: "insider amendment owed",
-      many: "insider amendments owed",
-      tab: "insiders",
-      count: amendsQ.data?.owed?.length ?? 0,
-    },
-  ];
-
   const status = statusQ.data;
   const runs = runsQ.data?.runs ?? [];
   const backups = backupsQ.data?.backups ?? [];
@@ -900,7 +873,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
             {/* 1a — SHARED FACTS (V2 W4c), on Facts & flags: the steward's queue of share counts and cash/burn awaiting
                 a decision, and the company search. Quiet when nothing waits; the whole Admin page is steward-only, so
                 a plain user never mounts it and fires no request. Read-only. */}
-            {active === "facts-flags" && <SharedFacts other={otherWork} />}
+            {active === "facts-flags" && <SharedFacts />}
 
             {/* 1b — the PRICE FEED REPAIRS (T2 + Q8 + T3), on Prices & splits: renamed names with their
                 splice-verified successors to Adopt, never-priced names to Set / Acknowledge / Remove, the quiet

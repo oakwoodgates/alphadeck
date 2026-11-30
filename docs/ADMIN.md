@@ -113,15 +113,15 @@ The first card, from `GET /admin/status`.
 The steward's way into shared share counts and cash/burn ([PLATFORM_VALUES](PLATFORM_VALUES.md)); reads
 `GET /admin/platform-values/queue` and writes nothing.
 
-- Waiting company count (loud in the title above 0) and a company search.
-- Up to three stacked sections — User flags, Cash and burn, Share count — each plain-headed with its count, rendered
-  only when non-empty (invariant 7) and paged independently. Multi-kind companies appear in each matching section with
-  that section's item and wait.
-- Cash and burn and Share count offer reversible flag filter pills with live counts (`All`, flag slugs, `newer filing`,
+- A company search above up to three separate queue cards in order — Share count, User flags, Cash and burn — each
+  rendered only when non-empty (invariant 7), carrying its loud owed count in the card title and paged independently.
+  Multi-kind companies appear in each matching card with that section's item and wait. When nothing awaits, a single
+  quiet Shared facts card holds the calm line and search.
+- Share count and Cash and burn offer reversible flag filter pills with live counts (`All`, flag slugs, `newer filing`,
   `held by your pin`) via `section` and `flag`.
 - Rows name the company, card count (never whose), what waits (open-flag count, flagged candidate, or newer filing
-  beside the shown value with flags) and wait age. Discovered-pen-only companies stay uncounted and folded (`pen=only`).
-- A quiet Other work line links splits, held insider rows and Form 4/As to their tabs.
+  beside the shown value with flags) and wait age. Discovered-pen-only companies stay uncounted in a quiet folded card
+  below (`pen=only`).
 
 **The company page** shows each value's state, its versions and decisions, and its candidates with the located
 filing passage. A flag candidate offers a plain-English explanation, a grounded aid that never supplies a value

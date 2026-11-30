@@ -10,28 +10,19 @@ import {
   type PlatformQueueValueOut,
 } from "../api/hooks";
 import { labelCurrency } from "../components/currency";
-import { ASOF, adminTabPath, companyFactsPath, validAsof } from "../nav";
+import { ASOF, companyFactsPath, validAsof } from "../nav";
 import { errText } from "../workbench/format";
 import { FactSearch } from "./FactSearch";
 import { FACT_TITLE, PINNED_FLAG, day, flagCountWords, valueWords } from "./factWords";
-import type { AdminTab } from "./tabs";
 
-// The Shared facts card on Admin (V2 W4c): which companies' user flags, cash/burn or share count await the steward,
-// stacked into per-kind sections with independent paging and server-side flag filter pills, plus a box to open any
-// company. A READ only: it writes nothing (the writes live on the company page, and they refresh every queue slice).
-// Honest loudness (#7 / WB#3): nothing waiting is one calm line and no list; only the card title's count of companies
-// awaiting a decision is loud (never section headers); a section renders only when its count > 0; companies that sit
-// only in a Discovered pen are folded behind a gray count, reversible in one click (WB#1), and are not asked for until
-// opened. Rows keep the server's order (no client re-sort).
-
-export interface OtherWork {
-  /** The noun for one, and for any other number ("split to review" / "splits to review"). */
-  one: string;
-  many: string;
-  /** The Admin tab that holds the work; the count links to it. */
-  tab: AdminTab;
-  count: number;
-}
+// The Shared facts section on Admin /admin/facts-flags (V2 W4c): which companies' share count, user flags or cash/burn
+// await the steward, rendered as separate `.adm-card` queue cards in order (Share count, User flags, Cash and burn)
+// with independent paging and server-side flag filter pills, plus a company search bar above the cards. A READ only:
+// it writes nothing (the writes live on the company page, and they refresh every queue slice).
+// Honest loudness (#7 / WB#3): nothing waiting is one calm card and no list; each non-empty section card carries a
+// single loud count in its `.adm-h` header (`N owed`, matching every other Admin queue card); empty sections do not
+// render; companies held only in a Discovered pen sit in a quiet folded card below, reversible in one click (WB#1),
+// and are not asked for until opened. Rows keep the server's order (no client re-sort).
 
 const PAGE = 50; // the page size usePlatformQueue asks for
 const DAY_MS = 86_400_000;
@@ -55,15 +46,15 @@ const flagWords = (f: string) => (f === PINNED_FLAG ? "held by your pin" : f);
 /** Pill label for a flag filter slug ("newer-filing" -> "newer filing", "pinned" -> "held by your pin", raw slug otherwise). */
 export const flagPillLabel = (f: string): string => (f === NEWER_FILING_FLAG ? "newer filing" : flagWords(f));
 
-/** User-flag count inside the User flags section: count only, never whose or what note. */
+/** User-flag count inside the User flags card: count only, never whose or what note. */
 export function openFlagCountWords(n: number): string {
   return n === 1 ? "1 open flag" : `${n} open flags`;
 }
 
 /** One waiting value in words. A flagged candidate with nothing shown: its raw value, date and flags. A newer filing
  *  beside a value that is shown: said so, with the filing's date and any flags present. `withPrefix` is false inside
- *  the dedicated Cash and burn / Share count sections (the section header already names the kind) and true in the
- *  mixed Discovered-pen-only list. */
+ *  the dedicated Share count / Cash and burn cards (the card header already names the kind) and true in the mixed
+ *  Discovered-pen-only list. */
 export function waitingWords(
   factType: "shares_outstanding" | "cash_burn",
   w: PlatformQueueValueOut,
@@ -280,8 +271,9 @@ function QueuePageList({
   );
 }
 
-/** One stacked section (User flags, Cash and burn, or Share count) with its own flag filter and independent pager. */
-function QueueSection({
+/** One queue section as its own `.adm-card` (Share count, User flags, or Cash and burn), carrying one loud count in
+ *  its `.adm-h` header, optional reversible flag filter pills, and an independent pager. */
+function QueueSectionCard({
   section,
   title,
   testId,
@@ -308,14 +300,18 @@ function QueueSection({
   };
 
   return (
-    <div className="sf-section" data-testid={testId}>
-      {/* section headers stay in the plain color; only the card title's total is loud (docs/ADMIN.md, invariant #7) */}
-      <h3 className="sf-sec-h">
-        {title}{" "}
-        <span className="sf-sec-n" data-testid={`${testId}-count`}>
-          {sectionTotal}
+    <section className="adm-card" data-testid={testId}>
+      {/* one loud count per queue card in the title only (docs/ADMIN.md, invariant #7) */}
+      <div className="adm-h">
+        {title}
+        <span
+          className="adm-loud"
+          data-testid={`${testId}-count`}
+          title={`${sectionTotal} ${plural(sectionTotal, "company awaits", "companies await")} you`}
+        >
+          {sectionTotal} owed
         </span>
-      </h3>
+      </div>
       {visibleFlags.length > 0 && (
         <div
           className="sf-pills"
@@ -362,7 +358,7 @@ function QueueSection({
         enabled
         asof={asof}
       />
-    </div>
+    </section>
   );
 }
 
@@ -386,7 +382,7 @@ function PenQueueList({ total, asof }: { total: number; asof: string | null }) {
   );
 }
 
-export function SharedFacts({ other = [] }: { other?: OtherWork[] }) {
+export function SharedFacts() {
   const [sp] = useSearchParams();
   const asof = validAsof(sp.get(ASOF));
   const [showPen, setShowPen] = useState(false);
@@ -399,63 +395,21 @@ export function SharedFacts({ other = [] }: { other?: OtherWork[] }) {
   const waiting = Math.max(0, total - penTotal);
   const sc = head.data?.section_counts;
   const fc = head.data?.flag_counts;
+  const sharesCount = sc?.shares_outstanding ?? 0;
   const userFlagsCount = sc?.user_flags ?? 0;
   const cashBurnCount = sc?.cash_burn ?? 0;
-  const sharesCount = sc?.shares_outstanding ?? 0;
-  const hasSections = userFlagsCount > 0 || cashBurnCount > 0 || sharesCount > 0;
-  const named = other.filter((o) => o.count > 0);
+  const hasSections = sharesCount > 0 || userFlagsCount > 0 || cashBurnCount > 0;
+  const showSectionCards = Boolean(head.data && waiting > 0 && hasSections);
 
   return (
-    <section className="adm-card" data-testid="adm-shared-facts">
-      {/* the owed count is loud in the title only: the whole queue is what is owed, so a loud line over it would
-          mark nothing (#7) */}
-      <div className="adm-h">
-        Shared facts
-        {head.data && waiting > 0 ? (
-          <span
-            className="adm-loud"
-            data-testid="sf-count"
-            title={`${waiting} ${plural(waiting, "company awaits", "companies await")} you`}
-          >
-            {waiting} owed
-          </span>
-        ) : null}
-      </div>
-      {head.isError ? (
-        <div className="adm-err" data-testid="sf-error">
-          {errText(head.error)}
-        </div>
-      ) : !head.data ? (
-        <div className="adm-sub">Reading the queue…</div>
-      ) : waiting > 0 ? null : (
-        <div className="adm-line adm-quiet">Nothing awaits you</div>
-      )}
-
-      <FactSearch asof={asof} />
-
-      {head.data && waiting > 0 && hasSections && (
-        <div className="sf-sections">
-          {userFlagsCount > 0 && (
-            <QueueSection
-              section="user_flags"
-              title="User flags"
-              testId="sf-section-user-flags"
-              sectionTotal={userFlagsCount}
-              asof={asof}
-            />
-          )}
-          {cashBurnCount > 0 && (
-            <QueueSection
-              section="cash_burn"
-              title="Cash and burn"
-              testId="sf-section-cash-burn"
-              sectionTotal={cashBurnCount}
-              flagCounts={fc?.cash_burn}
-              asof={asof}
-            />
-          )}
+    <div className="sf-stack" data-testid="adm-shared-facts">
+      {showSectionCards ? (
+        <>
+          <div className="sf-search">
+            <FactSearch asof={asof} />
+          </div>
           {sharesCount > 0 && (
-            <QueueSection
+            <QueueSectionCard
               section="shares_outstanding"
               title="Share count"
               testId="sf-section-shares"
@@ -464,37 +418,69 @@ export function SharedFacts({ other = [] }: { other?: OtherWork[] }) {
               asof={asof}
             />
           )}
-        </div>
+          {userFlagsCount > 0 && (
+            <QueueSectionCard
+              section="user_flags"
+              title="User flags"
+              testId="sf-section-user-flags"
+              sectionTotal={userFlagsCount}
+              asof={asof}
+            />
+          )}
+          {cashBurnCount > 0 && (
+            <QueueSectionCard
+              section="cash_burn"
+              title="Cash and burn"
+              testId="sf-section-cash-burn"
+              sectionTotal={cashBurnCount}
+              flagCounts={fc?.cash_burn}
+              asof={asof}
+            />
+          )}
+        </>
+      ) : (
+        <section className="adm-card">
+          <div className="adm-h">
+            Shared facts
+            {head.data && waiting > 0 ? (
+              <span
+                className="adm-loud"
+                data-testid="sf-count"
+                title={`${waiting} ${plural(waiting, "company awaits", "companies await")} you`}
+              >
+                {waiting} owed
+              </span>
+            ) : null}
+          </div>
+          {head.isError ? (
+            <div className="adm-err" data-testid="sf-error">
+              {errText(head.error)}
+            </div>
+          ) : !head.data ? (
+            <div className="adm-sub">Reading the queue…</div>
+          ) : waiting > 0 ? null : (
+            <div className="adm-line adm-quiet">Nothing awaits you</div>
+          )}
+          <FactSearch asof={asof} />
+        </section>
       )}
 
       {penTotal > 0 && (
-        <div className="sf-pen-block">
-          <button
-            type="button"
-            className="adm-linkbtn"
-            data-testid="sf-pen-toggle"
-            aria-expanded={showPen}
-            onClick={() => setShowPen((v) => !v)}
-          >
-            {penTotal} more {plural(penTotal, "is", "are")} only in a Discovered pen: {showPen ? "hide" : "show"}
-          </button>
-          {showPen && <PenQueueList total={penTotal} asof={asof} />}
-        </div>
+        <section className="adm-card" data-testid="sf-pen-card">
+          <div className="sf-pen-block">
+            <button
+              type="button"
+              className="adm-linkbtn"
+              data-testid="sf-pen-toggle"
+              aria-expanded={showPen}
+              onClick={() => setShowPen((v) => !v)}
+            >
+              {penTotal} more {plural(penTotal, "is", "are")} only in a Discovered pen: {showPen ? "hide" : "show"}
+            </button>
+            {showPen && <PenQueueList total={penTotal} asof={asof} />}
+          </div>
+        </section>
       )}
-
-      {named.length > 0 && (
-        <div className="adm-sub" data-testid="sf-other">
-          Other work:{" "}
-          {named.map((o, i) => (
-            <span key={o.one}>
-              {i > 0 && " · "}
-              <Link className="adm-link" to={adminTabPath(o.tab, asof)}>
-                {o.count} {plural(o.count, o.one, o.many)}
-              </Link>
-            </span>
-          ))}
-        </div>
-      )}
-    </section>
+    </div>
   );
 }
