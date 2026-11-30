@@ -7,8 +7,7 @@ reader, 2026-11-30). Nothing in a kept part is edited, rounded or rescaled.
 ## `covers/`
 
 `<TICKER>-20f-cover.txt` is the 20-F's text after `converts.clean_filing_text`, from 300 characters before the SEC
-cover instruction to 1,200 after it (the annual reader reads 900). The SHMD copy was cached in its first 3 MiB, which
-hold the cover.
+cover instruction to 1,200 after it (the annual reader reads 900).
 
 | Ticker | Accession | Document | Filed | What it pins |
 |---|---|---|---|---|
