@@ -12,7 +12,7 @@ flags, note, passages except offsets), on the code before and after W1-3.
 | `ASND-20f-fin.txt`, `cf-ASND.json` | Ascendis Pharma, 20-F for 2025, accession 0001193125-26-046590 | "Cash and cash equivalents 17, 18 616,041 559,543" under "(EUR’000)": a note-reference pair, never the cash (was 18.0) |
 | `ARM-20f-fin.txt`, `cf-ARM.json`, `subs-ARM.json` | Arm Holdings, 20-F for the year to 2026-03-31, accession 0001973239-26-000097; companyfacts' fresher rows from the Q2 6-K 0001973239-26-000142 (filed 2026-11-04) | the candidate cites the 6-K; its quarter is 1,109 - 902 (six months less three, USD millions), never the six months pro-rated |
 | `ZENA-20f-fin.txt`, `cf-ZENA.json` | ZenaTech, 20-F for 2025, accession 0001376474-26-000319 | an own-line current "Marketable securities 3 9,093,887 -" row counts like short-term investments (CAD) |
-| `NVO-20f-cover.htm`, `cf-NVO.json` | Novo Nordisk, 20-F for 2025, accession 0000353278-26-000012 | A and B shares tagged per class on the IFRS class axis: their sum 4,465,000,000, still `multi-value-cover` |
+| `NVO-20f-cover.htm`, `cf-NVO.json` | Novo Nordisk, 20-F for 2025, accession 0000353278-26-000012 | A and B shares tagged per class on the IFRS class axis; the cover alone states no class's economics, so no value (raw sum 4,465,000,000 in the note), still `multi-value-cover` |
 | `AZN-20f-cover.htm`, `cf-AZN.json` | AstraZeneca, 20-F for 2025, accession 0001104659-26-019130 | 50,000 redeemable preference shares tagged beside the ordinary shares: never summed |
 | `KEP-20f-cover.htm`, `cf-KEP.json` | Korea Electric Power, 20-F for 2025, accession 0001193125-26-190113 | one undimensioned count beside a printed par value ("Won 5,000"): unchanged |
 

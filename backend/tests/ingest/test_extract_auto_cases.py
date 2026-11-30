@@ -3,8 +3,9 @@
 
 - **A1** ``cover_eps_tolerance`` (2%): a share count read from the cited 10-Q/10-K's own inline-XBRL cover is AUTO when
   the cover tags its counts at one as-of date, on or after the period end and not after the filing date, every count
-  is a plain class of common stock, and their sum is within the tolerance of the same filing's EPS share base for the
-  cited period. The same bound narrows ``class-outside-eps`` to a cover sum MORE than the tolerance above the base.
+  is a plain class of common stock weighted 0 or 1 by the filing's own words (steward W1, ``class_economics``), and
+  the weighted count is within the tolerance of the same filing's EPS share base for the cited period; outside it,
+  ``eps-base-disagrees``.
 - **A2** ``cash_auto_companyfacts_behind``: the W1-2 cash candidate read from the cited document because companyfacts is
   behind is AUTO when it is the registrant's own undimensioned figures and every AUTO check (period, span, composition,
   one-time) passes on them, the one-time check on reconciliation lines of the offered quarter (derived like the
@@ -346,14 +347,8 @@ def test_googl_cover_is_applied_when_its_eps_share_base_agrees():
         ("META", 2_556_241_253, date(2026, 10, 16)),
         ("HOOD", 900_491_277, date(2026, 10, 21)),
         ("COIN", 264_763_418, date(2026, 10, 22)),
-        ("AMRC", 53_111_375, date(2026, 11, 5)),
         ("HIMS", 234_412_422, date(2026, 11, 6)),  # Class A + Class V
         ("CRWV", 556_125_724, date(2026, 10, 30)),  # the sum 0.51% under the base
-        (
-            "DELL",
-            635_812_750,
-            date(2026, 9, 1),
-        ),  # dated by its cover, not the 2026-07-31 period end
         ("CEG", 351_608_504, date(2026, 10, 31)),  # one count, companyfacts behind
         (
             "EXC",
@@ -377,19 +372,27 @@ def test_a_cover_within_the_tolerance_of_its_eps_base_is_auto(ticker, value, aso
 @pytest.mark.parametrize(
     "ticker, value, flags",
     [
+        # ENHA's and GLXY's Class B is outside earnings by the filing's words: Class A alone, still 3.2% / 2.2% from
+        # the base
+        ("ENHA", 13_807_527, ["dual-class", "eps-base-disagrees"]),
+        ("GLXY", 189_140_238, ["dual-class", "eps-base-disagrees"]),
+        # DKNG's and REGN's 10-Qs state no class's share of earnings: no value (DKNG's sum was 891,305,041)
+        ("DKNG", None, ["dual-class", "class-economics-unread"]),
+        ("REGN", None, ["dual-class", "class-economics-unread"]),
         (
-            "ENHA",
-            39_691_321,
-            ["dual-class", "class-outside-eps"],
-        ),  # base 13.4M: Class B outside earnings
-        ("GLXY", 385_736_936, ["dual-class", "class-outside-eps"]),  # base 193.3M: Up-C Class B
-        ("DKNG", 891_305_041, ["dual-class", "class-outside-eps"]),  # base 496.9M: unpaired Class B
-        ("GEMI", 131_025_652, ["dual-class"]),  # 2.0004% above the base: issuance, just outside 2%
-        ("MSTR", 422_354_607, ["dual-class"]),  # 5.5% above its per-class EPS facts: issuance
+            "GEMI",
+            131_025_652,
+            ["dual-class", "eps-base-disagrees"],
+        ),  # 2.0004% above the base: just outside 2%
+        (
+            "MSTR",
+            422_354_607,
+            ["dual-class", "eps-base-disagrees"],
+        ),  # 5.5% above its per-class EPS facts
         (
             "TEM",
             182_401_637,
-            ["dual-class", "class-outside-eps"],
+            ["dual-class", "eps-base-unscaled"],
         ),  # an EPS base tagged unscaled (181,311)
         (
             "ZLAB",
@@ -397,11 +400,6 @@ def test_a_cover_within_the_tolerance_of_its_eps_base_is_auto(ticker, value, aso
             ["companyfacts-behind"],
         ),  # an ADR line set aside beside the ordinary count
         ("KNSA", 78_571_705, ["dual-class"]),  # a total tagged beside its four class parts
-        (
-            "REGN",
-            103_447_859,
-            ["dual-class"],
-        ),  # CommonStockMember beside Class A: a total or a class, untold
     ],
 )
 def test_a_cover_the_eps_base_does_not_confirm_stays_flag(ticker, value, flags):
@@ -410,13 +408,28 @@ def test_a_cover_the_eps_base_does_not_confirm_stays_flag(ticker, value, flags):
     assert _kind(sh) == "flag"
 
 
-@pytest.mark.parametrize("ticker", ["S", "REGN"])
-def test_class_outside_eps_is_not_a_finding_within_the_tolerance(ticker):
-    """S's cover is 1.91% and REGN's 1.72% above their EPS share bases: W1-1 flagged a small class outside earnings
-    for both (``nearest``); inside the tolerance the gap is not evidence of one. With the dial off it still fires.
+@pytest.mark.parametrize("ticker, value", [("AMRC", 53_111_375), ("DELL", 635_812_750)])
+def test_a_cover_whose_filing_states_no_class_economics_is_no_longer_applied(ticker, value):
+    """REGRESSION, REPORTED (steward W1, rule zero): AMRC and DELL were applied at the sum of their classes. Neither
+    10-Q states a class's share of earnings (checked on the full documents, 0001628280-26-072337 and
+    0001571996-26-000046), so no class weight is read: no value is offered, the raw sum in the note.
     """
+    sh = _shares(ticker)
+    assert (sh.tier, sh.value, sh.flags) == (
+        Tier.FLAG,
+        None,
+        ["dual-class", "class-economics-unread"],
+    )
+    assert f"raw sum of the classes {value:,.0f}, not offered" in sh.note
+    assert _kind(sh) == "flag"
+
+
+@pytest.mark.parametrize("ticker", ["S", "REGN", "ENHA", "GLXY", "DKNG", "TEM"])
+def test_class_outside_eps_is_retired(ticker):
+    """S23: the flag inferred a class outside earnings from a count gap; the filing's words now decide, and the dial
+    off raises no EPS flag at all."""
     assert "class-outside-eps" not in _shares(ticker).flags
-    assert "class-outside-eps" in _shares(ticker, _off()).flags
+    assert not {"class-outside-eps", "eps-base-disagrees"} & set(_shares(ticker, _off()).flags)
 
 
 def test_gemi_is_applied_only_with_a_wider_tolerance():

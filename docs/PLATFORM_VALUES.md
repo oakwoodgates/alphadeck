@@ -154,6 +154,36 @@ count (`10-q-cover`) dated the same day as an accepted annual cover count, the m
 and the pick shows it as the newest write. Never over a steward's or carried value. The new row keeps its own date
 and acceptance, so nothing becomes public earlier (invariant 1).
 
+### Which share classes count
+
+A company's share count is the classes that share in the listed company's earnings: the count behind market cap
+and float. The extractor applies it (`ingest/edgar/class_economics.py`, called by the periodic and annual cover
+readers; [EXTRACTOR](EXTRACTOR.md) "Share classes").
+
+| A class | Counts |
+|---|---|
+| shares earnings equally with the others (identical dividend and liquidation rights, "share equally", "pari passu") | at 1 |
+| voting only, or Up-C voting stock paired with partnership units ("no economic rights", "not participating securities") | never |
+| a stated fraction of the economics (a B-share with 40% of an A-share's) | at that fraction |
+| convertible at a ratio (a multiple voting share exchangeable for 100 subordinate voting shares) | as converted |
+| a token class (at most `ExtractorConfig.token_class_max_shares` and under `token_class_max_fraction` of the total) whose economics the filing does not state | left out and named in the note |
+
+- **The evidence is the filing's own words**: the EPS note, the share-capital note, the cover. The company's own
+  per-class basic EPS counts as evidence of equal weights when every class has its own figure, equal as reported.
+- **A class the words do not decide gets no weight, and the candidate no value.** The note lists each class, its count
+  and the raw sum, marked not offered; the steward enters the count with Correct. Why: a value marked correct that is
+  wrong is the worst outcome, and a default weight of 1 was how voting-only stock got summed.
+- **AUTO needs two readings to agree**: every class weighted 0 or 1 by the words, the weighted count within
+  `cover_eps_tolerance` of the company's own EPS share base, and that base telling the weighting apart from every
+  other choice of whole classes. A fraction or a conversion ratio always waits for the steward.
+- **The flags** (`ingest/edgar/extract.py`, beside `dual-class` or `multi-value-cover`): `class-economics-unread` (a class
+  no sentence decides) and `class-economics-conflict` (two readings disagree), both with no value; `class-weighted` (a
+  fraction or ratio applied). The wording read, and how a statement finds its class, are in the
+  `class_economics` module docstring; the tests are `tests/ingest/test_class_economics.py`.
+- A candidate with no value cannot be approved: the approve route refuses it (`no_value`,
+  `tests/app/test_admin_platform_values_api.py`), the Admin page shows no Approve button, and the agent view carries
+  `no_value_offered` (`agent_tools/views/admin/shared_facts.py`).
+
 ## The steward
 
 The steward is the super admin. `platform_values/steward.py` holds six actions: approve a candidate (its own value),

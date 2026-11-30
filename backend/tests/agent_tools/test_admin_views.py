@@ -1682,3 +1682,30 @@ def test_the_new_tools_name_their_panel_and_say_they_only_read():
     assert "positive when the company consumed cash" in tools["get_shared_facts"].description
     assert "never shown" in tools["get_shared_facts"].description  # a user's email
     assert "Retry" in tools["get_admin_onboarding"].description
+
+
+def test_a_candidate_with_no_value_offered_says_so_in_the_admin_pages_words():
+    """Steward W1: a multi-class share count whose class economics the filing does not state waits with no value; the
+    approve route refuses it. The view carries the Admin page's sentence on the waiting candidate and the queue row,
+    and only there (a candidate with its value, or a cash one with both figures, carries nothing new).
+    """
+    from agent_tools.views.admin import shared_facts as sf
+
+    bare = {
+        "id": "c1",
+        "outcome": "flag",
+        "flags": ["dual-class", "class-economics-unread"],
+        "shares": None,
+        "note": "No value offered: the economics of Common Class B are not established.",
+        "located_passages": [],
+    }
+    assert sf._waiting(bare, "shares", sf.PAGE_LEVELS[0])["no_value_offered"] == sf.NO_VALUE_OFFERED
+    assert sf._queue_candidate(bare, "shares")["no_value_offered"] == sf.NO_VALUE_OFFERED
+    assert sf.NO_VALUE_OFFERED == "No value offered: enter one with Correct…"
+    valued = {**bare, "shares": 39_261_216.0, "flags": ["dual-class"]}
+    assert "no_value_offered" not in sf._waiting(valued, "shares", sf.PAGE_LEVELS[0])
+    cash = {**bare, "cash_usd": 9.0, "quarterly_burn_usd": None}
+    assert sf._queue_candidate(cash, "cash_burn")["no_value_offered"] == sf.NO_VALUE_OFFERED
+    assert "no_value_offered" not in sf._queue_candidate(
+        {**cash, "quarterly_burn_usd": 1.0}, "cash_burn"
+    )
