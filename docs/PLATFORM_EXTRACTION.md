@@ -52,9 +52,12 @@ outcome, with `run_kind`, `inputs_key` and `live_fetches` (the SEC requests it m
 A failure is never a candidate, so it never hides a value awaiting the steward.
 
 **The inputs key** (`extraction.inputs_key`) names what the extractor reads: the CIK plus the accession of the
-newest 10-Q, 10-K, 20-F and 40-F (`PERIODIC_FORMS`, exact form match: an amendment, an 8-K or a 6-K never changes
-it). An attempt records the key from the submissions index it read; the gate computes the current key from the
-stored filing index (`fact_filing_index`).
+newest 10-Q, 10-K, 20-F and 40-F (`PERIODIC_FORMS`, exact form match: an amendment or an 8-K never changes it), plus
+`|6-K:<accession>` for the newest 6-K that carries XBRL (`TAGGED_6K`: its tagged statements are read for a
+newer share count). A press-release 6-K never changes the key: the stored index keeps each row's `isXBRL`
+(`fact_filing_index.is_xbrl`, migration 0221; rows stored before it are NULL and never count). A key without the
+6-K part, stored earlier, reads the same. An attempt records the key from the submissions index it read; the gate
+computes the current key from the stored filing index (`fact_filing_index`).
 
 ## When a company is due
 
@@ -215,6 +218,13 @@ company gets its values from the next onboarding run or the nightly.
   `already_on_file`, and a pinned company gets a `pinned` candidate. Attempts carry run kind `backfill`. A
   re-extracted company still waits, so a rescan resumes with `--since`, which skips a company with a `done` attempt
   since that instant; a stopped or bounded rescan prints the instant.
+- **The annual rescan** (`--rescan annual`) walks `extraction.annual_rescan_list`: every company on a live
+  card whose newest periodic filing in the stored index is a 20-F or 40-F, whatever `due` says, writing the share
+  count only (`WorkItem.fact_types`), so no cash decision is touched. It re-reads each cover with its counts' own dates
+  and the newest tagged 6-K, and rechecks the year-end counts the steward approved: a newer count waits beside the
+  approved value (pending), never over it. The dry run adds each tagged 6-K's index headers and up to
+  `interim_scan_max` documents to the request bound. First run: the dry run, then `--apply --max-names 50 --budget-s
+  900` outside the nightly window, resumed with `--since`.
 
 | Exit | Meaning |
 |---|---|

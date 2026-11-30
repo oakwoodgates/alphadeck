@@ -115,10 +115,10 @@ The steward's way into shared share counts and cash/burn ([PLATFORM_VALUES](PLAT
 
 - A company search above up to three separate queue cards in order — Share count, User flags, Cash and burn — each
   rendered only when non-empty (invariant 7), carrying its loud owed count in the card title and paged independently.
-  Multi-kind companies appear in each matching card with that section's item and wait. When nothing awaits, a single
-  quiet Shared facts card holds the calm line and search.
+  Multi-kind companies appear in each matching card. When nothing awaits, one quiet card holds the calm line and
+  search.
 - Share count and Cash and burn offer reversible flag filter pills with live counts (`All`, flag slugs, `newer filing`,
-  `held by your pin`) via `section` and `flag`.
+  `held by your pin`, `past the age limit`: a count shown over 18 months old, kept shown) via `section` and `flag`.
 - Rows sit in a sortable table (Ticker, Company, Cards, Details, Waiting; `sort` and `order` on the server) naming what
   waits (open-flag count, flagged candidate, or newer filing beside the shown value with flags) and wait age.
   Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`).
