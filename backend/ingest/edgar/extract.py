@@ -2633,6 +2633,8 @@ def extract_with_annual_fallback(
     # the statements-runway extractors from that one text (never a second multi-MB pull).
     from ingest.edgar.annual_runway import annual_facts_for_security
 
+    if today is None:  # the production call, unchanged
+        return annual_facts_for_security(client, cik, cfg=cfg)
     return annual_facts_for_security(client, cik, cfg=cfg, today=today)
 
 

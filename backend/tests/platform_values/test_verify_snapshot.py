@@ -269,7 +269,7 @@ def test_the_today_seam_defaults_to_todays_market_date(tmp_path, monkeypatch):
     )
     edgar_extract.extract_with_annual_fallback(PlainClient(cache_dir=cache), "9000004")
     edgar_extract.extract_with_annual_fallback(PlainClient(cache_dir=cache), "9000004", today=TODAY)
-    assert seen == [None, TODAY]
+    assert seen == [None, TODAY]  # no today: called exactly as before, the annual path defaults it
 
 
 # --- the answer key ----------------------------------------------------------------------------------------------

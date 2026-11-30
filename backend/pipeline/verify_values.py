@@ -90,8 +90,9 @@ def run_snapshot(
             progress=lambda s: echo(f"{NAME}: snapshot {label}: {s}"),
         )
     except verify.VerifyRefused as e:
-        echo(f"{NAME}: REFUSED: {e}; nothing written (exit {EXIT_USAGE})")
-        return EXIT_USAGE if "unknown ticker" in str(e) else EXIT_FAILED
+        code = EXIT_USAGE if "unknown ticker" in str(e) else EXIT_FAILED
+        echo(f"{NAME}: REFUSED: {e}; nothing written (exit {code})")
+        return code
     finally:
         conn.close()
     out.parent.mkdir(parents=True, exist_ok=True)
