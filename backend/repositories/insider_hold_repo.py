@@ -8,7 +8,9 @@ the same inputs (the 4/A amendments, links and decisions ``db.insider_resolution
 steward's decisions), as of NOW on the record clock: what today's view reads. So the panel can never disagree
 with the read. Each item also carries the SUGGESTION (``domain.insider_holds.suggest`` — the dates the filing
 itself writes, its balance chain and the month/day arithmetic, never a model), read beside the filing's stored
-rows (the newest version of each of its other rows in ``fact_insider_txn``, same security) and the setting
+rows (the newest version of each of its other rows in ``fact_insider_txn``, same security), the PEERS (W7: stored
+rows of other insiders' filings of the same security near its filing with its code and a positive price, less held
+and amendment-suppressed rows, ``_peer_pool``; the domain picks the same trade among them) and the setting
 ``insider_hold_one_row_por_agrees``; the COPIES of the row (the same issuer's filing row held under another of its
 securities, each decided on its own); and every decision about the row.
 
@@ -47,7 +49,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -59,7 +61,7 @@ from db.change_stamp import mark_changed
 from db.insider_resolution import load_inputs
 from db.public_clock import hold_select_sql
 from domain.config import DEFAULT_CONFIG
-from domain.insider_amendments import norm_cik
+from domain.insider_amendments import effective_states, norm_cik, row_key, suppression_of
 from domain.insider_holds import (
     ACTION_APPROVE,
     ACTION_DISMISS,
@@ -69,6 +71,7 @@ from domain.insider_holds import (
     BUCKET_OWED,
     BUCKETS,
     HOLD_FORM_4,
+    PEER_FILING_DAYS,
     HoldState,
     Suggestion,
     date_as_filed,
@@ -207,6 +210,82 @@ _SIBLINGS_SQL = """
 """
 
 
+# PEER candidates (W7, ``domain.insider_holds.peer_matches``): the stored rows of the held rows' securities with a
+# held row's transaction code, a positive price and an acceptance within a few days of its filing (a UTC margin
+# around ``PEER_FILING_DAYS``; the domain judges the exact market dates) — the newest version of each row number
+# recorded by the read's instant
+_PEERS_SQL = """
+    SELECT DISTINCT ON (f.security_id, f.accession, f.txn_seq)
+           f.security_id, f.accession, f.txn_seq, f.valid_from, f.txn_code, f.price, f.rpt_owner_cik,
+           f.insider_name, f.issuer_cik, f.accepted
+      FROM fact_insider_txn f
+      JOIN unnest(%(sids)s::uuid[], %(codes)s::text[], %(los)s::timestamptz[], %(his)s::timestamptz[])
+           AS w(sid, code, lo, hi)
+        ON f.security_id = w.sid AND f.txn_code = w.code AND f.accepted >= w.lo AND f.accepted < w.hi
+     WHERE f.tenant_id = %(t)s AND f.recorded_at <= %(at)s AND f.price > 0
+     ORDER BY f.security_id, f.accession, f.txn_seq, f.recorded_at DESC, f.id DESC
+"""
+# the UTC margin around the peer window: a market date is the New York date, at most a day off UTC
+_PEER_MARGIN = timedelta(days=PEER_FILING_DAYS + 2)
+
+
+def _peer_candidates(
+    conn: psycopg.Connection, *, tenant_id: UUID, holds: list[dict[str, Any]], at: datetime
+) -> dict[str, list[dict[str, Any]]]:
+    """``security_id -> its candidate peer rows`` for the listed Form 4 holds with a code and a filing market date
+    (``_PEERS_SQL``); the domain picks the peers among them."""
+    win: dict[tuple[str, str, date], None] = {}
+    for h in holds:
+        r = h.get("row") or {}
+        code = (r.get("txn_code") or "").strip() if isinstance(r, Mapping) else ""
+        day = filing_market_date(h)
+        if str(h["form"]) == HOLD_FORM_4 and code and day is not None:
+            win[(str(h["security_id"]), code, day)] = None
+    if not win:
+        return {}
+    keys = list(win)
+
+    def _utc(d: date) -> datetime:
+        return datetime(d.year, d.month, d.day, tzinfo=timezone.utc)
+
+    p = {
+        "t": tenant_id,
+        "at": at,
+        "sids": [k[0] for k in keys],
+        "codes": [k[1] for k in keys],
+        "los": [_utc(k[2]) - _PEER_MARGIN for k in keys],
+        "his": [_utc(k[2]) + _PEER_MARGIN for k in keys],
+    }
+    out: dict[str, list[dict[str, Any]]] = {}
+    with conn.cursor() as cur:
+        cur.execute(_PEERS_SQL, p)
+        for r in cur.fetchall():
+            out.setdefault(str(r["security_id"]), []).append(r)
+    return out
+
+
+def _peer_pool(
+    candidates: Iterable[Mapping[str, Any]],
+    *,
+    holds: Iterable[Mapping[str, Any]],
+    links: Iterable[Mapping[str, Any]],
+    decisions: Iterable[Mapping[str, Any]],
+) -> list[Mapping[str, Any]]:
+    """One security's candidate peers less the rows the insider read would not return as stored: a row with a Form
+    4 hold (its date is itself in question), every row of a filing a visible 4/A suppresses (withdrawn, a duplicate
+    copy, or restated: the restated row is the 4/A's, not this one) and a row a 4/A replaces (``suppression_of``,
+    the read's own reading)."""
+    held = {(str(h["accession"]), int(h["txn_seq"])) for h in holds}
+    sup = suppression_of(effective_states(links, decisions))
+    return [
+        c
+        for c in candidates
+        if (str(c["accession"]), int(c["txn_seq"])) not in held
+        and str(c["accession"]) not in sup.accessions
+        and row_key(c) not in sup.rows
+    ]
+
+
 def _filing_holds(
     conn: psycopg.Connection, *, tenant_id: UUID, holds: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -273,6 +352,7 @@ def items(
         peers.setdefault((str(p["accession"]), int(p["txn_seq"]), str(p["form"])), []).append(p)
     inputs = load_inputs(conn, sids, known_at=at, tenant_id=tenant_id, clock="record")
     decisions = _decisions(conn, tenant_id=tenant_id, security_ids=sids)
+    candidates = _peer_candidates(conn, tenant_id=tenant_id, holds=holds, at=at)
     # the steward decisions the READ sees (recorded by ``at``) decide the bucket; the panel lists every one
     by_sid_dec: dict[str, list[dict[str, Any]]] = {}
     by_key_dec: dict[tuple[str, str, int, str], list[dict[str, Any]]] = {}
@@ -294,6 +374,12 @@ def items(
             amendments=inputs.amendments.get(key, ()),
             on_time_days=on_time_days,
         )
+        peer_pool = _peer_pool(
+            candidates.get(key, ()),
+            holds=inputs.holds.get(key, ()),
+            links=inputs.links.get(key, ()),
+            decisions=inputs.decisions.get(key, ()),
+        )
         for h in hs:
             filing = (str(h["security_id"]), str(h["accession"]))
             if str(h["form"]) == HOLD_FORM_4:
@@ -301,9 +387,16 @@ def items(
                 # a stored row with a held row's number is that row as an older ingest stored it: not a sibling
                 siblings = [s for s in stored.get(filing, ()) if int(s["txn_seq"]) not in held]
                 row_count: int | None = len({int(s["txn_seq"]) for s in siblings} | held)
+                same_trade = peer_pool
             else:
-                siblings, row_count = [], None
-            sug = suggest(h, siblings, row_count=row_count, one_row_por_agrees=one_row_por_agrees)
+                siblings, row_count, same_trade = [], None, []
+            sug = suggest(
+                h,
+                siblings,
+                peers=same_trade,
+                row_count=row_count,
+                one_row_por_agrees=one_row_por_agrees,
+            )
             mine = norm_cik(h.get("issuer_cik"))
             copies = [
                 (p["id"], p["ticker"])

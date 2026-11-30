@@ -57,6 +57,7 @@ doc. Run from `backend/` with the checkout's own venv (`bash scripts/ensure-venv
 | `pipeline.business_corpus` | extracts SEC Item 1 and Segment business profiles and optional embeddings into the local corpus | operator | DB on apply | [BUILD_STUDIO](BUILD_STUDIO.md#multi-net-discovery-and-grounding) |
 | `pipeline.gardener` | runs deterministic Thesis Gardener lifecycle alerts, mention drops, and quiet Inbox entrants | operator | DB on apply | [BUILD_STUDIO](BUILD_STUDIO.md#thesis-gardener-and-retired-state) |
 | `pipeline.audit_identity` | audits master health and basket identity coherence | operator | no | [INVARIANTS](INVARIANTS.md#11-entity-resolution-is-an-exact-allowlist) |
+| `pipeline.hold_suggestions` | lists every held insider row's suggested date, agreement and basis, one line each, for a before-and-after diff | operator; developer | no (a read-only session) | [ADMIN](ADMIN.md#held-insider-rows) |
 
 ## People and purity
 
