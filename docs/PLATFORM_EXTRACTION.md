@@ -254,11 +254,13 @@ audit's `--apply`. Flags and exit codes: `--help`.
   hashes print a warning. It writes `.md`, `.csv` (every row) and `.json`.
 - **`audit`** re-reads every share count shown today against its own filing and companyfacts in the cache and
   lists what rule zero names: an ADS ratio of 1 the filing does not prove (high when the evidence has a fraction
-  word, a ratio-change sentence, another parenthesized number, or only a table row), an OTC ADR's shape at 1:1, the
-  first count of a multi-class cover, an unweighted class sum, a 20-F or 40-F count with no companyfacts statement
-  count of its date (or one that disagrees), a count the cover does not print, an 18-month-old value, and a V1
-  value with nothing behind it. A periodic AUTO from the cover tag alone is counted, not loud. A value whose
-  documents are not cached is listed unaudited. `--apply --as <steward>` (the operator's, after a backup) raises one
+  word, a sentence that changes the depositary ratio, another parenthesized number, or only a table row), an OTC
+  ADR's shape at 1:1, the first count of a multi-class cover (not when it is the others' total), an unweighted
+  class sum, a 20-F or 40-F count with no companyfacts statement count of its date (or one that disagrees beyond its
+  rounding), a count the cover does not print (never on a steward's correction), an 18-month-old value, and a V1
+  value with nothing behind it. A periodic AUTO from the cover tag alone is counted, not loud. A steward-set value
+  whose only findings are structural is listed apart as reviewed, not loud. A value whose documents are not cached
+  is listed unaudited. `--apply --as <steward>` (the operator's, after a backup) raises one
   flag per loud value as that steward, note opening `Audit:`; no allowance, no Slack message, no value changed
   (invariant 10). It refuses in the nightly window and during a pass, and skips a value with an open flag.
 

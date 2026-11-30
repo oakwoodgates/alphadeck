@@ -125,7 +125,7 @@ def _checks(row: au.AuditRow, **kw) -> dict[str, au.Finding]:
         has_f6=False,
         exchange=None,
         note=None,
-        has_decision=False,
+        decision=None,
         has_candidate=False,
         today=date(2026, 7, 23),
     )
@@ -185,7 +185,7 @@ def test_class_sum_stale_carried_otc_shape_and_single_source():
     assert "stale-18m" not in _checks(_row(5, valid_from=date(2025, 1, 21)), today=today)  # 548
     carried = _row(5, ratified_by="operator")
     assert "carried-v1" in _checks(carried)
-    assert "carried-v1" not in _checks(carried, has_decision=True)
+    assert "carried-v1" not in _checks(carried, decision="approve")
     assert "carried-v1" not in _checks(carried, has_candidate=True)
     otc = _checks(_row(5, ticker="ABCDY"), exchange="OTC")
     assert otc["adr-suspected-1to1"].detail.startswith("HEURISTIC")
@@ -200,7 +200,7 @@ def test_class_sum_stale_carried_otc_shape_and_single_source():
         has_f6=False,
         exchange=None,
         note="Cover-page shares outstanding as of 2026-06-30 (single class).",
-        has_decision=False,
+        decision=None,
         has_candidate=False,
         today=today,
     )
@@ -362,3 +362,97 @@ def test_apply_raises_one_flag_per_loud_value_once(db, tmp_path):
     )
     assert rc == 0 and _count(db, "value_flag") == 2
     assert "0 flags raised" in out[-1] and "2 skipped (an open flag already)" in out[-1]
+
+
+# --- the tightening pass: the false positives a dev run found --------------------------------------------------------
+# The phrases below are quoted as the dev run reported them (ARGX, ARM, BTI, BVN, GRFS, HSAI, MOLN, NVS, OPRA, RDY,
+# SCAG); the words around each are this test's, so each sits in a sentence.
+NOT_A_RATIO_CHANGE = (
+    " Our effective tax rate may change from year to year."
+    " We recognize the effective portion of changes in fair value in other comprehensive income."
+    " Future transitions among our executive leadership could change how our ADSs trade."
+    " Each ADS represents one ordinary share."
+)
+
+
+def test_a_ratio_change_needs_the_depositary_and_a_ratio_in_one_sentence():
+    arm = _text("ARM-20f.txt") + NOT_A_RATIO_CHANGE
+    assert au.ratio_change_sentence(arm) is None
+    f = au.ads_one_findings(arm, has_f6=False)
+    assert f.severity == au.NORMAL and "ratio-change" not in f.detail
+    # BWAY's real 20-F: a ratio change still hits, quoted whole
+    bway = _text("BWAY-20f.txt")
+    sentence = au.ratio_change_sentence(bway)
+    assert sentence is not None
+    assert sentence.startswith("Effective as of March 3, 2026, we effected a change")
+    assert "from one ADS representing two ordinary shares" in sentence
+    f = au.ads_one_findings(bway, has_f6=False)
+    assert f.severity == au.HIGH and "a ratio-change sentence" in f.detail
+    assert au.ratio_change_sentence(LGHL) is not None  # the issue log's quote, ellipsis and all
+
+
+def test_a_statement_figure_is_compared_at_its_rounding():
+    on = "2025-12-31"
+    # ARM: 1,064,000,000 (millions) vs 1,064,055,252; NVS: 1,908,152,000 (thousands) vs 1,908,151,679
+    for value, figure in ((1_064_055_252, 1_064_000_000), (1_908_151_679, 1_908_152_000)):
+        got = _checks(
+            _row(value), annual=True, companyfacts=_cf(on, figure), companyfacts_known=True
+        )
+        assert "statement-disagrees" not in got and "no-statement-crosscheck" not in got, value
+    # beyond the rounding it still disagrees, and says the precision
+    got = _checks(
+        _row(1_064_600_000),
+        annual=True,
+        companyfacts=_cf(on, 1_064_000_000),
+        companyfacts_known=True,
+    )
+    assert "rounded at 1,000,000" in got["statement-disagrees"].detail
+    # a stated decimals wins over the zeros: -3 is thousands, INF exact
+    assert au.statement_precision(1_064_000_000, -3) == 1_000
+    assert au.statement_precision(1_064_000_000, "INF") == 1
+    assert au.statement_precision(2_293_277) == 1
+
+
+def test_a_first_count_that_is_the_total_of_the_rest_is_not_a_class_taken_alone():
+    hsai = COVER.replace(
+        "64,000,000 ordinary shares.",
+        "156,145,167 ordinary shares, comprising 129,146,306 Class A ordinary shares and 26,998,861 Class B "
+        "ordinary shares.",
+    )
+    assert au.cover_counts(hsai) == [156_145_167, 129_146_306, 26_998_861]
+    assert "first-of-multi-class" not in _checks(_row(156_145_167), text=hsai, annual=True)
+
+
+def test_value_not_in_passage_is_never_raised_on_a_steward_correction():
+    crlbf = clean_filing_text(_text("CRLBF-40f.txt"))
+    steward = _row(12_345, ratified_by="steward@example.test")
+    got = _checks(steward, text=crlbf, annual=True, decision="correct")
+    assert "value-not-in-passage" not in got
+    got = _checks(steward, text=crlbf, annual=True, decision="approve")
+    assert "value-not-in-passage" in got
+
+
+def test_a_steward_value_with_only_structural_findings_is_reviewed_not_loud():
+    def rated(by: str, *findings: tuple[str, str]) -> au.AuditRow:
+        r = _row(5, ratified_by=by, ticker=f"T{len(findings)}{by[:2].upper()}")
+        r.findings = [au.Finding(c, sev, "x") for c, sev in findings]
+        return r
+
+    s = "steward@example.test"
+    structural = rated(
+        s, ("class-sum-unweighted", au.NORMAL), ("no-statement-crosscheck", au.NORMAL)
+    )
+    assert structural.reviewed and not structural.loud
+    assert rated(s, ("class-sum-unweighted", au.NORMAL), ("stale-18m", au.NORMAL)).loud
+    assert rated(s, ("first-of-multi-class", au.NORMAL), ("ads-one-unproven", au.HIGH)).loud
+    assert rated(s, ("statement-disagrees", au.NORMAL)).loud  # not structural
+    machine = rated("auto", ("class-sum-unweighted", au.NORMAL))
+    assert machine.loud and not machine.reviewed  # auto keeps today's loudness
+    assert rated("operator", ("carried-v1", au.NORMAL)).loud
+    rep = au.AuditReport(
+        today=date(2026, 7, 23), rows=[structural, machine], database="d", cache_dir="c"
+    )
+    md = au.render_markdown(rep)
+    assert "## LOUD (1)" in md and "## Reviewed by the steward; structural findings (1)" in md
+    reviewed_table = md.split("## Reviewed by the steward")[1].split("## UNAUDITED")[0]
+    assert structural.ticker in reviewed_table and machine.ticker not in reviewed_table
