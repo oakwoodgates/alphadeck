@@ -241,6 +241,51 @@ CLASS_WEIGHT_UNCONFIRMED = (
 )
 
 
+@dataclass(frozen=True)
+class ClassTerms:
+    """The company's newest annual report, read as a second source of class terms (steward W1): its cleaned
+    ``text``, its URL (``ref``) and how the note names it (``label``: "10-K 0000320193-25-000079").
+    """
+
+    text: str
+    ref: str
+    label: str
+
+
+def _weigh(
+    classes: list[class_economics.ShareClass],
+    text: str,
+    ref: str,
+    terms: ClassTerms | None,
+    **kw: Any,
+) -> tuple[class_economics.Weighting, list[LocatedPassage], str]:
+    """Weigh the classes by the cited filing's words; when they leave a class unread (never on a conflict), weigh
+    again over the filing's text joined to the newest annual report's (``terms``): a 10-Q rarely restates the class
+    rights its 10-K states. Every weight still comes from a located sentence; one from the annual report cites it (its
+    passage's ``source_ref``, the note names it). Returns (weighting, its passages, the note's sentence on the source).
+    """
+    w = class_economics.weigh(classes, text, **kw)
+    if terms is None or w.conflict or not w.unresolved:
+        return w, class_economics.passages(w, ref), ""
+    join = class_economics.TEXT_JOIN
+    w = class_economics.weigh(classes, f"{text}{join}{terms.text}", **kw)
+    cut = len(text) + len(join)
+    passages: list[LocatedPassage] = []
+    used = False
+    for p in class_economics.passages(w, ref):
+        if p.offset is not None and p.offset > len(text):
+            p = p.model_copy(update={"source_ref": terms.ref, "offset": max(0, p.offset - cut)})
+            used = True
+        passages.append(p)
+    said = (
+        f" This filing does not state the classes' economics; the words quoted are from the company's newest annual "
+        f"report ({terms.label})."
+        if used
+        else f" Neither this filing nor the newest annual report ({terms.label}) states them."
+    )
+    return w, passages, said
+
+
 def _economics_flags(w: class_economics.Weighting) -> list[str]:
     if w.conflict:
         return [CLASS_ECONOMICS_CONFLICT]
@@ -324,6 +369,7 @@ def _shares(
     raw: str | None = None,
     filed: date | None = None,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
+    terms: ClassTerms | None = None,
 ) -> ExtractedFact:
     """The shares candidate over the cover rows ``screen_cover_rows`` keeps; a refused row rides the candidate as
     the ``cover-after-filing`` flag and a sentence in its note (visible on the Workbench card, and stored with the
@@ -333,9 +379,9 @@ def _shares(
     rows, refused = screen_cover_rows(
         _rows(facts, "dei", "EntityCommonStockSharesOutstanding", "shares")
     )
-    fact = _shares_candidate(rows, tenq_text, ref, period_end)
+    fact = _shares_candidate(rows, tenq_text, ref, period_end, terms)
     if raw is not None and fact.tier is Tier.FLAG:
-        fact = _inline_shares(fact, rows, raw, tenq_text, ref, period_end, filed, cfg)
+        fact = _inline_shares(fact, rows, raw, tenq_text, ref, period_end, filed, cfg, terms)
     if not refused:
         return fact
     note = fact.note
@@ -357,7 +403,11 @@ def _with(flags: list[str], flag: str) -> list[str]:
 
 
 def _shares_candidate(
-    rows: list[dict], tenq_text: str, ref: str, period_end: date
+    rows: list[dict],
+    tenq_text: str,
+    ref: str,
+    period_end: date,
+    terms: ClassTerms | None = None,
 ) -> ExtractedFact:
     latest_end = max(r["end"] for r in rows) if rows else None
     vals = sorted({float(r["val"]) for r in rows if r["end"] == latest_end}) if rows else []
@@ -400,10 +450,10 @@ def _shares_candidate(
                 "value offered. Author the count from the located cover, counting the classes that share in earnings."
             )
         else:
-            w = class_economics.weigh(classes, tenq_text)
+            w, said_passages, said = _weigh(classes, tenq_text, ref, terms)
             value, flags = w.figure, ["dual-class", *_economics_flags(w)]
-            note = f"{class_economics.describe(w)} Confirm against the located cover."
-            located = [*located, *class_economics.passages(w, ref)]
+            note = f"{class_economics.describe(w)}{said} Confirm against the located cover."
+            located = [*located, *said_passages]
         return ExtractedFact(
             fact_type="shares_outstanding",
             tier=Tier.FLAG,
@@ -470,6 +520,7 @@ def _inline_shares(
     period_end: date,
     filed: date | None,
     cfg: ExtractorConfig,
+    terms: ClassTerms | None = None,
 ) -> ExtractedFact:
     """A FLAG share-count candidate re-read from the filing's inline XBRL: FLAG unless the A1 rule below applies, and
     ``fact`` unchanged when the document tags no usable cover, or tags one count no newer than companyfacts'.
@@ -525,7 +576,19 @@ def _inline_shares(
     )
     if cover.multi_class:
         return _multi_class(
-            fact, cover, eps, raw, text, ref, period_end, filed, cfg, located, cf_row, contexts
+            fact,
+            cover,
+            eps,
+            raw,
+            text,
+            ref,
+            period_end,
+            filed,
+            cfg,
+            located,
+            cf_row,
+            contexts,
+            terms,
         )
     gap = _eps_gap(cover.figure, eps)
     applied = _cover_applies(cover, gap, period_end, filed, tol)
@@ -569,6 +632,7 @@ def _multi_class(
     located: list[LocatedPassage],
     cf_row: str,
     contexts: dict[str, inline_xbrl.Context],
+    terms: ClassTerms | None = None,
 ) -> ExtractedFact:
     """The multi-class branch of ``_inline_shares``: weigh, check against the EPS share base, decide the tier."""
     tol = cfg.cover_eps_tolerance
@@ -578,9 +642,11 @@ def _multi_class(
         )
         for c in cover.counted
     ]
-    w = class_economics.weigh(
+    w, class_passages, said = _weigh(
         classes,
         text,
+        ref,
+        terms,
         eps_per_share=_eps_equal(cover, eps, raw, contexts),
         eps_classes=_eps_classes(cover, eps),
         cfg=cfg,
@@ -611,7 +677,7 @@ def _multi_class(
     )
     head = (
         f"Cover shares from the filing's own inline XBRL as of {cover.asof.isoformat()}. "
-        f"{class_economics.describe(w)}{total}{_set_aside_note(cover)} {_eps_note(eps)}"
+        f"{class_economics.describe(w)}{said}{total}{_set_aside_note(cover)} {_eps_note(eps)}"
     )
     if applied:
         assert gap is not None and tol is not None
@@ -648,7 +714,7 @@ def _multi_class(
             "value": figure,
             "event_date": cover.asof,
             "flags": [] if applied else flags,
-            "located_passages": [*located, *class_economics.passages(w, ref)],
+            "located_passages": [*located, *class_passages],
             "note": f"{head}{check} {cf_row} (not used).",
         }
     )
@@ -2588,6 +2654,7 @@ def extract_facts(
     tenq_raw: str | None = None,
     tenq_filed: date | None = None,
     tenq_prior: PriorFiling | None = None,
+    class_terms: ClassTerms | None = None,
 ) -> list[ExtractedFact]:
     """Pure, deterministic: (companyfacts + the two filing texts) -> the three candidate facts. Testable
     offline against cached fixtures (the form4-parser precedent — the caller owns fetching).
@@ -2601,12 +2668,23 @@ def extract_facts(
     when companyfacts is behind, a FLAG's note naming what it shows uncounted (``_cash_candidate``). None (a
     text-only caller): the candidates are exactly the companyfacts-and-text ones. ``tenq_prior`` is the previous
     10-Q (``PriorFiling``), passed only when ``_needs_previous_quarter`` (A2, two quarters behind).
+    ``class_terms``: the newest annual report's text, read for share-class terms the values filing does not state
+    (``_weigh``).
     """
     facts = companyfacts["facts"]
     cash_source = "10-k" if values_form == "10-K" else "10-q"
     return [
         _purity(facts, tenk_text, tenk_ref, tenk_date),
-        _shares(facts, tenq_text, tenq_ref, tenq_date, raw=tenq_raw, filed=tenq_filed, cfg=cfg),
+        _shares(
+            facts,
+            tenq_text,
+            tenq_ref,
+            tenq_date,
+            raw=tenq_raw,
+            filed=tenq_filed,
+            cfg=cfg,
+            terms=class_terms,
+        ),
         _cash_candidate(
             facts,
             tenq_text,
@@ -2778,20 +2856,44 @@ def extract_for_security(
         if purity_row["accession"] == values_row["accession"]
         else _read_filing(client, cik, purity_row)
     )
-    return extract_facts(
-        cf,
-        v.text,
-        p[1],
-        tenq_ref=v.url,
-        tenk_ref=p[0],
-        tenq_date=v.period_end,
-        tenk_date=p[2],
-        cfg=cfg,
-        values_form="10-K" if values_row is tenk else "10-Q",
-        tenq_raw=v.raw,
-        tenq_filed=v.filed,
-        tenq_prior=prior,
+
+    def run(terms: ClassTerms | None = None) -> list[ExtractedFact]:
+        return extract_facts(
+            cf,
+            v.text,
+            p[1],
+            tenq_ref=v.url,
+            tenk_ref=p[0],
+            tenq_date=v.period_end,
+            tenk_date=p[2],
+            cfg=cfg,
+            values_form="10-K" if values_row is tenk else "10-Q",
+            tenq_raw=v.raw,
+            tenq_filed=v.filed,
+            tenq_prior=prior,
+            **({"class_terms": terms} if terms is not None else {}),
+        )
+
+    facts = run()
+    # THE ANNUAL REPORT AS A SECOND SOURCE OF CLASS TERMS (steward W1): a 10-Q rarely restates the class rights its
+    # 10-K states. Only when the share count leaves a class unread and the newest 10-K is another filing: one more
+    # document (cache-first, ``forms/`` cached forever; already read when it is the purity filing).
+    shares = next((f for f in facts if getattr(f, "fact_type", None) == "shares_outstanding"), None)
+    if (
+        shares is None
+        or CLASS_ECONOMICS_UNREAD not in shares.flags
+        or tenk is None
+        or tenk["accession"] == values_row["accession"]
+    ):
+        return facts
+    k_url, k_text = (
+        (p[0], p[1])
+        if purity_row["accession"] == tenk["accession"]
+        else _read_filing(client, cik, tenk)[:2]
     )
+    terms = ClassTerms(k_text, k_url, f"10-K {tenk['accession']}")
+    again = next(f for f in run(terms) if f.fact_type == "shares_outstanding")
+    return [again if f is shares else f for f in facts]
 
 
 def _previous_quarter(

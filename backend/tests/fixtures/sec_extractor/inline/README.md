@@ -33,7 +33,7 @@ passage of the old reader excepted: its first anchor hit sits in the notes the c
 | HOOD | 0001783879-26-000167 | 2026-10-28 | 2026-09-30 | "were N and M": two classes after the class names |
 | GEMI | 0002055592-26-000074 | 2026-11-13 | 2026-09-30 | "N and M shares of Class A and Class B, respectively" |
 | META | 0001628280-26-066773 | 2026-10-22 | 2026-09-30 | a cover table |
-| DELL | 0001571996-26-000046 | 2026-09-08 | 2026-07-31 | dated by the cover, 2026-09-01, not the period end; no sentence states a class's economics: no value |
+| DELL | 0001571996-26-000046 | 2026-09-08 | 2026-07-31 | dated by the cover, 2026-09-01, not the period end; the classes "share equally in dividends": applied |
 | CEG | 0001868275-26-000119 | 2026-11-09 | 2026-09-30 | one undimensioned count newer than companyfacts (whose newest row is the Q2 cover's) |
 | EXC | 0001109357-26-000095 | 2026-10-30 | 2026-09-30 | a combined filing: the parent's undimensioned count, never a `dei:LegalEntityAxis` member |
 | ENHA | 0001628280-26-073927 | 2026-11-13 | 2026-09-30 | Class B "does not participate in the economic rights": Class A alone, 13.8M against a base of 13.4M |
@@ -41,7 +41,7 @@ passage of the old reader excepted: its first anchor hit sits in the notes the c
 | ZLAB | 0001628280-26-070521 | 2026-11-05 | 2026-09-30 | an ADR line (`dei:AdrMember`, ordinary shares held as ADSs) beside the ordinary count: not summed |
 | KNSA | 0001104659-26-119186 | 2026-10-27 | 2026-09-30 | a total (`us-gaap:CommonStockMember`) beside its four class parts: not added again |
 | COIN | 0001679788-26-000122 | 2026-10-29 | 2026-09-30 | no companyfacts cover row; Class A + Class B within 0.4% of the EPS share base: applied |
-| AMRC | 0001628280-26-072337 | 2026-11-09 | 2026-09-30 | no companyfacts cover row; no sentence states a class's economics: no value (the sum is within 0.1% of the base) |
+| AMRC | 0001628280-26-072337 | 2026-11-09 | 2026-09-30 | no companyfacts cover row; the 10-Q states no class's economics: no value from it alone; with `AMRC-10k-classes.htm` applied |
 | HIMS | 0001773751-26-000246 | 2026-11-09 | 2026-09-30 | Class A + Class V within 0.3% of the base: applied |
 | CRWV | 0001769628-26-000465 | 2026-11-12 | 2026-09-30 | a cover 0.5% below the base: applied |
 | DKNG | 0001883685-26-000041 | 2026-11-06 | 2026-09-30 | no sentence states a class's economics: no value (the base, 496.9M, is near Class A) |
@@ -57,3 +57,8 @@ passage of the old reader excepted: its first anchor hit sits in the notes the c
 | CHTR | 0001091667-26-000073 | 2026-11-06 | 2026-09-30 | Class A, B and C "identical except" voting: the single B and C shares count; the base is 2.13% away |
 | FTRA | 0001213900-26-115647 | 2026-11-04 | 2026-09-30 | a SPAC's per-class EPS facts listed twice: counted once; equal per-class basic EPS: applied |
 | SAAQ | 0001213900-26-119711 | 2026-11-13 | 2026-09-30 | the founder shares "are identical to the Class A ordinary shares"; the doubled EPS facts counted once: applied |
+
+`AMRC-10k-classes.htm` is AMRC's 10-K (0001628280-26-013574, filed 2026-03-03) cut to the block elements of the two
+sentences the class-economics reader quotes from it, verbatim, inside a bare `html` and `body`: the 10-K read as a
+second source of class terms (`test_class_economics.py`). With the cut, the 10-Q gives the same candidate as with
+the full 10-K.

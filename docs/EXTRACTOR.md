@@ -188,8 +188,10 @@ are the oracle: `tests/ingest/test_annual_shares.py` and `tests/fixtures/sec_ext
   quarterly cover, still `multi-value-cover`; never a preferred class, an ADR line (AZN) or a count the one before
   "includes" (TOYO). A 40-F's class terms are also read from its financial-statements exhibit.
 - **The statements check** (`cover_statements.py`, `tests/ingest/test_cover_statements.py`), because a cover's
-  "outstanding" is often the issued count (GRFS). The document's own outstanding and issued tags at the cover date
-  are paired with the cover's tagged classes. Equal at the printed precision: `statements-agree`. The cover equals
+  "outstanding" is often the issued count (GRFS). The document's printed outstanding and issued tags, at the cover
+  tags' date, pair with the cover's classes (a one-class cover by its printed letter; a class weighted 0 is skipped;
+  a statement class the cover omits: `statement-class-not-on-cover`). Equal at the printed precision:
+  `statements-agree`. The cover equals
   the issued count and outstanding is lower: the outstanding count is offered, weighted like the cover
   (`statement-net-offered`); never computed. Any other gap: `statements-disagree`, no value. No figure:
   `cover-unconfirmed`, the cover offered (companyfacts' row from the same accession may confirm or contradict, never
@@ -329,7 +331,6 @@ of, grounded in its located passages. The Explain button on a waiting candidate 
 - The explain prompt's no-final-figure rule has no structural check; a post-filter for numbers absent from the passage
   is not built.
 - The periodic cover-date bound is the filing date, not the acceptance.
-- An unscaled EPS base reads as a class outside (TEM).
 
 ## Related
 
