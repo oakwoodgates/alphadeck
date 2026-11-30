@@ -297,6 +297,31 @@ def test_the_annual_cover_weighs_its_printed_classes(ticker, value, extra):
     assert any(p.kind == "class-economics" for p in f.located_passages)
 
 
+@pytest.mark.parametrize(
+    "ticker, total, parts",
+    [
+        # "156,145,167 ordinary shares outstanding ... being the sum of 129,146,306 Class B ordinary shares ... and
+        # 26,998,861 Class A ordinary shares" (offered 312,290,334 before)
+        ("HSAI", 156_145_167, "129,146,306"),
+        # "16,874,089 ordinary shares issued and outstanding ... being the sum of 15,293,117 Class A Ordinary Shares,
+        # 1,580,972 Class B Ordinary Shares, and 17,352,363 Warrants" (the warrants never a class)
+        ("PRE", 16_874_089, "15,293,117"),
+        # "166,613,948 ordinary shares issued and outstanding, being the sum of (i) 31,613,948 Class A ordinary shares
+        # and (ii) 135,000,000 Class B ordinary shares": the steward's approved count
+        ("FUFU", 166_613_948, "31,613,948"),
+    ],
+)
+def test_a_printed_total_is_never_added_to_its_own_parts(ticker, total, parts):
+    """A printed count equal, exactly, to the sum of the others is their total: the parts are weighed (here each at
+    1, by the filing's words), the total kept beside them as a check."""
+    f = _annual(ticker)
+    assert f.value == total
+    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover"]
+    assert (
+        parts in f.note and f"their total, ordinary shares {total:,.0f}, not added again" in f.note
+    )
+
+
 def test_glas_reads_its_class_terms_from_the_40f_financial_statements():
     """GLAS's 40-F cover document states no class's economics; its financial-statements exhibit says "Multiple Voting
     Shares are not entitled to dividends and are not convertible": the subordinate, restricted and limited voting

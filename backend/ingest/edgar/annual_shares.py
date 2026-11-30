@@ -311,9 +311,21 @@ _NOT_A_CLASS_RE = re.compile(r"\bADSs?\b|\bADRs?\b|depositary|preferred|preferen
 _COVER_END_RE = re.compile(r"Indicate by check mark", re.I)
 
 
-def _printed_classes(segment: str) -> list[ce.ShareClass] | None:
+@dataclass(frozen=True)
+class _Printed:
+    """The classes a cover prints beside their counts, and the printed total of them when it prints one."""
+
+    classes: list[ce.ShareClass]
+    total: ce.ShareClass | None = None
+
+
+def _printed_classes(segment: str) -> _Printed | None:
     """The classes the cover prints, each beside its own count, or None unless it prints two or more distinct classes
     of common stock and names no class twice (a class printed at two dates is a dating question, not a class one).
+
+    A printed count equal, exactly, to the sum of all the others is their total ("156,145,167 ordinary shares ...
+    being the sum of 129,146,306 Class B ordinary shares ... and 26,998,861 Class A ordinary shares", HSAI): never a
+    class of its own, never added to its parts; it is kept beside them as a check (``_Printed.total``).
     """
     end = _COVER_END_RE.search(segment)
     seg = segment[: end.start()] if end else segment
@@ -329,10 +341,15 @@ def _printed_classes(segment: str) -> list[ce.ShareClass] | None:
         c = ce.class_from_phrase(phrase, re.sub(r"\s+", " ", phrase).strip(" ,"), value)
         if c is not None:
             found.append(c)
-    ids = [(c.letter, c.words, c.generic) for c in found]
+    total = next(
+        (c for c in found if len(found) >= 3 and c.value == sum(x.value for x in found) - c.value),
+        None,
+    )
+    parts = [c for c in found if c is not total]
+    ids = [(c.letter, c.words, c.generic) for c in parts]
     if len(set(ids)) < 2 or len(set(ids)) != len(ids):
         return None
-    return found
+    return _Printed(parts, total)
 
 
 def _economics(
@@ -420,7 +437,8 @@ def extract_annual_shares(
     printed = [float(re.sub(r"[,\s]", "", n.group(0))) for n in nums]
     first_value = printed[0]
     cover_value: float | None = first_value
-    classes = _printed_classes(segment) if len(nums) > 1 else None
+    printed_cover = _printed_classes(segment) if len(nums) > 1 else None
+    classes = printed_cover.classes if printed_cover is not None else None
     inline = None
     if classes is None and raw is not None and len(nums) > 1:
         inline = _inline_classes(raw, report_date, printed)
@@ -493,6 +511,11 @@ def extract_annual_shares(
         )
         note += f" The cover carries more than one count; {how} (the first printed count is {first_value:,.0f}). "
         note += ce.describe(weighting)
+        if printed_cover is not None and printed_cover.total is not None:
+            note += (
+                f" The cover also prints their total, {printed_cover.total.label} {printed_cover.total.value:,.0f}, "
+                "not added again."
+            )
         if inline is not None and inline.set_aside:
             note += (
                 " Set aside, never summed: "

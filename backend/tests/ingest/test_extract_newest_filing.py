@@ -194,7 +194,8 @@ def test_a_newer_10k_with_an_underivable_annual_column_stays_flagged():
 def test_a_newer_10k_for_a_dual_class_filer_reads_its_own_cover():
     """LEU reports its classes only on the cover: they are read from the CITED filing's cover (the 10-K's counts,
     18,945,365 Class A and 719,200 Class B), each weighted by the 10-K's own words: its Class B "has the same rights
-    ... and ranks equally in all matters with the Class A Common Stock, except voting" (steward W1)."""
+    ... and ranks equally in all matters with the Class A Common Stock, except voting" (steward W1).
+    """
     client, facts = _tenk_newer(LEU)
     sh = _by_type(facts)["shares_outstanding"]
     assert _cites(sh, LEU["tenk"]), sh.source_ref
