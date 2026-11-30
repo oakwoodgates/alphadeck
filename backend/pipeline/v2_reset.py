@@ -168,8 +168,8 @@ JOB_LOCKS: tuple[tuple[int, str], ...] = (
 # The line plain-text ``pg_dump`` writes at the very end of a COMPLETE dump (pg_backup_archiver.c, every release
 # the repo's images use; newer releases follow it with a ``\\unrestrict`` line, still inside the tail read here).
 # NOT confirmed against a real dump in this repo: no test may run pg_dump. Rehearsal 1 confirms it on the fork.
-DUMP_COMPLETE_MARKER = "-- PostgreSQL database dump complete"
-TAIL_BYTES = 4096
+DUMP_COMPLETE_MARKER = backup.DUMP_COMPLETE_MARKER  # moved to pipeline.backup (W0/S6); re-exported here
+TAIL_BYTES = backup.TAIL_BYTES
 BACKUP_LABEL = "pre-v2-reset"
 ARCHIVE_LABEL = "v1-history"
 _ARCHIVE_SLUG = "-" + ARCHIVE_LABEL + ".sql"
@@ -245,9 +245,7 @@ def guard_refusal(
 # --- the backup check (PURE over a file's tail) -----------------------------------------------------------------
 
 
-def dump_is_complete(tail: bytes) -> bool:
-    """Does this tail of a plain-SQL dump carry ``pg_dump``'s completion trailer? PURE."""
-    return DUMP_COMPLETE_MARKER.encode("ascii") in tail
+dump_is_complete = backup.dump_is_complete  # the one definition lives in pipeline.backup (W0/S6)
 
 
 def verify_dump(path: Path, *, backups_dir: Path) -> str | None:

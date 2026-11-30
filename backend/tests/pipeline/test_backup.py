@@ -18,17 +18,21 @@ from domain.settings import get_settings
 from pipeline import backup
 
 
+# what a finished plain-SQL pg_dump ends with (W0/S6: the gate counts only a snapshot carrying the trailer)
+_COMPLETE_BODY = "-- dummy dump\nSELECT 1;\n" + backup.DUMP_COMPLETE_MARKER + "\n"
+
+
 def _fake_dump(url: str, dest: Path, *, timeout_s: float) -> None:
     """A stand-in for ``pg_dump`` that writes a dummy ``.sql`` — the testability hinge, so no unit test
     needs the binary. It is handed the ``.tmp`` path (run_backup renames it into place atomically).
     """
-    dest.write_text("-- dummy dump\nSELECT 1;\n", encoding="utf-8")
+    dest.write_text(_COMPLETE_BODY, encoding="utf-8")
 
 
 def _seed(dir_: Path, *stamps: str) -> None:
-    """Drop unlabeled dump files at fixed timestamps (content is irrelevant to the pure logic)."""
+    """Drop COMPLETE unlabeled dump files at fixed timestamps."""
     for ts in stamps:
-        (dir_ / f"alphadeck-{ts}.sql").write_text("x", encoding="utf-8")
+        (dir_ / f"alphadeck-{ts}.sql").write_text(_COMPLETE_BODY, encoding="utf-8")
 
 
 # --- _slugify -------------------------------------------------------------------------------------
@@ -561,12 +565,55 @@ def test_fresh_snapshot_at_exactly_the_threshold_is_due(tmp_path):
     assert backup.fresh_snapshot(20, base_dir=tmp_path, now=_NOW) is None
 
 
-def test_a_fresh_LABELED_dump_never_satisfies_the_gate(tmp_path):
-    """A labeled dump is a deliberate recovery point outside the rolling window, not the nightly: a
-    pre-migration snapshot an hour ago must not stand in for the rolling dump."""
+def test_a_fresh_complete_LABELED_dump_satisfies_the_gate(tmp_path):
+    """W0/S6: a deploy's labeled dump 6 minutes ago is a complete snapshot, so the boot gate skips (no double
+    dump)."""
     _seed(tmp_path, _stamp(30))
-    (tmp_path / f"alphadeck-{_stamp(1)}-pre-migration.sql").write_text("x", encoding="utf-8")
+    name = f"alphadeck-{_stamp(0.1)}-pre-deploy.sql"
+    (tmp_path / name).write_text(_COMPLETE_BODY, encoding="utf-8")
+    fresh = backup.fresh_snapshot(20, base_dir=tmp_path, now=_NOW)
+    assert fresh is not None and fresh.name == name and fresh.labeled
+
+
+def test_a_labeled_file_without_the_trailer_leaves_the_gate_due(tmp_path):
+    _seed(tmp_path, _stamp(30))
+    (tmp_path / f"alphadeck-{_stamp(1)}-pre-migration.sql").write_text(
+        "-- dump\nCREATE TABLE a();\n", encoding="utf-8"
+    )
     assert backup.fresh_snapshot(20, base_dir=tmp_path, now=_NOW) is None
+
+
+def test_an_empty_snapshot_leaves_the_gate_due(tmp_path):
+    (tmp_path / f"alphadeck-{_stamp(1)}.sql").write_bytes(b"")
+    assert backup.fresh_snapshot(20, base_dir=tmp_path, now=_NOW) is None
+
+
+def test_a_tiny_complete_looking_snapshot_leaves_the_gate_due(tmp_path):
+    """Under half the median of the last three complete dumps: a truncated-then-trailed file fails safe."""
+    big = "x" * 10_000 + "\n" + backup.DUMP_COMPLETE_MARKER + "\n"
+    for h in (30, 54, 78):
+        (tmp_path / f"alphadeck-{_stamp(h)}.sql").write_text(big, encoding="utf-8")
+    tiny = tmp_path / f"alphadeck-{_stamp(1)}.sql"
+    tiny.write_text(_COMPLETE_BODY, encoding="utf-8")
+    assert backup.fresh_snapshot(20, base_dir=tmp_path, now=_NOW) is None
+    assert backup.newest_complete_snapshot(base_dir=tmp_path).name.endswith(f"{_stamp(30)}.sql")
+    # a normal-sized new dump passes
+    tiny.write_text(big, encoding="utf-8")
+    assert backup.fresh_snapshot(20, base_dir=tmp_path, now=_NOW) is not None
+
+
+def test_a_tmp_file_never_counts(tmp_path):
+    (tmp_path / f"alphadeck-{_stamp(1)}.sql.tmp").write_text(_COMPLETE_BODY, encoding="utf-8")
+    assert backup.fresh_snapshot(20, base_dir=tmp_path, now=_NOW) is None
+    assert backup.newest_complete_snapshot(base_dir=tmp_path) is None
+
+
+def test_newest_line_names_the_snapshot_or_says_none(tmp_path):
+    assert backup.newest_line(base_dir=tmp_path, now=_NOW) == "NO complete snapshot"
+    (tmp_path / f"alphadeck-{_stamp(3)}-pre-deploy.sql").write_text(_COMPLETE_BODY, encoding="utf-8")
+    (tmp_path / f"alphadeck-{_stamp(1)}.sql").write_text("partial", encoding="utf-8")  # newer, incomplete
+    line = backup.newest_line(base_dir=tmp_path, now=_NOW)
+    assert f"alphadeck-{_stamp(3)}-pre-deploy.sql" in line and "labeled" in line and "3.0 h old" in line
 
 
 def test_a_future_dated_snapshot_fails_toward_dumping(tmp_path):
@@ -605,6 +652,35 @@ def test_cli_gate_dumps_when_the_newest_is_old(_cli_dir, capsys):
     assert len(names) == 2 and names[1] == f"alphadeck-{_stamp(30, now=now)}.sql"
     out = capsys.readouterr().out
     assert "backup: due" in out and f"backup: wrote {names[0]}" in out
+
+
+def test_cli_newest_prints_and_dumps_nothing(_cli_dir, capsys):
+    backup.main(["--newest"])
+    assert capsys.readouterr().out.strip() == "NO complete snapshot"
+    assert list(_cli_dir.glob("*.sql")) == []
+
+
+def test_the_nightly_path_still_dumps_with_a_fresh_complete_snapshot_present(_cli_dir):
+    """The in-loop nightly is ungated (no flag): a fresh complete snapshot never suppresses it."""
+    now = datetime.now(timezone.utc)
+    _seed(_cli_dir, _stamp(0.1, now=now))
+    backup.main([])
+    assert len(backup.list_backups(base_dir=_cli_dir)) == 2
+
+
+def test_a_failing_gated_dump_exits_nonzero_with_a_labeled_incomplete_file_present(_cli_dir, monkeypatch):
+    """An incomplete labeled file must not satisfy the gate; the dump runs, fails LOUD, and the page can name
+    the newest complete snapshot (none here)."""
+    now = datetime.now(timezone.utc)
+    (_cli_dir / f"alphadeck-{_stamp(1, now=now)}-pre-deploy.sql").write_text("partial", encoding="utf-8")
+
+    def _boom(url: str, dest: Path, *, timeout_s: float) -> None:
+        raise RuntimeError("pg_dump exploded")
+
+    monkeypatch.setattr(backup, "_pg_dump", _boom)
+    with pytest.raises(RuntimeError, match="exploded"):
+        backup.main(["--if-older-than-h", "20"])
+    assert backup.newest_line(base_dir=_cli_dir) == "NO complete snapshot"
 
 
 def test_cli_gate_dumps_when_there_is_no_snapshot_at_all(_cli_dir):

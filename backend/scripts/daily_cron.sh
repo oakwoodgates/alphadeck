@@ -473,8 +473,9 @@ beat_start() {
 }
 
 # snapshot ASOF WHERE [gated] -> one `python -m pipeline.backup` (Slice 4 / M3; see the header). With `gated`
-# (the boot) it passes `--if-older-than-h BACKUP_MAX_AGE_H`, so it dumps only when the newest unlabeled
-# snapshot is at least that old and otherwise prints a no-op line; without it (the in-loop wake) it always
+# (the boot) it passes `--if-older-than-h BACKUP_MAX_AGE_H`, so it dumps only when the newest COMPLETE
+# snapshot (labeled or not: a deploy's dump counts; an empty or truncated file never does) is at least that old
+# and otherwise prints a no-op line; without it (the in-loop wake) it always
 # dumps. Exit 0 means a fresh snapshot exists either way, so it pings HEARTBEAT_BACKUP_URL; a failure pages,
 # naming ASOF (the night it ran after) and WHERE (boot / nightly). Fail-open: never kills the loop.
 snapshot() {
@@ -488,7 +489,10 @@ snapshot() {
   else
     _sn_rc=$?
     echo "daily-cron: ${2} backup FAILED (exit ${_sn_rc}) (continuing)"
-    page "$1" "the ${2} DB backup FAILED (exit ${_sn_rc}); there may be no fresh snapshot"
+    # W0/S6: name the newest COMPLETE snapshot (labeled or not) so the page says what the operator still has
+    _sn_newest=$(timeout 60 python -m pipeline.backup --newest 2>/dev/null | tail -n 1)
+    [ -n "${_sn_newest}" ] || _sn_newest="newest complete snapshot unknown (could not list)"
+    page "$1" "the ${2} DB backup FAILED (exit ${_sn_rc}); ${_sn_newest}"
   fi
 }
 
