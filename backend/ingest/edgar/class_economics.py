@@ -548,12 +548,12 @@ def _equal_classes(sent: str, ms: list[_Mention], q: re.Match[str]) -> list[int]
 # Where a statement that a class is outside earnings finds its subject. An adjective ("vote-only Class B common
 # stock", FUBO) names the class right after it; otherwise the subject is the first class named in the trigger's
 # clause (clauses end at ";" or ":", and a "because"/"since"/"as"/"while"/"whereas"/"although" clause starts anew:
-# ENHA's "computed on Class A common stock only, because Class B common stock does not participate"), or, for a
-# predicate joined by "and" ("Each share of Class B ... exchange of ... one share of Class A common stock and has no
-# economic rights", QNT), the first class of the clause before it.
+# ENHA's "computed on Class A common stock only, because Class B common stock does not participate"; a bullet "•"
+# too: SMR's glossary), or, when that clause names no class (a pronoun or a predicate joined by "and"), the clause
+# before it. A clause that names two different classes before the statement leaves it unread: never a guess.
 _ADJECTIVE_ZERO_RE = re.compile(r"non-?economic|vot(?:e|ing)[- ]only", re.I)
 _CLAUSE_RE = re.compile(
-    r"[;:]|,?\s+(?:because|since|as|while|whereas|although)\s+"
+    r"[;:•]|,?\s+(?:because|since|as|while|whereas|although)\s+"
     r"|\s+and\s+(?=(?:has|have|is|are|does|do|will|carr(?:y|ies))\b)",
     re.I,
 )
@@ -579,9 +579,11 @@ def _zero_subject(sent: str, ms: list[_Mention], z: re.Match[str]) -> _Mention |
     # the trigger's own clause first, then each clause before it ("Multiple Voting Shares, as defined herein, are
     # excluded ... as they do not participate in earnings", GLAS: the subject is a pronoun's antecedent)
     for lo, hi in reversed(list(zip(cuts, ends, strict=True))):
-        first = next((m for m in ms if m.start >= lo and m.end <= hi), None)
-        if first is not None:
-            return first
+        inside = [m for m in ms if m.start >= lo and m.end <= hi]
+        if inside:
+            # two different classes named before the statement in its clause: which one it is about is not read
+            # (QNT: "Each share of Class B ... for ... one share of Class A common stock and has no economic rights")
+            return inside[0] if len({m.target for m in inside}) == 1 else None
     return _after(ms, z.end())
 
 
