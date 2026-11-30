@@ -501,7 +501,7 @@ class _CorrectBase(BaseModel):
 class PlatformCorrectSharesIn(_CorrectBase):
     """A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``: ordinary shares
     per ADS, a fraction allowed — 0.1 for an ADS of one-tenth of a share), ``unread``, or ``terminated`` (the ADR
-    programme ended on ``ads_ratio_changes_on``). ``ads_ratio_changes_on`` with ``known``: a ratio change effective
+    program ended on ``ads_ratio_changes_on``). ``ads_ratio_changes_on`` with ``known``: a ratio change effective
     after the count's date (the ratio given is the one in force on the count's date)."""
 
     fact_type: Literal["shares_outstanding"]

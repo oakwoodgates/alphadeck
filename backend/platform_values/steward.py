@@ -382,7 +382,7 @@ def _check_values(fact_type: FactType, values: Mapping[str, Any]) -> None:
                 "bad_ads",
                 "an ADS ratio (above zero, an exact decimal) goes with ads_ratio_status 'known', and 'known' needs "
                 "a ratio; 'unread' carries no ratio; 'terminated' carries no ratio and needs ads_ratio_changes_on "
-                "(the day the ADR programme ended); a change date goes only with 'known' or 'terminated'",
+                "(the day the ADR program ended); a change date goes only with 'known' or 'terminated'",
             )
 
 

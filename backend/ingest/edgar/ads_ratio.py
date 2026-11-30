@@ -14,7 +14,7 @@ cannot place: a phrase it cannot parse is ``None`` (the caller then withholds), 
   split reader's own grammar (``split_filing._ADS_FIRST`` / ``_SHARES_FIRST`` / ``_shares_per_ads``), imported and
   never changed, so the split list's readings stay byte-identical. A change sentence it cannot order or date is
   LOOSE: its amounts still count as plain statements (and a value no change explains then conflicts: unread).
-- ``read_terminations``: a dated, past-tense sentence ending the ADR programme ("the American Depositary Receipt
+- ``read_terminations``: a dated, past-tense sentence ending the ADR program ("the American Depositary Receipt
   (ADR) programme was terminated on February 2, 2026", AZN's 20-F). Modal or conditional wording never counts, so
   the deposit agreement's "the depositary may terminate" boilerplate in every ADR filing reads nothing.
 - ``stated_magnitudes``: the ADS-to-share ratios a filing states, as exact ratios and as the unordered pair of an
@@ -230,7 +230,7 @@ _ANNOUNCED = re.compile(
 )
 # a sentence ends at a period (or a footnote marker) followed by a space and a capital, a quote, a bracket, a
 # digit or another marker — never inside a number ("$0.0001") or an abbreviation in lower case ("U.S. holders")
-_BOUNDARY = re.compile(r"(?:[.!?;][”\"’']?\s+(?=[A-Z0-9“\"(\[*•●])|\s[*•●]+\s|\n)")
+_BOUNDARY = re.compile(r"(?:[.!?;][”\"’']?\s+(?=[A-Z0-9“\"(\[*•●…])|\s[*•●…]+\s|\n)")
 _MAX_BACK = 400  # a sentence starts at most this far before its cue (a cover table has no periods)
 _MAX_FORWARD = 700  # and ends at most this far after it
 
@@ -354,7 +354,7 @@ def _order(sentence: str, amounts: list[Amount]) -> tuple[Fraction | None, Fract
 
 @dataclass(frozen=True)
 class AdrTermination:
-    """A dated sentence stating the ADR programme ended: its effective date, its words and offset."""
+    """A dated sentence stating the ADR program ended: its effective date, its words and offset."""
 
     effective: date
     sentence: str
@@ -397,22 +397,22 @@ def _termination_date(sentence: str, verb_end: int) -> date | None:
 
 
 def read_terminations(text: str) -> list[AdrTermination]:
-    """Every sentence of ``text`` stating, in the past tense, that the ADR programme (or the deposit agreement) was
+    """Every sentence of ``text`` stating, in the past tense, that the ADR program (or the deposit agreement) was
     terminated, with its date (``_termination_date``). A sentence with modal or conditional wording, or with no
     date it can place, reads nothing."""
     out: list[AdrTermination] = []
-    seen: set[tuple[int, int]] = set()
+    seen: set[tuple[int, int, date]] = set()
     for m in _TERMINATED.finditer(text):
+        # each statement dates itself: two in one run of text ("In 2026, the Company terminated its ... programme"
+        # beside "... the ... programme was terminated on February 2, 2026") are read one by one
         s, e = sentence_at(text, m.start())
-        if (s, e) in seen:
-            continue
-        seen.add((s, e))
         sentence = text[s:e]
         if _NOT_DONE.search(sentence):
             continue
         when = _termination_date(sentence, m.end() - s)
-        if when is None:
+        if when is None or (s, e, when) in seen:
             continue
+        seen.add((s, e, when))
         out.append(
             AdrTermination(
                 effective=when,

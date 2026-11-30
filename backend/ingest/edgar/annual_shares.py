@@ -161,7 +161,7 @@ class AdsReading:
 
     ``status``: ``known`` (one defensible ratio IN FORCE ON THE COUNT'S DATE) · ``unread`` (ADR evidence but no
     defensible ratio: none, an unknown fraction, a non-terminating one, a conflict, an unreadable change) ·
-    ``terminated`` (a dated sentence ends the ADR programme and the cover lists no ADS) · ``None`` (no ADR evidence:
+    ``terminated`` (a dated sentence ends the ADR program and the cover lists no ADS) · ``None`` (no ADR evidence:
     1:1). ``ratio`` = ordinary shares per ADS, exact (``known`` only). ``changes_on`` = the effective date of a
     change the filing states after the count's date (``known``) or of the termination (``terminated``). ``flags``
     are the ADS flags the candidate carries (each keeps it from the machine: ``domain.platform_values``); ``why``
@@ -247,13 +247,13 @@ def _detect_ads_ratio(
         evidence = True
 
     # an ADR TERMINATION: a dated past-tense sentence, and a cover that lists no ADS any more (a sentence about an
-    # older programme beside a listed ADS is a conflict, never a termination)
+    # older program beside a listed ADS is a conflict, never a termination)
     ended = ads_ratio.read_terminations(text)
     if ended:
         t = max(ended, key=lambda x: x.effective)
         if _ADS_MENTION_RE.search(region):
             return _unread(
-                f"a sentence states the ADR programme was terminated on {t.effective.isoformat()} "
+                f"a sentence states the ADR program was terminated on {t.effective.isoformat()} "
                 f'("{t.sentence[:160]}") while the cover still lists an ADS',
                 hits,
                 (t.sentence, t.offset),
@@ -263,7 +263,7 @@ def _detect_ads_ratio(
             None,
             t.effective,
             ("ads-terminated",),
-            f'the ADR programme was terminated on {t.effective.isoformat()} ("{t.sentence[:200]}"): the count '
+            f'the ADR program was terminated on {t.effective.isoformat()} ("{t.sentence[:200]}"): the count '
             f"prices 1:1 against the ordinary line from that day, when no split is listed between the count's "
             f"date and the close; before it the cap is WITHHELD",
             hits,

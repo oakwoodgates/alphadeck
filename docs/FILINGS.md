@@ -233,7 +233,7 @@ submission, by the deterministic extractor `ingest/edgar/split_filing.py`, keepi
   (`split_distribution_label_overrides_abstain`); a filing that states it still sends it to review.
 - **ADR terminations** (`domain.splits.adr_termination_reason`): a Massive.com-only row is set aside as an ADR
   termination, with its reason on Splits, only when every filing in its window and wide forms was read, none
-  states or relates to it, a filing's dated sentence ends the ADR programme within two sessions of it, the filings
+  states or relates to it, a filing's dated sentence ends the ADR program within two sessions of it, the filings
   state the ADS ratio its factor converts (an exact ratio, or an "on a N-for-M basis" pair), the factor is one
   the tape can tell, and the tape does not step that session both as first served and as stored. AZN's
   2026-02-02 "1-for-2 reverse split" is the case. A ratio change is never set aside: it is the ADS's own split.

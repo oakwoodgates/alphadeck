@@ -6872,7 +6872,7 @@
           "admin"
         ],
         "summary": "Correct Value",
-        "description": "CORRECT the company's value by hand, citing the filing (``source_ref``) and its date (``event_date``),\nstamped with your email (``source`` ``ratified``). It is written only when it will be shown: dated on or after\nthe value shown and not after today (approved decision D1 (a)). With ``candidate_id`` it also closes that\ncandidate. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value\nwith a later date is shown (the detail names its date and filing), the candidate is decided or not this\ncompany's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known``, a\ncurrency that is not an ISO code, or an investment part below zero or above the cash.",
+        "description": "CORRECT the company's value by hand, citing the filing (``source_ref``) and its date (``event_date``),\nstamped with your email (``source`` ``ratified``). It is written only when it will be shown: dated on or after\nthe value shown and not after today (approved decision D1 (a)). With ``candidate_id`` it also closes that\ncandidate. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value\nwith a later date is shown (the detail names its date and filing), the candidate is decided or not this\ncompany's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known`` (or a\n``terminated`` status without its date), a\ncurrency that is not an ISO code, or an investment part below zero or above the cash.",
         "operationId": "correct_value_admin_platform_values__security_id__correct_post",
         "parameters": [
           {
@@ -31762,6 +31762,29 @@
             ],
             "title": "Ads Ratio Status"
           },
+          "ads_shares_per_ads": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Shares Per Ads"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
+          },
           "ytd_quarterly_burn_usd": {
             "anyOf": [
               {
@@ -31927,9 +31950,9 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer",
+                "type": "number",
                 "maximum": 1000000.0,
-                "minimum": 1.0
+                "minimum": 0.0001
               },
               {
                 "type": "null"
@@ -31948,6 +31971,31 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_shares_per_ads": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000.0,
+                "minimum": 0.0001
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Shares Per Ads"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "ytd_quarterly_burn_usd": {
             "anyOf": [
@@ -34532,7 +34580,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -43158,7 +43206,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -44758,7 +44806,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -44776,6 +44824,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "filing_accession": {
             "anyOf": [
@@ -45083,7 +45143,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -45101,6 +45161,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "filing_accession": {
             "anyOf": [
@@ -45351,9 +45423,9 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer",
+                "type": "number",
                 "maximum": 1000000.0,
-                "minimum": 1.0
+                "minimum": 0.0001
               },
               {
                 "type": "null"
@@ -45367,7 +45439,8 @@
                 "type": "string",
                 "enum": [
                   "known",
-                  "unread"
+                  "unread",
+                  "terminated"
                 ]
               },
               {
@@ -45375,6 +45448,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           }
         },
         "type": "object",
@@ -45385,7 +45470,7 @@
           "shares"
         ],
         "title": "PlatformCorrectSharesIn",
-        "description": "A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``) or ``unread``."
+        "description": "A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``: ordinary shares\nper ADS, a fraction allowed \u2014 0.1 for an ADS of one-tenth of a share), ``unread``, or ``terminated`` (the ADR\nprogram ended on ``ads_ratio_changes_on``). ``ads_ratio_changes_on`` with ``known``: a ratio change effective\nafter the count's date (the ratio given is the one in force on the count's date)."
       },
       "PlatformDecisionOut": {
         "properties": {
@@ -46508,7 +46593,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -46526,6 +46611,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "filing_accession": {
             "anyOf": [
@@ -49186,9 +49283,9 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer",
+                "type": "number",
                 "maximum": 1000000.0,
-                "minimum": 1.0
+                "minimum": 0.0001
               },
               {
                 "type": "null"
@@ -49202,7 +49299,8 @@
                 "type": "string",
                 "enum": [
                   "known",
-                  "unread"
+                  "unread",
+                  "terminated"
                 ]
               },
               {
@@ -49210,6 +49308,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           }
         },
         "type": "object",
@@ -54244,7 +54354,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -56419,7 +56529,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -58088,7 +58198,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -58106,6 +58216,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "cash_usd": {
             "anyOf": [

@@ -10,7 +10,7 @@ import { cashSymbol, labelCurrency, storedCurrency } from "../components/currenc
 // takes its statement currency (an ISO code, e.g. CNY; blank = not recorded, never assumed USD) and the part of the
 // cash that is short-term investments (blank = no split recorded; never negative, never above the cash). A share
 // count's ADS ratio is the ordinary shares per ADS ON THE COUNT'S DATE, a fraction allowed (0.1 = an ADS of
-// one-tenth of a share); its date is a ratio change after the count (with "known") or the day the ADR programme
+// one-tenth of a share); its date is a ratio change after the count (with "known") or the day the ADR program
 // ended ("terminated", required).
 
 export interface CorrectInit {
@@ -185,16 +185,17 @@ export function CorrectForm({
               <option value="">not an ADS</option>
               <option value="known">known</option>
               <option value="unread">unread</option>
-              <option value="terminated">ADR programme ended</option>
+              <option value="terminated">ADR program ended</option>
             </select>
           </label>
           {f.adsStatus === "known" && (
             <label className="cf-field">
-              Ordinary shares per ADS (0.1 = one-tenth of a share)
+              ADS ratio
               <input
                 type="number"
                 step="any"
                 min={0}
+                placeholder="ordinary shares per ADS; 0.1 = one-tenth of a share"
                 value={f.adsRatio}
                 onChange={(e) => set("adsRatio", e.target.value)}
               />
@@ -202,7 +203,7 @@ export function CorrectForm({
           )}
           {(f.adsStatus === "known" || f.adsStatus === "terminated") && (
             <label className="cf-field">
-              {f.adsStatus === "terminated" ? "ADR programme ended on" : "Ratio changes on (blank = no change after the count)"}
+              {f.adsStatus === "terminated" ? "ADR program ended on" : "Ratio changes on (blank = no change after the count)"}
               <input type="date" value={f.adsChangesOn ?? ""} onChange={(e) => set("adsChangesOn", e.target.value)} />
             </label>
           )}

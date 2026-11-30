@@ -161,7 +161,7 @@ class ExtractedFact(DomainModel):
     # W4 (migration 0222): the ratio EXACT (``ads_shares_per_ads``: ordinary shares per ADS IN FORCE ON THE COUNT'S
     # DATE, a fraction allowed — Genmab 0.1; ``ads_ratio`` above is set only when it is a whole number >= 1), and
     # ``ads_ratio_changes_on`` = the effective date of a ratio change the filing states AFTER the count's date
-    # (status "known") or of the ADR termination (status "terminated": the programme ended, the count prices 1:1
+    # (status "known") or of the ADR termination (status "terminated": the program ended, the count prices 1:1
     # against the ordinary line from that day). The cap reads both through ``domain.ads.ads_divisor``.
     ads_shares_per_ads: float | None = None
     ads_ratio_changes_on: date | None = None

@@ -1012,7 +1012,7 @@ class RatifyShares(_RatifyBase):
     # ADS-ratio derivation metadata, carried through from the annual-cover candidate (spec §10) —
     # None/None for every 10-Q name and any hand-authored fact (the scorer then computes at 1:1).
     # "known" divides the ordinary count by the ratio (a fraction allowed, W4); "unread" SUPPRESSES the cap (never a
-    # 1:1 guess); "terminated" (the ADR programme ended on ``ads_ratio_changes_on``) prices 1:1 from that day.
+    # 1:1 guess); "terminated" (the ADR program ended on ``ads_ratio_changes_on``) prices 1:1 from that day.
     ads_ratio: AdsRatio | None = None
     ads_ratio_status: Literal["known", "unread", "terminated"] | None = None
     ads_ratio_changes_on: RequestDate | None = None

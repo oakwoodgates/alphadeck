@@ -785,7 +785,7 @@ def related(s: SecEvidence, polygon: PolygonEvidence) -> bool:
 
 # --- W4 (steward platform plan, S4): an ADR TERMINATION is not a split of the listed line ------------------------
 #
-# AZN ended its ADR programme on 2026-02-02 and listed its ordinary shares on the NYSE: each pair of ADSs became one
+# AZN ended its ADR program on 2026-02-02 and listed its ordinary shares on the NYSE: each pair of ADSs became one
 # ordinary share. Massive.com lists that day as a "1-for-2 reverse split", and the stored tape does not step (the
 # vendor's history is already on the ordinary share's scale). Applying it would put a x2 step INTO the tape and halve
 # the count's cap. ``adr_termination_reason`` sets such a row aside — only on the narrow conjunction below, so a real
@@ -796,7 +796,7 @@ ADR_TERMINATION_ASIDE = "Set aside automatically: an ADR termination"
 
 @dataclass(frozen=True)
 class AdrTerminationEvidence:
-    """A filing's sentence ending the ADR programme (``ingest/edgar/ads_ratio.read_terminations``): the filing, the
+    """A filing's sentence ending the ADR program (``ingest/edgar/ads_ratio.read_terminations``): the filing, the
     date the sentence names, and its words."""
 
     accession: str
@@ -837,7 +837,7 @@ def adr_termination_reason(
 
     1. Massive.com alone: no SEC filing read for it (its window and the wide forms, ``sec``) states it or relates to
        it (``related``), and none mentions a split the extractor abstained on.
-    2. A filing's sentence ends the ADR programme (``terminations``) on a date within ``SESSION_TOLERANCE`` sessions
+    2. A filing's sentence ends the ADR program (``terminations``) on a date within ``SESSION_TOLERANCE`` sessions
        of Massive.com's first session.
     3. The filings state the ADS ratio Massive.com's factor converts: ``k`` = old / new equals 1 / r for a stated r
        ordinary shares per ADS (``stated_ratios``), or the two numbers of an "on a N-for-M basis" in an ADS sentence
@@ -876,7 +876,7 @@ def adr_termination_reason(
         a, b = sorted(pair)  # type: ignore[arg-type]
         said = f"the ADSs represent the ordinary shares on a {b}-for-{a} basis"
     return (
-        f"{ADR_TERMINATION_ASIDE}: {t.form} {t.accession} (filed {t.filed.isoformat()}) states the ADR programme "
+        f"{ADR_TERMINATION_ASIDE}: {t.form} {t.accession} (filed {t.filed.isoformat()}) states the ADR program "
         f'ended on {t.effective_date.isoformat()} ("{t.passage[:240]}"); the filings state {said}, which is '
         f"Massive.com's {ratio_label(polygon.split_from, polygon.split_to)} (the ADSs converting into ordinary "
         f"shares), and the stored tape does not step on {polygon.execution_date.isoformat()} "

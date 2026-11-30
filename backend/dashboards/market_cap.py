@@ -141,7 +141,10 @@ def cap_cell(reads: CompanyReads) -> CapCell:
     base = dict(close=close, close_date=close_date, shares=count, shares_date=shares_date)
     read = ads.ads_divisor(sh, list(reads.splits), close_date)  # THE one ADS rule (W4)
     if read.withheld:
-        return CapCell(gap="ads_unread", note=read.reason, **base)
+        # an unread ratio says it by its gap alone, as before W4; the new reasons (a change the split list does not
+        # carry, a close before an ADR termination) are named in the note
+        note = None if read.kind == "unread" else read.reason
+        return CapCell(gap="ads_unread", note=note, **base)
     k = scale_after(list(reads.splits), shares_date, through=close_date) if shares_date else 1
     cap = count / float(read.divisor) / float(k) * close  # type: ignore[arg-type]
     if cap <= 0:

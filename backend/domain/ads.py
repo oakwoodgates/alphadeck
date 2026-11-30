@@ -1,7 +1,7 @@
 """The ADS ratio on a share count, read ONE way (steward platform plan W4: S16, S17, S4). Pure: no I/O, no clock.
 
 A foreign filer's cover states ORDINARY shares while the price feed carries the listed line's price (an ADS's, or
-the ordinary share's once an ADR programme ends). The count is never changed; the ratio modulates the market cap's
+the ordinary share's once an ADR program ends). The count is never changed; the ratio modulates the market cap's
 derivation. Every cap path (``workbench/scoring._market_cap``, ``dashboards/market_cap.cap_cell``, Build Studio's
 row, ``pipeline/data_flags``) asks ``ads_divisor``; nothing else divides by a ratio.
 
@@ -9,7 +9,7 @@ row, ``pipeline/data_flags``) asks ``ads_divisor``; nothing else divides by a ra
 is one-tenth of one ordinary share, 0.1) beside 0025's integer ``ads_ratio`` (kept, and still written when the ratio
 is a whole number >= 1). ``ratio_of`` reads the exact column and falls back to the integer, so a row stored before
 0222 reads exactly as it did. ``ads_ratio_status``: NULL (no ADR evidence: 1:1) · ``known`` · ``unread`` (withhold) ·
-``terminated`` (the programme ended). ``ads_ratio_changes_on``: the effective date of a ratio change the filing
+``terminated`` (the program ended). ``ads_ratio_changes_on``: the effective date of a ratio change the filing
 states after the count's date (``known``) or of the termination (``terminated``).
 
 **The ratio is the one IN FORCE ON THE COUNT'S DATE.** The cap is count / ratio / k x close, k the listed splits
@@ -19,7 +19,7 @@ therefore applied by the split list, and ``ads_divisor`` WITHHOLDS the cap when 
 and no live split sits within ``SESSION_TOLERANCE`` sessions of its date between the count and the close: a ratio
 the list does not carry would leave the cap off by the change's factor, silently.
 
-**A terminated programme** prices 1:1 against the ordinary line for a close on or after its date, and only when no
+**A terminated program** prices 1:1 against the ordinary line for a close on or after its date, and only when no
 listed split sits between the count's date and the close (a split listed on the termination day is the steward's
 to settle on Splits: until then the cap is withheld). Before its date the cap is withheld.
 """
@@ -58,9 +58,11 @@ WITHHELD_CHANGE_UNLISTED = (
     "the filing states an ADS ratio change effective {d}, after the count's date, and the split list has no live "
     "split on that day, so the count cannot be put on the close's scale"
 )
-WITHHELD_BEFORE_TERMINATION = "the ADR programme ended on {d}; a close before that day priced an ADS whose ratio is not on file"
+WITHHELD_BEFORE_TERMINATION = (
+    "the ADR program ended on {d}; a close before that day priced an ADS whose ratio is not on file"
+)
 WITHHELD_SPLIT_AFTER_TERMINATION = (
-    "the ADR programme ended on {d}, and the split list has a live split between the count's date and the close: "
+    "the ADR program ended on {d}, and the split list has a live split between the count's date and the close: "
     "settle it on Splits before the count is priced 1:1"
 )
 WITHHELD_UNKNOWN = "the ADS ratio status {s!r} is not one this platform reads"
@@ -133,7 +135,7 @@ def storage(ratio: Fraction | Decimal | float | int | None) -> tuple[int | None,
 @dataclass(frozen=True)
 class AdsDivisor:
     """``ads_divisor``'s answer: the divisor to put the ordinary count on the listed line's price (1 for no ADR or a
-    terminated programme), or ``None`` with the ``reason`` the cap is withheld and its short ``kind`` (``unread`` ·
+    terminated program), or ``None`` with the ``reason`` the cap is withheld and its short ``kind`` (``unread`` ·
     ``change_unlisted`` · ``before_termination`` · ``split_after_termination`` · ``unknown_status``).
     """
 

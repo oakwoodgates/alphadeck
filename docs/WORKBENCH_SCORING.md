@@ -37,7 +37,7 @@ cutoff. How a filed value is parsed: [EXTRACTOR](EXTRACTOR.md). The shared share
 With one input missing, market cap shows the other with a note naming the gap. Every cap path reads the ADS ratio
 through `domain.ads.ads_divisor`: `unread`, a `known` row with no ratio above zero, a ratio change after the
 count's date that the split list does not carry as a live split, or a close before an ADR termination withholds
-it; a `known` ratio (a fraction allowed) divides the count; a terminated programme counts 1:1;
+it; a `known` ratio (a fraction allowed) divides the count; a terminated program counts 1:1;
 a split between the count's date and the close rescales the count (`tests/workbench/test_market_cap_split.py`).
 
 ## Cutoff rationale

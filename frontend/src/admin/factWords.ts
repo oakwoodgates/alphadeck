@@ -50,7 +50,7 @@ export function valueWords(
       if (v.ads_ratio_changes_on) out += ` (changes on ${v.ads_ratio_changes_on})`;
     } else if (v.ads_ratio_status === "unread") out += ", ADS ratio unread";
     else if (v.ads_ratio_status === "terminated")
-      out += `, ADR programme ended${v.ads_ratio_changes_on ? ` on ${v.ads_ratio_changes_on}` : ""}`;
+      out += `, ADR program ended${v.ads_ratio_changes_on ? ` on ${v.ads_ratio_changes_on}` : ""}`;
     return out;
   }
   const parts: string[] = [];

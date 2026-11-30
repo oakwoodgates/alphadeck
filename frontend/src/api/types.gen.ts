@@ -3270,7 +3270,8 @@ export interface paths {
          *     the value shown and not after today (approved decision D1 (a)). With ``candidate_id`` it also closes that
          *     candidate. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
          *     with a later date is shown (the detail names its date and filing), the candidate is decided or not this
-         *     company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known``, a
+         *     company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known`` (or a
+         *     ``terminated`` status without its date), a
          *     currency that is not an ISO code, or an investment part below zero or above the cash.
          */
         post: operations["correct_value_admin_platform_values__security_id__correct_post"];
@@ -14035,6 +14036,10 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Shares Per Ads */
+            ads_shares_per_ads?: number | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Ytd Quarterly Burn Usd */
             ytd_quarterly_burn_usd?: number | null;
             /** Ytd Burn Days */
@@ -14087,6 +14092,10 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Shares Per Ads */
+            ads_shares_per_ads?: number | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Ytd Quarterly Burn Usd */
             ytd_quarterly_burn_usd?: number | null;
             /** Ytd Burn Days */
@@ -19227,6 +19236,8 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Filing Accession */
             filing_accession?: string | null;
             /** Filing Accepted */
@@ -19329,6 +19340,8 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Filing Accession */
             filing_accession?: string | null;
             /** Filing Accepted */
@@ -19388,7 +19401,10 @@ export interface components {
         };
         /**
          * PlatformCorrectSharesIn
-         * @description A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``) or ``unread``.
+         * @description A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``: ordinary shares
+         *     per ADS, a fraction allowed — 0.1 for an ADS of one-tenth of a share), ``unread``, or ``terminated`` (the ADR
+         *     program ended on ``ads_ratio_changes_on``). ``ads_ratio_changes_on`` with ``known``: a ratio change effective
+         *     after the count's date (the ratio given is the one in force on the count's date).
          */
         PlatformCorrectSharesIn: {
             /** Source Ref */
@@ -19412,7 +19428,9 @@ export interface components {
             /** Ads Ratio */
             ads_ratio?: number | null;
             /** Ads Ratio Status */
-            ads_ratio_status?: ("known" | "unread") | null;
+            ads_ratio_status?: ("known" | "unread" | "terminated") | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
         };
         /**
          * PlatformDecisionOut
@@ -19907,6 +19925,8 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Filing Accession */
             filing_accession?: string | null;
             /** Filing Accepted */
@@ -21032,7 +21052,9 @@ export interface components {
             /** Ads Ratio */
             ads_ratio?: number | null;
             /** Ads Ratio Status */
-            ads_ratio_status?: ("known" | "unread") | null;
+            ads_ratio_status?: ("known" | "unread" | "terminated") | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
         };
         /**
          * ReadThroughCardOut
@@ -24588,6 +24610,8 @@ export interface components {
             ads_ratio?: number | null;
             /** Ads Ratio Status */
             ads_ratio_status?: string | null;
+            /** Ads Ratio Changes On */
+            ads_ratio_changes_on?: string | null;
             /** Cash Usd */
             cash_usd?: number | null;
             /** Quarterly Burn Usd */
