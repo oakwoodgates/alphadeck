@@ -6811,7 +6811,7 @@
           "admin"
         ],
         "summary": "Approve Candidate",
-        "description": "APPROVE a flagged candidate: its own value (filing, date, ADS fields) becomes the company's value, stamped\nwith your email, and the candidate is closed. Undo with ``POST .../decisions/{id}/undo``. **404** unknown\ncandidate; **409** already decided, a value with a later date is shown (the detail names it), or the company\nis busy; **422** a \"nothing\" candidate, a flag without a complete value, or a date after today.",
+        "description": "APPROVE a flagged candidate: its own value (filing, date, ADS fields) becomes the company's value, stamped\nwith your email, and the candidate is closed. A share count keeps the candidate's filing and acceptance (else a\nfiling on file that states the count on its date), so history views count it from that filing, never from the\nclick unless no filing on file states it. Undo with ``POST .../decisions/{id}/undo``. **404** unknown\ncandidate; **409** already decided, a value with a later date is shown (the detail names it), or the company\nis busy; **422** a \"nothing\" candidate, a flag without a complete value, or a date after today.",
         "operationId": "approve_candidate_admin_platform_values_candidates__candidate_id__approve_post",
         "parameters": [
           {
@@ -6872,7 +6872,7 @@
           "admin"
         ],
         "summary": "Correct Value",
-        "description": "CORRECT the company's value by hand, citing the filing (``source_ref``) and its date (``event_date``),\nstamped with your email (``source`` ``ratified``). It is written only when it will be shown: dated on or after\nthe value shown and not after today (approved decision D1 (a)). With ``candidate_id`` it also closes that\ncandidate. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value\nwith a later date is shown (the detail names its date and filing), the candidate is decided or not this\ncompany's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known``, a\ncurrency that is not an ISO code, or an investment part below zero or above the cash.",
+        "description": "FIX the company's value by hand (the Admin page's Fix; the action is ``correct``), citing the filing\n(``source_ref``) and the date the filing states the value as of (``event_date``), stamped with your email\n(``source`` ``ratified``). It is written only when it will be shown: dated on or after the value shown and not\nafter today (approved decision D1 (a)). With ``candidate_id`` it also closes that candidate. A share count counts\non history views from the candidate's filing when it keeps the candidate's count and date, else from a filing on\nfile that states the count on that date (a companyfacts cover row, or the cited filing's own cover), else from\nthe save: late, never early. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value\nwith a later date is shown (the detail names its date and filing), the candidate is decided or not this\ncompany's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known``, a\ncurrency that is not an ISO code, or an investment part below zero or above the cash.",
         "operationId": "correct_value_admin_platform_values__security_id__correct_post",
         "parameters": [
           {

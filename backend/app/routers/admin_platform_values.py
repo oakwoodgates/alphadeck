@@ -496,9 +496,10 @@ class PlatformApproveIn(BaseModel):
 
 
 class _CorrectBase(BaseModel):
-    """The filing the value comes from (``source_ref``, required) and its date (``event_date``: on or after the
-    value shown and not after today), an optional ``note``, and an optional ``candidate_id`` the correction
-    closes (this company's and type's, still open)."""
+    """The filing the value comes from (``source_ref``, required) and the value's as-of date, the date the filing
+    states it as of, never its filing date (``event_date``: on or after the value shown and not after today), an
+    optional ``note``, and an optional ``candidate_id`` the fix closes (this company's and type's, still open).
+    """
 
     source_ref: UrlText
     event_date: RequestDate
@@ -1322,7 +1323,9 @@ def approve_candidate(
     user: CurrentUser = Depends(require_super_admin),
 ) -> CompanyValuesOut:
     """APPROVE a flagged candidate: its own value (filing, date, ADS fields) becomes the company's value, stamped
-    with your email, and the candidate is closed. Undo with ``POST .../decisions/{id}/undo``. **404** unknown
+    with your email, and the candidate is closed. A share count keeps the candidate's filing and acceptance (else a
+    filing on file that states the count on its date), so history views count it from that filing, never from the
+    click unless no filing on file states it. Undo with ``POST .../decisions/{id}/undo``. **404** unknown
     candidate; **409** already decided, a value with a later date is shown (the detail names it), or the company
     is busy; **422** a "nothing" candidate, a flag without a complete value, or a date after today.
     """
@@ -1337,10 +1340,13 @@ def correct_value(
     conn: psycopg.Connection = Depends(get_conn),
     user: CurrentUser = Depends(require_super_admin),
 ) -> CompanyValuesOut:
-    """CORRECT the company's value by hand, citing the filing (``source_ref``) and its date (``event_date``),
-    stamped with your email (``source`` ``ratified``). It is written only when it will be shown: dated on or after
-    the value shown and not after today (approved decision D1 (a)). With ``candidate_id`` it also closes that
-    candidate. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
+    """FIX the company's value by hand (the Admin page's Fix; the action is ``correct``), citing the filing
+    (``source_ref``) and the date the filing states the value as of (``event_date``), stamped with your email
+    (``source`` ``ratified``). It is written only when it will be shown: dated on or after the value shown and not
+    after today (approved decision D1 (a)). With ``candidate_id`` it also closes that candidate. A share count counts
+    on history views from the candidate's filing when it keeps the candidate's count and date, else from a filing on
+    file that states the count on that date (a companyfacts cover row, or the cited filing's own cover), else from
+    the save: late, never early. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
     with a later date is shown (the detail names its date and filing), the candidate is decided or not this
     company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known``, a
     currency that is not an ISO code, or an investment part below zero or above the cash.

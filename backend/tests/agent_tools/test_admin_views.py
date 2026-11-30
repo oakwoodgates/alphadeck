@@ -1723,7 +1723,7 @@ def test_a_candidate_with_no_value_offered_says_so_in_the_admin_pages_words():
     }
     assert sf._waiting(bare, "shares", sf.PAGE_LEVELS[0])["no_value_offered"] == sf.NO_VALUE_OFFERED
     assert sf._queue_candidate(bare, "shares")["no_value_offered"] == sf.NO_VALUE_OFFERED
-    assert sf.NO_VALUE_OFFERED == "No value offered: enter one with Correct…"
+    assert sf.NO_VALUE_OFFERED == "No value offered: enter one with Fix…"
     valued = {**bare, "shares": 39_261_216.0, "flags": ["dual-class"]}
     assert "no_value_offered" not in sf._waiting(valued, "shares", sf.PAGE_LEVELS[0])
     cash = {**bare, "cash_usd": 9.0, "quarterly_burn_usd": None}
