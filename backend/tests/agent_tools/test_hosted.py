@@ -18,6 +18,7 @@ import asyncio
 import json
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -529,6 +530,7 @@ def test_a_plain_user_is_refused_the_steward_reads_at_the_registry_and_at_the_ap
             reply = json.loads(_text(r))
             # the hosted note rides every reply inside the nightly window: never depend on the wall clock
             reply.pop("nightly_window", None)
+            reply.pop("nightly_window_reason", None)
             assert reply == {
                 "code": "forbidden",
                 "message": "This tool needs the steward scope.",
@@ -600,6 +602,35 @@ def test_a_hosted_reply_inside_the_window_carries_the_note_and_outside_does_not(
 
     err = run_as(world["tokens"]["b"], failing, clock=lambda: IN_WINDOW)
     assert err.is_error and json.loads(_text(err))["nightly_window"] is True
+
+
+def test_a_quiet_night_inside_the_hours_reads_false_with_a_reason_and_a_dead_probe_reads_true(
+    world,
+):
+    """W0/M12 through the real endpoint: a Sunday 22:30 with no lock and no catch-up owed reads false (the note is
+    still present, with its reason); a probe that raises reads true ("unknown"), never quiet."""
+    from agent_tools.window import NightlyProbes
+
+    async def clock(session, init):
+        return await session.call_tool("get_clock", {})
+
+    sunday = datetime(2026, 11, 29, 22, 30, tzinfo=ZoneInfo("America/New_York"))
+    quiet = NightlyProbes(lock_held=lambda: False, catch_up_owed=lambda now: False)
+
+    def dead() -> bool:
+        raise RuntimeError("database unreachable")
+
+    broken = NightlyProbes(lock_held=dead, catch_up_owed=lambda now: False)
+    r = run_as(world["tokens"]["b"], clock, clock=lambda: sunday, probes=quiet)
+    assert r.structured_content["nightly_window"] is False
+    assert r.structured_content["nightly_window_reason"] == "no pass scheduled or running"
+    assert json.loads(_text(r))["nightly_window"] is False
+    r = run_as(world["tokens"]["b"], clock, clock=lambda: sunday, probes=broken)
+    assert r.structured_content["nightly_window"] is True
+    assert r.structured_content["nightly_window_reason"].startswith("unknown")
+    # outside the hours there is still no note at all, quiet probes or not
+    r = run_as(world["tokens"]["b"], clock, clock=lambda: OUT_OF_WINDOW, probes=quiet)
+    assert "nightly_window" not in r.structured_content
 
 
 def test_a_stdio_reply_never_carries_the_note():

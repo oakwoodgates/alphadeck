@@ -44,11 +44,13 @@ from starlette.middleware.authentication import AuthenticationMiddleware
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from domain.trading_days import parse_run_at
+
 from .client import DEFAULT_TIMEOUT_S, ApiClient
 from .errors import ToolFailure
 from .principal import CURRENT_PRINCIPAL, READ, STEWARD, Principal, scopes_for_role
 from .server import AlphaDeckServer, build_server, track
-from .window import in_nightly_window
+from .window import NO_NOTE, NightlyProbes, NightlyState, in_nightly_window, nightly_state
 
 log = logging.getLogger("agent_tools.hosted")
 
@@ -200,9 +202,14 @@ def build_hosted(
     trace: bool = False,
     market_tz: str = "America/New_York",
     clock: Callable[[], datetime] = _now,
+    probes: NightlyProbes | None = None,
+    run_at: str = "22:30",
 ) -> Hosted:
     """Compose the endpoint over ``api_app`` (the API itself: the verifier and every tool read go through it
-    in-process). ``clock`` is injectable for the nightly-window note's tests."""
+    in-process). ``clock`` is injectable for the nightly-window note's tests. ``probes`` (W0/M12) tell the note
+    whether a pass is running or owed; without them every reply inside the hours reads ``true`` ("unknown"), the
+    loud side. ``run_at`` is the cron's ``HH:MM`` (``Settings.cron_run_at``)."""
+    run_time = parse_run_at(run_at)
     resource_url = connector_url(public_origin)
     metadata_url = str(build_resource_metadata_url(AnyHttpUrl(resource_url)))
     verifier = MeVerifier(api_app, resource=resource_url)
@@ -233,7 +240,30 @@ def build_hosted(
         ),
         token_verifier=verifier,
     )
-    server.nightly_window = lambda: in_nightly_window(clock(), market_tz)
+
+    def nightly_note() -> NightlyState:
+        """Blocking (the server runs it in a worker thread): the two probes, each failure read as unknown."""
+        now = clock()
+        if not in_nightly_window(now, market_tz):
+            return NO_NOTE
+        held: bool | None = None
+        owed: bool | None = None
+        if probes is not None:
+            try:
+                held = probes.lock_held()
+            except (
+                Exception
+            ):  # noqa: BLE001 - a failed probe reads as "unknown" (true), never as quiet
+                log.warning("nightly window: the lock probe failed", exc_info=True)
+            try:
+                owed = probes.catch_up_owed(now)
+            except Exception:  # noqa: BLE001
+                log.warning("nightly window: the catch-up probe failed", exc_info=True)
+        return nightly_state(
+            now, market_tz=market_tz, run_at=run_time, lock_held=held, catch_up_owed=owed
+        )
+
+    server.nightly_state = nightly_note
     # Built here, not through ``MCPServer.session_manager`` (a read-only property that exists only after the SDK's
     # own ``streamable_http_app()`` built one, and takes no settings): the same constructor that method calls.
     session_manager = StreamableHTTPSessionManager(
@@ -275,10 +305,17 @@ def build_hosted(
     )
 
 
-def mount_hosted(app: Any, settings: Any) -> Hosted:
+def mount_hosted(app: Any, settings: Any, probes: NightlyProbes | None = None) -> Hosted:
     """Append the endpoint's routes to the API (after every router) and keep it on ``app.state.hosted``; the API's
-    lifespan enters ``hosted.lifespan()``."""
-    hosted = build_hosted(app, public_origin=settings.public_origin, market_tz=settings.market_tz)
+    lifespan enters ``hosted.lifespan()``. ``probes`` come from ``app.main`` (``pipeline.nightly_probe``):
+    ``agent_tools`` may not import the database layer."""
+    hosted = build_hosted(
+        app,
+        public_origin=settings.public_origin,
+        market_tz=settings.market_tz,
+        probes=probes,
+        run_at=settings.cron_run_at,
+    )
     app.router.routes.extend(hosted.routes)
     app.state.hosted = hosted
     return hosted
