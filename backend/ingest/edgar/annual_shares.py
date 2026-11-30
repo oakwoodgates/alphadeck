@@ -1212,18 +1212,35 @@ def with_interim(
     filing = i6.newest_tagged_6k(subs, after=annual.event_date)
     if filing is None:
         return facts
-    reading, why = i6.fetch_interim(client, cik, filing, cfg)
-    if reading is None or not reading.readable:
-        newer = i6.interim_unread(annual, filing, why, reading)
-    else:
-        # W4: the 20-F's ADS ratio in force on the 6-K's own period end (a change between the two dates included)
-        ads_at = ads_reading_at(
-            annual_text, reading.period_end, has_f6_filing=has_f6_filing, cfg=cfg
-        )
-        newer = i6.interim_fact(
-            annual, reading, annual_text=annual_text, today=today, cfg=cfg, ads_at=ads_at
-        )
+    # A 6-K that cannot be read (not cached, an SEC error, a budget refusal, a timeout, a parse failure) never fails the
+    # company and never hides the 20-F reading: the 20-F candidate stands, flagged ``interim-unread`` with the reason.
+    # The reason names the failure's kind only (an exception's text can carry a URL).
+    try:
+        reading, why = i6.fetch_interim(client, cik, filing, cfg)
+        if reading is None or not reading.readable:
+            newer = i6.interim_unread(annual, filing, why, reading)
+        else:
+            # W4: the 20-F's ADS ratio in force on the 6-K's own period end (a change between the two dates included)
+            ads_at = ads_reading_at(
+                annual_text, reading.period_end, has_f6_filing=has_f6_filing, cfg=cfg
+            )
+            newer = i6.interim_fact(
+                annual, reading, annual_text=annual_text, today=today, cfg=cfg, ads_at=ads_at
+            )
+    except (
+        Exception
+    ) as exc:  # noqa: BLE001 — the 6-K is optional evidence; the 20-F candidate always stands
+        newer = i6.interim_unread(annual, filing, _interim_failure(exc), None)
     return [newer if f is annual else f for f in facts]
+
+
+def _interim_failure(exc: BaseException) -> str:
+    """Why a 6-K could not be read, in a word or two: from the exception's class, never its text."""
+    from ingest import CacheMiss
+
+    if isinstance(exc, CacheMiss):
+        return "not cached"
+    return f"read failed ({type(exc).__name__})"
 
 
 __all__ = ["ads_reading_at", "extract_annual_shares", "annual_shares_for_security", "with_interim"]

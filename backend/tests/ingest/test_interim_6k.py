@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from domain.extraction import Tier
+from ingest import CacheMiss
 from ingest.edgar import interim_6k as i6
 from ingest.edgar.annual_shares import extract_annual_shares, with_interim
 
@@ -235,3 +236,67 @@ def test_a_6k_that_cannot_be_read_flags_the_year_end_candidate():
     assert fact.value == annual.value and fact.event_date == annual.event_date
     assert fact.flags == [*annual.flags, i6.INTERIM_UNREAD]
     assert "could not be read: no-share-count" in fact.note
+
+
+# --- a 6-K that fails to read never fails the company ------------------------------------------------------------
+
+
+class _Failing(_Client):
+    """Raises ``exc`` on every fetch of the 6-K's accession (its cache missing, or SEC failing)."""
+
+    def __init__(self, exc: Exception) -> None:
+        super().__init__()
+        self.exc = exc
+
+    def get_text(self, url: str, cache_key: str) -> str:
+        self.keys.append(cache_key)
+        raise self.exc
+
+
+@pytest.mark.parametrize(
+    ("exc", "why"),
+    [
+        (
+            CacheMiss("forms/0001213900-26-099476/0001213900-26-099476-index-headers.html"),
+            "not cached",
+        ),
+        (
+            RuntimeError("SEC answered 503 for https://www.sec.gov/secret-url"),
+            "read failed (RuntimeError)",
+        ),
+    ],
+    ids=["cache-miss", "raising-client"],
+)
+def test_a_6k_that_fails_to_fetch_keeps_the_20f_candidate(exc, why):
+    """A cache-only snapshot (the 6-K not cached) or a failed SEC fetch: the 20-F candidate stands, unchanged but
+    for ``interim-unread`` and the reason in its note, which names the failure's kind and never its text.
+    """
+    annual, text = _laes_annual()
+    client = _Failing(exc)
+    [fact] = with_interim(client, 1951222, _subs("LAES"), [annual], text, today=_TODAY)  # type: ignore[arg-type]
+    assert (fact.value, fact.event_date, fact.source) == (
+        annual.value,
+        annual.event_date,
+        annual.source,
+    )
+    assert fact.flags == [*annual.flags, i6.INTERIM_UNREAD]
+    assert f"could not be read: {why}" in fact.note
+    assert "secret-url" not in fact.note
+    assert client.keys == [f"forms/{_LAES_6K}/{_LAES_6K}-index-headers.html"]
+
+
+def test_the_20fs_own_cache_miss_still_fails_the_company():
+    """Only the 20-F's own read fails the company, as before: its primary document not cached raises."""
+    from ingest.edgar.annual_shares import annual_shares_for_security
+
+    class _No20F:
+        def get_json(self, url: str, cache_key: str) -> dict:
+            if cache_key.startswith("submissions/"):
+                return _subs("LAES")
+            raise AssertionError(f"unexpected get_json: {cache_key}")
+
+        def get_text(self, url: str, cache_key: str) -> str:
+            raise CacheMiss(cache_key)
+
+    with pytest.raises(CacheMiss):
+        annual_shares_for_security(_No20F(), 1951222, today=_TODAY)  # type: ignore[arg-type]
