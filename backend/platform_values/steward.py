@@ -280,7 +280,8 @@ def _write_fact(
     if fact_type == "shares_outstanding":
         shares = float(values["shares"])
         if filing_accession is None and filing_accepted is None:
-            # F9: the filing whose cover carries the count, and its acceptance (cache only; none = written now)
+            # F9 / S13: a filing that states this count on this date (a companyfacts cover row, or the cited filing's
+            # own inline cover) and its acceptance; cache only; none = it counts from now (late, never early)
             from securities import master
 
             cik = master.ciks_for(conn, {security_id}, tenant_id=DATA_TENANT_ID).get(security_id)
@@ -289,6 +290,7 @@ def _write_fact(
                 cik or cik_of_source_ref(source_ref),
                 shares,
                 event_date,
+                cited=source_ref,
             )
         return ingest_shares_outstanding(
             conn,
@@ -313,6 +315,29 @@ def _write_fact(
         ytd_burn_days=int(days) if days is not None else None,
         **common,
     )
+
+
+def _candidate_publication(
+    cand: Mapping[str, Any], values: Mapping[str, Any], event_date: date
+) -> dict[str, Any]:
+    """S13: the candidate's own stored filing and acceptance, for a fix that closes it, ONLY when the fix states the
+    candidate's count on the candidate's date (the statement that filing was found to carry). A fix that changes
+    the count or the date never inherits it: it is looked up afresh (``_write_fact``), else counts from the save.
+    Share counts only (a cash/burn value stores no filing)."""
+    if (
+        cand.get("fact_type") != "shares_outstanding"
+        or cand.get("filing_accession") is None
+        or cand.get("filing_accepted") is None
+        or cand.get("shares") is None
+        or values.get("shares") is None
+        or float(cand["shares"]) != float(values["shares"])
+        or cand.get("event_date") != event_date
+    ):
+        return {}
+    return {
+        "filing_accession": cand["filing_accession"],
+        "filing_accepted": cand["filing_accepted"],
+    }
 
 
 def _check_cash_parts(values: Mapping[str, Any]) -> None:
@@ -484,6 +509,12 @@ def correct(
     THE RULE (D1 (a)): the value wins when its date is on or after the shown value's (another filing's) and not
     after today; else it is refused with the date that blocks it (``after_today`` 422, ``older_than_shown``
     409). ``source`` defaults to ``ratified``; ``vouched`` is confirm/override provenance (never a score input).
+
+    WHEN A FIXED SHARE COUNT COUNTS FROM (S13, invariant #1): the filing of the candidate it closes when the fix
+    keeps that candidate's count and date; else a filing on file that states this count on this date
+    (``ingest.shares.shares_publication``: a companyfacts cover row, or the cited filing's own inline cover; cache
+    only); else the save itself. Late, never early: a derived count (weighted, net of treasury) counts from the save.
+    The Admin page calls this action Fix.
     """
     _require_email(by)
     if not source_ref or not source_ref.strip():
@@ -502,6 +533,7 @@ def correct(
     )
 
     def body() -> StewardOutcome:
+        publication: dict[str, Any] = {}
         if candidate_id is not None:
             cand = _candidate(conn, candidate_id)
             if cand["security_id"] != security_id or cand["fact_type"] != fact_type:
@@ -510,6 +542,7 @@ def correct(
                     f"candidate {candidate_id} is not this company's {fact_type} candidate",
                 )
             _open(conn, cand)
+            publication = _candidate_publication(cand, values, event_date)
         today = _today()
         _check_shown(
             conn, security_id, fact_type, source_ref=source_ref, event_date=event_date, today=today
@@ -526,6 +559,7 @@ def correct(
             by=by,
             vouched=vouched,
             cache_dir=cache_dir,
+            **publication,
         )
         _verify_shown(conn, security_id, fact_type, fid, today)
         did = repo.append_decision(

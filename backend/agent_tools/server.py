@@ -1512,7 +1512,7 @@ def build_server(
         + QUARTERLY_BURN_SIGN
         + ". A figure here is the extractor's, the filing's or the "
         "steward's, never the model's. Reads only: a value changes only on the company page (Approve, "
-        "Correct, Dismiss). Steward scope.",
+        "Fix, Dismiss). Steward scope.",
         scope=STEWARD,
     )
     async def get_shared_facts(

@@ -521,7 +521,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     });
   });
 
-  it("a candidate with no value offered has no Approve, says to enter one with Correct, and Correct still opens", async () => {
+  it("a candidate with no value offered has no Approve, says to enter one with Fix, and Fix still opens", async () => {
     // steward W1: a share count whose class economics the filing does not state arrives with no value (rule zero)
     const c = cand({
       shares: null,
@@ -534,10 +534,10 @@ describe("CompanyFacts: the actions and their way back", () => {
     expect(within(block).queryByRole("button", { name: "Approve" })).toBeNull();
     expect(within(block).queryByLabelText("Approve note (optional)")).toBeNull();
     expect(within(block).getByTestId("cf-no-value-offered")).toHaveTextContent(
-      "No value offered: enter one with Correct…",
+      "No value offered: enter one with Fix…",
     );
-    await userEvent.setup().click(within(block).getByRole("button", { name: "Correct…" }));
-    expect(within(block).getByRole("button", { name: "Save correction" })).toBeInTheDocument();
+    await userEvent.setup().click(within(block).getByRole("button", { name: "Fix…" }));
+    expect(within(block).getByRole("button", { name: "Save fix" })).toBeInTheDocument();
     expect(mutate(h.approve)).not.toHaveBeenCalled();
   });
 
@@ -567,21 +567,21 @@ describe("CompanyFacts: the actions and their way back", () => {
     });
   });
 
-  it("Correct opens a form prefilled from the candidate and sends every field", async () => {
+  it("Fix opens a form prefilled from the candidate and sends every field", async () => {
     const c = cand({ ads_ratio: 2, ads_ratio_status: "known" });
     serve(company({ state: "awaiting_steward", reason: null, awaiting: c, candidates: [c] }));
     renderPage();
     const user = userEvent.setup();
-    await user.click(within(sharesBlock()).getByRole("button", { name: "Correct…" }));
+    await user.click(within(sharesBlock()).getByRole("button", { name: "Fix…" }));
     const b = sharesBlock();
     expect(within(b).getByLabelText("Share count")).toHaveValue(12345678);
     expect(within(b).getByLabelText("Filing URL")).toHaveValue(FILING);
-    expect(within(b).getByLabelText("Filing date")).toHaveValue("2026-09-30");
+    expect(within(b).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-09-30");
     expect(within(b).getByLabelText("ADS ratio status")).toHaveValue("known");
     expect(within(b).getByLabelText("ADS ratio")).toHaveValue(2);
     fireEvent.change(within(b).getByLabelText("Share count"), { target: { value: "12400000" } });
     await user.type(within(b).getByLabelText("Note (optional)"), "from the cover");
-    await user.click(within(b).getByRole("button", { name: "Save correction" }));
+    await user.click(within(b).getByRole("button", { name: "Save fix" }));
     expect(mutate(h.correct)).toHaveBeenCalledWith({
       securityId: SEC,
       body: {
@@ -597,15 +597,15 @@ describe("CompanyFacts: the actions and their way back", () => {
     });
   });
 
-  it("Correct on a company with no value starts blank and refuses a blank value or filing URL", async () => {
+  it("Fix on a company with no value starts blank and refuses a blank value or filing URL", async () => {
     serve(company({ reason: "not-extracted" }));
     renderPage();
     const user = userEvent.setup();
     const b = sharesBlock();
-    await user.click(within(b).getByRole("button", { name: "Correct…" }));
-    const save = within(b).getByRole("button", { name: "Save correction" });
+    await user.click(within(b).getByRole("button", { name: "Fix…" }));
+    const save = within(b).getByRole("button", { name: "Save fix" });
     expect(save).toBeDisabled();
-    fireEvent.change(within(b).getByLabelText("Filing date"), { target: { value: "2026-09-30" } });
+    fireEvent.change(within(b).getByLabelText("As of (the date the filing states)"), { target: { value: "2026-09-30" } });
     fireEvent.change(within(b).getByLabelText("Share count"), { target: { value: "5000000" } });
     expect(save).toBeDisabled(); // no filing URL yet
     fireEvent.change(within(b).getByLabelText("Filing URL"), { target: { value: "   " } });
@@ -618,15 +618,15 @@ describe("CompanyFacts: the actions and their way back", () => {
     expect(mutate(h.correct)).not.toHaveBeenCalled();
   });
 
-  it("Correct on a value shown prefills from it, with no candidate id", async () => {
+  it("Fix on a value shown prefills from it, with no candidate id", async () => {
     serve(company({ state: "from_filing", reason: null, ratifier: "machine", value: val() }));
     renderPage();
     const user = userEvent.setup();
     const b = sharesBlock();
-    await user.click(within(b).getByRole("button", { name: "Correct…" }));
+    await user.click(within(b).getByRole("button", { name: "Fix…" }));
     expect(within(b).getByLabelText("Share count")).toHaveValue(52113000);
-    expect(within(b).getByLabelText("Filing date")).toHaveValue("2026-06-30");
-    await user.click(within(b).getByRole("button", { name: "Save correction" }));
+    expect(within(b).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-06-30");
+    await user.click(within(b).getByRole("button", { name: "Save fix" }));
     const body = mutate(h.correct).mock.calls[0][0].body;
     expect(body).toEqual({
       fact_type: "shares_outstanding",
@@ -636,14 +636,55 @@ describe("CompanyFacts: the actions and their way back", () => {
     });
   });
 
-  it("Correct for cash/burn sends both numbers", async () => {
+  it("the Fix form shows the candidate's filing beside the as-of date, only while the count and date are its own", async () => {
+    const c = cand({ filing_accession: "0001868275-26-000119", filing_accepted: "2026-11-10T04:59:59Z" });
+    serve(company({ state: "awaiting_steward", reason: null, awaiting: c, candidates: [c] }));
+    renderPage();
+    const user = userEvent.setup();
+    await user.click(within(sharesBlock()).getByRole("button", { name: "Fix…" }));
+    const b = sharesBlock();
+    expect(within(b).getByTestId("cf-form-filing")).toHaveTextContent(
+      "Filing: accepted 2026-11-09 23:59 ET · 0001868275-26-000119",
+    );
+    fireEvent.change(within(b).getByLabelText("Share count"), { target: { value: "12400000" } });
+    expect(within(b).getByTestId("cf-form-filing")).toHaveTextContent(
+      "Filing: not on file: the value counts from when you save it, unless a filing on file states this count on this date",
+    );
+    await user.click(within(b).getByRole("button", { name: "Save fix" }));
+    const body = mutate(h.correct).mock.calls[0][0].body;
+    expect(body).not.toHaveProperty("filing_accession"); // display only: the server finds the filing itself
+    expect(body).not.toHaveProperty("filing_accepted");
+  });
+
+  it("history says when each share version counts from; cash versions say nothing", async () => {
+    const dated = { ...val({ filing_accession: "0001868275-26-000119", filing_accepted: "2026-11-10T04:59:59Z" }), set_aside: false };
+    const clicked = { ...val({ id: "f0000000-0000-4000-8000-000000000002", ratified_by: STEWARD }), set_aside: false };
+    const cash = { ...val({ shares: null, cash_usd: 890000000, quarterly_burn_usd: 314678000 }), set_aside: false };
+    serve(
+      company(
+        { state: "from_filing", reason: null, ratifier: "machine", value: val(), versions: [dated, clicked] },
+        { state: "from_filing", reason: null, ratifier: "machine", value: cash, versions: [cash] },
+      ),
+    );
+    renderPage();
+    await userEvent.click(within(sharesBlock()).getByRole("button", { name: /History/ }));
+    const lines = within(sharesBlock()).getAllByTestId("cf-version-counts-from").map((x) => x.textContent);
+    expect(lines).toEqual([
+      " · counts from 2026-11-09 23:59 ET (filing 0001868275-26-000119)",
+      " · counts from when it was saved (no filing on file states this count on this date)",
+    ]);
+    await userEvent.click(within(cashBlock()).getByRole("button", { name: /History/ }));
+    expect(within(cashBlock()).queryByTestId("cf-version-counts-from")).toBeNull();
+  });
+
+  it("Fix for cash/burn sends both numbers", async () => {
     serve(company({}, { state: "from_filing", reason: null, ratifier: "machine", value: val({ shares: null, cash_usd: 890000000, quarterly_burn_usd: 314678000 }) }));
     renderPage();
     const user = userEvent.setup();
     const b = cashBlock();
-    await user.click(within(b).getByRole("button", { name: "Correct…" }));
+    await user.click(within(b).getByRole("button", { name: "Fix…" }));
     fireEvent.change(within(b).getByLabelText(/^Quarterly burn/), { target: { value: "0" } }); // zero is a real answer
-    await user.click(within(b).getByRole("button", { name: "Save correction" }));
+    await user.click(within(b).getByRole("button", { name: "Save fix" }));
     expect(mutate(h.correct).mock.calls[0][0].body).toEqual({
       fact_type: "cash_burn",
       cash_usd: 890000000,
@@ -653,7 +694,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     });
   });
 
-  it("Correct for cash/burn prefills the candidate's currency and investment part and sends them", async () => {
+  it("Fix for cash/burn prefills the candidate's currency and investment part and sends them", async () => {
     const c = cand({
       fact_type: "cash_burn",
       source: "annual-statements",
@@ -667,13 +708,13 @@ describe("CompanyFacts: the actions and their way back", () => {
     serve(company({}, { state: "awaiting_steward", reason: null, awaiting: c, candidates: [c] }));
     renderPage();
     const user = userEvent.setup();
-    await user.click(within(cashBlock()).getByRole("button", { name: "Correct…" }));
+    await user.click(within(cashBlock()).getByRole("button", { name: "Fix…" }));
     const b = cashBlock();
     expect(within(b).getByLabelText("Currency (ISO code)")).toHaveValue("JPY");
     expect(within(b).getByLabelText(/^Of which short-term investments/)).toHaveValue(2000000);
     expect(within(b).getByLabelText(/^Cash/)).toBeInTheDocument();
     expect(b).toHaveTextContent("Cash (¥)");
-    await user.click(within(b).getByRole("button", { name: "Save correction" }));
+    await user.click(within(b).getByRole("button", { name: "Save fix" }));
     expect(mutate(h.correct).mock.calls[0][0].body).toEqual({
       fact_type: "cash_burn",
       cash_usd: 9000000,
@@ -686,19 +727,19 @@ describe("CompanyFacts: the actions and their way back", () => {
     });
   });
 
-  it("Correct for cash/burn takes a typed currency in capitals and refuses a part above the cash", async () => {
+  it("Fix for cash/burn takes a typed currency in capitals and refuses a part above the cash", async () => {
     serve(company({}, { state: "from_filing", reason: null, ratifier: "machine", value: val({ shares: null, cash_usd: 1000, quarterly_burn_usd: 10 }) }));
     renderPage();
     const user = userEvent.setup();
     const b = cashBlock();
-    await user.click(within(b).getByRole("button", { name: "Correct…" }));
+    await user.click(within(b).getByRole("button", { name: "Fix…" }));
     expect(within(b).getByLabelText("Currency (ISO code)")).toHaveValue("");
     await user.type(within(b).getByLabelText("Currency (ISO code)"), "cad");
     expect(within(b).getByLabelText("Currency (ISO code)")).toHaveValue("CAD");
     fireEvent.change(within(b).getByLabelText(/^Of which short-term investments/), { target: { value: "1001" } });
-    expect(within(b).getByRole("button", { name: "Save correction" })).toBeDisabled();
+    expect(within(b).getByRole("button", { name: "Save fix" })).toBeDisabled();
     fireEvent.change(within(b).getByLabelText(/^Of which short-term investments/), { target: { value: "1000" } });
-    await user.click(within(b).getByRole("button", { name: "Save correction" }));
+    await user.click(within(b).getByRole("button", { name: "Save fix" }));
     expect(mutate(h.correct).mock.calls[0][0].body).toMatchObject({ currency: "CAD", investments_usd: 1000 });
   });
 
@@ -740,7 +781,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     expect(list).toHaveTextContent("An undo cannot be undone. Make the decision again instead.");
   });
 
-  it("an undone Correct offers Correct again, prefilled from the set-aside version", async () => {
+  it("an undone Fix offers Fix again, prefilled from the set-aside version", async () => {
     const v1 = { ...val({ id: "f0000000-0000-4000-8000-000000000009", ratified_by: STEWARD, shares: 7777777, valid_from: "2026-09-01" }), set_aside: true };
     const correct = dec({ id: "d0000000-0000-4000-8000-000000000005", action: "correct", fact_id: v1.id, undone: true, candidate_id: null });
     const undo = dec({ id: "d0000000-0000-4000-8000-000000000006", action: "undo", fact_id: null, candidate_id: null, revokes: correct.id, recorded_at: "2026-11-14T16:00:00+00:00" });
@@ -749,10 +790,10 @@ describe("CompanyFacts: the actions and their way back", () => {
     const user = userEvent.setup();
     // the way back is on the page without opening the history
     const note = within(sharesBlock()).getByTestId("cf-undone-note");
-    expect(note).toHaveTextContent(`Corrected by ${STEWARD} on 2026-11-14 was undone`);
-    await user.click(within(note).getByRole("button", { name: "Correct again" }));
+    expect(note).toHaveTextContent(`Fixed by ${STEWARD} on 2026-11-14 was undone`);
+    await user.click(within(note).getByRole("button", { name: "Fix again" }));
     expect(within(sharesBlock()).getByLabelText("Share count")).toHaveValue(7777777);
-    expect(within(sharesBlock()).getByLabelText("Filing date")).toHaveValue("2026-09-01");
+    expect(within(sharesBlock()).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-09-01");
     await user.click(within(sharesBlock()).getByRole("button", { name: /History/ }));
     // the set-aside version is on the Versions list, gray and marked undone
     const versions = within(sharesBlock()).getByTestId("cf-versions");

@@ -286,7 +286,7 @@ describe("flags from users: Close as fixed", () => {
     const btn = within(sharesBlock()).getByRole("button", { name: "Close as fixed…" });
     expect(btn).toBeDisabled();
     expect(within(sharesBlock()).getByTestId("cf-flag-fixed-reason")).toHaveTextContent(
-      "Correct the value first, then close the flag as fixed.",
+      "Fix the value first, then close the flag as fixed.",
     );
   });
 
@@ -426,7 +426,7 @@ describe("flags from users: closed flags under History", () => {
     expect(rows[0]).toHaveClass("cf-undone");
   });
 
-  it("says fixed with the linked correction, and 'linked correction since undone' when it was", async () => {
+  it("says fixed with the linked fix, and 'linked fix since undone' when it was", async () => {
     serve(
       company({
         closed: [
@@ -439,9 +439,9 @@ describe("flags from users: closed flags under History", () => {
     await open();
     const [a, b] = within(sharesBlock()).getAllByTestId("cf-flag-closed");
     expect(a).toHaveTextContent("Closed as fixed by steward@example.com on 2026-11-15");
-    expect(a).toHaveTextContent("Corrected by steward@example.com on 2026-11-14");
-    expect(a).not.toHaveTextContent("linked correction since undone");
-    expect(b).toHaveTextContent("linked correction since undone");
+    expect(a).toHaveTextContent("Fixed by steward@example.com on 2026-11-14");
+    expect(a).not.toHaveTextContent("linked fix since undone");
+    expect(b).toHaveTextContent("linked fix since undone");
   });
 
   it("says a user's own withdrawal as such", async () => {
