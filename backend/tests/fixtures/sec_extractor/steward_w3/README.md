@@ -1,6 +1,6 @@
 # Share-count dates and freshness fixtures (steward W3)
 
-Read by `backend/tests/ingest/test_cover_dates.py`, `test_visible_passage.py`, `test_share_age.py` and
+Read by `backend/tests/ingest/test_cover_count_dates.py`, `test_visible_passage.py`, `test_share_age.py` and
 `test_interim_6k.py`. Every file is cut from a cached copy of a SEC EDGAR document (the steward review's paced, cached
 reader, 2026-11-30). Nothing in a kept part is edited, rounded or rescaled.
 
