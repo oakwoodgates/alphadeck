@@ -6501,7 +6501,7 @@
           "admin"
         ],
         "summary": "List Queue",
-        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``) or with an open user flag (``open_flags``, a number only; W5c), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen last,\nthen most cards first, then the longest wait first (the oldest waiting candidate or open user flag). ``pen``:\n``after`` (default) lists the pen-only companies after the rest, ``only`` lists only them, ``exclude`` leaves\nthem out. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and\n``pen_only_total`` count every company waiting, whatever the page. **422** a parameter out of bounds.\nRead-only.",
+        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``) or with an open user flag (``open_flags``, a number only; W5c), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen last,\nthen most cards first, then the longest wait first (the oldest waiting candidate or open user flag). ``pen``:\n``after`` (default) lists the pen-only companies after the rest, ``only`` lists only them, ``exclude`` leaves\nthem out. ``section``: ``all`` (default) every company, or only those waiting on ``user_flags``, ``cash_burn``\nor ``shares_outstanding``; a company waiting on two sections is in both, and its ``waiting_since`` (and the\nwait that orders it) is that section's own. ``flag``: only the companies whose waiting value in the section\ncarries that flag slug (``newer-filing`` = a newer filing waits beside the value shown); not with\n``user_flags``. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and\n``pen_only_total`` count every company in the section and flag, whatever the page and ``pen``.\n``section_counts`` and ``flag_counts`` count the companies not only in a pen across the whole queue. **422** a\nparameter out of bounds, or ``flag`` with ``section=user_flags``. Read-only.",
         "operationId": "list_queue_admin_platform_values_queue_get",
         "parameters": [
           {
@@ -6541,6 +6541,41 @@
               "type": "string",
               "default": "after",
               "title": "Pen"
+            }
+          },
+          {
+            "name": "section",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "user_flags",
+                "cash_burn",
+                "shares_outstanding"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Section"
+            }
+          },
+          {
+            "name": "flag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9-]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Flag"
             }
           }
         ],
@@ -45792,6 +45827,46 @@
         "title": "PlatformPinIn",
         "description": "Which value (``fact_type``) and why (optional)."
       },
+      "PlatformQueueFlagCountOut": {
+        "properties": {
+          "flag": {
+            "type": "string",
+            "title": "Flag"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "flag",
+          "count"
+        ],
+        "title": "PlatformQueueFlagCountOut",
+        "description": "One flag slug and how many companies wait with it (``newer-filing`` = a newer filing waits beside the value\nshown)."
+      },
+      "PlatformQueueFlagCountsOut": {
+        "properties": {
+          "cash_burn": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformQueueFlagCountOut"
+            },
+            "type": "array",
+            "title": "Cash Burn"
+          },
+          "shares_outstanding": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformQueueFlagCountOut"
+            },
+            "type": "array",
+            "title": "Shares Outstanding"
+          }
+        },
+        "type": "object",
+        "title": "PlatformQueueFlagCountsOut",
+        "description": "Per waiting value, each flag slug of its waiting candidates and how many companies carry it, most first, then\nby slug."
+      },
       "PlatformQueueItemOut": {
         "properties": {
           "security_id": {
@@ -45888,11 +45963,39 @@
             "type": "integer",
             "title": "Pen Only Total",
             "default": 0
+          },
+          "section_counts": {
+            "$ref": "#/components/schemas/PlatformQueueSectionCountsOut"
+          },
+          "flag_counts": {
+            "$ref": "#/components/schemas/PlatformQueueFlagCountsOut"
           }
         },
         "type": "object",
         "title": "PlatformQueueOut",
-        "description": "The steward's queue page: ``items`` in queue order (pen-only last, then most cards, then the longest wait,\nthen the id); ``total`` every company waiting and ``pen_only_total`` the pen-only ones, whatever the page and\n``pen``."
+        "description": "The steward's queue page: ``items`` in queue order (pen-only last, then most cards, then the longest wait,\nthen the id); ``total`` every company waiting and ``pen_only_total`` the pen-only ones, whatever the page and\n``pen`` (both follow the requested ``section`` and ``flag``, and each item's ``waiting_since`` is that\nsection's wait). ``section_counts`` and ``flag_counts`` always count the companies NOT only in a Discovered pen\nacross the whole queue, whatever the section, flag, pen and page asked for."
+      },
+      "PlatformQueueSectionCountsOut": {
+        "properties": {
+          "user_flags": {
+            "type": "integer",
+            "title": "User Flags",
+            "default": 0
+          },
+          "cash_burn": {
+            "type": "integer",
+            "title": "Cash Burn",
+            "default": 0
+          },
+          "shares_outstanding": {
+            "type": "integer",
+            "title": "Shares Outstanding",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "PlatformQueueSectionCountsOut",
+        "description": "Companies waiting per section (a company waiting on two sections counts in both)."
       },
       "PlatformQueueValueOut": {
         "properties": {

@@ -1497,13 +1497,18 @@ def build_server(
         "the panel's order (companies only on a Discovered pen last, then most cards, then the longest wait). A "
         "row carries the cards that hold the company, when it began to wait and, per waiting value, the "
         "candidate's evidence: its flags, reason, figures, filing and filing date, a passage count and the "
-        "value shown. total counts every company waiting and pen_only_total those only on a pen; pen=after "
-        "(default), only or exclude sets where the pen-only ones sit; cursor pages the queue. section=company "
-        "with t reads one company's page: both values' state, the value shown, the waiting candidate with its "
-        "filing passages (each excerpt cut, its length beside it), the newest versions, candidates, decisions "
-        "and extraction attempts, and the users' open flags (a user's email is never shown); fact="
-        "shares_outstanding or cash_burn narrows it to one value and reads that candidate's passages and every "
-        "candidate in full. "
+        "value shown. total counts every company waiting and pen_only_total those only on a pen; section_counts "
+        "(user_flags, cash_burn, shares_outstanding) and flag_counts (cash_burn, shares_outstanding, including "
+        "newer-filing for pending newer filings beside a shown value) count non-pen-only companies across the "
+        "whole queue. section=user_flags, cash_burn or shares_outstanding narrows the queue to one section "
+        "(ordered by that section's wait time); flag narrows the default queue, cash_burn or shares_outstanding "
+        "to one extractor flag slug or newer-filing (refused on section=user_flags or section=company). "
+        "pen=after (default), only or exclude sets where the pen-only ones sit on any queue read (refused on "
+        "section=company); cursor pages the queue. section=company with t reads one company's page: both "
+        "values' state, the value shown, the waiting candidate with its filing passages (each excerpt cut, its "
+        "length beside it), the newest versions, candidates, decisions and extraction attempts, and the users' "
+        "open flags (a user's email is never shown); fact=shares_outstanding or cash_burn narrows it to one "
+        "value and reads that candidate's passages and every candidate in full. "
         + QUARTERLY_BURN_SIGN
         + ". A figure here is the extractor's, the filing's or the "
         "steward's, never the model's. Reads only: a value changes only on the company page (Approve, "
@@ -1512,7 +1517,11 @@ def build_server(
     )
     async def get_shared_facts(
         section: Annotated[
-            str | None, Field(description="company (needs t).", max_length=40)
+            str | None,
+            Field(
+                description="user_flags, cash_burn, shares_outstanding, or company (needs t). Omit for the full queue.",
+                max_length=40,
+            ),
         ] = None,
         t: Annotated[
             str | None, Field(description="A ticker (section=company only).", max_length=40)
@@ -1527,8 +1536,15 @@ def build_server(
         pen: Annotated[
             str | None,
             Field(
-                description="after (default), only or exclude: where the pen-only companies sit in the queue.",
+                description="after (default), only or exclude: where the pen-only companies sit in the queue (all queue reads, not section=company).",
                 max_length=40,
+            ),
+        ] = None,
+        flag: Annotated[
+            str | None,
+            Field(
+                description="Narrow the queue (default, cash_burn or shares_outstanding) to one extractor flag slug or newer-filing.",
+                max_length=64,
             ),
         ] = None,
         cursor: CursorArg = 0,
@@ -1539,7 +1555,7 @@ def build_server(
             asof=None,
             section=section,
             narrows={"t": t, "fact": fact},
-            given={"pen": pen},
+            given={"pen": pen, "flag": flag},
         )
         if t is not None and section != "company":
             raise ToolFailure("invalid_arguments", shared_facts_view.T_RULE)
@@ -1547,8 +1563,12 @@ def build_server(
             raise ToolFailure("invalid_arguments", shared_facts_view.FACT_RULE)
         if fact is not None and fact not in shared_facts_view.FACTS:
             raise ToolFailure("invalid_arguments", shared_facts_view.FACT_VALUE_RULE)
-        if pen is not None and section is not None:
+        if pen is not None and section == "company":
             raise ToolFailure("invalid_arguments", shared_facts_view.PEN_SECTION_RULE)
+        if flag is not None and section == "company":
+            raise ToolFailure("invalid_arguments", shared_facts_view.FLAG_SECTION_RULE)
+        if flag is not None and section == "user_flags":
+            raise ToolFailure("invalid_arguments", shared_facts_view.FLAG_USER_FLAGS_RULE)
         if section == "company":
             resolved = await resolve_ticker(client, t or "")
             payload, _ = await client.get(
@@ -1556,15 +1576,17 @@ def build_server(
                 not_found=ToolFailure("unknown_ticker", "No company has this ticker."),
             )
         else:
-            payload, _ = await client.get(
-                "/admin/platform-values/queue",
-                {
-                    "limit": shared_facts_view.QUEUE_PAGE,
-                    "offset": cursor,
-                    "pen": settings["pen"],
-                },
-            )
-        req = ResearchRequest(section=section, cursor=cursor, t=t, fact=fact, pen=pen)
+            params: dict[str, Any] = {
+                "limit": shared_facts_view.QUEUE_PAGE,
+                "offset": cursor,
+                "pen": settings["pen"],
+            }
+            if section is not None:
+                params["section"] = section
+            if flag is not None:
+                params["flag"] = flag
+            payload, _ = await client.get("/admin/platform-values/queue", params)
+        req = ResearchRequest(section=section, cursor=cursor, t=t, fact=fact, pen=pen, flag=flag)
         try:
             return _result(shared_facts_view.view(payload, req))
         except ViewError as error:

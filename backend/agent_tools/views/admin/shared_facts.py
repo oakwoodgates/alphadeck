@@ -3,12 +3,15 @@
 Two reads share this module. The default is the QUEUE (``GET /admin/platform-values/queue``): one row per company with
 a share count or a cash-and-burn waiting for the steward (a flagged extractor candidate, with no value shown or newer
 than the value shown) or with an open user flag, in the panel's order (companies only on a Discovered pen last, then
-most cards, then the longest wait). A row carries each waiting value's evidence in brief: the candidate's flags,
-reason, figures, filing, filing date and a passage COUNT, and the value shown. ``section=company`` with a ticker is
-the COMPANY PAGE (``GET /admin/platform-values/{security_id}``): both values' state, the value shown, the waiting
-candidate with its located filing passages (each excerpt cut, its length beside it), the newest versions,
-candidates, decisions and extraction attempts, and the users' open flags. ``fact`` narrows the page to one value and
-reads its passages and its candidates in full, paged by ``cursor``.
+most cards, then the longest wait). ``section`` narrows the queue to ``user_flags``, ``cash_burn`` or
+``shares_outstanding`` (ordered by that section's wait time); ``flag`` narrows the default queue, ``cash_burn`` or
+``shares_outstanding`` to one extractor flag slug or ``newer-filing``. ``section_counts`` and ``flag_counts`` ride the
+queue reply when the API states them (non-pen-only companies across the whole queue). A row carries each waiting value's
+evidence in brief: the candidate's flags, reason, figures, filing, filing date and a passage COUNT, and the value shown.
+``section=company`` with a ticker is the COMPANY PAGE (``GET /admin/platform-values/{security_id}``): both values' state,
+the value shown, the waiting candidate with its located filing passages (each excerpt cut, its length beside it), the
+newest versions, candidates, decisions and extraction attempts, and the users' open flags. ``fact`` narrows the page to
+one value and reads its passages and its candidates in full, paged by ``cursor``.
 
 Every value is copied from the API's JSON: the view never sorts, derives or reads a figure. An optional figure (the ADS
 ratio and its status, the investments inside a cash) rides only when the row states one. A user's flag note is a
@@ -25,15 +28,23 @@ silent. If even the smallest level is over the budget the read answers ``output_
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
 from ...budget import OutputTooLarge, TrimRule, fit
 from .common import BUDGET, ResearchRequest, ViewError, header, pick, put_cut
 
-SECTIONS = (("company", "t"),)
+QUEUE_SECTIONS = ("user_flags", "cash_burn", "shares_outstanding")
+SECTIONS = (
+    ("user_flags", None),
+    ("cash_burn", None),
+    ("shares_outstanding", None),
+    ("company", "t"),
+)
 FACTS = ("shares_outstanding", "cash_burn")
 PENS = ("after", "only", "exclude")
+FLAG_RE = re.compile(r"^[a-z0-9-]{1,64}$")
 SLOT = {
     "shares_outstanding": "shares",
     "cash_burn": "cash_burn",
@@ -44,7 +55,12 @@ T_RULE = "t narrows section=company only."
 FACT_RULE = "fact narrows section=company only."
 FACT_VALUE_RULE = "fact must be one of: " + ", ".join(FACTS) + "."
 PEN_RULE = "pen must be one of: " + ", ".join(PENS) + "."
-PEN_SECTION_RULE = "pen narrows the queue (the default reply) only."
+PEN_SECTION_RULE = "pen narrows the queue, not section=company."
+FLAG_RULE = "flag must be a slug of lowercase letters, digits and hyphens (e.g. newer-filing)."
+FLAG_SECTION_RULE = (
+    "flag narrows the queue (default, cash_burn or shares_outstanding), not section=company."
+)
+FLAG_USER_FLAGS_RULE = "flag cannot be combined with section=user_flags."
 
 QUEUE_NOTE = 160
 ANCHOR_CUT = 80
@@ -207,9 +223,17 @@ def _listed(payload: dict[str, Any], pen: str) -> int:
 def _queue(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     pen = req.pen or "after"
     reply = header(req)
+    if req.section is not None:
+        reply["section"] = req.section
+    if req.flag is not None:
+        reply["flag"] = req.flag
     reply["pen"] = pen
     reply["total"] = payload.get("total")
     reply["pen_only_total"] = payload.get("pen_only_total")
+    if payload.get("section_counts") is not None:
+        reply["section_counts"] = payload["section_counts"]
+    if payload.get("flag_counts") is not None:
+        reply["flag_counts"] = payload["flag_counts"]
     reply["items"] = [_queue_row(i) for i in payload.get("items") or []]
     reply["sections"] = dict(SECTIONS)
     done = fit(reply, BUDGET, [TrimRule(("items",), min_keep=1, start=req.cursor, hint="cursor")])
@@ -395,16 +419,23 @@ def _company(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
 
 
 def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
-    if req.section is None:
+    if req.section is None or req.section in QUEUE_SECTIONS:
         if req.t is not None:
             raise ViewError(T_RULE)
         if req.fact is not None:
             raise ViewError(FACT_RULE)
         if req.pen is not None and req.pen not in PENS:
             raise ViewError(PEN_RULE)
+        if req.flag is not None:
+            if req.section == "user_flags":
+                raise ViewError(FLAG_USER_FLAGS_RULE)
+            if not isinstance(req.flag, str) or not FLAG_RE.match(req.flag):
+                raise ViewError(FLAG_RULE)
         return _queue(payload, req)
     if req.section == "company":
         if req.pen is not None:
             raise ViewError(PEN_SECTION_RULE)
+        if req.flag is not None:
+            raise ViewError(FLAG_SECTION_RULE)
         return _company(payload, req)
     raise ViewError(f"Unknown section {req.section!r}.")

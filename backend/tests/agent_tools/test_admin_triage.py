@@ -79,6 +79,7 @@ def test_the_admin_triage_call_plan_costs_at_most_four_calls_and_32000_character
     assert {"renamed", "unpriceable", "successor"} <= set(status["price_repairs"])
     assert status["cron"]["status"] == "healthy" and status["cron"]["alarms"]
     assert facts["total"] == 40 and facts["pen_only_total"] == 5
+    assert facts["section_counts"] == {"user_flags": 1, "cash_burn": 33, "shares_outstanding": 34}
     first = facts["items"][0]
     assert first["ticker"] == "TK01" and first["cards"] == 3 and first["security_id"]
     assert holds["counts"]["owed"] == 40 and holds["owed"][0]["accession"]
@@ -97,6 +98,7 @@ def test_the_prompt_names_every_panel_the_amendments_as_manual_and_the_follow_up
     text = prompt_file(NAME)
     for needle in (
         "get_shared_facts",
+        "section_counts",
         "get_insider_holds",
         "get_admin_onboarding",
         "insider_holds_owed",

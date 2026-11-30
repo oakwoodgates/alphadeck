@@ -5,27 +5,79 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SharedFacts } from "../SharedFacts";
 
-// W5f: the queue row for a company with open user flags says how many, and only how many (never whose or what
-// note); a company with a flag and no waiting candidate is a normal row that opens its company page.
+// W5f + separate cards: User flags renders as its own `.adm-card` (only when > 0, after Share count and before Cash
+// and burn), saying "1 open flag" / "N open flags" (count only — never user email or note) without redundant
+// "from a user" wording. A company with both open user flags and a waiting value appears in both cards, each showing
+// only its own item. In the folded Discovered-pen-only mixed card, user flags keep "1 flag from a user" / "N flags
+// from users".
 
-const h = vi.hoisted(() => ({ items: [] as unknown[] }));
+interface MockRow {
+  security_id: string;
+  ticker: string;
+  name: string;
+  cards: number;
+  pen_only: boolean;
+  waiting_since: string;
+  shares: Record<string, unknown> | null;
+  cash_burn: Record<string, unknown> | null;
+  open_flags: number;
+}
+
+const h = vi.hoisted(() => ({
+  items: [] as MockRow[],
+  penItems: [] as MockRow[],
+}));
 
 vi.mock("../../api/hooks", () => ({
-  usePlatformQueue: (_o: number, pen: string, enabled = true) =>
-    enabled
-      ? {
-          data: { items: pen === "only" ? [] : h.items, total: h.items.length, pen_only_total: 0 },
-          isLoading: false,
-          isError: false,
-          error: null,
-        }
-      : { data: undefined, isLoading: false, isError: false, error: null },
+  usePlatformQueue: (_o: number, pen: string, enabled = true, section = "all") => {
+    if (!enabled) return { data: undefined, isLoading: false, isError: false, error: null };
+    const section_counts = {
+      user_flags: h.items.filter((i) => i.open_flags > 0).length,
+      cash_burn: h.items.filter((i) => i.cash_burn != null).length,
+      shares_outstanding: h.items.filter((i) => i.shares != null).length,
+    };
+    const flag_counts = { cash_burn: [], shares_outstanding: [] };
+    if (pen === "only") {
+      return {
+        data: {
+          items: h.penItems,
+          total: h.items.length + h.penItems.length,
+          pen_only_total: h.penItems.length,
+          section_counts,
+          flag_counts,
+        },
+        isLoading: false,
+        isError: false,
+        error: null,
+      };
+    }
+    const filtered =
+      section === "user_flags"
+        ? h.items.filter((i) => i.open_flags > 0)
+        : section === "cash_burn"
+          ? h.items.filter((i) => i.cash_burn != null)
+          : section === "shares_outstanding"
+            ? h.items.filter((i) => i.shares != null)
+            : h.items;
+    return {
+      data: {
+        items: filtered,
+        total: filtered.length + (section === "all" ? h.penItems.length : 0),
+        pen_only_total: section === "all" ? h.penItems.length : 0,
+        section_counts,
+        flag_counts,
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
+  },
   useResolveSecurities: () => ({ data: undefined, isFetching: false, isError: false, error: null }),
 }));
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-const row = (n: number, over: Record<string, unknown> = {}) => ({
+const row = (n: number, over: Partial<MockRow> = {}): MockRow => ({
   security_id: ID(n),
   ticker: `T${n}`,
   name: `Company ${n}`,
@@ -44,6 +96,8 @@ function Where() {
 }
 
 beforeEach(() => {
+  h.items = [];
+  h.penItems = [];
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-15T12:00:00Z"));
 });
@@ -58,8 +112,8 @@ function renderCard() {
   );
 }
 
-describe("the queue card: open user flags", () => {
-  it("says '1 flag from a user' and plural for more, as a count only", () => {
+describe("the queue cards: User flags card", () => {
+  it("renders Share count card before User flags card, says '1 open flag' / '3 open flags', and isolates each item", () => {
     h.items = [
       row(1, { open_flags: 1 }),
       row(2, {
@@ -82,26 +136,75 @@ describe("the queue card: open user flags", () => {
       }),
     ];
     renderCard();
-    const [a, b] = screen.getAllByTestId("sf-row");
-    expect(a).toHaveTextContent("1 flag from a user");
-    expect(b).toHaveTextContent("3 flags from users");
-    expect(b).toHaveTextContent("1,000 shares");
+    const shCard = screen.getByTestId("sf-section-shares");
+    const ufCard = screen.getByTestId("sf-section-user-flags");
+    // Share count sits above User flags
+    expect(shCard.compareDocumentPosition(ufCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ufCard.tagName).toBe("SECTION");
+    expect(ufCard.className).toContain("adm-card");
+    const ufCount = within(ufCard).getByTestId("sf-section-user-flags-count");
+    expect(ufCount).toHaveTextContent("2 owed");
+    expect(ufCount.className).toContain("adm-loud");
+    // No flag filter pills on User flags
+    expect(within(ufCard).queryByTestId("sf-section-user-flags-pills")).toBeNull();
+
+    const [a, b] = within(ufCard).getAllByTestId("sf-row");
+    expect(a).toHaveTextContent("1 open flag");
+    expect(a).not.toHaveTextContent("from a user");
+    expect(b).toHaveTextContent("3 open flags");
+    expect(b).not.toHaveTextContent("from users");
+    expect(b).not.toHaveTextContent("1,000 shares");
+
+    const shRow = within(shCard).getByTestId("sf-row");
+    expect(shRow).toHaveTextContent("T2");
+    expect(shRow).toHaveTextContent("1,000 shares, dated 2026-09-30");
+    expect(shRow).not.toHaveTextContent("open flag");
   });
 
-  it("shows no flag words on a row without an open flag", () => {
-    h.items = [row(1, { open_flags: 0, cash_burn: undefined })];
+  it("hides the User flags card when no company has open flags", () => {
+    h.items = [
+      row(1, {
+        open_flags: 0,
+        shares: {
+          state: "awaiting_steward",
+          candidate: {
+            id: ID(901),
+            security_id: ID(1),
+            fact_type: "shares_outstanding",
+            outcome: "flag",
+            flags: [],
+            passages_unreadable: 0,
+            recorded_at: "2026-11-01T00:00:00Z",
+            shares: 5000,
+            event_date: "2026-09-30",
+          },
+          value: null,
+        },
+      }),
+    ];
     renderCard();
-    expect(screen.getByTestId("sf-row")).not.toHaveTextContent(/flag/i);
+    expect(screen.queryByTestId("sf-section-user-flags")).toBeNull();
+    expect(within(screen.getByTestId("sf-section-shares")).getByTestId("sf-row")).not.toHaveTextContent(/flag/i);
   });
 
-  it("renders a flag-only company (both values null) as a normal row that opens its company page", async () => {
+  it("renders a flag-only company (both values null) in User flags card as a link to its company page", async () => {
     h.items = [row(7, { open_flags: 2 })];
     renderCard();
-    const r = screen.getByTestId("sf-row");
+    const ufCard = screen.getByTestId("sf-section-user-flags");
+    const r = within(ufCard).getByTestId("sf-row");
     expect(within(r).getByText("T7")).toBeInTheDocument();
-    expect(r).toHaveTextContent("2 flags from users");
-    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 owed");
+    expect(r).toHaveTextContent("2 open flags");
+    expect(within(ufCard).getByTestId("sf-section-user-flags-count")).toHaveTextContent("1 owed");
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(r).getByRole("link"));
     expect(screen.getByTestId("where")).toHaveTextContent(`/admin/facts/${ID(7)}`);
+  });
+
+  it("keeps '1 flag from a user' / '2 flags from users' inside the mixed Discovered-pen-only card", async () => {
+    h.penItems = [row(8, { pen_only: true, open_flags: 1 }), row(9, { pen_only: true, open_flags: 2 })];
+    renderCard();
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByTestId("sf-pen-toggle"));
+    const [r1, r2] = within(screen.getByTestId("sf-pen-list")).getAllByTestId("sf-row");
+    expect(r1).toHaveTextContent("1 flag from a user");
+    expect(r2).toHaveTextContent("2 flags from users");
   });
 });

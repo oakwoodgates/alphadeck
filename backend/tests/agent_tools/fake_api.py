@@ -227,20 +227,40 @@ def _admin_status(api: FakeApi, query: dict[str, str]):
     return _admin(api, query, lambda: api.status if api.status is not None else afx.status())
 
 
+_FLAG_SLUG = re.compile(r"^[a-z0-9-]{1,64}$")
+
+
 def _admin_queue(api: FakeApi, query: dict[str, str]):
-    """``GET /admin/platform-values/queue``: the API's ``pen`` filter and paging over ``api.queue``."""
-    limit, offset, pen = (
-        int(query.get("limit", "50")),
-        int(query.get("offset", "0")),
-        query.get("pen"),
-    )
-    if not 1 <= limit <= 200 or offset < 0 or pen not in (None, "after", "only", "exclude"):
+    """``GET /admin/platform-values/queue``: the API's ``pen``, ``section``, ``flag`` filters and paging over ``api.queue``."""
+    try:
+        limit, offset = int(query.get("limit", "50")), int(query.get("offset", "0"))
+    except ValueError:
         return 422, {"detail": "queue: parameter out of bounds"}
+    pen = query.get("pen")
+    section = query.get("section")
+    flag = query.get("flag")
+    if (
+        not 1 <= limit <= 200
+        or offset < 0
+        or pen not in (None, "after", "only", "exclude")
+        or section not in (None, "all", "user_flags", "cash_burn", "shares_outstanding")
+        or (flag is not None and not _FLAG_SLUG.match(flag))
+    ):
+        return 422, {"detail": "queue: parameter out of bounds"}
+    if section == "user_flags" and flag is not None:
+        return 422, {"detail": "flag cannot be used with section=user_flags"}
     items = api.queue if api.queue is not None else afx.queue_items()
     return _admin(
         api,
         query,
-        lambda: afx.queue_page(items, limit=limit, offset=offset, pen=pen or "after"),
+        lambda: afx.queue_page(
+            items,
+            limit=limit,
+            offset=offset,
+            pen=pen or "after",
+            section=section or "all",
+            flag=flag,
+        ),
     )
 
 

@@ -70,8 +70,8 @@ card's header opens or closes every fold, and a row list in a fold past `EVIDENC
 and a toggle. Folded is never removed (invariant 6).
 
 Long lists are capped the same way. Backups and Run history show the newest `LIST_SHOWN` (`Admin.tsx`), and a
-history health note longer than a line opens on a click. Shared facts shows `SHOWN_STEP` rows of a page at a time
-and offers Next only once the page is all shown, so paging never skips a row. Every toggle is local state.
+history health note longer than a line opens on a click. Shared facts shows `SHOWN_STEP` rows of a page at a time per
+section and offers Next only once the page is all shown, so paging never skips a row. Every toggle is local state.
 
 ### Record freshness
 
@@ -110,15 +110,18 @@ The first card, from `GET /admin/status`.
 
 ### Shared facts
 
-The steward's way into the shared share counts and cash/burn ([PLATFORM_VALUES](PLATFORM_VALUES.md)). It reads
+The steward's way into shared share counts and cash/burn ([PLATFORM_VALUES](PLATFORM_VALUES.md)); reads
 `GET /admin/platform-values/queue` and writes nothing.
 
-- How many companies await the steward (loud in the title above 0), and a company search that opens the company page.
-- The queue in the server's order: each company, how many cards hold it (a count, never whose), what waits (a
-  flagged value, or a newer filing beside the value shown) and for how long, paged. Companies held only in a
-  Discovered pen are not counted and open on request.
-- A quiet line counting the other work (splits to review, held insider rows owed, Form 4/As owed), each count
-  a link to its tab.
+- A company search above up to three separate queue cards in order — Share count, User flags, Cash and burn — each
+  rendered only when non-empty (invariant 7), carrying its loud owed count in the card title and paged independently.
+  Multi-kind companies appear in each matching card with that section's item and wait. When nothing awaits, a single
+  quiet Shared facts card holds the calm line and search.
+- Share count and Cash and burn offer reversible flag filter pills with live counts (`All`, flag slugs, `newer filing`,
+  `held by your pin`) via `section` and `flag`.
+- Rows name the company, card count (never whose), what waits (open-flag count, flagged candidate, or newer filing
+  beside the shown value with flags) and wait age. Discovered-pen-only companies stay uncounted in a quiet folded card
+  below (`pen=only`).
 
 **The company page** shows each value's state, its versions and decisions, and its candidates with the located
 filing passage. A flag candidate offers a plain-English explanation, a grounded aid that never supplies a value

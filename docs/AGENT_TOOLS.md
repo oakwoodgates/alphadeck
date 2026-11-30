@@ -72,7 +72,7 @@ Each tool's description (served at `tools/list`) is its contract; this is the in
 | `get_recipe` | `name`, `arguments`, `cursor` | the package's prompt files (no API request) | `read` |
 | `get_splits` | `section`, `t`, `reason`, `cursor` | `/admin/splits`, `/admin/splits/{id}/tape` | `steward` |
 | `get_admin_status` | `section`, `cursor` | `/admin/status` | `steward` |
-| `get_shared_facts` | `section`, `t`, `fact`, `pen`, `cursor` | `/admin/platform-values/queue`, `/admin/platform-values/{id}` | `steward` |
+| `get_shared_facts` | `section`, `t`, `fact`, `pen`, `flag`, `cursor` | `/admin/platform-values/queue`, `/admin/platform-values/{id}` | `steward` |
 | `get_insider_holds` | `section`, `t`, `cursor` | `/admin/insider-holds` | `steward` |
 | `get_admin_onboarding` | `section`, `cursor` | `/admin/onboarding` | `steward` |
 
@@ -110,12 +110,16 @@ sleeves and catalysts (display only).
 (`views/admin/`): `get_splits` (Admin > Splits; `section=unplaced` pages the split filings the list could not place,
 each with the listed split it most likely concerns; `called_off` names the filings that call a listed split off),
 `get_admin_status`, `get_shared_facts` (Admin > Shared facts:
-the queue, and `section=company` with `t` for the company page, `fact` narrowing it to one value),
+the queue — optionally narrowed by `section` (`user_flags`, `cash_burn`, `shares_outstanding`) or `flag` (an
+extractor flag slug or `newer-filing`; refused on `user_flags` and `company`) — and `section=company` with `t` for
+the company page, `fact` narrowing it to one value),
 `get_insider_holds` (Admin > Held insider rows, bucketed as the panel is; `section=one` with `t` reads a ticker's
 rows in full) and `get_admin_onboarding` (Admin > Onboarding, failed names first: `get_onboarding`'s view of the
 whole queue). Each view copies the API's values and its order, cuts a long string with its full length beside it and
-pages by `cursor`. The queue is paged by the API, so its `cursor` is the API's `offset` and `pen` (`after`, `only`,
-`exclude`) is passed through; a company page steps down to shorter lists and excerpts until it fits, else answers
+pages by `cursor`. The queue is paged by the API, so its `cursor` is the API's `offset`, `pen` (`after`, `only`,
+`exclude`) is passed through on all queue reads (refused on `section=company`), and `section_counts` and `flag_counts`
+(counting non-pen-only companies across the whole queue) ride the reply when present; a company page steps down to
+shorter lists and excerpts until it fits, else answers
 `output_too_large` naming `fact`. A user's email is never shown. A tool reads only: an approval, a correction, a
 dismissal, an added split, a held row's date and an onboarding Retry stay on the panel. The Insider amendments panel
 has no tool: its GET returns every Form 4/A with its evidence (measured on dev: 18.8 to 38 s and 29 MB), so the owed

@@ -2486,7 +2486,17 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 .cf-matches { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .cf-fund { color: var(--txt-3); font-size: 10px; }
 
-/* Shared facts card (V2 W4c): the steward's queue rows; a pen-only row is quieter than the rest */
+/* Shared facts cards (V2 W4c): separate queue cards, compact top search, reversible flag filter pills, and queue rows;
+   a pen-only row is quieter than the rest. */
+.sf-stack { display: flex; flex-direction: column; gap: 12px; }
+.sf-search { padding: 0 2px; }
+.sf-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.sf-pill { font: inherit; font-size: 11px; color: var(--txt-3); background: transparent; border: 1px solid var(--line-2); border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+.sf-pill:hover { color: var(--txt-2); }
+.sf-pill:focus-visible { outline: 2px solid var(--leader); outline-offset: 2px; }
+.sf-pill.on { color: var(--txt); background: var(--panel-2); border-color: var(--txt-3); }
+.sf-pill-n { font-family: var(--mono); font-size: 10px; color: var(--txt-4); margin-left: 3px; font-variant-numeric: tabular-nums; }
+.sf-pill.on .sf-pill-n { color: var(--txt-2); }
 .sf-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .sf-link { display: grid; grid-template-columns: minmax(140px, 1.2fr) 70px 3fr 130px; gap: 10px; align-items: baseline; padding: 5px 6px; border-radius: 6px; font-size: 12.5px; color: var(--txt); text-decoration: none; }
 .sf-link:hover { background: var(--panel-2); }
