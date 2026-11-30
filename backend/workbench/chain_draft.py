@@ -299,7 +299,9 @@ def _resolve_one(
     name = p.name.strip()
 
     # The substring net by name — also the candidate pool when nothing resolves uniquely.
-    candidates = master.search(conn, name, tenant_id=tenant_id, limit=_CANDIDATE_LIMIT)
+    candidates = master.search(
+        conn, name, tenant_id=tenant_id, limit=_CANDIDATE_LIMIT, ranked=False
+    )
 
     # Two independent EXACT, UNIQUE signals. `ids_for_tickers` is an exact lookup (one row per ticker), so a
     # ticker hit is unique by construction; a name hit is unique only if exactly one master name equals it

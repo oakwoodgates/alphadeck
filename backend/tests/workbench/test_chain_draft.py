@@ -95,6 +95,24 @@ def test_lone_partial_match_is_ambiguous_not_placed(db):
     assert [c.ticker for c in p.candidates] == ["OKLO"]
 
 
+def test_candidate_net_stays_unranked(db, monkeypatch):
+    """The drafter's candidate pool keeps the plain alphabetical net (INVARIANT #9: its order was never
+    re-scored); a search-ranking change elsewhere must not move it."""
+    from securities import master
+
+    seen: list[dict] = []
+    real = master.search
+
+    def spy(conn, query, **kw):
+        seen.append(kw)
+        return real(conn, query, **kw)
+
+    monkeypatch.setattr(master, "search", spy)
+    _insert(db, "OKLO", name="Oklo Inc.")
+    resolve_placements(db, [_seg(ProposedPlacement(name="Oklo"))], tenant_id=DEFAULT_TENANT_ID)
+    assert seen and all(kw.get("ranked") is False for kw in seen)
+
+
 def test_absent_when_no_master_row(db):
     """A name with no master row at all → ABSENT ('suggested, not in your universe'), never guessed onto a
     ticker."""

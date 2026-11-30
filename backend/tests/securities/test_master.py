@@ -131,6 +131,86 @@ def test_search_returns_latest_row_per_ticker(db):
     assert [h.name for h in master.search(db, "OKLO")] == ["Oklo Inc."]
 
 
+# --- search ranking: the best match first, BEFORE the cap ---
+
+_SPIR_NEIGHBORS = [  # the operator's "spir" screenshot: all sort before SPIR, none is the exact ticker
+    ("AGCC", "Agencia Comercial Spirits"),
+    ("ASBP", "Aspire-Lakewood"),
+    ("ASBPW", "Aspire-Lakewood Warrant"),
+    ("AWHL", "Aspira Women's Health"),
+    ("BRSP", "BrightSpire"),
+    ("FLYQQ", "Spirit Aviation"),
+    ("IINN", "Inspira Technologies"),
+    ("INSE", "Inspired Entertainment"),
+    ("INSP", "Inspire Medical Systems"),
+]
+
+
+def _seed_spir(db):
+    for t, n in _SPIR_NEIGHBORS:
+        _insert(db, ticker=t, name=n)
+    _insert(db, ticker="SPIRX", name="Other Holdings")
+    _insert(db, ticker="SPIRY", name="Another Holdings")
+    return _insert(db, ticker="SPIR", name="Spire Global Inc.")
+
+
+def test_ranked_search_puts_the_exact_ticker_first_even_past_the_cap(db):
+    spir = _seed_spir(db)
+    # nine names sort before SPIR, so a cap of 9 is cut before it reaches it
+    plain = [s.ticker for s in master.search(db, "spir", limit=9)]
+    assert "SPIR" not in plain  # the unranked net is alphabetical, so its cap cuts the exact ticker
+    ranked = master.search(db, "spir", limit=9, ranked=True)
+    assert ranked[0].id == spir
+
+
+def test_ranked_search_orders_exact_prefix_word_then_substring(db):
+    _seed_spir(db)
+    got = [s.ticker for s in master.search(db, "spir", limit=50, ranked=True)]
+    # exact ticker; ticker prefixes (alphabetical); a name word that starts with it (Spire, Spirit, Spirits)
+    assert got[:5] == ["SPIR", "SPIRX", "SPIRY", "AGCC", "FLYQQ"]
+    # every other substring match follows, alphabetical (Aspire, Aspira, BrightSpire, Inspira ...)
+    assert got[5:] == ["ASBP", "ASBPW", "AWHL", "BRSP", "IINN", "INSE", "INSP"]
+
+
+def test_ranked_search_matches_a_word_after_a_hyphen(db):
+    _insert(db, ticker="ZZZ", name="Nova-Lakewood")
+    _insert(db, ticker="AAA", name="Unlakely Corp")
+    assert [s.ticker for s in master.search(db, "lake", ranked=True)] == ["ZZZ", "AAA"]
+
+
+def test_ranked_search_exact_former_ticker_beats_a_prefix(db):
+    gfuz = _insert(db, ticker="GFUZ", name="Some Co")
+    _insert(db, ticker="SVACX", name="Else Corp")
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_ticker_history (tenant_id, security_id, old_ticker, new_ticker, source) "
+            "VALUES (%s, %s, 'SVAC', 'GFUZ', 'test')",
+            (DEFAULT_TENANT_ID, gfuz),
+        )
+    db.commit()
+    got = master.search(db, "svac", include_former=True, ranked=True)
+    assert [s.ticker for s in got] == ["GFUZ", "SVACX"]
+
+
+def test_ranked_search_keeps_latest_row_and_literal_wildcards(db):
+    _insert(db, ticker="OKLO", name="Old", recorded_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+    _insert(
+        db, ticker="OKLO", name="Oklo Inc.", recorded_at=datetime(2026, 6, 1, tzinfo=timezone.utc)
+    )
+    _insert(db, ticker="AB", name="A_B Corp")
+    assert [h.name for h in master.search(db, "OKLO", ranked=True)] == ["Oklo Inc."]
+    assert [h.ticker for h in master.search(db, "%", ranked=True)] == []
+    assert [h.ticker for h in master.search(db, "a_b", ranked=True)] == ["AB"]
+
+
+def test_unranked_search_order_is_unchanged_for_the_chain_drafter(db):
+    """The default (what chain_draft passes) stays alphabetical by ticker: the exact ticker is not promoted."""
+    _seed_spir(db)
+    got = [s.ticker for s in master.search(db, "spir", limit=50)]
+    assert got == sorted(got)
+    assert got.index("SPIR") > got.index("INSP")
+
+
 # --- ids_for_ciks: the EDGAR-first discovery resolution (CIK -> security id, the cleanest #11) ---
 
 
