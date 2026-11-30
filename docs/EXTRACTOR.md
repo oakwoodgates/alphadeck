@@ -84,8 +84,8 @@ anchors a person to a wrong number.
   after the period of report (`reportDate`). Why not the filing date: a 10-Q cover is dated between the period end
   and the filing date, so that comparison made AUTO unreachable.
 - **`dual-class`**: more than one value on that date, or two or more per-class counts on the cover (companyfacts
-  drops the class dimension). The value is the sum: the A/B split is about votes, so the market cap counts every
-  class of common stock. Fewer than two classes read: no value.
+  drops the class dimension). Each class is weighted by the filing's own words
+  ([PLATFORM_VALUES](PLATFORM_VALUES.md) "Which share classes count"); fewer than two classes read: no value.
 - **`stale-cover`**: one count older than the period; offered, dated by its own as-of date.
 - **`no-companyfacts`**: nothing observed; located only.
 - **`cover-after-filing`** (`screen_cover_rows`): a cover count dated after its own filing is refused (a count is
@@ -98,11 +98,12 @@ anchors a person to a wrong number.
   confirms it ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)). Counted: the cover facts at their latest instant,
   scaled, undimensioned or per `StatementClassOfStockAxis` member; never another registrant's (`dei:LegalEntityAxis`),
   an ADR line, a preferred class, warrants or exchangeable units, and a count equal to the others' sum is their total.
-  Two or more classes: their sum, dated by the cover, `dual-class`; one count newer than companyfacts':
+  Two or more classes: the weighted count, dated by the cover, `dual-class`; one count newer than companyfacts':
   `companyfacts-behind`; the passage is the printed counts.
-- **`class-outside-eps`**: the filing's EPS share base (basic weighted average for the period, per-class facts first)
-  leaves a class out, the cover over `cover_eps_tolerance` above it; the sum is still offered, both figures noted.
-  Why that base: the inline fact is the printed number, not a second reading.
+- **The EPS share base check** (basic weighted average, per-class facts first, a SPAC's doubled facts counted once):
+  `eps-base-disagrees` over `cover_eps_tolerance`; `eps-base-unscaled` when the base is the count over 1,000 or
+  1,000,000; `class-weight-unconfirmed` when another choice of whole classes is as near. Why that base: the inline
+  fact is the printed number, not a second reading.
 
 ## Cash and burn on the periodic path
 
@@ -183,9 +184,10 @@ are the oracle: `tests/ingest/test_annual_shares.py` and `tests/fixtures/sec_ext
   ("number of outstanding shares, basic and diluted") deep in a large filing is a confident wrong match; both
   instructions need "the issuer's" or "the registrant's".
 - **Never sum the printed numbers on an annual cover.** "N shares, including M ADSs" names a subset; more than one
-  number flags `multi-value-cover` and the first is offered. One exception: when the document's inline XBRL tags two
-  or more classes of common stock on the cover, each printed there, their sum is offered, still `multi-value-cover`
-  (never a preferred class or an ADR line: AZN). This differs on purpose from the periodic `_cover_class_sum`.
+  number flags `multi-value-cover` and the first is offered. The exception: two or more classes of common stock,
+  printed beside their counts (`_printed_classes`) or tagged per class (`_inline_classes`), are weighted like a
+  quarterly cover, still `multi-value-cover`; never a preferred class or an ADR line (AZN). A 40-F's class terms are
+  also read from its financial-statements exhibit.
 - **The later as-of date wins** between the cover and companyfacts' `dei` row; a tie goes to the cover, which carries
   the passage. A disagreement flags `source-disagreement`. A count below `annual_implausible_floor_shares` flags
   `implausible-count`, never dropped; one older than `annual_stale_cover_days` flags `stale-cover`.

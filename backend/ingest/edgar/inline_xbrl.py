@@ -11,7 +11,7 @@ months, while the cited 10-Q or 10-K document carries both. The extractor alread
   and, through ``read_facts``, the cash reader's statement concepts (``ingest.edgar.extract._filing_cash``).
 
 An inline fact wraps the printed number, so the cover reading and the printed cover are one reading, not two; the
-independent check on a cover count is the same filing's EPS share base (``classes_outside_eps``). Pure and
+independent check on a cover count is the same filing's EPS share base (``eps_share_base``). Pure and
 deterministic, regex over the raw text (no XML parser: filings are not always well-formed); it decides no tier.
 """
 
