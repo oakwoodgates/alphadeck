@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Literal
 
@@ -64,6 +64,8 @@ COVER_INCLUDES_NONOUTSTANDING = "cover-includes-nonoutstanding"
 STATEMENT_COUNT_CONFLICT = "statement-count-conflict"
 # the classes read from the printed cover do not sum to what the cover's own inline XBRL tags (the caller's check)
 COVER_TAGS_DISAGREE = "cover-tags-disagree"
+# a lettered class the statements count as outstanding that the cover does not name: the count may leave it out
+STATEMENT_CLASS_NOT_ON_COVER = "statement-class-not-on-cover"
 
 OUTSTANDING_CONCEPTS = frozenset({"CommonStockSharesOutstanding", "NumberOfSharesOutstanding"})
 ISSUED_CONCEPTS = frozenset({"CommonStockSharesIssued", "NumberOfSharesIssued"})
@@ -155,6 +157,8 @@ class CrossCheck:
     # the companyfacts row that confirmed or contradicted the cover when the document tags no outstanding count
     # (``by_companyfacts``)
     companyfacts: CompanyfactsRow | None = None
+    # lettered classes the statements count as outstanding that the cover does not name (DCX's 1,334 Class B)
+    extra: tuple[StatementCount, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -270,11 +274,23 @@ def _statement_passage(raw: str, f: ix.InlineFact, source_ref: str) -> LocatedPa
     )
 
 
+_HIDDEN_RE = re.compile(r"<(?:[\w-]+:)?hidden\b[^>]*>(.*?)</(?:[\w-]+:)?hidden\s*>", re.S | re.I)
+
+
+def _hidden_spans(raw: str) -> list[tuple[int, int]]:
+    """The ``ix:hidden`` blocks of the document: tagged facts the reader never sees printed there."""
+    return [m.span() for m in _HIDDEN_RE.finditer(raw)]
+
+
+def _in_spans(offset: int, spans: list[tuple[int, int]]) -> bool:
+    return any(a <= offset < b for a, b in spans)
+
+
 def read_statement_counts(raw: str, asof: date, source_ref: str) -> StatementCounts:
     """The statements' outstanding and issued figures at ``asof``, by class key (see the module docstring)."""
     ctx = ix.read_contexts(raw)
     values: dict[tuple[str, str], set[float]] = {}
-    first: dict[tuple[str, str], ix.InlineFact] = {}
+    sites: dict[tuple[str, str], list[ix.InlineFact]] = {}
     for f in ix.read_facts(raw, OUTSTANDING_CONCEPTS | ISSUED_CONCEPTS, ctx):
         if f.context.instant != asof or f.value is None:
             continue
@@ -284,7 +300,8 @@ def read_statement_counts(raw: str, asof: date, source_ref: str) -> StatementCou
         kind = "outstanding" if f.concept in OUTSTANDING_CONCEPTS else "issued"
         k = (kind, class_key(member))
         values.setdefault(k, set()).add(f.value)
-        first.setdefault(k, f)
+        sites.setdefault(k, []).append(f)
+    hidden = _hidden_spans(raw)
     out: dict[str, StatementCount] = {}
     iss: dict[str, StatementCount] = {}
     conflicts: set[str] = set()
@@ -293,9 +310,12 @@ def read_statement_counts(raw: str, asof: date, source_ref: str) -> StatementCou
         if len(vals) > 1:
             conflicts.add(key)
             continue
-        f = first[(kind, key)]
-        passage = _statement_passage(raw, f, source_ref)
-        if passage is None:
+        # the passage is where the filing prints the figure: a fact tagged only in the hidden header (VNET's Class C)
+        # has no printed place, so no passage and no figure
+        printed = [g for g in sites[(kind, key)] if not _in_spans(g.offset, hidden)]
+        located = ((g, _statement_passage(raw, g, source_ref)) for g in printed)
+        f, passage = next(((g, p) for g, p in located if p is not None), (None, None))
+        if f is None or passage is None:
             unlocated.add(key)
             continue
         member = next((m for _, m in f.context.members), None)
@@ -352,7 +372,22 @@ def _pair(c: CoverClass, out: StatementCount | None, iss: StatementCount | None)
 
 
 def cross_check(cover: Sequence[CoverClass], counts: StatementCounts) -> CrossCheck:
-    """Pair each cover class with the statements' figures for its key and name the outcome (module docstring)."""
+    """Pair each cover class with the statements' figures for its key and name the outcome (module docstring). A
+    lettered class the statements count and the cover does not name rides as ``extra`` (flagged by ``decide``).
+    """
+    check = _cross_check(cover, counts)
+    if len(cover) == 1 and cover[0].key == "":
+        return check
+    named = {c.key for c in cover}
+    extra = tuple(
+        s
+        for k, s in sorted(counts.outstanding.items())
+        if k not in named and _LETTER_KEY_RE.fullmatch(k) and s.value > 0
+    )
+    return replace(check, extra=extra) if extra else check
+
+
+def _cross_check(cover: Sequence[CoverClass], counts: StatementCounts) -> CrossCheck:
     conflicts = tuple(k for k in counts.conflicts if any(c.key == k for c in cover))
     if len(cover) == 1 and cover[0].key == "":
         out = counts.outstanding.get("") or _letter_total(counts.outstanding)
@@ -422,7 +457,9 @@ def by_companyfacts(check: CrossCheck, row: CompanyfactsRow | None) -> CrossChec
         return check
     figure = sum(p.cover.value for p in check.pairs)
     outcome: Outcome = "agree" if figure == row.value else "disagree"
-    return CrossCheck(outcome, check.pairs, None, check.conflicts, companyfacts=row)
+    return CrossCheck(
+        outcome, check.pairs, None, check.conflicts, companyfacts=row, extra=check.extra
+    )
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -549,6 +586,9 @@ def describe(check: CrossCheck, wording: Sequence[WordingHit]) -> str:
         note += (
             f" The statements tag two different counts for {', '.join(check.conflicts)}; not read."
         )
+    if check.extra:
+        named = "; ".join(f"Class {s.key} {_n(s.value)}" for s in check.extra)
+        note += f" The statements also count outstanding shares of a class the cover does not name: {named}."
     if wording:
         quotes = "; ".join(f'"{q}"' for q in dict.fromkeys(w.quote for w in wording))
         note += f" The cover says its count includes shares that are not outstanding: {quotes}."
@@ -563,7 +603,8 @@ def decide(check: CrossCheck, wording: Sequence[WordingHit]) -> Verdict:
     - ``disagree``: no value, ``statements-disagree``; ``unconfirmed``: the cover, ``cover-unconfirmed``.
     - cover wording (``cover-includes-nonoutstanding``): no value, unless the statements reconcile the cover and give
       the net figure (TOYO), which is then offered.
-    - ``statement-count-conflict`` rides beside whichever applies."""
+    - ``statement-count-conflict`` and ``statement-class-not-on-cover`` ride beside whichever applies.
+    """
     flags: list[str] = []
     offer: Literal["cover", "net"] | None
     if check.outcome == "agree":
@@ -580,6 +621,8 @@ def decide(check: CrossCheck, wording: Sequence[WordingHit]) -> Verdict:
         flags.append(COVER_UNCONFIRMED)
     if check.conflicts:
         flags.append(STATEMENT_COUNT_CONFLICT)
+    if check.extra:
+        flags.append(STATEMENT_CLASS_NOT_ON_COVER)
     if wording:
         flags.append(COVER_INCLUDES_NONOUTSTANDING)
         if offer == "cover":
@@ -587,6 +630,7 @@ def decide(check: CrossCheck, wording: Sequence[WordingHit]) -> Verdict:
     passages: list[LocatedPassage] = []
     figures = [s for p in check.pairs for s in (p.outstanding, p.issued) if s is not None]
     figures += [check.total] if check.total is not None else []
+    figures += list(check.extra)
     for s in [part for s in figures for part in (s.parts or (s,))]:
         # one passage per place: a figure already shown in a kept excerpt (BULL's issued and outstanding Class A
         # counts sit in one sentence) adds nothing
@@ -599,6 +643,7 @@ __all__ = [
     "COVER_INCLUDES_NONOUTSTANDING",
     "COVER_TAGS_DISAGREE",
     "COVER_UNCONFIRMED",
+    "STATEMENT_CLASS_NOT_ON_COVER",
     "STATEMENTS_AGREE",
     "STATEMENTS_DISAGREE",
     "STATEMENT_COUNT_CONFLICT",

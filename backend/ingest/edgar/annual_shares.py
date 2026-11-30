@@ -332,6 +332,32 @@ def _printed_classes(segment: str) -> _Printed | None:
     being the sum of 129,146,306 Class B ordinary shares ... and 26,998,861 Class A ordinary shares", HSAI): never a
     class of its own, never added to its parts; it is kept beside them as a check (``_Printed.total``).
     """
+    found = _printed_found(segment)
+    total = next(
+        (c for c in found if len(found) >= 3 and c.value == sum(x.value for x in found) - c.value),
+        None,
+    )
+    parts = [c for c in found if c is not total]
+    ids = [(c.letter, c.words, c.generic) for c in parts]
+    if len(set(ids)) < 2 or len(set(ids)) != len(ids):
+        return None
+    return _Printed(parts, total)
+
+
+def _printed_letter(segment: str) -> str | None:
+    """The one class letter every count the cover prints is named by, or None. DCX prints "19,560,823 class A ordinary
+    shares issued and 19,560,821 class A ordinary shares outstanding": one class, so its count pairs with the
+    statements' Class A, never with all their classes summed (steward W2)."""
+    found = _printed_found(segment)
+    letters = {c.letter for c in found}
+    if not found or len(letters) != 1 or None in letters:
+        return None
+    return next(iter(letters))
+
+
+def _printed_found(segment: str) -> list[ce.ShareClass]:
+    """Each printed count named by the words after it as a class (ADS lines, preferred shares, warrants and a count
+    the one before includes are not)."""
     end = _COVER_END_RE.search(segment)
     seg = segment[: end.start()] if end else segment
     found: list[ce.ShareClass] = []
@@ -350,15 +376,7 @@ def _printed_classes(segment: str) -> _Printed | None:
         c = ce.class_from_phrase(phrase, re.sub(r"\s+", " ", phrase).strip(" ,"), value)
         if c is not None:
             found.append(c)
-    total = next(
-        (c for c in found if len(found) >= 3 and c.value == sum(x.value for x in found) - c.value),
-        None,
-    )
-    parts = [c for c in found if c is not total]
-    ids = [(c.letter, c.words, c.generic) for c in parts]
-    if len(set(ids)) < 2 or len(set(ids)) != len(ids):
-        return None
-    return _Printed(parts, total)
+    return found
 
 
 def _economics(
@@ -387,13 +405,16 @@ def _w2_cover(
     report_date: date,
     classes: list[ce.ShareClass] | None,
     cover_value: float | None,
+    printed_letter: str | None = None,
 ) -> tuple[list[cs.CoverClass], list[str] | None, float | None]:
     """The cover's counts to pair with the statements, keyed like the statements' tags: through the cover's own
     inline members (GRFS prints "Class A Shares" but tags ``ifrs-full:OrdinarySharesMember``, as its statements do).
     With W1's classes: each class matched to the one inline cover count of the same value, and ``keys`` gives each
     class's key in W1's order; a class with no single match leaves the classes compared as one total (``keys`` None),
     and when the cover's own tags sum to another figure, that figure is returned third (the classes read from the
-    printed cover are not what the cover tags). Without: the one count, or the inline classes that sum to it.
+    printed cover are not what the cover tags). Without: the one count, or the inline classes that sum to it; a
+    single count the cover's words name as one lettered class (``printed_letter``, DCX's Class A) is that class.
+    ``report_date`` here is the date the cover's own counts are tagged at (``_cover_instant``).
     """
     inline = cs.read_cover_classes(raw, report_date) if raw is not None else None
     if classes is not None:
@@ -407,9 +428,32 @@ def _w2_cover(
         return cover, None, tagged if tagged is not None and tagged != total else None
     if cover_value is None:
         return [], None, None
+    if inline and sum(c.value for c in inline) == cover_value and len(inline) > 1:
+        return list(inline), None, None
+    if printed_letter is not None and (
+        not inline or [c.key for c in inline] in ([""], [printed_letter])
+    ):
+        return [cs.CoverClass(printed_letter, f"Class {printed_letter}", cover_value)], None, None
     if inline and sum(c.value for c in inline) == cover_value:
         return list(inline), None, None
     return [cs.CoverClass("", "common stock", cover_value)], None, None
+
+
+def _cover_instant(raw: str | None, report_date: date) -> date:
+    """The date the cover's own counts are tagged at: the period of report when the cover tags a count there, else
+    the one later date it tags them at (XNDU's 20-F for 2025 tags its post-listing classes at 2026-04-02, when its
+    statements show the shell's single share). The statements are read at the same date, never another.
+    """
+    if raw is None:
+        return report_date
+    instants = {
+        f.context.instant
+        for f in ix.read_facts(raw, frozenset({ix.COVER_CONCEPT}))
+        if f.context.instant is not None and f.value is not None
+    }
+    if report_date in instants or len(instants) != 1:
+        return report_date
+    return next(iter(instants))
 
 
 def _statements_check(
@@ -423,14 +467,27 @@ def _statements_check(
     companyfacts: dict[str, Any] | None,
     accession: str | None,
     cfg: ExtractorConfig,
+    weighting: ce.Weighting | None = None,
 ) -> _StatementsCheck | None:
     """Pair the cover with the statements' outstanding and issued counts, read the cover's own wording, and decide
     (``cover_statements.decide``). A reconciled cover offers the statements' outstanding count per class, weighed by
-    the same words as the cover (``class_economics.weigh``): a class the words do not decide leaves no value.
+    the same words as the cover (``class_economics.weigh``): a class the words do not decide leaves no value. A class
+    the weighing leaves out (weight 0, or a token class) is not compared: it is not in the count (WSHP's trust-held
+    Class B, which its balance sheet shows as nil).
     """
-    cover, keys, tagged = _w2_cover(raw, report_date, classes, cover_value)
+    at = _cover_instant(raw, report_date)
+    cover, keys, tagged = _w2_cover(raw, at, classes, cover_value, _printed_letter(segment))
     if not cover:
         return None
+    left_out: list[cs.CoverClass] = []
+    if weighting is not None and keys is not None:
+        out_of_count = {i for i, w in enumerate(weighting.classes) if w.how in ("none", "token")}
+        left_out = [c for i, c in enumerate(cover) if i in out_of_count]
+        compared = [c for i, c in enumerate(cover) if i not in out_of_count]
+        if compared:
+            cover = compared
+        else:
+            left_out = []
     if tagged is not None:
         # PRE prints "16,874,089 ordinary shares ..., being the sum of 15,293,117 Class A ... 1,580,972 Class B":
         # a total beside its parts reads as three classes. The cover's own tags say otherwise: no value.
@@ -440,24 +497,40 @@ def _statements_check(
         )
         return _StatementsCheck(cs.Verdict((cs.COVER_TAGS_DISAGREE,), None, note), None)
     counts = (
-        cs.read_statement_counts(raw, report_date, annual_ref)
+        cs.read_statement_counts(raw, at, annual_ref)
         if raw is not None
-        else cs.StatementCounts(report_date, {}, {})
+        else cs.StatementCounts(at, {}, {})
     )
     check = cs.by_companyfacts(
         cs.cross_check(cover, counts),
-        cs.companyfacts_outstanding(companyfacts, report_date, accession),
+        cs.companyfacts_outstanding(companyfacts, at, accession),
     )
     end = _COVER_END_RE.search(segment)
     verdict = cs.decide(check, cs.cover_wording(segment[: end.start()] if end else segment))
+    if at != report_date:
+        verdict = replace(
+            verdict,
+            note=f"{verdict.note} The cover's counts are tagged at {at.isoformat()}, after the period of report; "
+            "the statements were read at that date.",
+        )
+    if left_out:
+        named = "; ".join(f"{c.label} {c.value:,.0f}" for c in left_out)
+        verdict = replace(
+            verdict,
+            note=f"{verdict.note} Not compared, being outside the count by the weighing: {named}.",
+        )
     if verdict.offer == "cover":
         return _StatementsCheck(verdict, cover_value)
     if verdict.offer != "net" or check.net is None:
         return _StatementsCheck(verdict, None)
     net = {c.key: c.value for c in check.net}
     if classes is not None and keys is not None:
+        # a class left out of the comparison keeps its cover count: the weighing leaves it out again
         weighed = ce.weigh(
-            [replace(cls, value=net[k]) for cls, k in zip(classes, keys, strict=True)],
+            [
+                replace(cls, value=net.get(k, cls.value))
+                for cls, k in zip(classes, keys, strict=True)
+            ],
             words,
             cfg=cfg,
         )
@@ -589,6 +662,7 @@ def extract_annual_shares(
             companyfacts,
             annual_accession,
             cfg,
+            weighting,
         )
         if statements is not None:
             value = statements.value
