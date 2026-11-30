@@ -475,16 +475,24 @@ def test_the_steward_reads_the_three_panels_the_api_serves(world, db):
     async def body(session, init):
         return (
             await session.call_tool("get_shared_facts", {}),
+            await session.call_tool(
+                "get_shared_facts", {"section": "shares_outstanding", "flag": "dual-class"}
+            ),
             await session.call_tool("get_shared_facts", {"section": "company", "t": "tk01"}),
             await session.call_tool("get_insider_holds", {}),
             await session.call_tool("get_admin_onboarding", {}),
         )
 
-    queue, company, holds, onboarding = run_as(world["tokens"]["s"], body)
-    for r in (queue, company, holds, onboarding):
+    queue, shares_filtered, company, holds, onboarding = run_as(world["tokens"]["s"], body)
+    for r in (queue, shares_filtered, company, holds, onboarding):
         assert not r.is_error, _text(r)
     assert queue.structured_content["total"] == api_queue.json()["total"] == 1
     assert queue.structured_content["pen_only_total"] == api_queue.json()["pen_only_total"]
+    assert queue.structured_content["section_counts"] == api_queue.json()["section_counts"]
+    assert queue.structured_content["flag_counts"] == api_queue.json()["flag_counts"]
+    assert shares_filtered.structured_content["section"] == "shares_outstanding"
+    assert shares_filtered.structured_content["flag"] == "dual-class"
+    assert shares_filtered.structured_content["total"] == 1
     row = queue.structured_content["items"][0]
     assert row["ticker"] == "TK01" and row["shares"]["candidate"]["shares"] == 12_345_678
     assert company.structured_content["security_id"] == str(world["sid"])

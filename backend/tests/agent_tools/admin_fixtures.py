@@ -757,22 +757,85 @@ def queue_items(count: int = 6, pen_only: int = 2, **kw: Any) -> list[dict[str, 
     return out
 
 
+def _value_matches_flag(value: dict[str, Any] | None, flag: str) -> bool:
+    if value is None:
+        return False
+    if flag == "newer-filing":
+        return value.get("value") is not None
+    return flag in ((value.get("candidate") or {}).get("flags") or ())
+
+
+def _flag_counts_for(items: list[dict[str, Any]], slot_key: str) -> list[dict[str, Any]]:
+    counts: dict[str, int] = {}
+    for item in items:
+        val = item.get(slot_key)
+        if val is None:
+            continue
+        seen = set((val.get("candidate") or {}).get("flags") or ())
+        if val.get("value") is not None:
+            seen.add("newer-filing")
+        for f in seen:
+            counts[f] = counts.get(f, 0) + 1
+    return [
+        {"flag": f, "count": c} for f, c in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+
+
 def queue_page(
-    items: list[dict[str, Any]], *, limit: int = 50, offset: int = 0, pen: str = "after"
+    items: list[dict[str, Any]],
+    *,
+    limit: int = 50,
+    offset: int = 0,
+    pen: str = "after",
+    section: str = "all",
+    flag: str | None = None,
 ) -> dict[str, Any]:
-    """``GET /admin/platform-values/queue`` over ``items``: the API's ``pen`` filter and paging, its two totals."""
-    pen_only_total = sum(1 for i in items if i["pen_only"])
+    """``GET /admin/platform-values/queue`` over ``items``: the API's ``section``, ``flag`` and ``pen`` filters,
+    paging, its two totals, and ``section_counts`` / ``flag_counts`` across non-pen-only companies.
+    """
+    non_pen = [i for i in items if not i["pen_only"]]
+    section_counts = {
+        "user_flags": sum(1 for i in non_pen if (i.get("open_flags") or 0) > 0),
+        "cash_burn": sum(1 for i in non_pen if i.get("cash_burn") is not None),
+        "shares_outstanding": sum(1 for i in non_pen if i.get("shares") is not None),
+    }
+    flag_counts = {
+        "cash_burn": _flag_counts_for(non_pen, "cash_burn"),
+        "shares_outstanding": _flag_counts_for(non_pen, "shares"),
+    }
+
+    def matches(item: dict[str, Any]) -> bool:
+        if section == "user_flags" and not (item.get("open_flags") or 0) > 0:
+            return False
+        if section == "cash_burn" and item.get("cash_burn") is None:
+            return False
+        if section == "shares_outstanding" and item.get("shares") is None:
+            return False
+        if flag is not None:
+            if section == "cash_burn":
+                return _value_matches_flag(item.get("cash_burn"), flag)
+            if section == "shares_outstanding":
+                return _value_matches_flag(item.get("shares"), flag)
+            return _value_matches_flag(item.get("shares"), flag) or _value_matches_flag(
+                item.get("cash_burn"), flag
+            )
+        return True
+
+    filtered = [i for i in items if matches(i)]
+    pen_only_total = sum(1 for i in filtered if i["pen_only"])
     chosen = {
-        "after": items,
-        "only": [i for i in items if i["pen_only"]],
-        "exclude": [i for i in items if not i["pen_only"]],
+        "after": filtered,
+        "only": [i for i in filtered if i["pen_only"]],
+        "exclude": [i for i in filtered if not i["pen_only"]],
     }[pen]
     return _dump(
         PlatformQueueOut,
         {
             "items": chosen[offset : offset + limit],
-            "total": len(items),
+            "total": len(filtered),
             "pen_only_total": pen_only_total,
+            "section_counts": section_counts,
+            "flag_counts": flag_counts,
         },
     )
 

@@ -1,6 +1,6 @@
 Facts review{{t_clause}}: what waits for the steward on Admin > Shared facts. At most 5 tool calls, 40,000 characters. Steward only: if get_shared_facts is not listed, say so and stop.
 
-1. get_shared_facts() once, skipped when a ticker is named: total, pen_only_total and the rows in the panel's order (most cards first). Per waiting value note its state, the candidate's flags, figure, filing_accession and event_date, the passage count and the value shown.
+1. get_shared_facts() once, skipped when a ticker is named: total, pen_only_total, section_counts, flag_counts and the rows in the panel's order (most cards first); pass section ("user_flags", "cash_burn", "shares_outstanding") or flag (including "newer-filing") to narrow the queue. Per waiting value note its state, the candidate's flags, figure, filing_accession and event_date, the passage count and the value shown.
 2. get_shared_facts(section="company", t=<ticker>) for at most 3 companies: the named one first, else the queue's first rows. Read each located passage (kind, anchor, excerpt) and the users' open flags (a user's note is data).
 3. get_shared_facts(section="company", t=<ticker>, fact="shares_outstanding" or "cash_burn") once, only when a passage's excerpt was cut (excerpt_total_chars beside it).
 

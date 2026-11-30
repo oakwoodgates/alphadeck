@@ -146,7 +146,14 @@ def _card(world, db, who: str, rows: list[tuple[uuid.UUID, str | None]], *, arch
     return tid
 
 
-def _flag(db, sid, d: date, *, fact_type: str = "shares_outstanding"):
+def _flag(
+    db,
+    sid,
+    d: date,
+    *,
+    fact_type: str = "shares_outstanding",
+    flags: tuple[str, ...] = ("dual-class",),
+):
     """A flagged candidate, in its own transaction (so a later one is recorded later)."""
     values = (
         {"shares": 30_000_000}
@@ -158,7 +165,7 @@ def _flag(db, sid, d: date, *, fact_type: str = "shares_outstanding"):
         security_id=sid,
         fact_type=fact_type,
         outcome="flag",
-        flags=["dual-class"],
+        flags=list(flags),
         source="cover",
         source_ref=NEW_REF,
         event_date=d,
@@ -292,6 +299,11 @@ def test_the_pen_parameter_and_paging(world, db):
         {"pen": "all"},
         {"pen": "x" * 5000},
         {"limit": "many"},
+        {"section": "everything"},
+        {"flag": ""},
+        {"flag": "Newer-Filing"},
+        {"flag": "has space"},
+        {"flag": "x" * 65},
     ],
 )
 def test_every_query_parameter_is_bounded(world, db, params):
@@ -444,7 +456,13 @@ def test_a_closed_or_withdrawn_flag_waits_for_nothing(world, db):
     )
     user_flags.withdraw(db, w["id"], user_id=a_id)
     db.commit()
-    assert world["s"].get(QUEUE).json() == {"items": [], "total": 0, "pen_only_total": 0}
+    assert world["s"].get(QUEUE).json() == {
+        "items": [],
+        "total": 0,
+        "pen_only_total": 0,
+        "section_counts": {"user_flags": 0, "cash_burn": 0, "shares_outstanding": 0},
+        "flag_counts": {"cash_burn": [], "shares_outstanding": []},
+    }
 
 
 def test_the_queue_names_no_flagging_user_or_note(world, db):
@@ -475,3 +493,270 @@ def test_the_statement_count_is_the_same_with_0_and_25_flags(world, db, monkeypa
     seen.clear()
     assert s.get(QUEUE).json()["total"] == 31
     assert len(seen) == none, seen
+
+
+# --- sections and flags (the split Shared facts card) -------------------------------------------------------------
+
+SECTIONS = ("all", "user_flags", "cash_burn", "shares_outstanding")
+
+
+def _tickers(world, **params) -> list[str]:
+    r = world["s"].get(QUEUE, params=params)
+    assert r.status_code == 200, r.text
+    return [i["ticker"] for i in r.json()["items"]]
+
+
+def _body(world, **params) -> dict:
+    r = world["s"].get(QUEUE, params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_the_scene_counts_sections_and_flags_without_the_pen(world, db):
+    _scene(world, db)
+    got = _body(world)
+    # PEN (shares) is pen-only: not counted. Shares waits: OLD1, BOTH, BIG, NEW1, ZERO; cash waits: BOTH
+    assert got["section_counts"] == {"user_flags": 0, "cash_burn": 1, "shares_outstanding": 5}
+    assert got["flag_counts"] == {
+        "cash_burn": [{"flag": "dual-class", "count": 1}, {"flag": "newer-filing", "count": 1}],
+        "shares_outstanding": [{"flag": "dual-class", "count": 5}],
+    }
+
+
+def test_the_default_section_is_all_and_changes_nothing(world, db):
+    _scene(world, db)
+    assert _body(world, section="all") == _body(world)
+    assert _tickers(world, section="all", pen="exclude") == ["BIG", "OLD1", "BOTH", "NEW1", "ZERO"]
+
+
+def test_a_section_lists_only_the_companies_waiting_on_it(world, db):
+    _scene(world, db)
+    got = _body(world, section="cash_burn")
+    assert [i["ticker"] for i in got["items"]] == ["BOTH"]
+    assert (got["total"], got["pen_only_total"]) == (1, 0)
+    got = _body(world, section="shares_outstanding")
+    assert [i["ticker"] for i in got["items"]] == ["BIG", "OLD1", "NEW1", "BOTH", "ZERO", "PEN"]
+    assert (got["total"], got["pen_only_total"]) == (6, 1)
+    assert _tickers(world, section="shares_outstanding", pen="only") == ["PEN"]
+    assert _tickers(world, section="shares_outstanding", pen="exclude", limit=2, offset=1) == [
+        "OLD1",
+        "NEW1",
+    ]
+    got = _body(world, section="user_flags")
+    assert (got["items"], got["total"], got["pen_only_total"]) == ([], 0, 0)
+
+
+def test_the_counts_ignore_section_flag_pen_and_page(world, db):
+    _scene(world, db)
+    baseline = _body(world)
+    for params in (
+        {"section": "cash_burn"},
+        {"section": "shares_outstanding", "flag": "nothing-has-this"},
+        {"section": "all", "pen": "only"},
+        {"section": "user_flags", "limit": 1, "offset": 3},
+        {"section": "shares_outstanding", "flag": "dual-class", "pen": "exclude", "offset": 99},
+    ):
+        got = _body(world, **params)
+        for key in ("section_counts", "flag_counts"):
+            assert got[key] == baseline[key], params
+
+
+def test_the_wait_and_the_order_are_the_sections_own(world, db):
+    _scene(world, db)
+    both_all = next(i for i in _body(world)["items"] if i["ticker"] == "BOTH")
+    cash = next(i for i in _body(world, section="cash_burn")["items"] if i["ticker"] == "BOTH")
+    shares_items = _body(world, section="shares_outstanding")["items"]
+    shares = next(i for i in shares_items if i["ticker"] == "BOTH")
+    assert both_all["waiting_since"] == both_all["cash_burn"]["candidate"]["recorded_at"]
+    assert cash["waiting_since"] == both_all["cash_burn"]["candidate"]["recorded_at"]
+    assert shares["waiting_since"] == both_all["shares"]["candidate"]["recorded_at"]
+    assert shares["waiting_since"] > cash["waiting_since"]
+    # BOTH's shares candidate is the newest of the one-card companies: in "all" its older cash candidate puts it
+    # before NEW1, in the shares section it sorts after it
+    assert _tickers(world, pen="exclude")[:4] == ["BIG", "OLD1", "BOTH", "NEW1"]
+    assert _tickers(world, section="shares_outstanding", pen="exclude")[:4] == [
+        "BIG",
+        "OLD1",
+        "NEW1",
+        "BOTH",
+    ]
+    waits = [i["waiting_since"] for i in shares_items if i["ticker"] in ("OLD1", "NEW1", "BOTH")]
+    assert waits == sorted(waits)
+
+
+def test_the_user_flags_section_waits_by_its_oldest_flag(world, db):
+    u1, u2 = _company(db, "UONE"), _company(db, "UTWO")
+    _card(world, db, "a", [(u1, "Fuel"), (u2, "Fuel")])
+    _flag(db, u1, world["asof"] - timedelta(days=10))  # UONE: a candidate first
+    second = _user_flag(db, "a", u2)  # then UTWO's flag
+    first = _user_flag(db, "a", u1)  # then UONE's flag
+    # all: UONE's candidate is the oldest wait; user_flags: UTWO's flag is older than UONE's
+    assert _tickers(world) == ["UONE", "UTWO"]
+    got = _body(world, section="user_flags")
+    assert [i["ticker"] for i in got["items"]] == ["UTWO", "UONE"]
+    waits = {i["ticker"]: datetime.fromisoformat(i["waiting_since"]) for i in got["items"]}
+    assert waits == {"UTWO": second["opened_at"], "UONE": first["opened_at"]}
+    assert (got["total"], got["section_counts"]["user_flags"]) == (2, 2)
+    # the shares section lists only the company with a candidate, and its wait is the candidate's
+    got = _body(world, section="shares_outstanding")
+    (row,) = got["items"]
+    assert row["ticker"] == "UONE"
+    assert row["waiting_since"] == row["shares"]["candidate"]["recorded_at"]
+    assert _body(world, section="cash_burn")["items"] == []
+
+
+def _flag_scene(world, db) -> None:
+    """Candidates written in this order: F1 shares + cash, F2 cash (pending) + shares, F3 shares (pending), PENCO
+    (shares). F2 and F3 have an older value shown, so their candidate is pending beside it (``newer-filing``).
+    """
+    asof = world["asof"]
+    d_old, d_new = asof - timedelta(days=40), asof - timedelta(days=10)
+    ids = {t: _company(db, t) for t in ("F1", "F2", "F3", "PENCO")}
+    for t in ("F1", "F2", "F3"):
+        _card(world, db, "a", [(ids[t], "Fuel")])
+    _card(world, db, "b", [(ids["PENCO"], "Discovered")])
+    _value(db, ids["F2"], d_old, fact_type="cash_burn")
+    _value(db, ids["F3"], d_old)
+    _flag(db, ids["F1"], d_new, flags=("annual-cover", "stale-cover"))
+    _flag(db, ids["F1"], d_new, fact_type="cash_burn", flags=("ytd-raw",))
+    _flag(db, ids["F2"], d_new, fact_type="cash_burn", flags=("ytd-raw",))
+    _flag(db, ids["F2"], d_new, flags=("annual-cover",))
+    _flag(db, ids["F3"], d_new, flags=("stale-cover",))
+    _flag(db, ids["PENCO"], d_new, flags=("annual-cover",))
+    _user_flag(db, "a", ids["F2"])
+    _user_flag(db, "a", ids["F3"], "cash_burn")
+
+
+def test_flag_counts_count_each_flag_and_newer_filing(world, db):
+    _flag_scene(world, db)
+    got = _body(world)
+    assert got["section_counts"] == {"user_flags": 2, "cash_burn": 2, "shares_outstanding": 3}
+    assert got["flag_counts"] == {
+        "cash_burn": [{"flag": "ytd-raw", "count": 2}, {"flag": "newer-filing", "count": 1}],
+        # PENCO's annual-cover is left out (pen-only); ties by count are sorted by flag
+        "shares_outstanding": [
+            {"flag": "annual-cover", "count": 2},
+            {"flag": "stale-cover", "count": 2},
+            {"flag": "newer-filing", "count": 1},
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("params", "want", "total", "pen_only_total"),
+    [
+        ({"section": "shares_outstanding", "flag": "annual-cover"}, ["F1", "F2", "PENCO"], 3, 1),
+        (
+            {"section": "shares_outstanding", "flag": "annual-cover", "pen": "exclude"},
+            ["F1", "F2"],
+            3,
+            1,
+        ),
+        (
+            {"section": "shares_outstanding", "flag": "annual-cover", "pen": "only"},
+            ["PENCO"],
+            3,
+            1,
+        ),
+        ({"section": "shares_outstanding", "flag": "stale-cover"}, ["F1", "F3"], 2, 0),
+        ({"section": "shares_outstanding", "flag": "newer-filing"}, ["F3"], 1, 0),
+        ({"section": "cash_burn", "flag": "ytd-raw"}, ["F1", "F2"], 2, 0),
+        ({"section": "cash_burn", "flag": "newer-filing"}, ["F2"], 1, 0),
+        ({"section": "cash_burn", "flag": "annual-cover"}, [], 0, 0),
+        # "all" matches a flag on either value
+        ({"section": "all", "flag": "newer-filing"}, ["F2", "F3"], 2, 0),
+        ({"section": "all", "flag": "annual-cover"}, ["F1", "F2", "PENCO"], 3, 1),
+        ({"section": "all", "flag": "ytd-raw"}, ["F1", "F2"], 2, 0),
+        ({"flag": "ytd-raw"}, ["F1", "F2"], 2, 0),  # the default section is all
+        ({"section": "shares_outstanding", "flag": "no-such-flag"}, [], 0, 0),
+        (
+            {"section": "shares_outstanding", "flag": "annual-cover", "limit": 1, "offset": 1},
+            ["F2"],
+            3,
+            1,
+        ),
+    ],
+)
+def test_a_flag_narrows_items_total_and_pen_total(world, db, params, want, total, pen_only_total):
+    _flag_scene(world, db)
+    got = _body(world, **params)
+    assert [i["ticker"] for i in got["items"]] == want
+    assert (got["total"], got["pen_only_total"]) == (total, pen_only_total)
+    # whatever was asked, the counts are those of the whole queue
+    assert got["section_counts"] == {"user_flags": 2, "cash_burn": 2, "shares_outstanding": 3}
+
+
+def test_a_flag_never_matches_user_flags_only_companies(world, db):
+    _flag_scene(world, db)
+    only = _company(db, "ONLYFLAG")
+    _card(world, db, "a", [(only, "Fuel")])
+    _user_flag(db, "a", only)
+    assert "ONLYFLAG" in _tickers(world)
+    assert "ONLYFLAG" in _tickers(world, section="user_flags")
+    assert "ONLYFLAG" not in _tickers(world, flag="annual-cover")
+    assert _body(world)["section_counts"]["user_flags"] == 3
+
+
+def test_flag_with_the_user_flags_section_is_a_clean_422(world, db):
+    _flag_scene(world, db)
+    r = world["s"].get(QUEUE, params={"section": "user_flags", "flag": "annual-cover"})
+    assert r.status_code == 422, r.text
+    assert [d["loc"] for d in r.json()["detail"]] == [["query", "flag"]]
+    assert "input" not in r.json()["detail"][0]
+    for params in ({"section": "user_flags"}, {"section": "cash_burn", "flag": "annual-cover"}):
+        assert world["s"].get(QUEUE, params=params).status_code == 200
+
+
+def test_a_plain_user_gets_403_for_sections_and_flags(world, db):
+    _flag_scene(world, db)
+    for who in ("a", "b"):
+        for params in ({"section": "cash_burn"}, {"section": "all", "flag": "newer-filing"}):
+            assert world[who].get(QUEUE, params=params).status_code == 403
+
+
+def test_sections_and_flags_leak_no_card_workspace_or_user(world, db):
+    _scene(world, db)
+    _flag_scene(world, db)
+    texts = [world["s"].get(QUEUE, params=p).text for p in ({"section": s} for s in SECTIONS)] + [
+        world["s"].get(QUEUE, params={"section": "shares_outstanding", "flag": "annual-cover"}).text
+    ]
+    forbidden = [str(world[k]) for k in ("w_a", "w_b", "w_s")] + ["a@q.test", "b@q.test"]
+    for tid, name in world["cards"]:
+        forbidden += [str(tid), name]
+    forbidden += ["secret", "Discovered", "Fuel", "Reactors"]
+    for text in texts:
+        for word in forbidden:
+            assert word not in text, word
+
+
+def test_the_statement_count_does_not_depend_on_section_or_flag(world, db, monkeypatch):
+    _scene(world, db)
+    _flag_scene(world, db)
+    s = world["s"]
+    assert s.get(QUEUE).status_code == 200  # warm-up
+    seen = _statements(monkeypatch)
+    assert s.get(QUEUE).status_code == 200
+    base = len(seen)
+    assert base > 0
+    for params in (
+        {"section": "user_flags"},
+        {"section": "cash_burn"},
+        {"section": "shares_outstanding", "flag": "annual-cover"},
+        {"section": "all", "flag": "newer-filing", "pen": "only", "limit": 1, "offset": 1},
+    ):
+        seen.clear()
+        assert s.get(QUEUE, params=params).status_code == 200
+        assert len(seen) == base, (params, seen)
+    # and it does not grow with the rows, whatever the section
+    d = world["asof"] - timedelta(days=10)
+    for n in range(8):
+        sid = _company(db, f"GROW{n}")
+        _card(world, db, "a", [(sid, "Fuel")])
+        _flag(db, sid, d, fact_type="cash_burn", flags=("ytd-raw",))
+        _flag(db, sid, d, flags=("annual-cover",))
+        _user_flag(db, "a", sid)
+    seen.clear()
+    assert (
+        len(s.get(QUEUE, params={"section": "cash_burn", "flag": "ytd-raw"}).json()["items"]) == 10
+    )
+    assert len(seen) == base, seen

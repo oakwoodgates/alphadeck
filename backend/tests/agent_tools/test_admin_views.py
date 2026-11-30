@@ -1066,9 +1066,27 @@ def test_the_default_shared_facts_reply_is_the_queue_in_the_apis_order():
     api = FakeApi()
     reply = ok(api, "get_shared_facts")
     assert reply["asof"] is None and reply["source"] == "live" and reply["pen"] == "after"
+    assert "section" not in reply and "flag" not in reply
     assert reply["total"] == 6 and reply["pen_only_total"] == 2
+    assert reply["section_counts"] == {"user_flags": 1, "cash_burn": 2, "shares_outstanding": 3}
+    assert reply["flag_counts"] == {
+        "cash_burn": [
+            {"flag": "stale_share_count", "count": 2},
+            {"flag": "newer-filing", "count": 1},
+        ],
+        "shares_outstanding": [
+            {"flag": "stale_share_count", "count": 3},
+            {"flag": "newer-filing", "count": 1},
+        ],
+    }
     assert [r["ticker"] for r in reply["items"]] == [f"TK0{k}" for k in range(1, 7)]
-    assert reply["sections"] == {"company": "t"} and reply["next_cursor"] is None
+    assert reply["sections"] == {
+        "user_flags": None,
+        "cash_burn": None,
+        "shares_outstanding": None,
+        "company": "t",
+    }
+    assert reply["next_cursor"] is None
     assert api.requests[0][1:] == (
         "/admin/platform-values/queue",
         {"limit": "25", "offset": "0", "pen": "after"},
@@ -1276,14 +1294,30 @@ def test_an_unknown_ticker_on_the_company_page_is_unknown_ticker():
     "args,needle",
     [
         ({"t": "TK01"}, "t narrows section=company only."),
+        ({"section": "cash_burn", "t": "TK01"}, "t narrows section=company only."),
         ({"fact": "cash_burn"}, "fact narrows section=company only."),
+        ({"section": "user_flags", "fact": "cash_burn"}, "fact narrows section=company only."),
         (
             {"section": "company"},
             "section=company of `get_shared_facts` needs t (a company's ticker).",
         ),
-        ({"section": "bogus"}, "Unknown section 'bogus'; `get_shared_facts` has: company."),
+        (
+            {"section": "bogus"},
+            "Unknown section 'bogus'; `get_shared_facts` has: user_flags, cash_burn, shares_outstanding, company.",
+        ),
         ({"pen": "sideways"}, "pen must be one of: after, only, exclude."),
         ({"section": "company", "t": "TK01", "pen": "only"}, "pen narrows the queue"),
+        ({"section": "company", "t": "TK01", "flag": "dual-class"}, "flag narrows the queue"),
+        (
+            {"section": "user_flags", "flag": "dual-class"},
+            "flag cannot be combined with section=user_flags.",
+        ),
+        (
+            {"flag": "Bad_Flag"},
+            "flag must be a slug of lowercase letters, digits and hyphens",
+        ),
+        ({"flag": ""}, "flag must be a slug of lowercase letters, digits and hyphens"),
+        ({"flag": "a" * 65}, "String should have at most 64 characters"),
         (
             {"section": "company", "t": "TK01", "fact": "revenue_mix"},
             "fact must be one of: shares_outstanding, cash_burn.",
@@ -1295,6 +1329,148 @@ def test_a_bad_get_shared_facts_call_is_rejected_before_any_request(args, needle
     body = failed(api, "get_shared_facts", **args)
     assert body["code"] == "invalid_arguments" and needle in body["message"]
     assert api.requests == []
+
+
+def _flagged_queue() -> list[dict]:
+    """Synthetic queue with distinct per-section flags, newer-filing, user flags, and pen-only rows."""
+    return [
+        afx.queue_item(
+            1,
+            cards=4,
+            shares=True,
+            cash=True,
+            flags=("dual-class", "stale-cover"),
+        ),  # shares + cash both have dual-class & stale-cover
+        afx.queue_item(
+            2,
+            cards=3,
+            shares=True,
+            cash=False,
+            shown=True,
+            flags=("ads-ratio-unread",),
+        ),  # shares only, newer-filing + ads-ratio-unread
+        afx.queue_item(
+            3,
+            cards=2,
+            shares=False,
+            cash=True,
+            shown=True,
+            flags=("negative-burn",),
+        ),  # cash only, newer-filing + negative-burn
+        afx.queue_item(
+            4,
+            cards=1,
+            shares=False,
+            cash=False,
+            open_flags=2,
+        ),  # user_flags only
+        afx.queue_item(
+            5,
+            pen_only=True,
+            shares=True,
+            cash=True,
+            flags=("dual-class",),
+        ),  # pen-only: never counted in section_counts / flag_counts
+    ]
+
+
+@pytest.mark.parametrize(
+    "section,tickers,total,pen_only",
+    [
+        ("user_flags", ["TK04"], 1, 0),
+        ("cash_burn", ["TK01", "TK03", "TK05"], 3, 1),
+        ("shares_outstanding", ["TK01", "TK02", "TK05"], 3, 1),
+    ],
+)
+def test_queue_sections_narrow_the_queue_and_keep_whole_section_and_flag_counts(
+    section, tickers, total, pen_only
+):
+    items = _flagged_queue()
+    api = FakeApi(queue=items)
+    reply = ok(api, "get_shared_facts", section=section)
+    assert reply["section"] == section and "flag" not in reply
+    assert reply["pen"] == "after"
+    assert [r["ticker"] for r in reply["items"]] == tickers
+    assert reply["total"] == total and reply["pen_only_total"] == pen_only
+    # section_counts and flag_counts always count non-pen-only companies across the whole queue
+    assert reply["section_counts"] == {"user_flags": 1, "cash_burn": 2, "shares_outstanding": 2}
+    assert reply["flag_counts"] == {
+        "cash_burn": [
+            {"flag": "dual-class", "count": 1},
+            {"flag": "negative-burn", "count": 1},
+            {"flag": "newer-filing", "count": 1},
+            {"flag": "stale-cover", "count": 1},
+        ],
+        "shares_outstanding": [
+            {"flag": "ads-ratio-unread", "count": 1},
+            {"flag": "dual-class", "count": 1},
+            {"flag": "newer-filing", "count": 1},
+            {"flag": "stale-cover", "count": 1},
+        ],
+    }
+    assert api.requests[0][1:] == (
+        "/admin/platform-values/queue",
+        {"limit": "25", "offset": "0", "pen": "after", "section": section},
+    )
+
+
+@pytest.mark.parametrize(
+    "section,pen,tickers",
+    [
+        ("cash_burn", "exclude", ["TK01", "TK03"]),
+        ("cash_burn", "only", ["TK05"]),
+        ("shares_outstanding", "exclude", ["TK01", "TK02"]),
+        ("user_flags", "only", []),
+    ],
+)
+def test_pen_works_on_all_queue_sections(section, pen, tickers):
+    api = FakeApi(queue=_flagged_queue())
+    reply = ok(api, "get_shared_facts", section=section, pen=pen)
+    assert reply["section"] == section and reply["pen"] == pen
+    assert [r["ticker"] for r in reply["items"]] == tickers
+    assert api.requests[0][2]["section"] == section and api.requests[0][2]["pen"] == pen
+
+
+@pytest.mark.parametrize(
+    "args,tickers,total,pen_only",
+    [
+        ({"flag": "dual-class"}, ["TK01", "TK05"], 2, 1),
+        ({"flag": "newer-filing"}, ["TK02", "TK03"], 2, 0),
+        ({"section": "shares_outstanding", "flag": "newer-filing"}, ["TK02"], 1, 0),
+        ({"section": "cash_burn", "flag": "newer-filing"}, ["TK03"], 1, 0),
+        ({"section": "cash_burn", "flag": "ads-ratio-unread"}, [], 0, 0),
+        ({"section": "shares_outstanding", "flag": "ads-ratio-unread"}, ["TK02"], 1, 0),
+    ],
+)
+def test_flag_filtering_and_newer_filing_pass_through_and_filter(args, tickers, total, pen_only):
+    api = FakeApi(queue=_flagged_queue())
+    reply = ok(api, "get_shared_facts", **args)
+    assert reply["flag"] == args["flag"]
+    assert reply.get("section") == args.get("section")
+    assert [r["ticker"] for r in reply["items"]] == tickers
+    assert reply["total"] == total and reply["pen_only_total"] == pen_only
+    assert reply["section_counts"] == {"user_flags": 1, "cash_burn": 2, "shares_outstanding": 2}
+    sent = api.requests[0][2]
+    assert sent["flag"] == args["flag"]
+    if "section" in args:
+        assert sent["section"] == args["section"]
+    else:
+        assert "section" not in sent
+
+
+def test_queue_view_keeps_backward_compatibility_when_counts_are_absent():
+    from agent_tools.views.admin import shared_facts as sf
+    from agent_tools.views.research.common import ResearchRequest, ViewError
+
+    minimal_payload = {"items": afx.queue_items(2, 0), "total": 2, "pen_only_total": 0}
+    reply = sf.view(minimal_payload, ResearchRequest())
+    assert "section_counts" not in reply and "flag_counts" not in reply
+    assert "section" not in reply and "flag" not in reply
+    assert reply["total"] == 2 and len(reply["items"]) == 2
+    with pytest.raises(ViewError, match="flag cannot be combined with section=user_flags"):
+        sf.view(minimal_payload, ResearchRequest(section="user_flags", flag="dual-class"))
+    with pytest.raises(ViewError, match="flag narrows the queue"):
+        sf.view(minimal_payload, ResearchRequest(section="company", t="TK01", flag="dual-class"))
 
 
 # --- get_insider_holds ---------------------------------------------------------------------------------------------

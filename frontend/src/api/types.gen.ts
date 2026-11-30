@@ -3138,9 +3138,14 @@ export interface paths {
          *     many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen last,
          *     then most cards first, then the longest wait first (the oldest waiting candidate or open user flag). ``pen``:
          *     ``after`` (default) lists the pen-only companies after the rest, ``only`` lists only them, ``exclude`` leaves
-         *     them out. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and
-         *     ``pen_only_total`` count every company waiting, whatever the page. **422** a parameter out of bounds.
-         *     Read-only.
+         *     them out. ``section``: ``all`` (default) every company, or only those waiting on ``user_flags``, ``cash_burn``
+         *     or ``shares_outstanding``; a company waiting on two sections is in both, and its ``waiting_since`` (and the
+         *     wait that orders it) is that section's own. ``flag``: only the companies whose waiting value in the section
+         *     carries that flag slug (``newer-filing`` = a newer filing waits beside the value shown); not with
+         *     ``user_flags``. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and
+         *     ``pen_only_total`` count every company in the section and flag, whatever the page and ``pen``.
+         *     ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the whole queue. **422** a
+         *     parameter out of bounds, or ``flag`` with ``section=user_flags``. Read-only.
          */
         get: operations["list_queue_admin_platform_values_queue_get"];
         put?: never;
@@ -19604,6 +19609,28 @@ export interface components {
             note?: string | null;
         };
         /**
+         * PlatformQueueFlagCountOut
+         * @description One flag slug and how many companies wait with it (``newer-filing`` = a newer filing waits beside the value
+         *     shown).
+         */
+        PlatformQueueFlagCountOut: {
+            /** Flag */
+            flag: string;
+            /** Count */
+            count: number;
+        };
+        /**
+         * PlatformQueueFlagCountsOut
+         * @description Per waiting value, each flag slug of its waiting candidates and how many companies carry it, most first, then
+         *     by slug.
+         */
+        PlatformQueueFlagCountsOut: {
+            /** Cash Burn */
+            cash_burn?: components["schemas"]["PlatformQueueFlagCountOut"][];
+            /** Shares Outstanding */
+            shares_outstanding?: components["schemas"]["PlatformQueueFlagCountOut"][];
+        };
+        /**
          * PlatformQueueItemOut
          * @description One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every
          *     workspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``
@@ -19648,7 +19675,9 @@ export interface components {
          * PlatformQueueOut
          * @description The steward's queue page: ``items`` in queue order (pen-only last, then most cards, then the longest wait,
          *     then the id); ``total`` every company waiting and ``pen_only_total`` the pen-only ones, whatever the page and
-         *     ``pen``.
+         *     ``pen`` (both follow the requested ``section`` and ``flag``, and each item's ``waiting_since`` is that
+         *     section's wait). ``section_counts`` and ``flag_counts`` always count the companies NOT only in a Discovered pen
+         *     across the whole queue, whatever the section, flag, pen and page asked for.
          */
         PlatformQueueOut: {
             /** Items */
@@ -19663,6 +19692,29 @@ export interface components {
              * @default 0
              */
             pen_only_total: number;
+            section_counts?: components["schemas"]["PlatformQueueSectionCountsOut"];
+            flag_counts?: components["schemas"]["PlatformQueueFlagCountsOut"];
+        };
+        /**
+         * PlatformQueueSectionCountsOut
+         * @description Companies waiting per section (a company waiting on two sections counts in both).
+         */
+        PlatformQueueSectionCountsOut: {
+            /**
+             * User Flags
+             * @default 0
+             */
+            user_flags: number;
+            /**
+             * Cash Burn
+             * @default 0
+             */
+            cash_burn: number;
+            /**
+             * Shares Outstanding
+             * @default 0
+             */
+            shares_outstanding: number;
         };
         /**
          * PlatformQueueValueOut
@@ -29067,6 +29119,8 @@ export interface operations {
                 limit?: number;
                 offset?: number;
                 pen?: "after" | "only" | "exclude";
+                section?: "all" | "user_flags" | "cash_burn" | "shares_outstanding";
+                flag?: string | null;
             };
             header?: never;
             path?: never;

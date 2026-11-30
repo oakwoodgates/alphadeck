@@ -6,21 +6,44 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SharedFacts } from "../SharedFacts";
 import type { AdminTab } from "../tabs";
 
-// The Shared facts card over a mocked queue read: quiet when nothing waits (one calm line, no list), loud only for
-// the companies that need the steward, Discovered-pen-only rows folded behind a count (and not even asked for until
-// opened), the server's order kept, fifty to a page shown twenty-five at a time, a row opens the company page, and
-// nothing on the card writes.
+// The Shared facts card over a mocked queue read: quiet when nothing waits (one calm line, no list), loud only in the
+// card title for the unique count of companies needing the steward (#7), stacked sections (User flags, Cash and burn,
+// Share count) rendered only when non-empty with plain-color headers, reversible server-side flag filter pills
+// (WB#1 / WB#3), cleaned-up section copy without redundant prefixes, Discovered-pen-only rows folded behind a count
+// (not asked for until opened, keeping prefixes in the mixed pen list), independent paging per section (50 to a page,
+// 25 at a time), a row opens the company page, and nothing on the card writes.
+
+interface QueueCall {
+  offset: number;
+  pen: string;
+  enabled: boolean;
+  section: string;
+  flag: string | null;
+}
 
 const h = vi.hoisted(() => ({
-  calls: [] as { offset: number; pen: string; enabled: boolean }[],
-  pages: (() => ({ data: undefined })) as (offset: number, pen: string) => Record<string, unknown>,
+  calls: [] as QueueCall[],
+  pages: (() => ({ data: undefined })) as (
+    offset: number,
+    pen: string,
+    section: string,
+    flag: string | null,
+  ) => Record<string, unknown>,
   writes: vi.fn(),
 }));
 
 vi.mock("../../api/hooks", () => ({
-  usePlatformQueue: (offset: number, pen: string, enabled = true) => {
-    h.calls.push({ offset, pen, enabled });
-    return enabled ? h.pages(offset, pen) : { data: undefined, isLoading: false, isError: false, error: null };
+  usePlatformQueue: (
+    offset: number,
+    pen: string,
+    enabled = true,
+    section = "all",
+    flag: string | null = null,
+  ) => {
+    h.calls.push({ offset, pen, enabled, section, flag });
+    return enabled
+      ? h.pages(offset, pen, section, flag)
+      : { data: undefined, isLoading: false, isError: false, error: null };
   },
   useResolveSecurities: () => ({ data: undefined, isFetching: false, isError: false, error: null }),
   useApproveCandidate: h.writes,
@@ -57,11 +80,55 @@ const row = (n: number, over: Record<string, unknown> = {}) => ({
     value: null,
   },
   cash_burn: null,
+  open_flags: 0,
   ...over,
 });
 
-const page = (items: unknown[], total: number, penOnly: number) => ({
-  data: { items, total, pen_only_total: penOnly },
+const cashRow = (n: number, over: Record<string, unknown> = {}, candOver: Record<string, unknown> = {}) =>
+  row(n, {
+    shares: null,
+    cash_burn: {
+      state: "awaiting_steward",
+      candidate: cand({
+        fact_type: "cash_burn",
+        cash_usd: 54460036,
+        quarterly_burn_usd: 32278872,
+        event_date: "2026-09-30",
+        flags: ["ytd-raw"],
+        ...candOver,
+      }),
+      value: null,
+    },
+    ...over,
+  });
+
+interface SectionCounts {
+  user_flags: number;
+  cash_burn: number;
+  shares_outstanding: number;
+}
+interface FlagCounts {
+  cash_burn: { flag: string; count: number }[];
+  shares_outstanding: { flag: string; count: number }[];
+}
+
+const ZERO_SECTIONS: SectionCounts = { user_flags: 0, cash_burn: 0, shares_outstanding: 0 };
+const ZERO_FLAGS: FlagCounts = { cash_burn: [], shares_outstanding: [] };
+
+const page = (
+  items: unknown[],
+  total: number,
+  penOnly: number,
+  sectionCounts: Partial<SectionCounts> = {},
+  flagCounts: Partial<FlagCounts> = {},
+) => ({
+  data: {
+    items,
+    total,
+    pen_only_total: penOnly,
+    section_counts: { ...ZERO_SECTIONS, ...sectionCounts },
+    flag_counts: { ...ZERO_FLAGS, ...flagCounts },
+  },
   isLoading: false,
   isError: false,
   isFetching: false,
@@ -94,13 +161,15 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("SharedFacts: nothing waiting", () => {
-  it("shows the search and one calm line, no list and no toggle", () => {
+  it("shows the search and one calm line, no sections, no list and no toggle", () => {
     renderCard();
     expect(screen.getByTestId("adm-shared-facts")).toBeInTheDocument();
     expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
     const line = screen.getByText("Nothing awaits you");
     expect(line.className).not.toMatch(/loud/);
-    expect(screen.queryByRole("list", { name: /await/i })).toBeNull();
+    expect(screen.queryByTestId("sf-section-user-flags")).toBeNull();
+    expect(screen.queryByTestId("sf-section-cash-burn")).toBeNull();
+    expect(screen.queryByTestId("sf-section-shares")).toBeNull();
     expect(screen.queryByTestId("sf-queue")).toBeNull();
     expect(screen.queryByTestId("sf-pen-toggle")).toBeNull();
   });
@@ -112,135 +181,347 @@ describe("SharedFacts: nothing waiting", () => {
   });
 });
 
-describe("SharedFacts: rows waiting", () => {
+describe("SharedFacts: stacked sections and cleaned-up copy", () => {
   beforeEach(() => {
-    h.pages = (offset, pen) =>
-      pen === "exclude"
-        ? page(
-            [
-              row(2, { cards: 3 }),
-              row(1, {
-                cards: 0,
-                shares: null,
-                cash_burn: {
-                  state: "from_filing",
-                  candidate: cand({ fact_type: "cash_burn", event_date: "2026-09-30" }),
-                  value: { cash_usd: 1000000, quarterly_burn_usd: 100000 },
-                },
-              }),
-            ],
-            5,
-            3,
-          )
-        : EMPTY_PEN;
+    const sc = { user_flags: 0, cash_burn: 1, shares_outstanding: 1 };
+    const fc = {
+      cash_burn: [{ flag: "newer-filing", count: 1 }],
+      shares_outstanding: [{ flag: "stale-cover", count: 1 }],
+    };
+    const sharesItem = row(2, { cards: 3 });
+    const cashItem = row(1, {
+      cards: 0,
+      shares: null,
+      waiting_since: "2026-11-10T00:00:00Z",
+      cash_burn: {
+        state: "from_filing",
+        candidate: cand({ fact_type: "cash_burn", event_date: "2026-09-30", flags: ["possible-one-time"] }),
+        value: { cash_usd: 1000000, quarterly_burn_usd: 100000 },
+      },
+    });
+    h.pages = (_offset, pen, section) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      if (section === "cash_burn") return page([cashItem], 1, 0, sc, fc);
+      if (section === "shares_outstanding") return page([sharesItem], 1, 0, sc, fc);
+      return page([sharesItem, cashItem], 5, 3, sc, fc);
+    };
   });
 
-  it("a loud count, then the rows in the server's order with ticker, name, cards, what waits and how long", () => {
+  it("keeps one loud count in the card title and renders only non-empty sections in order with plain headers", () => {
     renderCard();
-    // the count is loud in the card title only, its words on hover; no loud line repeats it over the queue
+    const card = screen.getByTestId("adm-shared-facts");
     const count = screen.getByTestId("sf-count");
     expect(count).toHaveTextContent("2 owed");
     expect(count.className).toMatch(/loud/);
     expect(count.closest(".adm-h")).not.toBeNull();
     expect(count).toHaveAttribute("title", "2 companies await you");
+    // strictly one .adm-loud on the whole card (#7)
+    expect(card.querySelectorAll(".adm-loud")).toHaveLength(1);
+
+    // User flags is 0 -> absent; Cash and burn precedes Share count
+    expect(screen.queryByTestId("sf-section-user-flags")).toBeNull();
+    const cashSec = screen.getByTestId("sf-section-cash-burn");
+    const sharesSec = screen.getByTestId("sf-section-shares");
+    expect(cashSec.compareDocumentPosition(sharesSec) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Cash and burn row: no "cash and burn: " prefix; newer filing appends its flags
+    const cashRowEl = within(cashSec).getByTestId("sf-row");
+    expect(cashRowEl).toHaveTextContent("T1");
+    expect(cashRowEl).toHaveTextContent("on 0 cards");
+    expect(cashRowEl).toHaveTextContent(
+      "a newer filing (2026-09-30) waits beside the value shown, flagged possible-one-time",
+    );
+    expect(cashRowEl).not.toHaveTextContent("cash and burn:");
+    expect(cashRowEl).toHaveTextContent("waiting 5 days");
+
+    // Share count row: no "share count: " prefix
+    const sharesRowEl = within(sharesSec).getByTestId("sf-row");
+    expect(sharesRowEl).toHaveTextContent("T2");
+    expect(sharesRowEl).toHaveTextContent("Company 2");
+    expect(sharesRowEl).toHaveTextContent("on 3 cards");
+    expect(sharesRowEl).toHaveTextContent("12,345,678 shares, dated 2026-09-30, flagged stale-cover");
+    expect(sharesRowEl).not.toHaveTextContent("share count:");
+    expect(sharesRowEl).toHaveTextContent("waiting 3 days");
+  });
+
+  it("renders User flags, Cash and burn, and Share count in exact stacked order when all three wait", () => {
+    const sc = { user_flags: 1, cash_burn: 1, shares_outstanding: 1 };
+    h.pages = (_o, pen, section) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      if (section === "user_flags") return page([row(1, { shares: null, open_flags: 1 })], 1, 0, sc);
+      if (section === "cash_burn") return page([cashRow(2)], 1, 0, sc);
+      if (section === "shares_outstanding") return page([row(3)], 1, 0, sc);
+      return page([], 3, 0, sc);
+    };
+    renderCard();
+    const uf = screen.getByTestId("sf-section-user-flags");
+    const cb = screen.getByTestId("sf-section-cash-burn");
+    const sh = screen.getByTestId("sf-section-shares");
+    expect(uf.compareDocumentPosition(cb) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cb.compareDocumentPosition(sh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByTestId("adm-shared-facts").querySelectorAll(".adm-loud")).toHaveLength(1);
-    const rows = screen.getAllByTestId("sf-row");
-    expect(rows.map((r) => r.textContent)).toEqual([
-      expect.stringContaining("T2"),
-      expect.stringContaining("T1"),
-    ]);
-    expect(rows[0]).toHaveTextContent("Company 2");
-    expect(rows[0]).toHaveTextContent("on 3 cards");
-    expect(rows[0]).toHaveTextContent("share count: 12,345,678 shares, dated 2026-09-30, flagged stale-cover");
-    expect(rows[0]).toHaveTextContent("waiting 3 days");
-    expect(rows[1]).toHaveTextContent("on 0 cards");
-    expect(rows[1]).toHaveTextContent("cash and burn: a newer filing (2026-09-30) waits beside the value shown");
   });
 
   it("says 'on 1 card' and a single company in the singular", () => {
-    h.pages = (o, pen) => (pen === "exclude" ? page([row(7)], 1, 0) : EMPTY_PEN);
+    const sc = { shares_outstanding: 1 };
+    h.pages = (_o, pen, section) =>
+      pen === "exclude" ? page(section === "shares_outstanding" ? [row(7)] : [], 1, 0, sc) : EMPTY_PEN;
     renderCard();
     expect(screen.getByTestId("sf-count")).toHaveTextContent("1 owed");
     expect(screen.getByTestId("sf-count")).toHaveAttribute("title", "1 company awaits you");
     expect(screen.getByTestId("sf-row")).toHaveTextContent("on 1 card");
   });
 
-  it("names both waiting values on one row", () => {
-    h.pages = (o, pen) =>
-      pen === "exclude"
-        ? page(
-            [
-              row(3, {
-                cash_burn: {
-                  state: "awaiting_steward",
-                  candidate: cand({ fact_type: "cash_burn", cash_usd: 2000000, quarterly_burn_usd: 500000, event_date: "2026-09-30" }),
-                  value: null,
-                },
-              }),
-            ],
-            1,
-            0,
-          )
-        : EMPTY_PEN;
+  it("shows a company waiting on both Cash and burn and Share count in both sections with each section's item and wait", () => {
+    const sc = { cash_burn: 1, shares_outstanding: 1 };
+    const bothCash = row(3, {
+      waiting_since: "2026-11-10T00:00:00Z",
+      cash_burn: {
+        state: "awaiting_steward",
+        candidate: cand({
+          fact_type: "cash_burn",
+          cash_usd: 54460036,
+          quarterly_burn_usd: 32278872,
+          event_date: "2026-09-30",
+          flags: ["ytd-raw"],
+        }),
+        value: null,
+      },
+    });
+    const bothShares = row(3, {
+      waiting_since: "2026-11-13T00:00:00Z",
+      shares: {
+        state: "awaiting_steward",
+        candidate: cand({
+          shares: 1550907927,
+          ads_ratio_status: "unread",
+          event_date: "2025-12-31",
+          flags: ["annual-cover", "stale-cover", "multi-value-cover", "ads-ratio-unread"],
+        }),
+        value: null,
+      },
+      cash_burn: bothCash.cash_burn,
+    });
+    h.pages = (_o, pen, section) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      if (section === "cash_burn") return page([bothCash], 1, 0, sc);
+      if (section === "shares_outstanding") return page([bothShares], 1, 0, sc);
+      return page([], 1, 0, sc);
+    };
     renderCard();
-    const r = screen.getByTestId("sf-row");
-    expect(r).toHaveTextContent("share count:");
-    expect(r).toHaveTextContent("cash and burn: $2,000,000 cash, quarterly burn $500,000");
+    expect(screen.getByTestId("sf-count")).toHaveTextContent("1 owed");
+
+    const cbRow = within(screen.getByTestId("sf-section-cash-burn")).getByTestId("sf-row");
+    expect(cbRow).toHaveTextContent("T3");
+    expect(cbRow).toHaveTextContent("$54,460,036 cash, quarterly burn $32,278,872, dated 2026-09-30, flagged ytd-raw");
+    expect(cbRow).not.toHaveTextContent("shares");
+    expect(cbRow).not.toHaveTextContent("cash and burn:");
+    expect(cbRow).toHaveTextContent("waiting 5 days");
+
+    const shRow = within(screen.getByTestId("sf-section-shares")).getByTestId("sf-row");
+    expect(shRow).toHaveTextContent("T3");
+    expect(shRow).toHaveTextContent(
+      "1,550,907,927 shares, ADS ratio unread, dated 2025-12-31, flagged annual-cover, stale-cover, multi-value-cover, ads-ratio-unread",
+    );
+    expect(shRow).not.toHaveTextContent("cash");
+    expect(shRow).not.toHaveTextContent("share count:");
+    expect(shRow).toHaveTextContent("waiting 2 days");
   });
 
-  it("a foreign cash candidate names its currency and its short-term investment part", () => {
-    const cash = (over: Record<string, unknown>) => ({
-      state: "awaiting_steward",
-      candidate: cand({ fact_type: "cash_burn", cash_usd: 7000000, quarterly_burn_usd: 500000, ...over }),
-      value: null,
+  it("omits ', flagged ...' on a newer filing beside a shown value when flags are empty, and translates 'pinned'", () => {
+    const sc = { cash_burn: 2 };
+    const cleanNewer = row(1, {
+      shares: null,
+      cash_burn: {
+        state: "from_filing",
+        candidate: cand({ fact_type: "cash_burn", event_date: "2026-09-30", flags: [] }),
+        value: { cash_usd: 1000000, quarterly_burn_usd: 100000 },
+      },
     });
-    h.pages = (o, pen) =>
-      pen === "exclude"
-        ? page(
-            [
-              row(4, { shares: null, cash_burn: cash({ statement_currency: "CNY", investments_usd: 2500000 }) }),
-              row(5, { shares: null, cash_burn: cash({ flags: ["currency-unread"] }) }),
-            ],
-            2,
-            0,
-          )
-        : EMPTY_PEN;
+    const pinnedNewer = row(2, {
+      shares: null,
+      cash_burn: {
+        state: "from_filing",
+        candidate: cand({ fact_type: "cash_burn", event_date: "2026-09-30", flags: ["pinned"] }),
+        value: { cash_usd: 1000000, quarterly_burn_usd: 100000 },
+      },
+    });
+    h.pages = (_o, pen, section) =>
+      pen === "exclude" ? page(section === "cash_burn" ? [cleanNewer, pinnedNewer] : [], 2, 0, sc) : EMPTY_PEN;
     renderCard();
-    const [cny, unread] = screen.getAllByTestId("sf-row");
+    const [r1, r2] = within(screen.getByTestId("sf-section-cash-burn")).getAllByTestId("sf-row");
+    expect(r1).toHaveTextContent("a newer filing (2026-09-30) waits beside the value shown");
+    expect(r1).not.toHaveTextContent("flagged");
+    expect(r2).toHaveTextContent("a newer filing (2026-09-30) waits beside the value shown, flagged held by your pin");
+  });
+
+  it("a foreign cash candidate names its currency and its short-term investment part without a redundant prefix", () => {
+    const sc = { cash_burn: 2 };
+    const cnyRow = cashRow(4, {}, { cash_usd: 7000000, quarterly_burn_usd: 500000, statement_currency: "CNY", investments_usd: 2500000, flags: [] });
+    const unreadRow = cashRow(5, {}, { cash_usd: 7000000, quarterly_burn_usd: 500000, flags: ["currency-unread"] });
+    h.pages = (_o, pen, section) =>
+      pen === "exclude" ? page(section === "cash_burn" ? [cnyRow, unreadRow] : [], 2, 0, sc) : EMPTY_PEN;
+    renderCard();
+    const [cny, unread] = within(screen.getByTestId("sf-section-cash-burn")).getAllByTestId("sf-row");
     expect(cny).toHaveTextContent(
-      "cash and burn: CN¥7,000,000 cash (of which short-term investments CN¥2,500,000), quarterly burn CN¥500,000",
+      "CN¥7,000,000 cash (of which short-term investments CN¥2,500,000), quarterly burn CN¥500,000",
     );
-    expect(unread).toHaveTextContent("cash and burn: ?7,000,000 cash, quarterly burn ?500,000");
+    expect(cny).not.toHaveTextContent("cash and burn:");
+    expect(unread).toHaveTextContent("?7,000,000 cash, quarterly burn ?500,000");
     expect(unread).not.toHaveTextContent("$");
     expect(unread).not.toHaveTextContent("of which");
   });
 
   it("a row is a link to the company's page", async () => {
     renderCard();
-    await userEvent.setup().click(within(screen.getAllByTestId("sf-row")[0]).getByRole("link"));
+    const sharesRow = within(screen.getByTestId("sf-section-shares")).getByTestId("sf-row");
+    await userEvent.setup().click(within(sharesRow).getByRole("link"));
     expect(screen.getByTestId("where")).toHaveTextContent(`/admin/facts/${ID(2)}`);
   });
 
-  it("the card carries the company search box too", () => {
+  it("the card carries the company search box and writes nothing", () => {
     renderCard();
     expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
+    expect(h.writes).not.toHaveBeenCalled();
+  });
+});
+
+describe("SharedFacts: flag filter pills (WB#1 reversibility & server-side filtering)", () => {
+  const sc = { cash_burn: 3, shares_outstanding: 2 };
+  const fc = {
+    cash_burn: [
+      { flag: "investments-unreconciled", count: 2 },
+      { flag: "newer-filing", count: 1 },
+      { flag: "pinned", count: 1 },
+    ],
+    shares_outstanding: [
+      { flag: "stale-cover", count: 2 },
+      { flag: "ads-ratio-unread", count: 1 },
+    ],
+  };
+
+  beforeEach(() => {
+    const c1 = cashRow(1, {}, { flags: ["investments-unreconciled"] });
+    const c2 = cashRow(2, {}, { flags: ["investments-unreconciled", "pinned"] });
+    const c3 = row(3, {
+      shares: null,
+      cash_burn: {
+        state: "from_filing",
+        candidate: cand({ fact_type: "cash_burn", event_date: "2026-09-30", flags: [] }),
+        value: { cash_usd: 500000, quarterly_burn_usd: 50000 },
+      },
+    });
+    const s1 = row(10);
+    const s2 = row(11, {
+      shares: {
+        state: "awaiting_steward",
+        candidate: cand({ shares: 5000000, ads_ratio_status: "unread", flags: ["stale-cover", "ads-ratio-unread"] }),
+        value: null,
+      },
+    });
+
+    h.pages = (_offset, pen, section, flag) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      if (section === "cash_burn") {
+        if (flag === "investments-unreconciled") return page([c1, c2], 2, 0, sc, fc);
+        if (flag === "newer-filing") return page([c3], 1, 0, sc, fc);
+        if (flag === "pinned") return page([c2], 1, 0, sc, fc);
+        return page([c1, c2, c3], 3, 0, sc, fc);
+      }
+      if (section === "shares_outstanding") {
+        if (flag === "ads-ratio-unread") return page([s2], 1, 0, sc, fc);
+        return page([s1, s2], 2, 0, sc, fc);
+      }
+      return page([], 5, 0, sc, fc);
+    };
   });
 
-  it("writes nothing", () => {
+  it("renders All + flag pills with live counts, translates newer-filing and pinned, and filters server-side", async () => {
     renderCard();
-    expect(h.writes).not.toHaveBeenCalled();
+    const user = userEvent.setup();
+    const cashSec = screen.getByTestId("sf-section-cash-burn");
+    const sharesSec = screen.getByTestId("sf-section-shares");
+
+    const allPill = within(cashSec).getByTestId("sf-pill-all");
+    expect(allPill).toHaveTextContent("All 3");
+    expect(allPill).toHaveAttribute("aria-pressed", "true");
+    expect(allPill.className).toContain("on");
+
+    const invPill = within(cashSec).getByTestId("sf-pill-investments-unreconciled");
+    expect(invPill).toHaveTextContent("investments-unreconciled 2");
+    const newerPill = within(cashSec).getByTestId("sf-pill-newer-filing");
+    expect(newerPill).toHaveTextContent("newer filing 1");
+    const pinPill = within(cashSec).getByTestId("sf-pill-pinned");
+    expect(pinPill).toHaveTextContent("held by your pin 1");
+
+    expect(within(cashSec).getAllByTestId("sf-row")).toHaveLength(3);
+    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(2);
+
+    // Click 'newer filing' pill: filters Cash and burn server-side without disturbing Share count
+    await user.click(newerPill);
+    expect(newerPill).toHaveAttribute("aria-pressed", "true");
+    expect(allPill).toHaveAttribute("aria-pressed", "false");
+    expect(
+      h.calls.some((c) => c.section === "cash_burn" && c.flag === "newer-filing" && c.offset === 0),
+    ).toBe(true);
+    expect(within(cashSec).getAllByTestId("sf-row")).toHaveLength(1);
+    expect(within(cashSec).getByTestId("sf-row")).toHaveTextContent("T3");
+    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(2);
+
+    // WB#1 Reversibility: clicking the active pill again clears back to All
+    await user.click(newerPill);
+    expect(allPill).toHaveAttribute("aria-pressed", "true");
+    expect(newerPill).toHaveAttribute("aria-pressed", "false");
+    expect(within(cashSec).getAllByTestId("sf-row")).toHaveLength(3);
+
+    // Selecting another pill then clicking All clears back to All
+    await user.click(invPill);
+    expect(within(cashSec).getAllByTestId("sf-row")).toHaveLength(2);
+    await user.click(allPill);
+    expect(within(cashSec).getAllByTestId("sf-row")).toHaveLength(3);
+  });
+
+  it("renders no pill bar when flag_counts is empty (WB#3)", () => {
+    const plainSc = { cash_burn: 1 };
+    h.pages = (_o, pen, section) =>
+      pen === "exclude" ? page(section === "cash_burn" ? [cashRow(1, {}, { flags: [] })] : [], 1, 0, plainSc) : EMPTY_PEN;
+    renderCard();
+    const cashSec = screen.getByTestId("sf-section-cash-burn");
+    expect(within(cashSec).queryByTestId("sf-section-cash-burn-pills")).toBeNull();
+  });
+
+  it("never strands the user if a filtered flag has 0 matching rows", async () => {
+    const emptySc = { cash_burn: 1 };
+    const emptyFc = { cash_burn: [{ flag: "ytd-raw", count: 1 }] };
+    h.pages = (_o, pen, section, flag) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      if (section === "cash_burn" && flag === "ytd-raw") return page([], 0, 0, emptySc, emptyFc);
+      return page(section === "cash_burn" ? [cashRow(1)] : [], 1, 0, emptySc, emptyFc);
+    };
+    renderCard();
+    const user = userEvent.setup();
+    const cashSec = screen.getByTestId("sf-section-cash-burn");
+    await user.click(within(cashSec).getByTestId("sf-pill-ytd-raw"));
+    expect(within(cashSec).getByText(/No companies match this flag/)).toBeInTheDocument();
+    await user.click(within(cashSec).getByRole("button", { name: "Show all" }));
+    expect(within(cashSec).getAllByTestId("sf-row")).toHaveLength(1);
   });
 });
 
 describe("SharedFacts: Discovered-pen-only companies", () => {
   beforeEach(() => {
-    h.pages = (offset, pen) => {
-      if (pen === "exclude") return page([row(1)], 3, 2);
+    const sc = { shares_outstanding: 1 };
+    h.pages = (_offset, pen, section) => {
+      if (pen === "exclude") return page(section === "shares_outstanding" ? [row(1)] : [], 3, 2, sc);
       if (pen === "only")
         return page(
-          [row(8, { pen_only: true, cards: 0 }), row(9, { pen_only: true, cards: 0 })],
+          [
+            row(8, { pen_only: true, cards: 0 }),
+            cashRow(9, { pen_only: true, cards: 0, open_flags: 1 }),
+          ],
           3,
           2,
+          sc,
         );
       return EMPTY_PEN;
     };
@@ -254,24 +535,28 @@ describe("SharedFacts: Discovered-pen-only companies", () => {
     expect(h.calls.some((c) => c.pen === "only" && c.enabled)).toBe(false);
   });
 
-  it("open below the rest, quiet, and close again in one click", async () => {
+  it("open below the sections as a mixed list keeping type prefixes, and close again in one click", async () => {
     renderCard();
     const user = userEvent.setup();
     await user.click(screen.getByTestId("sf-pen-toggle"));
-    const all = screen.getAllByTestId("sf-row");
-    expect(all.map((r) => r.textContent)).toEqual([
-      expect.stringContaining("T1"),
-      expect.stringContaining("T8"),
-      expect.stringContaining("T9"),
-    ]);
-    expect(screen.getAllByTestId("sf-row").filter((r) => r.dataset.pen === "true")).toHaveLength(2);
+    expect(h.calls.some((c) => c.pen === "only" && c.section === "all" && c.enabled)).toBe(true);
+    const penList = screen.getByTestId("sf-pen-list");
+    const penRows = within(penList).getAllByTestId("sf-row");
+    expect(penRows).toHaveLength(2);
+    expect(penRows.every((r) => r.dataset.pen === "true")).toBe(true);
+    // Mixed pen-only list keeps prefixes ("share count:", "cash and burn:", "1 flag from a user")
+    expect(penRows[0]).toHaveTextContent("share count: 12,345,678 shares");
+    expect(penRows[1]).toHaveTextContent("cash and burn: $54,460,036 cash");
+    expect(penRows[1]).toHaveTextContent("1 flag from a user");
+
     expect(screen.getByTestId("sf-pen-toggle")).toHaveTextContent("hide");
     await user.click(screen.getByTestId("sf-pen-toggle"));
+    expect(screen.queryByTestId("sf-pen-list")).toBeNull();
     expect(screen.getAllByTestId("sf-row")).toHaveLength(1);
   });
 
   it("only pen companies: the line stays calm and the toggle is the one thing to open", async () => {
-    h.pages = (o, pen) => (pen === "only" ? page([row(8, { pen_only: true })], 1, 1) : page([], 1, 1));
+    h.pages = (_o, pen) => (pen === "only" ? page([row(8, { pen_only: true })], 1, 1) : page([], 1, 1));
     renderCard();
     const line = screen.getByText("Nothing awaits you");
     expect(line.className).not.toMatch(/loud/);
@@ -281,64 +566,101 @@ describe("SharedFacts: Discovered-pen-only companies", () => {
   });
 });
 
-describe("SharedFacts: paging by fifty", () => {
-  const many = (from: number, n: number) => Array.from({ length: n }, (_, i) => row(from + i));
+describe("SharedFacts: independent paging by fifty per section", () => {
+  const manyShares = (from: number, n: number) => Array.from({ length: n }, (_, i) => row(from + i));
+  const manyCash = (from: number, n: number) => Array.from({ length: n }, (_, i) => cashRow(from + i));
+
   beforeEach(() => {
-    h.pages = (offset, pen) =>
-      pen === "exclude" ? page(many(offset + 1, Math.min(50, 120 - offset)), 120, 0) : EMPTY_PEN;
+    const sc = { cash_burn: 70, shares_outstanding: 120 };
+    const fc = {
+      cash_burn: [{ flag: "ytd-raw", count: 60 }],
+      shares_outstanding: [{ flag: "stale-cover", count: 120 }],
+    };
+    h.pages = (offset, pen, section, flag) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      if (section === "cash_burn") {
+        const total = flag === "ytd-raw" ? 60 : 70;
+        return page(manyCash(1000 + offset + 1, Math.min(50, Math.max(0, total - offset))), total, 0, sc, fc);
+      }
+      if (section === "shares_outstanding") {
+        return page(manyShares(offset + 1, Math.min(50, Math.max(0, 120 - offset))), 120, 0, sc, fc);
+      }
+      return page([], 150, 0, sc, fc);
+    };
   });
 
-  it("Next and Previous move the offset by 50, once the page's rows are all shown", async () => {
+  it("pages Share count and Cash and burn independently, and resets offset/limit when switching flag", async () => {
     renderCard();
     const user = userEvent.setup();
-    const more = () => user.click(screen.getByRole("button", { name: "show 25 more" }));
-    expect(screen.getByTestId("sf-range")).toHaveTextContent("1–25 of 120");
-    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-    // Next waits until the page's rows are all shown: stepping on never skips a row not seen
-    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
-    await more();
-    expect(screen.getByTestId("sf-range")).toHaveTextContent("1–50 of 120");
-    await user.click(screen.getByRole("button", { name: "Next" }));
-    expect(h.calls.some((c) => c.offset === 50 && c.pen === "exclude")).toBe(true);
-    expect(screen.getByTestId("sf-range")).toHaveTextContent("51–75 of 120"); // a new page starts at its first rows
-    await more();
-    expect(screen.getByTestId("sf-range")).toHaveTextContent("51–100 of 120");
-    await user.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByTestId("sf-range")).toHaveTextContent("101–120 of 120");
-    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Previous" }));
-    expect(screen.getByTestId("sf-range")).toHaveTextContent("51–75 of 120");
+    const cashSec = screen.getByTestId("sf-section-cash-burn");
+    const sharesSec = screen.getByTestId("sf-section-shares");
+
+    expect(within(cashSec).getByTestId("sf-range")).toHaveTextContent("1–25 of 70");
+    expect(within(sharesSec).getByTestId("sf-range")).toHaveTextContent("1–25 of 120");
+    expect(within(sharesSec).getByRole("button", { name: "Previous" })).toBeDisabled();
+    expect(within(sharesSec).queryByRole("button", { name: "Next" })).toBeNull();
+
+    // Advance Share count to page 2 (offset 50)
+    await user.click(within(sharesSec).getByRole("button", { name: "show 25 more" }));
+    expect(within(sharesSec).getByTestId("sf-range")).toHaveTextContent("1–50 of 120");
+    await user.click(within(sharesSec).getByRole("button", { name: "Next" }));
+    expect(h.calls.some((c) => c.section === "shares_outstanding" && c.offset === 50 && c.pen === "exclude")).toBe(true);
+    expect(within(sharesSec).getByTestId("sf-range")).toHaveTextContent("51–75 of 120");
+
+    // Cash and burn stayed untouched at 1-25 of 70
+    expect(within(cashSec).getByTestId("sf-range")).toHaveTextContent("1–25 of 70");
+
+    // Advance Cash and burn to page 2, then filter by ytd-raw -> resets Cash and burn offset to 0 & limit to 25
+    await user.click(within(cashSec).getByRole("button", { name: "show 25 more" }));
+    await user.click(within(cashSec).getByRole("button", { name: "Next" }));
+    expect(within(cashSec).getByTestId("sf-range")).toHaveTextContent("51–70 of 70");
+    await user.click(within(cashSec).getByTestId("sf-pill-ytd-raw"));
+    expect(within(cashSec).getByTestId("sf-range")).toHaveTextContent("1–25 of 60");
+    await user.click(within(cashSec).getByRole("button", { name: "show 25 more" }));
+    await user.click(within(cashSec).getByRole("button", { name: "Next" }));
+    expect(h.calls.some((c) => c.section === "cash_burn" && c.flag === "ytd-raw" && c.offset === 50)).toBe(true);
+    expect(within(cashSec).getByTestId("sf-range")).toHaveTextContent("51–60 of 60");
+
+    // Share count stayed on 51-75 of 120 throughout
+    expect(within(sharesSec).getByTestId("sf-range")).toHaveTextContent("51–75 of 120");
   });
 
   it("shows a page's first 25 rows, 25 more on request, and fewer again", async () => {
     renderCard();
     const user = userEvent.setup();
-    expect(screen.getAllByTestId("sf-row")).toHaveLength(25);
-    expect(screen.getAllByTestId("sf-row")[0]).toHaveTextContent("T1 Company 1"); // the server's order, from the top
-    await user.click(screen.getByTestId("sf-more"));
-    expect(screen.getAllByTestId("sf-row")).toHaveLength(50);
-    expect(screen.queryByTestId("sf-more")).toBeNull();
-    await user.click(screen.getByTestId("sf-fewer"));
-    expect(screen.getAllByTestId("sf-row")).toHaveLength(25);
-    expect(screen.queryByTestId("sf-fewer")).toBeNull();
+    const sharesSec = screen.getByTestId("sf-section-shares");
+    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(25);
+    expect(within(sharesSec).getAllByTestId("sf-row")[0]).toHaveTextContent("T1 Company 1");
+    await user.click(within(sharesSec).getByTestId("sf-more"));
+    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(50);
+    expect(within(sharesSec).queryByTestId("sf-more")).toBeNull();
+    await user.click(within(sharesSec).getByTestId("sf-fewer"));
+    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(25);
+    expect(within(sharesSec).queryByTestId("sf-fewer")).toBeNull();
   });
 
   it("one page of 40: the first 25, then 'show 15 more', and no Previous or Next", async () => {
-    h.pages = (o, pen) => (pen === "exclude" ? page(many(1, 40), 40, 0) : EMPTY_PEN);
+    const sc = { shares_outstanding: 40 };
+    h.pages = (_o, pen, section) =>
+      pen === "exclude" ? page(section === "shares_outstanding" ? manyShares(1, 40) : [], 40, 0, sc) : EMPTY_PEN;
     renderCard();
-    expect(screen.getAllByTestId("sf-row")).toHaveLength(25);
-    expect(screen.getByTestId("sf-range")).toHaveTextContent("1–25 of 40");
-    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Previous" })).toBeNull();
-    await userEvent.setup().click(screen.getByRole("button", { name: "show 15 more" }));
-    expect(screen.getAllByTestId("sf-row")).toHaveLength(40);
-    expect(screen.getByTestId("sf-range")).toHaveTextContent("1–40 of 40");
+    const sharesSec = screen.getByTestId("sf-section-shares");
+    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(25);
+    expect(within(sharesSec).getByTestId("sf-range")).toHaveTextContent("1–25 of 40");
+    expect(within(sharesSec).queryByRole("button", { name: "Next" })).toBeNull();
+    expect(within(sharesSec).queryByRole("button", { name: "Previous" })).toBeNull();
+    await userEvent.setup().click(within(sharesSec).getByRole("button", { name: "show 15 more" }));
+    expect(within(sharesSec).getAllByTestId("sf-row")).toHaveLength(40);
+    expect(within(sharesSec).getByTestId("sf-range")).toHaveTextContent("1–40 of 40");
   });
 
-  it("no pager when one page holds everything", () => {
-    h.pages = (o, pen) => (pen === "exclude" ? page([row(1)], 1, 0) : EMPTY_PEN);
+  it("no pager when one page holds 25 or fewer rows", () => {
+    const sc = { shares_outstanding: 1 };
+    h.pages = (_o, pen, section) =>
+      pen === "exclude" ? page(section === "shares_outstanding" ? [row(1)] : [], 1, 0, sc) : EMPTY_PEN;
     renderCard();
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    expect(screen.queryByTestId("sf-range")).toBeNull();
   });
 });
 

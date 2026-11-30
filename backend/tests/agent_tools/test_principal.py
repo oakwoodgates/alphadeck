@@ -244,10 +244,21 @@ def test_the_research_descriptions_say_what_the_new_fields_mean():
 
 
 def test_the_steward_descriptions_say_what_the_new_fields_mean():
-    splits = _listing(STEWARD_PRINCIPAL)["get_splits"].description
+    tools = _listing(STEWARD_PRINCIPAL)
+    splits = tools["get_splits"].description
     assert "polygon.ticker is the vendor's symbol at the split" in splits
     assert "ticker is the master's current one" in splits
     assert "needs_review_by_reason" in splits and "review_reason" in splits
+    facts = tools["get_shared_facts"].description
+    for needle in (
+        "section_counts",
+        "flag_counts",
+        "user_flags",
+        "cash_burn",
+        "shares_outstanding",
+        "newer-filing",
+    ):
+        assert needle in facts, needle
 
 
 @pytest.mark.parametrize("tool", sorted(STEWARD_TOOLS))
