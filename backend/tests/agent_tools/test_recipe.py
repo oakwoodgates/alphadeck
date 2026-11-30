@@ -308,6 +308,8 @@ def test_the_largest_reply_is_within_the_8000_character_budget():
                     args[name] = "9" * 200
                 elif name == "group_by":
                     args[name] = "sector"
+                elif spec.name == "facts-review" and name in ("section", "flag"):
+                    continue  # the queue's filters exclude t; every other argument gets its longest value
                 else:
                     args[name] = "x" * 200
             result = await session.call_tool("get_recipe", {"name": spec.name, "arguments": args})

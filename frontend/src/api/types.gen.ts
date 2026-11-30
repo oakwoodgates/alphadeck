@@ -57,7 +57,8 @@ export interface paths {
         /**
          * Me
          * @description The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is
-         *     and its scopes (an app connected through the OAuth sign-in names its `client_id`). The hosted agent tools
+         *     and its scopes (an app connected through the OAuth sign-in names its `client_id`). `account_role` is the
+         *     account's own role beside the capped `role`. The hosted agent tools
          *     endpoint reads this to know what the caller may do.
          */
         get: operations["me_auth_me_get"];
@@ -8582,6 +8583,8 @@ export interface components {
          * AuthMeOut
          * @description The signed-in caller. For a bearer, `token` says which kind and its scopes (and an app's `role` is
          *     `super_admin` only when the user is one AND granted it `steward`); omitted for a browser session.
+         *     `account_role` is the account's own role, before a read-only bearer's cap: a steward's read-only token reads
+         *     `role: user` with `account_role: super_admin`, so a client can tell why the Admin tools are hidden.
          */
         AuthMeOut: {
             /**
@@ -8604,6 +8607,8 @@ export interface components {
              */
             workspace_id: string;
             token?: components["schemas"]["MeTokenOut"] | null;
+            /** Account Role */
+            account_role?: ("user" | "super_admin") | null;
         };
         /**
          * Authorship

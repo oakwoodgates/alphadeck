@@ -108,6 +108,8 @@ class CurrentUser:
     client_id: str | None = None
     # a restricted bearer (every OAuth access token, a read-only personal token): ``restricted_may`` applies
     restricted: bool = False
+    # the account's OWN role, before a restricted bearer's cap (``capped_role``); None = same as ``role``
+    account_role: str | None = None
 
     def __post_init__(self) -> None:
         if not self.scopes:
@@ -617,6 +619,7 @@ def _token_user(conn: psycopg.Connection, token: str) -> CurrentUser | None:
         email=row["email"],
         display_name=row["display_name"],
         role=capped_role(row["role"], held),
+        account_role=row["role"],
         workspace_id=row["workspace_id"],
         principal="token",
         scopes=held,
@@ -638,6 +641,7 @@ def _oauth_user(conn: psycopg.Connection, token: str) -> CurrentUser | None:
         email=row["email"],
         display_name=row["display_name"],
         role=capped_role(row["role"], scopes),
+        account_role=row["role"],
         workspace_id=row["workspace_id"],
         principal="oauth",
         scopes=scopes,

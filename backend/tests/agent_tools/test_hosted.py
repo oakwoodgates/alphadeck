@@ -577,6 +577,9 @@ def test_the_host_check_accepts_the_origin_and_refuses_another_host(world):
     assert connector_url("https://deck.example.com") == "https://deck.example.com/mcp"
     bad = _raw("POST", "/mcp", body=INIT, headers={**bearer, "host": "evil.example.com"})
     assert bad.status_code == 421
+    # the refusal names the origin the endpoint serves and the URL to connect to (W8 M4), never the SDK's bare text
+    assert bad.json()["error"] == "invalid_host" and bad.json()["origin"] == ORIGIN
+    assert bad.json()["connector_url"] == connector_url(ORIGIN) and ORIGIN in bad.json()["detail"]
     origin = _raw(
         "POST", "/mcp", body=INIT, headers={**bearer, "origin": "https://evil.example.com"}
     )
@@ -705,3 +708,28 @@ def test_a_read_only_steward_pat_lists_the_steward_set_and_a_stewards_read_pat_t
     bearer = {"authorization": f"Bearer {read_steward}"}
     r = rest.post(f"/admin/onboarding/{uuid.uuid4()}/retry", headers=bearer)
     assert r.status_code == 403 and r.json() == {"detail": "this token can only read"}
+
+
+def test_auth_me_reports_the_accounts_own_role_beside_a_read_only_tokens_capped_one(
+    world, db, caplog
+):
+    steward = world["users"]["s"]
+    _, read = auth.create_api_token(db, steward, "agent read", scopes={"read"})
+    _, read_steward = auth.create_api_token(
+        db, steward, "agent steward", scopes={"read", "steward"}
+    )
+    db.commit()
+    rest = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
+    me = rest.get("/auth/me", headers={"authorization": f"Bearer {read}"}).json()
+    assert (me["role"], me["account_role"]) == ("user", "super_admin")
+    me = rest.get("/auth/me", headers={"authorization": f"Bearer {read_steward}"}).json()
+    assert (me["role"], me["account_role"]) == ("super_admin", "super_admin")
+    plain = rest.get("/auth/me", headers={"authorization": f"Bearer {world['tokens']['b']}"}).json()
+    assert (plain["role"], plain["account_role"]) == ("user", "user")
+
+    async def names(session, init):
+        return {t.name for t in (await session.list_tools()).tools}
+
+    with caplog.at_level("WARNING", logger="agent_tools.hosted"):
+        assert run_as(read, names) == TOOLS  # still the plain set: it is explained, never granted
+    assert "lacks the steward scope" in caplog.text and read not in caplog.text
