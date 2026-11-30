@@ -116,7 +116,7 @@ it ([OPERATIONS](docs/OPERATIONS.md)). Longer path: [DATA_FLOW](docs/DATA_FLOW.m
 | [PLATFORM_VALUES](docs/PLATFORM_VALUES.md), [PLATFORM_EXTRACTION](docs/PLATFORM_EXTRACTION.md), [VALUE_FLAGS](docs/VALUE_FLAGS.md), [FUND_RADAR](docs/FUND_RADAR.md) | Shared values; background extraction; user flags; fund launches |
 | [SCOREBOARD](docs/SCOREBOARD.md), [EDITIONS](docs/EDITIONS.md), [BACKTEST](docs/BACKTEST.md), [REPLAY](docs/REPLAY.md) | The record and its scoring; frozen re-runs; backtests; the replay engine |
 | [OPERATIONS](docs/OPERATIONS.md), [ADMIN](docs/ADMIN.md) | Stacks, deploys, first run; the steward's Admin page |
-| [AUTH](docs/AUTH.md), [SECURITY](docs/SECURITY.md), [TENANT_SCOPES](docs/TENANT_SCOPES.md), [CONNECTORS](docs/CONNECTORS.md), [AGENT_TOOLS](docs/AGENT_TOOLS.md) | Sign-in and allowances; output rules and limits; the two scopes; OAuth for agents; MCP tools |
+| [AUTH](docs/AUTH.md), [SECURITY](docs/SECURITY.md), [TENANT_SCOPES](docs/TENANT_SCOPES.md), [CONNECTORS](docs/CONNECTORS.md), [AGENT_TOOLS](docs/AGENT_TOOLS.md), [AGENT_STEWARD](docs/AGENT_STEWARD.md) | Sign-in and allowances; output rules and limits; the two scopes; OAuth for agents; MCP tools; the steward's MCP reads |
 
 `docs/archive/` holds records of one-time runs (the 2026-07 cache-freeze postmortem, the backtest pass verdicts);
 they are never updated. After editing any Markdown, run `python scripts/check_docs.py` from the repo root.

@@ -69,7 +69,7 @@
           "auth"
         ],
         "summary": "Me",
-        "description": "The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is\nand its scopes (an app connected through the OAuth sign-in names its `client_id`). The hosted agent tools\nendpoint reads this to know what the caller may do.",
+        "description": "The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is\nand its scopes (an app connected through the OAuth sign-in names its `client_id`). `account_role` is the\naccount's own role beside the capped `role`. The hosted agent tools\nendpoint reads this to know what the caller may do.",
         "operationId": "me_auth_me_get",
         "responses": {
           "200": {
@@ -18534,6 +18534,21 @@
                 "type": "null"
               }
             ]
+          },
+          "account_role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "super_admin"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Role"
           }
         },
         "type": "object",
@@ -18545,7 +18560,7 @@
           "workspace_id"
         ],
         "title": "AuthMeOut",
-        "description": "The signed-in caller. For a bearer, `token` says which kind and its scopes (and an app's `role` is\n`super_admin` only when the user is one AND granted it `steward`); omitted for a browser session."
+        "description": "The signed-in caller. For a bearer, `token` says which kind and its scopes (and an app's `role` is\n`super_admin` only when the user is one AND granted it `steward`); omitted for a browser session.\n`account_role` is the account's own role, before a read-only bearer's cap: a steward's read-only token reads\n`role: user` with `account_role: super_admin`, so a client can tell why the Admin tools are hidden."
       },
       "Authorship": {
         "type": "string",

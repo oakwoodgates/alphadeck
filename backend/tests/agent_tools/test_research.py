@@ -335,6 +335,8 @@ def test_onboarding_default_carries_counts_window_and_the_first_names_within_bud
     assert reply["thesis"] == THESIS and reply["asof"] is None and reply["source"] == "live"
     for key in ("counts", "window", "stalled", "paused", "history_legs", "last_run"):
         assert reply[key] == ONBOARDING[key], key
+    # M6: the reply says parked is part of queued + in_progress and a parked name is never stalled
+    assert "never stalled" in reply["counts_note"] and "part of queued" in reply["counts_note"]
     assert reply["pending_total"] == 3 and len(reply["pending"]) == 3
     assert reply["recent_done_total"] == 20 and len(reply["recent_done"]) == 5
     assert [n["ticker"] for n in reply["pending"]] == [n["ticker"] for n in ONBOARDING["pending"]]

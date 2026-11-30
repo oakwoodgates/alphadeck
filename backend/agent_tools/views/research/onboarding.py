@@ -42,6 +42,14 @@ NAME_KEYS = (
 )
 RUN_KEYS = ("started_at", "finished_at", "status", "run_kind", "stopped", "detail", "counts")
 
+# What the counts and `stalled` mean (pipeline/onboarding.py `readout`): `parked` rows are queued or in_progress
+# names no live basket holds, so they are counted again inside those two; a parked row is never "stalled" (only
+# waiting names a live basket holds can stall), however old it is.
+COUNTS_NOTE = (
+    "parked is part of queued and in_progress, not extra: it counts waiting names no live basket holds. A "
+    "parked name is never stalled (stalled looks only at waiting names a live basket holds), however long it "
+    "has waited."
+)
 PENDING_SHOWN = 10
 RECENT_SHOWN = 5
 ERROR_CUT_BRIEF = 120
@@ -77,6 +85,7 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
                 "counts": payload.get("counts"),
                 "window": payload.get("window"),
                 "stalled": payload.get("stalled"),
+                "counts_note": COUNTS_NOTE,
                 "paused": payload.get("paused"),
                 "history_legs": payload.get("history_legs"),
                 "last_run": payload.get("last_run"),

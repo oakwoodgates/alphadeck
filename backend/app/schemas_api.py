@@ -3861,9 +3861,12 @@ class MeTokenOut(BaseModel):
 class AuthMeOut(MeOut):
     """The signed-in caller. For a bearer, `token` says which kind and its scopes (and an app's `role` is
     `super_admin` only when the user is one AND granted it `steward`); omitted for a browser session.
+    `account_role` is the account's own role, before a read-only bearer's cap: a steward's read-only token reads
+    `role: user` with `account_role: super_admin`, so a client can tell why the Admin tools are hidden.
     """
 
     token: MeTokenOut | None = None
+    account_role: Literal["user", "super_admin"] | None = None
 
 
 # --- the Settings page (app/routers/account.py, docs/AUTH.md §Settings page) ---

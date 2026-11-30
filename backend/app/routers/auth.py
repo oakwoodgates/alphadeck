@@ -112,7 +112,8 @@ def logout(request: Request, conn: psycopg.Connection = Depends(get_conn)) -> Re
 @router.get("/me", response_model=AuthMeOut, response_model_exclude_none=True)
 def me(user: CurrentUser = Depends(require_user)) -> AuthMeOut:
     """The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is
-    and its scopes (an app connected through the OAuth sign-in names its `client_id`). The hosted agent tools
+    and its scopes (an app connected through the OAuth sign-in names its `client_id`). `account_role` is the
+    account's own role beside the capped `role`. The hosted agent tools
     endpoint reads this to know what the caller may do."""
     token = None
     if user.principal in ("token", "oauth"):
@@ -121,7 +122,11 @@ def me(user: CurrentUser = Depends(require_user)) -> AuthMeOut:
             client_id=user.client_id,
             scopes=sorted(user.scopes),
         )
-    return AuthMeOut(**_me(user).model_dump(), token=token)
+    return AuthMeOut(
+        **_me(user).model_dump(),
+        token=token,
+        account_role=user.account_role or user.role,  # type: ignore[arg-type]
+    )
 
 
 @router.post("/change-password", status_code=204)

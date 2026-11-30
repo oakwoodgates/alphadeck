@@ -105,14 +105,18 @@ def test_a_named_ticker_skips_the_queue_read():
     assert company["ticker"] == "TK01" and one is not None
 
 
-def test_the_prompt_suggests_only_the_panels_verbs_and_never_a_figure():
+def test_the_prompt_suggests_the_panels_verbs_and_allows_only_a_labeled_sourced_proposal():
     text = prompt_file(NAME)
     for needle in (
         "Approve",
         "Dismiss",
         "open the company page",
         "/admin/facts/<security_id>",
-        "never propose a figure",
+        "PROPOSAL (agent)",
+        "one source only",
+        "two independent sources that agree",
+        'Never write "confirmed"',
+        "applies it only by the click",
         "the candidate's own figure",
         "section_counts",
         "flag_counts",
@@ -123,8 +127,69 @@ def test_the_prompt_suggests_only_the_panels_verbs_and_never_a_figure():
     ):
         assert needle in text, needle
     assert "get_insider_amendments" not in text
+    assert "never propose a figure" not in text
+    # a proposal carries all five parts
+    for part in ("the figure", "the filing accession", "quoted from the filing", "the arithmetic"):
+        assert part in text, part
 
 
 def test_the_facts_review_recipe_is_the_prompt_and_a_plain_principal_is_refused():
     assert check_the_gate(NAME, {"t": "TK01"}).startswith("Facts review, starting with TK01: ")
     assert check_the_gate(NAME, {}).startswith("Facts review: ")
+
+
+def test_the_standard_mode_text_is_unchanged_in_shape_and_names_its_mode():
+    text = check_the_gate(NAME, {})
+    assert "Mode: STANDARD (no section or flag given)." in text and "PATTERN mode" in text
+
+
+def test_the_pattern_mode_takes_the_queues_filters_and_returns_one_table():
+    text = check_the_gate(NAME, {"section": "cash_burn", "flag": "ytd-raw"})
+    assert "Mode: PATTERN (section=cash_burn, flag=ytd-raw)." in text
+    assert 'get_shared_facts(section="cash_burn", flag="ytd-raw")' in text
+    assert "next_cursor is null" in text and "rows read of total" in text
+    for column in ("ticker | action | value | date | source | arithmetic",):
+        assert column in text
+    assert '"not read"' in text
+    only_flag = check_the_gate(NAME, {"flag": "ytd-raw"})
+    assert 'get_shared_facts(flag="ytd-raw")' in only_flag
+
+
+def test_the_pattern_mode_refuses_what_the_queue_refuses():
+    import pytest
+
+    from agent_tools.prompt_args import PROMPTS, bind_values
+    from agent_tools.server import render_prompt
+
+    spec = next(p for p in PROMPTS if p.name == NAME)
+    for given, rule in (
+        ({"section": "everything"}, "section must be one of"),
+        ({"flag": "Bad Flag"}, "flag must be a slug"),
+        ({"section": "user_flags", "flag": "ytd-raw"}, "cannot be combined"),
+        ({"t": "TK01", "flag": "ytd-raw"}, "Give one or the other"),
+    ):
+        with pytest.raises(ValueError, match=rule):
+            render_prompt(spec, bind_values(spec, given))
+
+
+def test_the_pattern_plan_follows_the_cursor_to_the_end():
+    api = _api()
+    spent: list[tuple[str, int]] = []
+
+    async def steps(session):
+        read = reader(session, spent)
+        pages = [await read("get_shared_facts", section="cash_burn", flag="ytd-raw")]
+        while pages[-1]["next_cursor"] is not None:
+            pages.append(
+                await read(
+                    "get_shared_facts",
+                    section="cash_burn",
+                    flag="ytd-raw",
+                    cursor=pages[-1]["next_cursor"],
+                )
+            )
+        return pages
+
+    pages = run_in_process(api, steps)
+    assert len(pages) <= 20 and tools_called(spent) == ["get_shared_facts"] * len(pages)
+    assert pages[-1]["next_cursor"] is None
