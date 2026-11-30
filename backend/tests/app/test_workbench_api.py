@@ -282,6 +282,26 @@ def _insert_otc(db, *, ticker, name, cik):
     return sid
 
 
+def test_company_search_ranks_the_exact_ticker_before_the_cap(client, db):
+    """The Admin / Workbench company search: nine names sort before SPIR, a cap of 9 used to cut it off."""
+    for t, n in [
+        ("AGCC", "Agencia Comercial Spirits"),
+        ("ASBP", "Aspire-Lakewood"),
+        ("ASBPW", "Aspire-Lakewood Warrant"),
+        ("AWHL", "Aspira Women's Health"),
+        ("BRSP", "BrightSpire"),
+        ("FLYQQ", "Spirit Aviation"),
+        ("IINN", "Inspira Technologies"),
+        ("INSE", "Inspired Entertainment"),
+        ("INSP", "Inspire Medical Systems"),
+        ("SPIR", "Spire Global Inc."),
+    ]:
+        _insert_otc(db, ticker=t, name=n, cik=None)
+    r = client.get("/workbench/securities", params={"q": "spir", "limit": 9})
+    assert r.status_code == 200
+    assert r.json()[0]["ticker"] == "SPIR"
+
+
 class _RecordingSource:
     """A PriceSource that records the symbol it was asked to fetch."""
 
