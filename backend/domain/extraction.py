@@ -98,8 +98,21 @@ class ExtractedFact(DomainModel):
     #             tier — the note names the row)
     #           | "companyfacts-behind" (the filing's own inline-XBRL cover count, one count newer than
     #             companyfacts' newest cover row, is offered: CEG's Q3 cover behind a Q2 companyfacts)
-    #           | "class-outside-eps" (beside "dual-class": the filing's EPS share base leaves a cover class
-    #             out; the sum of every class is still offered and the note carries both figures)
+    #           | beside "dual-class", the class weighting (``ingest.edgar.class_economics``, steward W1):
+    #             "class-economics-unread" / "class-economics-conflict" (a class the filing's words do not decide,
+    #             or decide two ways: NO value is offered) | "class-weighted" (a fraction or a conversion ratio
+    #             applied) | "eps-base-disagrees" (the weighted count is outside the tolerance of the EPS share
+    #             base) | "eps-base-unscaled" (the base is tagged without its scale) | "class-weight-unconfirmed"
+    #             (the base cannot tell the weighting from another choice of classes). "class-outside-eps" is
+    #             retired: stored candidates keep it, the extractor no longer raises it
+    #           | on an annual cover, the statements check (``ingest.edgar.cover_statements``, steward W2):
+    #             "statements-agree" (the filing's statements confirm the cover: the annual rule's second source)
+    #             | "statement-net-offered" (the cover is the issued count; the statements' outstanding count is
+    #             offered) | "statements-disagree" (a gap they do not explain: NO value) | "cover-unconfirmed" (no
+    #             statement figure, or a later companyfacts cover count) | "cover-includes-nonoutstanding" (the
+    #             cover's words include treasury, own, unvested, escrow or reserved shares: NO value unless the net
+    #             is offered) | "cover-tags-disagree" (printed classes do not sum to the cover's tag: NO value)
+    #             | "statement-count-conflict" (two different statement figures for one class)
     # cash   -> "ytd-raw" | "possible-one-time" | "stale-cash"
     #           | "cash-tags-disagree" (two balance-sheet cash tags of one date contradict each other: a
     #             narrower line exceeds a wider one, SOAR's zero cash-and-equivalents beside 8.4M of cash)

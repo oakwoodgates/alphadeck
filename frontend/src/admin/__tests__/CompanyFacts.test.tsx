@@ -521,6 +521,34 @@ describe("CompanyFacts: the actions and their way back", () => {
     });
   });
 
+  it("a candidate with no value offered has no Approve, says to enter one with Correct, and Correct still opens", async () => {
+    // steward W1: a share count whose class economics the filing does not state arrives with no value (rule zero)
+    const c = cand({
+      shares: null,
+      flags: ["dual-class", "class-economics-unread"],
+      note: "No value offered: the economics of Common Class B are not established.",
+    });
+    serve(company({ state: "awaiting_steward", reason: null, awaiting: c, candidates: [c] }));
+    renderPage();
+    const block = sharesBlock();
+    expect(within(block).queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(within(block).queryByLabelText("Approve note (optional)")).toBeNull();
+    expect(within(block).getByTestId("cf-no-value-offered")).toHaveTextContent(
+      "No value offered: enter one with Correct…",
+    );
+    await userEvent.setup().click(within(block).getByRole("button", { name: "Correct…" }));
+    expect(within(block).getByRole("button", { name: "Save correction" })).toBeInTheDocument();
+    expect(mutate(h.approve)).not.toHaveBeenCalled();
+  });
+
+  it("a cash candidate missing its burn has no Approve either", () => {
+    const c = cand({ fact_type: "cash_burn", shares: null, cash_usd: 9_000_000, quarterly_burn_usd: null });
+    serve(company({}, { state: "awaiting_steward", reason: null, awaiting: c, candidates: [c] }));
+    renderPage();
+    expect(within(cashBlock()).queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(within(cashBlock()).getByTestId("cf-no-value-offered")).toBeInTheDocument();
+  });
+
   it("Dismiss is disabled until a reason is typed, then sends it trimmed", async () => {
     const c = awaiting();
     renderPage();

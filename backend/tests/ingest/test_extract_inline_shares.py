@@ -6,7 +6,8 @@ verbatim from the cited filings) and each company's real companyfacts ``dei`` ro
 machine writer's plan never change; without the raw document the candidate is today's.
 
 Read with W1-AUTO's A1 dial off (``_W11``), W1-1's FLAG-only behaviour; with it on a cover the EPS share base confirms
-is applied (``test_extract_auto_cases.py``).
+is applied (``test_extract_auto_cases.py``). A multi-class cover is weighted by the filing's own words (steward W1,
+``ingest.edgar.class_economics``); the fixtures keep the paragraphs those words come from (README).
 """
 
 from __future__ import annotations
@@ -51,7 +52,8 @@ TODAY: dict[str, tuple[float | None, date, list[str]]] = {
     "HOOD": (None, date(2026, 9, 30), ["no-companyfacts"]),
     "GEMI": (None, date(2026, 9, 30), ["no-companyfacts"]),
     "META": (None, date(2026, 9, 30), ["no-companyfacts"]),
-    "DELL": (635_812_750, date(2026, 7, 31), ["dual-class"]),
+    # the steward W1 change: DELL's 10-Q states no class's share of earnings, so no value is offered (it was the sum)
+    "DELL": (None, date(2026, 7, 31), ["dual-class", "class-economics-unread"]),
     "CEG": (354_307_379, date(2026, 7, 31), ["stale-cover"]),
     "EXC": (1_023_208_142, date(2026, 3, 31), ["stale-cover"]),
     "ENHA": (None, date(2026, 9, 30), ["no-companyfacts"]),
@@ -142,7 +144,7 @@ def _with_raw(ticker: str, cf: dict | None = None, filed: date | None = None) ->
 
 
 def _assert_cover_passage(sh: ExtractedFact, ticker: str, *printed: str) -> None:
-    (p,) = sh.located_passages
+    (p,) = [x for x in sh.located_passages if x.kind == "cover"]
     assert p.kind == "cover" and p.source_ref == _url(ticker)
     for s in printed:
         assert s in p.excerpt, (s, p.excerpt)
@@ -178,7 +180,6 @@ def test_googl_offers_its_inline_cover_sum_dated_by_the_cover():
         ("HOOD", 900_491_277, date(2026, 10, 21), ("793,425,151 and 107,066,126",)),
         ("GEMI", 131_025_652, date(2026, 11, 6), ("55,898,868 and 75,126,784", "respectively")),
         ("META", 2_556_241_253, date(2026, 10, 16), ("2,214,472,367", "341,768,886")),
-        ("DELL", 635_812_750, date(2026, 9, 1), ("September 1, 2026", "43,635,221")),
         ("KNSA", 78_571_705, date(2026, 10, 23), ("78,571,705 ordinary shares", "16,057,618")),
     ],
 )
@@ -190,16 +191,21 @@ def test_multi_class_cover_offers_the_inline_sum_dated_by_the_cover(ticker, valu
 
 
 def test_dell_is_dated_by_its_cover_not_its_period_end():
-    """DELL's sum was already offered (the text parser read it), dated 2026-07-31, the period end; the cover's own
-    as-of date is September 1, 2026."""
-    assert TODAY["DELL"][:2] == (635_812_750, date(2026, 7, 31))
-    assert _shares("DELL").event_date == date(2026, 9, 1)
+    """DELL's candidate is dated by the cover's own as-of date, September 1, 2026, not the 2026-07-31 period end. Its
+    10-Q names four classes and states no class's share of earnings (checked on the full document,
+    0001571996-26-000046): no value is offered, every count and their raw sum in the note (rule zero).
+    """
+    sh = _shares("DELL")
+    assert (sh.value, sh.event_date) == (None, date(2026, 9, 1))
+    assert sh.flags == ["dual-class", "class-economics-unread"]
+    assert "raw sum of the classes 635,812,750, not offered" in sh.note
+    _assert_cover_passage(sh, "DELL", "September 1, 2026", "43,635,221")
 
 
 def test_knsa_total_beside_its_parts_is_not_summed_again():
     sh = _shares("KNSA")
     assert sh.value == 78_571_705  # today 49,732,123 (A + B from the text); never 157,143,410
-    assert "Common Stock 78,571,705 is their total, not added again" in sh.note
+    assert "The filing also tags Common Stock 78,571,705, their total, not added again." in sh.note
 
 
 # --- one count newer than companyfacts: companyfacts-behind -----------------------------------------------------
@@ -238,31 +244,39 @@ def test_zlab_adr_line_is_not_summed_and_the_note_says_ordinary_shares():
     assert "check the ADS ratio before approving" in sh.note
 
 
-# --- class-outside-eps: the sum is still offered, both figures in the note ---------------------------------------
+# --- a class outside earnings, by the filing's words: the classes that share in earnings are offered ---------------
 
 
 @pytest.mark.parametrize(
-    "ticker, value, asof, base",
+    "ticker, value, asof, raw_sum, words",
     [
-        ("ENHA", 39_691_321, date(2026, 11, 12), "13,378,513"),
-        ("GLXY", 385_736_936, date(2026, 11, 6), "193,344,582"),
+        # ENHA's 10-Q: "Class B common stock does not participate in the economic rights of the Company"
+        (
+            "ENHA",
+            13_807_527,
+            date(2026, 11, 12),
+            "39,691,321",
+            "does not participate in the economic rights",
+        ),
+        # GLXY's 10-Q: "Each share of Class B common stock entitles its holder to voting interests but not economic
+        # interests in the Company" (Up-C: the economics sit in the paired GDH LP units)
+        ("GLXY", 189_140_238, date(2026, 11, 6), "385,736,936", "not economic interests"),
     ],
 )
-def test_a_class_outside_the_eps_base_is_flagged_and_the_sum_still_offered(
-    ticker, value, asof, base
+def test_a_class_the_filing_places_outside_earnings_is_weighted_zero(
+    ticker, value, asof, raw_sum, words
 ):
     sh = _shares(ticker)
     assert (sh.tier, sh.value, sh.event_date) == (Tier.FLAG, value, asof)
-    assert sh.flags == ["dual-class", "class-outside-eps"]
-    assert f"= {value:,.0f}" in sh.note  # the sum offered
-    assert (
-        f"The EPS share base {base} is nearer part of the cover" in sh.note
-    )  # and the base beside it
-    assert "confirm which classes carry economics before approving" in sh.note
+    assert sh.flags == ["dual-class"]
+    assert "Common Class B" in sh.note and " x0 " in sh.note and words in sh.note
+    assert f"The raw sum of the classes, {raw_sum}, is not offered." in sh.note
+    assert any(p.kind == "class-economics" and words in p.excerpt for p in sh.located_passages)
 
 
-@pytest.mark.parametrize("ticker", ["GOOGL", "HOOD", "GEMI", "META", "DELL", "KNSA"])
-def test_covers_inside_the_eps_base_are_not_flagged(ticker):
+@pytest.mark.parametrize("ticker", list(FILINGS))
+def test_class_outside_eps_is_never_raised_on_a_new_candidate(ticker):
+    """Retired (steward W1): the flag inferred economics from a count gap (S23). Stored candidates keep it."""
     assert "class-outside-eps" not in _shares(ticker).flags
 
 

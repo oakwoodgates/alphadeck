@@ -1071,8 +1071,16 @@ class ExtractorConfig(DomainModel):
     # stock, and their sum is within this fraction of the same filing's EPS share base (basic weighted average of the
     # cited period). The same bound narrows ``class-outside-eps`` to a cover sum MORE than it above the base. D4.1: 2%
     # (on the 2026-11-25 queue 96 of 199 waiting quarterly share counts; 80 at 1%, 108 at 5%). None: off (the inline
-    # cover is offered, never applied, and ``class-outside-eps`` fires on any gap).
+    # cover is offered, never applied). Since the class-economics change (steward W1, 2026-11-30) the figure compared is
+    # the classes weighted by the filing's own words (``ingest.edgar.class_economics``); a gap past it is
+    # ``eps-base-disagrees``.
     cover_eps_tolerance: float | None = 0.02
+    # A TOKEN CLASS (steward W1, operator default 2026-11-30): a cover class of at most this many shares AND under
+    # ``token_class_max_fraction`` of the weighted total whose economics the filing does not state is left out of the
+    # count and named in the note (CHTR's single Class B and Class C shares), never weighted. The smallest real class
+    # of the 2026-11-29 pass, CRLBF's 81,492 proportionate voting shares (x200), is far above it.
+    token_class_max_shares: int = 1_000
+    token_class_max_fraction: float = 0.00001
     # A2: a cash-and-burn candidate read from the cited document because companyfacts is behind is AUTO when it is the
     # registrant's own undimensioned figures and every AUTO check passes on them, the one-time check on reconciliation
     # lines of the offered quarter itself (derived like the quarter); two quarters behind, the previous 10-Q's own

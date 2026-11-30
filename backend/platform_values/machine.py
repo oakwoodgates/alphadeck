@@ -12,8 +12,8 @@ returns; already fetched — no network here) and, for EACH value type, does exa
   the value shown, except an ``annual-cover`` count dated the same day as a machine ``10-q-cover`` value, which is
   applied (the same-day annual tie, PR D1); ``after_today`` — a value dated after today could never be shown, D1). A
   strictly newer filing is applied over a verified value unless the company is pinned (D3 (a)).
-- an annual foreign filer's **FLAG share count whose only flags are the annual ones** (``annual-cover``,
-  ``stale-cover``), no older than ``ExtractorConfig.annual_shares_auto_max_age_days`` (400) on today's market date
+- an annual foreign filer's **FLAG share count that its financial statements confirm** (``statements-agree``) **and
+  whose other flags are the annual ones** (``annual-cover``, ``stale-cover``), no older than ``ExtractorConfig.annual_shares_auto_max_age_days`` (400) on today's market date
   → treated as AUTO (``domain.platform_values.annual_shares_auto_eligible``, the extractor plan's PR 5): the same
   ``machine_action`` above, and an applied one's note adds that it is an annual figure, its as-of date, age and
   flags. Share counts only: annual cash and burn always waits for the steward.
@@ -164,7 +164,7 @@ def plan(
     filing and acceptance (F9, its public instant) are read from the EDGAR cache on disk, never a request.
 
     A FLAG share count the annual share-count rule accepts (``annual_shares_auto_eligible``: an annual cover count
-    whose only flags are the annual ones, at most ``cfg.annual_shares_auto_max_age_days`` old on ``today``, the
+    the statements confirm and whose other flags are the annual ones, at most ``cfg.annual_shares_auto_max_age_days`` old on ``today``, the
     market date by default) plans as ``auto`` and then meets ``machine_action`` like any AUTO value.
     """
     fact = next(
