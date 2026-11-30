@@ -42,13 +42,14 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
+from itertools import combinations
 from typing import Any
 
 from domain.burn_pace import YtdPace, money, pace_caveat, pace_segment
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, ExtractionResult, LocatedPassage, Tier
 from domain.settings import get_settings
-from ingest.edgar import inline_xbrl
+from ingest.edgar import class_economics, inline_xbrl
 from ingest.edgar.acceptance import (
     filing_date_bound,
     parse_filing_date,
@@ -208,16 +209,44 @@ def _segment_passages(
 _COVER_CLASS_RE = re.compile(r"([\d,]{6,})\b[^.\d]{0,40}?\bClass\s+([A-Za-z])\b", re.IGNORECASE)
 
 
-def _cover_class_sum(text: str) -> float | None:
-    """Sum the distinct per-class share counts from the COVER. The A/B split is voting, not economics —
-    total economic = the sum. Returns None (not a guess) if the cover doesn't yield >= 2 classes, so a FLAG
-    never anchors the operator to a wrong number."""
+def _cover_classes(text: str) -> list[class_economics.ShareClass] | None:
+    """The distinct per-class share counts printed on the COVER, one per class letter, or None (not a guess) when the
+    cover does not yield two or more classes. How much each class counts is read by ``class_economics.weigh``: the
+    letters say nothing about economics."""
     cut = text.lower().find("part i")
     cover = text[: cut if cut > 0 else 16000]
     by_class: dict[str, float] = {}
     for m in _COVER_CLASS_RE.finditer(cover):
         by_class.setdefault(m.group(2).upper(), float(m.group(1).replace(",", "")))
-    return sum(by_class.values()) if len(by_class) >= 2 else None
+    if len(by_class) < 2:
+        return None
+    return [class_economics.ShareClass(f"Class {k}", v, letter=k) for k, v in by_class.items()]
+
+
+# THE CLASS-ECONOMICS FLAGS (steward W1, 2026-11-30; docs/PLATFORM_VALUES.md "Which share classes count"). Each names
+# one observed condition of a multi-class share count:
+CLASS_ECONOMICS_UNREAD = (
+    "class-economics-unread"  # a class whose share of earnings the filing's words do not state
+)
+CLASS_ECONOMICS_CONFLICT = "class-economics-conflict"  # two readings of one class disagree
+CLASS_WEIGHTED = "class-weighted"  # a fraction or a conversion ratio was applied: never AUTO in W1
+EPS_BASE_DISAGREES = (
+    "eps-base-disagrees"  # the weighted count is outside the tolerance of the EPS share base
+)
+EPS_BASE_UNSCALED = (
+    "eps-base-unscaled"  # the EPS share base is tagged without its scale (TEM's 181,311)
+)
+CLASS_WEIGHT_UNCONFIRMED = (
+    "class-weight-unconfirmed"  # the base cannot tell the weighting from the raw sum
+)
+
+
+def _economics_flags(w: class_economics.Weighting) -> list[str]:
+    if w.conflict:
+        return [CLASS_ECONOMICS_CONFLICT]
+    if w.unresolved:
+        return [CLASS_ECONOMICS_UNREAD]
+    return [CLASS_WEIGHTED] if w.ratio else []
 
 
 # THE COVER DATE'S BOUND (2026-10-29). The cover "as of" date is the filer's own XBRL context, taken verbatim, and
@@ -355,25 +384,36 @@ def _shares_candidate(
     # FLAG — three DISTINCT observed conditions get three HONEST labels (#6: a flag is evidence, so it
     # must name what was OBSERVED; the old single catch-all stamped "dual-class" whichever branch fired,
     # which lied on every single-class name once the date gate broke):
-    total = _cover_class_sum(
+    classes = _cover_classes(
         tenq_text
     )  # >= 2 per-class counts located on the COVER text, else None
-    if len(vals) > 1 or total is not None:
+    if len(vals) > 1 or classes is not None:
         # multiple classes OBSERVED — either >1 distinct DEI values on the latest cover date, or >=2
         # per-class counts parsed from the cover itself. (Dual-class filers usually report DEI per class
         # with dimension members that companyfacts DROPS — so "no dei rows + a class-rich cover" is the
-        # common dual-class shape: LEU/SMR in the golden seed.)
+        # common dual-class shape: LEU/SMR in the golden seed.) Each class counts as the filing's words say
+        # (``class_economics.weigh``); a class they do not decide leaves the candidate without a value.
+        if classes is None:
+            value, flags = None, ["dual-class"]
+            note = (
+                "Multiple share-count values on the latest cover date and no per-class counts on the cover: no "
+                "value offered. Author the count from the located cover, counting the classes that share in earnings."
+            )
+        else:
+            w = class_economics.weigh(classes, tenq_text)
+            value, flags = w.figure, ["dual-class", *_economics_flags(w)]
+            note = f"{class_economics.describe(w)} Confirm against the located cover."
+            located = [*located, *class_economics.passages(w, ref)]
         return ExtractedFact(
             fact_type="shares_outstanding",
             tier=Tier.FLAG,
-            value=total,
+            value=value,
             source="10-q-cover",
             source_ref=ref,
             event_date=date.fromisoformat(latest_end) if latest_end else period_end,
-            flags=["dual-class"],
+            flags=flags,
             located_passages=located,
-            note="Multiple share classes observed — total economic = sum of all classes; "
-            "confirm against the cover (Class B is economic common; the A/B split is voting).",
+            note=note,
         )
     if vals:
         # a single-class count whose as-of date PREdates the filing's period — a lagging companyfacts,
@@ -407,14 +447,18 @@ def _shares_candidate(
 
 # THE FILING'S OWN COVER (W1-1, 2026-11-26; docs/EXTRACTOR.md "Shares on the periodic path"). companyfacts drops
 # the class dimension (every per-class cover count) and misses combined multi-registrant filings for months (CEG's
-# Q3 10-Q: its Q2 count under the Q3 link), while the cited document tags the cover itself. The two flags the inline
-# re-read adds: the EPS share base leaves a cover class out (the sum is still offered); the filing's single count is
-# newer than companyfacts' newest cover row.
+# Q3 10-Q: its Q2 count under the Q3 link), while the cited document tags the cover itself. A multi-class cover is
+# weighted by the filing's own words (``class_economics``, steward W1) and checked against the EPS share base; a
+# single count newer than companyfacts' newest cover row is ``companyfacts-behind``.
+# ``class-outside-eps`` is retired for new candidates (steward W1, 2026-11-30): it inferred economics from a count gap
+# that IPOs, buybacks and earn-outs also open (S23). Stored candidates keep it; nothing is rewritten.
 CLASS_OUTSIDE_EPS = "class-outside-eps"
 COMPANYFACTS_BEHIND = "companyfacts-behind"
 # The cleaned-text span the cover's counts may occupy for one located passage: a retrieval window, not a cutoff (a
 # cover too wide to locate keeps the old passage).
 _COVER_SPAN = 1500
+# S8: the scales an EPS share base tagged without its ``scale`` attribute can be off by (TEM's 181,311 for 181.3M)
+_EPS_SCALES = (1_000, 1_000_000)
 
 
 def _inline_shares(
@@ -430,16 +474,21 @@ def _inline_shares(
     """A FLAG share-count candidate re-read from the filing's inline XBRL: FLAG unless the A1 rule below applies, and
     ``fact`` unchanged when the document tags no usable cover, or tags one count no newer than companyfacts'.
 
-    - **multi-class** (two or more classes of common stock on the cover): the per-class sum (or the total the filing
-      tags beside its parts), dated by the cover's own as-of instant, flag ``dual-class``; plus
-      ``class-outside-eps`` when the EPS share base of the cited period leaves a class out
-      (``inline_xbrl.classes_outside_eps``). The sum is still offered and the note carries both figures.
+    - **multi-class** (two or more classes of common stock on the cover): each class weighted by the filing's own
+      words (``class_economics.weigh``: 0, 1, a fraction or as converted), dated by the cover's own as-of instant, flag
+      ``dual-class``. A class the words do not decide: no value, ``class-economics-unread`` (or
+      ``class-economics-conflict``); a fraction or ratio applied: ``class-weighted``. Then the weighted count against
+      the EPS share base of the cited period: ``eps-base-unscaled`` (the base is the count over 1,000 or 1,000,000,
+      a tag without its scale), ``eps-base-disagrees`` (outside ``cfg.cover_eps_tolerance``), or
+      ``class-weight-unconfirmed`` (a class weighted 0, but the raw sum is as near the base). The note shows every
+      class, its weight and the sentence behind it, and the raw sum beside the weighted count.
     - **one count** newer than companyfacts' newest cover row (or with no row): that count, dated by its instant,
       flag ``companyfacts-behind`` (it replaces ``stale-cover`` / ``no-companyfacts``: the offer is no longer the
       stale or missing one).
-    - **AUTO** (A1, operator decision D4): either reading, when ``_cover_applies`` (the EPS share base agrees within
-      ``cfg.cover_eps_tolerance``, plain classes, one as-of date between the period end and the filing date): no flag,
-      the note states both figures. Within the tolerance a cover above the base is not ``class-outside-eps``.
+    - **AUTO** (A1, operator decision D4; rule zero): either reading, when ``_cover_applies`` (the EPS share base agrees
+      within ``cfg.cover_eps_tolerance``, plain classes, one as-of date between the period end and the filing date)
+      and, for a multi-class cover, every class is weighted 0 or 1 by the filing's words with no flag above: no flag,
+      the note states both figures. Two readings agree: the cover's weighted count and the company's own EPS base.
 
     Never a ``dei:LegalEntityAxis`` member (another registrant of a combined filing: EXC's parent count only), an ADR
     line, a preferred class or warrants (``inline_xbrl.read_cover``). An inline instant after the filing date is
@@ -465,9 +514,9 @@ def _inline_shares(
     eps = inline_xbrl.eps_share_base(
         raw, period_end, cfg.quarterly_span_min_days, cfg.pace_ytd_max_days, contexts
     )
-    gap, tol = _eps_gap(cover, eps), cfg.cover_eps_tolerance
-    applied = _cover_applies(cover, gap, period_end, filed, tol)
+    tol = cfg.cover_eps_tolerance
     passage = _inline_cover_passage(text, ref, cover)
+    located = [passage] if passage else fact.located_passages
     cf_vals = sorted({float(r["val"]) for r in rows if r["end"] == latest_end})
     cf_row = (
         f"companyfacts' newest cover row: {', '.join(f'{v:,.0f}' for v in cf_vals)} as of {latest_end}"
@@ -475,39 +524,25 @@ def _inline_shares(
         else "companyfacts has no cover-shares row"
     )
     if cover.multi_class:
-        outside = inline_xbrl.classes_outside_eps(cover, eps)
-        if outside is not None and tol is not None and gap is not None and gap <= tol:
-            outside = None  # a cover at most the tolerance above the base: not evidence of a class outside (A1)
-        flags = ["dual-class", CLASS_OUTSIDE_EPS] if outside else ["dual-class"]
-        parts = " + ".join(f"{c.label} {c.value:,.0f}" for c in cover.counted)
-        total = (
-            f" ({cover.total.label} {cover.total.value:,.0f} is their total, not added again)"
-            if cover.total
-            else ""
+        return _multi_class(
+            fact, cover, eps, raw, text, ref, period_end, filed, cfg, located, cf_row, contexts
         )
+    gap = _eps_gap(cover.figure, eps)
+    applied = _cover_applies(cover, gap, period_end, filed, tol)
+    flags = [] if applied else [COMPANYFACTS_BEHIND]
+    if applied:
+        assert gap is not None and tol is not None
         note = (
-            f"Multiple share classes on the cover's inline XBRL as of {cover.asof.isoformat()}: {parts} = "
-            f"{cover.figure:,.0f}{total}. Total economic = the sum of all classes; confirm against the cover (the "
-            f"A/B split is usually voting).{_set_aside_note(cover)} {_eps_note(eps)}"
-            f"{_outside_note(outside, eps, cover)} {cf_row} (not used)."
+            f"Cover shares from the filing's own inline XBRL as of {cover.asof.isoformat()}: "
+            f"{' + '.join(f'{c.label} {c.value:,.0f}' for c in cover.counted)}.{_set_aside_note(cover)} "
+            f"{_eps_note(eps)} The count is {gap:+.2%} from it, within {tol:.0%}: applied automatically (plain classes "
+            f"of common stock, one as-of date between the period end and the filing date). {cf_row} (not used)."
         )
     else:
-        flags = [COMPANYFACTS_BEHIND]
         note = (
             f"The filing's own cover count (inline XBRL): {cover.figure:,.0f} as of {cover.asof.isoformat()}; "
             f"companyfacts is behind the filing ({cf_row}).{_set_aside_note(cover)} {_eps_note(eps)} Confirm "
             "against the located cover."
-        )
-    if applied:
-        assert gap is not None and tol is not None
-        flags = []
-        what = "sum" if cover.multi_class else "count"
-        note = (
-            f"Cover shares from the filing's own inline XBRL as of {cover.asof.isoformat()}: "
-            f"{' + '.join(f'{c.label} {c.value:,.0f}' for c in cover.counted)}"
-            f"{f' = {cover.figure:,.0f}' if cover.multi_class else ''}.{_set_aside_note(cover)} {_eps_note(eps)} The "
-            f"{what} is {gap:+.2%} from it, within {tol:.0%}: applied automatically (plain classes of common stock, one "
-            f"as-of date between the period end and the filing date). {cf_row} (not used)."
         )
     return fact.model_copy(
         update={
@@ -515,18 +550,197 @@ def _inline_shares(
             "value": cover.figure,
             "event_date": cover.asof,
             "flags": flags,
-            "located_passages": [passage] if passage else fact.located_passages,
+            "located_passages": located,
             "note": note,
         }
     )
 
 
-def _eps_gap(cover: inline_xbrl.CoverReading, eps: inline_xbrl.EpsBase | None) -> float | None:
-    """How far the cover figure is from the EPS share base, as a fraction of the base (+ above it); None without a
+def _multi_class(
+    fact: ExtractedFact,
+    cover: inline_xbrl.CoverReading,
+    eps: inline_xbrl.EpsBase | None,
+    raw: str,
+    text: str,
+    ref: str,
+    period_end: date,
+    filed: date | None,
+    cfg: ExtractorConfig,
+    located: list[LocatedPassage],
+    cf_row: str,
+    contexts: dict[str, inline_xbrl.Context],
+) -> ExtractedFact:
+    """The multi-class branch of ``_inline_shares``: weigh, check against the EPS share base, decide the tier."""
+    tol = cfg.cover_eps_tolerance
+    classes = [
+        class_economics.class_from_member(
+            c.member, c.label, c.value, inline_xbrl.printed_after(raw, c.offset)
+        )
+        for c in cover.counted
+    ]
+    w = class_economics.weigh(
+        classes,
+        text,
+        eps_per_share=_eps_equal(cover, eps, raw, contexts),
+        eps_classes=_eps_classes(cover, eps),
+        cfg=cfg,
+    )
+    figure = w.figure
+    flags = ["dual-class", *_economics_flags(w)]
+    gap = scale = None
+    base = eps.figure if eps is not None else None
+    if figure is not None and base and tol is not None:
+        scale = _eps_scale(figure, base, tol)
+        if scale is not None:
+            flags.append(EPS_BASE_UNSCALED)
+        else:
+            gap = (figure - base) / base
+            if abs(gap) > tol:
+                flags.append(EPS_BASE_DISAGREES)
+            elif w.zero and not w.ratio and not _base_confirms(w, base, tol, cfg):
+                flags.append(CLASS_WEIGHT_UNCONFIRMED)
+    applied = (
+        figure is not None
+        and flags == ["dual-class"]
+        and _cover_applies(cover, gap, period_end, filed, tol)
+    )
+    total = (
+        f" The filing also tags {cover.total.label} {cover.total.value:,.0f}, their total, not added again."
+        if cover.total
+        else ""
+    )
+    head = (
+        f"Cover shares from the filing's own inline XBRL as of {cover.asof.isoformat()}. "
+        f"{class_economics.describe(w)}{total}{_set_aside_note(cover)} {_eps_note(eps)}"
+    )
+    if applied:
+        assert gap is not None and tol is not None
+        check = (
+            f" The weighted count is {gap:+.2%} from it, within {tol:.0%}: applied automatically (every class weighted "
+            "0 or 1 by the filing's words, plain classes of common stock, one as-of date between the period end and "
+            "the filing date)."
+        )
+    elif scale is not None:
+        assert base is not None
+        check = (
+            f" The EPS share base {base:,.0f} is the weighted count over {scale:,}: read as tagged without its scale "
+            f"(x{scale:,} = {base * scale:,.0f}), not as a class outside earnings; one reading only, so not applied."
+        )
+    elif EPS_BASE_DISAGREES in flags:
+        assert gap is not None and tol is not None
+        check = (
+            f" The weighted count is {gap:+.2%} from it, outside {tol:.0%} (shares issued or bought back in the "
+            "quarter, a class changed, or a class read wrong): confirm before approving."
+            f"{_outside_note(inline_xbrl.classes_outside_eps(cover, eps), eps, cover)}"
+        )
+    elif CLASS_WEIGHT_UNCONFIRMED in flags:
+        check = (
+            f" The weighted count is within {tol:.0%} of the base, but so is another choice of classes (the raw sum is "
+            f"{w.raw:,.0f}): the base cannot confirm which classes share in earnings; confirm before approving."
+        )
+    elif figure is None:
+        check = _outside_note(inline_xbrl.classes_outside_eps(cover, eps), eps, cover)
+    else:
+        check = " Confirm against the located cover."
+    return fact.model_copy(
+        update={
+            "tier": Tier.AUTO if applied else fact.tier,
+            "value": figure,
+            "event_date": cover.asof,
+            "flags": [] if applied else flags,
+            "located_passages": [*located, *class_economics.passages(w, ref)],
+            "note": f"{head}{check} {cf_row} (not used).",
+        }
+    )
+
+
+def _eps_gap(figure: float, eps: inline_xbrl.EpsBase | None) -> float | None:
+    """How far a cover figure is from the EPS share base, as a fraction of the base (+ above it); None without a
     positive base."""
     if eps is None or eps.figure is None or eps.figure <= 0:
         return None
-    return (cover.figure - eps.figure) / eps.figure
+    return (figure - eps.figure) / eps.figure
+
+
+def _eps_scale(figure: float, base: float, tol: float) -> int | None:
+    """S8: the factor (1,000 or 1,000,000) by which an EPS share base tagged without its ``scale`` attribute falls
+    short of the weighted cover count: the base times the factor is within ``tol`` of the count, and the base itself is
+    nowhere near it. None otherwise. Detected and named, never applied: the base is then one reading, not two.
+    """
+    if base <= 0 or abs(figure - base) / base <= 0.5:
+        return None
+    for k in _EPS_SCALES:
+        if abs(figure - base * k) / (base * k) <= tol:
+            return k
+    return None
+
+
+def _base_confirms(
+    w: class_economics.Weighting, base: float, tol: float, cfg: ExtractorConfig
+) -> bool:
+    """The EPS share base picks out the weighting (rule zero): of every choice of classes counted whole (each 0 or 1),
+    the weighting's is the only one whose sum lies within ``tol`` of the base. A class too small to move the base past
+    the tolerance (SPIR's would, at 3%) cannot be confirmed in or out by it, and two classes of near-equal size (RSI's
+    Class A 114.9M and Class V 115.7M against a base of 115.7M) cannot be told apart by it. Token classes (left out, or
+    at most ``token_class_max_shares``) are not enumerated: they cannot move the sum. Ratio weights never get here.
+    """
+    if w.figure is None:
+        return False
+    sized = [c for c in w.classes if c.how != "token" and c.weight in (0.0, 1.0)]
+    big = [c for c in sized if c.cls.value > cfg.token_class_max_shares]
+    chosen = frozenset(i for i, c in enumerate(big) if c.weight == 1.0)
+    hits = [
+        frozenset(s)
+        for k in range(1, len(big) + 1)
+        for s in combinations(range(len(big)), k)
+        if abs(sum(big[i].cls.value for i in s) - base) / base <= tol
+    ]
+    return hits == [chosen]
+
+
+def _matching(cover: inline_xbrl.CoverReading, members: list[str]) -> dict[int, list[str]]:
+    keys = {i: inline_xbrl.class_key(c.member) for i, c in enumerate(cover.counted) if c.member}
+    return {i: [m for m in members if inline_xbrl.class_key(m) == k] for i, k in keys.items()}
+
+
+def _eps_classes(
+    cover: inline_xbrl.CoverReading, eps: inline_xbrl.EpsBase | None
+) -> frozenset[int]:
+    """The cover classes that have a per-class EPS share count of their own (above zero) in the EPS share base."""
+    if eps is None:
+        return frozenset()
+    members = [m for m, v in eps.by_class if v > 0]
+    return frozenset(i for i, hits in _matching(cover, members).items() if hits)
+
+
+def _eps_equal(
+    cover: inline_xbrl.CoverReading,
+    eps: inline_xbrl.EpsBase | None,
+    raw: str,
+    contexts: dict[str, inline_xbrl.Context],
+) -> class_economics.Evidence | None:
+    """Weight-1 evidence from the filing's per-class basic EPS (operator 2026-11-30): every counted class has its own
+    fact for the EPS share base's period, with only the class dimension, and the values are equal exactly as reported.
+    One class with a per-class EPS and another without is not evidence. None otherwise."""
+    if eps is None:
+        return None
+    per = inline_xbrl.eps_per_share_by_class(raw, eps, contexts)
+    if not per:
+        return None
+    hits = _matching(cover, list(per))
+    if len(hits) != len(cover.counted) or any(not h for h in hits.values()):
+        return None
+    # a class may carry two facts of the same value (a SPAC's redemption-status member beside its class member)
+    if len({per[m][0] for h in hits.values() for m in h}) != 1:
+        return None
+    got = [(cover.counted[i], per[h[0]]) for i, h in sorted(hits.items())]
+    each = ", ".join(f"{c.label} {shown}" for c, (_, shown) in got)
+    return class_economics.Evidence(
+        f"The filing's per-class basic EPS for {eps.start.isoformat()} to {eps.end.isoformat()}: {each}, the same "
+        "for every class.",
+        -1,
+        "per-class basic EPS",
+    )
 
 
 def _cover_applies(
@@ -541,7 +755,8 @@ def _cover_applies(
     stock (``CoverReading.plain``: no ADR line, preferred class, warrants, total beside its parts or class-less member
     beside classes; another registrant's count set aside is fine); and the figure is within ``tol`` of the same
     filing's EPS share base for the cited period (the independent reading: the cover and its printed text are one).
-    ``tol`` None (the dial off) or no filing date: never."""
+    ``tol`` None (the dial off) or no filing date: never. A multi-class cover also needs every class weighted 0 or 1 by
+    the filing's words (``_multi_class``)."""
     if tol is None or gap is None or filed is None:
         return False
     if not cover.plain or len(cover.instants) != 1:
@@ -570,9 +785,15 @@ def _eps_note(eps: inline_xbrl.EpsBase | None) -> str:
         if eps.by_class
         else ""
     )
+    doubled = (
+        " The per-class facts list the same shares twice, by redemption status and by class: each counted once (left "
+        f"out: {', '.join(f'{inline_xbrl.member_label(m)} {v:,.0f}' for m, v in eps.doubled)})."
+        if eps.doubled
+        else ""
+    )
     return (
         f"EPS share base (basic weighted average, {eps.start.isoformat()} to {eps.end.isoformat()}): "
-        f"{eps.figure:,.0f}{per_class}."
+        f"{eps.figure:,.0f}{per_class}.{doubled}"
     )
 
 
@@ -581,22 +802,21 @@ def _outside_note(
     eps: inline_xbrl.EpsBase | None,
     cover: inline_xbrl.CoverReading,
 ) -> str:
+    """The count comparison kept as a hint beside the words (it once raised ``class-outside-eps``): which part of the
+    cover the EPS share base is nearest. Never a weight."""
     if outside is None or eps is None or eps.figure is None:
         return ""
     if outside.how == "per-class":
         names = " and ".join(f"{c.label} ({c.value:,.0f})" for c in outside.outside)
-        verb = "is" if len(outside.outside) == 1 else "are"
-        found = (
-            f" {names} {verb} outside the EPS share base: its per-class facts name no such class (the other "
-            f"classes sum to {outside.inside_sum:,.0f})."
+        return (
+            f" A hint from the counts: the per-class EPS facts name no class for {names} (the other classes sum to "
+            f"{outside.inside_sum:,.0f})."
         )
-    else:
-        inside = " + ".join(f"{c.label} {c.value:,.0f}" for c in outside.inside)
-        found = (
-            f" The EPS share base {eps.figure:,.0f} is nearer part of the cover ({inside}) than its sum "
-            f"{cover.figure:,.0f}: a class may be outside earnings."
-        )
-    return f"{found} The sum is offered; confirm which classes carry economics before approving."
+    inside = " + ".join(f"{c.label} {c.value:,.0f}" for c in outside.inside)
+    return (
+        f" A hint from the counts: the EPS share base {eps.figure:,.0f} is nearer part of the cover ({inside}) than "
+        f"its raw sum {cover.figure:,.0f}."
+    )
 
 
 def _shown_re(shown: str) -> re.Pattern[str]:
