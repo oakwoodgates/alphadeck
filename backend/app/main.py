@@ -8,6 +8,7 @@ from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from app import errors, warm_hook
+from notify.logsafe import install_redaction, quiet_http_loggers
 from app.auth import require_super_admin, require_user
 from app.health import HealthResponse, compute_health, enforce_boot_visibility
 from app.routers import (
@@ -74,6 +75,11 @@ async def lifespan(app: FastAPI):
         async with hosted.lifespan():
             yield
 
+
+# W0/S5: no secret URL in any log. httpx logs each request line (the full webhook URL) at INFO, so hold it at
+# WARNING for good, whoever configures the root logger later; the backend sets no basicConfig today.
+quiet_http_loggers()
+install_redaction()
 
 app = FastAPI(
     title="Alpha Deck",

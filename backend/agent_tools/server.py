@@ -30,6 +30,7 @@ from mcp_types import INVALID_PARAMS
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from domain.extraction import QUARTERLY_BURN_SIGN
+from notify.logsafe import install_redaction, quiet_http_loggers
 
 from . import tool_args
 from .budget import OutputTooLarge
@@ -1727,8 +1728,8 @@ def main() -> None:
         level=logging.INFO if args.trace else logging.WARNING,
         format="%(name)s %(levelname)s %(message)s",
     )
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("httpcore").setLevel(logging.WARNING)
+    quiet_http_loggers()  # W0/S5: never an INFO request line (the full URL); the one shared helper
+    install_redaction()
     if not 1 <= args.timeout <= 600:
         parser.exit(2, "Timeout must be between 1 and 600 seconds.\n")
     try:
