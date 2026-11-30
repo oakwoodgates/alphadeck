@@ -308,6 +308,32 @@ def test_srad_is_still_weighed_though_its_cover_offers_no_value():
     assert '"inclusive of Class A and Class B shares held in treasury"' in f.note
 
 
+@pytest.mark.parametrize(
+    "ticker, total, parts",
+    [
+        # "156,145,167 ordinary shares outstanding ... being the sum of 129,146,306 Class B ordinary shares ... and
+        # 26,998,861 Class A ordinary shares" (offered 312,290,334 before)
+        ("HSAI", 156_145_167, "129,146,306"),
+        # "16,874,089 ordinary shares issued and outstanding ... being the sum of 15,293,117 Class A Ordinary Shares,
+        # 1,580,972 Class B Ordinary Shares, and 17,352,363 Warrants" (the warrants never a class)
+        ("PRE", 16_874_089, "15,293,117"),
+        # "166,613,948 ordinary shares issued and outstanding, being the sum of (i) 31,613,948 Class A ordinary shares
+        # and (ii) 135,000,000 Class B ordinary shares": the steward's approved count
+        ("FUFU", 166_613_948, "31,613,948"),
+    ],
+)
+def test_a_printed_total_is_never_added_to_its_own_parts(ticker, total, parts):
+    """A printed count equal, exactly, to the sum of the others is their total: the parts are weighed (here each at
+    1, by the filing's words), the total kept beside them as a check."""
+    f = _annual(ticker)
+    assert f.value == total
+    # W2: these text cuts carry no inline XBRL, so no statement confirms the cover
+    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", "cover-unconfirmed"]
+    assert (
+        parts in f.note and f"their total, ordinary shares {total:,.0f}, not added again" in f.note
+    )
+
+
 def test_glas_reads_its_class_terms_from_the_40f_financial_statements():
     """GLAS's 40-F cover document states no class's economics; its financial-statements exhibit says "Multiple Voting
     Shares are not entitled to dividends and are not convertible": the subordinate, restricted and limited voting
@@ -321,3 +347,55 @@ def test_glas_reads_its_class_terms_from_the_40f_financial_statements():
         p.kind == "class-economics" and p.source_ref == "https://sec.gov/GLAS-notes"
         for p in f.located_passages
     )
+
+
+# --- the newest 10-K as a second source of class terms (the live wrapper) ------------------------------------------
+
+AMRC_Q = ("10-Q", "0001628280-26-072337", "amrc-20260930.htm", "2026-11-09", "2026-09-30")
+AMRC_K = ("10-K", "0001628280-26-013574", "amrc_20251231x10-k.htm", "2026-03-03", "2025-12-31")
+DELL_Q = ("10-Q", "0001571996-26-000046", "dell-20260731.htm", "2026-09-08", "2026-07-31")
+DELL_K = ("10-K", "0001571996-26-000008", "dell-20260130.htm", "2026-03-16", "2026-01-30")
+
+
+def _live(ticker: str, cik: int, q: tuple, k: tuple, k_fixture: str | None):
+    """``extract_for_security`` (values only, as background extraction runs it) over the cached submissions rows of
+    the 10-Q and the 10-K, the 10-Q fixture and, when given, the 10-K cut; returns (shares, documents read).
+    """
+    from tests.ingest.test_extract_auto_cases import _cf, _Client
+
+    docs = {
+        f"forms/{q[1]}/{q[2]}": (
+            _raw(ticker)
+            if ticker in FILINGS
+            else (_INLINE / f"{ticker}-10q.htm").read_text(encoding="utf-8")
+        )
+    }
+    if k_fixture:
+        docs[f"forms/{k[1]}/{k[2]}"] = (_INLINE / k_fixture).read_text(encoding="utf-8")
+    client = _Client(_cf("inline", ticker), [q, k], docs)
+    facts = ex.extract_for_security(client, cik, values_only=True)  # type: ignore[arg-type]
+    return next(f for f in facts if f.fact_type == "shares_outstanding"), client.read
+
+
+def test_a_10q_silent_on_class_terms_reads_them_from_the_newest_10k():
+    """AMRC's 10-Q states no class's economics; its 10-K (0001628280-26-013574) does. One more document is read, the
+    weights come from its sentences (cited at the 10-K's URL, named in the note), and the EPS share base confirms the
+    sum: applied, as before W1."""
+    sh, read = _live("AMRC", 1488139, AMRC_Q, AMRC_K, "AMRC-10k-classes.htm")
+    assert (sh.tier, sh.value, sh.flags) == (Tier.AUTO, 53_111_375, [])
+    assert read == [f"forms/{AMRC_Q[1]}/{AMRC_Q[2]}", f"forms/{AMRC_K[1]}/{AMRC_K[2]}"]
+    assert "newest annual report (10-K 0001628280-26-013574)" in sh.note
+    k_url = (
+        "https://www.sec.gov/Archives/edgar/data/1488139/000162828026013574/amrc_20251231x10-k.htm"
+    )
+    assert any(p.kind == "class-economics" and p.source_ref == k_url for p in sh.located_passages)
+
+
+def test_a_10q_that_states_its_class_terms_reads_no_10k():
+    """DELL's 10-Q says its classes "share equally in dividends declared or accumulated and have equal participation
+    rights in undistributed earnings": applied from the 10-Q alone, its 10-K never read (the fallback costs a document
+    only when the current filing is silent)."""
+    sh, read = _live("DELL", 1571996, DELL_Q, DELL_K, None)
+    assert (sh.tier, sh.value, sh.flags) == (Tier.AUTO, 635_812_750, [])
+    assert read == [f"forms/{DELL_Q[1]}/{DELL_Q[2]}"]
+    assert "newest annual report" not in sh.note

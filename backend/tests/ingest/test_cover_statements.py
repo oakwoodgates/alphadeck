@@ -17,6 +17,8 @@ from pathlib import Path
 import pytest
 
 from domain.extraction import Tier
+from ingest.edgar import annual_shares
+from ingest.edgar import class_economics as ce
 from ingest.edgar import cover_statements as cs
 from ingest.edgar import inline_xbrl as ix
 from ingest.edgar.annual_shares import (
@@ -334,7 +336,14 @@ def _candidate(name: str, asof: date = date(2025, 12, 31), cf: dict | None = Non
         ("TM", _TM_ASOF, None, [cs.STATEMENTS_DISAGREE]),
         ("ASND", None, None, [cs.COVER_UNCONFIRMED, cs.COVER_INCLUDES_NONOUTSTANDING]),
         ("LZM", None, None, [cs.COVER_UNCONFIRMED, cs.COVER_INCLUDES_NONOUTSTANDING]),
-        ("PRE", None, None, [cs.COVER_TAGS_DISAGREE]),
+        ("PRE", None, 16_874_089, [cs.COVER_UNCONFIRMED]),
+        # the dev compare's statements-disagree review (2026-11-30)
+        ("FUTU", None, None, [cs.STATEMENTS_DISAGREE]),
+        ("VNET", None, None, [cs.STATEMENTS_DISAGREE]),
+        ("DCX", None, 19_560_821, [cs.STATEMENT_NET_OFFERED, cs.STATEMENT_CLASS_NOT_ON_COVER]),
+        ("WSHP", None, 10_963_783, [cs.STATEMENTS_AGREE]),
+        ("XNDU", None, 298_511_364, [cs.COVER_UNCONFIRMED]),
+        ("FUFU", None, 166_613_948, [cs.STATEMENTS_AGREE]),
     ],
     ids=lambda v: v if isinstance(v, str) else "",
 )
@@ -368,12 +377,87 @@ def test_an_included_count_is_never_read_as_a_class():
     assert "the FIRST is the cover count" in f.note  # not offered: the statements' net is
 
 
-def test_pre_classes_that_contradict_the_cover_tag_give_no_value():
-    """PRE prints "16,874,089 ordinary shares ..., being the sum of 15,293,117 Class A ..., 1,580,972 Class B ...":
-    read as three classes they sum to 33,748,178, but the cover's own tag is 16,874,089."""
+def test_pre_offers_its_printed_total_and_never_the_mistagged_statement():
+    """PRE prints "16,874,089 ordinary shares ..., being the sum of 15,293,117 Class A ..., 1,580,972 Class B ...".
+    W1 reads the total beside its parts (their sum, 16,874,089, the cover's own tag); the statements tag last year's
+    Class A count at this year's date, so nothing confirms it: the cover is offered, unconfirmed."""
     f = _candidate("PRE")
-    assert f.value is None
-    assert "sum to 33,748,178, but the cover's own inline XBRL tags 16,874,089" in f.note
+    assert f.value == 16_874_089
+    # the statements' classes include a treasury member, so they are never summed into a total to compare
+    assert "No financial-statement outstanding count to confirm the cover" in f.note
+
+
+def test_futu_cover_is_net_and_its_balance_sheet_is_not_a_real_disagreement():
+    """FUTU's cover: "765,788,970 Class A ordinary shares (excluding treasury shares and Class A ordinary shares issued
+    to the depositary bank ...)". Its balance sheet tags 910,287,362 Class A "issued and outstanding" and prints
+    "Treasury stock (144,498,392 ... shares ...)" separately: 910,287,362 - 144,498,392 = 765,788,970. The tags
+    disagree with the cover for a real reason; "excluding" is the net form, so no wording flag, and no value.
+    """
+    f = _candidate("FUTU")
+    assert "Common Class A: cover 765,788,970, statements outstanding 910,287,362" in f.note
+    assert "gap 144,498,392 (the statements are higher)" in f.note
+    assert cs.COVER_INCLUDES_NONOUTSTANDING not in f.flags and f.value is None
+
+
+def test_a_class_tagged_only_in_the_hidden_header_has_no_figure():
+    """VNET tags its 60,000 Class C outstanding only in the hidden inline-XBRL header: no printed place, so no
+    passage and no figure (its A count still disagrees: 1,592,152,601 on the cover, excluding treasury and reserved
+    ADSs, against 1,609,260,305)."""
+    f = _candidate("VNET")
+    assert "Common Class C: cover 60,000, no statement figure" in f.note
+    assert not any("xbrl.sec.gov" in p.excerpt for p in f.located_passages)
+    assert "gap 17,107,704 (the statements are higher)" in f.note
+
+
+def test_a_cover_naming_one_class_pairs_with_that_class():
+    """DCX prints "19,560,823 class A ordinary shares issued and 19,560,821 class A ordinary shares outstanding", one
+    undimensioned cover tag: the count is Class A's (issued), never Class A and B summed. Its balance sheet: Class A
+    19,560,823 issued, 19,560,821 outstanding (2 treasury shares), and 1,334 Class B the cover does not name.
+    """
+    f = _candidate("DCX")
+    assert f.value == 19_560_821
+    assert (
+        "Class A: cover 19,560,823, statements outstanding 19,560,821 (issued 19,560,823)" in f.note
+    )
+    assert "a class the cover does not name: Class B 1,334" in f.note
+
+
+def test_a_class_outside_the_count_is_not_compared():
+    """WSHP's cover tags 12,500,000 Class B, held by its trust; the balance sheet shows "nil" Class B and W1 weighs it
+    0 ("do not participate in dividends or distributions"). Only the counted Class A is compared, and it agrees.
+    """
+    f = _candidate("WSHP")
+    assert "Common Class A: cover 10,963,783, statements outstanding 10,963,783" in f.note
+    assert (
+        "Not compared, being outside the count by the weighing: Common Class B 12,500,000."
+        in f.note
+    )
+
+
+def test_a_cover_dated_after_the_period_is_checked_at_its_own_date():
+    """XNDU's 20-F for 2025 tags its listed classes at 2026-04-02; at 2025-12-31 its statements show the shell's
+    single share. The statements are read at the cover's date (none there): unconfirmed, never a disagreement with
+    the shell. Steward W3: the count is also dated there (its sentence prints "As of April 2, 2026"), and the statements
+    are read at the offered count's own date."""
+    f = _candidate("XNDU")
+    assert f.event_date == date(2026, 4, 2)
+    assert "The count offered is dated 2026-04-02, after the period of report" in f.note
+    assert "statements outstanding 1," not in f.note
+
+
+def test_classes_that_do_not_sum_to_the_cover_tag_give_no_value():
+    """The guard behind W1's printed-total rule: PRE's cover read the way W1 first read it (the total as a third class:
+    16,874,089 + 15,293,117 + 1,580,972 = 33,748,178) against the cover's own tag, 16,874,089. Direct input to the
+    pairing step, with the filing's printed figures."""
+    misread = [
+        ce.ShareClass("ordinary shares", 16_874_089, generic=True),
+        ce.ShareClass("Class A Ordinary Shares", 15_293_117, letter="A"),
+        ce.ShareClass("Class B Ordinary Shares", 1_580_972, letter="B"),
+    ]
+    cover, keys, tagged = annual_shares._w2_cover(
+        _raw("PRE"), date(2025, 12, 31), misread, 33_748_178
+    )
+    assert keys is None and cover[0].value == 33_748_178 and tagged == 16_874_089
 
 
 def _cf_toyo() -> dict:

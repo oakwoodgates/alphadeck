@@ -1,7 +1,8 @@
 # Real 20-F fixtures: the cover checked against the statements (steward W2)
 
 These back `backend/tests/ingest/test_cover_statements.py`. Each file is one real 20-F, read from the EDGAR cache
-(`forms/<accession>/<document>`, copied by the orchestrator on 2026-11-30), cut down. Each cut was checked to give
+(`forms/<accession>/<document>`, copied by the orchestrator on 2026-11-30), cut down. XNDU's candidate is checked at
+its period of report, 2025-12-31. Each cut was checked to give
 the same result as its full document: cover classes, statement counts with their passages, outcome, net classes,
 flags, offer, note, the cover segment and its wording hits, and the whole annual candidate
 (`extract_annual_shares` with no companyfacts: value, flags, note, ADS ratio, every passage's kind, anchor and
@@ -21,6 +22,12 @@ excerpt).
 | `SRAD-20f-shares.htm` | Sportradar, 2025 | `forms/0001104659-26-035485/srad-20251231x20f.htm` | `93a3a614e5586c0a` | "inclusive of Class A and Class B shares held in treasury": flagged although the tags agree |
 | `ASND-20f-shares.htm` | Ascendis Pharma, 2025 | `forms/0001193125-26-046590/asnd-20251231.htm` | `b228a473b014b1da` | "held by the registrant and its consolidated subsidiaries"; its 597,096 tagged outstanding is never paired with the cover |
 | `LZM-20f-shares.htm` | Lifezone Metals, 2025 | `forms/0001958217-26-000009/lzm-20251231.htm` | `223e61b72bc5a61a` | "includes 1,725,000 ordinary shares issued and held in escrow" |
+| `FUTU-20f-shares.htm` | Futu Holdings, 2025 | `forms/0001104659-26-043451/futu-20251231x20f.htm` | `e8c18f21ce1fb46d` | a net cover ("excluding treasury shares") against a balance sheet that tags issued as outstanding: a real gap, no value |
+| `VNET-20f-shares.htm` | VNET Group, 2025 | `forms/0001104659-26-044361/vnet-20251231x20f.htm` | `6ecb0a47d133c5dd` | Class C tagged only in the hidden header: no passage, no figure |
+| `DCX-20f-shares.htm` | Digital Currency X, 2025 | `forms/0001493152-26-020595/form20-f.htm` | `eddf2c54d185ac42` | a cover naming only Class A pairs with Class A (19,560,821 offered); the 1,334 Class B it omits is flagged |
+| `WSHP-20f-shares.htm` | WeShop, 2025 | `forms/0002048271-26-000015/wshp-20251231.htm` | `454b77180b863349` | a trust-held Class B weighted 0 is not compared; Class A agrees |
+| `XNDU-20f-shares.htm` | Xanadu Quantum, 2025 (shell report) | `forms/0001213900-26-042080/ea0285152-20f_xanadu.htm` | `e2d2e526e0cdca00` | cover classes tagged at 2026-04-02: the statements are read at that date, never the shell's year end |
+| `FUFU-20f-shares.htm` | BitFuFu, 2025 | `forms/0001213900-26-048533/ea0286816-20f_bitfufu.htm` | `66442a4ccb5070a8` | W1's printed total beside its parts, confirmed by the statements' total |
 | `ETOR-20f-shares.htm` | eToro, 2025 | `forms/0001213900-26-022034/ea0278371-20f_etoro.htm` | `7365c8dbffa6c939` | no statement outstanding count: the cover offered, unconfirmed |
 
 `cf-TOYO.json` is `companyfacts/CIK0001985273.json` from the same cache (sha256 first 16 in its `_fixture` key), cut

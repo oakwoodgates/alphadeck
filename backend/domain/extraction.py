@@ -113,6 +113,7 @@ class ExtractedFact(DomainModel):
     #             cover's words include treasury, own, unvested, escrow or reserved shares: NO value unless the net
     #             is offered) | "cover-tags-disagree" (printed classes do not sum to the cover's tag: NO value)
     #             | "statement-count-conflict" (two different statement figures for one class)
+    #             | "statement-class-not-on-cover" (the statements count a lettered class the cover does not name)
     # cash   -> "ytd-raw" | "possible-one-time" | "stale-cash"
     #           | "cash-tags-disagree" (two balance-sheet cash tags of one date contradict each other: a
     #             narrower line exceeds a wider one, SOAR's zero cash-and-equivalents beside 8.4M of cash)
