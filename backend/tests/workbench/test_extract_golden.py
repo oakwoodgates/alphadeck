@@ -112,16 +112,22 @@ def test_shares_auto_carries_its_cover_passage():
     assert any(p.kind == "cover" for p in sh.located_passages)
 
 
-def test_shares_dual_class_flagged_with_ab_sum():
+def test_shares_dual_class_weighed_by_the_filings_words():
     # LEU/SMR carry NO dei cover rows at all (dual-class filers report DEI per class with dimension
     # members that companyfacts DROPS) — the dual-class label comes from the >=2 per-class counts
-    # OBSERVED on the cover text, which is the honest evidence for the flag.
-    for name in ("LEU", "SMR"):
-        sh = _extract(name)["shares_outstanding"]
-        assert sh.tier is Tier.FLAG and sh.flags == ["dual-class"], name
-        assert (
-            sh.value == SEED[name]["shares"]
-        ), name  # the cover A+B sum (the total economic count)
+    # OBSERVED on the cover text, which is the honest evidence for the flag. The #49 oracle summed A+B;
+    # the steward W1 rule (operator 2026-11-30) counts only the classes that share in earnings, read from
+    # the filing's words. SMR's Class B "carries no economic rights" (an Up-C class paired with LLC units):
+    # Class A alone, the raw sum named in the note. LEU's cut text states neither class's economics: no value.
+    smr = _extract("SMR")["shares_outstanding"]
+    assert smr.tier is Tier.FLAG and smr.flags == ["dual-class"]
+    assert smr.value == 346_105_785  # the oracle's 365,481,156 less Class B's 19,375,371
+    assert "carries no economic rights" in smr.note
+    assert f"The raw sum of the classes, {SEED['SMR']['shares']:,.0f}, is not offered." in smr.note
+    leu = _extract("LEU")["shares_outstanding"]
+    assert leu.tier is Tier.FLAG and leu.value is None
+    assert leu.flags == ["dual-class", "class-economics-unread"]
+    assert f"raw sum of the classes {SEED['LEU']['shares']:,.0f}, not offered" in leu.note
 
 
 def test_shares_auto_survives_the_live_cover_date_shape():

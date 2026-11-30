@@ -2017,17 +2017,6 @@ def annual_facts_for_security(
     has_f6 = any(str(f).startswith("F-6") for f in forms)
     cf = _companyfacts_or_none(client, cik)
     when = today or market_today()
-    shares = extract_annual_shares(
-        cf,
-        text,
-        annual_ref=url,
-        annual_form=form,
-        report_date=report_dt,
-        today=when,
-        has_f6_filing=has_f6,
-        cfg=cfg,
-        raw=raw,
-    )
     # the accession of the row _latest_annual_filing selected: the newest filing of the WINNING form
     # (same submissions list, same first-row pick — no second selection logic to drift)
     accession = filings_of(subs, form)[0]["accession"]
@@ -2042,6 +2031,28 @@ def annual_facts_for_security(
             form=form,
         ),
         cfg=cfg,
+    )
+    # the share count after the statements resolve (steward W1): a 40-F's financial-statements exhibit, already fetched
+    # for the runway, also carries the class terms the weighting reads (GLAS: "Multiple Voting Shares are not
+    # entitled to dividends and are not convertible"); no extra request
+    exhibit = (
+        resolved
+        if isinstance(resolved, ResolvedStatements) and resolved.source_ref != url
+        else None
+    )
+    shares = extract_annual_shares(
+        cf,
+        text,
+        annual_ref=url,
+        annual_form=form,
+        report_date=report_dt,
+        today=when,
+        has_f6_filing=has_f6,
+        cfg=cfg,
+        raw=raw,
+        notes_text=exhibit.text if exhibit is not None else None,
+        notes_ref=exhibit.source_ref if exhibit is not None else None,
+        annual_accession=accession,
     )
     if isinstance(resolved, StatementsDeferred):
         runway: list[ExtractedFact] = []

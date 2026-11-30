@@ -185,6 +185,16 @@ export const UNDO_OF_UNDO_WORDS = "An undo cannot be undone. Make the decision a
 /** A candidate is open when no decision closes it. */
 export const isOpen = (c: PlatformCandidateOut): boolean => c.decision == null;
 
+/** Whether a candidate carries a complete value to approve: a share count, or both a cash and a quarterly burn (the
+ *  server's own rule: approve refuses a candidate missing one, 422 `no_value`). Steward W1: a multi-class share count
+ *  whose class economics the filing does not state arrives with no value (rule zero). */
+export function offersValue(c: PlatformCandidateOut): boolean {
+  if (c.fact_type === "shares_outstanding") return c.shares != null;
+  return c.cash_usd != null && c.quarterly_burn_usd != null;
+}
+
+export const NO_VALUE_OFFERED_WORDS = "No value offered: enter one with Correct…";
+
 /** The candidate in the extractor's shape, for the explain route (which explains only a FLAG). `value` is the
  *  share count; the stored candidate's own basis rides as `source` ("extractor" when none was stored). */
 export function explainBody(c: PlatformCandidateOut) {

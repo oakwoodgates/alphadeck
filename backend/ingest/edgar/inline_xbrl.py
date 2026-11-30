@@ -11,7 +11,7 @@ months, while the cited 10-Q or 10-K document carries both. The extractor alread
   and, through ``read_facts``, the cash reader's statement concepts (``ingest.edgar.extract._filing_cash``).
 
 An inline fact wraps the printed number, so the cover reading and the printed cover are one reading, not two; the
-independent check on a cover count is the same filing's EPS share base (``classes_outside_eps``). Pure and
+independent check on a cover count is the same filing's EPS share base (``eps_share_base``). Pure and
 deterministic, regex over the raw text (no XML parser: filings are not always well-formed); it decides no tier.
 """
 
@@ -96,7 +96,8 @@ class Context:
 class InlineFact:
     """One ``ix:nonFraction`` fact: ``value`` with scale and sign applied (None when the printed text is not a
     number), the printed text as shown, its context, its offset in the raw document and its ``unitRef`` (``unit``,
-    an id: ``read_units`` gives its measure)."""
+    an id: ``read_units`` gives its measure). ``decimals`` is the precision the filing printed it at (-3: to the
+    thousand); None when the fact is exact (``INF``) or states no precision."""
 
     concept: str
     value: float | None
@@ -104,6 +105,7 @@ class InlineFact:
     context: Context
     offset: int
     unit: str = ""
+    decimals: int | None = None
 
 
 @dataclass(frozen=True)
@@ -165,6 +167,9 @@ class EpsBase:
     end: date
     total: float | None
     by_class: tuple[tuple[str, float], ...] = ()
+    # S7: the per-class facts listed the same shares twice (a SPAC's redemption-status members beside its class
+    # members); ``by_class`` keeps one of each, and ``doubled`` names the members left out
+    doubled: tuple[tuple[str, float], ...] = ()
 
     @property
     def figure(self) -> float | None:
@@ -283,8 +288,26 @@ def read_facts(
                 value = None
         if value is not None and attrs.get("sign") == "-":
             value = -value
-        out.append(InlineFact(concept, value, shown, c, m.start(), attrs.get("unitRef", "")))
+        out.append(
+            InlineFact(
+                concept,
+                value,
+                shown,
+                c,
+                m.start(),
+                attrs.get("unitRef", ""),
+                decimals=_decimals(attrs.get("decimals")),
+            )
+        )
     return out
+
+
+def _decimals(attr: str | None) -> int | None:
+    """The ``decimals`` attribute as an integer; None for ``INF``, a missing attribute or one that is not a number."""
+    try:
+        return int(attr) if attr is not None and attr.strip().upper() != "INF" else None
+    except ValueError:
+        return None
 
 
 def table_spans(raw: str) -> list[tuple[int, int]]:
@@ -449,9 +472,69 @@ def eps_share_base(
             member = _class_member(f.context)[1]
             if member and not set_aside_reason(member):
                 by_class.setdefault(member, f.value)  # type: ignore[arg-type]
+        kept, doubled = _once(tuple(by_class.items()))
         start = pick[0].context.start
-        return EpsBase(start, end, total, tuple(by_class.items()))  # type: ignore[arg-type]
+        return EpsBase(start, end, total, kept, doubled)  # type: ignore[arg-type]
     return None
+
+
+_REDEMPTION_RE = re.compile(r"redeem|redemption", re.I)
+
+
+def _once(
+    by_class: tuple[tuple[str, float], ...],
+) -> tuple[tuple[tuple[str, float], ...], tuple[tuple[str, float], ...]]:
+    """S7 (FTRA, IPFX, SVAQ, SAAQ): a SPAC tags its per-class EPS share counts twice, once per redemption status
+    ("Class A Redeemable", "Non Redeemable Class A and Class B") and once per class ("Common Class A"), so their sum is
+    exactly twice the shares. The tags say so when there are four or more members, at least one named for redemption,
+    and every value appears exactly twice: then one member of each pair is kept (the first) and the rest are returned
+    as doubled. Anything else is returned unchanged."""
+    if len(by_class) < 4 or not any(_REDEMPTION_RE.search(_local(m)) for m, _ in by_class):
+        return by_class, ()
+    counts: dict[float, int] = {}
+    for _, v in by_class:
+        counts[v] = counts.get(v, 0) + 1
+    if len(counts) < 2 or any(n != 2 for n in counts.values()):
+        return by_class, ()
+    kept: list[tuple[str, float]] = []
+    doubled: list[tuple[str, float]] = []
+    seen: set[float] = set()
+    for m, v in by_class:
+        (doubled if v in seen else kept).append((m, v))
+        seen.add(v)
+    return tuple(kept), tuple(doubled)
+
+
+EPS_PER_SHARE_CONCEPTS = frozenset({"EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted"})
+
+
+def eps_per_share_by_class(
+    raw: str, eps: EpsBase, contexts: dict[str, Context] | None = None
+) -> dict[str, tuple[float, str]]:
+    """The basic EPS per class for the EPS share base's own period (same start and end), one per class-axis member
+    (set-aside members excepted): member -> (value, as printed). Only a context whose sole dimension is the class axis
+    counts, so every value is for the same period and the same dimensions. Empty when none is tagged.
+    """
+    ctx = read_contexts(raw) if contexts is None else contexts
+    out: dict[str, tuple[float, str]] = {}
+    for f in read_facts(raw, EPS_PER_SHARE_CONCEPTS, ctx):
+        c = f.context
+        if f.value is None or c.start != eps.start or c.end != eps.end:
+            continue
+        ok, member = _class_member(c)
+        if ok and member and not set_aside_reason(member):
+            out.setdefault(member, (f.value, f.shown))
+    return out
+
+
+def printed_after(raw: str, offset: int, chars: int = 140) -> str:
+    """The text a document prints right after the inline fact that opens at ``offset`` (tags stripped, whitespace
+    folded): the words a cover puts beside a count ("shares of Class A common stock")."""
+    close = _FACT_CLOSE_RE.search(raw, offset)
+    if close is None:
+        return ""
+    tail = raw[close.end() : close.end() + chars * 8]
+    return re.sub(r"\s+", " ", html.unescape(_TAG_RE.sub(" ", tail))).strip()[:chars]
 
 
 @dataclass(frozen=True)
@@ -529,9 +612,12 @@ __all__ = [
     "OutsideEps",
     "class_key",
     "classes_outside_eps",
+    "EPS_PER_SHARE_CONCEPTS",
     "document_period_end",
+    "eps_per_share_by_class",
     "eps_share_base",
     "member_label",
+    "printed_after",
     "read_contexts",
     "read_cover",
     "read_facts",

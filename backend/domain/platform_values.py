@@ -14,7 +14,8 @@ reader of ``fact_shares_outstanding`` / ``fact_cash_burn`` that shows "the value
 row on a date tie, and rows arrive sorted by ``source_ref``, so the alphabetically first URL won.
 
 THE ANNUAL SHARE-COUNT RULE (``annual_shares_auto_eligible``, the extractor plan's PR 5): an annual foreign filer's
-cover count whose only flags are the annual ones, within the age cap, is applied by the machine like an AUTO value.
+cover count that its financial statements confirm (``statements-agree``, steward W2) and whose other flags are the
+annual ones, within the age cap, is applied by the machine like an AUTO value.
 
 THE STATE (``derive_state``): no value yet (with the reason) / from the filing / awaiting the steward / verified,
 plus a newer candidate awaiting the steward beside a shown value (``pending``). A candidate is NEVER the value:
@@ -311,6 +312,9 @@ QUARTERLY_COVER_SOURCE = "10-q-cover"
 # carries no detected risk; any other flag (multi-value-cover, dual-class, ads-ratio-unread, source-disagreement,
 # implausible-count, cover-after-filing, pinned, or one not named yet) still queues.
 ANNUAL_ONLY_FLAGS: frozenset[str] = frozenset({"annual-cover", "stale-cover"})
+# The second source rule zero asks for (steward W2, 2026-11-30): the filing's financial statements agree with the cover
+# (``ingest.edgar.cover_statements``). A cover alone is never applied; this flag must be present.
+STATEMENTS_AGREE_FLAG = "statements-agree"
 # The ADS-ratio states an applied count may carry: read from the filing, or no ADR evidence (1:1).
 _APPLIABLE_ADS_STATUS: frozenset[str | None] = frozenset({"known", None})
 
@@ -319,7 +323,8 @@ def annual_shares_auto_eligible(fact: ExtractedFact, today: date, max_age_days: 
     """Does the machine apply this FLAG share count as if it were AUTO? (the annual share-count rule)
 
     True only for an annual foreign filer's cover count (``source`` ``annual-cover``, a share count with a finite
-    number) whose flags are all annual ones (``ANNUAL_ONLY_FLAGS``), whose ADS ratio was read (or there is no ADR
+    number) that the filing's financial statements confirm (``STATEMENTS_AGREE_FLAG``; rule zero: the cover alone is
+    never applied), whose other flags are all annual ones (``ANNUAL_ONLY_FLAGS``), whose ADS ratio was read (or there is no ADR
     evidence), and whose OWN as-of date (``event_date``, the period of report or a fresher companyfacts date) is
     between 0 and ``max_age_days`` days before ``today`` (the market date; the caller's
     ``ExtractorConfig.annual_shares_auto_max_age_days``). A count dated after today is not eligible. Cash and burn,
@@ -330,7 +335,9 @@ def annual_shares_auto_eligible(fact: ExtractedFact, today: date, max_age_days: 
         return False
     if fact.value is None or not math.isfinite(fact.value):
         return False
-    if not set(fact.flags) <= ANNUAL_ONLY_FLAGS:
+    if STATEMENTS_AGREE_FLAG not in fact.flags:
+        return False
+    if not set(fact.flags) <= ANNUAL_ONLY_FLAGS | {STATEMENTS_AGREE_FLAG}:
         return False
     if fact.ads_ratio_status not in _APPLIABLE_ADS_STATUS:
         return False
@@ -366,5 +373,6 @@ __all__ = [
     "ANNUAL_COVER_SOURCE",
     "QUARTERLY_COVER_SOURCE",
     "ANNUAL_ONLY_FLAGS",
+    "STATEMENTS_AGREE_FLAG",
     "annual_shares_auto_eligible",
 ]

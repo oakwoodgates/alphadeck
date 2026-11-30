@@ -143,7 +143,8 @@ def test_40f_registrant_wording_is_matched():
     CRLBF and DRUG — three real names, invisibly (#9)."""
     for fname, want, rd in (
         ("OGI-40f.txt", 134_461_029, date(2025, 9, 30)),
-        ("CRLBF-40f.txt", 158_940_757, date(2025, 12, 31)),
+        # matched; its four printed classes wait for their economics (``test_crlbf_multiclass_cover_offers_no_value``)
+        ("CRLBF-40f.txt", None, date(2025, 12, 31)),
         ("DRUG-40f.txt", 7_635_789, date(2025, 9, 30)),
     ):
         f = _one(fname, form="40-F", report_date=rd)
@@ -156,9 +157,12 @@ def test_cover_only_names_without_companyfacts():
     emit from the document alone, saying so, with no disagreement claim against a source that doesn't
     exist."""
     for fname, form, want in (
-        ("GLAS-40f.txt", "40-F", 75_282_908),
-        ("CRLBF-40f.txt", "40-F", 158_940_757),
-        ("TRSG-20f.txt", "20-F", 11_793_485),
+        # GLAS's, CRLBF's and TRSG's covers print two, four and two classes (TRSG: 11,793,485 Class A and 4,560,000
+        # Class B ordinary shares, the first once offered alone); the cover documents state no class's economics, so
+        # no value is offered (steward W1; GLAS's 40-F exhibit does: ``test_class_economics.py``)
+        ("GLAS-40f.txt", "40-F", None),
+        ("CRLBF-40f.txt", "40-F", None),
+        ("TRSG-20f.txt", "20-F", None),
     ):
         f = _one(fname, cf=None, form=form)
         assert f is not None, fname
@@ -197,6 +201,9 @@ def test_cmnd_prefers_fresher_companyfacts_over_cover():
     assert "source-disagreement" in f.flags
     assert "1,499,838" in f.note and "158,076" in f.note  # both values stated where ratified
     assert f.located_passages and f.located_passages[0].kind == "cover"
+    # steward W2: no financial statements stand behind the later companyfacts count, so it is never applied alone
+    assert "cover-unconfirmed" in f.flags and "statements-agree" not in f.flags
+    assert "No financial statements stand behind the later companyfacts count" in f.note
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -218,15 +225,23 @@ def test_cajpy_ads_subset_is_not_summed():
     assert f.located_passages[0].offset is not None and f.located_passages[0].offset > 50_000
 
 
-def test_crlbf_multiclass_cover_flags_not_sums():
-    """CRLBF's cover carries FOUR counts (genuinely multi-class: Special Subordinate / Subordinate /
-    Super / Multiple Voting). The FIRST is offered with `multi-value-cover`; composition is the
-    operator's ratify against the passage — never an automatic sum."""
+def test_crlbf_multiclass_cover_offers_no_value():
+    """CRLBF's cover carries FOUR printed classes (Special Subordinate / Subordinate / Proportionate / Super
+    Voting). Steward W1: never the first class (it was offered before, 158,940,757) and never a raw sum: each class
+    counts as the filing's words say, and the cover document states none of them (the company's as-converted table
+    is in its AIF, which the extractor does not read). No value; every count and the raw sum in the note.
+    """
     f = _one("CRLBF-40f.txt", form="40-F")
     assert f is not None
-    assert f.value == 158_940_757  # the first class, never any sum
-    assert f.value != 158_940_757 + 343_232_815 + 81_492 + 500_000
-    assert "multi-value-cover" in f.flags
+    assert f.value is None
+    assert f.flags == [
+        "annual-cover",
+        "stale-cover",
+        "multi-value-cover",
+        "class-economics-unread",
+        "cover-unconfirmed",  # W2: no statement figure in this fixture
+    ]
+    assert "raw sum of the classes 502,755,064, not offered" in f.note
     assert "343,232,815" in f.located_passages[0].excerpt  # the other classes are visible to ratify
 
 
@@ -601,18 +616,26 @@ def _sr_shares(name: str):
     return f
 
 
-def test_nvo_inline_classes_offer_their_sum_and_keep_the_flag():
+def test_nvo_inline_classes_are_weighed_by_the_filings_words():
     """NVO's cover prints "A shares ... 1,074,872,000 B shares ... 3,390,128,000", each tagged in its inline
-    XBRL on the IFRS class axis. Before: the FIRST number (the A shares, about a quarter of the company) was
-    offered, which understates the market cap about fourfold. After: the inline classes' sum, 4,465,000,000,
-    dated by the cover, still flagged multi-value-cover so it waits for the steward."""
+    XBRL on the IFRS class axis. D5 offered their sum; steward W1 weighs each class by the filing's own words. The
+    fixture is the cover alone, which states no class's economics: no value, both classes and the raw sum
+    (4,465,000,000) in the note, still multi-value-cover. (Never the first number: about a quarter of the company.)
+    """
     f = _sr_shares("NVO")
-    assert f.value == 4_465_000_000  # was 1,074,872,000
+    assert f.value is None
     assert f.event_date == date(2025, 12, 31)
-    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover"]  # unchanged
+    assert f.flags == [
+        "annual-cover",
+        "stale-cover",
+        "multi-value-cover",
+        "class-economics-unread",
+        "cover-unconfirmed",  # W2: no statement figure in this fixture
+    ]
     assert (
         "1,074,872,000" in f.note and "3,390,128,000" in f.note
     )  # both classes named where ratified
+    assert "raw sum of the classes 4,465,000,000, not offered" in f.note
     assert f.ads_ratio == 1 and f.ads_ratio_status == "known"  # unchanged
 
 
@@ -623,7 +646,13 @@ def test_azn_preference_shares_are_never_summed():
     """
     f = _sr_shares("AZN")
     assert f.value == 1_550_907_927  # never + 50,000
-    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", "ads-ratio-unread"]
+    assert f.flags == [
+        "annual-cover",
+        "stale-cover",
+        "multi-value-cover",
+        "cover-unconfirmed",  # W2: the cover-only fixture carries no statement figure
+        "ads-ratio-unread",
+    ]
 
 
 def test_kep_single_inline_count_is_unchanged():
