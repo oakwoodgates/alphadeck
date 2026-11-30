@@ -15,6 +15,7 @@ const BASIS: Record<string, string> = {
   period_of_report: "from the period of report",
   arithmetic: "from the written month and day",
   period_of_report_one_row: "from a one-row filing's period of report",
+  peer_filings: "from the same trade in other insiders' filings",
 };
 
 /** The label for a basis code; `null` for none (an older server) or one this build does not know. */

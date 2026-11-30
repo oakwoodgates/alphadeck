@@ -5805,9 +5805,11 @@ export interface components {
          *     amendment_row); ``why`` = why the filer's own amendment decides it (``filer_corrected`` only);
          *     ``filing_night`` = the night it counts from when placed by the rule. ``suggested_date`` = the suggestion
          *     (``None`` = withheld because the filing contradicts it, or none can be made); ``agrees`` = it fits the filing's
-         *     period of report (a ``00YY`` year read as ``20YY``) and the filing's balances, so Approve may take it with no
-         *     date; ``suggestion_basis`` = where it comes from (``footnote`` / ``sibling_row`` / ``period_of_report`` — the
-         *     filing writes it —, ``arithmetic`` — the written month and day, a year back —, ``period_of_report_one_row``);
+         *     period of report (a ``00YY`` year read as ``20YY``) and the filing's balances and no other insider's filing of
+         *     the same trade contradicts it, so Approve may take it with no date; ``suggestion_basis`` = where it comes from
+         *     (``footnote`` / ``sibling_row`` / ``period_of_report`` — the filing writes it —, ``arithmetic`` — the written
+         *     month and day, a year back —, ``period_of_report_one_row``, ``peer_filings`` — the same trade, code and price,
+         *     in other insiders' filings of the same issuer, agreeing with the filing's own date or, alone, not agreeing);
          *     ``suggestion_words`` = the same in plain words, or why no date is offered; ``window_from`` / ``window_to`` =
          *     the filing's own range for the row (``None`` when unknown). ``copies`` = the same filing row held under the
          *     issuer's other securities, each decided on its own. ``market_date`` = the filing's market date, the latest

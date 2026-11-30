@@ -436,6 +436,14 @@ def hold_states(
 # ``agrees`` (one click may ratify it) also needs a readable period of report. A one-row filing whose row fits
 # nothing suggests its period of report, agreeing only by the steward's setting. Anything else is WITHHELD: no
 # date, the failed check and the filing's own window in words.
+#
+# 4. PEER FILINGS (W7, ``_with_peers``): the same trade in OTHER insiders' filings of the same issuer — a stored row
+#    of another accession and another reporting owner, with the same transaction code and the same positive price,
+#    whose filing SEC accepted within ``PEER_FILING_DAYS`` calendar days (market date) of this one and whose date
+#    fits the window above (``peer_matches``). The peers are ONE source however many there are (one plan, one
+#    administrator, often one filing agent). Peers whose dates differ are no basis. A single peer date that equals
+#    the filing's own suggestion makes it agree (two sources); one the filing does not give is suggested without
+#    agreeing; one that contradicts an agreeing suggestion takes the agreement away, both dates in the words.
 
 _WRITTEN_DATE = re.compile(r"^\s*(\d{1,4})-(\d{1,2})-(\d{1,2})")
 
@@ -447,13 +455,19 @@ BASIS_SIBLING_ROW = "sibling_row"
 BASIS_PERIOD_OF_REPORT = "period_of_report"
 BASIS_ARITHMETIC = "arithmetic"
 BASIS_ONE_ROW = "period_of_report_one_row"
+# the same trade in other insiders' filings of the same issuer, agreeing with the filing's own date (or, without
+# agreeing, the only date offered)
+BASIS_PEER_FILINGS = "peer_filings"
 SUGGESTION_BASES = (
     BASIS_FOOTNOTE,
     BASIS_SIBLING_ROW,
     BASIS_PERIOD_OF_REPORT,
     BASIS_ARITHMETIC,
     BASIS_ONE_ROW,
+    BASIS_PEER_FILINGS,
 )
+# how near (calendar days, on the acceptance's market date) another insider's filing must be to count as a peer
+PEER_FILING_DAYS = 3
 # a date the filing writes in several places takes the first of these as its basis
 _WRITTEN_BASES = (BASIS_FOOTNOTE, BASIS_SIBLING_ROW, BASIS_PERIOD_OF_REPORT)
 
@@ -493,7 +507,9 @@ class Suggestion(NamedTuple):
     be made); ``agrees`` = one click may ratify it; ``basis`` = where it comes from (``SUGGESTION_BASES``; ``None``
     with no date); ``words`` = the same in plain words, or why no date is offered; ``window_from`` /
     ``window_to`` = the filing's own range for the row (the later of the period of report and the row its balance
-    follows; the earlier of the row that follows it and the market date), ``None`` when unknown."""
+    follows; the earlier of the row that follows it and the market date), ``None`` when unknown; ``ambiguous`` = the
+    filing itself writes more than one fitting date with the row's month and day (the latest is shown).
+    """
 
     date: date | None
     agrees: bool
@@ -501,6 +517,7 @@ class Suggestion(NamedTuple):
     words: str | None = None
     window_from: date | None = None
     window_to: date | None = None
+    ambiguous: bool = False
 
 
 def filing_market_date(hold: Mapping[str, Any]) -> date | None:
@@ -664,16 +681,139 @@ def suggest(
     hold: Mapping[str, Any],
     siblings: Iterable[Mapping[str, Any]] = (),
     *,
+    peers: Iterable[Mapping[str, Any]] = (),
     row_count: int | None = None,
     one_row_por_agrees: bool = False,
 ) -> Suggestion:
     """THE SUGGESTION (spec 4.5, rule W3-1; the section comment states the rule) — a recommendation only, never
     applied by itself. ``siblings`` = the stored rows of the hold's filing and security (``txn_seq``,
     ``valid_from``, ``shares``, ``shares_owned_after``, ``direct_indirect``; a row with the hold's own number is
-    ignored); ``row_count`` = how many rows that filing has for the security, stored and held (``None`` = unknown:
-    never read as a one-row filing); ``one_row_por_agrees`` = the steward's setting for a one-row filing's period
-    of report (``Settings.insider_hold_one_row_por_agrees``, read by the caller: the domain reads no settings).
+    ignored); ``peers`` = candidate stored rows of OTHER filings of the hold's security (``accession``,
+    ``txn_seq``, ``valid_from``, ``txn_code``, ``price``, ``rpt_owner_cik``, ``insider_name``, ``accepted``), the
+    caller having left out held and amendment-suppressed rows: ``peer_matches`` picks the peers among them;
+    ``row_count`` = how many rows that filing has for the security, stored and held (``None`` = unknown: never read
+    as a one-row filing); ``one_row_por_agrees`` = the steward's setting for a one-row filing's period of report
+    (``Settings.insider_hold_one_row_por_agrees``, read by the caller: the domain reads no settings).
     """
+    base = _filing_suggestion(
+        hold, siblings, row_count=row_count, one_row_por_agrees=one_row_por_agrees
+    )
+    return _with_peers(hold, base, peer_matches(hold, peers, base))
+
+
+def peer_matches(
+    hold: Mapping[str, Any], candidates: Iterable[Mapping[str, Any]], base: Suggestion
+) -> list[Mapping[str, Any]]:
+    """The candidates that are the SAME TRADE in another insider's filing (the section comment, step 4): another
+    accession, the same issuer (no differing issuer CIK), another reporting owner (``_same_owner``: by CIK when both
+    carry one, else by name), the held row's
+    transaction code, the same positive price (the system's price tolerance), an acceptance whose market date is
+    within ``PEER_FILING_DAYS`` of the held row's filing market date, and a date inside the held row's window
+    (``base``: from its period of report and balance chain to its filing). A held row with no code, no positive
+    price, no filing market date or no window has no peers."""
+    r = _row_of(hold)
+    code = (r.get("txn_code") or "").strip()
+    price = _number(r.get("price"))
+    ceiling = filing_market_date(hold)
+    high, low = base.window_to, base.window_from
+    if not code or price is None or price <= 0 or ceiling is None or high is None:
+        return []
+    acc = str(hold["accession"])
+    out = []
+    for c in candidates:
+        at = _aware(c.get("accepted"))
+        d = _as_date(c.get("valid_from"))
+        c_price = _number(c.get("price"))
+        if (
+            at is None
+            or d is None
+            or c_price is None
+            or c_price <= 0
+            or str(c.get("accession")) == acc
+            or (c.get("txn_code") or "").strip() != code
+            or not _same_value(c_price, price, _PRICE_TOL)
+            or _same_owner(c, r)
+            or _other_issuer(c, r)
+            or abs((market_date_of(at) - ceiling).days) > PEER_FILING_DAYS
+            or d > high
+            or (low is not None and d < low)
+        ):
+            continue
+        out.append(c)
+    return out
+
+
+def _other_issuer(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """Two rows whose filings name DIFFERENT issuer CIKs (a row stored before the other-issuer screen); unknown on
+    either side is not a difference."""
+    ca, cb = norm_cik(a.get("issuer_cik")), norm_cik(b.get("issuer_cik"))
+    return ca is not None and cb is not None and ca != cb
+
+
+def _price(v: object) -> str:
+    n = _number(v)
+    return "?" if n is None else f"${n:,.4f}".rstrip("0").rstrip(".")
+
+
+def _with_peers(
+    hold: Mapping[str, Any], base: Suggestion, peers: Sequence[Mapping[str, Any]]
+) -> Suggestion:
+    """Step 4 of the section comment over the filing's own suggestion ``base``. No peer: ``base`` unchanged."""
+    if not peers:
+        return base
+    r = _row_of(hold)
+    accs = sorted({str(p["accession"]) for p in peers})
+    dates = sorted({_as_date(p["valid_from"]) for p in peers})
+    trade = f"{r.get('txn_code')}, {_price(r.get('price'))}"
+    where = "another insider's filing" if len(accs) == 1 else "other insiders' filings"
+    if len(dates) > 1:
+        # peers that disagree with each other are no basis: the filing's own suggestion stands, said so
+        tail = (
+            f"; {where} with the same trade ({trade}: {_and(accs)}) give "
+            f"{_and([d.isoformat() for d in dates])}, which disagree, so they are no basis"
+        )
+        return base._replace(words=f"{base.words}{tail}")
+    d = dates[0]
+    same = f"the same trade ({trade}) in {where} of the same issuer ({_and(accs)})"
+    if base.date == d:
+        if base.agrees:
+            return base._replace(words=f"{base.words}; also {same}")
+        if base.ambiguous:
+            # the filing itself writes several dates: peers picking one are still a single source
+            return base._replace(words=f"{base.words}; {same} is dated {d.isoformat()}")
+        return base._replace(
+            agrees=True,
+            basis=BASIS_PEER_FILINGS,
+            words=f"{base.words}; {same} is dated the same day, a second source, so it agrees",
+        )
+    if base.date is not None:
+        # peers contradict the filing's own suggestion: never one click (rule zero), both dates in the words
+        verdict = "so it does not agree" if base.agrees else "so neither agrees on its own"
+        return base._replace(
+            agrees=False,
+            words=f"{base.words}; but {same} is dated {d.isoformat()}, {verdict}",
+        )
+    # the filing gives no date (withheld): the peers' date is offered, one source, never agreeing
+    return base._replace(
+        date=d,
+        agrees=False,
+        basis=BASIS_PEER_FILINGS,
+        words=(
+            f"{d.isoformat()}: the date of {same}; the filing's own dates give none ({base.words}), "
+            "so it does not agree on its own"
+        ),
+    )
+
+
+def _filing_suggestion(
+    hold: Mapping[str, Any],
+    siblings: Iterable[Mapping[str, Any]] = (),
+    *,
+    row_count: int | None = None,
+    one_row_por_agrees: bool = False,
+) -> Suggestion:
+    """Steps 1–3 of the section comment: the suggestion from the hold's own filing alone (``suggest``'s
+    arguments, no peers)."""
     text = date_as_filed(hold)
     ceiling = filing_market_date(hold)
     if ceiling is None:
@@ -751,7 +891,7 @@ def suggest(
             next(b for b in _WRITTEN_BASES if b in written[d]),
             f"the filing writes {_and([x.isoformat() for x in fitting])} with this row's month and day; "
             f"the latest is shown, and it does not agree on its own",
-        )
+        )._replace(ambiguous=True)
 
     # 2. the month/day arithmetic, when it fits
     arith = _arithmetic_date(month_day, ceiling)
