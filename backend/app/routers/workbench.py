@@ -309,7 +309,9 @@ def search_securities(
     """
     # a FORMER ticker matches too (the company-list refresh renames a row in place and keeps the old one):
     # typing the ticker the operator remembers still finds the company
-    matches = master.search(conn, q, tenant_id=DATA_TENANT_ID, limit=limit, include_former=True)
+    matches = master.search(
+        conn, q, tenant_id=DATA_TENANT_ID, limit=limit, include_former=True, ranked=True
+    )
     return [
         SecurityMatchOut(
             security_id=m.id,
@@ -2111,6 +2113,7 @@ def ratify_fact(
             # hand-authored confirm, so the scorer's 1:1 path is byte-identical for them.
             "ads_ratio": req.ads_ratio,
             "ads_ratio_status": req.ads_ratio_status,
+            "ads_ratio_changes_on": req.ads_ratio_changes_on,
         }
         vouched = _vouched(req.estimate, req.shares)
     else:  # cash_burn

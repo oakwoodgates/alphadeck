@@ -115,7 +115,7 @@ def test_every_number_is_finite(tp, bad):
         (tt.Shares, 0.5, 1e13, 0, 1.0001e13),
         (tt.Money, -1e15, 1e15, -1.0001e15, 1.0001e15),
         (tt.DecisionAmount, 0, 1e13, -0.01, 1.0001e13),
-        (tt.AdsRatio, 1, 1_000_000, 0, 1_000_001),
+        (tt.AdsRatio, 0.0001, 1_000_000, 0, 1_000_001),  # W4: a fraction is a ratio
     ],
 )
 def test_number_ranges(tp, lo_ok, hi_ok, lo_bad, hi_bad):

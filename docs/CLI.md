@@ -49,14 +49,17 @@ doc. Run from `backend/` with the checkout's own venv (`bash scripts/ensure-venv
 | `pipeline.ingest_fundamentals` | loads quarterly revenue and share series for basket members | operator | DB | [INGEST](INGEST.md) |
 | `pipeline.ingest_benchmarks` | loads the SPY and IWM tape | operator | DB | [INGEST](INGEST.md) |
 | `pipeline.nightly_extraction` | the nightly pass's platform-extraction leg, standalone | operator | DB on apply | [PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md) |
-| `pipeline.extract_values` | the platform-value backfill: extracts every due company, or re-extracts the steward's queue (the rescan) | operator | DB on apply | [PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md) |
+| `pipeline.extract_values` | the platform-value backfill: extracts every due company, or re-extracts the steward's queue (`--rescan awaiting`) or every annual filer's share count (`--rescan annual`) | operator | DB on apply | [PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md) |
+| `pipeline.verify_values` | the verify kit: snapshots an extractor's reading of every company (cache only), compares two against the steward's decisions, audits the standing share counts | operator | files; DB (value flags) only on the audit's apply | [PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md#verifying-an-extractor-change) |
 | `pipeline.enrich_identity` | fills sector, status and category on master rows | operator | DB | [DISCOVERY](DISCOVERY.md#identity-enrichment) |
 | `pipeline.fund_radar` | scans EDGAR for new fund filings; also prints a read-only report | operator (the nightly runs the same scan) | DB; the report no | [FUND_RADAR](FUND_RADAR.md#errors-cost-and-the-cli) |
 | `pipeline.spac_radar` | scans EDGAR for SPAC events and matches them to term sets | operator (a nightly passenger leg) | DB | [FEED_LOOP](FEED_LOOP.md#the-pass-in-order) |
 | `pipeline.spac_sweep` | enriches SPAC-structured companies' SIC so blank checks flag | operator (a nightly passenger leg) | DB | [FEED_LOOP](FEED_LOOP.md#the-pass-in-order) |
 | `pipeline.business_corpus` | extracts SEC Item 1 and Segment business profiles and optional embeddings into the local corpus | operator | DB on apply | [BUILD_STUDIO](BUILD_STUDIO.md#multi-net-discovery-and-grounding) |
 | `pipeline.gardener` | runs deterministic Thesis Gardener lifecycle alerts, mention drops, and quiet Inbox entrants | operator | DB on apply | [BUILD_STUDIO](BUILD_STUDIO.md#thesis-gardener-and-retired-state) |
+| `pipeline.share_publication_report` | lists steward-set share counts that count from the click although a filing on file now states them (cache only) | operator or developer | no | [PLATFORM_VALUES](PLATFORM_VALUES.md#the-steward) |
 | `pipeline.audit_identity` | audits master health and basket identity coherence | operator | no | [INVARIANTS](INVARIANTS.md#11-entity-resolution-is-an-exact-allowlist) |
+| `pipeline.hold_suggestions` | lists every held insider row's suggested date, agreement and basis, one line each, for a before-and-after diff | operator; developer | no (a read-only session) | [ADMIN](ADMIN.md#held-insider-rows) |
 
 ## People and purity
 

@@ -786,12 +786,18 @@ def search(
     tenant_id: UUID = DEFAULT_TENANT_ID,
     limit: int = 10,
     include_former: bool = False,
+    ranked: bool = False,
 ) -> list[Security]:
     """Discovery net over the per-tenant master: the securities whose ticker or name contains ``query``
     (case-insensitive), latest row per ticker, for the operator to PICK from when authoring a basket.
     ``include_former`` also matches a row by a FORMER ticker (``security_ticker_history``, written when the
     company-list refresh renamed it in place) — the Workbench company search sets it, so typing "SVAC" finds
     the company SEC now lists as GFUZ.
+
+    ``ranked`` orders by how well the query matches, BEFORE the ``limit`` cuts: 0 the exact ticker (or an exact
+    former ticker), 1 a ticker that starts with it, 2 a company-name word that starts with it, 3 any other
+    substring; alphabetical by ticker within a rank. The default (False) keeps the plain alphabetical order
+    the chain drafter's candidate pool was built on (its cap can still cut a better match: a known follow-up).
 
     INVARIANT #11 by construction — "fuzzy is a discovery net, never a decider": every row returned is an
     EXACT master member; the operator picks the exact ``security_id``. **Read-only** — it never ingests
@@ -801,26 +807,66 @@ def search(
     """
     # the query is a LITERAL substring: ``%``, ``_`` and the escape character itself are escaped, so a typed
     # ``%`` or ``_`` matches only itself (never every row) (security hardening PR 3)
-    like = f"%{like_literal(query.strip().upper())}%"
+    q = query.strip().upper()
+    lit = like_literal(q)
+    like = f"%{lit}%"
+    esc = f"ESCAPE '{LIKE_ESCAPE}'"
     former = (
         " OR id IN (SELECT h.security_id FROM security_ticker_history h"
-        f" WHERE h.tenant_id = %s AND h.old_ticker LIKE %s ESCAPE '{LIKE_ESCAPE}')"
-        if include_former and query.strip()
+        f" WHERE h.tenant_id = %s AND h.old_ticker LIKE %s {esc})"
+        if include_former and q
         else ""
     )
     args: list = [tenant_id, like, like]
     if former:
         args += [tenant_id, like]
+    if not (ranked and q):
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT DISTINCT ON (ticker) * FROM security_master "
+                "WHERE tenant_id = %s AND ticker IS NOT NULL "
+                f"AND (ticker LIKE %s {esc} OR UPPER(name) LIKE %s {esc}"
+                f"{former}) "
+                "ORDER BY ticker, recorded_at DESC LIMIT %s",
+                (*args, limit),
+            )
+            return [_row_to_security(row) for row in cur.fetchall()]
+    # ranked: pick the latest row per ticker, score it, then order and cap. A word boundary is the start of the
+    # name or any non-alphanumeric character before the query (so "Aspire-Lakewood" matches "lake").
+    exact_former = (
+        " OR id IN (SELECT h.security_id FROM security_ticker_history h"
+        " WHERE h.tenant_id = %s AND h.old_ticker = %s)"
+        if include_former
+        else ""
+    )
+    rank_args: list = [q]
+    if include_former:
+        rank_args += [tenant_id, q]
+    rank_args += [f"{lit}%", _regex_literal(q)]
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT DISTINCT ON (ticker) * FROM security_master "
+            "SELECT * FROM (SELECT DISTINCT ON (ticker) *, CASE "
+            f"WHEN ticker = %s{exact_former} THEN 0 "
+            f"WHEN ticker LIKE %s {esc} THEN 1 "
+            "WHEN UPPER(name) ~ ('(^|[^A-Z0-9])' || %s) THEN 2 ELSE 3 END AS match_rank "
+            "FROM security_master "
             "WHERE tenant_id = %s AND ticker IS NOT NULL "
-            f"AND (ticker LIKE %s ESCAPE '{LIKE_ESCAPE}' OR UPPER(name) LIKE %s ESCAPE '{LIKE_ESCAPE}'"
+            f"AND (ticker LIKE %s {esc} OR UPPER(name) LIKE %s {esc}"
             f"{former}) "
-            "ORDER BY ticker, recorded_at DESC LIMIT %s",
-            (*args, limit),
+            "ORDER BY ticker, recorded_at DESC) latest "
+            "ORDER BY match_rank, ticker LIMIT %s",
+            (*rank_args, *args, limit),
         )
         return [_row_to_security(row) for row in cur.fetchall()]
+
+
+_POSIX_REGEX_SPECIAL = frozenset(r"\.^$*+?()[]{}|")
+
+
+def _regex_literal(text: str) -> str:
+    """``text`` escaped for a PostgreSQL POSIX regex (only regex metacharacters backslashed: never ``'``, ``\\```,
+    ``<`` or ``>``, which become anchors when escaped in PostgreSQL ARE)."""
+    return "".join("\\" + c if c in _POSIX_REGEX_SPECIAL else c for c in text)
 
 
 def tickers_for(

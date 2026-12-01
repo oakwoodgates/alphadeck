@@ -30,6 +30,7 @@ from mcp_types import INVALID_PARAMS
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from domain.extraction import QUARTERLY_BURN_SIGN
+from notify.logsafe import install_redaction, quiet_http_loggers
 
 from . import tool_args
 from .budget import OutputTooLarge
@@ -39,11 +40,15 @@ from .errors import ToolFailure, compact
 from .principal import (
     CURRENT_PRINCIPAL,
     DEFAULT_PRINCIPAL,
+    HIDDEN_NOTE,
+    HIDDEN_WARNING,
+    HOSTED_NOTE,
     KNOWN_SCOPES,
     READ,
     STEWARD,
     Principal,
     scopes_for_role,
+    steward_hidden,
 )
 from .principal import current as current_principal
 from .prompt_args import PROMPT_NAMES, PROMPT_SCOPES, PROMPTS, PromptSpec, bind_values
@@ -80,9 +85,10 @@ from .views.signals import view_display_signals
 from .views.theses import view_list_theses
 from .views.thesis import view_thesis
 from .views.ticker import view_ticker
+from .window import NightlyState
 
 NAME = "alphadeck"
-VERSION = "2.16.0"
+VERSION = "2.17.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -171,8 +177,17 @@ class _Reply(BaseModel):
     nightly_window: bool | None = Field(
         default=None,
         description=(
-            "true when the hosted endpoint answered inside the nightly window (22:15 to 23:30 market "
-            "time: the pass is writing the record); absent otherwise"
+            "present only when the hosted endpoint answered inside the nightly window hours (22:15 to 23:30 "
+            "market time). true: a pass is running, scheduled or owed, or could not be told (the record may be "
+            "mid-write); false: no pass is scheduled or running tonight (see nightly_window_reason). Absent "
+            "outside the hours"
+        ),
+    )
+    nightly_window_reason: str | None = Field(
+        default=None,
+        description=(
+            "why nightly_window reads as it does: pass running, pass scheduled, catch-up owed, unknown (the "
+            "probe failed) or no pass scheduled or running; present with nightly_window"
         ),
     )
 
@@ -337,12 +352,14 @@ def prompt_held(name: str, principal: Principal) -> bool:
     return PROMPT_SCOPES.get(name, READ) in principal.scopes
 
 
-def _with_window_note(result: Any) -> Any:
-    """The reply with ``"nightly_window": true`` at its top level (structured content and the JSON text alike)."""
+def _with_window_note(result: Any, state: NightlyState) -> Any:
+    """The reply with ``nightly_window`` and its reason at its top level (structured content and the JSON text
+    alike)."""
     if not isinstance(result, types.CallToolResult):
         return result
+    note = {"nightly_window": state.nightly_window, "nightly_window_reason": state.reason}
     if isinstance(result.structured_content, dict):
-        payload = {**result.structured_content, "nightly_window": True}
+        payload = {**result.structured_content, **note}
         return types.CallToolResult(
             content=[types.TextContent(type="text", text=compact(payload))],
             structured_content=payload,
@@ -356,7 +373,7 @@ def _with_window_note(result: Any) -> Any:
     if not isinstance(body, dict):
         return result
     return types.CallToolResult(
-        content=[types.TextContent(type="text", text=compact({**body, "nightly_window": True}))],
+        content=[types.TextContent(type="text", text=compact({**body, **note}))],
         is_error=result.is_error,
     )
 
@@ -366,11 +383,12 @@ class AlphaDeckServer(MCPServer):
     text; ``--trace`` logs one line per call (name, outcome, size, time), never content.
 
     The tool registry is scope-gated: ``tools/list`` shows only the tools whose scope (``SCOPES``) the current
-    principal holds, and ``tools/call`` of any other answers ``forbidden``. ``nightly_window`` (set by the hosted
-    build only) marks a reply inside the nightly window."""
+    principal holds, and ``tools/call`` of any other answers ``forbidden``. ``nightly_state`` (set by the hosted
+    build only; a blocking probe, run in a worker thread) marks a reply inside the nightly window hours.
+    """
 
     trace: bool = False
-    nightly_window: Callable[[], bool] | None = None
+    nightly_state: Callable[[], NightlyState] | None = None
 
     async def list_tools(self) -> list[types.Tool]:
         principal = current_principal()
@@ -397,8 +415,10 @@ class AlphaDeckServer(MCPServer):
             for client in _OPENED.get() or []:
                 await client.aclose()
             _OPENED.reset(opened)
-        if self.nightly_window is not None and self.nightly_window():
-            result = _with_window_note(result)
+        if self.nightly_state is not None:
+            state = await asyncio.to_thread(self.nightly_state)
+            if state.note:
+                result = _with_window_note(result, state)
         if self.trace:
             text = "".join(
                 getattr(block, "text", "") for block in getattr(result, "content", []) or []
@@ -523,7 +543,10 @@ def build_server(
     extra: dict[str, Any] = {}
     if auth is not None:
         extra = {"auth": auth, "token_verifier": token_verifier}
-    server = AlphaDeckServer(name=NAME, version=VERSION, instructions=INSTRUCTIONS, **extra)
+    # hosted (``auth`` given) serves many callers: it carries the fixed steward-scope sentence; stdio adds the
+    # per-caller line in ``_serve`` once it knows who the token is
+    instructions = INSTRUCTIONS + (HOSTED_NOTE if auth is not None else "")
+    server = AlphaDeckServer(name=NAME, version=VERSION, instructions=instructions, **extra)
     server.trace = trace
 
     def tool(name: str, description: str, *, scope: str = READ):
@@ -1499,7 +1522,8 @@ def build_server(
         "candidate's evidence: its flags, reason, figures, filing and filing date, a passage count and the "
         "value shown. total counts every company waiting and pen_only_total those only on a pen; section_counts "
         "(user_flags, cash_burn, shares_outstanding) and flag_counts (cash_burn, shares_outstanding, including "
-        "newer-filing for pending newer filings beside a shown value) count non-pen-only companies across the "
+        "newer-filing for pending newer filings beside a shown value, and past-age-limit for a share count shown "
+        "past the 18-month limit, which rides the row as aged_shares) count non-pen-only companies across the "
         "whole queue. section=user_flags, cash_burn or shares_outstanding narrows the queue to one section "
         "(ordered by that section's wait time); flag narrows the default queue, cash_burn or shares_outstanding "
         "to one extractor flag slug or newer-filing (refused on section=user_flags or section=company). "
@@ -1512,7 +1536,7 @@ def build_server(
         + QUARTERLY_BURN_SIGN
         + ". A figure here is the extractor's, the filing's or the "
         "steward's, never the model's. Reads only: a value changes only on the company page (Approve, "
-        "Correct, Dismiss). Steward scope.",
+        "Fix, Dismiss). Steward scope.",
         scope=STEWARD,
     )
     async def get_shared_facts(
@@ -1676,6 +1700,10 @@ def build_server(
     return server
 
 
+# set by ``stdio_principal`` when the stdio token's account is a steward but the token is read-only
+_HIDDEN_STEWARD = [False]
+
+
 async def stdio_principal(client: ApiClient) -> Principal:
     """The stdio caller's principal, from ``GET /auth/me`` with the server's token: its role's scopes. Any failure
     (no token, the API down, the system token) is the plain default, logged by its failure code only; the tools then
@@ -1687,6 +1715,9 @@ async def stdio_principal(client: ApiClient) -> Principal:
         return DEFAULT_PRINCIPAL
     if not isinstance(me, dict):
         return DEFAULT_PRINCIPAL
+    if steward_hidden(me):
+        log.warning(HIDDEN_WARNING)
+        _HIDDEN_STEWARD[0] = True
     subject = me.get("id")
     return Principal(
         scopes_for_role(me.get("role")),
@@ -1698,6 +1729,8 @@ async def stdio_principal(client: ApiClient) -> Principal:
 async def _serve(server: AlphaDeckServer, client: ApiClient) -> None:
     try:
         CURRENT_PRINCIPAL.set(await stdio_principal(client))
+        if _HIDDEN_STEWARD[0]:
+            server._lowlevel_server.instructions = INSTRUCTIONS + HIDDEN_NOTE
         await server.run_stdio_async()
     finally:
         await client.aclose()
@@ -1727,8 +1760,8 @@ def main() -> None:
         level=logging.INFO if args.trace else logging.WARNING,
         format="%(name)s %(levelname)s %(message)s",
     )
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("httpcore").setLevel(logging.WARNING)
+    quiet_http_loggers()  # W0/S5: never an INFO request line (the full URL); the one shared helper
+    install_redaction()
     if not 1 <= args.timeout <= 600:
         parser.exit(2, "Timeout must be between 1 and 600 seconds.\n")
     try:

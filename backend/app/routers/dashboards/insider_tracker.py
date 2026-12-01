@@ -49,6 +49,7 @@ from dashboards.insider_tracker import (
 from dashboards.market_cap import CapCell, CompanyReads, cap_cell
 from dashboards.nights import CardNights, Night, Scope
 from dashboards.series import BENCHMARK, SinceStatus
+from domain import ads
 from domain.call import CallCard
 from domain.links import HttpUrlOut
 from domain.market_time import serve_view
@@ -288,7 +289,7 @@ def read_tape(pit: PointInTimeData, sid: UUID, flag: str | None) -> Tape:
     shares = None
     if shares_facts:
         best = pick_current(shares_facts)  # THE one pick (domain.platform_values)
-        shares = {k: best.get(k) for k in ("shares", "valid_from", "ads_ratio", "ads_ratio_status")}
+        shares = {k: best.get(k) for k in ads.SHARE_KEYS}
     cap = cap_cell(
         CompanyReads(
             close=close,

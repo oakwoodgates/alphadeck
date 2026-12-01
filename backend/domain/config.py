@@ -1071,8 +1071,16 @@ class ExtractorConfig(DomainModel):
     # stock, and their sum is within this fraction of the same filing's EPS share base (basic weighted average of the
     # cited period). The same bound narrows ``class-outside-eps`` to a cover sum MORE than it above the base. D4.1: 2%
     # (on the 2026-11-25 queue 96 of 199 waiting quarterly share counts; 80 at 1%, 108 at 5%). None: off (the inline
-    # cover is offered, never applied, and ``class-outside-eps`` fires on any gap).
+    # cover is offered, never applied). Since the class-economics change (steward W1, 2026-11-30) the figure compared is
+    # the classes weighted by the filing's own words (``ingest.edgar.class_economics``); a gap past it is
+    # ``eps-base-disagrees``.
     cover_eps_tolerance: float | None = 0.02
+    # A TOKEN CLASS (steward W1, operator default 2026-11-30): a cover class of at most this many shares AND under
+    # ``token_class_max_fraction`` of the weighted total whose economics the filing does not state is left out of the
+    # count and named in the note (CHTR's single Class B and Class C shares), never weighted. The smallest real class
+    # of the 2026-11-29 pass, CRLBF's 81,492 proportionate voting shares (x200), is far above it.
+    token_class_max_shares: int = 1_000
+    token_class_max_fraction: float = 0.00001
     # A2: a cash-and-burn candidate read from the cited document because companyfacts is behind is AUTO when it is the
     # registrant's own undimensioned figures and every AUTO check passes on them, the one-time check on reconciliation
     # lines of the offered quarter itself (derived like the quarter); two quarters behind, the previous 10-Q's own
@@ -1110,17 +1118,30 @@ class ExtractorConfig(DomainModel):
     # suppressed (recall #9 — a suppressed value is worse than a flagged one). QNTM's companyfacts
     # `dei` claims 12 shares against a cover of 3,887,729. PROPOSED dial (spec §9), not a measured fact.
     annual_implausible_floor_shares: float = 1_000.0
-    # The ADS-ratio absurdity ceiling (spec §10.3): a parsed ratio above this is treated as UNREAD
-    # (suppress), never applied. Real ratios in the measured universe run 1..120; deep-discount ADRs
-    # can genuinely reach several hundred (a 400:1 was measured mid-conflict), so the ceiling sits an
-    # order above the observed range rather than hugging it.
+    # The ADS-ratio absurdity bound (spec §10.3): a parsed ratio above this is read only when its words AND its
+    # digits state it and agree ("thirty two thousand and five hundred (32,500)", LGHL's 2025-11-26 change, W4);
+    # otherwise it is UNREAD (suppress), never applied. Real ratios in the measured universe run 1..120, a few
+    # several hundred (BLRX 600), LGHL 32,500 after three changes.
     annual_ads_ratio_max: int = 1000
+    # ...and nothing above this hard ceiling, or below this floor (an ADS of a thousandth of a share), is read at
+    # all (W4: Genmab's ADS is one-tenth of one ordinary share, 0.1).
+    annual_ads_ratio_ceiling: int = 100_000
+    annual_ads_ratio_floor: float = 0.001
     # The annual share-count rule (the extractor plan's PR 5, ``domain.platform_values.annual_shares_auto_eligible``):
     # the machine writer APPLIES an annual-cover count whose only flags are the annual ones (`annual-cover`,
     # `stale-cover`) when its own as-of date is at most this many days before today (market clock); an older one
     # still waits for the steward. 400 ≈ one annual cycle plus the 20-F filing lag (an audit of 30 such counts
     # found all 30 right; measured ages: median 319 days, 125 of 130 at 400 or less). Operator-approved "about 400".
     annual_shares_auto_max_age_days: int = 400
+    # THE AGE LIMIT (steward W3, S20; operator default 2026-11-30, 18 months): a share count whose own as-of date is
+    # more than this many days before today is never offered (``ingest.edgar.share_age``: the candidate keeps the old
+    # count in its note and passage, no value, flag ``no-current-sec-count``), and a value already shown that passes
+    # it is listed for the steward (``past-age-limit``), never dropped. ATEYY's 2015 20-F count was offered in 2026.
+    shares_max_age_days: int = 548
+    # THE 6-K READER (steward W3, S22): how many documents of one inline-XBRL 6-K may be FETCHED while looking for its
+    # tagged share counts (``ingest.edgar.interim_6k``), after its index headers. The statements sit in one EX-99
+    # exhibit (LAES's EX-99.1); the cap bounds a filing whose header lists several.
+    interim_scan_max: int = 2
 
     # --- annual-statements runway (Retrieval Slice A — ingest/edgar/annual_runway.py) ---
     # Stale-runway threshold: an annual filer's burn reading is inherently up to ~a year old between

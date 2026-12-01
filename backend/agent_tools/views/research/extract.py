@@ -44,6 +44,8 @@ FACT_KEYS = (
     "estimate_source",
     "ads_ratio",
     "ads_ratio_status",
+    "ads_shares_per_ads",
+    "ads_ratio_changes_on",
 )
 PASSAGE_KEYS = ("kind", "source_ref", "anchor", "excerpt", "offset")
 BODY_KEYS = ("facts", "empty_reason", "runway_empty_reason")
@@ -62,6 +64,8 @@ OPTIONAL = (
     "estimate_source",
     "ads_ratio",
     "ads_ratio_status",
+    "ads_shares_per_ads",
+    "ads_ratio_changes_on",
 )
 
 

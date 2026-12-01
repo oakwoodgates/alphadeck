@@ -179,7 +179,7 @@ def test_prompts_list_advertises_exactly_the_table():
 def test_every_prompt_file_fills_every_placeholder(spec):
     text = server_mod._prompt_text(spec.name)
     given = {n: "2026-11-05" for n, required, _ in spec.arguments if required}
-    if spec.check is not None:
+    if spec.name == "compare-rotation":  # the one prompt whose check needs a start before an end
         given["end"] = "2026-11-06"
     out = server_mod._prompt_handler(spec)(**given)
     assert "{{" not in out

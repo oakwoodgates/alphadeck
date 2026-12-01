@@ -20,6 +20,7 @@ from app.main import app
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from domain.thesis import BasketMember, Catalyst, Segment, Thesis
+from domain.trading_days import is_scheduled_day
 from ingest.prices.eod_loader import ingest_prices
 from ingest.revenue_mix import ingest_revenue_mix
 from repositories import candidate_repo, thesis_repo
@@ -60,7 +61,7 @@ def _bars_trending_up(asof: date, n: int, *, start: float = 10.0, step: float = 
     days: list[date] = []
     d = asof
     while len(days) < n:
-        if d.weekday() < 5:
+        if is_scheduled_day(d):
             days.append(d)
         d -= timedelta(days=1)
     days.reverse()

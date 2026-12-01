@@ -96,6 +96,7 @@ from domain.market_time import market_today, market_tz
 from domain.scopes import DATA_TENANT_ID
 from domain.split_calloffs import CalloffRule
 from domain.splits import (
+    ADR_TERMINATION_ASIDE,
     AUTO_VIA_LABELS,
     SET_ASIDE,
     SOURCE_POLYGON,
@@ -620,18 +621,24 @@ def _md(ts: datetime) -> str:
 
 # D2: the label of a split the system set aside as a distribution (``split_repo.is_auto_set_aside``)
 DECIDED_DISTRIBUTION = "set aside automatically: a distribution"
+# W4 (S4): the label of one the system set aside as an ADR termination (its note opens with
+# ``domain.splits.ADR_TERMINATION_ASIDE`` and carries the located sentence and both tape steps)
+DECIDED_ADR_TERMINATION = "set aside automatically: an ADR termination"
 
 
 def _decided_by(v: SplitVersion) -> str:
     """The source label: "auto: SEC + Massive.com" (or "auto: SEC + tape" / "auto: Massive.com + tape") for the
     two-source rule, "you, 10-20" for the operator, ``DECIDED_DISTRIBUTION`` for a distribution the system set
-    aside (D2), else who listed it (the backfill / the nightly).
+    aside (D2), ``DECIDED_ADR_TERMINATION`` for an ADR termination it set aside (W4), else who listed it (the
+    backfill / the nightly).
     """
     auto = AUTO_VIA_LABELS.get(v.confirmed_via or "")
     if v.author != split_repo.AUTHOR_OPERATOR:
         if auto:
             return auto
         if split_repo.is_auto_set_aside(v):
+            if (v.note or "").startswith(ADR_TERMINATION_ASIDE):
+                return DECIDED_ADR_TERMINATION
             return DECIDED_DISTRIBUTION
         return "the nightly" if v.author == split_repo.AUTHOR_DETECT else "the backfill"
     verb = {

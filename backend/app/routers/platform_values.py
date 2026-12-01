@@ -68,8 +68,9 @@ class UserAppliedValueOut(BaseModel):
     filing_accepted: datetime | None = None
     set_at: datetime | None = None
     shares: float | None = None
-    ads_ratio: int | None = None
+    ads_ratio: float | None = None  # ordinary shares per ADS (W4: a fraction allowed)
     ads_ratio_status: str | None = None
+    ads_ratio_changes_on: date | None = None
     cash_usd: float | None = None
     quarterly_burn_usd: float | None = None
     investments_usd: float | None = None
@@ -197,6 +198,7 @@ def _applied(v: AppliedValue, cik: str | None) -> UserAppliedValueOut:
         shares=v.shares,
         ads_ratio=v.ads_ratio,
         ads_ratio_status=v.ads_ratio_status,
+        ads_ratio_changes_on=v.ads_ratio_changes_on,
         cash_usd=v.cash_usd,
         quarterly_burn_usd=v.quarterly_burn_usd,
         investments_usd=v.investments_usd,

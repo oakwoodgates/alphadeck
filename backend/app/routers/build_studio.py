@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
+from fractions import Fraction
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
@@ -47,6 +48,7 @@ from app.schemas_api import (
 from db.bitemporal import as_of_many
 from db.clock import db_now
 from db.session import connect_job
+from domain import ads
 from domain.config import DEFAULT_CONFIG
 from domain.enums import (
     Authorship,
@@ -62,7 +64,7 @@ from domain.market_time import market_today, serve_view
 from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
-from domain.splits import listed_from_row, scale_after
+from domain.splits import ListedSplit, listed_from_row, scale_after
 from domain.text_types import (
     CATALYSTS_MAX,
     KILL_CRITERIA_MAX,
@@ -691,6 +693,32 @@ def _batch_price_and_adv(
     return out
 
 
+def fallback_market_cap(
+    sh_row: Mapping[str, Any],
+    latest_price: float,
+    latest_price_date: date | None,
+    splits: Sequence[ListedSplit],
+) -> float | None:
+    """A candidate row's market cap when the Workbench score gave none: the share count over its ADS ratio by THE
+    one rule (W4, ``domain.ads.ads_divisor``), put on the close's split scale, times the close. ``None`` whenever the
+    ratio withholds it — a "known" row with a missing or bad ratio was priced 1:1 here before W4 (fail-open); no
+    close date means only a row with no ADS status is priced."""
+    if latest_price_date is not None:
+        read = ads.ads_divisor(sh_row, splits, latest_price_date)
+    elif sh_row.get("ads_ratio_status") is None:
+        read = ads.AdsDivisor(Fraction(1))
+    else:
+        read = ads.AdsDivisor(None, "unread", ads.WITHHELD_UNREAD)
+    if read.withheld:
+        return None
+    k = (
+        float(scale_after(splits, sh_row["valid_from"], through=latest_price_date))
+        if (latest_price_date is not None and splits)
+        else 1.0
+    )
+    return round((float(sh_row["shares"]) / float(read.divisor) / k) * latest_price, 2)  # type: ignore[arg-type]
+
+
 def _batch_shares(
     conn: psycopg.Connection, security_ids: Sequence[UUID], asof: date
 ) -> dict[UUID, dict[str, Any]]:
@@ -929,26 +957,10 @@ def _enrich_candidates(
         market_cap_usd: float | None = None
         if scored is not None and scored.market_cap.value is not None:
             market_cap_usd = float(scored.market_cap.value)
-        elif shares_val is not None and latest_price is not None:
-            ads_status = sh_row.get("ads_ratio_status") if sh_row else None
-            ads_ratio = sh_row.get("ads_ratio") if sh_row else None
-            if ads_status == "unread":
-                market_cap_usd = None
-            else:
-                listed_splits = pm.get("splits") or ()
-                k = (
-                    float(
-                        scale_after(listed_splits, sh_row["valid_from"], through=latest_price_date)
-                    )
-                    if (sh_row and latest_price_date is not None and listed_splits)
-                    else 1.0
-                )
-                divisor = (
-                    float(ads_ratio)
-                    if (ads_status == "known" and ads_ratio and float(ads_ratio) > 0)
-                    else 1.0
-                )
-                market_cap_usd = round((shares_val / divisor / k) * latest_price, 2)
+        elif sh_row is not None and latest_price is not None:
+            market_cap_usd = fallback_market_cap(
+                sh_row, latest_price, latest_price_date, list(pm.get("splits") or ())
+            )
 
         # Cash / burn / runway
         cb_row = cash_map.get(sid) if sid is not None else None

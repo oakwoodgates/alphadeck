@@ -98,9 +98,31 @@ class ExtractedFact(DomainModel):
     #             tier — the note names the row)
     #           | "companyfacts-behind" (the filing's own inline-XBRL cover count, one count newer than
     #             companyfacts' newest cover row, is offered: CEG's Q3 cover behind a Q2 companyfacts)
-    #           | "class-outside-eps" (beside "dual-class": the filing's EPS share base leaves a cover class
-    #             out; the sum of every class is still offered and the note carries both figures)
-    # cash   -> "ytd-raw" | "possible-one-time" | "stale-cash"
+    #           | beside "dual-class", the class weighting (``ingest.edgar.class_economics``, steward W1):
+    #             "class-economics-unread" / "class-economics-conflict" (a class the filing's words do not decide,
+    #             or decide two ways: NO value is offered) | "class-weighted" (a fraction or a conversion ratio
+    #             applied) | "eps-base-disagrees" (the weighted count is outside the tolerance of the EPS share
+    #             base) | "eps-base-unscaled" (the base is tagged without its scale) | "class-weight-unconfirmed"
+    #             (the base cannot tell the weighting from another choice of classes). "class-outside-eps" is
+    #             retired: stored candidates keep it, the extractor no longer raises it
+    #           | on an annual cover, the statements check (``ingest.edgar.cover_statements``, steward W2):
+    #             "statements-agree" (the filing's statements confirm the cover: the annual rule's second source)
+    #             | "statement-net-offered" (the cover is the issued count; the statements' outstanding count is
+    #             offered) | "statements-disagree" (a gap they do not explain: NO value) | "cover-unconfirmed" (no
+    #             statement figure, or a later companyfacts cover count) | "cover-includes-nonoutstanding" (the
+    #             cover's words include treasury, own, unvested, escrow or reserved shares: NO value unless the net
+    #             is offered) | "cover-tags-disagree" (printed classes do not sum to the cover's tag: NO value)
+    #             | "statement-count-conflict" (two different statement figures for one class)
+    #             | "statement-class-not-on-cover" (the statements count a lettered class the cover does not name)
+    #           | each count's own date (``ingest.edgar.cover_dates``, steward W3): "date-from-filing-day" ("as of the
+    #             day of the filing": the filing date) | "count-date-ambiguous" (a sentence's dates cannot be paired
+    #             with its counts) | "count-undated" (a bare count, no statement agreeing: its date is provisional)
+    #             | "cover-date-disagrees" (a printed date and a tag's date for the count differ: the print is used)
+    #           | a newer tagged 6-K (``ingest.edgar.interim_6k``, source "interim-6k"): "interim-6k" always |
+    #             "interim-issued-only" / "interim-count-unlocated" / "interim-classes-differ" /
+    #             "interim-after-filing" (NO value) | on the annual candidate, "interim-unread" (the 6-K was not read)
+    #           | "no-current-sec-count" (older than ``shares_max_age_days``: NO value, ``ingest.edgar.share_age``)
+    # cash   ->"ytd-raw" | "possible-one-time" | "stale-cash"
     #           | "cash-tags-disagree" (two balance-sheet cash tags of one date contradict each other: a
     #             narrower line exceeds a wider one, SOAR's zero cash-and-equivalents beside 8.4M of cash)
     #           | "investments-unreconciled" (cash + short-term investments miss the same-dated combined
@@ -121,6 +143,8 @@ class ExtractedFact(DomainModel):
     #             period: the filing's own inline-XBRL rows at the period end are read beside it, CEG's Q3)
     #           | "ytd-derived-across-filings" (no earlier year to date of the same start: one of the same tag
     #             starting a few days off is subtracted and the quarter offered, FUBO's 52/53-week 10-K)
+    #           | "ytd-derived-across-tags" (a continuing-operations year to date minus the plain total's year to date
+    #             of the same start, offered only when no discontinued component exists and the tags agree: W6)
     #           | "no-companyfacts" | "no-cashflow-column" | "no-cash-instant"  (missing-data: value None)
     # annual cash (``annual-statements``, always FLAG; PR 4 adds the last six):
     #           "annual-statements" | "unit-scale-unread" | "column-ambiguous" | "stale-runway"
@@ -158,6 +182,13 @@ class ExtractedFact(DomainModel):
     # 10-Q candidate). Rides the ratify body into ``fact_shares_outstanding`` as derivation metadata.
     ads_ratio: int | None = None
     ads_ratio_status: str | None = None
+    # W4 (migration 0222): the ratio EXACT (``ads_shares_per_ads``: ordinary shares per ADS IN FORCE ON THE COUNT'S
+    # DATE, a fraction allowed — Genmab 0.1; ``ads_ratio`` above is set only when it is a whole number >= 1), and
+    # ``ads_ratio_changes_on`` = the effective date of a ratio change the filing states AFTER the count's date
+    # (status "known") or of the ADR termination (status "terminated": the program ended, the count prices 1:1
+    # against the ordinary line from that day). The cap reads both through ``domain.ads.ads_divisor``.
+    ads_shares_per_ads: float | None = None
+    ads_ratio_changes_on: date | None = None
     # THE BURN PACE (V2 extractor correctness PR 3; operator decision D3, ``domain.burn_pace``) — cash_burn, the
     # quarterly path only. ``ytd_quarterly_burn_usd`` = the year to date ending on the burn's end, scaled to one
     # quarter (burn sign: positive = burning); ``ytd_burn_days`` its span. None when there is no separate year to

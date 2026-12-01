@@ -18,6 +18,7 @@ import asyncio
 import json
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -307,7 +308,7 @@ def test_b_sees_only_b(world):
         return init, tools, replies, foreign
 
     init, tools, replies, foreign = run_as(world["tokens"]["b"], body)
-    assert (init.server_info.name, init.server_info.version) == ("alphadeck", "2.16.0")
+    assert (init.server_info.name, init.server_info.version) == ("alphadeck", "2.17.0")
     assert {t.name for t in tools.tools} == TOOLS and len(tools.tools) == 19
     listed, thesis, call, flags, ticker, studio, playbooks = replies
     for r in replies:
@@ -529,6 +530,7 @@ def test_a_plain_user_is_refused_the_steward_reads_at_the_registry_and_at_the_ap
             reply = json.loads(_text(r))
             # the hosted note rides every reply inside the nightly window: never depend on the wall clock
             reply.pop("nightly_window", None)
+            reply.pop("nightly_window_reason", None)
             assert reply == {
                 "code": "forbidden",
                 "message": "This tool needs the steward scope.",
@@ -575,6 +577,9 @@ def test_the_host_check_accepts_the_origin_and_refuses_another_host(world):
     assert connector_url("https://deck.example.com") == "https://deck.example.com/mcp"
     bad = _raw("POST", "/mcp", body=INIT, headers={**bearer, "host": "evil.example.com"})
     assert bad.status_code == 421
+    # the refusal names the origin the endpoint serves and the URL to connect to (W8 M4), never the SDK's bare text
+    assert bad.json()["error"] == "invalid_host" and bad.json()["origin"] == ORIGIN
+    assert bad.json()["connector_url"] == connector_url(ORIGIN) and ORIGIN in bad.json()["detail"]
     origin = _raw(
         "POST", "/mcp", body=INIT, headers={**bearer, "origin": "https://evil.example.com"}
     )
@@ -600,6 +605,35 @@ def test_a_hosted_reply_inside_the_window_carries_the_note_and_outside_does_not(
 
     err = run_as(world["tokens"]["b"], failing, clock=lambda: IN_WINDOW)
     assert err.is_error and json.loads(_text(err))["nightly_window"] is True
+
+
+def test_a_quiet_night_inside_the_hours_reads_false_with_a_reason_and_a_dead_probe_reads_true(
+    world,
+):
+    """W0/M12 through the real endpoint: a Sunday 22:30 with no lock and no catch-up owed reads false (the note is
+    still present, with its reason); a probe that raises reads true ("unknown"), never quiet."""
+    from agent_tools.window import NightlyProbes
+
+    async def clock(session, init):
+        return await session.call_tool("get_clock", {})
+
+    sunday = datetime(2026, 11, 29, 22, 30, tzinfo=ZoneInfo("America/New_York"))
+    quiet = NightlyProbes(lock_held=lambda: False, catch_up_owed=lambda now: False)
+
+    def dead() -> bool:
+        raise RuntimeError("database unreachable")
+
+    broken = NightlyProbes(lock_held=dead, catch_up_owed=lambda now: False)
+    r = run_as(world["tokens"]["b"], clock, clock=lambda: sunday, probes=quiet)
+    assert r.structured_content["nightly_window"] is False
+    assert r.structured_content["nightly_window_reason"] == "no pass scheduled or running"
+    assert json.loads(_text(r))["nightly_window"] is False
+    r = run_as(world["tokens"]["b"], clock, clock=lambda: sunday, probes=broken)
+    assert r.structured_content["nightly_window"] is True
+    assert r.structured_content["nightly_window_reason"].startswith("unknown")
+    # outside the hours there is still no note at all, quiet probes or not
+    r = run_as(world["tokens"]["b"], clock, clock=lambda: OUT_OF_WINDOW, probes=quiet)
+    assert "nightly_window" not in r.structured_content
 
 
 def test_a_stdio_reply_never_carries_the_note():
@@ -674,3 +708,28 @@ def test_a_read_only_steward_pat_lists_the_steward_set_and_a_stewards_read_pat_t
     bearer = {"authorization": f"Bearer {read_steward}"}
     r = rest.post(f"/admin/onboarding/{uuid.uuid4()}/retry", headers=bearer)
     assert r.status_code == 403 and r.json() == {"detail": "this token can only read"}
+
+
+def test_auth_me_reports_the_accounts_own_role_beside_a_read_only_tokens_capped_one(
+    world, db, caplog
+):
+    steward = world["users"]["s"]
+    _, read = auth.create_api_token(db, steward, "agent read", scopes={"read"})
+    _, read_steward = auth.create_api_token(
+        db, steward, "agent steward", scopes={"read", "steward"}
+    )
+    db.commit()
+    rest = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
+    me = rest.get("/auth/me", headers={"authorization": f"Bearer {read}"}).json()
+    assert (me["role"], me["account_role"]) == ("user", "super_admin")
+    me = rest.get("/auth/me", headers={"authorization": f"Bearer {read_steward}"}).json()
+    assert (me["role"], me["account_role"]) == ("super_admin", "super_admin")
+    plain = rest.get("/auth/me", headers={"authorization": f"Bearer {world['tokens']['b']}"}).json()
+    assert (plain["role"], plain["account_role"]) == ("user", "user")
+
+    async def names(session, init):
+        return {t.name for t in (await session.list_tools()).tools}
+
+    with caplog.at_level("WARNING", logger="agent_tools.hosted"):
+        assert run_as(read, names) == TOOLS  # still the plain set: it is explained, never granted
+    assert "lacks the steward scope" in caplog.text and read not in caplog.text

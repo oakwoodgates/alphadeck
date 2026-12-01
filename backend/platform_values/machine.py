@@ -12,8 +12,8 @@ returns; already fetched — no network here) and, for EACH value type, does exa
   the value shown, except an ``annual-cover`` count dated the same day as a machine ``10-q-cover`` value, which is
   applied (the same-day annual tie, PR D1); ``after_today`` — a value dated after today could never be shown, D1). A
   strictly newer filing is applied over a verified value unless the company is pinned (D3 (a)).
-- an annual foreign filer's **FLAG share count whose only flags are the annual ones** (``annual-cover``,
-  ``stale-cover``), no older than ``ExtractorConfig.annual_shares_auto_max_age_days`` (400) on today's market date
+- an annual foreign filer's **FLAG share count that its financial statements confirm** (``statements-agree``) **and
+  whose other flags are the annual ones** (``annual-cover``, ``stale-cover``), no older than ``ExtractorConfig.annual_shares_auto_max_age_days`` (400) on today's market date
   → treated as AUTO (``domain.platform_values.annual_shares_auto_eligible``, the extractor plan's PR 5): the same
   ``machine_action`` above, and an applied one's note adds that it is an annual figure, its as-of date, age and
   flags. Share counts only: annual cash and burn always waits for the steward.
@@ -59,6 +59,7 @@ import psycopg
 
 from db.change_stamp import mark_changed
 from db.write_lock import acquire_company_lock
+from domain import ads
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, ExtractionResult, Tier
 from domain.market_time import market_today
@@ -161,10 +162,11 @@ def plan(
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
 ) -> _Planned:
     """Map one value type of ``result`` to auto / flag / nothing (the W2 plan's Q6). No database. A share count's
-    filing and acceptance (F9, its public instant) are read from the EDGAR cache on disk, never a request.
+    filing and acceptance (F9, its public instant; ``ingest.shares.shares_publication``, on AUTO and FLAG alike) are
+    read from the EDGAR cache on disk, never a request.
 
     A FLAG share count the annual share-count rule accepts (``annual_shares_auto_eligible``: an annual cover count
-    whose only flags are the annual ones, at most ``cfg.annual_shares_auto_max_age_days`` old on ``today``, the
+    the statements confirm and whose other flags are the annual ones, at most ``cfg.annual_shares_auto_max_age_days`` old on ``today``, the
     market date by default) plans as ``auto`` and then meets ``machine_action`` like any AUTO value.
     """
     fact = next(
@@ -189,8 +191,14 @@ def plan(
             kind, annual_note = "auto", _annual_note(fact, day, cap)
     accession = accepted = None
     if fact_type == "shares_outstanding" and _finite(fact.value):
+        # S13: a FLAG candidate carries its filing exactly as an AUTO value does; either basis (a companyfacts cover
+        # row, or the cited filing's own inline cover) must state this count on this date, else none (late, never early)
         accession, accepted = shares_publication(
-            cache_dir, cik or cik_of_source_ref(fact.source_ref), fact.value, fact.event_date
+            cache_dir,
+            cik or cik_of_source_ref(fact.source_ref),
+            fact.value,
+            fact.event_date,
+            cited=fact.source_ref,
         )
     return _Planned(fact_type, kind, fact, None, accession, accepted, annual_note)
 
@@ -212,7 +220,13 @@ def _candidate_columns(p: _Planned, outcome: str, extra_flags: tuple[str, ...] =
         "filing_accepted": p.filing_accepted,
     }
     if p.fact_type == "shares_outstanding":
-        cols.update(shares=f.value, ads_ratio=f.ads_ratio, ads_ratio_status=f.ads_ratio_status)
+        cols.update(
+            shares=f.value,
+            ads_ratio=f.ads_ratio,
+            ads_ratio_status=f.ads_ratio_status,
+            ads_shares_per_ads=ads.storage(f.ads_shares_per_ads)[1],
+            ads_ratio_changes_on=f.ads_ratio_changes_on,
+        )
     else:
         cols.update(
             cash_usd=f.cash_usd,
@@ -239,9 +253,18 @@ _SAME = (
     "ytd_burn_days",
     "ads_ratio",
     "ads_ratio_status",
+    "ads_shares_per_ads",
+    "ads_ratio_changes_on",
 )
 _NUMERIC = frozenset(
-    {"shares", "cash_usd", "quarterly_burn_usd", "investments_usd", "ytd_quarterly_burn_usd"}
+    {
+        "shares",
+        "cash_usd",
+        "quarterly_burn_usd",
+        "investments_usd",
+        "ytd_quarterly_burn_usd",
+        "ads_shares_per_ads",
+    }
 )
 
 
@@ -294,6 +317,8 @@ def _apply(conn: psycopg.Connection, security_id: UUID, p: _Planned) -> UUID:
             shares=f.value,  # the extractor's own parse
             ads_ratio=f.ads_ratio,
             ads_ratio_status=f.ads_ratio_status,
+            ads_shares_per_ads=ads.storage(f.ads_shares_per_ads)[1],
+            ads_ratio_changes_on=f.ads_ratio_changes_on,
             filing_accession=p.filing_accession,
             filing_accepted=p.filing_accepted,
             **common,
@@ -353,6 +378,7 @@ def record_extraction(
     cache_dir: Path | None = None,
     cik: str | int | None = None,
     today: date | None = None,
+    fact_types: tuple[FactType, ...] = FACT_TYPES,
 ) -> dict[FactType, MachineOutcome]:
     """Turn ``result`` (the deterministic extractor's, already fetched) into platform values for ``security_id``:
     a fact stamped ``auto``, a candidate, or nothing, per value type (the module docstring has the rules).
@@ -361,11 +387,12 @@ def record_extraction(
     what is on file under it, writes both types in ONE transaction with the company's change stamp, COMMITS, then
     releases. Any open transaction on ``conn`` is committed with it, so call it with none. A fault rolls back and
     re-raises. ``cache_dir`` / ``cik``: where to read a share count's filing acceptance (the EDGAR cache on disk;
-    ``cik`` defaults to the one in the filing URL). ``today`` defaults to today's market date.
+    ``cik`` defaults to the one in the filing URL). ``today`` defaults to today's market date. ``fact_types``: the
+    value types to write (both by default; the annual rescan writes the share count only, steward W3).
     """
     day = today or market_today()
     planned = [
-        plan(result, ft, cache_dir=cache_dir, cik=cik, today=day) for ft in FACT_TYPES
+        plan(result, ft, cache_dir=cache_dir, cik=cik, today=day) for ft in fact_types
     ]  # no database
     lock = acquire_company_lock(conn, security_id, wait_s=wait_s)
     with lock:  # released only after the commit below

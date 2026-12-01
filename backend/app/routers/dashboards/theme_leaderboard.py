@@ -54,6 +54,7 @@ from dashboards.theme_leaderboard import (
     names_of,
     recorded_of,
 )
+from domain import ads
 from domain.call import CallCard
 from domain.enums import State, TermTier
 from domain.market_time import serve_view
@@ -312,7 +313,7 @@ def read_tape(
     shares = None
     if shares_facts:
         best = pick_current(shares_facts)  # THE one pick (domain.platform_values)
-        shares = {k: best.get(k) for k in ("shares", "valid_from", "ads_ratio", "ads_ratio_status")}
+        shares = {k: best.get(k) for k in ads.SHARE_KEYS}
     cap = cap_cell(
         CompanyReads(
             close=close,

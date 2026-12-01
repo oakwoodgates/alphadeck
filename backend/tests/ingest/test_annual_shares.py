@@ -143,7 +143,8 @@ def test_40f_registrant_wording_is_matched():
     CRLBF and DRUG — three real names, invisibly (#9)."""
     for fname, want, rd in (
         ("OGI-40f.txt", 134_461_029, date(2025, 9, 30)),
-        ("CRLBF-40f.txt", 158_940_757, date(2025, 12, 31)),
+        # matched; its four printed classes wait for their economics (``test_crlbf_multiclass_cover_offers_no_value``)
+        ("CRLBF-40f.txt", None, date(2025, 12, 31)),
         ("DRUG-40f.txt", 7_635_789, date(2025, 9, 30)),
     ):
         f = _one(fname, form="40-F", report_date=rd)
@@ -156,9 +157,12 @@ def test_cover_only_names_without_companyfacts():
     emit from the document alone, saying so, with no disagreement claim against a source that doesn't
     exist."""
     for fname, form, want in (
-        ("GLAS-40f.txt", "40-F", 75_282_908),
-        ("CRLBF-40f.txt", "40-F", 158_940_757),
-        ("TRSG-20f.txt", "20-F", 11_793_485),
+        # GLAS's, CRLBF's and TRSG's covers print two, four and two classes (TRSG: 11,793,485 Class A and 4,560,000
+        # Class B ordinary shares, the first once offered alone); the cover documents state no class's economics, so
+        # no value is offered (steward W1; GLAS's 40-F exhibit does: ``test_class_economics.py``)
+        ("GLAS-40f.txt", "40-F", None),
+        ("CRLBF-40f.txt", "40-F", None),
+        ("TRSG-20f.txt", "20-F", None),
     ):
         f = _one(fname, cf=None, form=form)
         assert f is not None, fname
@@ -184,19 +188,22 @@ def test_nvmi_prefers_fresher_cover_over_lagging_companyfacts():
     assert "29,278,401" in f.note and "2024-12-31" in f.note
 
 
-def test_cmnd_prefers_fresher_companyfacts_over_cover():
-    """THE test that proves the rule is *later-as-of-wins*, NOT *prefer-the-document*: CMND's cover
-    (report 2025-10-31) reads 1,499,838, but companyfacts carries 158,076 as of 2026-01-19 — FRESHER
-    than the filing. Without this case a lazy "cover always wins" shortcut passes everything else.
-    The fact still carries the located COVER passage (the value's provenance trail stays visible).
-    """
+def test_cmnd_offers_the_covers_own_later_count():
+    """CMND's cover (report 2025-10-31) prints "as of October 31, 2025 and January 19, 2026: 1,499,838 common shares
+    and 158,076 common shares, respectively". Before steward W3 the first count went out dated 2025-10-31 and
+    companyfacts' 158,076 as of 2026-01-19 won as the later row (the later-as-of rule, still in force for a
+    companyfacts row newer than every cover reading). Now the cover's own newest reading is offered, dated by its own
+    sentence, and companyfacts agrees with it; the older reading is named in the note. No statement figure stands at
+    2026-01-19, so it is never applied alone."""
     f = _one("CMND-20f.txt", cf=_cf("CMND"), report_date=date(2025, 10, 31))
     assert f is not None
-    assert f.value == 158_076  # companyfacts, the later as-of
+    assert f.value == 158_076  # the cover's own January 19 reading
     assert f.event_date == date(2026, 1, 19)
-    assert "source-disagreement" in f.flags
-    assert "1,499,838" in f.note and "158,076" in f.note  # both values stated where ratified
+    assert "source-disagreement" not in f.flags
+    assert "companyfacts agrees (158,076 as of 2026-01-19)" in f.note
+    assert "1,499,838 as of 2025-10-31 (older, not offered)" in f.note
     assert f.located_passages and f.located_passages[0].kind == "cover"
+    assert "cover-unconfirmed" in f.flags and "statements-agree" not in f.flags
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -218,15 +225,23 @@ def test_cajpy_ads_subset_is_not_summed():
     assert f.located_passages[0].offset is not None and f.located_passages[0].offset > 50_000
 
 
-def test_crlbf_multiclass_cover_flags_not_sums():
-    """CRLBF's cover carries FOUR counts (genuinely multi-class: Special Subordinate / Subordinate /
-    Super / Multiple Voting). The FIRST is offered with `multi-value-cover`; composition is the
-    operator's ratify against the passage — never an automatic sum."""
+def test_crlbf_multiclass_cover_offers_no_value():
+    """CRLBF's cover carries FOUR printed classes (Special Subordinate / Subordinate / Proportionate / Super
+    Voting). Steward W1: never the first class (it was offered before, 158,940,757) and never a raw sum: each class
+    counts as the filing's words say, and the cover document states none of them (the company's as-converted table
+    is in its AIF, which the extractor does not read). No value; every count and the raw sum in the note.
+    """
     f = _one("CRLBF-40f.txt", form="40-F")
     assert f is not None
-    assert f.value == 158_940_757  # the first class, never any sum
-    assert f.value != 158_940_757 + 343_232_815 + 81_492 + 500_000
-    assert "multi-value-cover" in f.flags
+    assert f.value is None
+    assert f.flags == [
+        "annual-cover",
+        "stale-cover",
+        "multi-value-cover",
+        "class-economics-unread",
+        "cover-unconfirmed",  # W2: no statement figure in this fixture
+    ]
+    assert "raw sum of the classes 502,755,064, not offered" in f.note
     assert "343,232,815" in f.located_passages[0].excerpt  # the other classes are visible to ratify
 
 
@@ -476,14 +491,20 @@ def test_adxn_nounless_table_row_and_change_history_read_120():
     assert f.ads_ratio == 120 and f.ads_ratio_status == "known"
 
 
-def test_bway_ratio_change_history_is_not_a_conflict():
-    """BWAY's prose narrates *"changed from one ADS representing two ordinary shares to a new ratio of
-    one ADS representing one ordinary share"* while its registration row says 1:1. The FROM-arm is
-    history: reading it as a live value would manufacture a {1, 2} conflict and wrongly suppress a
-    readable 1:1 name."""
+def test_bway_ratio_change_after_the_count_keeps_the_ratio_in_force_on_its_date():
+    """BWAY's 20-F: *"Effective as of March 3, 2026, ... changed from one ADS representing two ordinary shares to a
+    new ratio of one ADS representing one ordinary share"*, beside a registration row that already says 1:1 — and a
+    count dated 2025-12-31. Not a conflict (both sides of the change are explained), but the ratio IN FORCE ON THE
+    COUNT'S DATE is 2 (W4): the cap divides by it and the split list carries the 2026-03-03 change. Until W4 the
+    reader took the new 1, and with the change listed as the ADS's split the cap read 2x too high (prod's Ticker
+    Lookup, 2026-11-30: 755,116,767 at x2.0). The change's date rides on the candidate and flags it.
+    """
     f = _one("BWAY-20f.txt", report_date=date(2025, 12, 31))
     assert f is not None
-    assert f.ads_ratio == 1 and f.ads_ratio_status == "known"
+    assert (f.ads_ratio, f.ads_shares_per_ads, f.ads_ratio_status) == (2, 2.0, "known")
+    assert f.ads_ratio_changes_on == date(2026, 3, 3)
+    assert "ads-ratio-changed-after-count" in f.flags and "ads-ratio-unread" not in f.flags
+    assert "IN FORCE on the count's date" in f.note and "2026-03-03" in f.note
 
 
 def test_imos_twenty_to_one_is_read():
@@ -510,17 +531,24 @@ def test_one_to_one_ratio_names_read_one():
 def test_adr_evidence_without_readable_ratio_is_unread_and_flagged():
     """The fail-closed floor: ADR evidence with NO defensible ratio -> `unread` + the
     `ads-ratio-unread` flag (the scorer withholds the cap; a guessed 1:1 would be silently wrong).
-    SPRC: an F-6 on file but no ratio statement anywhere. EVO: a FRACTIONAL ratio ("each representing
-    one-half of one ordinary share") — real, but never a divisor we apply."""
+    SPRC: an F-6 on file but no ratio statement anywhere."""
     sprc = _one("SPRC-20f.txt", has_f6=True)
     assert sprc is not None
     assert sprc.ads_ratio is None and sprc.ads_ratio_status == "unread"
     assert "ads-ratio-unread" in sprc.flags
     assert "WITHHELD" in sprc.note and "F-6" in sprc.note
+
+
+def test_a_fractional_ratio_is_read_exactly_and_never_auto_applied():
+    """EVO: *"each representing one-half of one ordinary share"* — an ADS worth half a share. Before W4 it was
+    unread (a fraction was never applied); now it reads EXACTLY 0.5 (the cap divides by it: twice the ordinary
+    count prices against the ADS), with no integer ratio and the ``ads-ratio-fraction`` flag, which keeps it from
+    the machine: the steward approves it."""
     evo = _one("EVO-20f.txt", has_f6=True)
     assert evo is not None
-    assert evo.ads_ratio is None and evo.ads_ratio_status == "unread"
-    assert "ads-ratio-unread" in evo.flags
+    assert (evo.ads_ratio, evo.ads_shares_per_ads, evo.ads_ratio_status) == (None, 0.5, "known")
+    assert "ads-ratio-fraction" in evo.flags and "ads-ratio-unread" not in evo.flags
+    assert "ADS ratio 0.5:1" in evo.note
 
 
 def test_xtlb_conflicting_in_document_ratios_are_unread():
@@ -588,18 +616,26 @@ def _sr_shares(name: str):
     return f
 
 
-def test_nvo_inline_classes_offer_their_sum_and_keep_the_flag():
+def test_nvo_inline_classes_are_weighed_by_the_filings_words():
     """NVO's cover prints "A shares ... 1,074,872,000 B shares ... 3,390,128,000", each tagged in its inline
-    XBRL on the IFRS class axis. Before: the FIRST number (the A shares, about a quarter of the company) was
-    offered, which understates the market cap about fourfold. After: the inline classes' sum, 4,465,000,000,
-    dated by the cover, still flagged multi-value-cover so it waits for the steward."""
+    XBRL on the IFRS class axis. D5 offered their sum; steward W1 weighs each class by the filing's own words. The
+    fixture is the cover alone, which states no class's economics: no value, both classes and the raw sum
+    (4,465,000,000) in the note, still multi-value-cover. (Never the first number: about a quarter of the company.)
+    """
     f = _sr_shares("NVO")
-    assert f.value == 4_465_000_000  # was 1,074,872,000
+    assert f.value is None
     assert f.event_date == date(2025, 12, 31)
-    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover"]  # unchanged
+    assert f.flags == [
+        "annual-cover",
+        "stale-cover",
+        "multi-value-cover",
+        "class-economics-unread",
+        "cover-unconfirmed",  # W2: no statement figure in this fixture
+    ]
     assert (
         "1,074,872,000" in f.note and "3,390,128,000" in f.note
     )  # both classes named where ratified
+    assert "raw sum of the classes 4,465,000,000, not offered" in f.note
     assert f.ads_ratio == 1 and f.ads_ratio_status == "known"  # unchanged
 
 
@@ -610,7 +646,13 @@ def test_azn_preference_shares_are_never_summed():
     """
     f = _sr_shares("AZN")
     assert f.value == 1_550_907_927  # never + 50,000
-    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", "ads-ratio-unread"]
+    assert f.flags == [
+        "annual-cover",
+        "stale-cover",
+        "multi-value-cover",
+        "cover-unconfirmed",  # W2: the cover-only fixture carries no statement figure
+        "ads-ratio-unread",
+    ]
 
 
 def test_kep_single_inline_count_is_unchanged():

@@ -69,7 +69,7 @@
           "auth"
         ],
         "summary": "Me",
-        "description": "The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is\nand its scopes (an app connected through the OAuth sign-in names its `client_id`). The hosted agent tools\nendpoint reads this to know what the caller may do.",
+        "description": "The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is\nand its scopes (an app connected through the OAuth sign-in names its `client_id`). `account_role` is the\naccount's own role beside the capped `role`. The hosted agent tools\nendpoint reads this to know what the caller may do.",
         "operationId": "me_auth_me_get",
         "responses": {
           "200": {
@@ -6501,7 +6501,7 @@
           "admin"
         ],
         "summary": "List Queue",
-        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``) or with an open user flag (``open_flags``, a number only; W5c), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always\nlast; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;\nomitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait\nfirst, ``ticker`` / ``name`` asc with blanks last). ``pen``: ``after`` (default) lists the pen-only companies\nafter the rest, ``only`` lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every\ncompany, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on\ntwo sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.\n``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a\nnewer filing waits beside the value shown); not with ``user_flags``. ``offset`` / ``limit`` cut the page\n(``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and\nflag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a\npen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.\nRead-only.",
+        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``), with an open user flag (``open_flags``, a number only; W5c), or with a\nshare count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays\nshown; it waits for a newer count), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always\nlast; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;\nomitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait\nfirst, ``ticker`` / ``name`` asc with blanks last). ``pen``: ``after`` (default) lists the pen-only companies\nafter the rest, ``only`` lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every\ncompany, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on\ntwo sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.\n``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a\nnewer filing waits beside the value shown; ``past-age-limit`` = the share count shown is past the age limit);\nnot with ``user_flags``. ``offset`` / ``limit`` cut the page\n(``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and\nflag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a\npen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.\nRead-only.",
         "operationId": "list_queue_admin_platform_values_queue_get",
         "parameters": [
           {
@@ -6811,7 +6811,7 @@
           "admin"
         ],
         "summary": "Approve Candidate",
-        "description": "APPROVE a flagged candidate: its own value (filing, date, ADS fields) becomes the company's value, stamped\nwith your email, and the candidate is closed. Undo with ``POST .../decisions/{id}/undo``. **404** unknown\ncandidate; **409** already decided, a value with a later date is shown (the detail names it), or the company\nis busy; **422** a \"nothing\" candidate, a flag without a complete value, or a date after today.",
+        "description": "APPROVE a flagged candidate: its own value (filing, date, ADS fields) becomes the company's value, stamped\nwith your email, and the candidate is closed. A share count keeps the candidate's filing and acceptance (else a\nfiling on file that states the count on its date), so history views count it from that filing, never from the\nclick unless no filing on file states it. Undo with ``POST .../decisions/{id}/undo``. **404** unknown\ncandidate; **409** already decided, a value with a later date is shown (the detail names it), or the company\nis busy; **422** a \"nothing\" candidate, a flag without a complete value, or a date after today.",
         "operationId": "approve_candidate_admin_platform_values_candidates__candidate_id__approve_post",
         "parameters": [
           {
@@ -6872,7 +6872,7 @@
           "admin"
         ],
         "summary": "Correct Value",
-        "description": "CORRECT the company's value by hand, citing the filing (``source_ref``) and its date (``event_date``),\nstamped with your email (``source`` ``ratified``). It is written only when it will be shown: dated on or after\nthe value shown and not after today (approved decision D1 (a)). With ``candidate_id`` it also closes that\ncandidate. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value\nwith a later date is shown (the detail names its date and filing), the candidate is decided or not this\ncompany's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known``, a\ncurrency that is not an ISO code, or an investment part below zero or above the cash.",
+        "description": "FIX the company's value by hand (the Admin page's Fix; the action is ``correct``), citing the filing\n(``source_ref``) and the date the filing states the value as of (``event_date``), stamped with your email\n(``source`` ``ratified``). It is written only when it will be shown: dated on or after the value shown and not\nafter today (approved decision D1 (a)). With ``candidate_id`` it also closes that candidate. A share count counts\non history views from the candidate's filing when it keeps the candidate's count and date, else from a filing on\nfile that states the count on that date (a companyfacts cover row, or the cited filing's own cover), else from\nthe save: late, never early. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value\nwith a later date is shown (the detail names its date and filing), the candidate is decided or not this\ncompany's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known`` (or a\n``terminated`` status without its date), a\ncurrency that is not an ISO code, or an investment part below zero or above the cash.",
         "operationId": "correct_value_admin_platform_values__security_id__correct_post",
         "parameters": [
           {
@@ -12868,7 +12868,7 @@
           "bucket"
         ],
         "title": "AdminInsiderHoldOut",
-        "description": "One held insider row and everything the steward needs to decide it.\n\n``reason`` is the rule's code (``year_before_1934`` / ``year_after_filing_year`` / ``after_filing``) and\n``reason_words`` the same in plain words. ``date_as_filed``, ``period_of_report_as_filed`` and\n``signature_date_as_filed`` are the filing's own text, verbatim (any of them can itself be a typo: evidence,\nnever a correction). ``filed`` / ``accepted`` = SEC's filing date and acceptance instant (``None`` when not\nknown). ``bucket`` = where it sits (owed / placed_by_rule / filer_corrected / decided / dismissed /\namendment_row); ``why`` = why the filer's own amendment decides it (``filer_corrected`` only);\n``filing_night`` = the night it counts from when placed by the rule. ``suggested_date`` = the suggestion\n(``None`` = withheld because the filing contradicts it, or none can be made); ``agrees`` = it fits the filing's\nperiod of report (a ``00YY`` year read as ``20YY``) and the filing's balances, so Approve may take it with no\ndate; ``suggestion_basis`` = where it comes from (``footnote`` / ``sibling_row`` / ``period_of_report`` \u2014 the\nfiling writes it \u2014, ``arithmetic`` \u2014 the written month and day, a year back \u2014, ``period_of_report_one_row``);\n``suggestion_words`` = the same in plain words, or why no date is offered; ``window_from`` / ``window_to`` =\nthe filing's own range for the row (``None`` when unknown). ``copies`` = the same filing row held under the\nissuer's other securities, each decided on its own. ``market_date`` = the filing's market date, the latest\ndate a ratified date may be (``None`` when unknown); ``owed_why`` = why the placement rule did not place it,\nin plain words (``owed`` rows only, else ``None``). ``decision`` = the standing steward decision (decided /\ndismissed); ``history`` = every decision about the row, Undos included, oldest first. ``filing_url`` = the\nfiling on EDGAR."
+        "description": "One held insider row and everything the steward needs to decide it.\n\n``reason`` is the rule's code (``year_before_1934`` / ``year_after_filing_year`` / ``after_filing``) and\n``reason_words`` the same in plain words. ``date_as_filed``, ``period_of_report_as_filed`` and\n``signature_date_as_filed`` are the filing's own text, verbatim (any of them can itself be a typo: evidence,\nnever a correction). ``filed`` / ``accepted`` = SEC's filing date and acceptance instant (``None`` when not\nknown). ``bucket`` = where it sits (owed / placed_by_rule / filer_corrected / decided / dismissed /\namendment_row); ``why`` = why the filer's own amendment decides it (``filer_corrected`` only);\n``filing_night`` = the night it counts from when placed by the rule. ``suggested_date`` = the suggestion\n(``None`` = withheld because the filing contradicts it, or none can be made); ``agrees`` = it fits the filing's\nperiod of report (a ``00YY`` year read as ``20YY``) and the filing's balances and no other insider's filing of\nthe same trade contradicts it, so Approve may take it with no date; ``suggestion_basis`` = where it comes from\n(``footnote`` / ``sibling_row`` / ``period_of_report`` \u2014 the filing writes it \u2014, ``arithmetic`` \u2014 the written\nmonth and day, a year back \u2014, ``period_of_report_one_row``, ``peer_filings`` \u2014 the same trade, code and price,\nin other insiders' filings of the same issuer, agreeing with the filing's own date or, alone, not agreeing);\n``suggestion_words`` = the same in plain words, or why no date is offered; ``window_from`` / ``window_to`` =\nthe filing's own range for the row (``None`` when unknown). ``copies`` = the same filing row held under the\nissuer's other securities, each decided on its own. ``market_date`` = the filing's market date, the latest\ndate a ratified date may be (``None`` when unknown); ``owed_why`` = why the placement rule did not place it,\nin plain words (``owed`` rows only, else ``None``). ``decision`` = the standing steward decision (decided /\ndismissed); ``history`` = every decision about the row, Undos included, oldest first. ``filing_url`` = the\nfiling on EDGAR."
       },
       "AdminInsiderHoldsOut": {
         "properties": {
@@ -18534,6 +18534,21 @@
                 "type": "null"
               }
             ]
+          },
+          "account_role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "super_admin"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Role"
           }
         },
         "type": "object",
@@ -18545,7 +18560,7 @@
           "workspace_id"
         ],
         "title": "AuthMeOut",
-        "description": "The signed-in caller. For a bearer, `token` says which kind and its scopes (and an app's `role` is\n`super_admin` only when the user is one AND granted it `steward`); omitted for a browser session."
+        "description": "The signed-in caller. For a bearer, `token` says which kind and its scopes (and an app's `role` is\n`super_admin` only when the user is one AND granted it `steward`); omitted for a browser session.\n`account_role` is the account's own role, before a read-only bearer's cap: a steward's read-only token reads\n`role: user` with `account_role: super_admin`, so a client can tell why the Admin tools are hidden."
       },
       "Authorship": {
         "type": "string",
@@ -31762,6 +31777,29 @@
             ],
             "title": "Ads Ratio Status"
           },
+          "ads_shares_per_ads": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Shares Per Ads"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
+          },
           "ytd_quarterly_burn_usd": {
             "anyOf": [
               {
@@ -31927,9 +31965,9 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer",
+                "type": "number",
                 "maximum": 1000000.0,
-                "minimum": 1.0
+                "minimum": 0.0001
               },
               {
                 "type": "null"
@@ -31948,6 +31986,31 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_shares_per_ads": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000.0,
+                "minimum": 0.0001
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Shares Per Ads"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "ytd_quarterly_burn_usd": {
             "anyOf": [
@@ -34532,7 +34595,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -43158,7 +43221,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -44662,6 +44725,29 @@
         ],
         "title": "PlacementStatus"
       },
+      "PlatformAgedValueOut": {
+        "properties": {
+          "value": {
+            "$ref": "#/components/schemas/PlatformAppliedValueOut"
+          },
+          "age_days": {
+            "type": "integer",
+            "title": "Age Days"
+          },
+          "limit_days": {
+            "type": "integer",
+            "title": "Limit Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "age_days",
+          "limit_days"
+        ],
+        "title": "PlatformAgedValueOut",
+        "description": "A share count shown past the age limit (steward W3): the value (it stays shown), its age in days and the\nlimit (``ExtractorConfig.shares_max_age_days``). It waits for review: a newer count (Fix, or a newer filing)."
+      },
       "PlatformAppliedValueOut": {
         "properties": {
           "id": {
@@ -44758,7 +44844,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -44776,6 +44862,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "filing_accession": {
             "anyOf": [
@@ -45083,7 +45181,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -45101,6 +45199,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "filing_accession": {
             "anyOf": [
@@ -45351,9 +45461,9 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer",
+                "type": "number",
                 "maximum": 1000000.0,
-                "minimum": 1.0
+                "minimum": 0.0001
               },
               {
                 "type": "null"
@@ -45367,7 +45477,8 @@
                 "type": "string",
                 "enum": [
                   "known",
-                  "unread"
+                  "unread",
+                  "terminated"
                 ]
               },
               {
@@ -45375,6 +45486,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           }
         },
         "type": "object",
@@ -45385,7 +45508,7 @@
           "shares"
         ],
         "title": "PlatformCorrectSharesIn",
-        "description": "A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``) or ``unread``."
+        "description": "A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``: ordinary shares\nper ADS, a fraction allowed \u2014 0.1 for an ADS of one-tenth of a share), ``unread``, or ``terminated`` (the ADR\nprogram ended on ``ads_ratio_changes_on``). ``ads_ratio_changes_on`` with ``known``: a ratio change effective\nafter the count's date (the ratio given is the one in force on the count's date)."
       },
       "PlatformDecisionOut": {
         "properties": {
@@ -45971,6 +46094,16 @@
             "type": "integer",
             "title": "Open Flags",
             "default": 0
+          },
+          "aged_shares": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlatformAgedValueOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -45979,7 +46112,7 @@
           "waiting_since"
         ],
         "title": "PlatformQueueItemOut",
-        "description": "One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every\nworkspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``\nthe oldest of its waiting candidates and its open user flags; ``shares`` / ``cash_burn`` the candidate that\nwaits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number only, never\nwhose or what note). A company with open user flags and no waiting candidate has both values None."
+        "description": "One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every\nworkspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``\nthe oldest of its waiting candidates, its open user flags and its aged share count; ``shares`` / ``cash_burn`` the\ncandidate that waits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number\nonly, never whose or what note); ``aged_shares`` its share count shown past the age limit (steward W3, flag\n``past-age-limit``), None otherwise. A company with only open user flags or only an aged share count has both\nvalues None."
       },
       "PlatformQueueOut": {
         "properties": {
@@ -46508,7 +46641,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -46526,6 +46659,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "filing_accession": {
             "anyOf": [
@@ -49186,9 +49331,9 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer",
+                "type": "number",
                 "maximum": 1000000.0,
-                "minimum": 1.0
+                "minimum": 0.0001
               },
               {
                 "type": "null"
@@ -49202,7 +49347,8 @@
                 "type": "string",
                 "enum": [
                   "known",
-                  "unread"
+                  "unread",
+                  "terminated"
                 ]
               },
               {
@@ -49210,6 +49356,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           }
         },
         "type": "object",
@@ -54244,7 +54402,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -56419,7 +56577,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -58088,7 +58246,7 @@
           "ads_ratio": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "number"
               },
               {
                 "type": "null"
@@ -58106,6 +58264,18 @@
               }
             ],
             "title": "Ads Ratio Status"
+          },
+          "ads_ratio_changes_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ads Ratio Changes On"
           },
           "cash_usd": {
             "anyOf": [

@@ -1011,9 +1011,11 @@ class RatifyShares(_RatifyBase):
     shares: Shares
     # ADS-ratio derivation metadata, carried through from the annual-cover candidate (spec §10) —
     # None/None for every 10-Q name and any hand-authored fact (the scorer then computes at 1:1).
-    # "known" divides the ordinary count by the ratio; "unread" SUPPRESSES the cap (never a 1:1 guess).
+    # "known" divides the ordinary count by the ratio (a fraction allowed, W4); "unread" SUPPRESSES the cap (never a
+    # 1:1 guess); "terminated" (the ADR program ended on ``ads_ratio_changes_on``) prices 1:1 from that day.
     ads_ratio: AdsRatio | None = None
-    ads_ratio_status: Literal["known", "unread"] | None = None
+    ads_ratio_status: Literal["known", "unread", "terminated"] | None = None
+    ads_ratio_changes_on: RequestDate | None = None
 
 
 class RatifyCashBurn(_RatifyBase):
@@ -1096,6 +1098,8 @@ class ExtractedFactIn(ExtractedFact):
     estimate_source: Line | None = None
     ads_ratio: AdsRatio | None = None
     ads_ratio_status: Line | None = None
+    ads_shares_per_ads: AdsRatio | None = None
+    ads_ratio_changes_on: RequestDate | None = None
     # the burn pace (V2 extractor correctness PR 3), sent back as the extract returned it; display only
     ytd_quarterly_burn_usd: FiniteFloat | None = None
     pace_caveat: Prose | None = None
@@ -3861,9 +3865,12 @@ class MeTokenOut(BaseModel):
 class AuthMeOut(MeOut):
     """The signed-in caller. For a bearer, `token` says which kind and its scopes (and an app's `role` is
     `super_admin` only when the user is one AND granted it `steward`); omitted for a browser session.
+    `account_role` is the account's own role, before a read-only bearer's cap: a steward's read-only token reads
+    `role: user` with `account_role: super_admin`, so a client can tell why the Admin tools are hidden.
     """
 
     token: MeTokenOut | None = None
+    account_role: Literal["user", "super_admin"] | None = None
 
 
 # --- the Settings page (app/routers/account.py, docs/AUTH.md §Settings page) ---

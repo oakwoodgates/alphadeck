@@ -197,7 +197,7 @@ def test_an_unread_ads_ratio_withholds_the_cap_it_is_never_guessed_at_one_to_one
     assert c.shares == 1_000_000_000.0  # the count on file stays visible
 
 
-@pytest.mark.parametrize("ratio", [None, 0, 0.5])
+@pytest.mark.parametrize("ratio", [None, 0, -1])
 def test_a_known_status_with_a_missing_or_absurd_ratio_is_a_corrupt_pairing_treated_as_unread(
     ratio,
 ):
@@ -205,6 +205,15 @@ def test_a_known_status_with_a_missing_or_absurd_ratio_is_a_corrupt_pairing_trea
         CompanyReads(close=CLOSE, shares=shares_fact(10_000_000, status="known", ratio=ratio))
     )
     assert c.gap == "ads_unread" and c.value is None
+
+
+def test_a_fractional_ratio_divides_the_ordinary_count_exactly():
+    """W4: an ADS of one-tenth of a share (Genmab) is ratio 0.1 — ten ADSs per ordinary share — so the count is
+    DIVIDED by 0.1 (x10) to price against the ADS. Read from the exact column; the integer column is empty.
+    """
+    fact = {**shares_fact(10_000_000, status="known", ratio=None), "ads_shares_per_ads": 0.1}
+    c = cap_cell(CompanyReads(close=CLOSE, shares=fact))
+    assert (c.value, c.ads_ratio, c.gap) == (2_500_000_000.0, 0.1, None)  # 10M / 0.1 x 25.0
 
 
 def test_no_price_is_awaiting_price_and_no_shares_is_awaiting_shares_and_neither_is_awaiting_price():
