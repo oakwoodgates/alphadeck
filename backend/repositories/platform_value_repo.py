@@ -371,15 +371,16 @@ def stored_source_refs(
 
 
 def share_counts_dated_before(conn: psycopg.Connection, cutoff: date) -> list[UUID]:
-    """The companies whose NEWEST stored share-count row (data tenant, any version) is dated before ``cutoff``: the
-    ones whose shown count may be past the age limit (steward W3). A prefilter only: the caller reads the value
-    shown (``platform_values.state``) and judges its own date. One query."""
-    rows = _all(
-        conn,
-        "SELECT security_id FROM fact_shares_outstanding WHERE tenant_id = %s "
-        "GROUP BY security_id HAVING max(valid_from) < %s ORDER BY security_id",
-        (DATA_TENANT_ID, cutoff),
-    )
+    """The companies whose NEWEST active stored share-count row (data tenant, excluding set-aside / undone versions)
+    is dated before ``cutoff``: the ones whose shown count may be past the age limit (steward W3). A prefilter only:
+    the caller reads the value shown (``platform_values.state``) and judges its own date. One query.
+    """
+    query = sql.SQL(
+        "SELECT security_id FROM fact_shares_outstanding "
+        "WHERE tenant_id = %s AND id NOT IN ({aside}) "
+        "GROUP BY security_id HAVING max(valid_from) < %s ORDER BY security_id"
+    ).format(aside=sql.SQL(active_ids_sql("fact_shares_outstanding")))
+    rows = _all(conn, query, (DATA_TENANT_ID, cutoff))
     return [r["security_id"] for r in rows]
 
 

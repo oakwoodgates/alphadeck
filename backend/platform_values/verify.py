@@ -43,6 +43,7 @@ from uuid import UUID
 
 import psycopg
 
+from domain import ads
 from domain.platform_values import FACT_TYPES, FactType, machine_action
 from ingest import CacheMiss
 from ingest.edgar.client import (
@@ -575,7 +576,13 @@ def _worked_flags(entry: KeyEntry | None, fact: Mapping[str, Any] | None) -> set
     return out - _MACHINE_FLAGS
 
 
-_SHARE_VALUES = ("shares", "ads_ratio", "ads_ratio_status")
+_SHARE_VALUES = (
+    "shares",
+    "ads_ratio",
+    "ads_shares_per_ads",
+    "ads_ratio_status",
+    "ads_ratio_changes_on",
+)
 _CASH_VALUES = ("cash_usd", "quarterly_burn_usd", "currency")
 
 
@@ -665,10 +672,12 @@ def _num(x: Any) -> float | None:
     return None if x is None else float(x)
 
 
-def _divisor(ratio: Any, status: Any) -> Any:
-    """The ADS divisor a value prices with: the ratio when ``known``, 1 with no ADR evidence, ``unread`` when
-    withheld."""
+def _divisor(row: Mapping[str, Any]) -> Any:
+    """The ADS divisor a value prices with: the exact ratio (``ads_shares_per_ads``, else 0025's ``ads_ratio``)
+    when ``known``, 1 with no ADR evidence, ``unread`` / ``terminated`` otherwise."""
+    status = row.get("ads_ratio_status")
     if status == "known":
+        ratio = ads.ratio_float(row)
         return None if ratio is None else float(ratio)
     if status is None:
         return 1.0
@@ -683,7 +692,7 @@ def fact_values(ft: str, fact: Mapping[str, Any] | None) -> tuple | None:
     if ft == "shares_outstanding":
         if fact.get("value") is None:
             return None
-        return (_num(fact["value"]), _divisor(fact.get("ads_ratio"), fact.get("ads_ratio_status")))
+        return (_num(fact["value"]), _divisor(fact))
     if fact.get("cash_usd") is None or fact.get("quarterly_burn_usd") is None:
         return None
     return (
@@ -701,10 +710,7 @@ def answer_equals(ft: str, fact: Mapping[str, Any] | None, answer: Answer) -> bo
         return False
     v = answer.values
     if ft == "shares_outstanding":
-        return got == (
-            _num(v.get("shares")),
-            _divisor(v.get("ads_ratio"), v.get("ads_ratio_status")),
-        )
+        return got == (_num(v.get("shares")), _divisor(v))
     if got[:2] != (_num(v.get("cash_usd")), _num(v.get("quarterly_burn_usd"))):
         return False
     return v.get("currency") is None or got[2] == v.get("currency")
@@ -746,13 +752,22 @@ def value_text(ft: str, fact: Mapping[str, Any] | None) -> str:
         return "-"
     if ft == "shares_outstanding":
         v = fact.get("value", fact.get("shares"))
-        status, ratio = fact.get("ads_ratio_status"), fact.get("ads_ratio")
-        ads = (
-            f" (ADS {_fmt_num(ratio)}:1)"
-            if status == "known"
-            else (" (ADS unread)" if status == "unread" else "")
-        )
-        return f"{_fmt_num(v)}{ads}"
+        status, ratio = fact.get("ads_ratio_status"), ads.ratio_float(fact)
+        if status == "known":
+            shown = (
+                _fmt_num(ratio).rstrip("0").rstrip(".")
+                if ratio is not None and float(ratio) != int(ratio)
+                else _fmt_num(ratio)
+            )
+            ads_text = f" (ADS {shown}:1)"
+        elif status == "unread":
+            ads_text = " (ADS unread)"
+        elif status == "terminated":
+            on = fact.get("ads_ratio_changes_on")
+            ads_text = f" (ADR ended {on})" if on else " (ADR terminated)"
+        else:
+            ads_text = ""
+        return f"{_fmt_num(v)}{ads_text}"
     cur = fact.get("statement_currency", fact.get("currency"))
     return (
         f"cash {_fmt_num(fact.get('cash_usd'))} burn {_fmt_num(fact.get('quarterly_burn_usd'))}"
@@ -894,14 +909,16 @@ def classify(
     if removed:
         out["flags_removed"] = removed
         out["tags"].append("flags-removed")
-        if not matched_equal:
-            src = "A" if set(removed) & _flags(a_row) else "a worked candidate"
-            return done(
-                FLAG_REMOVED,
-                f"{', '.join(removed)} ({src}) gone in B, and B does not match a steward answer",
-            )
     if matched_equal:
         return done(MATCH, f"B equals the steward's {hit[0].label} {hit[0].action} (by {hit[1]})")
+    if a_kind == "flag" and b_kind == "auto":
+        return done(FLAG_TO_AUTO, f"A flagged {out['a']['value']}; B applies {out['b']['value']}")
+    if removed:
+        src = "A" if set(removed) & _flags(a_row) else "a worked candidate"
+        return done(
+            FLAG_REMOVED,
+            f"{', '.join(removed)} ({src}) gone in B, and B does not match a steward answer",
+        )
     if hit is not None:
         return done(
             DIFFERS_FLAG,
@@ -909,8 +926,6 @@ def classify(
             f"{out['answer']['value']}",
         )
     changed = _reading_key(ft, a_row) != _reading_key(ft, b_row)
-    if a_kind == "flag" and b_kind == "auto":
-        return done(FLAG_TO_AUTO, f"A flagged {out['a']['value']}; B applies {out['b']['value']}")
     if a_kind == "auto" and b_kind == "auto" and changed:
         return done(
             AUTO_TO_AUTO_NEW, f"A applied {out['a']['value']}; B applies {out['b']['value']}"

@@ -51,6 +51,7 @@ from ingest.edgar.ads_ratio import AdsReading
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.converts import visible_text
 from ingest.edgar.extract import CLASS_ECONOMICS_CONFLICT, CLASS_ECONOMICS_UNREAD, CLASS_WEIGHTED
+from ingest.edgar.filing_index import parse_is_xbrl
 
 INTERIM_SOURCE = "interim-6k"
 INTERIM_6K = "interim-6k"
@@ -143,7 +144,7 @@ def tagged_6ks(submissions: dict[str, Any]) -> list[TaggedSixK]:
 
     out: list[TaggedSixK] = []
     for i, form in enumerate(forms):
-        if form != "6-K" or not at("isXBRL", i):
+        if form != "6-K" or parse_is_xbrl(at("isXBRL", i)) is not True:
             continue
         filed, report = _iso(at("filingDate", i)), _iso(at("reportDate", i))
         if filed is None or report is None or not at("accessionNumber", i):

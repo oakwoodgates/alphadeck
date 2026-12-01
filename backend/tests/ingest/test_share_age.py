@@ -74,3 +74,46 @@ def test_a_count_within_the_limit_is_unchanged():
 def test_applying_twice_adds_nothing():
     once = apply_age_limit(_ateyy(_TODAY), _TODAY)
     assert apply_age_limit(once, _TODAY) == once
+
+
+def test_periodic_path_honors_caller_today(monkeypatch):
+    """``extract_with_annual_fallback(..., today=...)`` must pin the share-count age limit on the 10-Q/10-K path too,
+    not overwrite ``today`` with the ambient clock (verify-kit determinism)."""
+    from ingest.edgar import extract as ex
+
+    old_fact = ExtractedFact(
+        fact_type="shares_outstanding",
+        tier=Tier.AUTO,
+        value=10_000_000,
+        source="10-q-cover",
+        source_ref="https://www.sec.gov/Archives/edgar/data/1/000000000125000001/q.htm",
+        event_date=date(2025, 1, 1),
+        flags=[],
+        located_passages=[],
+        note="Cover-page shares outstanding as of 2025-01-01.",
+    )
+    monkeypatch.setattr(
+        ex,
+        "fetch_submissions",
+        lambda client, cik: {
+            "filings": {
+                "recent": {
+                    "form": ["10-Q"],
+                    "filingDate": ["2025-02-01"],
+                    "accessionNumber": ["0000000001-25-000001"],
+                    "primaryDocument": ["q.htm"],
+                }
+            }
+        },
+    )
+    monkeypatch.setattr(ex, "extract_for_security", lambda *a, **kw: [old_fact])
+    monkeypatch.setattr(ex, "market_today", lambda: date(2028, 1, 1))  # far past 548 days
+
+    # Pinned to 2026-01-01 (365 days old): must stay offered and AUTO, ignoring the 2028 ambient clock
+    res = ex.extract_with_annual_fallback(object(), 1, today=date(2026, 1, 1))  # type: ignore[arg-type]
+    assert res.facts[0].value == 10_000_000
+    assert NO_CURRENT_SEC_COUNT not in res.facts[0].flags
+    # Pinned to 2026-07-04 (549 days old): past 548 days -> no value, flagged
+    aged = ex.extract_with_annual_fallback(object(), 1, today=date(2026, 7, 4))  # type: ignore[arg-type]
+    assert aged.facts[0].value is None
+    assert NO_CURRENT_SEC_COUNT in aged.facts[0].flags

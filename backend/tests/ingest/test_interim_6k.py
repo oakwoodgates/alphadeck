@@ -300,3 +300,63 @@ def test_the_20fs_own_cache_miss_still_fails_the_company():
 
     with pytest.raises(CacheMiss):
         annual_shares_for_security(_No20F(), 1951222, today=_TODAY)  # type: ignore[arg-type]
+
+
+def test_tagged_6ks_ignores_string_zero_is_xbrl():
+    subs = {
+        "filings": {
+            "recent": {
+                "form": ["6-K"],
+                "isXBRL": ["0"],
+                "filingDate": ["2026-09-14"],
+                "reportDate": ["2026-06-30"],
+                "accessionNumber": ["0001213900-26-099476"],
+                "primaryDocument": ["doc.htm"],
+            }
+        }
+    }
+    assert i6.tagged_6ks(subs) == []
+
+
+def test_annual_facts_for_security_forwards_has_f6_to_with_interim(monkeypatch):
+    """Regression: ``annual_facts_for_security`` must forward ``has_f6_filing`` into ``with_interim`` so an F-6-only
+    ADR with a newer tagged 6-K withholds the cap (``unread``) rather than pricing 1:1."""
+    from ingest.edgar import annual_runway as ar
+    from ingest.edgar import statement_sources as ss
+
+    seen: dict[str, object] = {}
+    subs = {
+        "filings": {
+            "recent": {
+                "form": ["20-F", "F-6"],
+                "filingDate": ["2026-04-01", "2024-01-01"],
+                "reportDate": ["2025-12-31", "2024-01-01"],
+                "accessionNumber": ["0001213900-26-000001", "0001213900-24-000002"],
+                "primaryDocument": ["f20.htm", "f6.htm"],
+            }
+        }
+    }
+    monkeypatch.setattr(ar, "fetch_submissions", lambda client, cik: subs)
+    monkeypatch.setattr(
+        ar,
+        "_latest_annual_filing",
+        lambda client, cik, subs=None: (
+            "https://sec.example/f20.htm",
+            "<html/>",
+            "text",
+            date(2025, 12, 31),
+            "20-F",
+        ),
+    )
+    monkeypatch.setattr(ar, "_companyfacts_or_none", lambda client, cik: None)
+    monkeypatch.setattr(ss, "resolve_statements", lambda *a, **kw: None)
+    monkeypatch.setattr(ar, "extract_annual_shares", lambda *a, **kw: [])
+    monkeypatch.setattr(ar, "extract_annual_runway", lambda *a, **kw: ([], None))
+
+    def fake_with_interim(*args, **kwargs):
+        seen.update(kwargs)
+        return []
+
+    monkeypatch.setattr(ar, "with_interim", fake_with_interim)
+    ar.annual_facts_for_security(object(), 1, today=_TODAY)  # type: ignore[arg-type]
+    assert seen.get("has_f6_filing") is True

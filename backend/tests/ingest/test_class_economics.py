@@ -442,3 +442,47 @@ def test_a_10q_that_states_its_class_terms_reads_no_10k():
     assert (sh.tier, sh.value, sh.flags) == (Tier.AUTO, 635_812_750, [])
     assert read == [f"forms/{DELL_Q[1]}/{DELL_Q[2]}"]
     assert "newest annual report" not in sh.note
+
+
+def test_aggregate_holding_conversion_is_not_read_as_a_per_share_ratio():
+    """MBIO: "COH owns 845,385 shares of our Class A common stock, which are convertible into 1,127 shares of Common
+    Stock" describes a block of shares, never a 1 -> 1,127 per-share ratio (which jumped MBIO to 959M).
+    """
+    a = ce.ShareClass("Common Class A", 845_385, letter="A")
+    common = ce.ShareClass("Common Stock", 6_738_693, generic=True)
+    text = (
+        "As of March 2026, COH owns 845,385 shares of our Class A common stock, "
+        "which are convertible into 1,127 shares of Common Stock."
+    )
+    w = _w(text, a, common)
+    assert w.figure is None
+    assert "Enter the count with Fix…" in ce.describe(w)
+
+
+def test_zero_basic_eps_across_classes_is_not_equal_weight_evidence():
+    """$0.00 basic EPS across all classes (a breakeven / pre-revenue quarter) does not prove 1:1 economic parity."""
+    raw = (
+        '<xbrli:context id="c_a"><xbrli:entity><xbrli:identifier>1</xbrli:identifier>'
+        "<xbrli:segment><xbrldi:explicitMember dimension='us-gaap:StatementClassOfStockAxis'>"
+        "us-gaap:CommonClassAMember</xbrldi:explicitMember></xbrli:segment></xbrli:entity>"
+        "<xbrli:period><xbrli:startDate>2026-07-01</xbrli:startDate><xbrli:endDate>2026-09-30</xbrli:endDate>"
+        "</xbrli:period></xbrli:context>"
+        '<xbrli:context id="c_b"><xbrli:entity><xbrli:identifier>1</xbrli:identifier>'
+        "<xbrli:segment><xbrldi:explicitMember dimension='us-gaap:StatementClassOfStockAxis'>"
+        "us-gaap:CommonClassBMember</xbrldi:explicitMember></xbrli:segment></xbrli:entity>"
+        "<xbrli:period><xbrli:startDate>2026-07-01</xbrli:startDate><xbrli:endDate>2026-09-30</xbrli:endDate>"
+        "</xbrli:period></xbrli:context>"
+        '<ix:nonFraction name="us-gaap:EarningsPerShareBasic" contextRef="c_a">0.00</ix:nonFraction>'
+        '<ix:nonFraction name="us-gaap:EarningsPerShareBasic" contextRef="c_b">0.00</ix:nonFraction>'
+    )
+    cover = ix.CoverReading(
+        asof=date(2026, 10, 30),
+        counted=(
+            ix.CoverCount("us-gaap:CommonClassAMember", 10_000_000, "10,000,000", 0),
+            ix.CoverCount("us-gaap:CommonClassBMember", 5_000_000, "5,000,000", 10),
+        ),
+        figure=15_000_000,
+        instants=(date(2026, 10, 30),),
+    )
+    eps = ix.EpsBase(date(2026, 7, 1), date(2026, 9, 30), 15_000_000)
+    assert ex._eps_equal(cover, eps, raw, ix.read_contexts(raw)) is None

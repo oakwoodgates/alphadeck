@@ -860,9 +860,13 @@ def search(
         return [_row_to_security(row) for row in cur.fetchall()]
 
 
+_POSIX_REGEX_SPECIAL = frozenset(r"\.^$*+?()[]{}|")
+
+
 def _regex_literal(text: str) -> str:
-    """``text`` escaped for a POSIX regex (every non-alphanumeric character backslashed)."""
-    return "".join(c if c.isalnum() or c == " " else "\\" + c for c in text)
+    """``text`` escaped for a PostgreSQL POSIX regex (only regex metacharacters backslashed: never ``'``, ``\\```,
+    ``<`` or ``>``, which become anchors when escaped in PostgreSQL ARE)."""
+    return "".join("\\" + c if c in _POSIX_REGEX_SPECIAL else c for c in text)
 
 
 def tickers_for(

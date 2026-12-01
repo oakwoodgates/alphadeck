@@ -837,8 +837,10 @@ def _eps_equal(
     hits = _matching(cover, list(per))
     if len(hits) != len(cover.counted) or any(not h for h in hits.values()):
         return None
-    # a class may carry two facts of the same value (a SPAC's redemption-status member beside its class member)
-    if len({per[m][0] for h in hits.values() for m in h}) != 1:
+    # a class may carry two facts of the same value (a SPAC's redemption-status member beside its class member);
+    # $0.00 across every class (a breakeven / pre-revenue quarter) does not prove 1:1 economic parity
+    vals = {per[m][0] for h in hits.values() for m in h}
+    if len(vals) != 1 or next(iter(vals)) == 0.0:
         return None
     got = [(cover.counted[i], per[h[0]]) for i, h in sorted(hits.items())]
     each = ", ".join(f"{c.label} {shown}" for c, (_, shown) in got)
@@ -3086,18 +3088,18 @@ def extract_with_annual_fallback(
     ``values_only`` is handed to the periodic path (``extract_for_security``: no second document for purity).
     The annual path already reads one document for both value types, so it has nothing to skip.
 
-    ``today`` is handed to the annual path, which ages its counts and statements by it; None (every production
-    caller) is today's market date there, exactly as before. The verify kit (``platform_values.verify``) pins it so
-    two snapshots of one day read alike. The periodic path reads no clock.
+    ``today`` is handed to both the periodic path's share-count age limit and the annual path, which ages its counts
+    and statements by it; None (every production caller) is today's market date there. The verify kit
+    (``platform_values.verify``) pins it so two snapshots of one day read alike.
     """
     cik = int(cik)
     subs = fetch_submissions(client, cik)
     if not _takes_annual_path(subs):
         # the age limit (steward W3, S20): a share count older than the limit is not offered
-        today = market_today()
+        day = today or market_today()
         return ExtractionResult(
             facts=[
-                apply_age_limit(f, today, cfg)
+                apply_age_limit(f, day, cfg)
                 for f in extract_for_security(client, cik, cfg=cfg, values_only=values_only)
             ]
         )

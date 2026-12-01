@@ -323,3 +323,56 @@ def test_compare_orders_the_loud_table_and_warns_on_the_same_code():
     assert len(rows_csv.strip().splitlines()) == 1 + 4 * 2  # every company and type, MATCH included
     same = v.compare(a, snap("again", a["companies"]), {})
     assert same["header"]["warnings"] and "SAME" in same["header"]["warnings"][0]
+
+
+def test_FLAG_TO_AUTO_is_not_shadowed_when_flags_disappear():
+    """A flagged candidate whose flags disappear as it becomes AUTO must classify as FLAG-TO-AUTO (and appear on the
+    hand-check checklist), while still recording the removed flags."""
+    a = snap(
+        "main",
+        [
+            ent(
+                shares("flag", 110, flags=("dual-class", "class-outside-eps")),
+                sid="s1",
+                ticker="CVNA",
+            )
+        ],
+    )
+    b = snap("branch", [ent(shares("auto", 72), sid="s1", ticker="CVNA")], code="y")
+    rep = v.compare(a, b, {})
+    (row,) = [r for r in rep["rows"] if r["fact_type"] == "shares_outstanding"]
+    assert row["class"] == v.FLAG_TO_AUTO
+    assert row["flags_removed"] == ["class-outside-eps", "dual-class"]
+    assert "flags-removed" in row["tags"] and "flag-to-auto" in row["tags"]
+    md = v.render_markdown(rep)
+    assert "## FLAG to AUTO: check each against its filing by hand (1)" in md
+    assert "- CVNA shares:" in md
+
+
+def test_fractional_and_terminated_ads_ratios_compare_and_render_exactly():
+    """W4 fractional ratios store ``ads_ratio=None`` and ``ads_shares_per_ads=0.1``: compare must read the exact
+    column (never treat two fractional ratios as equal None), and render ``0.1:1`` instead of ``-:1``.
+    """
+    b_tenth = shares("flag", 100, ads=(None, "known"))
+    b_tenth["fact"]["ads_shares_per_ads"] = 0.1
+    b_half = shares("flag", 100, ads=(None, "known"))
+    b_half["fact"]["ads_shares_per_ads"] = 0.5
+    ans_tenth = Answer(
+        "d1",
+        "approve",
+        STEWARD,
+        "2026-07-01T10:00:00+00:00",
+        "f1",
+        ref(ACC1),
+        ACC1,
+        "2026-06-30",
+        {"shares": 100, "ads_ratio": None, "ads_shares_per_ads": 0.1, "ads_ratio_status": "known"},
+        True,
+    )
+    key = KeyEntry([ans_tenth])
+    assert cls(ent(b_half), ent(b_tenth), key)["class"] == v.MATCH
+    assert cls(ent(b_tenth), ent(b_half), key)["class"] == v.DIFFERS_FLAG
+    assert v.value_text("shares_outstanding", b_tenth["fact"]) == "100 (ADS 0.1:1)"
+    b_term = shares("flag", 100, ads=(None, "terminated"))
+    b_term["fact"]["ads_ratio_changes_on"] = "2026-02-02"
+    assert v.value_text("shares_outstanding", b_term["fact"]) == "100 (ADR ended 2026-02-02)"

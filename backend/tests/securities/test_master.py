@@ -178,6 +178,13 @@ def test_ranked_search_matches_a_word_after_a_hyphen(db):
     assert [s.ticker for s in master.search(db, "lake", ranked=True)] == ["ZZZ", "AAA"]
 
 
+def test_ranked_search_handles_apostrophes_as_literal_characters(db):
+    """In PostgreSQL POSIX ARE, ``\\'`` is an end-of-string anchor: escaping apostrophes broke rank-2 word matches."""
+    _insert(db, ticker="ZZZ", name="O'Reilly Automotive")
+    _insert(db, ticker="AAA", name="McO'Reilly Holdings")
+    assert [s.ticker for s in master.search(db, "o'reilly", ranked=True)] == ["ZZZ", "AAA"]
+
+
 def test_ranked_search_exact_former_ticker_beats_a_prefix(db):
     gfuz = _insert(db, ticker="GFUZ", name="Some Co")
     _insert(db, ticker="SVACX", name="Else Corp")

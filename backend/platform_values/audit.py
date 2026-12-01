@@ -54,6 +54,7 @@ from uuid import UUID
 
 import psycopg
 
+from domain import ads
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.platform_values import ANNUAL_COVER_SOURCE, QUARTERLY_COVER_SOURCE, ratifier_kind
 from ingest import CacheMiss
@@ -527,7 +528,7 @@ def audit(
             source=v.get("source"),
             source_ref=v.get("source_ref"),
             ratified_by=v.get("ratified_by"),
-            ads_ratio=v.get("ads_ratio"),
+            ads_ratio=ads.ratio_float(v),
             ads_ratio_status=v.get("ads_ratio_status"),
         )
         cik = m.get("cik")
@@ -601,12 +602,15 @@ def _cell(x: Any) -> str:
 
 
 def _value_text(r: AuditRow) -> str:
-    ads = (
-        f" (ADS {r.ads_ratio}:1)"
-        if r.ads_ratio_status == "known"
-        else (" (ADS unread)" if r.ads_ratio_status == "unread" else "")
-    )
-    return f"{r.value:,.0f}{ads}"
+    if r.ads_ratio_status == "known":
+        ads_text = f" (ADS {r.ads_ratio}:1)"
+    elif r.ads_ratio_status == "unread":
+        ads_text = " (ADS unread)"
+    elif r.ads_ratio_status == "terminated":
+        ads_text = " (ADR terminated)"
+    else:
+        ads_text = ""
+    return f"{r.value:,.0f}{ads_text}"
 
 
 def render_markdown(rep: AuditReport) -> str:

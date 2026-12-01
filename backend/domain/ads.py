@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
@@ -149,7 +149,7 @@ class AdsDivisor:
 
 
 def _day(v: Any) -> date | None:
-    return v if isinstance(v, date) else None
+    return v if isinstance(v, date) and not isinstance(v, datetime) else None
 
 
 def ads_divisor(

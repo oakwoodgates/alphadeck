@@ -666,6 +666,14 @@ _EACH_N_RE = re.compile(
     r"\b(?:each|every)\s+" + _NUM + r"\s+(?:\w+\s+){0,2}?(?:shares?\s+of\s+)?(?:the\s+|our\s+)?$",
     re.I,
 )
+# An aggregate holding block ("COH owns 845,385 shares of our Class A common stock, which are convertible into 1,127
+# shares of Common Stock", MBIO): a share count before the subject without "each"/"every" is a block of shares, never
+# a per-share ratio (reading it as 1 -> 1,127 overstated MBIO by ~130x).
+_HOLDING_COUNT_RE = re.compile(
+    r"\b(\d[\d,]*(?:\.\d+)?)\s+(?:(?:thousand|million|billion)\s+)?(?:\w+\s+){0,2}?shares\s+of\s+(?:the\s+|our\s+)?$"
+    r"|\b(\d{1,3}(?:,\d{3})+)\s+(?:the\s+|our\s+)?$",
+    re.I,
+)
 
 
 def _conversion(
@@ -679,11 +687,16 @@ def _conversion(
     rest = sent[c.end() : c.end() + 200]
     # "Each ten shares of Class B ordinary shares are convertible ... into one share of Class A" (SRAD): N of the
     # subject convert into M of the target, so one subject share is M/N
-    per = _EACH_N_RE.search(sent[max(0, subj.start - 40) : subj.start])
+    prefix = sent[max(0, subj.start - 60) : subj.start]
+    per = _EACH_N_RE.search(prefix)
     each = parse_number(per.group(1)) if per else 1.0
     if not each:
         return None
-    tail = _CONVERT_TAIL_RE.match(rest)
+    block = _HOLDING_COUNT_RE.search(prefix) if per is None else None
+    is_holding_block = (
+        block is not None and float((block.group(1) or block.group(2)).replace(",", "")) != 1.0
+    )
+    tail = _CONVERT_TAIL_RE.match(rest) if not is_holding_block else None
     if tail:
         k = parse_number(tail.group(1))
         k = k / each if k else k
@@ -898,7 +911,7 @@ def describe(w: Weighting) -> str:
         missing = ", ".join(c.cls.label for c in w.unresolved)
         return (
             f"{head} No value offered: the economics of {missing} are not established (raw sum of the classes "
-            f"{w.raw:,.0f}, not offered). Enter the count with Correct… once the filing shows which classes share in "
+            f"{w.raw:,.0f}, not offered). Enter the count with Fix… once the filing shows which classes share in "
             "earnings."
         )
     raw = (

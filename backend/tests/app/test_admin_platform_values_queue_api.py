@@ -952,3 +952,21 @@ def test_an_aged_count_waits_from_the_day_it_passed_the_limit(world, db):
     """549 days old today: it passed the 548-day limit today, so it has waited since today."""
     (row,) = _body(world, section="shares_outstanding")["items"]
     assert row["waiting_since"].startswith(world["asof"].isoformat())
+
+
+def test_an_aged_count_stays_listed_when_a_newer_version_was_undone(world, db):
+    """The prefilter must ignore set-aside (undone) versions: an undone newer fix never hides an aged standing count."""
+    from platform_values import steward
+
+    ids = _aged_scene(world, db)
+    fixed = steward.correct(
+        db,
+        ids["OLD"],
+        "shares_outstanding",
+        values={"shares": 12_000_000},
+        source_ref="https://sec.example/newer",
+        event_date=world["asof"] - timedelta(days=10),
+        by="steward@example.test",
+    )
+    steward.undo(db, fixed.decision_id, by="steward@example.test")
+    assert _tickers(world, flag="past-age-limit") == ["OLD"]

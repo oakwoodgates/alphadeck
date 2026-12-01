@@ -2058,7 +2058,9 @@ def annual_facts_for_security(
         filed=date.fromisoformat(filings_of(subs, form)[0]["filed"]),
     )
     # a newer tagged 6-K's count replaces the annual one (steward W3, S22); the age limit last (S20)
-    shares = with_interim(client, cik, subs, shares, text, cfg=cfg, today=when)
+    shares = with_interim(
+        client, cik, subs, shares, text, cfg=cfg, today=when, has_f6_filing=has_f6
+    )
     shares = [apply_age_limit(f, when, cfg) for f in shares]
     if isinstance(resolved, StatementsDeferred):
         runway: list[ExtractedFact] = []

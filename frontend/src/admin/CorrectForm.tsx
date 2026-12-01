@@ -269,8 +269,12 @@ export function CorrectForm({
       {factType === "shares_outstanding" && (
         <div className="cf-field cf-quiet" data-testid="cf-form-filing">
           Filing:{" "}
-          {/* the prefilled filing dates only the prefilled count on the prefilled date */}
-          {(f.shares === init.shares && f.eventDate === init.eventDate
+          {/* the prefilled filing dates only the prefilled count, date and ADS reading */}
+          {(f.shares === init.shares &&
+          f.eventDate === init.eventDate &&
+          f.adsStatus === init.adsStatus &&
+          f.adsRatio === init.adsRatio &&
+          (f.adsChangesOn ?? "") === (init.adsChangesOn ?? "")
             ? filingWords(init.filingAccession, init.filingAccepted)
             : null) ?? FILING_NOT_ON_FILE_WORDS}
         </div>
