@@ -205,29 +205,25 @@ def _batch_trailing_returns(
 def _batch_workspace_purity(
     conn: psycopg.Connection, workspace: UUID, security_ids: Sequence[UUID], asof: date
 ) -> dict[UUID, float]:
+    """Read confirmed workspace purity % per security as-of ``asof``, gated by ``serve_view(asof)``."""
     ids = list(dict.fromkeys(security_ids))
     if not ids:
         return {}
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT DISTINCT ON (security_id, segment_label)
-                   security_id, mix_pct
-            FROM fact_revenue_mix
-            WHERE tenant_id = %s
-              AND security_id = ANY(%s)
-              AND valid_from <= %s
-            ORDER BY security_id, segment_label, valid_from DESC, recorded_at DESC
-            """,
-            (workspace, ids, asof),
-        )
-        best: dict[UUID, float] = {}
-        for r in cur.fetchall():
-            sid = r["security_id"]
-            val = float(r["mix_pct"])
-            if sid not in best or val > best[sid]:
-                best[sid] = val
-        return best
+    known_at, clock = serve_view(asof)
+    pit = PointInTimeData(
+        conn,
+        asof=asof,
+        known_at=known_at,
+        clock=clock,
+        workspace=workspace,
+        basket=ids,
+    )
+    best: dict[UUID, float] = {}
+    for sid in ids:
+        facts = pit.revenue_mix_facts(sid)
+        if facts:
+            best[sid] = max(float(f["mix_pct"]) for f in facts)
+    return best
 
 
 def _median_return(

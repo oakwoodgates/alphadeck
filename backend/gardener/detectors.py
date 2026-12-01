@@ -47,7 +47,7 @@ EVENT_DELISTING_FORM25 = "delisting_form25"
 EVENT_DEREGISTRATION_FORM15 = "deregistration_form15"
 EVENT_MERGER_CLOSE_8K = "merger_close_8k"
 
-_IPO_FORMS = frozenset({"S-1", "F-1"})
+_IPO_FORMS = frozenset({"S-1", "S-1/A", "F-1", "F-1/A"})
 
 
 @dataclass(frozen=True)

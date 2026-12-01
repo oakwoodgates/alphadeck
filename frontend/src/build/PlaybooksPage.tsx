@@ -271,10 +271,18 @@ export function PlaybooksPage({
   const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [editorMode, setEditorMode] = useState<"create" | "edit" | null>(null);
-  const [universeQuery, setUniverseQuery] = useState("");
 
   const activePlaybookId = playbookId !== undefined ? playbookId : localSelectedId;
+  const [queryState, setQueryState] = useState<{ pbId: string | null; q: string }>({
+    pbId: activePlaybookId,
+    q: "",
+  });
+  const universeQuery = queryState.pbId === activePlaybookId ? queryState.q : "";
+  const setUniverseQuery = (q: string) => setQueryState({ pbId: activePlaybookId, q });
+
   const openPlaybook = (id: string | null) => {
+    setQueryState({ pbId: id, q: "" });
+    setEditorMode(null);
     if (onOpenPlaybook) onOpenPlaybook(id);
     else setLocalSelectedId(id);
   };
@@ -283,7 +291,11 @@ export function PlaybooksPage({
   const detailQ = usePlaybookDetail(activePlaybookId, asof);
   const archiveMut = useArchivePlaybook();
 
-  const detail = detailQ.data;
+  const detail = detailQ.data?.id === activePlaybookId ? detailQ.data : undefined;
+  const isDetailLoading =
+    !detail &&
+    !detailQ.isError &&
+    (detailQ.isLoading || detailQ.isFetching || detailQ.isPlaceholderData);
 
   const filteredUniverse = useMemo(() => {
     const items = detail?.universe ?? [];
@@ -299,7 +311,7 @@ export function PlaybooksPage({
 
   // === PLAYBOOK ROLL-UP DETAIL VIEW ===
   if (activePlaybookId) {
-    if (detailQ.isLoading && !detail) {
+    if (isDetailLoading) {
       return (
         <div className="pb-page">
           <div className="bs-tier-sub">Loading Playbook roll-up…</div>

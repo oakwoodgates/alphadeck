@@ -21,9 +21,10 @@ import psycopg
 from pydantic import BaseModel, Field
 
 from app import workspace_caps
-from domain.scopes import WorkspaceScope, workspace_filter
+from domain.scopes import DATA_TENANT_ID, WorkspaceScope, workspace_filter
 from domain.thesis import Segment, Thesis, reserved_label, with_silent_links
 from repositories import candidate_repo, term_repo, thesis_repo
+from securities import master
 
 
 class PlaybookCard(BaseModel):
@@ -422,16 +423,23 @@ def spin_out_link_to_card(
         if c.security_id is not None
     }
     if moved_sids:
+        secs_by_sid = master.get_many(conn, moved_sids, tenant_id=DATA_TENANT_ID)
         new_candidate_rows: list[candidate_repo.CandidateUpsert] = []
         member_by_sid = {m.security_id: m for m in moved_members if m.security_id is not None}
         for sid in moved_sids:
             m = member_by_sid[sid]
             src_c = source_candidates_by_sid.get(sid)
+            sec = secs_by_sid.get(sid)
+            resolved_name = (
+                src_c.company_name
+                if (src_c and src_c.company_name)
+                else ((sec.name if sec and sec.name else m.ticker) or m.role)
+            )
             new_candidate_rows.append(
                 candidate_repo.CandidateUpsert(
                     security_id=sid,
                     ticker=m.ticker,
-                    company_name=src_c.company_name if src_c else m.role,
+                    company_name=resolved_name,
                     state="voting",
                     triage_tier=1,
                     proposed_segments=[cleaned_label],
@@ -517,6 +525,7 @@ def spin_out_link_to_card(
                             decision_reason = %s,
                             updated_at = now()
                         WHERE id = %s
+                          AND state IN ('voting', 'silent')
                         """,
                         (kept_segs, f"spun_out:{new_thesis.id}", src_c.id),
                     )

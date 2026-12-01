@@ -7,6 +7,9 @@ import type { PlaybookDetailOut, PlaybookListItemOut } from "../../api/buildHook
 const h = vi.hoisted(() => ({
   listData: [] as PlaybookListItemOut[],
   detailData: undefined as PlaybookDetailOut | undefined,
+  detailLoading: false,
+  detailFetching: false,
+  detailPlaceholder: false,
   createMutateAsync: vi.fn(),
   updateMutateAsync: vi.fn(),
   archiveMutate: vi.fn(),
@@ -18,7 +21,14 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../../api/buildHooks", () => ({
   usePlaybooks: () => ({ data: h.listData, isLoading: false, isError: false, error: null }),
-  usePlaybookDetail: () => ({ data: h.detailData, isLoading: false, isError: false, error: null }),
+  usePlaybookDetail: () => ({
+    data: h.detailData,
+    isLoading: h.detailLoading,
+    isFetching: h.detailFetching,
+    isPlaceholderData: h.detailPlaceholder,
+    isError: false,
+    error: null,
+  }),
   useCreatePlaybook: () => ({
     mutateAsync: h.createMutateAsync,
     isPending: false,
@@ -151,6 +161,9 @@ const sampleDetail: PlaybookDetailOut = {
 describe("PlaybooksPage — rotation strip, combined universe, and CRUD", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    h.detailLoading = false;
+    h.detailFetching = false;
+    h.detailPlaceholder = false;
     h.listData = [
       {
         id: "pb-1",
@@ -245,5 +258,61 @@ describe("PlaybooksPage — rotation strip, combined universe, and CRUD", () => 
       ],
     });
     expect(onOpenPlaybook).toHaveBeenCalledWith("pb-created");
+  });
+
+  it("shows loading state instead of stale previous Playbook detail when switching Playbooks", () => {
+    const { rerender } = render(<PlaybooksPage playbookId="pb-1" asof="2026-05-10" />);
+    expect(screen.getByTestId("playbook-detail")).toHaveTextContent("AI Power & Grid Rotation");
+
+    // Simulate TanStack Query keepPreviousData: pb-2 is fetching while data still holds pb-1.
+    h.detailData = sampleDetail;
+    h.detailLoading = false;
+    h.detailFetching = true;
+    h.detailPlaceholder = true;
+
+    rerender(<PlaybooksPage playbookId="pb-2" asof="2026-05-10" />);
+
+    expect(screen.getByText(/Loading Playbook roll-up/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("playbook-detail")).not.toBeInTheDocument();
+    expect(screen.queryByText("AI Power & Grid Rotation")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Edit Playbook/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Archive$/i })).not.toBeInTheDocument();
+  });
+
+  it("resets universeQuery when switching to another Playbook", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<PlaybooksPage playbookId="pb-1" asof="2026-05-10" />);
+
+    const input = screen.getByLabelText("Filter combined universe") as HTMLInputElement;
+    await user.type(input, "TESTFILTER");
+    expect(input.value).toBe("TESTFILTER");
+
+    const secondDetail: PlaybookDetailOut = {
+      ...sampleDetail,
+      id: "pb-2",
+      name: "Test Playbook Beta",
+      universe: [
+        {
+          security_id: "sec-beta",
+          ticker: "ZRBX",
+          name: "Synthetic Beta Corp",
+          sector: "Industrials",
+          business_type: "industrials_machinery",
+          instrument_kind: "equity",
+          latest_price: 42.0,
+          return_1w: 1.5,
+          return_1m: 6.0,
+          confirmed_purity_pct: 70,
+          cards: [{ thesis_id: "t-1", thesis_name: "Test Card A", segment: "Core", silent: false }],
+        },
+      ],
+    };
+    h.detailData = secondDetail;
+
+    rerender(<PlaybooksPage playbookId="pb-2" asof="2026-05-10" />);
+
+    const nextInput = screen.getByLabelText("Filter combined universe") as HTMLInputElement;
+    expect(nextInput.value).toBe("");
+    expect(within(screen.getByTestId("playbook-universe")).getByText("ZRBX")).toBeInTheDocument();
   });
 });

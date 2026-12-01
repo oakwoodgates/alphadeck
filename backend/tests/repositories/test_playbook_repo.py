@@ -288,3 +288,102 @@ def test_spin_out_validates_playbook_id_and_term_cap_before_mutating(db):
         )
     assert exc.value.status_code == 409
     assert {t.id for t in thesis_repo.list_all(db, workspace=W)} == before_theses
+
+
+def test_spin_out_resolves_company_name_from_master_and_preserves_non_active_source_states(db):
+    new_workspace(db, "pb W", workspace_id=W)
+    sid_named = _sec(db, "TEST1", "0009200001", "Synthetic Turbine Corp")
+    sid_unnamed = uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, cik, name, valid_from) "
+            "VALUES (%s, %s, %s, %s, NULL, %s)",
+            (sid_unnamed, DATA_TENANT_ID, "TEST2", "0009200002", date(2025, 1, 1)),
+        )
+    sid_excl = _sec(db, "TEST3", "0009200003", "Excluded Synthetic Co")
+    sid_voting = _sec(db, "TEST4", "0009200004", "Voting Synthetic Co")
+
+    source = Thesis(
+        id=uuid.uuid4(),
+        tenant_id=W,
+        name="Test Card A",
+        narrative="Synthetic narrative",
+        segments=[Segment(label="KeepLink"), Segment(label="SpinLink")],
+        basket=[
+            BasketMember(
+                ticker="TEST1",
+                role="generic-role-1",
+                security_id=sid_named,
+                segment="SpinLink",
+            ),
+            BasketMember(
+                ticker="TEST2",
+                role="generic-role-2",
+                security_id=sid_unnamed,
+                segment="SpinLink",
+            ),
+            BasketMember(
+                ticker="TEST3",
+                role="generic-role-3",
+                security_id=sid_excl,
+                segment="SpinLink",
+            ),
+            BasketMember(
+                ticker="TEST4",
+                role="generic-role-4",
+                security_id=sid_voting,
+                segment="SpinLink",
+            ),
+        ],
+    )
+    thesis_repo.upsert(db, source)
+
+    # Seed an out-of-sync excluded candidate for TEST3 and a normal voting candidate for TEST4.
+    # TEST1 and TEST2 intentionally have NO source thesis_candidate row.
+    candidate_repo.upsert_candidates(
+        db,
+        source.id,
+        W,
+        [
+            candidate_repo.CandidateUpsert(
+                security_id=sid_excl,
+                ticker="TEST3",
+                company_name="Excluded Synthetic Co",
+                state="excluded",
+                triage_tier=1,
+                proposed_segments=["SpinLink"],
+                decision_reason="manual_exclusion",
+                seen_by_user=True,
+            ),
+            candidate_repo.CandidateUpsert(
+                security_id=sid_voting,
+                ticker="TEST4",
+                company_name="Voting Synthetic Co",
+                state="voting",
+                triage_tier=1,
+                proposed_segments=["SpinLink"],
+                seen_by_user=True,
+            ),
+        ],
+    )
+
+    res = playbook_repo.spin_out_link_to_card(
+        db,
+        source.id,
+        W,
+        segment_label="SpinLink",
+        new_card_name="Test Card B",
+        playbook_name="Test Playbook Alpha",
+    )
+
+    new_cands = {c.security_id: c for c in candidate_repo.list_candidates(db, res.new_thesis.id, W)}
+    assert new_cands[sid_named].company_name == "Synthetic Turbine Corp"
+    assert new_cands[sid_unnamed].company_name == "TEST2"
+
+    src_cands = {c.security_id: c for c in candidate_repo.list_candidates(db, source.id, W)}
+    # Out-of-sync excluded row must NOT be silently rewritten to retired.
+    assert src_cands[sid_excl].state == "excluded"
+    assert src_cands[sid_excl].decision_reason == "manual_exclusion"
+    # Active voting row IS retired cleanly.
+    assert src_cands[sid_voting].state == "retired"
+    assert src_cands[sid_voting].decision_reason == f"spun_out:{res.new_thesis.id}"
