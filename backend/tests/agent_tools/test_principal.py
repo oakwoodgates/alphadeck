@@ -535,6 +535,32 @@ def test_no_warning_when_nothing_is_hidden(body, caplog):
     assert "steward scope" not in caplog.text and server_mod._HIDDEN_STEWARD[0] is False
 
 
+def test_stdio_principal_resets_hidden_steward_flag_when_false():
+    hidden = {
+        "id": "s-1",
+        "role": "user",
+        "account_role": "super_admin",
+        "token": {"principal": "token", "scopes": ["read"]},
+    }
+    _stdio(hidden)
+    assert server_mod._HIDDEN_STEWARD[0] is True
+    _stdio({"id": "u-1", "role": "user", "account_role": "user"})
+    assert server_mod._HIDDEN_STEWARD[0] is False
+    # Also resets when /auth/me fails after previously being True.
+    _stdio(hidden)
+    assert server_mod._HIDDEN_STEWARD[0] is True
+
+    async def fail_call():
+        client = ApiClient("http://127.0.0.1:8001", transport=_me_transport(401, {"detail": "no"}))
+        try:
+            return await server_mod.stdio_principal(client)
+        finally:
+            await client.aclose()
+
+    assert asyncio.run(fail_call()) == DEFAULT_PRINCIPAL
+    assert server_mod._HIDDEN_STEWARD[0] is False
+
+
 def test_the_instructions_carry_the_hosted_sentence_only_on_the_hosted_build():
     from agent_tools.principal import HIDDEN_NOTE, HOSTED_NOTE
 

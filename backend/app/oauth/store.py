@@ -336,16 +336,31 @@ def decide_consent(
 def upsert_grant(
     conn: psycopg.Connection, *, user_id: UUID, client_id: str, scopes: list[str]
 ) -> UUID:
-    """The user's one LIVE grant for the client: a second consent updates its scopes (and rotates nothing)."""
+    """The user's one LIVE grant for the client: a second consent updates its scopes. When narrowing scopes,
+    over-scoped live access tokens are revoked and live unrotated refresh tokens are narrowed in place (without
+    revoking them, so presenting one does not trigger replay revocation of the narrowed grant)."""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT id FROM oauth_grant WHERE user_id = %s AND client_id = %s AND revoked_at IS NULL "
+            "SELECT id, scopes FROM oauth_grant WHERE user_id = %s AND client_id = %s AND revoked_at IS NULL "
             "FOR UPDATE",
             (user_id, client_id),
         )
         live = cur.fetchone()
         if live is not None:
             cur.execute("UPDATE oauth_grant SET scopes = %s WHERE id = %s", (scopes, live["id"]))
+            if set(live["scopes"]) - set(scopes):
+                cur.execute(
+                    "UPDATE oauth_access_token SET revoked_at = now() "
+                    "WHERE grant_id = %s AND revoked_at IS NULL AND NOT (scopes <@ %s::text[])",
+                    (live["id"], scopes),
+                )
+                cur.execute(
+                    "UPDATE oauth_refresh_token "
+                    "SET scopes = ARRAY(SELECT s FROM unnest(scopes) AS s WHERE s = ANY(%s::text[])) "
+                    "WHERE grant_id = %s AND rotated_to IS NULL AND revoked_at IS NULL "
+                    "AND NOT (scopes <@ %s::text[])",
+                    (scopes, live["id"], scopes),
+                )
             return live["id"]
         gid = uuid.uuid4()
         cur.execute(
@@ -399,12 +414,17 @@ def _touch_grant(cur: psycopg.Cursor, grant_id: UUID, last: datetime | None) -> 
 
 
 def load_code(conn: psycopg.Connection, code: str) -> dict[str, Any] | None:
-    """A code that is unknown, used or expired is None. A USED code presented again revokes its grant (OAuth 2.1
-    §4.1.2): someone is replaying it."""
+    """A code that is unknown, used, expired, or whose grant, user or client is inactive is None. A USED code
+    presented again revokes its grant (OAuth 2.1 §4.1.2): someone is replaying it."""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT k.*, g.user_id, g.revoked_at AS grant_revoked_at, k.expires_at <= now() AS expired "
-            "FROM oauth_code k JOIN oauth_grant g ON g.id = k.grant_id WHERE k.code_hash = %s",
+            "SELECT k.*, g.user_id, g.scopes AS grant_scopes, g.revoked_at AS grant_revoked_at, "
+            "u.role AS user_role, u.disabled_at AS user_disabled_at, "
+            "c.disabled_at AS client_disabled_at, k.expires_at <= now() AS expired "
+            "FROM oauth_code k JOIN oauth_grant g ON g.id = k.grant_id "
+            "JOIN app_user u ON u.id = g.user_id "
+            "JOIN oauth_client c ON c.client_id = k.client_id "
+            "WHERE k.code_hash = %s",
             (hash_secret(code),),
         )
         row = cur.fetchone()
@@ -413,25 +433,50 @@ def load_code(conn: psycopg.Connection, code: str) -> dict[str, Any] | None:
     if row["used_at"] is not None:
         revoke_grant(conn, row["grant_id"])
         return None
-    if row["expired"] or row["grant_revoked_at"] is not None:
+    if (
+        row["expired"]
+        or row["grant_revoked_at"] is not None
+        or row["user_disabled_at"] is not None
+        or row["client_disabled_at"] is not None
+    ):
         return None
     return row
 
 
 def use_code(conn: psycopg.Connection, code: str) -> bool:
-    """Mark a code used. False when it was used already (a race): the grant is then revoked."""
+    """Mark a code used under a row lock. False when it was used already (a race: the grant is then revoked), or
+    when it expired or its grant, user or client is no longer active (without revoking the grant).
+    """
+    code_hash = hash_secret(code)
     with conn.cursor() as cur:
         cur.execute(
-            "UPDATE oauth_code SET used_at = now() WHERE code_hash = %s AND used_at IS NULL RETURNING grant_id",
-            (hash_secret(code),),
+            "SELECT k.grant_id, k.used_at, k.expires_at <= now() AS expired, "
+            "g.revoked_at AS grant_revoked_at, u.disabled_at AS user_disabled_at, "
+            "c.disabled_at AS client_disabled_at "
+            "FROM oauth_code k JOIN oauth_grant g ON g.id = k.grant_id "
+            "JOIN app_user u ON u.id = g.user_id "
+            "JOIN oauth_client c ON c.client_id = k.client_id "
+            "WHERE k.code_hash = %s FOR UPDATE OF k",
+            (code_hash,),
         )
-        if cur.fetchone() is not None:
-            return True
-        cur.execute("SELECT grant_id FROM oauth_code WHERE code_hash = %s", (hash_secret(code),))
         row = cur.fetchone()
-    if row is not None:
-        revoke_grant(conn, row["grant_id"])
-    return False
+        if row is None:
+            return False
+        if row["used_at"] is not None:
+            revoke_grant(conn, row["grant_id"])
+            return False
+        if (
+            row["expired"]
+            or row["grant_revoked_at"] is not None
+            or row["user_disabled_at"] is not None
+            or row["client_disabled_at"] is not None
+        ):
+            return False
+        cur.execute(
+            "UPDATE oauth_code SET used_at = now() WHERE code_hash = %s AND used_at IS NULL",
+            (code_hash,),
+        )
+        return cur.rowcount == 1
 
 
 # --- tokens ------------------------------------------------------------------------------------------------------
@@ -470,9 +515,11 @@ def load_refresh(conn: psycopg.Connection, token: str) -> dict[str, Any] | None:
     with conn.cursor() as cur:
         cur.execute(
             "SELECT r.*, g.client_id, g.user_id, g.scopes AS grant_scopes, g.revoked_at AS grant_revoked_at, "
-            "u.disabled_at AS user_disabled_at "
+            "u.role AS user_role, u.disabled_at AS user_disabled_at, "
+            "c.disabled_at AS client_disabled_at, r.expires_at <= now() AS expired "
             "FROM oauth_refresh_token r JOIN oauth_grant g ON g.id = r.grant_id "
-            "JOIN app_user u ON u.id = g.user_id WHERE r.token_hash = %s",
+            "JOIN app_user u ON u.id = g.user_id "
+            "JOIN oauth_client c ON c.client_id = g.client_id WHERE r.token_hash = %s",
             (hash_secret(token),),
         )
         row = cur.fetchone()
@@ -481,7 +528,12 @@ def load_refresh(conn: psycopg.Connection, token: str) -> dict[str, Any] | None:
     if row["rotated_to"] is not None or row["revoked_at"] is not None:
         revoke_grant(conn, row["grant_id"])
         return None
-    if row["grant_revoked_at"] is not None or row["user_disabled_at"] is not None:
+    if (
+        row["expired"]
+        or row["grant_revoked_at"] is not None
+        or row["user_disabled_at"] is not None
+        or row["client_disabled_at"] is not None
+    ):
         return None
     return row
 
@@ -490,29 +542,56 @@ class Replayed(Exception):
     """The refresh token was rotated by a concurrent request: the grant is revoked."""
 
 
+class RefreshInvalid(Exception):
+    """The refresh token is unknown, expired, or its grant, user or client is inactive."""
+
+
+class ScopeNotGranted(Exception):
+    """A requested scope is outside the grant's current scopes or the user's current role."""
+
+
 def rotate_refresh(
     conn: psycopg.Connection, token: str, *, scopes: list[str], resource: str
 ) -> IssuedTokens:
-    """Use a refresh token once: mint a new access token (``scopes``) and a successor refresh token (the old
-    one's scopes, a fresh thirty days), and stamp the old one's ``rotated_to``. Raises ``Replayed`` when it was
-    rotated meanwhile (the grant is then revoked)."""
+    """Use a refresh token once under a row lock: verify the grant, user and client are active and ``scopes``
+    lies within the grant's current scopes capped by the user's current role; mint a new access token
+    (``scopes``) and a successor refresh token (the old one's scopes capped to what is currently allowed, a
+    fresh thirty days), and stamp the old one's ``rotated_to``. Raises ``Replayed`` when it was rotated or
+    revoked meanwhile (the grant is then revoked), ``RefreshInvalid`` when unknown, expired, or inactive
+    (without revoking the grant), or ``ScopeNotGranted`` when a requested scope is not allowed."""
+    token_hash = hash_secret(token)
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT grant_id, scopes FROM oauth_refresh_token WHERE token_hash = %s "
-            "AND rotated_to IS NULL AND revoked_at IS NULL FOR UPDATE",
-            (hash_secret(token),),
+            "SELECT r.grant_id, r.scopes, r.rotated_to, r.revoked_at, r.expires_at <= now() AS expired, "
+            "g.scopes AS grant_scopes, g.revoked_at AS grant_revoked_at, "
+            "g.last_used_at AS grant_last_used, "
+            "u.role AS user_role, u.disabled_at AS user_disabled_at, "
+            "c.disabled_at AS client_disabled_at "
+            "FROM oauth_refresh_token r "
+            "JOIN oauth_grant g ON g.id = r.grant_id "
+            "JOIN app_user u ON u.id = g.user_id "
+            "JOIN oauth_client c ON c.client_id = g.client_id "
+            "WHERE r.token_hash = %s FOR UPDATE OF r",
+            (token_hash,),
         )
         old = cur.fetchone()
     if old is None:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT grant_id FROM oauth_refresh_token WHERE token_hash = %s",
-                (hash_secret(token),),
-            )
-            row = cur.fetchone()
-        if row is not None:
-            revoke_grant(conn, row["grant_id"])
+        raise RefreshInvalid()
+    if old["rotated_to"] is not None or old["revoked_at"] is not None:
+        revoke_grant(conn, old["grant_id"])
         raise Replayed()
+    if (
+        old["expired"]
+        or old["grant_revoked_at"] is not None
+        or old["user_disabled_at"] is not None
+        or old["client_disabled_at"] is not None
+    ):
+        raise RefreshInvalid()
+    allowed = set(old["grant_scopes"]) & grantable(old["user_role"])
+    outside = [s for s in scopes if s not in allowed]
+    if outside:
+        raise ScopeNotGranted(outside[0])
+    successor_scopes = [s for s in old["scopes"] if s in allowed]
     access, refresh = new_secret(), new_secret()
     with conn.cursor() as cur:
         cur.execute(
@@ -523,14 +602,13 @@ def rotate_refresh(
         cur.execute(
             "INSERT INTO oauth_refresh_token (token_hash, grant_id, scopes, resource, expires_at) "
             "VALUES (%s, %s, %s, %s, now() + %s)",
-            (hash_secret(refresh), old["grant_id"], old["scopes"], resource, REFRESH_TTL),
+            (hash_secret(refresh), old["grant_id"], successor_scopes, resource, REFRESH_TTL),
         )
         cur.execute(
             "UPDATE oauth_refresh_token SET rotated_to = %s WHERE token_hash = %s",
-            (hash_secret(refresh), hash_secret(token)),
+            (hash_secret(refresh), token_hash),
         )
-        cur.execute("SELECT last_used_at FROM oauth_grant WHERE id = %s", (old["grant_id"],))
-        _touch_grant(cur, old["grant_id"], cur.fetchone()["last_used_at"])
+        _touch_grant(cur, old["grant_id"], old["grant_last_used"])
     return IssuedTokens(access, refresh, scopes, int(ACCESS_TTL.total_seconds()))
 
 
@@ -540,7 +618,8 @@ def load_access(conn: psycopg.Connection, token: str) -> dict[str, Any] | None:
     with conn.cursor() as cur:
         cur.execute(
             "SELECT t.token_hash, t.scopes, t.resource, t.expires_at, t.last_used_at, t.grant_id, "
-            "g.client_id, g.user_id, g.last_used_at AS grant_last_used "
+            "g.client_id, g.user_id, g.scopes AS grant_scopes, g.last_used_at AS grant_last_used, "
+            "u.role AS user_role "
             "FROM oauth_access_token t JOIN oauth_grant g ON g.id = t.grant_id "
             "JOIN app_user u ON u.id = g.user_id JOIN oauth_client c ON c.client_id = g.client_id "
             "WHERE t.token_hash = %s AND t.revoked_at IS NULL AND t.expires_at > now() "
@@ -560,13 +639,13 @@ def revoke_access(conn: psycopg.Connection, token: str) -> None:
 
 def gate_lookup(conn: psycopg.Connection, token: str) -> dict[str, Any] | None:
     """The login door's fourth branch: the bearer as a live OAuth access token, joined with its user's row
-    (``u.*`` plus the token's ``scopes`` and the grant's ``client_id``); touches ``last_used_at`` on the token
-    and the grant at most every five minutes. None when it is not one."""
+    (``u.*`` plus the token's ``scopes``, the grant's ``scopes`` and ``client_id``); touches ``last_used_at`` on
+    the token and the grant at most every five minutes. None when it is not one."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT u.*, t.token_hash AS oauth_token_hash, t.scopes AS oauth_scopes, "
             "t.last_used_at AS oauth_token_last_used, g.id AS oauth_grant_id, g.client_id AS oauth_client_id, "
-            "g.last_used_at AS oauth_grant_last_used "
+            "g.scopes AS oauth_grant_scopes, g.last_used_at AS oauth_grant_last_used "
             "FROM oauth_access_token t JOIN oauth_grant g ON g.id = t.grant_id "
             "JOIN app_user u ON u.id = g.user_id JOIN oauth_client c ON c.client_id = g.client_id "
             "WHERE t.token_hash = %s AND t.revoked_at IS NULL AND t.expires_at > now() "

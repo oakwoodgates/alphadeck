@@ -32,7 +32,7 @@ import secrets
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from contextvars import ContextVar
-from typing import TypeVar
+from typing import Any, TypeVar
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -78,7 +78,20 @@ Connection = Callable[[], AbstractContextManager[psycopg.Connection]]
 T = TypeVar("T")
 
 
+def _has_disallowed_uri_parts(url: str) -> bool:
+    """RFC 6749 §3.1.2: a redirect URI must carry neither a fragment nor userinfo."""
+    parts = urlsplit(url)
+    return (
+        "#" in url
+        or bool(parts.fragment)
+        or parts.username is not None
+        or parts.password is not None
+    )
+
+
 def _is_loopback(url: str) -> bool:
+    if _has_disallowed_uri_parts(url):
+        return False
     parts = urlsplit(url)
     return parts.scheme == "http" and (parts.hostname or "") in LOOPBACK_HOSTS
 
@@ -116,7 +129,8 @@ class _Refresh(RefreshToken):
 
 def check_redirect_uris(uris: list[str]) -> None:
     """Registration hygiene: at most ``OAUTH_REDIRECT_URIS_MAX`` redirect URIs, each at most ``URL_MAX``
-    characters, and every one https, or http on a loopback host. Raises ``RegistrationError``."""
+    characters, none with a fragment or userinfo (RFC 6749 §3.1.2), and every one https, or http on a loopback
+    host. Raises ``RegistrationError``."""
     if len(uris) > OAUTH_REDIRECT_URIS_MAX:
         raise RegistrationError(
             "invalid_redirect_uri", f"at most {OAUTH_REDIRECT_URIS_MAX} redirect URIs"
@@ -126,6 +140,10 @@ def check_redirect_uris(uris: list[str]) -> None:
             raise RegistrationError(
                 "invalid_redirect_uri", f"a redirect URI has at most {URL_MAX} characters"
             )
+        if _has_disallowed_uri_parts(uri):
+            raise RegistrationError(
+                "invalid_redirect_uri", "a redirect URI must not include a fragment or userinfo"
+            )
         parts = urlsplit(uri)
         if parts.scheme == "https" and parts.hostname:
             continue
@@ -134,6 +152,12 @@ def check_redirect_uris(uris: list[str]) -> None:
         raise RegistrationError(
             "invalid_redirect_uri", "a redirect URI must be https, or http on localhost"
         )
+
+
+def _capped_scopes(row: dict[str, Any]) -> list[str]:
+    """A code or token's scopes, intersected with the grant's current scopes and the user's current role."""
+    allowed = set(row["grant_scopes"]) & store.grantable(row["user_role"])
+    return [s for s in row["scopes"] if s in allowed]
 
 
 class AlphaDeckAuthProvider:
@@ -272,7 +296,7 @@ class AlphaDeckAuthProvider:
             return None
         return _Code(
             code=authorization_code,
-            scopes=list(row["scopes"]),
+            scopes=_capped_scopes(row),
             expires_at=row["expires_at"].timestamp(),
             client_id=row["client_id"],
             code_challenge=row["code_challenge"],
@@ -298,7 +322,7 @@ class AlphaDeckAuthProvider:
 
         issued = await self._db(run)
         if issued is None:
-            raise TokenError("invalid_grant", "authorization code was already used")
+            raise TokenError("invalid_grant", "authorization code is invalid or expired")
         log.info(
             "oauth: code exchanged (client %s, user %s)",
             client.client_id,
@@ -317,7 +341,7 @@ class AlphaDeckAuthProvider:
         return _Refresh(
             token=refresh_token,
             client_id=row["client_id"],
-            scopes=list(row["scopes"]),
+            scopes=_capped_scopes(row),
             expires_at=int(row["expires_at"].timestamp()),
             resource=row["resource"],
             subject=str(row["user_id"]),
@@ -327,23 +351,26 @@ class AlphaDeckAuthProvider:
     async def exchange_refresh_token(
         self, client: OAuthClientInformationFull, refresh_token: _Refresh, scopes: list[str]
     ) -> OAuthToken:
-        def run(conn: psycopg.Connection) -> store.IssuedTokens:
-            grant = store.get_grant(conn, UUID(refresh_token.grant_id))
-            allowed = set(grant["scopes"]) if grant is not None else set()
-            outside = [s for s in scopes if s not in allowed]
-            if outside:
-                raise TokenError("invalid_scope", f"scope {outside[0]} is not granted")
-            return store.rotate_refresh(
-                conn,
-                refresh_token.token,
-                scopes=list(scopes),
-                resource=refresh_token.resource or self.resource,
-            )
+        def run(conn: psycopg.Connection) -> store.IssuedTokens | None:
+            try:
+                return store.rotate_refresh(
+                    conn,
+                    refresh_token.token,
+                    scopes=list(scopes),
+                    resource=refresh_token.resource or self.resource,
+                )
+            except store.Replayed:
+                # return None so _db commits the grant revocation rotate_refresh recorded
+                return None
 
         try:
             issued = await self._db(run)
-        except store.Replayed:
-            raise TokenError("invalid_grant", "refresh token was already used") from None
+        except store.RefreshInvalid:
+            raise TokenError("invalid_grant", "refresh token is invalid or expired") from None
+        except store.ScopeNotGranted as exc:
+            raise TokenError("invalid_scope", f"scope {exc} is not granted") from None
+        if issued is None:
+            raise TokenError("invalid_grant", "refresh token was already used")
         return _token(issued)
 
     # --- access tokens + revocation ---------------------------------------------------------------------------------
@@ -355,7 +382,7 @@ class AlphaDeckAuthProvider:
         return AccessToken(
             token=token,
             client_id=row["client_id"],
-            scopes=list(row["scopes"]),
+            scopes=_capped_scopes(row),
             expires_at=int(row["expires_at"].timestamp()),
             resource=row["resource"],
             subject=str(row["user_id"]),

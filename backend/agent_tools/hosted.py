@@ -158,11 +158,12 @@ class MeVerifier:
                     log.warning(HIDDEN_WARNING)
                 if info.get("principal") == "oauth":
                     # an app connected through the OAuth sign-in: its own client id and the scopes the user
-                    # granted it (the gate already capped the role by them)
+                    # granted it, capped by the role /auth/me reported (defense-in-depth)
+                    role_scopes = scopes_for_role(me["role"])
                     return AccessToken(
                         token=token,
                         client_id=str(info["client_id"]),
-                        scopes=sorted(str(s) for s in info["scopes"]),
+                        scopes=sorted({str(s) for s in info["scopes"]} & role_scopes),
                         subject=str(me["id"]),
                         resource=self.resource,
                         expires_at=None,

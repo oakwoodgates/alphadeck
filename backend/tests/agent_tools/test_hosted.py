@@ -733,3 +733,24 @@ def test_auth_me_reports_the_accounts_own_role_beside_a_read_only_tokens_capped_
     with caplog.at_level("WARNING", logger="agent_tools.hosted"):
         assert run_as(read, names) == TOOLS  # still the plain set: it is explained, never granted
     assert "lacks the steward scope" in caplog.text and read not in caplog.text
+
+
+def test_me_verifier_caps_oauth_scopes_by_reported_role():
+    from starlette.responses import JSONResponse
+
+    from agent_tools.hosted import MeVerifier
+
+    async def fake_api(scope, receive, send):
+        body = {
+            "id": "u-1",
+            "role": "user",
+            "account_role": "user",
+            "token": {"principal": "oauth", "client_id": "app-1", "scopes": ["read", "steward"]},
+        }
+        await JSONResponse(body)(scope, receive, send)
+
+    verifier = MeVerifier(fake_api, resource=MCP_URL)
+    verified = asyncio.run(verifier.verify_token("tok"))
+    assert verified is not None
+    assert verified.scopes == ["read"]
+    assert verified.client_id == "app-1"

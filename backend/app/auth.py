@@ -629,13 +629,18 @@ def _token_user(conn: psycopg.Connection, token: str) -> CurrentUser | None:
 
 def _oauth_user(conn: psycopg.Connection, token: str) -> CurrentUser | None:
     """The bearer as a live OAuth access token (``app.oauth.store.gate_lookup``), with its two rules' inputs: the
-    token's scopes, and the role capped by them."""
+    token's scopes (capped by the grant's current scopes and the user's current role), and the role capped by
+    them."""
     from app.oauth import store as oauth_store  # no MCP SDK import: the store is plain SQL
 
     row = oauth_store.gate_lookup(conn, token)
     if row is None:
         return None
-    scopes = frozenset(row["oauth_scopes"])
+    scopes = (
+        frozenset(row["oauth_scopes"])
+        & frozenset(row["oauth_grant_scopes"])
+        & scopes_for_role(row["role"])
+    )
     return CurrentUser(
         id=row["id"],
         email=row["email"],

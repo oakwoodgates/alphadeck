@@ -1708,6 +1708,7 @@ async def stdio_principal(client: ApiClient) -> Principal:
     """The stdio caller's principal, from ``GET /auth/me`` with the server's token: its role's scopes. Any failure
     (no token, the API down, the system token) is the plain default, logged by its failure code only; the tools then
     behave exactly as before (a missing token still fails per call with the 401 message)."""
+    _HIDDEN_STEWARD[0] = False
     try:
         me, _ = await client.get("/auth/me")
     except ToolFailure as failure:
@@ -1715,9 +1716,10 @@ async def stdio_principal(client: ApiClient) -> Principal:
         return DEFAULT_PRINCIPAL
     if not isinstance(me, dict):
         return DEFAULT_PRINCIPAL
-    if steward_hidden(me):
+    hidden = steward_hidden(me)
+    _HIDDEN_STEWARD[0] = hidden
+    if hidden:
         log.warning(HIDDEN_WARNING)
-        _HIDDEN_STEWARD[0] = True
     subject = me.get("id")
     return Principal(
         scopes_for_role(me.get("role")),
