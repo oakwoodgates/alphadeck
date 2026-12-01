@@ -8,9 +8,10 @@ import psycopg
 
 from db.session import connect
 from domain.market_time import market_today
-from domain.scopes import WORKSPACE_ANY
+from domain.scopes import DATA_TENANT_ID, WORKSPACE_ANY
 from scoreboard.record import scoreboard_records
 from scoreboard.schema import ScoreboardResult, ScoredEpisode
+from securities import master
 
 # The SB1 checkpoint CLI — the record, scored, readable from the terminal (the ``replay.run``
 # precedent, minus the Parquet mirror: this reads the live SoR and writes NOTHING).
@@ -28,9 +29,11 @@ def _tickers(conn: psycopg.Connection, sids: set[UUID]) -> dict[UUID, str]:
     basket still resolves). Display-only — the analytical records stay pure sids."""
     if not sids:
         return {}
-    with conn.cursor() as cur:
-        cur.execute("SELECT id, ticker FROM security_master WHERE id = ANY(%s)", (list(sids),))
-        return {r["id"]: r["ticker"] for r in cur.fetchall() if r["ticker"]}
+    return {
+        sid: ticker
+        for sid, ticker in master.tickers_for(conn, sids, tenant_id=DATA_TENANT_ID).items()
+        if ticker
+    }
 
 
 def _episode_lines(e: ScoredEpisode, ticker: str) -> list[str]:

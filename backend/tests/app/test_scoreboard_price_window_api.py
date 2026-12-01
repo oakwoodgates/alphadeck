@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 
 from app.deps import get_workspace
 from app.main import app
 from db.bitemporal import append_fact
 from db.session import DEFAULT_TENANT_ID
+from domain.market_time import market_tz
 from scoreboard.prices import PgRealizedPrices
 from tests.scoreboard.helpers import bar, persist_thesis
 from tests.session_days import bar_days_from
@@ -291,9 +292,13 @@ def test_price_window_null_close_skipped(client, db, security_id):
 
 def _set_created_at(db, thesis_id, when: date) -> None:
     """Pin the thesis's created_at so the relevance floor (max(created_at−365d, first_bar)) is deterministic
-    (the thesis table is mutable operational state — no append-only trigger)."""
+    (the thesis table is mutable operational state — no append-only trigger). Stamped at noon market time so
+    the ET calendar date matches ``when`` regardless of the DB session timezone."""
     with db.cursor() as cur:
-        cur.execute("UPDATE thesis SET created_at = %s WHERE id = %s", (when, thesis_id))
+        cur.execute(
+            "UPDATE thesis SET created_at = %s WHERE id = %s",
+            (datetime.combine(when, time(12, 0), tzinfo=market_tz()), thesis_id),
+        )
     db.commit()
 
 

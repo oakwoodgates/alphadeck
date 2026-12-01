@@ -1468,3 +1468,59 @@ describe("Scoreboard — the automatic cut's notice (editions S7)", () => {
     expect(screen.queryByTestId("sb-cut-notice")).toBeNull();
   });
 });
+
+describe("Scoreboard — open EpisodeScorecard drawer stays live across data refreshes", () => {
+  it("refreshes the open drawer when asof/edition updates the episode and closes cleanly if it disappears", () => {
+    const epInitial = {
+      ...SCORED_EP,
+      thesis_id: "t-live",
+      security_id: "s-live",
+      ticker: "SYNTH",
+      arm_date: "2026-07-10",
+      dearm_date: null,
+      status: "open",
+      matured: false,
+      forward_return: 0.05,
+    };
+    const epUpdated = {
+      ...epInitial,
+      status: "closed",
+      matured: true,
+      dearm_date: "2026-08-18",
+      forward_return: 0.225,
+    };
+    const makePayload = (asof: string, episodes: unknown[]) => ({
+      ...PAYLOAD,
+      asof,
+      theses: [
+        {
+          ...PAYLOAD.theses[0],
+          thesis_id: "t-live",
+          name: "Synthetic Live Thesis",
+          ticker: "SYNTH",
+          episodes,
+        },
+      ],
+    });
+
+    Object.assign(fx, { data: makePayload("2026-07-20", [epInitial]), isLoading: false, error: null });
+    const { container, rerender } = render(<Scoreboard asof="2026-07-20" onSelect={vi.fn()} />);
+
+    // Open the episode scorecard drawer
+    fireEvent.click(screen.getByText("SYNTH").closest("tr")!);
+    const panel = container.querySelector(".drawer-panel") as HTMLElement;
+    expect(panel).not.toBeNull();
+    expect(within(panel).getByText("+5.0%")).toBeInTheDocument();
+
+    // New data arrives (e.g. after switching asof / edition) with updated episode metrics
+    Object.assign(fx, { data: makePayload("2026-08-25", [epUpdated]), isLoading: false, error: null });
+    rerender(<Scoreboard asof="2026-08-25" onSelect={vi.fn()} />);
+    expect(within(container.querySelector(".drawer-panel") as HTMLElement).getByText("+22.5%")).toBeInTheDocument();
+    expect(within(container.querySelector(".drawer-panel") as HTMLElement).queryByText("+5.0%")).toBeNull();
+
+    // Scrub back to an asof where the episode does not exist -> drawer closes cleanly
+    Object.assign(fx, { data: makePayload("2026-07-01", []), isLoading: false, error: null });
+    rerender(<Scoreboard asof="2026-07-01" onSelect={vi.fn()} />);
+    expect(container.querySelector(".drawer-panel")).toBeNull();
+  });
+});

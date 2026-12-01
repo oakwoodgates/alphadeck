@@ -64,6 +64,7 @@ from domain.config import DEFAULT_CONFIG
 from domain.insider_internal_transfers import transfer_with
 from domain.insider_joint_reports import display_name
 from domain.insider_private_purchases import private_purchase_note
+from domain.market_time import market_date_of
 from signals import activist_stake
 from signals.display.insider_flow import BUY, SELL, _screen
 from signals.insider_sell import _FOREIGN, _SELF
@@ -82,11 +83,19 @@ SMA_WINDOWS: tuple[int, ...] = (50, 200)
 UNIVERSE_LOOKBACK_DAYS = 365
 
 
+def _market_date(at: datetime | date) -> date:
+    """The market-time calendar date (ET) for a stored instant (aware ``datetime`` -> ``market_date_of``);
+    a naive ``datetime`` falls back to ``.date()`` and a bare ``date`` passes through unchanged."""
+    if isinstance(at, datetime):
+        return market_date_of(at) if at.tzinfo is not None else at.date()
+    return at
+
+
 def _ingested(row: dict[str, Any]) -> date:
     """Our INGEST date for a row — the "ingested" line (bookkeeping: were we late?). On a public-clock read
     ``recorded_at`` carries the row's PUBLIC instant and the honest ingest instant rides as ``ingested_at``
     (``db.public_clock``); on the live (record-clock) read ``recorded_at`` IS the ingest instant."""
-    return (row.get(INGESTED_COL) or row["recorded_at"]).date()
+    return _market_date(row.get(INGESTED_COL) or row["recorded_at"])
 
 
 def _f(x: Any) -> float | None:
@@ -102,7 +111,7 @@ def thesis_created_at(conn: psycopg.Connection, thesis_id: UUID) -> date:
     with conn.cursor() as cur:
         cur.execute("SELECT created_at FROM thesis WHERE id = %s", [thesis_id])
         row = cur.fetchone()
-    return row["created_at"].date()
+    return _market_date(row["created_at"])
 
 
 def security_issuer_name(
@@ -234,7 +243,7 @@ def episode_insider_buys(
                 "aff_10b5_1": r.get("aff_10b5_1"),
                 # two honest clocks: disclosed = the real SEC acceptance date (accepted), None when
                 # unresolved (#9 fallback -> the FE's "ingested" line); ingested = our recorded_at
-                "disclosed": r["accepted"].date() if r.get("accepted") else None,
+                "disclosed": _market_date(r["accepted"]) if r.get("accepted") else None,
                 "ingested": _ingested(r),
                 # the buy's server-classified character (deterministic field predicates, #3);
                 # set-asides ride grayed-and-labeled instead of hidden (option (a) — WB #2)
@@ -329,7 +338,7 @@ def episode_insider_sells(
                 "shares": _f(r.get("shares")),
                 "usd": _f(r.get("usd")),
                 "aff_10b5_1": r.get("aff_10b5_1"),
-                "disclosed": r["accepted"].date() if r.get("accepted") else None,
+                "disclosed": _market_date(r["accepted"]) if r.get("accepted") else None,
                 "ingested": _ingested(r),
                 # the CALL-side screen bucket (deterministic field predicates, #3), wire-mapped;
                 # screened rows ride grayed-and-labeled instead of hidden (WB #2)

@@ -356,3 +356,52 @@ def test_on_time_helper_is_inside_the_window():
     """The fixture's nightly stamp is genuinely on time (so the rest of the Scoreboard suite reads it)."""
     assert on_time(_MON) < next_edgar_open(_MON, _NY)
     assert on_time(_FRI) < next_edgar_open(_FRI, _NY)
+
+
+def test_late_and_reconstructed_nights_are_isolated_per_workspace(db, security_id):
+    """Workspace B's Scoreboard summary must never expose Workspace A's late nights (thesis id/name)
+    or Workspace A's reconstructed nights, while Workspace A still sees its own."""
+    import uuid
+
+    from domain.thesis import BasketMember
+    from repositories import thesis_repo
+    from tests.calls.factories import make_thesis
+
+    ws_a, ws_b = uuid.uuid4(), uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO tenant (id, name, kind) VALUES (%s, %s, 'workspace'), (%s, %s, 'workspace')",
+            (ws_a, "ws-a-isolation", ws_b, "ws-b-isolation"),
+        )
+    db.commit()
+
+    thesis_a = make_thesis(
+        id=uuid.uuid4(),
+        tenant_id=ws_a,
+        name="Workspace A Private Thesis",
+        basket=[BasketMember(ticker="DEVCO", role="Lead", security_id=security_id)],
+    )
+    thesis_b = make_thesis(
+        id=uuid.uuid4(),
+        tenant_id=ws_b,
+        name="Workspace B Thesis",
+        basket=[BasketMember(ticker="DEVCO", role="Lead", security_id=security_id)],
+    )
+    thesis_repo.upsert(db, thesis_a)
+    thesis_repo.upsert(db, thesis_b)
+    db.commit()
+
+    conv, _ = _keys(security_id)
+    record_day(db, thesis_a, [conv], _MON, recorded_at=_LATE)  # Workspace A late night
+    record_day(db, thesis_a, [conv], _TUE, reconstructed=True)  # Workspace A reconstructed night
+    record_day(db, thesis_b, [conv], _FRI)  # Workspace B on-time night only
+
+    summary_b = assemble_scoreboard(db, asof=_READ, workspace=ws_b).summary
+    assert summary_b.late_nights == []
+    assert summary_b.reconstructed_nights == []
+
+    summary_a = assemble_scoreboard(db, asof=_READ, workspace=ws_a).summary
+    assert [(n.thesis_id, n.thesis_name, n.asof) for n in summary_a.late_nights] == [
+        (thesis_a.id, "Workspace A Private Thesis", _MON)
+    ]
+    assert summary_a.reconstructed_nights == [_TUE]

@@ -803,3 +803,41 @@ def test_basket_size_is_point_in_time(db, security_id):
 
     assert _basket_size(datetime(2026, 6, 5, tzinfo=timezone.utc)) == 1  # the historical count
     assert _basket_size(datetime(2026, 6, 15, tzinfo=timezone.utc)) == 2  # the newer count
+
+
+def test_basket_size_scrubbed_back_with_known_at_none_reflects_asof(db, security_id):
+    """A scrubbed-back Scoreboard call (``known_at=None``, the GET /scoreboard default) must still
+    resolve ``basket_size`` as of ``asof``, never leaking today's expanded basket into the past."""
+    t = Thesis(
+        id=uuid.uuid4(),
+        tenant_id=DEFAULT_TENANT_ID,
+        name="Scrubbed PIT roster",
+        narrative="two rosters over time",
+        segments=[Segment(label="A"), Segment(label="B")],
+        basket=[BasketMember(ticker="DEVCO", role="r", security_id=security_id, segment="A")],
+    )
+    thesis_repo.upsert(db, t)
+    db.commit()
+    _pin_snapshot(db, t.id, datetime(2026, 6, 1, 16, 0, tzinfo=timezone.utc))
+
+    sid2 = _extra_security(db, "DEVCO2", "0007654322")
+    t2 = t.model_copy(
+        update={
+            "basket": [
+                t.basket[0],
+                BasketMember(ticker="DEVCO2", role="r", security_id=sid2, segment="B"),
+            ]
+        }
+    )
+    thesis_repo.upsert(db, t2)
+    db.commit()
+    _pin_snapshot(db, t.id, datetime(2026, 6, 10, 16, 0, tzinfo=timezone.utc))
+
+    past_res, _, _ = scoreboard_records(
+        db, date(2026, 6, 5), known_at=None, workspace=DEFAULT_TENANT_ID
+    )
+    later_res, _, _ = scoreboard_records(
+        db, date(2026, 6, 15), known_at=None, workspace=DEFAULT_TENANT_ID
+    )
+    assert next(r for r in past_res.theses if r.thesis_id == t.id).basket_size == 1
+    assert next(r for r in later_res.theses if r.thesis_id == t.id).basket_size == 2

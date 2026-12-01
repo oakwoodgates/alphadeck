@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useInRouterContext, useNavigate, useSearchParams } from "react-router";
 
 import type {
@@ -327,9 +327,26 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
   // the label line shows once), in the freshness-line style (never blinking, no color), with its own link
   const cutNotice = editionsQ.data?.notice ?? null;
   const cutPair = noticePair(editionList, cutNotice);
-  // the episode-scorecard drawer's open episode — local state only (no URL param this slice); a
-  // click opens it, the drawer's ✕/backdrop/Esc close it, and the ledger underneath never rerenders.
-  const [openEp, setOpenEp] = useState<ScoreboardEpisodeOut | null>(null);
+  // the episode-scorecard drawer's open episode — keyed by identity and derived live from `data`, so
+  // switching `asof` / edition / late reading refreshes the open drawer in place and closes cleanly if
+  // the episode disappears from the new view.
+  const [openEpKey, setOpenEpKey] = useState<{
+    thesisId: string;
+    securityId: string;
+    armDate: string;
+  } | null>(null);
+  const openEp: ScoreboardEpisodeOut | null = openEpKey
+    ? (data?.theses
+        .find((t) => t.thesis_id === openEpKey.thesisId)
+        ?.episodes.find(
+          (ep) => ep.security_id === openEpKey.securityId && ep.arm_date === openEpKey.armDate,
+        ) ?? null)
+    : null;
+  useEffect(() => {
+    if (data && openEpKey && !openEp) {
+      setOpenEpKey(null);
+    }
+  }, [data, openEpKey, openEp]);
   // Full Company View drawer opened on demand from an episode scorecard (shares member-panel +
   // price-window caches for an instant switch).
   const [companySel, setCompanySel] = useState<CompanyDrawerSelection | null>(null);
@@ -657,7 +674,13 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
                           ep={ep}
                           thesisId={t.thesis_id}
                           onSelect={onSelect}
-                          onOpenScorecard={setOpenEp}
+                          onOpenScorecard={(opened) =>
+                            setOpenEpKey({
+                              thesisId: opened.thesis_id,
+                              securityId: opened.security_id,
+                              armDate: opened.arm_date,
+                            })
+                          }
                           view={view}
                           rerun={rerun}
                         />
@@ -714,7 +737,7 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
           is never constructed while the drawer is closed. */}
       <Drawer
         open={openEp != null}
-        onClose={() => setOpenEp(null)}
+        onClose={() => setOpenEpKey(null)}
         title={
           openEp ? (
             <>
@@ -732,7 +755,7 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
                   title="Open full Company View dossier (thesis fit, scoring meters, catalysts, and cards)"
                   onClick={() => {
                     const sel = { thesisId: openEp.thesis_id, nameKey: openEp.security_id };
-                    setOpenEp(null);
+                    setOpenEpKey(null);
                     setCompanySel(sel);
                   }}
                 >
@@ -742,7 +765,7 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
               {openEp.ticker && inRouter && (
                 <ScoreboardTickerLookupAction
                   ticker={openEp.ticker}
-                  onClose={() => setOpenEp(null)}
+                  onClose={() => setOpenEpKey(null)}
                 />
               )}
               <button
@@ -751,7 +774,7 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
                 title="Open this company in the Cockpit"
                 onClick={() => {
                   const ep = openEp;
-                  setOpenEp(null);
+                  setOpenEpKey(null);
                   onSelect(ep.thesis_id, ep.ticker ?? ep.security_id ?? undefined);
                 }}
               >
@@ -763,7 +786,7 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
       >
         {openEp && (
           <EpisodeScorecard
-            key={`${openEp.thesis_id}-${openEp.security_id}-${openEp.arm_date}`}
+            key={`${openEp.thesis_id}-${openEp.security_id}-${openEp.arm_date}-${served}`}
             ep={openEp}
             thesisName={data?.theses.find((t) => t.thesis_id === openEp.thesis_id)?.name}
             asof={asof}

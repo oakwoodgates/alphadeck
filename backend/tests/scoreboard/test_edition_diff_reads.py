@@ -129,3 +129,51 @@ def test_the_lean_card_read_builds_the_same_timeline_for_the_record_and_an_editi
         assert armed_full.triggers_fired and armed_full.counter_case
         assert armed_lean.triggers_fired == [] and armed_lean.counter_case == ""
         assert armed_lean.risk_signals == []
+
+
+def test_edition_diff_stamps_each_thesis_with_its_own_workspace_tenant_id(db):
+    """ThesisDiff.tenant_id must carry the thesis's own workspace tenant_id, never DATA_TENANT_ID."""
+    from domain.scopes import DATA_TENANT_ID
+    from domain.thesis import BasketMember
+    from repositories import thesis_repo
+    from scoreboard.diff import edition_diff
+    from tests.calls.factories import make_thesis
+
+    ws_id = uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO tenant (id, name, kind) VALUES (%s, %s, 'workspace')", (ws_id, "ws-diff")
+        )
+    db.commit()
+
+    sid = _security(db)
+    t = make_thesis(
+        id=uuid.uuid4(),
+        tenant_id=ws_id,
+        name="Workspace Diff Thesis",
+        basket=[BasketMember(ticker="DRD", role="Lead", security_id=sid)],
+    )
+    thesis_repo.upsert(db, t)
+    db.commit()
+
+    conv, conf = keys_fired(sid, date(2026, 7, 9), conv_liveness=120, conf_liveness=120)
+    record_day(db, t, [conv, conf], date(2026, 7, 9))
+    editions_repo.publish_edition(
+        db,
+        tenant_id=ws_id,
+        number=1,
+        label="ws edition",
+        causes=["initial"],
+        engine={"fingerprint": "f" * 64, "config_hash": "c" * 64, "code_sha": None},
+        data_known_by=CUT,
+        pages=[assemble_call(t, [conv, conf], date(2026, 7, 9), DEFAULT_CONFIG)],
+        entries=[],
+        computed_at=CUT,
+    )
+    db.commit()
+    edition = editions_repo.get_by_number(db, tenant_id=ws_id, number=1)
+
+    diff = edition_diff(db, before=None, after=edition, through=date(2026, 7, 13), workspace=ws_id)
+    assert len(diff.theses) == 1
+    assert diff.theses[0].tenant_id == ws_id
+    assert diff.theses[0].tenant_id != DATA_TENANT_ID

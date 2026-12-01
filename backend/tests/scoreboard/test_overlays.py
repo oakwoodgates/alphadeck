@@ -1,10 +1,17 @@
 from __future__ import annotations
 
-from datetime import date
+import uuid
+from datetime import date, datetime, timezone
 from typing import get_args
 
 from app.schemas_api import InsiderSellOut
-from scoreboard.overlays import annotate_sma, sell_character_wire
+from scoreboard.overlays import (
+    _ingested,
+    annotate_sma,
+    episode_insider_buys,
+    episode_insider_sells,
+    sell_character_wire,
+)
 from signals.insider_sell import _FOREIGN, _KEPT, _PLANNED, _SELF, SELL_SCREEN_BUCKETS
 
 # Pure overlay helpers (no DB): the SMA rolling mean + its honest left-edge gap, and the Slice B
@@ -76,3 +83,55 @@ def test_sell_character_wire_map_covers_every_screen_bucket():
     assert sell_character_wire(_SELF) == "self_filing"
     assert sell_character_wire(_FOREIGN) == "foreign_ordinary"
     assert sell_character_wire(_KEPT) == _KEPT and sell_character_wire(_PLANNED) == _PLANNED
+
+
+def test_overlay_clocks_report_et_market_date_not_utc_date():
+    """An evening ET timestamp (2026-07-10 22:30 ET = 2026-07-11 02:30 UTC) must report 2026-07-10
+    for both ``disclosed`` and ``ingested``, never rolling forward to UTC's 2026-07-11."""
+    evening_utc = datetime(2026, 7, 11, 2, 30, tzinfo=timezone.utc)  # 2026-07-10 22:30 EDT
+    assert _ingested({"recorded_at": evening_utc}) == date(2026, 7, 10)
+    assert _ingested({"recorded_at": evening_utc, "ingested_at": evening_utc}) == date(2026, 7, 10)
+
+    sid = uuid.uuid4()
+    tid = uuid.uuid4()
+    common = {
+        "valid_from": date(2026, 7, 9),
+        "insider_name": "Alex Synth",
+        "insider_role": "Director",
+        "shares": 1000.0,
+        "price": 10.0,
+        "usd": 10_000.0,
+        "accepted": evening_utc,
+        "recorded_at": evening_utc,
+    }
+    buys = episode_insider_buys(
+        None,  # type: ignore[arg-type] — rows + issuer_name supplied directly
+        tenant_id=tid,
+        security_id=sid,
+        start=date(2026, 7, 1),
+        end=date(2026, 7, 15),
+        asof=date(2026, 7, 15),
+        known_at=evening_utc,
+        day_lows={},
+        issuer_name="Synth Corp",
+        rows=[{**common, "txn_code": "P"}],
+    )
+    assert len(buys) == 1
+    assert buys[0]["disclosed"] == date(2026, 7, 10)
+    assert buys[0]["ingested"] == date(2026, 7, 10)
+
+    sells = episode_insider_sells(
+        None,  # type: ignore[arg-type] — rows + issuer_name supplied directly
+        tenant_id=tid,
+        security_id=sid,
+        start=date(2026, 7, 1),
+        end=date(2026, 7, 15),
+        asof=date(2026, 7, 15),
+        known_at=evening_utc,
+        day_lows={},
+        issuer_name="Synth Corp",
+        rows=[{**common, "txn_code": "S"}],
+    )
+    assert len(sells) == 1
+    assert sells[0]["disclosed"] == date(2026, 7, 10)
+    assert sells[0]["ingested"] == date(2026, 7, 10)
