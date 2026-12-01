@@ -378,11 +378,14 @@ export function overlayLegend(overlays: readonly IndicatorLine[], bars: readonly
   return readings(overlays, bars, specs).join(" · ");
 }
 
+const WARMUP_NOTE = /^n\/a: \d+\/\d+ bars\b/;
+
 /** The fine print under the chart: the partial last week, the stale note, the lines' notes, and the scale note once.
  *  A line with no value on the last bar always keeps its notes (they say why nothing is drawn now). A line with a
- *  value now keeps them only when its first drawn value falls in `visible` (the span's range; null = everything is
- *  in view), so a warm-up far left of the view is not announced. Lines of one spec with the same note print one row,
- *  named by the spec label, with the line names listed when not every line of the spec shares it. */
+ *  value now keeps its warm-up note only when its first drawn value falls in `visible` (the span's range; null =
+ *  everything is in view), so a warm-up far left of the view is not announced; if any bar inside `visible` is blank
+ *  (a missing input or undefined window), its non-warm-up notes still show. Lines of one spec with the same note
+ *  print one row, named by the spec label, with the line names listed when not every line of the spec shares it. */
 export function finePrint(read: TickerLookupIndicatorsOut, visible: { from: string; to: string } | null = null): string[] {
   const out: string[] = [];
   const last = read.bars[read.bars.length - 1];
@@ -396,12 +399,19 @@ export function finePrint(read: TickerLookupIndicatorsOut, visible: { from: stri
   for (const l of read.lines) {
     if (l.notes.length === 0) continue;
     const nowShown = l.values.length > 0 && l.values[l.values.length - 1] != null;
+    let dropWarmup = false;
     if (nowShown && visible != null) {
       const firstIdx = l.values.findIndex((v) => v != null);
       const firstDay = read.bars[firstIdx]?.d;
-      if (firstDay == null || firstDay < visible.from || firstDay > visible.to) continue;
+      const firstInView = firstDay != null && firstDay >= visible.from && firstDay <= visible.to;
+      if (!firstInView) {
+        const hasBlankInView = read.bars.some((b, i) => b.d >= visible.from && b.d <= visible.to && l.values[i] == null);
+        if (!hasBlankInView) continue;
+        dropWarmup = true;
+      }
     }
     for (const n of l.notes) {
+      if (dropWarmup && WARMUP_NOTE.test(n)) continue;
       const k = `${l.spec}\u0000${n}`;
       const g = groups.get(k) ?? { spec: l.spec, note: n, lines: [] };
       g.lines.push(l);

@@ -39,9 +39,9 @@ const STATES: IndicatorState[] = [
 
 function setup(states: IndicatorState[] = [], securityId: string = SID) {
   h.catalog.mockReturnValue(ok(catalog()));
-  h.indicators.mockImplementation((_asof: string, id: string | null, tf: "daily" | "weekly", specs: string[]) => {
+  h.indicators.mockImplementation((asof: string, id: string | null, tf: "daily" | "weekly", specs: string[]) => {
     if (specs.includes("macd(30,26,9)")) return { data: undefined, isLoading: false, isFetching: false, error: { detail: REFUSAL } };
-    return ok(id ? { ...indicatorRead({ specs, tf, states }), security_id: id } : undefined);
+    return ok(id ? { ...indicatorRead({ specs, tf, states }), security_id: id, asof } : undefined);
   });
   const props = {
     d: payload(),
@@ -54,7 +54,11 @@ function setup(states: IndicatorState[] = [], securityId: string = SID) {
     onActivate: vi.fn(),
   };
   const view = render(<ChartPanel {...props} securityId={securityId} />);
-  return { ...view, rerenderFor: (id: string) => view.rerender(<ChartPanel {...props} securityId={id} />) };
+  return {
+    ...view,
+    rerenderFor: (id: string) => view.rerender(<ChartPanel {...props} securityId={id} />),
+    rerenderAsof: (nextAsof: string) => view.rerender(<ChartPanel {...props} asof={nextAsof} securityId={securityId} />),
+  };
 }
 
 const lastSpecs = () => h.indicators.mock.calls[h.indicators.mock.calls.length - 1][3] as string[];
@@ -225,6 +229,52 @@ describe("the Numbers disclosure", () => {
     v.rerenderFor("sid-other");
     expect(h.indicators.mock.calls[h.indicators.mock.calls.length - 1][1]).toBe("sid-other");
     expect(lastSpecs()).toEqual(["sma(200)", "sma(50)"]);
+  });
+
+  it("drops a refused indicator's override when toggled off so turning it back on does not re-trigger the 422", async () => {
+    setup();
+    await userEvent.click(chip(/^MACD\(12,26,9\)$/));
+    await openNumbers();
+    await enter("macd", "30");
+    expect(within(row("macd")).getByTestId("tl-num-refusal")).toHaveTextContent(REFUSAL);
+    // toggle MACD off, then back on: it returns to its default numbers cleanly
+    await userEvent.click(chip(/^MACD\(12,26,9\)$/));
+    expect(lastSpecs()).toEqual(["sma(200)", "sma(50)"]);
+    expect(screen.queryByTestId("tl-num-refusal")).toBeNull();
+    await userEvent.click(chip(/^MACD\(12,26,9\)$/));
+    expect(lastSpecs()).toEqual(["macd(12,26,9)", "sma(200)", "sma(50)"]);
+    expect(screen.queryByTestId("tl-num-refusal")).toBeNull();
+    expect(screen.getByTestId("spark")).toHaveAttribute("data-error", "false");
+  });
+
+  it("recovers cleanly when switching timeframe while a refusal is active, keeping valid custom numbers", async () => {
+    setup();
+    await userEvent.click(chip(/^RSI\(14\)$/));
+    await userEvent.click(chip(/^MACD\(12,26,9\)$/));
+    await openNumbers();
+    await enter("rsi", "21");
+    await enter("macd", "30");
+    expect(within(row("macd")).getByTestId("tl-num-refusal")).toHaveTextContent(REFUSAL);
+    // switch Daily -> Weekly: only the refused MACD override is dropped; RSI(21) stays
+    await userEvent.click(within(screen.getByRole("group", { name: "Timeframe" })).getByRole("button", { name: "Weekly" }));
+    expect(lastSpecs()).toEqual(["macd(12,26,9)", "rsi(21)", "sma(200)", "sma(50)"]);
+    expect(screen.queryByTestId("tl-num-refusal")).toBeNull();
+    expect(screen.getByTestId("spark")).toHaveAttribute("data-error", "false");
+  });
+
+  it("does not hold a prior as-of's read across a refusal when the as-of changes", async () => {
+    const v = setup();
+    await userEvent.click(chip(/^MACD\(12,26,9\)$/));
+    await openNumbers();
+    await enter("macd", "30");
+    expect(screen.getByTestId("tl-ind-caption")).toHaveTextContent("as-of Oct 28");
+    expect(screen.getByTestId("spark")).toHaveAttribute("data-error", "false");
+    // changing as-of while refused must not keep showing the 2026-10-28 read
+    v.rerenderAsof("2026-09-01");
+    expect(screen.queryByTestId("tl-ind-caption")).toBeNull();
+    expect(screen.getByTestId("spark")).toHaveAttribute("data-lines", "");
+    expect(screen.getByTestId("spark")).toHaveAttribute("data-error", "true");
+    expect(screen.getAllByTestId("tl-num-refusal")[0]).toHaveTextContent(REFUSAL);
   });
 });
 
