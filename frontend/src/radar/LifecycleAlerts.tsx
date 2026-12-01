@@ -43,10 +43,13 @@ export function LifecycleAlerts({
     countsByKind[a.event_kind] = (countsByKind[a.event_kind] ?? 0) + 1;
   }
 
+  const activeKind =
+    kindFilter !== "all" && (countsByKind[kindFilter] ?? 0) > 0 ? kindFilter : "all";
+
   const visible =
-    kindFilter === "all"
+    activeKind === "all"
       ? scopedAlerts
-      : scopedAlerts.filter((a) => a.event_kind === kindFilter);
+      : scopedAlerts.filter((a) => a.event_kind === activeKind);
 
   return (
     <div className="sect">
@@ -67,8 +70,8 @@ export function LifecycleAlerts({
         <div className="lc-filters" role="group" aria-label="Filter lifecycle alerts by kind">
           <button
             type="button"
-            className={`board-pb-pill${kindFilter === "all" ? " on" : ""}`}
-            aria-pressed={kindFilter === "all"}
+            className={`board-pb-pill${activeKind === "all" ? " on" : ""}`}
+            aria-pressed={activeKind === "all"}
             onClick={() => setKindFilter("all")}
           >
             All ({scopedAlerts.length})
@@ -77,9 +80,9 @@ export function LifecycleAlerts({
             <button
               key={k}
               type="button"
-              className={`board-pb-pill${kindFilter === k ? " on" : ""}`}
-              aria-pressed={kindFilter === k}
-              onClick={() => setKindFilter(kindFilter === k ? "all" : k)}
+              className={`board-pb-pill${activeKind === k ? " on" : ""}`}
+              aria-pressed={activeKind === k}
+              onClick={() => setKindFilter(activeKind === k ? "all" : k)}
             >
               {KIND_LABEL[k]} ({countsByKind[k]})
             </button>

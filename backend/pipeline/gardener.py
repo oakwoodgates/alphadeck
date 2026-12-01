@@ -306,12 +306,14 @@ def _write_mention_drop_alert(
     tenant_id: UUID,
     security_id: UUID,
     drop: MentionDropSignal,
+    detected_date: date | None = None,
 ) -> None:
     payload = {
         "badge": "Mention dropped in latest 10-K",
         "prior_matched_terms": list(drop.prior_matched_terms),
         "prior_total_hits": drop.prior_total_hits,
         "current_total_hits": drop.current_total_hits,
+        "detected_date": (detected_date or market_today()).isoformat(),
     }
     repo = _load_candidate_repo()
     if repo is not None and hasattr(repo, "set_mention_drop"):
@@ -639,6 +641,7 @@ def run_gardener(
                             tenant_id=ws_id,
                             security_id=sid,
                             drop=drop,
+                            detected_date=asof,
                         )
                         conn.commit()
                         result.mention_drops_written += 1

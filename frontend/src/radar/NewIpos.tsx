@@ -24,24 +24,32 @@ export function NewIpos({
   const d = q.data;
   const counts = d?.counts;
 
-  const events = (d?.events ?? [])
-    .map((e) => {
-      let matches = e.matches ?? [];
-      if (allowedThesisIds) {
-        matches = matches.filter((m) => allowedThesisIds.has(m.thesis_id));
-      }
-      if (signalOnly) {
-        matches = matches.filter((m) => (m.signal_terms ?? []).length > 0);
-      }
-      return { ...e, matches };
-    })
-    .filter((e) => {
-      if (allowedThesisIds) return e.matches.length > 0;
-      if (signalOnly) return e.matches.length > 0;
-      return true;
-    });
+  const playbookScoped = (d?.events ?? [])
+    .map((e) => ({
+      ...e,
+      matches: allowedThesisIds
+        ? (e.matches ?? []).filter((m) => allowedThesisIds.has(m.thesis_id))
+        : (e.matches ?? []),
+    }))
+    .filter((e) => (!allowedThesisIds ? true : e.matches.length > 0));
 
-  const broadOnlyCount = Math.max(0, (counts?.matched ?? 0) - (counts?.signal_matched ?? 0));
+  const events = signalOnly
+    ? playbookScoped
+        .map((e) => ({
+          ...e,
+          matches: e.matches.filter((m) => (m.signal_terms ?? []).length > 0),
+        }))
+        .filter((e) => e.matches.length > 0)
+    : playbookScoped;
+
+  const wholeBroadOnlyCount = Math.max(0, (counts?.matched ?? 0) - (counts?.signal_matched ?? 0));
+  const matchedCount = allowedThesisIds
+    ? playbookScoped.filter((e) => e.matches.length > 0).length
+    : (counts?.matched ?? 0);
+  const signalCount = allowedThesisIds
+    ? playbookScoped.filter((e) => e.matches.some((m) => (m.signal_terms ?? []).length > 0)).length
+    : (counts?.signal_matched ?? 0);
+  const broadOnlyCount = Math.max(0, matchedCount - signalCount);
 
   return (
     <div className="sect">
@@ -55,7 +63,8 @@ export function NewIpos({
       {d && counts && (
         <div className="note">
           {counts.total} IPOs in the last {d.window_days} days · {counts.matched} matched (
-          {counts.signal_matched} signal · {broadOnlyCount} broad-only) · {counts.unmatched} unmatched
+          {counts.signal_matched} signal · {wholeBroadOnlyCount} broad-only) · {counts.unmatched}{" "}
+          unmatched
         </div>
       )}
       {d && counts && (
@@ -66,7 +75,7 @@ export function NewIpos({
               checked={signalOnly}
               onChange={(e) => setSignalOnly(e.target.checked)}
             />{" "}
-            Signal matches only ({counts.signal_matched} signal · {broadOnlyCount} broad-only)
+            Signal matches only ({signalCount} signal · {broadOnlyCount} broad-only)
           </label>
           {!allowedThesisIds && !signalOnly && (
             <label>
@@ -113,6 +122,7 @@ function IpoRow({
   sendInbox: ReturnType<typeof useRadarSendToInbox>;
 }) {
   const matches = e.matches ?? [];
+  const holders = e.in_basket_of ?? [];
   const inInbox = e.in_inbox_of ?? [];
 
   return (
@@ -133,40 +143,47 @@ function IpoRow({
       {matches.length > 0 && (
         <div className="radar-matches">
           {matches.map((m) => {
+            const inBasket = holders.includes(m.thesis_id);
             const queued = inInbox.includes(m.thesis_id);
             return (
               <div className="radar-match" key={m.thesis_id}>
                 <span className="rm-th">matches {m.thesis_name}</span>
                 <TermBadges signalTerms={m.signal_terms} broadTerms={m.broad_terms} />
-                <button
-                  type="button"
-                  className="wb-mini"
-                  disabled={sendInbox.isPending}
-                  title={
-                    queued
-                      ? `remove from ${m.thesis_name}'s Build Studio Inbox (reversible)`
-                      : `queue in ${m.thesis_name}'s Build Studio Inbox (Tier 2B · New IPO) without mutating the live basket`
-                  }
-                  onClick={() =>
-                    sendInbox.mutate({
-                      thesis_id: m.thesis_id,
-                      source: "ipo",
-                      security_id: e.security_id,
-                      cik: e.cik ?? null,
-                      ticker: e.ticker ?? null,
-                      company_name: e.company_name,
-                      accession: e.accession,
-                      form: e.form,
-                      filed: e.filed,
-                      url: e.url ?? null,
-                      signal_terms: m.signal_terms ?? [],
-                      broad_terms: m.broad_terms ?? [],
-                      remove: queued,
-                    })
-                  }
-                >
-                  {queued ? "✓ in Build Studio — undo" : "Send to Build Studio (Tier 2B · New IPO)"}
-                </button>
+                {inBasket ? (
+                  <span className="idchip" title={`already in ${m.thesis_name}'s basket`}>
+                    ✓ in basket
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="wb-mini"
+                    disabled={sendInbox.isPending}
+                    title={
+                      queued
+                        ? `remove from ${m.thesis_name}'s Build Studio Inbox (reversible)`
+                        : `queue in ${m.thesis_name}'s Build Studio Inbox (Tier 2B · New IPO) without mutating the live basket`
+                    }
+                    onClick={() =>
+                      sendInbox.mutate({
+                        thesis_id: m.thesis_id,
+                        source: "ipo",
+                        security_id: e.security_id,
+                        cik: e.cik ?? null,
+                        ticker: e.ticker ?? null,
+                        company_name: e.company_name,
+                        accession: e.accession,
+                        form: e.form,
+                        filed: e.filed,
+                        url: e.url ?? null,
+                        signal_terms: m.signal_terms ?? [],
+                        broad_terms: m.broad_terms ?? [],
+                        remove: queued,
+                      })
+                    }
+                  >
+                    {queued ? "✓ in Build Studio — undo" : "Send to Build Studio (Tier 2B · New IPO)"}
+                  </button>
+                )}
               </div>
             );
           })}

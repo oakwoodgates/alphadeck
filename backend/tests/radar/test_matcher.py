@@ -45,3 +45,23 @@ def test_match_term_set_partitions_by_tier_sorted_unique():
     signal, broad = match_term_set(text, term_set)
     assert signal == ["psilocybin"]  # deduped; iBuyer absent
     assert broad == ["real-world assets"]  # DRAM stayed case-sensitive → no hit
+
+
+def test_compile_term_caches_normalized_patterns():
+    assert compile_term("psilocybin") is compile_term("  psilocybin  ")
+    assert compile_term("IND") is compile_term("IND")
+
+
+def test_match_term_set_precheck_preserves_multiline_phrases_and_boundaries():
+    term_set = [
+        entry("silicon photonics", TermTier.SIGNAL),
+        entry("real-world assets", TermTier.BROAD),
+        entry("HBM", TermTier.SIGNAL),
+    ]
+    text = "Next-gen Silicon\n  Photonics and tokenized real-world\tassets; hbm lowercase only."
+    signal, broad = match_term_set(text, term_set)
+    assert signal == ["silicon photonics"]
+    assert broad == ["real-world assets"]
+
+    # Substring tokens present without whitespace gap must still fail regex word/gap checks.
+    assert match_term_set("real-worldassets and HBM2 memory", term_set) == ([], [])

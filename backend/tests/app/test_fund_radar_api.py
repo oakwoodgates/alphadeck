@@ -215,6 +215,33 @@ def test_tape_toggles_show_the_rest_and_the_private_filings(client, db, pinned_t
     assert priv["counts"]["funds"] == 6
 
 
+def test_include_private_matches_released_confidential_filings(client, db, pinned_today):
+    """When include_private=true, private_to_public filings are matched against live cards and
+    appear under matched_only=true with populated matches and incremented matched_funds."""
+    _seed_tape(db, pinned_today)
+    without_priv = client.get("/radar/funds", params={"matched_only": "true"}).json()
+    assert [f["accession"] for f in without_priv["filings"]] == ["A-2", "A-1"]
+    assert without_priv["counts"]["matched_funds"] == 3
+    assert without_priv["counts"]["private_held_back_funds"] == 1
+
+    with_priv = client.get(
+        "/radar/funds", params={"include_private": "true", "matched_only": "true"}
+    ).json()
+    assert [f["accession"] for f in with_priv["filings"]] == ["A-4", "A-2", "A-1"]
+    a4 = with_priv["filings"][0]
+    assert a4["private_to_public"] is True
+    (fund,) = a4["funds"]
+    assert fund["name"] == "Test Uranium Old ETF"
+    (m,) = fund["matches"]
+    assert (m["thesis_name"], m["tier"], m["signal_terms"]) == (
+        "Test Card A",
+        "signal",
+        ["uranium"],
+    )
+    assert with_priv["counts"]["matched_funds"] == 4
+    assert with_priv["counts"]["private_held_back_funds"] == 0
+
+
 # --- GET /theses/{id}/fund-launches (point in time) ---------------------------------------------------
 
 

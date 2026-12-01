@@ -188,6 +188,31 @@ describe("FundLaunches", () => {
     );
   });
 
+  it("hides Send to Build Studio (Tier 3A) when the fund is already in ETFs", () => {
+    h.data = {
+      filings: [
+        {
+          ...SINGLE,
+          funds: [
+            {
+              ...SINGLE.funds[0],
+              matches: [{ ...SINGLE.funds[0].matches[0], in_etfs: true, in_inbox: false }],
+            },
+          ],
+        },
+      ],
+      counts: COUNTS,
+      window_days: 90,
+      include_private: false,
+      matched_only: true,
+    };
+    render(<FundLaunches />);
+    expect(screen.getByRole("button", { name: "✓ in ETFs — remove" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Send to Build Studio (Tier 3A)" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("a batch filing is ONE collapsed row, opened on click, showing each fund's name hit", async () => {
     const user = userEvent.setup();
     render(<FundLaunches />);

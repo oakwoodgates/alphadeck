@@ -99,11 +99,16 @@ def read_new_ipos(
     theses: list[Thesis],
     *,
     days: int = 90,
-    limit: int = 200,
+    matched_only: bool = False,
+    limit: int | None = 200,
     tenant_id: UUID = DATA_TENANT_ID,
 ) -> IpoTapeResult:
     """Load recent genuine IPO filings (S-1 / S-1/A / F-1 / F-1/A) from stored Postgres facts
-    and match them against ``theses`` (workspace live cards) with Signal vs. Broad separation."""
+    and match them against ``theses`` (workspace live cards) with Signal vs. Broad separation.
+
+    Whole-window counts (``total``, ``matched``, ``signal_matched``, ``unmatched``) are always
+    computed across every genuine IPO in the window after blank-check / ETF exclusion; ``matched_only``
+    and ``limit`` are applied only to the returned ``rows`` slice."""
     cutoff = market_today() - timedelta(days=days)
     with conn.cursor() as cur:
         cur.execute(
@@ -178,7 +183,9 @@ def read_new_ipos(
               ON sm.id = ps.security_id AND sm.tenant_id = %s
             LEFT JOIN latest_profile lp
               ON lp.security_id = ps.security_id
-            WHERE NOT EXISTS (
+            WHERE coalesce(sm.sector, '') <> %s
+              AND lower(coalesce(sm.instrument_kind, '')) <> 'etf'
+              AND NOT EXISTS (
                 SELECT 1 FROM fact_filing_index prev
                 WHERE prev.tenant_id = %s
                   AND prev.security_id = ps.security_id
@@ -193,7 +200,6 @@ def read_new_ipos(
                   AND prev_p.filing_date < ps.filed
             )
             ORDER BY ps.filed DESC, ps.accession DESC
-            LIMIT %s
             """,
             (
                 tenant_id,
@@ -204,11 +210,11 @@ def read_new_ipos(
                 cutoff,
                 tenant_id,
                 tenant_id,
+                BLANK_CHECKS,
                 tenant_id,
                 list(PERIODIC_FORMS),
                 tenant_id,
                 list(PERIODIC_FORMS),
-                limit,
             ),
         )
         raw_rows: list[dict[str, Any]] = list(cur.fetchall())
@@ -280,8 +286,11 @@ def read_new_ipos(
         )
 
     total = len(out)
+    rows = [row for row in out if row.matches] if matched_only else out
+    if limit is not None:
+        rows = rows[:limit]
     return IpoTapeResult(
-        rows=out,
+        rows=rows,
         total=total,
         matched=matched_count,
         signal_matched=signal_matched_count,

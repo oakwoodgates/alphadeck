@@ -32,6 +32,18 @@ def known_shell_ciks(conn: psycopg.Connection, *, tenant_id: UUID = DATA_TENANT_
         return {row["cik"] for row in cur.fetchall()}
 
 
+def tracked_event_ciks(conn: psycopg.Connection, *, tenant_id: UUID = DATA_TENANT_ID) -> set[str]:
+    """CIKs already recorded in ``fact_spac_event`` — includes non-6770 SPACs admitted via
+    name-matched merger/DA filings so subsequent 8-K terminations/completions are still captured
+    without mutating ``security_master.sector`` or inflating ``shells_known``."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT DISTINCT cik FROM fact_spac_event WHERE tenant_id = %s",
+            (tenant_id,),
+        )
+        return {row["cik"] for row in cur.fetchall()}
+
+
 def tickers_for(
     conn: psycopg.Connection, security_ids: list[UUID], *, tenant_id: UUID = DATA_TENANT_ID
 ) -> dict[UUID, str | None]:

@@ -13,6 +13,7 @@ Collision discipline (the ``assign_tier`` lesson — "IND" must not match inside
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 from domain.enums import TermTier
 from domain.settings import get_settings
@@ -29,21 +30,43 @@ _MAX_TEXT = 2_000_000
 _ACRONYM = re.compile(r"[A-Z][A-Z0-9]{1,9}\Z")
 
 
-def compile_term(term: str) -> re.Pattern[str]:
-    t = term.strip()
+@lru_cache(maxsize=8192)
+def _compiled_spec(t: str) -> tuple[bool, tuple[str, ...], re.Pattern[str]]:
     if _ACRONYM.fullmatch(t):
-        return re.compile(rf"\b{re.escape(t)}\b")
-    body = r"\s+".join(re.escape(w) for w in t.split())
-    return re.compile(rf"\b{body}\b", re.IGNORECASE)
+        return True, (t,), re.compile(rf"\b{re.escape(t)}\b")
+    words = t.split()
+    body = r"\s+".join(re.escape(w) for w in words)
+    pat = re.compile(rf"\b{body}\b", re.IGNORECASE)
+    needles = tuple(w.lower() for w in words) if t.isascii() else ()
+    return False, needles, pat
+
+
+def compile_term(term: str) -> re.Pattern[str]:
+    return _compiled_spec(term.strip())[2]
 
 
 def match_term_set(text: str, term_set: list[TermSetEntry]) -> tuple[list[str], list[str]]:
     """Match one cleaned text against one thesis's tiered term set → (signal_hits, broad_hits),
     each the sorted matched term STRINGS (display provenance, the matched_terms idiom)."""
+    if not term_set or not text:
+        return [], []
     signal: list[str] = []
     broad: list[str] = []
+    text_lower: str | None = None
     for entry in term_set:
-        if compile_term(entry.term).search(text):
+        t = entry.term.strip()
+        if not t:
+            continue
+        is_acronym, needles, pat = _compiled_spec(t)
+        if is_acronym:
+            if needles[0] not in text:
+                continue
+        elif needles:
+            if text_lower is None:
+                text_lower = text.lower()
+            if not all(tok in text_lower for tok in needles):
+                continue
+        if pat.search(text):
             (signal if entry.tier is TermTier.SIGNAL else broad).append(entry.term)
     return sorted(set(signal)), sorted(set(broad))
 

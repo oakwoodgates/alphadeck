@@ -180,6 +180,45 @@ def test_detect_mention_drop_flags_only_when_prior_hit_drops_to_zero() -> None:
     )
 
 
+def test_write_mention_drop_alert_persists_detected_date(monkeypatch) -> None:
+    import json
+
+    from gardener.detectors import MentionDropSignal
+
+    captured: list[dict] = []
+
+    class _FakeCur:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql, params):
+            captured.append(json.loads(params[0]))
+
+    class _FakeConn:
+        def cursor(self):
+            return _FakeCur()
+
+    monkeypatch.setattr(gardener_cli, "_load_candidate_repo", lambda: None)
+    gardener_cli._write_mention_drop_alert(
+        _FakeConn(),
+        thesis_id=uuid4(),
+        tenant_id=uuid4(),
+        security_id=uuid4(),
+        drop=MentionDropSignal(
+            prior_matched_terms=("psilocybin",),
+            prior_total_hits=3,
+            current_total_hits=0,
+        ),
+        detected_date=date(2026, 11, 30),
+    )
+    assert len(captured) == 1
+    assert captured[0]["detected_date"] == "2026-11-30"
+    assert captured[0]["prior_matched_terms"] == ["psilocybin"]
+
+
 # ---------------------------------------------------------------------------
 # New entrants detector tests
 # ---------------------------------------------------------------------------

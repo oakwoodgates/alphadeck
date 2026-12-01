@@ -389,4 +389,116 @@ describe("Radar — all 4 tabs and Playbook filter", () => {
     );
     expect(screen.queryByText("LIVE")).not.toBeInTheDocument();
   });
+
+  it("New IPOs renders a quiet in-basket badge instead of Send to Build Studio when already in basket", () => {
+    h.ipos.data = {
+      events: [{ ...IPO_EVENT, in_basket_of: ["t-1"] }],
+      counts: { total: 1, matched: 1, signal_matched: 1, unmatched: 0 },
+      window_days: 90,
+      matched_only: true,
+    };
+    renderPage("/radar?tab=ipos");
+    expect(screen.getByText("✓ in basket")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Send to Build Studio/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("New IPOs scopes Signal matches only toggle counts to the active Playbook", async () => {
+    const user = userEvent.setup();
+    const broadIpo = {
+      ...IPO_EVENT,
+      security_id: "sid-ipo-2",
+      ticker: "BRDI",
+      company_name: "Broad Optics Inc",
+      accession: "acc-ipo-2",
+      matches: [
+        {
+          thesis_id: "t-2",
+          thesis_name: "Test Card B",
+          signal_terms: [],
+          broad_terms: ["optical"],
+        },
+      ],
+    };
+    h.playbooks = {
+      isLoading: false,
+      error: null,
+      data: [
+        {
+          id: "pb-1",
+          name: "Test Playbook A",
+          cards: [{ thesis_id: "t-1", thesis_name: "Rainbow Rush" }],
+        },
+        {
+          id: "pb-2",
+          name: "Test Playbook B",
+          cards: [{ thesis_id: "t-2", thesis_name: "Test Card B" }],
+        },
+      ],
+    };
+    h.ipos.data = {
+      events: [IPO_EVENT, broadIpo],
+      counts: { total: 4, matched: 2, signal_matched: 1, unmatched: 2 },
+      window_days: 90,
+      matched_only: true,
+    };
+    renderPage("/radar?tab=ipos");
+    expect(screen.getByLabelText(/Signal matches only \(1 signal · 1 broad-only\)/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Test Playbook B" }));
+    expect(screen.getByLabelText(/Signal matches only \(0 signal · 1 broad-only\)/)).toBeInTheDocument();
+  });
+
+  it("Lifecycle alerts resets an empty kind filter to All when switching Playbooks", async () => {
+    const user = userEvent.setup();
+    const dropAlert = {
+      ...LIFECYCLE_ALERT,
+      thesis_id: "t-2",
+      thesis_name: "Test Card B",
+      security_id: "sid-lc-2",
+      ticker: "DRP1",
+      company_name: "Drop Corp",
+      event_kind: "mention_drop",
+      severity: "low",
+      form: "10-K",
+      accession: null,
+      summary: "10-K mention drop — dropped prior SIGNAL terms: uranium",
+      url: null,
+      build_path: "/thesis/t-2?tab=build",
+    };
+    h.playbooks = {
+      isLoading: false,
+      error: null,
+      data: [
+        {
+          id: "pb-1",
+          name: "Test Playbook A",
+          cards: [{ thesis_id: "t-1", thesis_name: "Rainbow Rush" }],
+        },
+        {
+          id: "pb-2",
+          name: "Test Playbook B",
+          cards: [{ thesis_id: "t-2", thesis_name: "Test Card B" }],
+        },
+      ],
+    };
+    h.lifecycle.data = {
+      alerts: [LIFECYCLE_ALERT, dropAlert],
+      counts_by_kind: { delisting_form25: 1, mention_drop: 1 },
+      total: 2,
+      window_days: 90,
+    };
+    renderPage("/radar?tab=lifecycle");
+
+    // Select Form 25 delisting filter while on All cards.
+    await user.click(screen.getByRole("button", { name: "Form 25 delisting (1)" }));
+    expect(screen.getByText("DLST")).toBeInTheDocument();
+    expect(screen.queryByText("DRP1")).not.toBeInTheDocument();
+
+    // Switch to Test Playbook B (which only has the mention_drop alert) — must fall back to All.
+    await user.click(screen.getByRole("button", { name: "Test Playbook B" }));
+    expect(screen.getByText("DRP1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All (1)" })).toHaveAttribute("aria-pressed", "true");
+  });
 });
