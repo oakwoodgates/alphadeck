@@ -8,13 +8,13 @@ caller's workspace. ZERO live SEC calls; never imports ``calls/``, ``signals/``,
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
 import psycopg
 
-from domain.market_time import market_today
+from domain.market_time import market_date_of, market_today
 from domain.scopes import DATA_TENANT_ID
 from domain.thesis import Thesis
 from repositories import corpus_repo
@@ -73,6 +73,35 @@ class LifecycleAlertRow:
 class LifecycleRollupResult:
     alerts: list[LifecycleAlertRow]
     counts_by_kind: dict[str, int]
+
+
+def _mention_drop_detected_date(md: dict, updated_at: object) -> date:
+    """Resolve the ET market date a 10-K mention drop was detected: prefer persisted
+    ``detected_date`` (so unrelated ``updated_at`` bumps never resurrect an old alert), else fall
+    back to the ET market date of ``updated_at`` (never UTC ``.date()``)."""
+    raw_date = md.get("detected_date")
+    if isinstance(raw_date, str) and raw_date.strip():
+        s = raw_date.strip()
+        try:
+            return date.fromisoformat(s)
+        except ValueError:
+            try:
+                dt = datetime.fromisoformat(s)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                return market_date_of(dt)
+            except ValueError:
+                pass
+    elif isinstance(raw_date, date) and not isinstance(raw_date, datetime):
+        return raw_date
+    if isinstance(updated_at, datetime):
+        dt = (
+            updated_at if updated_at.tzinfo is not None else updated_at.replace(tzinfo=timezone.utc)
+        )
+        return market_date_of(dt)
+    if isinstance(updated_at, date):
+        return updated_at
+    return market_today()
 
 
 def read_lifecycle_alerts(
@@ -148,6 +177,9 @@ def read_lifecycle_alerts(
                 )
 
     # 2. Workspace-scoped 10-K mention drop alerts on active members (thesis_candidate.evidence_json->'mention_drop').
+    active_member_seg: dict[tuple[UUID, UUID], str | None] = {
+        (t.id, sid): m_seg for sid, entries in members_by_sid.items() for t, _, m_seg in entries
+    }
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -158,9 +190,8 @@ def read_lifecycle_alerts(
               AND security_id IS NOT NULL
               AND state IN ('voting', 'silent')
               AND evidence_json ? 'mention_drop'
-              AND updated_at::date >= %s
             """,
-            (workspace, list(thesis_by_id.keys()), cutoff),
+            (workspace, list(thesis_by_id.keys())),
         )
         drop_rows = list(cur.fetchall())
 
@@ -168,16 +199,19 @@ def read_lifecycle_alerts(
         tid = row["thesis_id"]
         sid = row["security_id"]
         thesis = thesis_by_id.get(tid)
-        if thesis is None or sid is None:
+        if thesis is None or sid is None or (tid, sid) not in active_member_seg:
+            continue
+        ev_json = row.get("evidence_json") or {}
+        md = ev_json.get("mention_drop") if isinstance(ev_json, dict) else None
+        if not isinstance(md, dict):
+            continue
+        detected = _mention_drop_detected_date(md, row.get("updated_at"))
+        if detected < cutoff:
             continue
         dedup = (tid, sid, "mention_drop", None)
         if dedup in seen_keys:
             continue
         seen_keys.add(dedup)
-        ev_json = row.get("evidence_json") or {}
-        md = ev_json.get("mention_drop") if isinstance(ev_json, dict) else None
-        if not isinstance(md, dict):
-            continue
         prior_terms = [str(x) for x in (md.get("prior_matched_terms") or []) if x]
         if prior_terms:
             summary = (
@@ -186,12 +220,11 @@ def read_lifecycle_alerts(
         else:
             summary = _DEFAULT_SUMMARY_BY_KIND["mention_drop"]
         sec = secs.get(sid)
-        member_seg = next((m.segment for m in thesis.basket if m.security_id == sid), None)
+        member_seg = active_member_seg[(tid, sid)]
         ticker = (sec.ticker if sec and sec.ticker else row.get("ticker")) or None
         company_name = (
             sec.name if sec and sec.name else (row.get("company_name") or ticker)
         ) or str(sid)
-        detected = row["updated_at"].date() if row.get("updated_at") is not None else market_today()
         alerts.append(
             LifecycleAlertRow(
                 thesis_id=tid,

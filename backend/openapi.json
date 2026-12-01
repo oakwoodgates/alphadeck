@@ -7726,7 +7726,7 @@
           "radar"
         ],
         "summary": "Radar Remove From Inbox",
-        "description": "Reversible inverse of ``POST /radar/send-to-inbox`` (WB#1): removes the candidate ONLY when it\nstill sits in ``inbox`` or ``unresolved``, never touching live basket or human-decided states.",
+        "description": "Reversible inverse of ``POST /radar/send-to-inbox`` (WB#1): removes ONLY this Radar source's\nprovenance when the candidate still sits in ``inbox`` or ``unresolved``. Never touches live\nbasket or human-decided states, never deletes a candidate that did not originate from this Radar\nsource, and strips only this source/badge (keeping the row alive) when other sources (such as\n``discovery_v2`` or ``gardener``) remain.",
         "operationId": "radar_remove_from_inbox_radar_remove_from_inbox_post",
         "requestBody": {
           "content": {

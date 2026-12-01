@@ -194,7 +194,8 @@ def _inbox_index_for_workspace(
     conn: psycopg.Connection, workspace: UUID
 ) -> dict[UUID, tuple[set[str], set[str]]]:
     """Per-thesis ``(upper_tickers, lower_company_names)`` currently queued in Build Studio Inbox
-    (``state IN ('inbox', 'unresolved')``) so each matched fund row reflects live toggle state."""
+    from Fund Launch Radar (``state IN ('inbox', 'unresolved')`` and ``'fund_radar'`` in
+    ``discovery_sources``) so each matched fund row reflects live toggle state."""
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -202,6 +203,7 @@ def _inbox_index_for_workspace(
             FROM thesis_candidate
             WHERE tenant_id = %s
               AND state IN ('inbox', 'unresolved')
+              AND 'fund_radar' = ANY(discovery_sources)
             """,
             (workspace,),
         )
@@ -271,7 +273,7 @@ def _tape(
         tid = UUID(card.thesis_id)
         card_etfs = etfs_by_tid.get(tid, set())
         card_inbox = inbox_by_tid.get(tid)
-        for cm in fund_match.match_launches(shown, card):
+        for cm in fund_match.match_launches(shown, card, include_private=include_private):
             in_etfs = bool(
                 card_etfs and any(s.strip().upper() in card_etfs for s in cm.launch.symbols)
             )

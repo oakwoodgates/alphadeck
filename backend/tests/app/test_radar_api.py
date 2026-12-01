@@ -422,3 +422,388 @@ def test_lifecycle_endpoint_rolls_up_gardener_and_mention_drop_alerts(client, db
     assert by_kind["mention_drop"]["ticker"] == "DRP1"
     assert by_kind["mention_drop"]["severity"] == "low"
     assert "uranium" in by_kind["mention_drop"]["summary"]
+
+
+def test_remove_from_inbox_preserves_discovery_and_multi_source_candidates(
+    client, db, pinned_today
+):
+    """POST /radar/remove-from-inbox never hard-deletes Discovery/Gardener-only candidates and
+    strips only the Radar source/badge on multi-source candidates, deleting only when empty."""
+    sid_disc = _master(db, "0000300001", "DISC1", "Blank Checks")
+    sid_solo = _master(db, "0000300002", "SOLO1", "Blank Checks")
+    t = _thesis(db, "Test Card A")
+    _event(
+        db,
+        "0000300001",
+        sid_disc,
+        "425",
+        pinned_today - timedelta(days=1),
+        "acc-disc-1",
+        name="TestCo One Acquisition Corp",
+    )
+    _event(
+        db,
+        "0000300002",
+        sid_solo,
+        "425",
+        pinned_today - timedelta(days=1),
+        "acc-solo-1",
+        name="TestCo Two Acquisition Corp",
+    )
+
+    # Seed a candidate from discovery_v2 alone (with fit_summary & filing hits).
+    candidate_repo.upsert_candidates(
+        db,
+        t.id,
+        DEFAULT_TENANT_ID,
+        [
+            candidate_repo.CandidateUpsert(
+                security_id=sid_disc,
+                ticker="DISC1",
+                company_name="TestCo One Acquisition Corp",
+                state="inbox",
+                triage_tier=1,
+                discovery_sources=["discovery_v2"],
+                matched_terms=["uranium"],
+                filing_hit_count=5,
+                operating_hits=3,
+                fit_summary="Strong pure-play synthetic supplier",
+                evidence_json={
+                    "badges": ["Discovery hit"],
+                    "custom_key": "keep-me",
+                    "sample_filings": [
+                        {
+                            "form": "10-K",
+                            "filed": (pinned_today - timedelta(days=30)).isoformat(),
+                            "accession": "acc-disc-10k",
+                            "url": "https://example.test/acc-disc-10k",
+                        }
+                    ],
+                },
+                seen_by_user=False,
+            )
+        ],
+    )
+    db.commit()
+
+    # 1. Discovery-only row: NOT flagged in SPAC tape's in_inbox_of; remove-from-inbox is a no-op.
+    tape0 = {e["cik"]: e for e in client.get("/radar/spac").json()["events"]}
+    assert tape0["0000300001"]["in_inbox_of"] == []
+
+    spac_req = {
+        "thesis_id": str(t.id),
+        "source": "spac",
+        "security_id": str(sid_disc),
+        "cik": "0000300001",
+        "ticker": "DISC1",
+        "company_name": "TestCo One Acquisition Corp",
+        "accession": "acc-disc-1",
+        "form": "425",
+        "filed": (pinned_today - timedelta(days=1)).isoformat(),
+        "url": "https://example.test/acc-disc-1",
+        "signal_terms": ["uranium"],
+    }
+    rem_noop = client.post("/radar/remove-from-inbox", json=spac_req).json()
+    assert rem_noop["removed"] is False
+    cand0 = candidate_repo.get_candidate_by_security(db, t.id, sid_disc, DEFAULT_TENANT_ID)
+    assert cand0 is not None
+    assert cand0.discovery_sources == ["discovery_v2"]
+    assert cand0.fit_summary == "Strong pure-play synthetic supplier"
+    assert cand0.operating_hits == 3
+
+    # 2. Multi-source (discovery_v2 + spac_radar): send adds spac_radar, remove strips ONLY spac_radar.
+    sent = client.post("/radar/send-to-inbox", json=spac_req).json()
+    assert sent["added"] is True
+    tape1 = {e["cik"]: e for e in client.get("/radar/spac").json()["events"]}
+    assert tape1["0000300001"]["in_inbox_of"] == [str(t.id)]
+
+    cand1 = candidate_repo.get_candidate_by_security(db, t.id, sid_disc, DEFAULT_TENANT_ID)
+    assert cand1 is not None
+    assert set(cand1.discovery_sources) == {"discovery_v2", "spac_radar"}
+    assert set(cand1.evidence_json.get("badges") or []) == {"Discovery hit", "SPAC DA"}
+    sf_accns = {sf.get("accession") for sf in (cand1.evidence_json.get("sample_filings") or [])}
+    assert sf_accns == {"acc-disc-10k", "acc-disc-1"}
+
+    rem_multi = client.post("/radar/remove-from-inbox", json=spac_req).json()
+    assert rem_multi["removed"] is True
+    cand2 = candidate_repo.get_candidate_by_security(db, t.id, sid_disc, DEFAULT_TENANT_ID)
+    assert cand2 is not None
+    assert cand2.discovery_sources == ["discovery_v2"]
+    assert cand2.fit_summary == "Strong pure-play synthetic supplier"
+    assert cand2.filing_hit_count == 5 and cand2.operating_hits == 3
+    assert cand2.evidence_json.get("badges") == ["Discovery hit"]
+    assert cand2.evidence_json.get("custom_key") == "keep-me"
+    tape2 = {e["cik"]: e for e in client.get("/radar/spac").json()["events"]}
+    assert tape2["0000300001"]["in_inbox_of"] == []
+
+    # 3. SPAC-radar-only candidate: remove-from-inbox deletes the row as before.
+    solo_req = {
+        "thesis_id": str(t.id),
+        "source": "spac",
+        "security_id": str(sid_solo),
+        "cik": "0000300002",
+        "ticker": "SOLO1",
+        "company_name": "TestCo Two Acquisition Corp",
+        "accession": "acc-solo-1",
+        "form": "425",
+        "filed": (pinned_today - timedelta(days=1)).isoformat(),
+        "url": "https://example.test/acc-solo-1",
+        "signal_terms": ["uranium"],
+    }
+    assert client.post("/radar/send-to-inbox", json=solo_req).json()["added"] is True
+    assert client.post("/radar/remove-from-inbox", json=solo_req).json()["removed"] is True
+    assert candidate_repo.get_candidate_by_security(db, t.id, sid_solo, DEFAULT_TENANT_ID) is None
+
+
+def test_ipos_limit_applied_after_shell_etf_exclusion_and_matched_only(client, db, pinned_today):
+    """GET /radar/ipos?limit=1&matched_only=true must not lose an older matched operating-company
+    IPO behind newer Blank Checks shells, ETFs, or unmatched IPOs."""
+    from domain.enums import TermTier
+    from domain.thesis import TermSetEntry
+    from repositories import corpus_repo
+
+    t = _thesis(db, "Test Card A")
+    thesis_repo.set_term_set(
+        db, t.id, [TermSetEntry(term="silicon photonics", tier=TermTier.SIGNAL)]
+    )
+    db.commit()
+
+    def _sec(ticker, name, cik, *, sector=None, kind="equity"):
+        sid = uuid.uuid4()
+        with db.cursor() as cur:
+            cur.execute(
+                "INSERT INTO security_master (id, tenant_id, ticker, name, cik, sector, instrument_kind, valid_from) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (sid, DEFAULT_TENANT_ID, ticker, name, cik, sector, kind, date(2026, 1, 1)),
+            )
+        db.commit()
+        return sid
+
+    def _idx(sid, form, acc, filed):
+        with db.cursor() as cur:
+            cur.execute(
+                "INSERT INTO fact_filing_index (tenant_id, security_id, form, accession, filed, source_ref, valid_from) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (DEFAULT_TENANT_ID, sid, form, acc, filed, f"https://example.test/{acc}", filed),
+            )
+        db.commit()
+
+    # Seed newer Blank Checks shells, ETFs, and an unmatched operating company ahead of the match.
+    for i in range(3):
+        sh = _sec(f"SHL{i}", f"Shell {i} Acquisition Corp", f"000040000{i}", sector="Blank Checks")
+        _idx(sh, "S-1", f"acc-shl-{i}", pinned_today - timedelta(days=1))
+    etf_sid = _sec("ETF1", "Test Synthetic Spot ETF", "0000400010", kind="etf")
+    _idx(etf_sid, "S-1", "acc-etf-1", pinned_today - timedelta(days=1))
+    unm_sid = _sec("TEST2", "Test Bakery Holdings Inc", "0000400011")
+    _idx(unm_sid, "S-1", "acc-unm-1", pinned_today - timedelta(days=2))
+
+    # Older genuine operating-company IPO that matches Test Card A.
+    match_sid = _sec("ZRBX", "Zorbex Photonics Inc", "0000400012")
+    _idx(match_sid, "S-1", "acc-zrbx-1", pinned_today - timedelta(days=10))
+    corpus_repo.upsert_profile(
+        db,
+        security_id=match_sid,
+        cik="0000400012",
+        form="S-1",
+        filing_accession="acc-zrbx-1",
+        filing_date=pinned_today - timedelta(days=10),
+        source_url="https://example.test/acc-zrbx-1",
+        item1_text="We manufacture silicon photonics optical engines.",
+    )
+    db.commit()
+
+    body = client.get("/radar/ipos", params={"days": 90, "limit": 1, "matched_only": "true"}).json()
+    assert [e["ticker"] for e in body["events"]] == ["ZRBX"]
+    assert body["counts"] == {"total": 2, "matched": 1, "signal_matched": 1, "unmatched": 1}
+
+
+def test_lifecycle_mention_drop_uses_detected_date_et_and_active_basket(
+    client, db, pin_market_clock
+):
+    """Mention-drop alerts honor persisted detected_date (immune to unrelated updated_at bumps),
+    fall back to ET market date (not UTC), and exclude members removed from the live basket."""
+    from datetime import datetime, timezone
+
+    from domain.thesis import BasketMember, Segment
+
+    # Pin market clock to 2026-12-01 10:00 ET.
+    pin_market_clock(datetime(2026, 12, 1, 15, 0, tzinfo=timezone.utc))
+
+    sid_old = _master(db, "0000500001", "OLD1", None)
+    sid_et = _master(db, "0000500002", "LATE1", None)
+    sid_ghost = _master(db, "0000500003", "GHST1", None)
+
+    # Basket holds OLD1 and LATE1, but NOT GHST1 (simulating a removed member).
+    t = Thesis(
+        id=uuid.uuid4(),
+        name="Test Card A",
+        narrative="x",
+        tenant_id=DEFAULT_TENANT_ID,
+        segments=[Segment(label="Core")],
+        basket=[
+            BasketMember(ticker="OLD1", role="r", security_id=sid_old, segment="Core"),
+            BasketMember(ticker="LATE1", role="r", security_id=sid_et, segment="Core"),
+        ],
+    )
+    thesis_repo.upsert(db, t)
+    candidate_repo.upsert_candidates(
+        db,
+        t.id,
+        DEFAULT_TENANT_ID,
+        [
+            candidate_repo.CandidateUpsert(
+                security_id=sid_old,
+                ticker="OLD1",
+                company_name="Old Drop Corp",
+                state="voting",
+                triage_tier=1,
+                evidence_json={
+                    "mention_drop": {
+                        "badge": "Mention dropped in latest 10-K",
+                        "prior_matched_terms": ["uranium"],
+                        "detected_date": "2026-06-01",
+                    }
+                },
+                seen_by_user=True,
+            ),
+            candidate_repo.CandidateUpsert(
+                security_id=sid_et,
+                ticker="LATE1",
+                company_name="Late Evening Corp",
+                state="voting",
+                triage_tier=1,
+                evidence_json={
+                    "mention_drop": {
+                        "badge": "Mention dropped in latest 10-K",
+                        "prior_matched_terms": ["uranium"],
+                    }
+                },
+                seen_by_user=True,
+            ),
+            candidate_repo.CandidateUpsert(
+                security_id=sid_ghost,
+                ticker="GHST1",
+                company_name="Removed Member Corp",
+                state="voting",
+                triage_tier=1,
+                evidence_json={
+                    "mention_drop": {
+                        "badge": "Mention dropped in latest 10-K",
+                        "prior_matched_terms": ["uranium"],
+                        "detected_date": "2026-11-30",
+                    }
+                },
+                seen_by_user=True,
+            ),
+        ],
+    )
+    # Bump OLD1's updated_at to now (should NOT resurrect it) and pin LATE1's updated_at to
+    # 2026-11-30 22:30 ET == 2026-12-01 03:30 UTC.
+    with db.cursor() as cur:
+        cur.execute(
+            "UPDATE thesis_candidate SET updated_at = %s WHERE thesis_id = %s AND security_id = %s",
+            (datetime(2026, 12, 1, 14, 0, tzinfo=timezone.utc), t.id, sid_old),
+        )
+        cur.execute(
+            "UPDATE thesis_candidate SET updated_at = %s WHERE thesis_id = %s AND security_id = %s",
+            (datetime(2026, 12, 1, 3, 30, tzinfo=timezone.utc), t.id, sid_et),
+        )
+    db.commit()
+
+    body = client.get("/radar/lifecycle", params={"days": 90}).json()
+    assert body["total"] == 1
+    (alert,) = body["alerts"]
+    assert alert["ticker"] == "LATE1"
+    assert alert["event_kind"] == "mention_drop"
+    # ET market date (2026-11-30), NOT UTC date (2026-12-01).
+    assert alert["detected_date"] == "2026-11-30"
+
+
+def test_spac_tape_resolves_stale_null_security_id_from_master(client, db, pinned_today):
+    """When fact_spac_event was recorded with security_id=None and security_master is populated
+    later for that CIK, GET /radar/spac resolves security_id, ticker, in_basket_of, and in_inbox_of.
+    """
+    from domain.thesis import BasketMember, Segment
+
+    cik10 = "0000600001"
+    _event(
+        db,
+        cik10,
+        None,
+        "425",
+        pinned_today - timedelta(days=1),
+        "acc-stale-1",
+        name="TestCo Stale Acquisition Corp",
+    )
+    # Master row arrives later for the same CIK.
+    sid = _master(db, cik10, "TEST1", "Blank Checks")
+
+    t_basket = Thesis(
+        id=uuid.uuid4(),
+        name="Test Card A",
+        narrative="x",
+        tenant_id=DEFAULT_TENANT_ID,
+        segments=[Segment(label="Core")],
+        basket=[BasketMember(ticker="TEST1", role="r", security_id=sid, segment="Core")],
+    )
+    thesis_repo.upsert(db, t_basket)
+    t_inbox = _thesis(db, "Test Card B")
+    candidate_repo.upsert_candidates(
+        db,
+        t_inbox.id,
+        DEFAULT_TENANT_ID,
+        [
+            candidate_repo.CandidateUpsert(
+                security_id=sid,
+                ticker="TEST1",
+                company_name="TestCo Stale Acquisition Corp",
+                state="inbox",
+                triage_tier=2,
+                discovery_sources=["spac_radar"],
+            )
+        ],
+    )
+    db.commit()
+
+    body = client.get("/radar/spac").json()
+    (ev,) = body["events"]
+    assert ev["cik"] == cik10
+    assert ev["security_id"] == str(sid)
+    assert ev["ticker"] == "TEST1"
+    assert ev["in_basket_of"] == [str(t_basket.id)]
+    assert ev["in_inbox_of"] == [str(t_inbox.id)]
+
+    # Pre-master unresolved inbox candidate queued before master existed can still be undone after master resolves.
+    t_unres = _thesis(db, "Test Card C")
+    candidate_repo.upsert_candidates(
+        db,
+        t_unres.id,
+        DEFAULT_TENANT_ID,
+        [
+            candidate_repo.CandidateUpsert(
+                security_id=None,
+                ticker=None,
+                company_name="TestCo Stale Acquisition Corp",
+                state="unresolved",
+                triage_tier=2,
+                discovery_sources=["spac_radar"],
+            )
+        ],
+    )
+    db.commit()
+    ev2 = client.get("/radar/spac").json()["events"][0]
+    assert str(t_unres.id) in ev2["in_inbox_of"]
+    undo = client.post(
+        "/radar/remove-from-inbox",
+        json={
+            "thesis_id": str(t_unres.id),
+            "source": "spac",
+            "security_id": str(sid),
+            "cik": cik10,
+            "ticker": "TEST1",
+            "company_name": "TestCo Stale Acquisition Corp",
+        },
+    ).json()
+    assert undo["removed"] is True
+    ev3 = client.get("/radar/spac").json()["events"][0]
+    assert str(t_unres.id) not in ev3["in_inbox_of"]

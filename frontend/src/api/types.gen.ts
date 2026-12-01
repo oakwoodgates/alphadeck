@@ -3659,8 +3659,11 @@ export interface paths {
         put?: never;
         /**
          * Radar Remove From Inbox
-         * @description Reversible inverse of ``POST /radar/send-to-inbox`` (WB#1): removes the candidate ONLY when it
-         *     still sits in ``inbox`` or ``unresolved``, never touching live basket or human-decided states.
+         * @description Reversible inverse of ``POST /radar/send-to-inbox`` (WB#1): removes ONLY this Radar source's
+         *     provenance when the candidate still sits in ``inbox`` or ``unresolved``. Never touches live
+         *     basket or human-decided states, never deletes a candidate that did not originate from this Radar
+         *     source, and strips only this source/badge (keeping the row alive) when other sources (such as
+         *     ``discovery_v2`` or ``gardener``) remain.
          */
         post: operations["radar_remove_from_inbox_radar_remove_from_inbox_post"];
         delete?: never;

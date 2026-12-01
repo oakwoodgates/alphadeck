@@ -35,6 +35,7 @@ from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.edgar.dailyindex import IndexFiling, fetch_daily_index
 from ingest.edgar.submissions import fetch_submissions, parse_identity, parse_item_codes
 from notify import Notifier, SpacStatusEvent, SpacThesisMatch
+from notify.logsafe import redact
 from radar import matcher, repo
 from radar.state import StateEvent, deal_state
 from repositories import thesis_repo
@@ -205,8 +206,10 @@ def run_spac_radar(
     result = RadarRunResult()
     submissions_by_cik: dict[str, dict[str, Any] | None] = {}
     shells = repo.known_shell_ciks(conn, tenant_id=tenant_id)
+    tracked = shells | repo.tracked_event_ciks(conn, tenant_id=tenant_id)
     admitted: set[str] = set()
     collected: list[IndexFiling] = []
+    seen_accessions: set[str] = set()
 
     for offset in range(days - 1, -1, -1):  # oldest → newest, so accretion helps later days
         d = until - timedelta(days=offset)
@@ -222,7 +225,6 @@ def run_spac_radar(
                 result.errors.append(f"{d}: index fetch: {e}")
             continue
         result.dates_scanned.append(str(d))
-        seen_accessions: set[str] = set()
         for f in filings:
             if f.form not in WATCH_FORMS or f.accession in seen_accessions:
                 continue
@@ -230,20 +232,22 @@ def run_spac_radar(
             cik10 = f.cik.zfill(10)
             result.filings_seen += 1
             name_matched_da = False
-            if cik10 not in shells and f.form in ACCRETE_FORMS:
+            if cik10 not in tracked and f.form in ACCRETE_FORMS:
                 try:
                     if _resolve_shell(client, cik10, submissions_by_cik):
                         shells.add(cik10)
+                        tracked.add(cik10)
                         admitted.add(cik10)
                     else:
                         subs = submissions_by_cik.get(cik10)
                         subs_name = subs.get("name") if isinstance(subs, dict) else None
                         if is_spac_name(f.company) or is_spac_name(subs_name):
                             name_matched_da = True
+                            tracked.add(cik10)
                 except Exception as e:  # noqa: BLE001
                     result.errors.append(f"{d} {f.form} CIK {cik10}: submissions: {e}")
                     continue
-            if cik10 in shells or name_matched_da:
+            if cik10 in tracked or name_matched_da:
                 collected.append(f)
 
     # canonical master join for every event CIK (padded keys in and out)
@@ -337,7 +341,7 @@ def run_spac_radar(
                 workspace=workspace,
             )
         except Exception as e:  # noqa: BLE001 — notify is best-effort; the radar's job is the tape
-            result.errors.append(f"status notify: {e}")
+            result.errors.append(f"status notify: {redact(str(e))}")
 
     result.edgar_fetches = client.live_fetches
     return result
@@ -473,18 +477,25 @@ def _notify_announced(
             )
             lead = _lead_match(live)
             sid = sid_by_cik.get(cik)
-            resolve(ws).notify_spac_status(
-                SpacStatusEvent(
-                    cik=cik,
-                    company_name=company_by_cik.get(cik, cik),
-                    ticker=ticker_by_sid.get(sid) if sid else None,
-                    accession=lead.accession,
-                    filed=lead.filed,
-                    matches=thesis_matches,
-                    url=url_by_accession.get(lead.accession, lead.source_ref),
+            try:
+                resolve(ws).notify_spac_status(
+                    SpacStatusEvent(
+                        cik=cik,
+                        company_name=company_by_cik.get(cik, cik),
+                        ticker=ticker_by_sid.get(sid) if sid else None,
+                        accession=lead.accession,
+                        filed=lead.filed,
+                        matches=thesis_matches,
+                        url=url_by_accession.get(lead.accession, lead.source_ref),
+                    )
                 )
-            )
-            result.status_notifications += 1
+                result.status_notifications += 1
+            except (
+                Exception
+            ) as e:  # noqa: BLE001 — per-workspace isolation; one bad webhook never blocks others
+                result.errors.append(
+                    f"status notify {cik} ws {ws}: {redact(f'{type(e).__name__}: {e}')}"
+                )
 
 
 def announcements(

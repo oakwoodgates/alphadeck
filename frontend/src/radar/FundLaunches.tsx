@@ -193,33 +193,35 @@ function FundMatchActions({
           {inEtfs ? "✓ in ETFs — remove" : `+ add ${symbol} to ETFs`}
         </button>
       )}
-      <button
-        type="button"
-        className="wb-mini ghost"
-        disabled={sendInbox.isPending}
-        title={
-          inInbox
-            ? `remove from ${m.thesis_name}'s Build Studio Inbox (reversible)`
-            : `queue in ${m.thesis_name}'s Build Studio Inbox (Tier 3A · Fund Launch) without changing the live basket`
-        }
-        onClick={() =>
-          sendInbox.mutate({
-            thesis_id: m.thesis_id,
-            source: "fund",
-            ticker: symbol ?? null,
-            company_name: fund.name,
-            accession: filing.accession,
-            form: filing.form,
-            filed: filing.public_date,
-            url: filing.url ?? null,
-            signal_terms: m.signal_terms ?? [],
-            broad_terms: m.broad_terms ?? [],
-            remove: inInbox,
-          })
-        }
-      >
-        {inInbox ? "✓ in Build Studio — undo" : "Send to Build Studio (Tier 3A)"}
-      </button>
+      {(!inEtfs || inInbox) && (
+        <button
+          type="button"
+          className="wb-mini ghost"
+          disabled={sendInbox.isPending}
+          title={
+            inInbox
+              ? `remove from ${m.thesis_name}'s Build Studio Inbox (reversible)`
+              : `queue in ${m.thesis_name}'s Build Studio Inbox (Tier 3A · Fund Launch) without changing the live basket`
+          }
+          onClick={() =>
+            sendInbox.mutate({
+              thesis_id: m.thesis_id,
+              source: "fund",
+              ticker: symbol ?? null,
+              company_name: fund.name,
+              accession: filing.accession,
+              form: filing.form,
+              filed: filing.public_date,
+              url: filing.url ?? null,
+              signal_terms: m.signal_terms ?? [],
+              broad_terms: m.broad_terms ?? [],
+              remove: inInbox,
+            })
+          }
+        >
+          {inInbox ? "✓ in Build Studio — undo" : "Send to Build Studio (Tier 3A)"}
+        </button>
+      )}
     </span>
   );
 }

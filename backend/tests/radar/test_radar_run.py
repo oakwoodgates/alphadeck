@@ -557,3 +557,108 @@ def test_non_blank_checks_acquisition_corp_merger_filings_are_caught_without_ope
     assert deal_state(_state_events(db, "0000007701")) == "announced"
     # Facts-only invariant: security_master.sector was NOT falsified
     assert fgii_sector == "Services-Business Services"
+
+
+def test_failing_workspace_notifier_is_isolated_from_other_workspaces(db, cache):
+    """A raising notifier on workspace A records a redacted error and still delivers workspace B's
+    SPAC announcement page."""
+    _seed_master(db, "0000001111", "KNWN", "Blank Checks")
+    _seed_master(db, "0000002222", "NEWS", None)
+    ws_a = new_workspace(db, "ws fail")
+    ws_b = new_workspace(db, "ws ok")
+    for ws_id, name in ((ws_a, "Test Card A"), (ws_b, "Test Card B")):
+        t = Thesis(id=uuid.uuid4(), name=name, narrative="n", tenant_id=ws_id)
+        thesis_repo.upsert(db, t)
+        thesis_repo.set_term_set(db, t.id, [TermSetEntry(term="psilocybin", tier=TermTier.SIGNAL)])
+    db.commit()
+
+    class _FailingNotifier(_CaptureNotifier):
+        def notify_spac_status(self, event) -> None:
+            raise RuntimeError("POST https://hooks.slack.com/services/T000/B000/SECRETTOKEN failed")
+
+    ok_notifier = _CaptureNotifier()
+    notifiers = {ws_a: _FailingNotifier(), ws_b: ok_notifier}
+    client = EdgarClient(cache_dir=cache, allow_live=False)
+
+    r = run_spac_radar(
+        db,
+        until=D,
+        days=1,
+        edgar_client=client,
+        notifier_for=lambda w: notifiers[w],
+        workspace=WORKSPACE_ANY,
+    )
+
+    assert r.status_notifications == 1
+    assert len(ok_notifier.spac_status) == 1
+    assert ok_notifier.spac_status[0].cik == "0000002222"
+    assert len(r.errors) == 1
+    assert "SECRETTOKEN" not in r.errors[0]
+    assert "[redacted webhook URL]" in r.errors[0]
+
+
+def test_non_6770_spac_admitted_via_name_tracks_subsequent_8k_lifecycle(db, tmp_path):
+    """A non-Blank-Checks SPAC admitted via name-matched 425/F-4 still captures its subsequent
+    8-K Item 1.02 termination in a later run without mutating security_master.sector."""
+    sid = _seed_master(db, "0000007755", "TEST1", "Services-Business Services")
+    _seed_thesis(db)
+
+    # Day 1: F-4 admitted via name_matched_da.
+    run1_dir = tmp_path / "run1"
+    run1_dir.mkdir()
+    day1_cache = _cache_for(
+        run1_dir,
+        index_rows=[("7755", "TestCo Acquisition Corp", "F-4", "0007755000-26-000001")],
+        subs={"0000007755": _submissions("7755", "Services-Business Services")},
+        forms={"0007755000-26-000001": "<html>Psilocybin merger agreement.</html>"},
+    )
+    r1 = run_spac_radar(
+        db,
+        until=D,
+        days=1,
+        edgar_client=EdgarClient(cache_dir=day1_cache, allow_live=False),
+        workspace=WORKSPACE_ANY,
+    )
+    assert r1.errors == []
+    assert r1.shells_admitted == []
+    assert deal_state(_state_events(db, "0000007755")) == "announced"
+
+    # Day 2: 8-K Item 1.02 termination for the same non-6770 SPAC.
+    d2 = date(2026, 8, 4)
+    day2_dir = tmp_path / "run2"
+    (day2_dir / "daily-index").mkdir(parents=True)
+    header = "CIK|Company Name|Form Type|Date Filed|Filename\n" + "-" * 80 + "\n"
+    (day2_dir / "daily-index" / "master.20260804.idx").write_text(
+        header
+        + "7755|TestCo Acquisition Corp|8-K|2026-08-04|edgar/data/7755/0007755000-26-000002.txt\n",
+        encoding="utf-8",
+    )
+    sdir = day2_dir / "submissions"
+    sdir.mkdir()
+    (sdir / "CIK0000007755.json").write_text(
+        json.dumps(
+            _submissions(
+                "7755",
+                "Services-Business Services",
+                accessions=["0007755000-26-000002"],
+                items=["1.02"],
+                forms=["8-K"],
+            )
+        ),
+        encoding="utf-8",
+    )
+    r2 = run_spac_radar(
+        db,
+        until=d2,
+        days=1,
+        edgar_client=EdgarClient(cache_dir=day2_dir, allow_live=False),
+        workspace=WORKSPACE_ANY,
+    )
+    assert r2.errors == []
+    assert r2.events_appended == 1
+    assert deal_state(_state_events(db, "0000007755")) == "terminated"
+    # Sector stays untouched and known_shell_ciks is not inflated.
+    assert "0000007755" not in repo.known_shell_ciks(db)
+    with db.cursor() as cur:
+        cur.execute("SELECT sector FROM security_master WHERE id = %s", (sid,))
+        assert cur.fetchone()["sector"] == "Services-Business Services"
