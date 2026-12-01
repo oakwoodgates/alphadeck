@@ -686,7 +686,7 @@ def edition_diff(
         ident = {
             "name": thesis.name,
             "archived": thesis.archived_at is not None,
-            "tenant_id": tenant,
+            "tenant_id": thesis.tenant_id,
         }
         try:
             b_snaps = [CallSnapshot.from_card(r.parse_card()) for r in raw_b.get(thesis.id, [])]
@@ -712,7 +712,7 @@ def edition_diff(
         ident = {
             "name": thesis.name,
             "archived": thesis.archived_at is not None,
-            "tenant_id": tenant,
+            "tenant_id": thesis.tenant_id,
         }
         b_snaps, a_snaps = parsed[thesis.id]
         try:

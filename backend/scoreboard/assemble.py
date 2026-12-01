@@ -220,12 +220,13 @@ def assemble_scoreboard(
         n_maturing_30d=sum(1 for d in future if d <= asof + timedelta(days=30)),
         projected_min_n_date=candidates[need - 1] if 0 < need <= len(candidates) else None,
         # the nights the record walk had NOTHING honest for (every row reconstructed — the rule in
-        # scoreboard/record.py): one ledger-wide read, capped at asof, so a scrubbed view names only
-        # nights it can see; a night with an honest row beside a reconstruction is scored, not listed
-        reconstructed_nights=calls_repo.reconstructed_asofs(conn, upto=asof),
+        # scoreboard/record.py): scoped to this workspace and capped at asof, so a scrubbed view
+        # names only nights it can see and never leaks another workspace's nights; a night with an
+        # honest row beside a reconstruction is scored, not listed
+        reconstructed_nights=calls_repo.reconstructed_asofs(conn, upto=asof, workspace=workspace),
         # L1 — WHICH late reading this is, and the nights holding a row recorded after the next EDGAR
-        # open (asof-capped, ledger-wide — the same scope). Listed in BOTH readings, like the above.
+        # open (asof-capped, workspace-scoped — the same scope). Listed in BOTH readings, like the above.
         late_policy="excluded" if result.exclude_late else "included",
-        late_nights=late_nights(conn, upto=asof),
+        late_nights=late_nights(conn, upto=asof, workspace=workspace),
     )
     return result

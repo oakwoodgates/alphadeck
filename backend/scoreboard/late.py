@@ -32,6 +32,7 @@ from uuid import UUID
 import psycopg
 
 from domain.market_time import market_tz
+from domain.scopes import WORKSPACE_ANY, WorkspaceScope
 from domain.settings import get_settings
 from pipeline.night_coverage import is_late, next_edgar_open
 from repositories import calls_repo
@@ -119,12 +120,18 @@ def judge_late_nights(stamps: Iterable[Mapping], *, tz: tzinfo) -> list[LateNigh
 
 
 def late_nights(
-    conn: psycopg.Connection, *, upto: date, tz: tzinfo | None = None
+    conn: psycopg.Connection,
+    *,
+    upto: date,
+    tz: tzinfo | None = None,
+    workspace: WorkspaceScope = WORKSPACE_ANY,
 ) -> list[LateNight]:
-    """The banner's list: every (thesis, as-of <= ``upto``) holding a late row, ledger-wide (every thesis,
-    every tenant — the ``reconstructed_asofs`` / ``active_nights`` scope), listed under BOTH readings.
+    """The banner's list: every (thesis, as-of <= ``upto``) holding a late row, scoped to ``workspace``
+    (defaulting to ``WORKSPACE_ANY`` for ledger-wide reads), listed under BOTH readings.
     Capped at ``upto`` so a scrubbed-back view names only nights it can see. Read-only."""
-    return judge_late_nights(calls_repo.call_stamps(conn, upto=upto), tz=tz or market_tz())
+    return judge_late_nights(
+        calls_repo.call_stamps(conn, upto=upto, workspace=workspace), tz=tz or market_tz()
+    )
 
 
 def judge_late_only_nights(stamps: Iterable[Mapping], *, tz: tzinfo) -> list[LateNight]:

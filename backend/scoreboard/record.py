@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -11,8 +11,9 @@ import psycopg
 from domain.call import CallCard, TriggerRef
 from domain.config import short_hash
 from domain.enums import Kind, State
-from domain.market_time import market_tz
+from domain.market_time import known_at_for_asof, market_tz, view_day
 from domain.scopes import DATA_TENANT_ID, WorkspaceScope
+from domain.splits import tape_scale
 from domain.thesis import Thesis
 from replay.episodes import derive_episodes
 from replay.schema import CallSnapshot, Episode, MemberRow, Outcome
@@ -21,6 +22,7 @@ from repositories import (
     calls_repo,
     decisions_repo,
     editions_repo,
+    split_repo,
     thesis_repo,
 )
 from repositories.editions_repo import Edition, InkedOutcome, JoinDate
@@ -469,6 +471,45 @@ def _hydrate_risk_signals(
             )
 
 
+def _logged_price_sids(rows: Sequence[Mapping[str, Any]], asof: date) -> set[UUID]:
+    """Security IDs on a thesis's decision rows that carry a logged fill price on a take/close on or
+    before ``asof``. When empty, ``split_repo`` is not queried at all."""
+    has_logged_price = any(
+        r["action"] in ("take", "close")
+        and r["decision_date"] <= asof
+        and r.get("price") is not None
+        for r in rows
+    )
+    if not has_logged_price:
+        return set()
+    return {
+        r["security_id"]
+        for r in rows
+        if r["security_id"] is not None
+        and r["action"] in ("take", "close")
+        and r["decision_date"] <= asof
+    }
+
+
+def _load_price_scales(
+    conn: psycopg.Connection,
+    sids: set[UUID],
+    *,
+    known_at: datetime,
+) -> dict[UUID, Callable[[date], float]]:
+    """Batch-load split scale functions for securities with logged operator fill prices."""
+    if not sids:
+        return {}
+    splits_by_sid = split_repo.as_of_rows(
+        conn,
+        tenant_id=DATA_TENANT_ID,
+        security_ids=sorted(sids),
+        known_at=known_at,
+    )
+    through = view_day(known_at)
+    return {sid: tape_scale(rows, through=through) for sid, rows in splits_by_sid.items()}
+
+
 def _assemble_thesis_record(
     prepared: _PreparedThesis,
     asof: date,
@@ -479,6 +520,7 @@ def _assemble_thesis_record(
     joins: Mapping[UUID, JoinDate],
     inks: Mapping[tuple[UUID, date], InkedOutcome],
     decision_rows: list[dict[str, Any]],
+    price_scales: Mapping[UUID, Callable[[date], float]] | None = None,
 ) -> ThesisRecord:
     """Score one prepared thesis's episodes and operator track using already-loaded metadata and
     prices (pure Python + cached price lookups; writes nothing)."""
@@ -560,7 +602,7 @@ def _assemble_thesis_record(
     # with no record yet (a decision can predate the first call-of-record; it rides off-record)
     if decision_rows:
         record.operator_spans, counts, record.decision_anomaly = attach_operator_track(
-            record.episodes, decision_rows, prices, asof
+            record.episodes, decision_rows, prices, asof, price_scales=price_scales
         )
         record.n_takes = counts["takes"]
         record.n_passes = counts["passes"]
@@ -722,6 +764,9 @@ def derive_thesis_record(
         if inked_outcome(inks.get((ep.security_id, ep.arm_date)), ep, asof) is None
     } | {r["security_id"] for r in decision_rows if r["security_id"] is not None}
     reader.prefetch(price_sids)
+    price_scales = _load_price_scales(
+        conn, _logged_price_sids(decision_rows, asof), known_at=reader.known_at
+    )
 
     prepared = _PreparedThesis(
         thesis=thesis,
@@ -743,6 +788,7 @@ def derive_thesis_record(
         joins=joins,
         inks=inks,
         decision_rows=decision_rows,
+        price_scales=price_scales,
     )
     return record, snaps
 
@@ -799,8 +845,22 @@ def scoreboard_records(
         if len(sids) == 1:
             single_name[thesis.id] = sids[0]
 
+    reader = (
+        prices
+        if prices is not None
+        else PgRealizedPrices(
+            conn,
+            tenant_id=DATA_TENANT_ID,  # the price tape is DATA (domain.scopes)
+            cap=asof,
+            known_at=known_at,
+        )
+    )
+
     # Phase 1: batch-load thesis-level PIT basket sizes, operator decisions, and trimmed Pass-1 cards
-    pit_sizes = thesis_repo.basket_sizes_asof(conn, thesis_ids, known_at)
+    roster_known_at = (
+        known_at if known_at is not None else known_at_for_asof(asof, now=reader.known_at)
+    )
+    pit_sizes = thesis_repo.basket_sizes_asof(conn, thesis_ids, roster_known_at)
     decisions_by_thesis = decisions_repo.list_for_theses(
         conn, [(t.id, t.tenant_id) for t in theses]
     )
@@ -915,26 +975,20 @@ def scoreboard_records(
             )
 
     price_sids: set[UUID] = set()
+    logged_price_sids: set[UUID] = set()
     for p in prepared_by_id.values():
         t_inks = inks_by_thesis.get(p.thesis.id, {})
         for ep in p.episodes:
             if inked_outcome(t_inks.get((ep.security_id, ep.arm_date)), ep, asof) is None:
                 price_sids.add(ep.security_id)
-        for row in decisions_by_thesis.get(p.thesis.id, ()):
+        t_decisions = decisions_by_thesis.get(p.thesis.id, ())
+        for row in t_decisions:
             if row["security_id"] is not None:
                 price_sids.add(row["security_id"])
+        logged_price_sids.update(_logged_price_sids(t_decisions, asof))
 
-    reader = (
-        prices
-        if prices is not None
-        else PgRealizedPrices(
-            conn,
-            tenant_id=DATA_TENANT_ID,  # the price tape is DATA (domain.scopes)
-            cap=asof,
-            known_at=known_at,
-        )
-    )
     reader.prefetch(price_sids)
+    price_scales = _load_price_scales(conn, logged_price_sids, known_at=reader.known_at)
 
     # Phase 4: score each thesis using cached prices & preloaded metadata (per-thesis fault isolation)
     for thesis in theses:
@@ -964,6 +1018,7 @@ def scoreboard_records(
                 joins=joins_by_thesis.get(thesis.id, {}),
                 inks=inks_by_thesis.get(thesis.id, {}),
                 decision_rows=decisions_by_thesis.get(thesis.id, []),
+                price_scales=price_scales,
             )
             timelines[thesis.id] = p.snaps
         except Exception as e:  # noqa: BLE001 — one thesis's bad card never blanks the Scoreboard

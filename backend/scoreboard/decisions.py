@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from datetime import date
 from typing import Any
 from uuid import UUID
@@ -64,10 +65,18 @@ def spans_and_passes(
     return spans, passes, counts, anomaly
 
 
-def _priced(span: dict, prices: PgRealizedPrices, asof: date) -> dict[str, Any]:
+def _priced(
+    span: dict,
+    prices: PgRealizedPrices,
+    asof: date,
+    price_scale: Callable[[date], float] | None = None,
+) -> dict[str, Any]:
     """The span's operator-side prices: the logged fill wins; a missing one is the close, flagged
     ``inferred`` (entry = first close on/after the take — blind-entry parity; exit = last close
-    through the close date, or through ``asof`` while running). Thesis-level (no name): unpriced."""
+    through the close date, or through ``asof`` while running). Thesis-level (no name): unpriced.
+    ``price_scale`` (``domain.splits.tape_scale``) converts logged as-traded fill prices onto the
+    tape's split-adjusted scale when computing ``operator_return`` while keeping ``entry_price`` and
+    ``exit_price`` on their logged receipt figures."""
     take, close = span["take"], span["close"]
     sid = take["security_id"]
     running = close is None
@@ -98,8 +107,19 @@ def _priced(span: dict, prices: PgRealizedPrices, asof: date) -> dict[str, Any]:
         exit_pt = prices.last_close_through(sid, asof)
         if exit_pt is not None:
             out["exit_price"], out["exit_inferred"] = exit_pt[1], True
-    if out["entry_price"] and out["exit_price"] is not None:
-        out["operator_return"] = out["exit_price"] / out["entry_price"] - 1
+    entry_scaled = out["entry_price"]
+    if entry_scaled is not None and not out["entry_inferred"] and price_scale is not None:
+        entry_scaled *= price_scale(take["decision_date"])
+    exit_scaled = out["exit_price"]
+    if (
+        exit_scaled is not None
+        and not out["exit_inferred"]
+        and close is not None
+        and price_scale is not None
+    ):
+        exit_scaled *= price_scale(close["decision_date"])
+    if entry_scaled and exit_scaled is not None:
+        out["operator_return"] = exit_scaled / entry_scaled - 1
     return out
 
 
@@ -112,6 +132,7 @@ def attach_operator_track(
     rows: list[dict[str, Any]],
     prices: PgRealizedPrices,
     asof: date,
+    price_scales: Mapping[UUID, Callable[[date], float]] | None = None,
 ) -> tuple[list[OperatorSpan], dict[str, int], str | None]:
     """Join the decision log to the episodes it answered, mutating each episode's ``operator`` slot
     (the EARLIEST take-span answering the arm wins the slot; a pass fills it only when no take did;
@@ -136,7 +157,12 @@ def attach_operator_track(
     for span in spans:
         take = span["take"]
         ep = matching_episode(take["security_id"], take["decision_date"], headline_ok=False)
-        priced = _priced(span, prices, asof)
+        scale = (
+            price_scales.get(take["security_id"])
+            if price_scales is not None and take["security_id"] is not None
+            else None
+        )
+        priced = _priced(span, prices, asof, price_scale=scale)
         if ep is not None and ep.operator is None:  # earliest take answering the arm wins the slot
             ep.operator = EpisodeOperator(
                 action="took",

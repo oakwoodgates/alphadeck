@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
+from domain.scopes import DATA_TENANT_ID
 from repositories import decisions_repo
-from scoreboard.record import derive_thesis_record
+from scoreboard.record import derive_thesis_record, scoreboard_records
 from tests.scoreboard.helpers import bar, keys_fired, persist_thesis, record_day
 
 # The operator track: the decision log joined to the episodes it answered. Voids resolve first;
@@ -196,3 +197,69 @@ def test_close_while_flat_surfaces_an_anomaly(db, security_id):
 
     record, _ = derive_thesis_record(db, thesis, date(2026, 6, 15))
     assert record.decision_anomaly is not None and "flat" in record.decision_anomaly
+
+
+def _insert_split(
+    db,
+    sid,
+    *,
+    effective: date,
+    ratio_from: int,
+    ratio_to: int,
+    recorded_at: datetime | None = None,
+) -> None:
+    stamp = recorded_at or datetime(2026, 6, 5, 16, 0, tzinfo=timezone.utc)
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_split (tenant_id, security_id, key_date, effective_date, ratio_from, "
+            "ratio_to, status, confirmed_via, value_source, action, author, valid_from, recorded_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, 'confirmed', 'auto:sec+polygon', 'both', 'backfill', 'test', "
+            "%s, %s)",
+            (DATA_TENANT_ID, sid, effective, effective, ratio_from, ratio_to, effective, stamp),
+        )
+    db.commit()
+
+
+def test_operator_return_is_split_accurate_for_logged_entry_with_inferred_and_logged_exit(
+    db, security_id
+):
+    """Across a stock split, ``operator_return`` scales logged as-traded fill prices onto the tape's
+    split-adjusted scale while keeping ``entry_price`` / ``exit_price`` on their logged receipt figures.
+    """
+    # Case 1: 2-for-1 forward split (1 -> 2, factor 0.5) on 2026-06-05.
+    # Logged pre-split entry at 100.0 (equivalent to 50.0 post-split) + inferred post-split EOD close 55.0 -> +10%.
+    thesis_fwd = _armed_thesis(db, security_id)
+    _insert_split(db, security_id, effective=date(2026, 6, 5), ratio_from=1, ratio_to=2)
+    _decide(db, thesis_fwd, "take", date(2026, 6, 2), security_id=security_id, price=100.0)
+    bar(db, security_id, date(2026, 6, 10), 55.0)
+
+    rec_fwd, _ = derive_thesis_record(db, thesis_fwd, date(2026, 6, 15))
+    op_fwd = rec_fwd.episodes[0].operator
+    assert op_fwd is not None
+    assert op_fwd.entry_price == 100.0 and op_fwd.entry_inferred is False
+    assert op_fwd.exit_price == 55.0 and op_fwd.exit_inferred is True
+    assert op_fwd.operator_return == pytest.approx(0.10)
+
+    # Case 2: 1-for-10 reverse split (10 -> 1, factor 10.0) on 2026-06-05.
+    # Logged pre-split entry at 2.0 (equivalent to 20.0 post-split) + logged post-split close at 22.0 -> +10%.
+    sid_rev = persist_second_security(db)
+    thesis_rev = _armed_thesis(db, sid_rev)
+    _insert_split(db, sid_rev, effective=date(2026, 6, 5), ratio_from=10, ratio_to=1)
+    _decide(db, thesis_rev, "take", date(2026, 6, 2), security_id=sid_rev, price=2.0)
+    _decide(db, thesis_rev, "close", date(2026, 6, 9), security_id=sid_rev, price=22.0)
+
+    rec_rev, _ = derive_thesis_record(db, thesis_rev, date(2026, 6, 15))
+    op_rev = rec_rev.episodes[0].operator
+    assert op_rev is not None
+    assert op_rev.entry_price == 2.0 and op_rev.entry_inferred is False
+    assert op_rev.exit_price == 22.0 and op_rev.exit_inferred is False
+    assert op_rev.operator_return == pytest.approx(0.10)
+
+    # Batch path (scoreboard_records) produces the identical split-adjusted returns
+    batched, _, _ = scoreboard_records(db, date(2026, 6, 15), workspace=thesis_fwd.tenant_id)
+    by_id = {t.thesis_id: t for t in batched.theses}
+    assert by_id[thesis_fwd.id].episodes[0].operator.operator_return == pytest.approx(0.10)
+    assert by_id[thesis_fwd.id].episodes[0].operator.entry_price == 100.0
+    assert by_id[thesis_rev.id].episodes[0].operator.operator_return == pytest.approx(0.10)
+    assert by_id[thesis_rev.id].episodes[0].operator.entry_price == 2.0
+    assert by_id[thesis_rev.id].episodes[0].operator.exit_price == 22.0

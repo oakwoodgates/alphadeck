@@ -11,6 +11,7 @@ from psycopg.types.json import Json
 
 from db.session import DEFAULT_TENANT_ID
 from domain.call import CallCard
+from domain.scopes import WORKSPACE_ANY, WorkspaceScope, workspace_filter
 from repositories.mappers import call_to_row, row_to_call
 
 
@@ -294,15 +295,16 @@ def call_stamps(
     thesis_ids: Sequence[UUID] | None = None,
     upto: date | None = None,
     asofs: Sequence[date] | None = None,
+    workspace: WorkspaceScope = WORKSPACE_ANY,
 ) -> list[dict]:
     """Every ``calls`` row's ``{id, seq, thesis_id, thesis_name, asof, reconstructed, recorded_at}`` —
-    one thesis's (``thesis_id``), a batch of theses' (``thesis_ids``), or ledger-wide (all tenants,
-    every thesis: the ``reconstructed_asofs`` scope), optionally capped at ``asof <= upto`` and/or
-    limited to the as-ofs in ``asofs`` (the Admin readout's window — an empty ``asofs`` or empty
-    ``thesis_ids`` reads nothing), ordered ``asof, thesis, seq``. The late-row judgment's input (L1,
-    ``scoreboard/late.py``): every row, never the deduped read — a night can hold an on-time row AND a
-    later late one, and the judge must see both. Stamps only, never the card (cheap at any record
-    size). Value-free and read-only; the window is the caller's."""
+    one thesis's (``thesis_id``), a batch of theses' (``thesis_ids``), or ledger-wide (or scoped to one
+    ``workspace``, defaulting to ``WORKSPACE_ANY`` for system/admin reads), optionally capped at
+    ``asof <= upto`` and/or limited to the as-ofs in ``asofs`` (the Admin readout's window — an empty
+    ``asofs`` or empty ``thesis_ids`` reads nothing), ordered ``asof, thesis, seq``. The late-row
+    judgment's input (L1, ``scoreboard/late.py``): every row, never the deduped read — a night can hold
+    an on-time row AND a later late one, and the judge must see both. Stamps only, never the card (cheap
+    at any record size). Value-free and read-only; the window is the caller's."""
     if (asofs is not None and not asofs) or (thesis_ids is not None and not thesis_ids):
         return []
     where, params = ["TRUE"], []
@@ -318,13 +320,15 @@ def call_stamps(
     if asofs is not None:
         where.append("c.asof = ANY(%s)")
         params.append(list(asofs))
+    ws_sql, ws_params = workspace_filter(workspace, "c.tenant_id")
     with conn.cursor() as cur:
         cur.execute(
             "SELECT c.id, c.seq, c.thesis_id, t.name AS thesis_name, c.asof, c.reconstructed, "
             "c.recorded_at FROM calls c JOIN thesis t ON t.id = c.thesis_id WHERE "
             + " AND ".join(where)
+            + ws_sql
             + " ORDER BY c.asof, c.thesis_id, c.seq",
-            params,
+            [*params, *ws_params],
         )
         return list(cur.fetchall())
 
@@ -374,21 +378,28 @@ def latest_for_thesis(
         return [row_to_call(r) for r in cur.fetchall()]
 
 
-def reconstructed_asofs(conn: psycopg.Connection, *, upto: date) -> list[date]:
+def reconstructed_asofs(
+    conn: psycopg.Connection,
+    *,
+    upto: date,
+    workspace: WorkspaceScope = WORKSPACE_ANY,
+) -> list[date]:
     """Every as-of on or before ``upto`` for which EVERY row is reconstructed (``pipeline.backfill``,
-    0042) — no honest (nightly / manual) row shares the night — ledger-wide (all tenants, every thesis:
-    the same scope as ``record_edge`` / ``recorded_asof_stamps``), ascending. The Scoreboard banner's list:
+    0042) — no honest (nightly / manual) row shares the night — scoped to ``workspace`` (defaulting to
+    ``WORKSPACE_ANY`` for system/ledger-wide reads), ascending. The Scoreboard banner's list:
     the nights the record path has NOTHING honest for. A night that carries both a reconstruction and
     an honest row is NOT listed — the record path scored it from the honest row(s) (MEASURED on prod,
     2026-09-09: 8 reconstructed + 17 honest rows, 13 episodes arming honestly, yet the first cut named
     it "not scored"). Said once and quietly, never per row (with the filter in place a reconstructed
     row produces no ledger row). Capped at ``upto`` so a scrubbed-back view names only nights it can
     see. Read-only."""
+    ws_sql, ws_params = workspace_filter(workspace, "tenant_id")
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT asof FROM calls WHERE asof <= %s "
-            "GROUP BY asof HAVING bool_and(reconstructed) ORDER BY asof",
-            (upto,),
+            "SELECT asof FROM calls WHERE asof <= %s"
+            + ws_sql
+            + " GROUP BY asof HAVING bool_and(reconstructed) ORDER BY asof",
+            (upto, *ws_params),
         )
         return [r["asof"] for r in cur.fetchall()]
 
