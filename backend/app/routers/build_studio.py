@@ -926,8 +926,11 @@ def _enrich_candidates(
                     )
                 )
 
-        raw_alert = c.lifecycle_alert_json or (
+        ev_alert = (
             ev.get("lifecycle_alert") if isinstance(ev.get("lifecycle_alert"), dict) else None
+        )
+        raw_alert = c.lifecycle_alert_json or (
+            ev_alert if (ev_alert is not None and not ev_alert.get("dismissed")) else None
         )
         lifecycle_alert = None
         if isinstance(raw_alert, dict) and raw_alert.get("event_kind"):

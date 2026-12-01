@@ -42,7 +42,7 @@ from gardener.detectors import (
 from ingest import CacheMiss
 from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.edgar.submissions import fetch_submissions
-from radar import fund_match, fund_repo, fund_stage
+from radar import fund_cards, fund_repo, fund_stage
 from radar import repo as spac_repo
 from repositories import thesis_repo
 from securities import master
@@ -190,17 +190,24 @@ def _load_recent_profiles(conn: Any, since_date: date) -> list[ProfileSnapshot]:
     return out
 
 
-def _load_two_latest_annual_item1s(conn: Any, security_id: UUID) -> tuple[str, str] | None:
-    """Return ``(prior_item1, current_item1)`` when a company has >=2 distinct annual profiles."""
+def _load_two_latest_annual_item1s(conn: Any, security_id: UUID) -> tuple[str, str, str] | None:
+    """Return ``(prior_item1, current_item1, current_accession)`` when a company has >=2 distinct valid annual profiles."""
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT item1_text
-            FROM security_business_profile
-            WHERE tenant_id = %s
-              AND security_id = %s
-              AND form IN ('10-K', '20-F', '40-F')
-              AND item1_text IS NOT NULL
+            SELECT filing_accession, item1_text
+            FROM (
+                SELECT DISTINCT ON (filing_accession)
+                       filing_accession, filing_date, extracted_at, item1_text
+                FROM security_business_profile
+                WHERE tenant_id = %s
+                  AND security_id = %s
+                  AND form IN ('10-K', '20-F', '40-F')
+                  AND extract_status = 'ok'
+                  AND item1_text IS NOT NULL
+                  AND btrim(item1_text) <> ''
+                ORDER BY filing_accession, extracted_at DESC
+            ) latest
             ORDER BY filing_date DESC NULLS LAST, extracted_at DESC
             LIMIT 2
             """,
@@ -209,11 +216,12 @@ def _load_two_latest_annual_item1s(conn: Any, security_id: UUID) -> tuple[str, s
         rows = cur.fetchall()
     if len(rows) < 2:
         return None
-    current_text = rows[0]["item1_text"] if isinstance(rows[0], dict) else rows[0][0]
-    prior_text = rows[1]["item1_text"] if isinstance(rows[1], dict) else rows[1][0]
+    current_accn = rows[0]["filing_accession"] if isinstance(rows[0], dict) else rows[0][0]
+    current_text = rows[0]["item1_text"] if isinstance(rows[0], dict) else rows[0][1]
+    prior_text = rows[1]["item1_text"] if isinstance(rows[1], dict) else rows[1][1]
     if not prior_text or not current_text:
         return None
-    return str(prior_text), str(current_text)
+    return str(prior_text), str(current_text), str(current_accn or "")
 
 
 def _record_lifecycle_fact(conn: Any, security_id: UUID, signal: LifecycleSignal) -> bool:
@@ -263,7 +271,7 @@ def _write_lifecycle_alert(
     tenant_id: UUID,
     security_id: UUID,
     signal: LifecycleSignal,
-) -> None:
+) -> bool:
     payload = {
         "event_kind": signal.event_kind,
         "form": signal.form,
@@ -277,14 +285,14 @@ def _write_lifecycle_alert(
         for fn_name in ("set_lifecycle_alert", "update_lifecycle_alert"):
             fn = getattr(repo, fn_name, None)
             if fn is not None:
-                fn(
+                res = fn(
                     conn,
                     thesis_id=thesis_id,
                     security_id=security_id,
                     alert=payload,
                     tenant_id=tenant_id,
                 )
-                return
+                return True if res is None else bool(res)
 
     with conn.cursor() as cur:
         cur.execute(
@@ -293,10 +301,26 @@ def _write_lifecycle_alert(
             SET lifecycle_alert_json = %s::jsonb,
                 evidence_json = COALESCE(evidence_json, '{}'::jsonb) || jsonb_build_object('lifecycle_alert', %s::jsonb),
                 updated_at = now()
-            WHERE tenant_id = %s AND thesis_id = %s AND security_id = %s
+            WHERE tenant_id = %s
+              AND thesis_id = %s
+              AND security_id = %s
+              AND (
+                  (evidence_json->'lifecycle_alert'->>'event_kind') IS DISTINCT FROM %s
+                  OR (evidence_json->'lifecycle_alert'->>'accession') IS DISTINCT FROM %s
+              )
             """,
-            (json.dumps(payload), json.dumps(payload), tenant_id, thesis_id, security_id),
+            (
+                json.dumps(payload),
+                json.dumps(payload),
+                tenant_id,
+                thesis_id,
+                security_id,
+                signal.event_kind,
+                signal.accession,
+            ),
         )
+        rc = getattr(cur, "rowcount", None)
+        return True if rc is None else rc > 0
 
 
 def _write_mention_drop_alert(
@@ -307,35 +331,66 @@ def _write_mention_drop_alert(
     security_id: UUID,
     drop: MentionDropSignal,
     detected_date: date | None = None,
-) -> None:
-    payload = {
+    current_accession: str | None = None,
+) -> bool:
+    payload: dict[str, Any] = {
         "badge": "Mention dropped in latest 10-K",
         "prior_matched_terms": list(drop.prior_matched_terms),
         "prior_total_hits": drop.prior_total_hits,
         "current_total_hits": drop.current_total_hits,
         "detected_date": (detected_date or market_today()).isoformat(),
     }
+    if current_accession:
+        payload["current_accession"] = current_accession
     repo = _load_candidate_repo()
     if repo is not None and hasattr(repo, "set_mention_drop"):
-        repo.set_mention_drop(
+        res = repo.set_mention_drop(
             conn,
             thesis_id=thesis_id,
             security_id=security_id,
             alert=payload,
             tenant_id=tenant_id,
         )
-        return
+        return True if res is None else bool(res)
 
     with conn.cursor() as cur:
-        cur.execute(
-            """
-            UPDATE thesis_candidate
-            SET evidence_json = COALESCE(evidence_json, '{}'::jsonb) || jsonb_build_object('mention_drop', %s::jsonb),
-                updated_at = now()
-            WHERE tenant_id = %s AND thesis_id = %s AND security_id = %s
-            """,
-            (json.dumps(payload), tenant_id, thesis_id, security_id),
-        )
+        if current_accession:
+            cur.execute(
+                """
+                UPDATE thesis_candidate
+                SET evidence_json = COALESCE(evidence_json, '{}'::jsonb) || jsonb_build_object('mention_drop', %s::jsonb),
+                    updated_at = now()
+                WHERE tenant_id = %s
+                  AND thesis_id = %s
+                  AND security_id = %s
+                  AND (evidence_json->'mention_drop'->>'current_accession') IS DISTINCT FROM %s
+                """,
+                (json.dumps(payload), tenant_id, thesis_id, security_id, current_accession),
+            )
+        else:
+            cur.execute(
+                """
+                UPDATE thesis_candidate
+                SET evidence_json = COALESCE(evidence_json, '{}'::jsonb) || jsonb_build_object('mention_drop', %s::jsonb),
+                    updated_at = now()
+                WHERE tenant_id = %s
+                  AND thesis_id = %s
+                  AND security_id = %s
+                  AND NOT (
+                      COALESCE(evidence_json, '{}'::jsonb) ? 'mention_drop'
+                      AND (evidence_json->'mention_drop'->'prior_matched_terms') = %s::jsonb
+                  )
+                """,
+                (
+                    json.dumps(payload),
+                    tenant_id,
+                    thesis_id,
+                    security_id,
+                    json.dumps(list(drop.prior_matched_terms)),
+                ),
+            )
+        rc = getattr(cur, "rowcount", None)
+        return True if rc is None else rc > 0
 
 
 def _upsert_inbox_entrant(
@@ -545,7 +600,7 @@ def run_gardener(
         recent_profiles = []
 
     try:
-        views = fund_repo.series_views(conn)
+        views = fund_repo.series_views(conn, launches_only=True)
         symbols = fund_repo.symbol_rows(conn)
         recent_funds = [
             lc for lc in fund_stage.derive_launches(views, symbols) if lc.public_date >= cutoff
@@ -558,6 +613,50 @@ def run_gardener(
     fund_syms = {sym for lc in recent_funds for sym in lc.symbols}
     sid_by_symbol = (
         master.ids_for_tickers(conn, fund_syms, tenant_id=DATA_TENANT_ID) if fund_syms else {}
+    )
+    card_inputs_by_id = {
+        UUID(ci.thesis_id): ci
+        for ci in fund_cards.card_inputs(conn, theses, tenant_id=DATA_TENANT_ID)
+    }
+
+    try:
+        spac_events = spac_repo.list_events(conn, days=days, tenant_id=DATA_TENANT_ID)
+    except Exception as exc:  # noqa: BLE001
+        result.errors.append(f"spac radar read: {exc}")
+        conn.rollback()
+        spac_events = []
+
+    spac_accessions = [e["accession"] for e in spac_events if e.get("accession")]
+    event_company_by_acc = {
+        e["accession"]: e["company_name"]
+        for e in spac_events
+        if e.get("accession") and e.get("company_name")
+    }
+    spac_matches_by_ws: dict[UUID, list[dict[str, Any]]] = {}
+    spac_ciks: set[str] = set()
+    if spac_accessions:
+        for ws_id in dict.fromkeys(t.tenant_id or DATA_TENANT_ID for t in theses):
+            try:
+                raw_matches = spac_repo.latest_matches(conn, spac_accessions, tenant_id=ws_id)
+                enriched: list[dict[str, Any]] = []
+                for m in raw_matches:
+                    row = dict(m)
+                    if not row.get("company_name"):
+                        cname = event_company_by_acc.get(str(row.get("accession") or ""))
+                        if cname:
+                            row["company_name"] = cname
+                    enriched.append(row)
+                    cik_val = str(row.get("cik") or "")
+                    if cik_val:
+                        spac_ciks.add(cik_val)
+                spac_matches_by_ws[ws_id] = enriched
+            except Exception as exc:  # noqa: BLE001
+                result.errors.append(f"spac radar read {ws_id}: {exc}")
+                conn.rollback()
+                spac_matches_by_ws[ws_id] = []
+
+    sid_by_spac_cik = (
+        master.ids_for_ciks(conn, sorted(spac_ciks), tenant_id=DATA_TENANT_ID) if spac_ciks else {}
     )
     conn.rollback()
 
@@ -606,7 +705,7 @@ def run_gardener(
                 try:
                     for ev in events:
                         _record_lifecycle_fact(conn, sid, ev)
-                    _write_lifecycle_alert(
+                    wrote = _write_lifecycle_alert(
                         conn,
                         thesis_id=thesis.id,
                         tenant_id=ws_id,
@@ -614,7 +713,8 @@ def run_gardener(
                         signal=events[0],
                     )
                     conn.commit()
-                    result.lifecycle_alerts_written += 1
+                    if wrote:
+                        result.lifecycle_alerts_written += 1
                 except Exception as exc:  # noqa: BLE001
                     conn.rollback()
                     result.errors.append(f"lifecycle write {thesis.id}/{sid}: {exc}")
@@ -623,28 +723,31 @@ def run_gardener(
         if signal_term_strings:
             for sid in member_sids:
                 try:
-                    pair = _load_two_latest_annual_item1s(conn, sid)
+                    annual = _load_two_latest_annual_item1s(conn, sid)
                 except Exception:  # noqa: BLE001
                     conn.rollback()
                     break
-                if pair is None:
+                if annual is None:
                     continue
-                drop = detect_mention_drop(pair[0], pair[1], signal_term_strings)
+                prior_text, current_text, current_accession = annual
+                drop = detect_mention_drop(prior_text, current_text, signal_term_strings)
                 if drop is None:
                     continue
                 result.mention_drops_detected += 1
                 if apply:
                     try:
-                        _write_mention_drop_alert(
+                        wrote = _write_mention_drop_alert(
                             conn,
                             thesis_id=thesis.id,
                             tenant_id=ws_id,
                             security_id=sid,
                             drop=drop,
                             detected_date=asof,
+                            current_accession=current_accession or None,
                         )
                         conn.commit()
-                        result.mention_drops_written += 1
+                        if wrote:
+                            result.mention_drops_written += 1
                     except Exception as exc:  # noqa: BLE001
                         conn.rollback()
                         result.errors.append(f"mention_drop write {thesis.id}/{sid}: {exc}")
@@ -663,34 +766,11 @@ def run_gardener(
                     result.errors.append(f"entrant write {thesis.id}/{ent.security_id}: {exc}")
 
         # 4. Radar matches (Fund Launch Radar + SPAC Radar).
-        try:
-            spac_events = spac_repo.list_events(conn, days=days, tenant_id=DATA_TENANT_ID)
-            accessions = [e["accession"] for e in spac_events]
-            spac_matches = spac_repo.latest_matches(conn, accessions, tenant_id=ws_id)
-            spac_ciks = [str(m.get("cik") or "") for m in spac_matches if m.get("cik")]
-            sid_by_spac_cik = (
-                master.ids_for_ciks(conn, spac_ciks, tenant_id=DATA_TENANT_ID) if spac_ciks else {}
-            )
-        except Exception as exc:  # noqa: BLE001
-            result.errors.append(f"spac radar read {thesis.id}: {exc}")
-            conn.rollback()
-            spac_matches = []
-            sid_by_spac_cik = {}
-
-        card_input = fund_match.CardInput(
-            thesis_id=str(thesis.id),
-            name=thesis.name,
-            term_set=list(thesis.term_set or []),
-            companies=[
-                fund_match.CompanyRef(ticker=m.ticker, name=None, link=m.segment)
-                for m in thesis.basket
-            ],
-        )
         radar_signals = detect_radar_matches(
             thesis_id=thesis.id,
-            card_input=card_input,
+            card_input=card_inputs_by_id.get(thesis.id),
             fund_launches=recent_funds,
-            spac_matches=spac_matches,
+            spac_matches=spac_matches_by_ws.get(ws_id, ()),
             sid_by_cik=sid_by_spac_cik,
             sid_by_symbol=sid_by_symbol,
             existing_sids=existing_sids,

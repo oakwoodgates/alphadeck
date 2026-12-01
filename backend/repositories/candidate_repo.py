@@ -926,12 +926,28 @@ def clear_lifecycle_alert(
     candidate_id: UUID,
     workspace: UUID,
 ) -> ThesisCandidate | None:
-    """Dismiss a candidate's ``lifecycle_alert_json`` without changing its state."""
+    """Dismiss a candidate's ``lifecycle_alert_json`` without changing its state.
+
+    Marks any cached ``evidence_json->'lifecycle_alert'`` entry as ``dismissed: true`` so read
+    paths that fall back to ``evidence_json`` respect the dismissal while Gardener still sees
+    the ``(event_kind, accession)`` fingerprint and does not re-fire the same filing.
+    """
     with conn.cursor() as cur:
         cur.execute(
             """
             UPDATE thesis_candidate
-            SET lifecycle_alert_json = NULL, updated_at = now()
+            SET lifecycle_alert_json = NULL,
+                evidence_json = CASE
+                    WHEN COALESCE(evidence_json, '{}'::jsonb) ? 'lifecycle_alert'
+                        THEN jsonb_set(
+                            evidence_json,
+                            '{lifecycle_alert,dismissed}',
+                            'true'::jsonb,
+                            true
+                        )
+                    ELSE evidence_json
+                END,
+                updated_at = now()
             WHERE id = %s AND thesis_id = %s AND tenant_id = %s
             RETURNING *
             """,

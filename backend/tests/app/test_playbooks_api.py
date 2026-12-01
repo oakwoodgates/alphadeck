@@ -339,3 +339,65 @@ def test_playbook_trailing_returns_respects_split_view_scale(world):
     assert past_res["latest_price"] == pytest.approx(20.0)
     assert past_res["return_1w"] == 0.0
     assert past_res["return_1m"] == 0.0
+
+
+def test_playbook_purity_respects_bitemporal_known_at_gate(world):
+    from domain.market_time import known_at_for_asof
+
+    db = world["db"]
+    asof = world["asof"]
+    a = world["a"]
+    w_a = world["w_a"]
+    t1_id = world["t1_id"]
+    past_asof = asof - timedelta(days=10)
+
+    # Create a fresh synthetic security with a purity fact whose valid_from <= past_asof
+    # but whose recorded_at is AFTER known_at_for_asof(past_asof) (ratified later).
+    s_late = _security(db, "ZRBX")
+    t_hist = Thesis(
+        id=uuid.uuid4(),
+        tenant_id=w_a,
+        name="Test Card Purity Bitemporal",
+        narrative="Synthetic bitemporal purity test card.",
+        segments=[Segment(label="Core")],
+        basket=[BasketMember(ticker="ZRBX", role="member", security_id=s_late, segment="Core")],
+    )
+    thesis_repo.upsert(db, t_hist)
+    ingest_revenue_mix(
+        db,
+        s_late,
+        segment_label="Synthetic Segment",
+        mix_pct=85.0,
+        tenant_id=w_a,
+        source="10-k-segment",
+        source_ref="https://www.sec.gov/Archives/edgar/data/9990001/000999000126000001/",
+        event_date=past_asof - timedelta(days=30),
+        ratified_by="a@pb.test",
+        recorded_at=known_at_for_asof(past_asof) + timedelta(hours=2),
+    )
+    db.commit()
+
+    r_create = a.post(
+        "/playbooks",
+        json={
+            "name": "Test Bitemporal Playbook",
+            "cards": [
+                {"thesis_id": str(t_hist.id), "position": 0},
+                {"thesis_id": str(t1_id), "position": 1},
+            ],
+        },
+    )
+    assert r_create.status_code == 200, r_create.text
+    pb_id = r_create.json()["id"]
+
+    # Past asof BEFORE ratification: must NOT leak future-recorded purity.
+    r_past = a.get(f"/playbooks/{pb_id}", params={"asof": past_asof.isoformat()})
+    assert r_past.status_code == 200, r_past.text
+    past_by_ticker = {u["ticker"]: u for u in r_past.json()["universe"]}
+    assert past_by_ticker["ZRBX"]["confirmed_purity_pct"] is None
+
+    # Live asof AFTER ratification: purity IS visible.
+    r_live = a.get(f"/playbooks/{pb_id}")
+    assert r_live.status_code == 200, r_live.text
+    live_by_ticker = {u["ticker"]: u for u in r_live.json()["universe"]}
+    assert live_by_ticker["ZRBX"]["confirmed_purity_pct"] == 85.0
