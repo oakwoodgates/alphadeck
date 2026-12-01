@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { apiErrorText } from "../api/errorText";
@@ -265,7 +265,9 @@ function ValueBlock({
   fl: FlagProps;
 }) {
   const factType = v.fact_type as PlatformFactType;
-  const [form, setForm] = useState<CorrectInit | null>(null);
+  const formKey = useRef(0);
+  const [form, setForm] = useState<{ key: number; init: CorrectInit } | null>(null);
+  const openForm = (init: CorrectInit) => setForm({ key: ++formKey.current, init });
   const [dismissOpen, setDismissOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [approveNote, setApproveNote] = useState("");
@@ -309,7 +311,7 @@ function ValueBlock({
     });
   const correctAgain = (d: PlatformDecisionOut) => {
     const ver = versionOf(d);
-    if (ver) setForm(initFromValue(ver));
+    if (ver) openForm(initFromValue(ver));
   };
   const canCorrectAgain = (d: PlatformDecisionOut) => d.action === "correct" && versionOf(d) != null;
 
@@ -408,7 +410,7 @@ function ValueBlock({
                 {NO_VALUE_OFFERED_WORDS}
               </span>
             )}
-            <button type="button" className="adm-minibtn" disabled={busy} onClick={() => setForm(initFromCandidate(waiting))}>
+            <button type="button" className="adm-minibtn" disabled={busy} onClick={() => openForm(initFromCandidate(waiting))}>
               Fix…
             </button>
             <button type="button" className="adm-minibtn" disabled={busy} onClick={() => setDismissOpen((o) => !o)}>
@@ -465,8 +467,9 @@ function ValueBlock({
 
       {form && (
         <CorrectForm
+          key={form.key}
           factType={factType}
-          init={form}
+          init={form.init}
           busy={busy}
           onSave={(body) => m.correct.mutate({ securityId, body })}
           onCancel={() => setForm(null)}
@@ -479,7 +482,7 @@ function ValueBlock({
             type="button"
             className="adm-minibtn adm-ghost"
             disabled={busy}
-            onClick={() => setForm(value ? initFromValue(value) : blankInit)}
+            onClick={() => openForm(value ? initFromValue(value) : blankInit)}
           >
             Fix…
           </button>

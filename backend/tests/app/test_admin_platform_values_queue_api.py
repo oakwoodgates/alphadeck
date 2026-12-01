@@ -970,3 +970,54 @@ def test_an_aged_count_stays_listed_when_a_newer_version_was_undone(world, db):
     )
     steward.undo(db, fixed.decision_id, by="steward@example.test")
     assert _tickers(world, flag="past-age-limit") == ["OLD"]
+
+
+def test_an_aged_count_with_a_newer_waiting_shares_candidate_waits_from_the_older_aged_date(
+    world, db
+):
+    """When a company has BOTH an aged share count and a newer waiting shares candidate, the
+    ``shares_outstanding`` section's wait is ``min(aged.since, candidate.recorded_at)``, matching
+    ``section=all`` and preserving oldest-first order under ``flag=past-age-limit&sort=waiting``."""
+    asof = world["asof"]
+    both = _company(db, "TST1")
+    only = _company(db, "TST2")
+    _card(world, db, "a", [(both, "Fuel"), (only, "Fuel")])
+    # TST1 passed the 548-day limit 11 days ago (valid_from = asof - 560 -> since = asof - 11d)
+    # TST2 passed the 548-day limit 3 days ago (valid_from = asof - 552 -> since = asof - 3d)
+    _value(db, both, asof - timedelta(days=560))
+    _value(db, only, asof - timedelta(days=552))
+    # TST1 also has a newer waiting shares candidate recorded today
+    _flag(db, both, asof - timedelta(days=5), flags=("no-current-sec-count",))
+
+    want_both_since = (asof - timedelta(days=11)).isoformat()
+    all_rows = {i["ticker"]: i for i in _body(world, section="all")["items"]}
+    shares_rows = {i["ticker"]: i for i in _body(world, section="shares_outstanding")["items"]}
+    assert shares_rows["TST1"]["waiting_since"].startswith(want_both_since)
+    assert shares_rows["TST1"]["waiting_since"] == all_rows["TST1"]["waiting_since"]
+
+    # Unfiltered shares_outstanding sorted by waiting: TST1 (11d) waited longer than TST2 (3d)
+    assert _tickers(world, section="shares_outstanding", sort="waiting", order="desc") == [
+        "TST1",
+        "TST2",
+    ]
+    assert _tickers(world, section="shares_outstanding", sort="waiting", order="asc") == [
+        "TST2",
+        "TST1",
+    ]
+    # Filtered to past-age-limit and sorted by waiting: TST1 still sorts ahead of TST2
+    paged = _body(
+        world,
+        section="shares_outstanding",
+        flag="past-age-limit",
+        sort="waiting",
+        order="desc",
+    )
+    assert [i["ticker"] for i in paged["items"]] == ["TST1", "TST2"]
+    assert paged["items"][0]["waiting_since"].startswith(want_both_since)
+    assert _tickers(
+        world,
+        section="shares_outstanding",
+        flag="past-age-limit",
+        sort="waiting",
+        order="asc",
+    ) == ["TST2", "TST1"]

@@ -1121,8 +1121,12 @@ def _section_waiting_since(row: _QueueRow, section: QueueSection) -> datetime:
         assert row.open_flags is not None
         return row.open_flags.oldest_opened_at
     (item,) = _section_items(row, section)
-    if item is None and section == "shares_outstanding" and row.aged is not None:
-        return row.aged.since
+    if section == "shares_outstanding":
+        since = [item.candidate["recorded_at"]] if item is not None else []
+        if row.aged is not None:
+            since.append(row.aged.since)
+        assert since
+        return min(since)
     assert item is not None
     return item.candidate["recorded_at"]
 
@@ -1481,7 +1485,7 @@ def _work_item(conn: psycopg.Connection, sec: Security, cik: str, kind: str) -> 
         extraction_repo.periodic_filings(conn, [security_id]).get(security_id, [])
     )
     attempts = [
-        extraction.AttemptRow(a["status"], a["inputs_key"], a["recorded_at"])
+        extraction.AttemptRow(a["status"], a["inputs_key"], a["recorded_at"], a["run_kind"])
         for a in extraction_repo.latest_attempts(
             conn, [security_id], per_company=_GATE_ATTEMPTS
         ).get(security_id, [])

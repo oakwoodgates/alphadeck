@@ -295,7 +295,7 @@ def aged_share_counts(
 
     day = asof or market_today()
     limit = DEFAULT_EXTRACTOR_CONFIG.shares_max_age_days if limit_days is None else limit_days
-    ids = repo.share_counts_dated_before(conn, day - timedelta(days=limit))
+    ids = repo.share_counts_dated_before(conn, day - timedelta(days=limit), asof=day)
     out: dict[UUID, AgedValue] = {}
     for sid, st in read_states(conn, ids, "shares_outstanding", asof=day).items():
         shown = st.meter_value

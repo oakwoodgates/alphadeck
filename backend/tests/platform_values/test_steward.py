@@ -446,6 +446,43 @@ def test_approve_carries_the_candidates_exact_fraction(db):
     assert _stored_ads(db, out.fact_id) == (None, "known", Decimal("0.1"), None)
 
 
+@pytest.mark.parametrize(
+    "ads_cols",
+    [
+        {"ads_ratio_status": "known"},  # known with no ratio
+        {"ads_ratio_status": "terminated"},  # terminated with no ads_ratio_changes_on
+        {"ads_ratio_status": "unread", "ads_ratio_changes_on": D2},  # unread with a change date
+        {"ads_ratio_status": "known", "ads_shares_per_ads": Decimal("0")},  # non-positive ratio
+        {"ads_ratio_status": "known", "ads_shares_per_ads": Decimal("-2")},  # negative ratio
+        {"ads_ratio": 5, "ads_ratio_status": "unread"},  # unread with a ratio
+        {"ads_ratio": 5},  # ratio with no status
+        {
+            "ads_ratio_status": "terminated",
+            "ads_ratio_changes_on": D2,
+            "ads_shares_per_ads": Decimal("1"),
+        },  # terminated with a ratio
+    ],
+)
+def test_approve_refuses_a_bad_ads_pairing(db, ads_cols):
+    sid = _company(db)
+    cid = _flag(db, sid, shares=1_000_000, **ads_cols)
+    before = _counts(db)
+    with pytest.raises(PlatformValueInvalid) as exc:
+        steward.approve(db, cid, by=STEWARD)
+    assert exc.value.kind == "bad_ads"
+    assert _counts(db) == before
+
+
+def test_approve_checks_missing_shares_before_ads_validation(db):
+    sid = _company(db)
+    cid = _flag(db, sid, shares=None, ads_ratio_status="known")
+    before = _counts(db)
+    with pytest.raises(PlatformValueInvalid) as exc:
+        steward.approve(db, cid, by=STEWARD)
+    assert exc.value.kind == "no_value"
+    assert _counts(db) == before
+
+
 def test_correct_cash_burn(db):
     sid = _company(db)
     out = steward.correct(

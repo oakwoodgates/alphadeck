@@ -392,3 +392,54 @@ describe("SharedValues — runway does not apply (V2 C1)", () => {
     expect(screen.queryByTestId("sv-runway-na")).toBeNull();
   });
 });
+
+describe("SharedValues — switching companies resets block state", () => {
+  const SID2 = "00000000-0000-0000-0000-0000000000b2";
+
+  it("closes the Flag form, clears any draft note and error, and collapses passages when securityId changes", async () => {
+    const user = userEvent.setup();
+    set(sharesFromFiling(), cashAwaiting());
+    h.raiseState = { isPending: false, isError: true, error: { detail: "First company refusal." } };
+    const { rerender } = renderBlock();
+
+    // Open Flag form on shares, type a draft note, confirm refusal error is visible
+    await user.click(within(shares()).getByRole("button", { name: "Flag" }));
+    await user.type(within(shares()).getByPlaceholderText("What looks wrong? (optional)"), "stale draft note");
+    expect(within(shares()).getByText("First company refusal.")).toBeInTheDocument();
+
+    // Open the filing passage on awaiting cash
+    await user.click(within(cash()).getByRole("button", { name: "Show the filing passage" }));
+    expect(within(cash()).getByText(/Cash and short-term investments 69,343/)).toBeInTheDocument();
+
+    const sharesElBefore = shares();
+    const cashElBefore = cash();
+
+    // Switch to a second company without unmounting SharedValues
+    h.company.data = company(sharesFromFiling(), cashAwaiting(), {
+      security_id: SID2,
+      ticker: "TST2",
+      name: "Test Two Corp",
+    });
+    h.raiseState = { isPending: false, isError: false, error: null };
+    rerender(
+      <MemoryRouter>
+        <ClockProvider value={clock("2026-11-17")}>
+          <MeProvider value={me("user")}>
+            <SharedValues securityId={SID2} asof="2026-11-17" />
+          </MeProvider>
+        </ClockProvider>
+      </MemoryRouter>,
+    );
+
+    // ValueBlock and FlagControl remounted cleanly for the new securityId
+    expect(shares()).not.toBe(sharesElBefore);
+    expect(cash()).not.toBe(cashElBefore);
+    expect(within(shares()).queryByPlaceholderText("What looks wrong? (optional)")).not.toBeInTheDocument();
+    expect(within(shares()).queryByText("First company refusal.")).not.toBeInTheDocument();
+    expect(within(cash()).queryByText(/Cash and short-term investments 69,343/)).not.toBeInTheDocument();
+
+    // Opening Flag on the second company starts with a blank input
+    await user.click(within(shares()).getByRole("button", { name: "Flag" }));
+    expect(within(shares()).getByPlaceholderText("What looks wrong? (optional)")).toHaveValue("");
+  });
+});

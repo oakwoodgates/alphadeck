@@ -370,17 +370,30 @@ def stored_source_refs(
     return {r["source_ref"] for r in _all(conn, query, (DATA_TENANT_ID, security_id))}
 
 
-def share_counts_dated_before(conn: psycopg.Connection, cutoff: date) -> list[UUID]:
-    """The companies whose NEWEST active stored share-count row (data tenant, excluding set-aside / undone versions)
-    is dated before ``cutoff``: the ones whose shown count may be past the age limit (steward W3). A prefilter only:
-    the caller reads the value shown (``platform_values.state``) and judges its own date. One query.
+def share_counts_dated_before(
+    conn: psycopg.Connection, cutoff: date, *, asof: date | None = None
+) -> list[UUID]:
+    """The companies whose NEWEST active stored share-count row (data tenant, excluding set-aside / undone versions,
+    and on or before ``asof`` when given) is dated before ``cutoff``: the ones whose shown count may be past the age
+    limit (steward W3). A prefilter only: the caller reads the value shown (``platform_values.state``) and judges its
+    own date. One query.
     """
-    query = sql.SQL(
-        "SELECT security_id FROM fact_shares_outstanding "
-        "WHERE tenant_id = %s AND id NOT IN ({aside}) "
-        "GROUP BY security_id HAVING max(valid_from) < %s ORDER BY security_id"
-    ).format(aside=sql.SQL(active_ids_sql("fact_shares_outstanding")))
-    rows = _all(conn, query, (DATA_TENANT_ID, cutoff))
+    aside = sql.SQL(active_ids_sql("fact_shares_outstanding"))
+    if asof is None:
+        query = sql.SQL(
+            "SELECT security_id FROM fact_shares_outstanding "
+            "WHERE tenant_id = %s AND id NOT IN ({aside}) "
+            "GROUP BY security_id HAVING max(valid_from) < %s ORDER BY security_id"
+        ).format(aside=aside)
+        params: tuple[Any, ...] = (DATA_TENANT_ID, cutoff)
+    else:
+        query = sql.SQL(
+            "SELECT security_id FROM fact_shares_outstanding "
+            "WHERE tenant_id = %s AND valid_from <= %s AND id NOT IN ({aside}) "
+            "GROUP BY security_id HAVING max(valid_from) < %s ORDER BY security_id"
+        ).format(aside=aside)
+        params = (DATA_TENANT_ID, asof, cutoff)
+    rows = _all(conn, query, params)
     return [r["security_id"] for r in rows]
 
 

@@ -66,8 +66,14 @@ export function SharedValues({ securityId, asof }: { securityId: string; asof?: 
       )}
       {data && (
         <>
-          <ValueBlock value={data.shares} securityId={securityId} canFlag={!steward} />
           <ValueBlock
+            key={`${securityId}:${data.shares.fact_type}`}
+            value={data.shares}
+            securityId={securityId}
+            canFlag={!steward}
+          />
+          <ValueBlock
+            key={`${securityId}:${data.cash_burn.fact_type}`}
             value={data.cash_burn}
             securityId={securityId}
             canFlag={!steward}

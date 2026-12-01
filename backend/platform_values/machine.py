@@ -51,6 +51,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
@@ -203,6 +204,22 @@ def plan(
     return _Planned(fact_type, kind, fact, None, accession, accepted, annual_note)
 
 
+def _ads_ratio_columns(f: ExtractedFact) -> tuple[int | None, Decimal | None]:
+    """Normalize ``(ads_ratio, ads_shares_per_ads)`` symmetrically via ``ads.storage`` (matching
+    ``ingest_shares_outstanding``): a fact supplying either column writes both consistently."""
+    if (
+        f.ads_ratio is not None
+        and f.ads_shares_per_ads is not None
+        and ads.ratio_of({"ads_ratio": f.ads_ratio})
+        != ads.ratio_of({"ads_shares_per_ads": f.ads_shares_per_ads})
+    ):
+        raise ValueError(
+            f"ads_ratio {f.ads_ratio} and ads_shares_per_ads {f.ads_shares_per_ads} disagree"
+        )
+    raw = f.ads_shares_per_ads if f.ads_shares_per_ads is not None else f.ads_ratio
+    return ads.storage(raw)
+
+
 def _candidate_columns(p: _Planned, outcome: str, extra_flags: tuple[str, ...] = ()) -> dict:
     if p.fact is None:
         return {"outcome": outcome, "reason": p.reason}
@@ -220,11 +237,12 @@ def _candidate_columns(p: _Planned, outcome: str, extra_flags: tuple[str, ...] =
         "filing_accepted": p.filing_accepted,
     }
     if p.fact_type == "shares_outstanding":
+        whole, exact = _ads_ratio_columns(f)
         cols.update(
             shares=f.value,
-            ads_ratio=f.ads_ratio,
+            ads_ratio=whole,
             ads_ratio_status=f.ads_ratio_status,
-            ads_shares_per_ads=ads.storage(f.ads_shares_per_ads)[1],
+            ads_shares_per_ads=exact,
             ads_ratio_changes_on=f.ads_ratio_changes_on,
         )
     else:
@@ -311,13 +329,14 @@ def _apply(conn: psycopg.Connection, security_id: UUID, p: _Planned) -> UUID:
         tenant_id=DATA_TENANT_ID,  # platform data (V2): one value for every workspace
     )
     if p.fact_type == "shares_outstanding":
+        whole, exact = _ads_ratio_columns(f)
         return ingest_shares_outstanding(
             conn,
             security_id,
             shares=f.value,  # the extractor's own parse
-            ads_ratio=f.ads_ratio,
+            ads_ratio=whole,
             ads_ratio_status=f.ads_ratio_status,
-            ads_shares_per_ads=ads.storage(f.ads_shares_per_ads)[1],
+            ads_shares_per_ads=exact,
             ads_ratio_changes_on=f.ads_ratio_changes_on,
             filing_accession=p.filing_accession,
             filing_accepted=p.filing_accepted,
