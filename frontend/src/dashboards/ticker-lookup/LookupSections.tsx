@@ -83,6 +83,7 @@ import {
   paneLayout,
   paneLegend,
   numberRows,
+  rowChanged,
   rowLabels,
   sameAverageNote,
   snapEventDate,
@@ -777,19 +778,37 @@ export function ChartPanel({
   );
   const indQ = useTickerLookupIndicators(asof, securityId, cur.tf, specs, POINTS[cur.tf]);
   const fresh = indQ.data && indQ.data.security_id === securityId ? indQ.data : undefined;
-  // The last read that came back, for this company and timeframe: what stays on screen when the route refuses the
-  // next numbers (a 422 with a sentence). Any other failure is the chart's own error, as before.
-  const good = useRef<{ sid: string | null; tf: Timeframe; read: TickerLookupIndicatorsOut } | null>(null);
-  if (fresh) good.current = { sid: securityId, tf: fresh.timeframe, read: fresh };
+  // The last read that came back, for this company, as-of and timeframe: what stays on screen when the route refuses
+  // the next numbers (a 422 with a sentence). Any other failure is the chart's own error, as before.
+  const good = useRef<{ sid: string | null; asof: string; tf: Timeframe; read: TickerLookupIndicatorsOut } | null>(null);
+  if (fresh) good.current = { sid: securityId, asof: fresh.asof, tf: fresh.timeframe, read: fresh };
   const refusal = indQ.error ? apiErrorText(indQ.error) : null;
-  const held = good.current && good.current.sid === securityId && good.current.tf === cur.tf ? good.current.read : undefined;
+  const held =
+    good.current && good.current.sid === securityId && good.current.asof === asof && good.current.tf === cur.tf
+      ? good.current.read
+      : undefined;
   const ind = fresh ?? (refusal != null ? held : undefined);
+  const rows = useMemo(() => numberRows(catalog?.indicators, onSet), [catalog, onSet]);
+  const refusedRows = useMemo(() => (refusal != null ? unreadRows(rows, cur.nums, held) : []), [refusal, rows, cur.nums, held]);
   // Functional updates, so two changes in one tick both land; each starts from the default look on a new company.
   const update = (next: (s: IndicatorSel) => IndicatorSel) =>
     setSel((s) => next(s.sid === securityId ? s : { sid: securityId, tf: "daily", on: NO_TOGGLES, nums: NO_NUMS }));
   const toggle = (name: ToggleName) =>
-    update((s) => ({ ...s, on: s.on.includes(name) ? s.on.filter((n) => n !== name) : [...s.on, name] }));
-  const setTf = (tf: Timeframe) => update((s) => ({ ...s, tf }));
+    update((s) => {
+      if (!s.on.includes(name)) return { ...s, on: [...s.on, name] };
+      const on = s.on.filter((n) => n !== name);
+      if (!refusedRows.includes(name)) return { ...s, on };
+      const rest = { ...s.nums };
+      delete rest[name];
+      return { ...s, on, nums: rest };
+    });
+  const setTf = (tf: Timeframe) =>
+    update((s) => {
+      if (refusal == null || refusedRows.length === 0) return { ...s, tf };
+      const rest = { ...s.nums };
+      for (const k of refusedRows) delete rest[k];
+      return { ...s, tf, nums: rest };
+    });
   const applyNums = (key: string, values: readonly number[]) => update((s) => ({ ...s, nums: { ...s.nums, [key]: values } }));
   const resetNums = (key: string) =>
     update((s) => {
@@ -797,8 +816,6 @@ export function ChartPanel({
       delete rest[key];
       return { ...s, nums: rest };
     });
-  const rows = useMemo(() => numberRows(catalog?.indicators, onSet), [catalog, onSet]);
-  const refusedRows = useMemo(() => (refusal != null ? unreadRows(rows, cur.nums, held) : []), [refusal, rows, cur.nums, held]);
   const chipLabel = useMemo(() => (catalog ? chipLabels(catalog.indicators, onSet, ind) : undefined), [catalog, onSet, ind]);
   const rowLabel = useMemo(() => rowLabels(rows, cur.nums, ind, refusedRows), [rows, cur.nums, ind, refusedRows]);
 
@@ -843,10 +860,10 @@ export function ChartPanel({
   const hasSpark = Boolean(
     spark && spark.dates.length >= 2 && (spark.stock.some((v) => v != null) || spark.iwm.some((v) => v != null)),
   );
-  // Default to Price & events when bars are loaded or loading; fall back to vs IWM if only sparkline exists.
-  const showEvents = mode === "events" && (hasBars || indLoading || !hasSpark);
+  // Default to Price & events when bars are loaded, loading, or errored/refused; fall back to vs IWM if only sparkline exists.
+  const showEvents = mode === "events" && (hasBars || indLoading || indError || refusal != null || !hasSpark);
   // A control renders only when it changes what the chart shows: with bars on screen, or to undo a choice.
-  const changed = cur.tf !== "daily" || cur.on.length > 0 || Object.keys(cur.nums).length > 0;
+  const changed = cur.tf !== "daily" || cur.on.length > 0 || rows.some((r) => rowChanged(r, cur.nums));
   const showControls = showEvents && catalog != null && (hasBars || indLoading || changed);
 
   if (!hasBars && !indLoading && !indError && !hasSpark && !changed) return null;

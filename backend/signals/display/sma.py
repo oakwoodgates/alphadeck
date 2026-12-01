@@ -171,7 +171,7 @@ def _pct_metric(
 
 def compute(bars: list[dict[str, Any]], asof: date) -> DisplaySignal | None:
     """Pure SMA position/flips over ascending EOD bars (last bar = the latest bar knowable at asof)."""
-    bars = [b for b in bars if b.get("close") is not None]
+    bars = [b for b in bars if b["d"] <= asof and b.get("close") is not None]
     if not bars:
         return None
     closes = [float(b["close"]) for b in bars]

@@ -283,7 +283,7 @@ CATALOG: dict[str, Indicator] = {i.name: i for i in (SMA, EMA, RSI, ATR, MACD, B
 # --- parsing -------------------------------------------------------------------------------------------
 
 _SPEC_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(\s*(.*?)\s*\))?\s*$")
-_INT_RE = re.compile(r"^[+-]?\d+$")
+_INT_RE = re.compile(r"^[+-]?\d+(?:\.0+)?$")
 
 
 def parse_spec(text: str) -> BoundSpec:
@@ -333,11 +333,9 @@ def bind(name: str, **params: float) -> BoundSpec:
 def _parse_number(indicator: Indicator, param: Param, text: str) -> float:
     where = f"{indicator.label} {param.label} must be {param.describe_range()}"
     if param.integer:
-        if text.endswith(".0"):
-            text = text[:-2]
-        if not _INT_RE.match(text):
+        if not _INT_RE.fullmatch(text):
             raise SpecError(f"{where}; got {text!r}")
-        value: float = int(text)
+        value: float = int(text.split(".", 1)[0])
     else:
         try:
             value = float(text)

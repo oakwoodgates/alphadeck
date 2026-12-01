@@ -97,6 +97,26 @@ def test_a_thin_tape_is_an_honest_gap():
     assert sig.events == []
 
 
+def test_last_bar_na_notes_match_full_series_for_flat_and_missing_close():
+    from indicators.serve import serve
+
+    flat_bars = _bars([100.0] * 120)
+    flat_sig = rsi.compute(flat_bars, _ASOF)
+    flat_expected = serve(flat_bars, [rsi._SPEC], points=1, asof=_ASOF).lines[0].notes[0]
+    assert _by_key(flat_sig)["rsi"].value is None
+    assert _by_key(flat_sig)["rsi"].note == flat_expected
+    assert "undefined on its window" in flat_expected
+
+    gapped_closes: list[float | None] = [100.0 + (i % 5) for i in range(120)]
+    gapped_closes[-10] = None
+    gapped_bars = _bars(gapped_closes)
+    gapped_sig = rsi.compute(gapped_bars, _ASOF)
+    gapped_expected = serve(gapped_bars, [rsi._SPEC], points=1, asof=_ASOF).lines[0].notes[0]
+    assert _by_key(gapped_sig)["rsi"].value is None
+    assert _by_key(gapped_sig)["rsi"].note == gapped_expected
+    assert gapped_expected.startswith(f"n/a: no close on {gapped_bars[-10]['d'].isoformat()}")
+
+
 def test_no_bars_returns_none():
     assert rsi.compute([], _ASOF) is None
     assert rsi.compute(_bars([None, None]), _ASOF) is None

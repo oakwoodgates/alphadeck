@@ -221,6 +221,25 @@ describe("finePrint, the warm-up notes", () => {
     expect(finePrint(read, null)).toEqual(["RSI(14): n/a: 1/96 bars at 2026-10-01", SCALE]); // ALL
   });
 
+  it("keeps mid-chart missing-input and undefined notes when a blank falls inside the visible range, while dropping an earlier warm-up note", () => {
+    // DAILY_BARS: 2026-10-01 (null warm-up), 10-23 (first value, left of view), 10-27 (null mid-chart gap), 10-28 (now shown)
+    const gapNote = "n/a: no high, low on 2026-10-27; every value whose 14-bar window holds it is blank (through 2026-10-27)";
+    const undefNote = "n/a on 1 bar(s), the last 2026-10-27: the value is undefined on its window (no change across it, or a close at or below 0)";
+    const warmupNote = "n/a: 1/96 bars at 2026-10-01; the first full window ends 2026-10-23";
+    const read = READ([
+      line({ spec: "rsi(14)", key: "rsi", label: "RSI(14)", values: [null, 41, null, 43], notes: [warmupNote, undefNote] }),
+      line({ spec: "bollinger(20,2)", key: "upper", label: "Bollinger(20,2) upper", values: [null, 15, null, 16], notes: [warmupNote, gapNote] }),
+    ]);
+    // 10-27 is blank in view: warm-up note is dropped, gap and undefined notes are kept
+    expect(finePrint(read, { from: "2026-10-27", to: "2026-10-28" })).toEqual([
+      `RSI(14): ${undefNote}`,
+      `Bollinger(20,2): ${gapNote}`,
+      SCALE,
+    ]);
+    // when the visible range starts at 10-28 (no blank in view), neither note prints
+    expect(finePrint(read, { from: "2026-10-28", to: "2026-10-28" })).toEqual([SCALE]);
+  });
+
   it("collapses a spec's lines with one note into one row, listing the line names when not all share it", () => {
     const read = READ([
       line({ spec: "macd(12,26,9)", key: "macd", label: "MACD(12,26,9)", values: [null, 1, 2, 3], notes: ["n/a: 26/139 bars"] }),

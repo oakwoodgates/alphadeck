@@ -70,7 +70,7 @@ def compute(bars: list[dict[str, Any]], asof: date) -> DisplaySignal | None:
     note = None
     if value is None:
         # The kernel's own note for the last bar alone ("n/a: k/L bars" on a thin tape).
-        last = serve(bars, [_SPEC], points=1, asof=asof).lines[0].notes
+        last = serve(bars[-WINDOW_BARS:], [_SPEC], points=1, asof=asof).lines[0].notes
         note = last[0] if last else "n/a"
     metrics = [
         DisplayMetric(

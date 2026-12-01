@@ -227,7 +227,7 @@ def _walk(
                         f"{rel.left_name} crossed {word} {rel.right_name}",
                     )
                 )
-    if sides and sides[-1] is not None and effective in rel.states:
+    if sides and sides[-1] in rel.states:
         word = "above" if effective > 0 else "below"
         states.append(
             State(

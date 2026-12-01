@@ -351,6 +351,9 @@ def test_rounding_happens_once_with_catalog_decimals():
 def test_parse_spec_defaults_and_numbers():
     assert parse_spec("rsi").key == "rsi(14)"
     assert parse_spec(" RSI ( 21 ) ").key == "rsi(21)"
+    assert parse_spec("sma(50.0)").key == "sma(50)"
+    assert parse_spec("sma(50.00)").key == "sma(50)"
+    assert parse_spec("sma(50.000)").key == "sma(50)"
     assert parse_spec("macd()").params == {"fast": 12, "slow": 26, "signal": 9}
     assert parse_spec("macd(8)").key == "macd(8,26,9)"
     assert parse_spec("bollinger(20,2.5)").label == "Bollinger(20,2.5)"
@@ -364,6 +367,9 @@ def test_parse_spec_defaults_and_numbers():
         ("rsi(1)", "whole number from 2 to 50"),
         ("rsi(51)", "whole number from 2 to 50"),
         ("rsi(14.5)", "whole number from 2 to 50"),
+        ("sma(50.)", "whole number from 2 to 400"),
+        ("sma(50.5)", "whole number from 2 to 400"),
+        ("sma(.0)", "whole number from 2 to 400"),
         ("bollinger(20,9)", "number from 0.5 to 4"),
         ("bollinger(20,nan)", "number from 0.5 to 4"),
         ("macd(30,20)", "fast period must be less than its slow period"),
@@ -456,4 +462,69 @@ def test_no_crossing_is_stated_across_a_gap():
     assert events == []
     assert [(s.label, s.since, s.since_open_ended) for s in states] == [
         ("X below 0", dates[3], True)
+    ]
+
+
+def test_no_state_when_last_bar_is_equal_and_touch_and_return_keeps_semantics():
+    from indicators.serve import Event, State, _Relation, _walk
+
+    dates = [date(2026, 1, 5) + timedelta(days=i) for i in range(4)]
+
+    # Last bar lands on exact equality (side == 0): no "below" state emitted.
+    events: list[Event] = []
+    states: list[State] = []
+    _walk(
+        _Relation("rsi(14)", "rsi", [28.0, 30.0], [30.0, 30.0], "RSI(14)", "30", (-1,)),
+        dates[:2],
+        0,
+        events,
+        states,
+    )
+    assert events == []
+    assert states == []
+
+    # Touch-and-return: below -> equal -> below is not a crossing, and keeps the run's original start.
+    events, states = [], []
+    _walk(
+        _Relation("rsi(14)", "rsi", [28.0, 30.0, 29.0], [30.0, 30.0, 30.0], "RSI(14)", "30", (-1,)),
+        dates[:3],
+        0,
+        events,
+        states,
+    )
+    assert events == []
+    assert [(s.label, s.since, s.since_open_ended) for s in states] == [
+        ("RSI(14) below 30", dates[0], True)
+    ]
+
+    # Crossing through an equal bar stamps the first bar on the far side.
+    events, states = [], []
+    _walk(
+        _Relation("x", "x", [-1.0, 0.0, 1.0], [0.0, 0.0, 0.0], "X", "0", (1, -1)),
+        dates[:3],
+        0,
+        events,
+        states,
+    )
+    assert [(e.d, e.label) for e in events] == [(dates[2], "X crossed above 0")]
+    assert [(s.label, s.since, s.since_open_ended) for s in states] == [
+        ("X above 0", dates[2], False)
+    ]
+
+    # End-to-end serve(): Close > SMA(2) on bar 1 (12 > 11), then Close == SMA(2) on bar 2 (12 == 12).
+    bars = [
+        {"d": dates[i], "open": c, "high": c, "low": c, "close": c, "volume": 1}
+        for i, c in enumerate([10.0, 12.0, 12.0])
+    ]
+    at_equal = serve(bars, [parse_spec("sma(2)")], points=3, asof=dates[2])
+    assert at_equal.lines[0].values == [None, 11.0, 12.0]
+    assert at_equal.states == []
+    # Next bar moves back above (14 > 13): touch-and-return, no crossing, original run preserved.
+    bars.append(
+        {"d": dates[3], "open": 14.0, "high": 14.0, "low": 14.0, "close": 14.0, "volume": 1}
+    )
+    returned = serve(bars, [parse_spec("sma(2)")], points=4, asof=dates[3])
+    assert returned.events == []
+    assert [(s.label, s.since, s.since_open_ended) for s in returned.states] == [
+        ("Close above SMA(2)", dates[1], True)
     ]

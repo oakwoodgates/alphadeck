@@ -158,3 +158,18 @@ def test_compute_is_pure_of_now():
     a = sma.compute(bars, _ASOF)
     b = sma.compute(bars, _ASOF)
     assert a.model_dump() == b.model_dump()
+
+
+def test_bars_after_asof_are_ignored():
+    bars = _bars([float(i) for i in range(1, 261)])
+    asof = bars[-1]["d"]
+    future = [{"d": asof + timedelta(days=i + 1), "close": 1.0} for i in range(30)]
+    assert sma.compute(bars + future, asof).model_dump() == sma.compute(bars, asof).model_dump()
+
+    cut = 220
+    earlier = bars[cut]["d"]
+    assert (
+        sma.compute(bars, earlier).model_dump()
+        == sma.compute(bars[: cut + 1], earlier).model_dump()
+    )
+    assert sma.compute(future, asof) is None
