@@ -100,6 +100,7 @@ def get_slack_webhook(
 ) -> SlackWebhookOut:
     """Whether I have a Slack webhook set, and when I last saved it. The URL is never returned (it is a
     credential)."""
+    _refuse_system(user)
     meta = user_meta_repo.get(conn, user.id)
     conn.commit()  # end the read transaction
     if meta is None or meta.slack_webhook_url is None:

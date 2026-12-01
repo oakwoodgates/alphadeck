@@ -1089,7 +1089,262 @@ def test_a_huge_authorize_post_is_413(ow):
 # --- 11. the gate: tests/app/test_auth_gate.py lists the five AS routes and the two consent routes ------------
 
 
-# --- 12. no tenant under app/oauth ----------------------------------------------------------------------------
+# --- 12. regression tests for demotion, scope narrowing, disabled code exchange, expiry & redirect hygiene ----
+
+
+def test_demoting_a_steward_strips_steward_immediately_and_on_refresh(ow):
+    from mcp.shared.exceptions import MCPError
+
+    t = ow.connect("s", client_id=CLAUDE, redirect_uri=CLAUDE_CALLBACK, scope="read steward")
+    assert t["scope"] == "read steward"
+    me_before = ow.api("GET", "/auth/me", t["access_token"]).json()
+    assert me_before["role"] == "super_admin"
+    assert me_before["token"]["scopes"] == ["read", "steward"]
+
+    # Promote another user so s is not the last super admin, then demote s.
+    auth.set_role(ow.db, ow.users["a"], "super_admin")
+    auth.set_role(ow.db, ow.users["s"], "user")
+    ow.db.commit()
+
+    # Existing access token immediately loses steward at /auth/me, the API gate, and /mcp.
+    me_after = ow.api("GET", "/auth/me", t["access_token"]).json()
+    assert (me_after["role"], me_after["account_role"]) == ("user", "user")
+    assert me_after["token"]["scopes"] == ["read"]
+    assert ow.api("GET", "/admin/status", t["access_token"]).status_code == 403
+
+    async def inspect_mcp(session, init):
+        tools = {x.name for x in (await session.list_tools()).tools}
+        prompts = {p.name for p in (await session.list_prompts()).prompts}
+        tool_call = await session.call_tool("get_splits", {})
+        recipe_call = await session.call_tool("get_recipe", {"name": "splits-review"})
+        recipe_index = await session.call_tool("get_recipe", {})
+        try:
+            await session.get_prompt("splits-review", {})
+            prompt_err = None
+        except MCPError as exc:
+            prompt_err = exc
+        return tools, prompts, tool_call, recipe_call, recipe_index, prompt_err
+
+    tools, prompts, tool_call, recipe_call, recipe_index, prompt_err = ow.mcp(
+        t["access_token"], inspect_mcp
+    )
+    assert tools == TOOLS and len(tools) == 19
+    assert "splits-review" not in prompts and len(prompts) == 7
+    assert tool_call.is_error and json.loads(tool_call.content[0].text)["code"] == "forbidden"
+    assert recipe_call.is_error and json.loads(recipe_call.content[0].text)["code"] == "forbidden"
+    assert "splits-review" not in {r["name"] for r in recipe_index.structured_content["recipes"]}
+    assert prompt_err is not None and "steward scope" in prompt_err.error.message
+
+    # Refreshing explicitly for steward is rejected; default refresh succeeds with read only.
+    explicit = ow.token(
+        grant_type="refresh_token",
+        refresh_token=t["refresh_token"],
+        client_id=CLAUDE,
+        scope="read steward",
+    )
+    assert explicit.status_code == 400 and explicit.json()["error"] == "invalid_scope"
+
+    refreshed = ow.token(
+        grant_type="refresh_token",
+        refresh_token=t["refresh_token"],
+        client_id=CLAUDE,
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    n = refreshed.json()
+    assert n["scope"] == "read"
+    with ow.db.cursor() as cur:
+        cur.execute(
+            "SELECT scopes FROM oauth_refresh_token WHERE token_hash = %s",
+            (store.hash_secret(n["refresh_token"]),),
+        )
+        assert cur.fetchone()["scopes"] == ["read"]
+
+    # Even if s is re-promoted later, the rotated refresh token's capped scopes cannot reclaim steward.
+    auth.set_role(ow.db, ow.users["s"], "super_admin")
+    ow.db.commit()
+    reclaim = ow.token(
+        grant_type="refresh_token",
+        refresh_token=n["refresh_token"],
+        client_id=CLAUDE,
+        scope="read steward",
+    )
+    assert reclaim.status_code == 400 and reclaim.json()["error"] == "invalid_scope"
+
+
+def test_reconsent_narrowing_scopes_revokes_overscoped_access_and_caps_refresh_without_replay(ow):
+    t1 = ow.connect("s", client_id=CLAUDE, redirect_uri=CLAUDE_CALLBACK, scope="read steward")
+    assert t1["scope"] == "read steward"
+    assert ow.api("GET", "/admin/status", t1["access_token"]).status_code == 200
+
+    # Re-consent to the same client with read only.
+    t2 = ow.connect("s", client_id=CLAUDE, redirect_uri=CLAUDE_CALLBACK, scope="read")
+    assert t2["scope"] == "read"
+
+    # The old steward-scoped access token is revoked immediately; the new read token works as read only.
+    assert ow.mcp_status(t1["access_token"]) == 401
+    assert ow.api("GET", "/auth/me", t1["access_token"]).status_code == 401
+    assert ow.mcp_status(t2["access_token"]) == 200
+    assert ow.api("GET", "/admin/status", t2["access_token"]).status_code == 403
+    assert ow.api("GET", "/auth/me", t2["access_token"]).json()["token"]["scopes"] == ["read"]
+
+    # Presenting the older refresh token for steward returns invalid_scope without revoking the live grant.
+    over = ow.token(
+        grant_type="refresh_token",
+        refresh_token=t1["refresh_token"],
+        client_id=CLAUDE,
+        scope="read steward",
+    )
+    assert over.status_code == 400 and over.json()["error"] == "invalid_scope"
+    assert ow.mcp_status(t2["access_token"]) == 200
+
+    # Refreshing the older refresh token without an explicit scope succeeds with read only (no false replay).
+    narrowed = ow.token(
+        grant_type="refresh_token",
+        refresh_token=t1["refresh_token"],
+        client_id=CLAUDE,
+    )
+    assert narrowed.status_code == 200, narrowed.text
+    assert narrowed.json()["scope"] == "read"
+    assert ow.mcp_status(t2["access_token"]) == 200
+    assert ow.api("GET", "/admin/status", narrowed.json()["access_token"]).status_code == 403
+    with ow.db.cursor() as cur:
+        cur.execute(
+            "SELECT scopes FROM oauth_refresh_token WHERE token_hash = %s",
+            (store.hash_secret(narrowed.json()["refresh_token"]),),
+        )
+        assert cur.fetchone()["scopes"] == ["read"]
+        cur.execute("SELECT revoked_at FROM oauth_grant WHERE user_id = %s", (ow.users["s"],))
+        assert [r["revoked_at"] for r in cur.fetchall()] == [None]
+
+
+def test_disabled_user_cannot_exchange_authorization_code_and_grant_is_not_revoked(ow):
+    redirect = "http://localhost:51001/callback"
+    verifier, challenge = _pkce()
+    cid = ow.consent_id(CLAUDE_CODE, redirect, challenge)
+    code = parse_qs(urlsplit(ow.decide("a", cid).json()["redirect_to"]).query)["code"][0]
+
+    auth.set_disabled(ow.db, ow.users["a"], True)
+    ow.db.commit()
+
+    access_before = _count(ow.db, "oauth_access_token")
+    refresh_before = _count(ow.db, "oauth_refresh_token")
+    r = ow.token(
+        grant_type="authorization_code",
+        code=code,
+        code_verifier=verifier,
+        client_id=CLAUDE_CODE,
+        redirect_uri=redirect,
+        resource=MCP_URL,
+    )
+    assert r.status_code == 400 and r.json()["error"] == "invalid_grant"
+    assert _count(ow.db, "oauth_access_token") == access_before
+    assert _count(ow.db, "oauth_refresh_token") == refresh_before
+    # Direct store.use_code also refuses while user is disabled without spuriously revoking the grant.
+    assert store.use_code(ow.db, code) is False
+    ow.db.commit()
+    with ow.db.cursor() as cur:
+        cur.execute("SELECT revoked_at FROM oauth_grant WHERE user_id = %s", (ow.users["a"],))
+        assert [r["revoked_at"] for r in cur.fetchall()] == [None]
+
+
+def test_demoted_steward_code_exchange_caps_scopes_to_read(ow):
+    redirect = CLAUDE_CALLBACK
+    verifier, challenge = _pkce()
+    cid = ow.consent_id(CLAUDE, redirect, challenge, scope="read steward")
+    code = parse_qs(urlsplit(ow.decide("s", cid).json()["redirect_to"]).query)["code"][0]
+
+    auth.set_role(ow.db, ow.users["a"], "super_admin")
+    auth.set_role(ow.db, ow.users["s"], "user")
+    ow.db.commit()
+
+    r = ow.token(
+        grant_type="authorization_code",
+        code=code,
+        code_verifier=verifier,
+        client_id=CLAUDE,
+        redirect_uri=redirect,
+        resource=MCP_URL,
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["scope"] == "read"
+
+
+def test_revoking_an_expired_refresh_token_does_not_disconnect_a_live_grant(ow):
+    t1 = ow.connect("a")
+    t2 = ow.connect("a")  # a newer session sharing the same live grant
+    with ow.db.cursor() as cur:
+        cur.execute(
+            "UPDATE oauth_refresh_token SET expires_at = now() - interval '1 second' WHERE token_hash = %s",
+            (store.hash_secret(t1["refresh_token"]),),
+        )
+    ow.db.commit()
+
+    rev = ow.asx.post(
+        "/revoke",
+        data={
+            "token": t1["refresh_token"],
+            "token_type_hint": "refresh_token",
+            "client_id": CLAUDE_CODE,
+        },
+    )
+    assert rev.status_code == 200
+    assert ow.mcp_status(t2["access_token"]) == 200
+    refreshed = ow.token(
+        grant_type="refresh_token", refresh_token=t2["refresh_token"], client_id=CLAUDE_CODE
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    with ow.db.cursor() as cur:
+        cur.execute("SELECT revoked_at FROM oauth_grant WHERE user_id = %s", (ow.users["a"],))
+        assert [r["revoked_at"] for r in cur.fetchall()] == [None]
+
+
+@pytest.mark.parametrize(
+    "bad_uri",
+    [
+        "https://claude.ai/cb#frag",
+        "https://claude.ai/cb#",
+        "https://user:pass@claude.ai/cb",
+        "https://user@claude.ai/cb",
+        "https://:pass@claude.ai/cb",
+        "http://localhost:3000/cb#frag",
+        "http://user:pass@localhost:3000/cb",
+    ],
+)
+def test_registration_rejects_redirect_uris_with_fragments_or_userinfo(ow, bad_uri):
+    r = ow.register(redirect_uris=[bad_uri])
+    assert r.status_code == 400 and r.json()["error"] == "invalid_redirect_uri"
+
+
+def test_check_redirect_uris_rejects_empty_userinfo_directly():
+    from mcp.server.auth.provider import RegistrationError
+
+    from app.oauth.provider import check_redirect_uris
+
+    with pytest.raises(RegistrationError):
+        check_redirect_uris(["https://@claude.ai/cb"])
+    with pytest.raises(RegistrationError):
+        check_redirect_uris(["http://@localhost:3000/cb"])
+
+
+@pytest.mark.parametrize(
+    "bad_uri",
+    [
+        "http://localhost:54321/callback#frag",
+        "http://localhost:54321/callback#",
+        "http://user:pass@localhost:54321/callback",
+        "http://user@localhost:54321/callback",
+        "http://:pass@localhost:54321/callback",
+        "http://127.0.0.1:54321/callback#frag",
+    ],
+)
+def test_authorize_rejects_loopback_redirect_uris_with_fragments_or_userinfo(ow, bad_uri):
+    _, challenge = _pkce()
+    r = ow.authorize(CLAUDE_CODE, bad_uri, challenge)
+    assert r.status_code == 400 and r.json()["error"] == "invalid_request"
+    assert "location" not in r.headers
+
+
+# --- 13. no tenant under app/oauth ----------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("word", ["WORKSPACE_ANY", "DEFAULT_TENANT_ID", "tenant_id"])
