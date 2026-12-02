@@ -156,6 +156,14 @@ class NameResult:
     # pass-summary line (`print_split_lines`) + the run artifact's per-thesis `price_bars_split_normalized`.
     price_bars_split_normalized: dict[str, int] = field(default_factory=dict)
     price_split_first_night: tuple[str, ...] = ()
+    # RULE ZERO (``ingest.prices.split_guard``): a guarded split the vendor re-based itself tonight, the splits
+    # whose pre-split writes were REFUSED (nothing before the split written; "<split>: <reason>"), and the stamp,
+    # bar count and provenance file of the pre-split bars a split moved (``BarsResult.split_*``)
+    price_split_vendor_rebased: tuple[str, ...] = ()
+    price_split_refused: tuple[str, ...] = ()
+    price_split_stamp: str | None = None
+    price_split_stamped: int = 0
+    price_split_provenance: str | None = None
     # W6-3b — sessions the vendor served no close for, FILLED from Massive.com's raw bar this pass
     # (``BarsResult.filled_dates``; part of ``price_bars_appended`` / ``price_bars_reversioned``), the newest split in
     # force they follow, a range read deferred past the night's cap, and a failed Massive.com read. One quiet
@@ -1044,6 +1052,11 @@ def _ingest_one(
     px_closed_day = 0
     px_split: dict[str, int] = {}
     px_first_night: tuple[str, ...] = ()
+    px_rebased: tuple[str, ...] = ()
+    px_refused: tuple[str, ...] = ()
+    px_stamp: str | None = None
+    px_stamped = 0
+    px_provenance: str | None = None
     px_filled: tuple[date, ...] = ()
     px_fill_split: str | None = None
     px_fill_deferred = False
@@ -1068,6 +1081,12 @@ def _ingest_one(
         )
         px_closed_day = bars.closed_day
         px_split, px_first_night = dict(bars.split_normalized), bars.split_first_night
+        px_rebased, px_refused = bars.split_vendor_rebased, bars.split_refused
+        px_stamp, px_stamped, px_provenance = (
+            bars.split_stamp,
+            bars.split_stamped,
+            bars.split_provenance,
+        )
         px_filled, px_fill_split = bars.filled_dates, bars.fill_split
         px_fill_deferred, px_fill_error = bars.fill_deferred, bars.fill_error
         conn.commit()
@@ -1119,6 +1138,11 @@ def _ingest_one(
         price_bars_held=px_held,
         price_bars_split_normalized=px_split,
         price_split_first_night=px_first_night,
+        price_split_vendor_rebased=px_rebased,
+        price_split_refused=px_refused,
+        price_split_stamp=px_stamp,
+        price_split_stamped=px_stamped,
+        price_split_provenance=px_provenance,
         price_bars_filled=px_filled,
         price_fill_split=px_fill_split,
         price_fill_deferred=px_fill_deferred,
@@ -1412,20 +1436,34 @@ def print_fill_line(results: Iterable[NameResult]) -> None:
 def split_reads_of(results: Iterable[NameResult]) -> dict[str, dict]:
     """S2 — the split list's reads this pass PER NAME, deduped by security across theses (the biggest count per
     name and reason wins: two theses holding a name pull it twice): ``{security_id (str): {"ticker",
-    "reasons": {reason: n}, "first_night": [labels]}}``. Names that read nothing are absent. The run
-    artifact's run-level ``split_reads`` (the next pass's baseline, ``cron_run_log.previous_split_reads``) and
-    the pass summary both read it."""
+    "reasons": {reason: n}, "first_night": [labels]}}``, plus — only when they say something — rule zero's
+    ``vendor_rebased`` / ``refused`` labels and the ``stamped`` record (``{"recorded_at", "bars",
+    "provenance"}``). Names that read nothing are absent. The run artifact's run-level ``split_reads`` (the next
+    pass's baseline, ``cron_run_log.previous_split_reads``) and the pass summary both read it."""
     out: dict[str, dict] = {}
     for r in results:
         counts = getattr(r, "price_bars_split_normalized", None) or {}
         first = tuple(getattr(r, "price_split_first_night", ()) or ())
-        if not (counts or first):
+        rebased = tuple(getattr(r, "price_split_vendor_rebased", ()) or ())
+        refused = tuple(getattr(r, "price_split_refused", ()) or ())
+        stamp = getattr(r, "price_split_stamp", None)
+        if not (counts or first or rebased or refused or stamp):
             continue
         key = str(r.security_id)
         cur = out.setdefault(key, {"ticker": r.ticker or key, "reasons": {}, "first_night": []})
         for k, n in counts.items():
             cur["reasons"][k] = max(cur["reasons"].get(k, 0), int(n))
         cur["first_night"] = sorted(set(cur["first_night"]) | set(first))
+        if rebased:
+            cur["vendor_rebased"] = sorted(set(cur.get("vendor_rebased", ())) | set(rebased))
+        if refused:
+            cur["refused"] = sorted(set(cur.get("refused", ())) | set(refused))
+        if stamp:
+            cur["stamped"] = {
+                "recorded_at": stamp,
+                "bars": int(getattr(r, "price_split_stamped", 0) or 0),
+                "provenance": getattr(r, "price_split_provenance", None),
+            }
     for v in out.values():
         v["reasons"] = dict(sorted(v["reasons"].items()))
     return out
@@ -1463,7 +1501,11 @@ def print_split_lines(
       (ATRO's mis-factor, PBM's double adjustment, once repaired) is a standing condition: it stays in the
       totals and is not re-announced (#7, the re-review's N2). Each announced one is also logged at WARNING
       (it reaches stderr with no logging config — the level ``pipeline.backup`` uses for the same reason);
-    - a first night (a split applied to the stored history for the first time) — always: it happens once.
+    - a first night (a split applied to the stored history for the first time: bars MOVED) — always: it
+      happens once; with the stamp its provenance file carries and the ``--revoke`` command;
+    - a vendor that re-based its own history for a guarded split (not a first night of ours) — always;
+    - a REFUSAL (``ingest.prices.split_guard``: tonight's pre-split writes would have left two scales, so none
+      landed) — every night it happens, with the reason and the repair command (rule zero: loud).
 
     ``vendor_raw`` stays in the totals only: the steady absorb of a vendor still serving the unadjusted basis.
     ``previous`` is ``{security_id: {reason: n}}`` from the last live, finished pass."""
@@ -1477,10 +1519,11 @@ def print_split_lines(
     kept = totals.pop(REASON_HOLE_AS_SERVED, 0)
     parts = " · ".join(f"{k.replace('_', ' ')} {n}" for k, n in sorted(totals.items()))
     held = f"; {kept} hole(s) left as served beside a rescaled neighbor" if kept else ""
-    print(
-        f"split list: {sum(totals.values())} price bar(s) of {len(reads)} name(s) read onto the list's "
-        f"scale ({parts}){held}"
-    )
+    if totals or kept:
+        print(
+            f"split list: {sum(totals.values())} price bar(s) of {len(reads)} name(s) read onto the list's "
+            f"scale ({parts}){held}"
+        )
     for key, v in reads.items():
         label = v["ticker"]
         back = {k: n for k, n in v["reasons"].items() if k in DIVIDE_BACK_REASONS}
@@ -1494,8 +1537,32 @@ def print_split_lines(
             _log.warning("price split normalization: %s — %s%s", label, what, was)
         elif prev and not back:
             print(f"{label}: split list no longer divides the vendor's bars back")
+        st = v.get("stamped")
+        rec = (
+            f" ({st['bars']} bar(s) at {st['recorded_at']}; undo: python -m pipeline.repair_split_basis "
+            f"--revoke {st['recorded_at']})"
+            if st
+            else ""
+        )
+        for why in v.get("refused") or ():
+            line = (
+                f"split NOT applied, nothing before it written tonight — {why} — run python -m "
+                f"pipeline.repair_split_basis --ticker {label} (dry run), then --apply"
+            )
+            print(f"{label}: {line}")
+            _log.warning("price split normalization: %s — %s", label, line)
+        if v.get("vendor_rebased"):
+            line = (
+                f"the vendor re-based its own history for {'; '.join(v['vendor_rebased'])}; every bar "
+                f"before the split is on one scale{'' if v['first_night'] else rec}"
+            )
+            print(f"{label}: {line}")
+            _log.warning("price split normalization: %s — %s", label, line)
         if v["first_night"]:
-            line = f"split applied to the stored history for the first time — {'; '.join(v['first_night'])}"
+            line = (
+                f"split applied to the stored history for the first time — {'; '.join(v['first_night'])}"
+                f"{rec}"
+            )
             print(f"{label}: {line}")
             _log.warning("price split normalization: %s — %s", label, line)
 

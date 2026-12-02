@@ -98,6 +98,20 @@ def _market_clock_from_env():
         mp.undo()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _first_night_provenance_in_tmp(tmp_path_factory):
+    """A first night's provenance file (``ingest_security._write_provenance``) goes to a temporary directory,
+    never the checkout's ``data/repairs`` (where ``--revoke`` and the data flags read real ones)."""
+    from ingest.prices import ingest_security
+
+    orig = ingest_security.PROVENANCE_DIR
+    ingest_security.PROVENANCE_DIR = tmp_path_factory.mktemp("first_night_provenance")
+    try:
+        yield ingest_security.PROVENANCE_DIR
+    finally:
+        ingest_security.PROVENANCE_DIR = orig
+
+
 @pytest.fixture(scope="session")
 def _migrated():
     """Apply migrations once; skip every DB-backed test if Postgres isn't reachable."""
