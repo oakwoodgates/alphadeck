@@ -114,7 +114,8 @@ an earlier log already holds is rotated by the operator.
   completion trailer in its tail, and at least half the median size of the three complete dumps before it; a file
   that fails any test leaves the gate due, and a `.tmp` never counts. `pipeline.backup --newest` prints the newest
   complete snapshot, and a failed backup's page appends that line (or says "NO complete snapshot"). The nightly
-  call stays ungated. The Admin age alarm (`backup_stale_hours`) still reads unlabeled snapshots only (a follow-up).
+  call stays ungated. The Admin age alarm (`backup_stale_hours`) reads the same rule: the newest complete
+  snapshot, labeled or not, and it names a newer incomplete file.
 - **Format:** a plain-SQL `pg_dump --no-owner` with no DROP statements, written atomically to `data/backups`
   (`/data/backups` in the container; the same host directory is bound on `backend` and `cron`, so it can be
   copied off the box). It replays only into an empty database. The password reaches `pg_dump` through its
