@@ -776,31 +776,27 @@ def _batch_confirmed_purity(
     ids = list(dict.fromkeys(security_ids))
     if not ids:
         return {}
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT DISTINCT ON (security_id, segment_label)
-                   security_id, segment_label, mix_pct, source_ref, valid_from, recorded_at
-            FROM fact_revenue_mix
-            WHERE tenant_id = %s
-              AND security_id = ANY(%s)
-              AND valid_from <= %s
-            ORDER BY security_id, segment_label, valid_from DESC, recorded_at DESC
-            """,
-            (workspace, ids, asof),
-        )
-        best: dict[UUID, dict[str, Any]] = {}
-        for r in cur.fetchall():
-            sid = r["security_id"]
-            pct = float(r["mix_pct"])
-            prev = best.get(sid)
-            if prev is None or pct > prev["mix_pct"]:
-                best[sid] = {
-                    "mix_pct": pct,
-                    "segment_label": r["segment_label"],
-                    "source_ref": r["source_ref"],
-                }
-        return best
+    known_at, clock = serve_view(asof)
+    batch = as_of_many(
+        conn,
+        "fact_revenue_mix",
+        security_ids=ids,
+        asof=asof,
+        known_at=known_at or db_now(conn),
+        tenant_id=workspace,
+        clock=clock,
+    )
+    best: dict[UUID, dict[str, Any]] = {}
+    for sid, rows in batch.items():
+        if not rows:
+            continue
+        best_row = max(rows, key=lambda r: float(r["mix_pct"]))
+        best[sid] = {
+            "mix_pct": float(best_row["mix_pct"]),
+            "segment_label": best_row["segment_label"],
+            "source_ref": best_row["source_ref"],
+        }
+    return best
 
 
 def _batch_other_cards(
@@ -848,7 +844,7 @@ def _pending_onboarding_count(conn: psycopg.Connection, security_ids: Sequence[U
             FROM security_onboarding
             WHERE tenant_id = %s
               AND security_id = ANY(%s)
-              AND status IN ('pending', 'running')
+              AND status IN ('queued', 'in_progress')
             """,
             (DATA_TENANT_ID, ids),
         )
@@ -1371,6 +1367,12 @@ def _commit_single_card(
         terms_after=len(dedup_term_keys),
     )
 
+    added_sid_set = set(added_sids)
+    kept_exclusions = (
+        [e for e in existing_thesis.exclusions if e.security_id not in added_sid_set]
+        if existing_thesis is not None
+        else []
+    )
     thesis_obj = (
         existing_thesis.model_copy(
             update={
@@ -1378,6 +1380,7 @@ def _commit_single_card(
                 "narrative": narrative,
                 "segments": with_silent_links(non_silent_links),
                 "basket": basket,
+                "exclusions": kept_exclusions,
             }
         )
         if existing_thesis is not None
@@ -1391,28 +1394,53 @@ def _commit_single_card(
         )
     )
     thesis_repo.upsert(conn, thesis_obj)
+    if existing_thesis is not None and len(kept_exclusions) != len(existing_thesis.exclusions):
+        thesis_repo.set_exclusions(conn, thesis_obj.id, kept_exclusions, tenant_id=workspace)
 
     stored_terms = term_repo.replace_terms(conn, thesis_obj.id, workspace, terms)
 
     # Mirror newly added anchor members into thesis_candidate atomically.
     if added_sids:
         cand_rows: list[CandidateUpsert] = []
+        target_by_sid: dict[UUID, tuple[CandidateState, list[str]]] = {}
         for sid in added_sids:
             m = next(bm for bm in basket if bm.security_id == sid)
             sec = secs_by_sid.get(sid)
+            target_state: CandidateState = "silent" if is_silent(m) else "voting"
+            target_segs = [m.segment] if m.segment else []
+            target_by_sid[sid] = (target_state, target_segs)
             cand_rows.append(
                 CandidateUpsert(
                     security_id=sid,
                     ticker=m.ticker,
                     company_name=(sec.name if sec and sec.name else m.role),
-                    state="silent" if is_silent(m) else "voting",
+                    state=target_state,
                     triage_tier=1,
-                    proposed_segments=[m.segment] if m.segment else [],
+                    proposed_segments=target_segs,
                     discovery_sources=["manual"],
                     seen_by_user=True,
                 )
             )
-        candidate_repo.upsert_candidates(conn, thesis_obj.id, workspace, cand_rows)
+        upserted_cands = candidate_repo.upsert_candidates(conn, thesis_obj.id, workspace, cand_rows)
+        with conn.cursor() as cur:
+            for cand in upserted_cands:
+                if cand.security_id is None:
+                    continue
+                target_state, target_segs = target_by_sid[cand.security_id]
+                if cand.state != target_state:
+                    cur.execute(
+                        """
+                        UPDATE thesis_candidate
+                        SET state = %s,
+                            proposed_segments = %s,
+                            decision_reason = NULL,
+                            retired_source_ref = NULL,
+                            seen_by_user = true,
+                            updated_at = now()
+                        WHERE id = %s AND tenant_id = %s
+                        """,
+                        (target_state, target_segs, cand.id, workspace),
+                    )
 
     # Draft catalysts (always counting=False via thesis_repo.set_catalysts — NEVER thesis_catalyst_repo!).
     if draft_catalysts:
@@ -1510,34 +1538,38 @@ def commit_blueprint(
                     )
                 )
 
-        thesis_obj, added_sids, terms_count = _commit_single_card(
-            conn,
-            workspace,
-            existing_thesis=existing_thesis,
-            name=clean_name,
-            narrative=req.narrative.strip(),
-            links=req.links,
-            terms=term_inputs,
-            anchor_tickers=req.anchor_tickers,
-            anchor_etfs=req.anchor_etfs,
-            draft_catalysts=req.draft_catalysts,
-            draft_kill_criteria=req.draft_kill_criteria,
-            user=user,
-        )
-        probe_stats = [
-            term_repo.TermProbeStat(
-                term=t.term,
-                match_all_scopes=True,
-                hits=t.probe_hits,
-                op_ratio=t.probe_op_ratio,
-                sample_tickers=list(t.probe_sample_tickers),
+        try:
+            thesis_obj, added_sids, terms_count = _commit_single_card(
+                conn,
+                workspace,
+                existing_thesis=existing_thesis,
+                name=clean_name,
+                narrative=req.narrative.strip(),
+                links=req.links,
+                terms=term_inputs,
+                anchor_tickers=req.anchor_tickers,
+                anchor_etfs=req.anchor_etfs,
+                draft_catalysts=req.draft_catalysts,
+                draft_kill_criteria=req.draft_kill_criteria,
+                user=user,
             )
-            for t in [*req.umbrella_terms, *(lt for lk in req.links for lt in lk.terms)]
-            if t.probe_hits is not None
-        ]
-        if probe_stats:
-            term_repo.update_probe_stats(conn, thesis_obj.id, workspace, probe_stats)
-        conn.commit()
+            probe_stats = [
+                term_repo.TermProbeStat(
+                    term=t.term,
+                    match_all_scopes=True,
+                    hits=t.probe_hits,
+                    op_ratio=t.probe_op_ratio,
+                    sample_tickers=list(t.probe_sample_tickers),
+                )
+                for t in [*req.umbrella_terms, *(lt for lk in req.links for lt in lk.terms)]
+                if t.probe_hits is not None
+            ]
+            if probe_stats:
+                term_repo.update_probe_stats(conn, thesis_obj.id, workspace, probe_stats)
+            conn.commit()
+        except HTTPException:
+            conn.rollback()
+            raise
         ingest_ref, onboarding_ref = start_member_load(conn, user, thesis_obj.id, set(added_sids))
         return CommitBlueprintOut(
             mode="single_card",
@@ -1563,72 +1595,76 @@ def commit_blueprint(
         )
 
     created_cards: list[tuple[Thesis, list[UUID], int, str | None]] = []
-    for idx, lk in enumerate(valid_links):
-        card_name = f"{clean_name}: {lk.label.strip()}"
-        card_terms: list[term_repo.TermInput] = [
-            term_repo.TermInput(
-                term=lt.term,
-                tier=lt.tier,
-                scope_segment=lk.label.strip(),
-                authored_by=Authorship.OPERATOR_SET.value,
-                source=lt.source,
-            )
-            for lt in lk.terms
-        ]
-        # Attach umbrella terms to every sibling card as card-wide terms so recall stays intact.
-        for ut in req.umbrella_terms:
-            card_terms.append(
+    try:
+        for idx, lk in enumerate(valid_links):
+            card_name = f"{clean_name}: {lk.label.strip()}"
+            card_terms: list[term_repo.TermInput] = [
                 term_repo.TermInput(
-                    term=ut.term,
-                    tier=ut.tier,
-                    scope_segment=None,
+                    term=lt.term,
+                    tier=lt.tier,
+                    scope_segment=lk.label.strip(),
                     authored_by=Authorship.OPERATOR_SET.value,
-                    source=ut.source,
+                    source=lt.source,
                 )
+                for lt in lk.terms
+            ]
+            # Attach umbrella terms to every sibling card as card-wide terms so recall stays intact.
+            for ut in req.umbrella_terms:
+                card_terms.append(
+                    term_repo.TermInput(
+                        term=ut.term,
+                        tier=ut.tier,
+                        scope_segment=None,
+                        authored_by=Authorship.OPERATOR_SET.value,
+                        source=ut.source,
+                    )
+                )
+            thesis_obj, added_sids, terms_count = _commit_single_card(
+                conn,
+                workspace,
+                existing_thesis=None,
+                name=card_name,
+                narrative=req.narrative.strip(),
+                links=[lk],
+                terms=card_terms,
+                anchor_tickers=req.anchor_tickers if idx == 0 else [],
+                anchor_etfs=req.anchor_etfs if idx == 0 else [],
+                draft_catalysts=req.draft_catalysts if idx == 0 else [],
+                draft_kill_criteria=req.draft_kill_criteria,
+                user=user,
             )
-        thesis_obj, added_sids, terms_count = _commit_single_card(
+            card_probe_stats = [
+                term_repo.TermProbeStat(
+                    term=t.term,
+                    match_all_scopes=True,
+                    hits=t.probe_hits,
+                    op_ratio=t.probe_op_ratio,
+                    sample_tickers=list(t.probe_sample_tickers),
+                )
+                for t in [*req.umbrella_terms, *lk.terms]
+                if t.probe_hits is not None
+            ]
+            if card_probe_stats:
+                term_repo.update_probe_stats(conn, thesis_obj.id, workspace, card_probe_stats)
+            created_cards.append(
+                (thesis_obj, added_sids, terms_count, lk.role_note or lk.label.strip())
+            )
+
+        pb_name = (req.playbook_name or clean_name).strip()
+        pb = playbook_repo.create_playbook(
             conn,
             workspace,
-            existing_thesis=None,
-            name=card_name,
+            name=pb_name,
             narrative=req.narrative.strip(),
-            links=[lk],
-            terms=card_terms,
-            anchor_tickers=req.anchor_tickers if idx == 0 else [],
-            anchor_etfs=req.anchor_etfs if idx == 0 else [],
-            draft_catalysts=req.draft_catalysts if idx == 0 else [],
-            draft_kill_criteria=req.draft_kill_criteria,
-            user=user,
+            cards=[
+                playbook_repo.PlaybookCardInput(thesis_id=t.id, position=i, role_note=rnote)
+                for i, (t, _, _, rnote) in enumerate(created_cards)
+            ],
         )
-        card_probe_stats = [
-            term_repo.TermProbeStat(
-                term=t.term,
-                match_all_scopes=True,
-                hits=t.probe_hits,
-                op_ratio=t.probe_op_ratio,
-                sample_tickers=list(t.probe_sample_tickers),
-            )
-            for t in [*req.umbrella_terms, *lk.terms]
-            if t.probe_hits is not None
-        ]
-        if card_probe_stats:
-            term_repo.update_probe_stats(conn, thesis_obj.id, workspace, card_probe_stats)
-        created_cards.append(
-            (thesis_obj, added_sids, terms_count, lk.role_note or lk.label.strip())
-        )
-
-    pb_name = (req.playbook_name or clean_name).strip()
-    pb = playbook_repo.create_playbook(
-        conn,
-        workspace,
-        name=pb_name,
-        narrative=req.narrative.strip(),
-        cards=[
-            playbook_repo.PlaybookCardInput(thesis_id=t.id, position=i, role_note=rnote)
-            for i, (t, _, _, rnote) in enumerate(created_cards)
-        ],
-    )
-    conn.commit()
+        conn.commit()
+    except HTTPException:
+        conn.rollback()
+        raise
 
     card_outs: list[CommitBlueprintCardOut] = []
     for t, added_sids, terms_count, _ in created_cards:
@@ -1877,11 +1913,44 @@ def probe_thesis_terms(
     )
 
 
+def _require_discovery_slot(
+    conn: psycopg.Connection = Depends(get_conn),
+    thesis: Thesis = Depends(get_thesis_or_404),
+) -> None:
+    """Reject duplicate or at-capacity discovery starts before charging the user's daily allowance."""
+    assert thesis.tenant_id is not None
+    settings = get_settings()
+    running_ttl_s = settings.draft_job_running_ttl_s
+    if draft_job_repo.reap_stale_jobs(conn, running_ttl_s=running_ttl_s):
+        conn.commit()
+    active = draft_job_repo.active_job_for_thesis(
+        conn,
+        thesis.id,
+        workspace=thesis.tenant_id,
+        job_kind="discovery",
+        running_ttl_s=running_ttl_s,
+    )
+    if active is not None:
+        raise HTTPException(
+            status_code=409, detail="a discovery job is already running for this thesis"
+        )
+    max_running = settings.draft_jobs_max_running
+    if (
+        max_running > 0
+        and _running_discovery_jobs_count(conn, running_ttl_s=running_ttl_s) >= max_running
+    ):
+        raise HTTPException(status_code=429, detail=DRAFTS_AT_CAPACITY)
+
+
 @router.post(
     "/theses/{thesis_id}/discover",
     status_code=202,
     response_model=DraftJobOut,
-    dependencies=[Depends(get_thesis_or_404), Depends(allowance.charge("chain_draft"))],
+    dependencies=[
+        Depends(get_thesis_or_404),
+        Depends(_require_discovery_slot),
+        Depends(allowance.charge("chain_draft")),
+    ],
 )
 def start_discovery(
     req: DiscoverRequest | None = None,
@@ -1897,11 +1966,22 @@ def start_discovery(
     workspace = thesis.tenant_id
     body = req or DiscoverRequest()
 
+    scoped_terms = term_repo.list_terms(conn, thesis.id, workspace)
+    active_terms: Sequence[Any] = scoped_terms if scoped_terms else list(thesis.term_set)
+    etf_ids = [
+        m.security_id
+        for m in thesis.basket
+        if m.security_id is not None and m.segment == ETFS_LABEL
+    ]
+
     settings = get_settings()
     running_ttl_s = settings.draft_job_running_ttl_s
-    if draft_job_repo.reap_stale_jobs(conn, running_ttl_s=running_ttl_s):
-        conn.commit()
-
+    max_running = settings.draft_jobs_max_running
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT 1 FROM thesis WHERE id = %s AND tenant_id = %s FOR UPDATE",
+            (thesis.id, workspace),
+        )
     active = draft_job_repo.active_job_for_thesis(
         conn,
         thesis.id,
@@ -1910,24 +1990,16 @@ def start_discovery(
         running_ttl_s=running_ttl_s,
     )
     if active is not None:
+        conn.rollback()
         raise HTTPException(
             status_code=409, detail="a discovery job is already running for this thesis"
         )
-
-    max_running = settings.draft_jobs_max_running
     if (
         max_running > 0
         and _running_discovery_jobs_count(conn, running_ttl_s=running_ttl_s) >= max_running
     ):
+        conn.rollback()
         raise HTTPException(status_code=429, detail=DRAFTS_AT_CAPACITY)
-
-    scoped_terms = term_repo.list_terms(conn, thesis.id, workspace)
-    active_terms: Sequence[Any] = scoped_terms if scoped_terms else list(thesis.term_set)
-    etf_ids = [
-        m.security_id
-        for m in thesis.basket
-        if m.security_id is not None and m.segment == ETFS_LABEL
-    ]
 
     job = draft_job_repo.create_job(
         conn,
@@ -2036,7 +2108,26 @@ def start_discovery(
         finally:
             own.close()
 
-    _DISCOVERY_EXECUTOR(_run)
+    try:
+        _DISCOVERY_EXECUTOR(_run)
+    except Exception as exc:
+        ref = uuid4().hex[:10]
+        _log.exception("build_studio discovery job %s failed to dispatch (ref %s)", job_id, ref)
+        try:
+            conn.rollback()
+            draft_job_repo.fail_job(
+                conn,
+                job_id,
+                error="Discovery could not start. Try again.",
+                error_ref=ref,
+                error_detail=f"{type(exc).__name__}: {exc}",
+                stage="failed",
+                workspace=workspace,
+            )
+            conn.commit()
+        except Exception:  # noqa: BLE001
+            conn.rollback()
+        raise
     refreshed = draft_job_repo.get_job(conn, job_id, workspace=workspace) or job
     return DraftJobOut.from_record(refreshed, user=user)
 
@@ -2169,35 +2260,42 @@ def bulk_transition_candidates(
     skipped: list[UUID] = []
     all_added: set[UUID] = set()
 
-    for cid in ids:
-        cand = candidate_repo.get_candidate(conn, thesis.id, cid, thesis.tenant_id)
-        if cand is None or cand.security_id is None:
-            skipped.append(cid)
-            continue
-        t_state = req.target_state
-        t_segs = req.segments
-        if req.route_etfs_to_etfs_rail and cand.security_id in etf_sids:
-            t_state = "silent"
-            t_segs = [ETFS_LABEL]
-        try:
-            res = candidate_repo.transition_candidate(
-                conn,
-                current_thesis,
-                cid,
-                target_state=t_state,
-                segments=t_segs,
-                context_role=(
-                    req.context_role
-                    if "context_role" in req.model_fields_set
-                    else candidate_repo.UNSET
-                ),
-                reason=req.reason,
-            )
-            current_thesis = res.thesis
-            updated_rows.append(res.candidate)
-            all_added.update(res.added_security_ids)
-        except CandidateTransitionError:
-            skipped.append(cid)
+    try:
+        for cid in ids:
+            cand = candidate_repo.get_candidate(conn, thesis.id, cid, thesis.tenant_id)
+            if cand is None or cand.security_id is None:
+                skipped.append(cid)
+                continue
+            t_state = req.target_state
+            t_segs = req.segments
+            if req.route_etfs_to_etfs_rail and cand.security_id in etf_sids:
+                t_state = "silent"
+                t_segs = [ETFS_LABEL]
+            try:
+                res = candidate_repo.transition_candidate(
+                    conn,
+                    current_thesis,
+                    cid,
+                    target_state=t_state,
+                    segments=t_segs,
+                    context_role=(
+                        req.context_role
+                        if "context_role" in req.model_fields_set
+                        else candidate_repo.UNSET
+                    ),
+                    reason=req.reason,
+                )
+                current_thesis = res.thesis
+                updated_rows.append(res.candidate)
+                all_added.update(res.added_security_ids)
+            except CandidateTransitionError:
+                skipped.append(cid)
+    except ValueError as exc:
+        conn.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except HTTPException:
+        conn.rollback()
+        raise
 
     conn.commit()
     ingest_ref, onboarding_ref = start_member_load(conn, user, thesis.id, all_added)
@@ -2251,26 +2349,26 @@ def add_manual_candidate(
         target_state = "silent"
         target_segments = [ETFS_LABEL]
 
-    upserted = candidate_repo.upsert_candidates(
-        conn,
-        thesis.id,
-        workspace,
-        [
-            CandidateUpsert(
-                security_id=sec.id,
-                ticker=sec.ticker,
-                company_name=sec.name or sec.ticker,
-                state="inbox",
-                triage_tier=1,
-                proposed_segments=target_segments or [],
-                discovery_sources=["manual"],
-                fit_summary=req.thesis_fit or "",
-                seen_by_user=True,
-            )
-        ],
-    )[0]
-
     try:
+        upserted = candidate_repo.upsert_candidates(
+            conn,
+            thesis.id,
+            workspace,
+            [
+                CandidateUpsert(
+                    security_id=sec.id,
+                    ticker=sec.ticker,
+                    company_name=sec.name or sec.ticker,
+                    state="inbox",
+                    triage_tier=1,
+                    proposed_segments=target_segments or [],
+                    discovery_sources=["manual"],
+                    fit_summary=req.thesis_fit or "",
+                    seen_by_user=True,
+                )
+            ],
+        )[0]
+
         res = candidate_repo.transition_candidate(
             conn,
             thesis,
@@ -2285,6 +2383,9 @@ def add_manual_candidate(
     except (CandidateTransitionError, ValueError) as exc:
         conn.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except HTTPException:
+        conn.rollback()
+        raise
     conn.commit()
 
     ingest_ref, onboarding_ref = start_member_load(
