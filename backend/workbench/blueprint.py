@@ -12,6 +12,7 @@ Combines three stages into one interactive, editable ``BlueprintOut``:
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 from collections import Counter
@@ -215,6 +216,12 @@ class BlueprintOut(DomainModel):
     llm_available: bool = False
 
 
+def _savepoint(conn: Any) -> contextlib.AbstractContextManager[Any]:
+    """Open a Postgres ``SAVEPOINT`` when ``conn`` supports ``transaction()``, else no-op."""
+    tx = getattr(conn, "transaction", None)
+    return tx() if callable(tx) else contextlib.nullcontext()
+
+
 def _load_anchor_item1_texts(
     conn: psycopg.Connection | None,
     anchor_tickers: Sequence[str],
@@ -226,7 +233,8 @@ def _load_anchor_item1_texts(
     if conn is None or not clean:
         return []
     try:
-        ticker_ids = master.ids_for_tickers(conn, clean, tenant_id=tenant_id)
+        with _savepoint(conn):
+            ticker_ids = master.ids_for_tickers(conn, clean, tenant_id=tenant_id)
     except Exception:  # noqa: BLE001 — fail-open
         return []
     sids = list(ticker_ids.values())
@@ -235,21 +243,22 @@ def _load_anchor_item1_texts(
 
     # Check table existence via to_regclass first so a pre-migration database never aborts the transaction.
     try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT to_regclass('security_business_profile') AS tbl")
-            row = cur.fetchone()
-            tbl = row["tbl"] if isinstance(row, dict) else (row[0] if row else None)
-            if not tbl:
-                return []
-            cur.execute(
-                "SELECT DISTINCT ON (security_id) item1_text "
-                "FROM security_business_profile "
-                "WHERE tenant_id = %s AND security_id = ANY(%s) "
-                "  AND item1_text IS NOT NULL AND length(trim(item1_text)) > 0 "
-                "ORDER BY security_id, filing_date DESC NULLS LAST, extracted_at DESC",
-                (tenant_id, sids),
-            )
-            rows = cur.fetchall()
+        with _savepoint(conn):
+            with conn.cursor() as cur:
+                cur.execute("SELECT to_regclass('security_business_profile') AS tbl")
+                row = cur.fetchone()
+                tbl = row["tbl"] if isinstance(row, dict) else (row[0] if row else None)
+                if not tbl:
+                    return []
+                cur.execute(
+                    "SELECT DISTINCT ON (security_id) item1_text "
+                    "FROM security_business_profile "
+                    "WHERE tenant_id = %s AND security_id = ANY(%s) "
+                    "  AND item1_text IS NOT NULL AND length(trim(item1_text)) > 0 "
+                    "ORDER BY security_id, filing_date DESC NULLS LAST, extracted_at DESC",
+                    (tenant_id, sids),
+                )
+                rows = cur.fetchall()
     except Exception as exc:  # noqa: BLE001 — fail-open; never break blueprint creation
         _log.warning("blueprint: anchor Item 1 lookup skipped (%s: %s)", type(exc).__name__, exc)
         return []

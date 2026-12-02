@@ -4,7 +4,9 @@ term_set boilerplate guard, term_probe, Thesis Blueprint, filing-grounded synthe
 
 from __future__ import annotations
 
+import contextlib
 from datetime import date, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -1542,3 +1544,289 @@ def test_blank_checks_spac_with_da_stays_2a_and_gets_spac_da_badge(monkeypatch):
     assert cand.triage_tier == 2
     assert cand.evidence_json.get("sub_tier") == "2a"
     assert "SPAC DA" in cand.evidence_json.get("badges", [])
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 9. Canonical CorpusMatch attribute mapping, latest_profiles_for_securities, & SAVEPOINT isolation
+# ---------------------------------------------------------------------------------------------------------
+
+
+def test_run_corpus_net_reads_canonical_corpus_match_fields(monkeypatch):
+    from corpus.search import CorpusMatch
+
+    sid_sem = uuid4()
+    sid_hybrid = uuid4()
+    matches = [
+        CorpusMatch(
+            security_id=sid_sem,
+            score=0.016,
+            fts_rank=None,
+            semantic_rank=1,
+            matched_section="segment",
+            matched_excerpt="  ACME Synthetic Photonics manufactures solid-state waveguides.  ",
+            source_url="https://example.invalid/acme-10k.htm",
+            filing_date=date(2026, 3, 1),
+            form="10-K",
+        ),
+        CorpusMatch(
+            security_id=sid_hybrid,
+            score=0.032,
+            fts_rank=1,
+            semantic_rank=2,
+            matched_section="item1",
+            matched_excerpt="DEVCO Labs builds cryogenic optical interconnects.",
+            source_url="https://example.invalid/devco-10k.htm",
+            filing_date=date(2026, 2, 15),
+            form="10-K",
+        ),
+    ]
+    fake_mod = SimpleNamespace(hybrid_search=lambda conn, q, tenant_id=None: matches)
+    monkeypatch.setattr(
+        discovery_v2.importlib,
+        "import_module",
+        lambda name: fake_mod if name == "corpus.search" else None,
+    )
+
+    thesis = Thesis(
+        id=uuid4(),
+        name="Synthetic Photonics",
+        narrative="Synthetic optical waveguides and cryogenic interconnects",
+        tenant_id=DATA_TENANT_ID,
+        segments=[Segment(label="Optical Core", descriptor="waveguides")],
+    )
+    accums: dict[Any, discovery_v2._CandidateAccum] = {}
+    hits = discovery_v2._run_corpus_net(
+        object(),  # type: ignore[arg-type]
+        thesis,
+        [discovery_v2._NormalizedTerm(term="optical waveguide", tier=TermTier.SIGNAL)],
+        scope_segment=None,
+        data_tenant_id=DATA_TENANT_ID,
+        accums=accums,
+    )
+
+    assert hits == 2
+    assert accums[sid_sem].discovery_sources == {"corpus_semantic"}
+    assert accums[sid_sem].corpus_sections == {"segment"}
+    assert (
+        accums[sid_sem].corpus_snippet
+        == "ACME Synthetic Photonics manufactures solid-state waveguides."
+    )
+
+    assert accums[sid_hybrid].discovery_sources == {"corpus_fts", "corpus_semantic"}
+    assert accums[sid_hybrid].corpus_sections == {"item1"}
+    assert accums[sid_hybrid].corpus_snippet == "DEVCO Labs builds cryogenic optical interconnects."
+
+
+def test_load_corpus_profiles_prefers_latest_profiles_for_securities(monkeypatch):
+    sid = uuid4()
+    fake_profile = SimpleNamespace(
+        item1_text="TST1 builds modular turbine arrays.",
+        segment_text="Turbine Systems segment",
+        source_url="https://example.invalid/tst1-10k.htm",
+        form="10-K",
+    )
+    called: list[str] = []
+
+    def _latest(conn, ids, *, tenant_id):
+        called.append("latest_profiles_for_securities")
+        return {sid: fake_profile}
+
+    fake_repo = SimpleNamespace(
+        latest_profiles_for_securities=_latest,
+        get_profiles_for_securities=lambda *a, **kw: pytest.fail("should not fall back"),
+    )
+    monkeypatch.setattr(
+        discovery_v2.importlib,
+        "import_module",
+        lambda name: fake_repo if name == "repositories.corpus_repo" else None,
+    )
+
+    out = discovery_v2._load_corpus_profiles(object(), [sid], tenant_id=DATA_TENANT_ID)  # type: ignore[arg-type]
+    assert called == ["latest_profiles_for_securities"]
+    assert out[sid] == {
+        "item1_text": "TST1 builds modular turbine arrays.",
+        "segment_text": "Turbine Systems segment",
+        "source_url": "https://example.invalid/tst1-10k.htm",
+        "form": "10-K",
+    }
+
+
+class _FakeTxConn:
+    """Fake psycopg connection tracking SAVEPOINT enter/rollback and simulating InFailedSqlTransaction."""
+
+    def __init__(self, *, fail_on: Any = None) -> None:
+        self.aborted = False
+        self.fail_on = fail_on or (lambda sql: False)
+        self.savepoints_entered = 0
+        self.savepoints_rolled_back = 0
+        self.savepoints_committed = 0
+        self.executed: list[str] = []
+
+    @contextlib.contextmanager
+    def transaction(self):
+        if self.aborted:
+            raise RuntimeError("InFailedSqlTransaction")
+        self.savepoints_entered += 1
+        try:
+            yield self
+        except BaseException:
+            self.aborted = False
+            self.savepoints_rolled_back += 1
+            raise
+        else:
+            self.savepoints_committed += 1
+
+    def cursor(self):
+        conn = self
+
+        class _Cur:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, sql: str, params: Any = None) -> None:
+                if conn.aborted:
+                    raise RuntimeError("InFailedSqlTransaction")
+                conn.executed.append(sql)
+                if conn.fail_on(sql):
+                    conn.aborted = True
+                    raise RuntimeError(f"simulated SQL error: {sql[:32]}")
+
+            def fetchone(self):
+                return {"tbl": "security_business_profile"}
+
+            def fetchall(self):
+                return []
+
+        return _Cur()
+
+
+def test_fail_open_db_helpers_isolate_errors_in_savepoints(monkeypatch):
+    thesis = Thesis(
+        id=uuid4(),
+        name="Synthetic Grid",
+        narrative="Synthetic grid inverters and capacitors",
+        tenant_id=DATA_TENANT_ID,
+    )
+    active_terms = [discovery_v2._NormalizedTerm(term="synthetic inverter", tier=TermTier.SIGNAL)]
+
+    # 1) _run_corpus_net rolls back savepoint when hybrid_search fails mid-SQL.
+    conn_corpus = _FakeTxConn(fail_on=lambda sql: "security_business_chunk" in sql)
+
+    def _failing_hybrid(conn, query_text, tenant_id=None):
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM security_business_chunk")
+        return []
+
+    monkeypatch.setattr(
+        discovery_v2.importlib,
+        "import_module",
+        lambda name: SimpleNamespace(hybrid_search=_failing_hybrid),
+    )
+    assert (
+        discovery_v2._run_corpus_net(
+            conn_corpus,  # type: ignore[arg-type]
+            thesis,
+            active_terms,
+            scope_segment=None,
+            data_tenant_id=DATA_TENANT_ID,
+            accums={},
+        )
+        == 0
+    )
+    assert conn_corpus.savepoints_entered == 1
+    assert conn_corpus.savepoints_rolled_back == 1
+    assert not conn_corpus.aborted
+    with conn_corpus.cursor() as cur:
+        cur.execute("SELECT 1")
+
+    # 2) _run_radar_nets isolates SPAC radar SQL failure and Fund radar SQL failure independently.
+    conn_radar = _FakeTxConn(fail_on=lambda sql: "fact_spac_match" in sql or "fund_series" in sql)
+
+    def _failing_series_views(conn, *, tenant_id, launches_only=True):
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM fund_series")
+        return []
+
+    monkeypatch.setattr(discovery_v2.fund_repo, "series_views", _failing_series_views)
+    assert discovery_v2._run_radar_nets(
+        conn_radar,  # type: ignore[arg-type]
+        thesis,
+        active_terms,
+        data_tenant_id=DATA_TENANT_ID,
+        workspace_tenant_id=DATA_TENANT_ID,
+        accums={},
+    ) == (0, 0)
+    assert conn_radar.savepoints_entered == 2
+    assert conn_radar.savepoints_rolled_back == 2
+    assert not conn_radar.aborted
+    with conn_radar.cursor() as cur:
+        cur.execute("SELECT 1")
+
+    # 3) _load_corpus_profiles isolates both corpus_repo failure and direct SQL fallback failure.
+    conn_prof = _FakeTxConn(fail_on=lambda sql: "security_business_profile" in sql)
+
+    def _failing_repo(conn, ids, *, tenant_id):
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM security_business_profile")
+        return {}
+
+    monkeypatch.setattr(
+        discovery_v2.importlib,
+        "import_module",
+        lambda name: SimpleNamespace(latest_profiles_for_securities=_failing_repo),
+    )
+    assert (
+        discovery_v2._load_corpus_profiles(
+            conn_prof, [uuid4()], tenant_id=DATA_TENANT_ID  # type: ignore[arg-type]
+        )
+        == {}
+    )
+    assert conn_prof.savepoints_entered == 2
+    assert conn_prof.savepoints_rolled_back == 2
+    assert not conn_prof.aborted
+    with conn_prof.cursor() as cur:
+        cur.execute("SELECT 1")
+
+    # 4) blueprint._load_anchor_item1_texts isolates SQL errors in both master and profile reads.
+    conn_bp_master = _FakeTxConn(fail_on=lambda sql: "security_master" in sql)
+
+    def _failing_ids_for_tickers(conn, tickers, *, tenant_id):
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM security_master")
+        return {}
+
+    monkeypatch.setattr(wb_blueprint.master, "ids_for_tickers", _failing_ids_for_tickers)
+    assert (
+        wb_blueprint._load_anchor_item1_texts(
+            conn_bp_master, ["TST1"], tenant_id=DATA_TENANT_ID  # type: ignore[arg-type]
+        )
+        == []
+    )
+    assert conn_bp_master.savepoints_entered == 1
+    assert conn_bp_master.savepoints_rolled_back == 1
+    assert not conn_bp_master.aborted
+    with conn_bp_master.cursor() as cur:
+        cur.execute("SELECT 1")
+
+    sid_anchor = uuid4()
+    conn_bp_prof = _FakeTxConn(fail_on=lambda sql: "FROM security_business_profile" in sql)
+    monkeypatch.setattr(
+        wb_blueprint.master,
+        "ids_for_tickers",
+        lambda conn, tickers, *, tenant_id: {"EXMP": sid_anchor},
+    )
+    assert (
+        wb_blueprint._load_anchor_item1_texts(
+            conn_bp_prof, ["EXMP"], tenant_id=DATA_TENANT_ID  # type: ignore[arg-type]
+        )
+        == []
+    )
+    assert conn_bp_prof.savepoints_entered == 2
+    assert conn_bp_prof.savepoints_committed == 1
+    assert conn_bp_prof.savepoints_rolled_back == 1
+    assert not conn_bp_prof.aborted
+    with conn_bp_prof.cursor() as cur:
+        cur.execute("SELECT 1")

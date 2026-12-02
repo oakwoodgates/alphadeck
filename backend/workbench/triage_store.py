@@ -31,10 +31,11 @@ compose ``appdata:/data`` volume), so the session survives rebuilds like the dra
 from __future__ import annotations
 
 import json
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 # Sessions live under the repo's gitignored data/ (== the container's volume-mounted /data), a SEPARATE,
 # explicitly-MUTABLE store from data/draft_runs/. Tests pass an explicit base_dir (unit) or monkeypatch this
@@ -42,6 +43,8 @@ from uuid import UUID
 _DEFAULT_TRIAGE = Path(__file__).resolve().parents[2] / "data" / "triage_sessions"
 
 _FILENAME = "latest.json"
+# Serializes the final rename in-process so concurrent writers don't hit Windows MoveFileExW PermissionError.
+_replace_lock = threading.Lock()
 
 
 def _session_path(thesis_id: UUID, base_dir: Path | None) -> Path:
@@ -69,9 +72,17 @@ def write_session(
     }
     path = _session_path(thesis_id, base_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(envelope), encoding="utf-8")
-    tmp.replace(path)  # atomic on the same filesystem — no half-written latest.json
+    tmp = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    try:
+        tmp.write_text(json.dumps(envelope), encoding="utf-8")
+        with _replace_lock:
+            tmp.replace(path)  # atomic on the same filesystem — no half-written latest.json
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     return envelope
 
 

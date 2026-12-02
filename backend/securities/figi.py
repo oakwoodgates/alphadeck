@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -18,6 +19,8 @@ _CUSIP_BATCH_WITH_KEY = 100
 _CUSIP_BATCH_NO_KEY = 10
 _CUSIP_RATE_WITH_KEY = 4.0  # ~25 requests / 6s
 _CUSIP_RATE_NO_KEY = 0.4  # 25 requests / minute
+# Strict alphanumeric CUSIP allowlist so malformed / path-traversal values never reach cache_dir or OpenFIGI.
+_CUSIP_RE = re.compile(r"^[A-Z0-9]{1,20}$")
 
 
 def map_ticker(
@@ -73,9 +76,10 @@ def map_cusip(
     seen: set[str] = set()
     for c in cusips:
         cu = (c or "").strip().upper()
-        if cu and cu not in seen:
-            seen.add(cu)
-            wanted.append(cu)
+        if not cu or not _CUSIP_RE.fullmatch(cu) or cu in seen:
+            continue
+        seen.add(cu)
+        wanted.append(cu)
     result: dict[str, str] = {}
     misses: list[str] = []
     for cu in wanted:

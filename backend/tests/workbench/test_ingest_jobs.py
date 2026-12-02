@@ -184,3 +184,92 @@ def test_different_theses_never_queue_on_each_other():
     ingest_jobs.start_ingest_job(t1, {uuid4()}, lambda s: {}, executor=_noop)  # t1 held running
     job2 = ingest_jobs.start_ingest_job(t2, {uuid4()}, lambda s: {}, executor=_inline)
     assert job2.status == "done"  # t2 ran immediately — the guard is per thesis
+
+
+def test_executor_failure_rolls_back_registration_and_cap(monkeypatch):
+    """If the executor raises before starting a worker, thesis slot and _live cap are restored."""
+    monkeypatch.setattr(
+        ingest_jobs,
+        "get_settings",
+        lambda: SimpleNamespace(
+            ingest_job_running_ttl_s=600.0,
+            ingest_job_finished_ttl_s=1800.0,
+            ingest_jobs_max_running=1,
+        ),
+    )
+
+    def _boom_executor(job):
+        raise RuntimeError("can't start new thread")
+
+    tid = uuid4()
+    with pytest.raises(RuntimeError, match="can't start new thread"):
+        ingest_jobs.start_ingest_job(tid, {uuid4()}, lambda s: {}, executor=_boom_executor)
+
+    assert ingest_jobs.has_room(tid)
+    assert ingest_jobs.has_room(uuid4())
+    assert ingest_jobs._jobs == {}
+    job = ingest_jobs.start_ingest_job(tid, {uuid4()}, lambda s: {"ok": True}, executor=_inline)
+    assert job.status == "done"
+
+
+def test_promoted_follow_up_gets_fresh_started_at_clock(monkeypatch):
+    """A follow-up promoted after waiting in the queue must be timed from started_at, not created_at."""
+    clock = [1000.0]
+    monkeypatch.setattr(ingest_jobs, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(ingest_jobs, "get_settings", lambda: _settings(running=600.0))
+
+    tid = uuid4()
+    first = ingest_jobs.start_ingest_job(tid, {uuid4()}, lambda s: {"first": True}, executor=_noop)
+    assert first.started_at == 1000.0
+
+    # Follow-up queues at t=1050 (started_at remains None while queued).
+    clock[0] = 1050.0
+    queued = ingest_jobs.start_ingest_job(tid, {uuid4()}, lambda s: {"next": True}, executor=_noop)
+    assert queued.status == "queued"
+    assert queued.created_at == 1050.0
+    assert queued.started_at is None
+
+    # Predecessor completes at t=1500 and promotes the follow-up to running with started_at=1500.
+    clock[0] = 1500.0
+    promoted = ingest_jobs._run_one(first)
+    assert promoted is queued
+    assert queued.status == "running"
+    assert queued.started_at == 1500.0
+
+    # At t=1800: 750s after created_at (> 600s TTL) but only 300s after started_at (<= 600s TTL).
+    clock[0] = 1800.0
+    polled = ingest_jobs.get_job(queued.job_id)
+    assert polled is not None and polled.status == "running"
+
+    # At t=2101: 601s after started_at -> now legitimately times out.
+    clock[0] = 2101.0
+    timed_out = ingest_jobs.get_job(queued.job_id)
+    assert timed_out is not None and timed_out.status == "failed" and "timed out" in timed_out.error
+
+
+def test_reaper_fails_freshly_queued_follow_up_when_predecessor_times_out(monkeypatch):
+    """When a running job times out, a recently-queued follow-up (younger than TTL) is failed immediately."""
+    clock = [1000.0]
+    monkeypatch.setattr(ingest_jobs, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(ingest_jobs, "get_settings", lambda: _settings(running=600.0))
+
+    tid = uuid4()
+    running = ingest_jobs.start_ingest_job(tid, {uuid4()}, lambda s: {}, executor=_noop)
+
+    # Queue a follow-up right before the predecessor times out.
+    clock[0] = 1590.0
+    queued = ingest_jobs.start_ingest_job(tid, {uuid4()}, lambda s: {}, executor=_noop)
+    assert queued.status == "queued"
+    assert queued.created_at == 1590.0
+
+    # At t=1601: predecessor is 601s old (> TTL), while queued is only 11s old (< TTL).
+    clock[0] = 1601.0
+    got_running = ingest_jobs.get_job(running.job_id)
+    got_queued = ingest_jobs.get_job(queued.job_id)
+    assert got_running is not None and got_running.status == "failed"
+    assert got_queued is not None and got_queued.status == "failed"
+    assert "nightly cron" in (got_queued.error or "")
+    assert str(tid) not in ingest_jobs._queued_by_thesis
+    # Slot and queue are clear: a fresh job starts immediately.
+    fresh = ingest_jobs.start_ingest_job(tid, {uuid4()}, lambda s: {}, executor=_inline)
+    assert fresh.status == "done"
