@@ -863,3 +863,90 @@ def test_the_nightly_and_the_backfill_never_list_a_twin_of_an_added_split(db):
         bf.plan_against_stored([planned], {sid: stored})
         assert (planned.action, planned.stored.id) == (bf.OPERATOR_KEPT, added.id)
     assert _n(db) == 1
+
+
+def test_confirm_and_confirm_steward_refuse_when_another_split_was_redated_onto_key_date(db):
+    """Split A (key_date=D1) re-dated onto effective_date=D2: confirming Split B (key_date=D2,
+    first_session=D2) via either ``confirm`` or ``confirm_steward`` must raise ``SplitConflict`` and write
+    nothing."""
+    sid = _security(db, "TST1")
+    d1, d2 = date(2026, 6, 1), date(2026, 6, 2)
+    _listed(db, sid, d1, 5, 1, status=STATUS_CONFIRMED, effective=d2)
+    b = split_repo.append_version(
+        db,
+        tenant_id=DEFAULT_TENANT_ID,
+        security_id=sid,
+        key_date=d2,
+        values={
+            "effective_date": d2,
+            "ratio_from": Decimal(5),
+            "ratio_to": Decimal(1),
+            "status": STATUS_NEEDS_REVIEW,
+            "value_source": "sec",
+            "sec_ratio_from": Decimal(5),
+            "sec_ratio_to": Decimal(1),
+            "sec_effective_date": d2,
+            "valid_from": d2,
+        },
+        action=split_repo.ACTION_DETECT,
+        author=split_repo.AUTHOR_DETECT,
+    )
+    db.commit()
+    n = _n(db)
+    with pytest.raises(SplitConflict, match="already listed on 2026-06-02"):
+        split_repo.confirm(db, b.id, source="sec", tenant_id=DEFAULT_TENANT_ID, today=ASOF)
+    db.rollback()
+    assert _n(db) == n
+    with pytest.raises(SplitConflict, match="already listed on 2026-06-02"):
+        split_repo.confirm_steward(
+            db,
+            b.id,
+            ratio_from=Decimal(5),
+            ratio_to=Decimal(1),
+            first_session=d2,
+            cited_url="https://example.test/tst1/8-k",
+            note=None,
+            tape_why=None,
+            override_tape=False,
+            tenant_id=DEFAULT_TENANT_ID,
+            today=ASOF,
+        )
+    db.rollback()
+    assert _n(db) == n
+
+
+def test_restore_refuses_when_another_live_split_holds_effective_date(db):
+    """Revoking Split A, landing Split B on A's effective_date, then restoring A must raise ``SplitConflict``
+    and write nothing; once B is revoked, restoring A succeeds."""
+    sid = _security(db, "TST2")
+    d0, d1 = date(2026, 6, 30), date(2026, 7, 1)
+    a = _listed(db, sid, d1, 4, 1, status=STATUS_CONFIRMED)
+    rev_a = split_repo.revoke(db, a.id, tenant_id=DEFAULT_TENANT_ID)
+    db.commit()
+    b = _listed(db, sid, d0, 4, 1, status=STATUS_CONFIRMED, effective=d1)
+    n = _n(db)
+    with pytest.raises(SplitConflict, match="already listed on 2026-07-01"):
+        split_repo.restore(db, rev_a.id, tenant_id=DEFAULT_TENANT_ID)
+    db.rollback()
+    assert _n(db) == n
+    split_repo.revoke(db, b.id, tenant_id=DEFAULT_TENANT_ID)
+    db.commit()
+    restored = split_repo.restore(db, rev_a.id, tenant_id=DEFAULT_TENANT_ID)
+    db.commit()
+    assert (restored.status, restored.effective_date) == (STATUS_CONFIRMED, d1)
+    assert _n(db) == n + 2
+
+
+def test_restore_of_auto_set_aside_refuses_when_another_live_split_holds_effective_date(db):
+    """Restoring a system-rejected split returns it to ``needs_review`` (a live status), so it must also be
+    refused when another live split already holds its ``effective_date``."""
+    sid = _security(db, "TST3")
+    d0, d1 = date(2026, 7, 31), date(2026, 8, 1)
+    auto_rej = _listed(db, sid, d1, 10, 9, status=STATUS_REJECTED)
+    assert split_repo.is_auto_set_aside(auto_rej)
+    _listed(db, sid, d0, 2, 1, status=STATUS_CONFIRMED, effective=d1)
+    n = _n(db)
+    with pytest.raises(SplitConflict, match="already listed on 2026-08-01"):
+        split_repo.restore(db, auto_rej.id, tenant_id=DEFAULT_TENANT_ID)
+    db.rollback()
+    assert _n(db) == n

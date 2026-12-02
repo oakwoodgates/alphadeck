@@ -415,10 +415,11 @@ def append_version(
 
 def _lock(conn: psycopg.Connection, v: SplitVersion) -> None:
     with conn.cursor() as cur:
-        cur.execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-            (f"security_split:{v.tenant_id}:{v.security_id}:{v.key_date.isoformat()}",),
-        )
+        for key in (
+            f"security_split_add:{v.tenant_id}:{v.security_id}",
+            f"security_split:{v.tenant_id}:{v.security_id}:{v.key_date.isoformat()}",
+        ):
+            cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (key,))
 
 
 def _current(conn: psycopg.Connection, version_id: UUID, *, tenant_id: UUID) -> SplitVersion:
@@ -549,9 +550,7 @@ def confirm(
 def _refuse_a_redate_onto_a_live_split(
     conn: psycopg.Connection, v: SplitVersion, first_session: date, *, tenant_id: UUID
 ) -> None:
-    """A confirm that re-dates ``v`` onto a date another LIVE split of the same security holds is refused."""
-    if first_session == v.key_date:
-        return
+    """A confirm or restore that places ``v`` onto a date another LIVE split of the same security holds is refused."""
     for other in latest_versions(conn, tenant_id=tenant_id, security_ids=[v.security_id]):
         if (
             other.key_date != v.key_date
@@ -867,6 +866,8 @@ def restore(
         if len(hist) < 2:
             raise SplitConflict("nothing to restore to — this split was never in another state")
         values = _carry(hist[-2])
+    if values["status"] in _LIVE:
+        _refuse_a_redate_onto_a_live_split(conn, v, values["effective_date"], tenant_id=tenant_id)
     return append_version(
         conn,
         tenant_id=tenant_id,

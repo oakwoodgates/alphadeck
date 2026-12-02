@@ -962,3 +962,114 @@ def test_an_older_or_malformed_massive_block_reads_null_and_never_blanks_the_pan
     assert repairs["unpriceable"][0]["massive_ref"] is None
     assert all(r["massive_ref"] is None for r in body["tape"]["stale"])
     assert {r["ticker"] for r in body["tape"]["stale"]} == {"INDV", "TMRC", "ACLEW"}
+
+
+def test_acknowledged_still_unpriceable_reflects_stored_bars_after_leaving_inventory(client, db):
+    """An acknowledged unpriceable security starts with ``still_unpriceable=True`` while in ``inv``;
+    once bars are ingested and it leaves ``tape_stale``, ``still_unpriceable`` becomes ``False`` (moot);
+    an acknowledged name absent from ``inv`` that still has no bars reports ``None``."""
+    tstu, tstv = uuid.uuid4(), uuid.uuid4()
+    with db.cursor() as cur:
+        for sid, ticker in ((tstu, "TSTU"), (tstv, "TSTV")):
+            cur.execute(
+                "INSERT INTO security_master (id, tenant_id, ticker, name, valid_from) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (sid, DEFAULT_TENANT_ID, ticker, f"SYNTHETIC {ticker} CORP", "2026-01-01"),
+            )
+    db.commit()
+
+    t1 = datetime(2026, 10, 17, 2, 30, tzinfo=timezone.utc)
+    write_cron_run_log(
+        [
+            ThesisRunResult(
+                thesis_id=uuid.uuid4(),
+                name="Synthetic Basket",
+                recorded=True,
+                tape_stale=(
+                    StaleTape("TSTU", tstu, None, edgar_tickers=()),
+                    StaleTape("TSTV", tstv, None, edgar_tickers=()),
+                ),
+            )
+        ],
+        asof=_OCT16,
+        allow_live=True,
+        started_at=t1,
+        finished_at=t1 + timedelta(minutes=20),
+        tape_evaluated=True,
+        tape_stale_days=5,
+        rename_probe=RenameProbe(evaluated=True),
+    )
+
+    for sid in (tstu, tstv):
+        r = client.post(f"/admin/price-feed/{sid}/acknowledge", json={"reason": "unpriced"})
+        assert r.status_code == 200, r.text
+
+    acks_pass1 = {a["ticker"]: a["still_unpriceable"] for a in _panel(client)["acknowledged"]}
+    assert acks_pass1 == {"TSTU": True, "TSTV": True}
+
+    # Ingest a price bar for TSTU only, then record a newer pass with neither in tape_stale
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO fact_price_eod (tenant_id, security_id, d, close, volume, valid_from, recorded_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (
+                DEFAULT_TENANT_ID,
+                tstu,
+                date(2026, 10, 17),
+                12.5,
+                10_000,
+                date(2026, 10, 17),
+                datetime(2026, 10, 18, 2, 0, tzinfo=timezone.utc),
+            ),
+        )
+    db.commit()
+
+    t2 = datetime(2026, 10, 18, 2, 30, tzinfo=timezone.utc)
+    write_cron_run_log(
+        [
+            ThesisRunResult(
+                thesis_id=uuid.uuid4(),
+                name="Synthetic Basket",
+                recorded=True,
+                tape_stale=(),
+            )
+        ],
+        asof=date(2026, 10, 17),
+        allow_live=True,
+        started_at=t2,
+        finished_at=t2 + timedelta(minutes=20),
+        tape_evaluated=True,
+        tape_stale_days=5,
+        rename_probe=RenameProbe(evaluated=True),
+    )
+
+    acks_pass2 = {a["ticker"]: a["still_unpriceable"] for a in _panel(client)["acknowledged"]}
+    assert acks_pass2 == {"TSTU": False, "TSTV": None}
+
+
+def test_set_symbol_leaves_db_connection_idle_during_vendor_fetch(client, db, monkeypatch):
+    """``_ticker_of`` rolls back its read before ``set_symbol`` performs the live vendor fetch so no
+    ``INTRANS`` snapshot stays open across external I/O."""
+    import psycopg.pq
+
+    sid = uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, name, valid_from) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (sid, DEFAULT_TENANT_ID, "TSTF", "SYNTHETIC FETCH CORP", "2026-01-01"),
+        )
+    db.commit()
+
+    observed_statuses: list[psycopg.pq.TransactionStatus] = []
+
+    class _SpySource:
+        def get_bars(self, ticker, *, allow_live=False, force_refresh=False):
+            observed_statuses.append(db.info.transaction_status)
+            return [{"d": date(2026, 10, 16), "close": 10.0, "volume": 1000}]
+
+    monkeypatch.setattr(admin_price_feed, "_validation_source", lambda _d: _SpySource())
+
+    r = client.post(f"/admin/price-feed/{sid}/set-symbol", json={"symbol": "TSTF.TO"})
+    assert r.status_code == 200, r.text
+    assert observed_statuses == [psycopg.pq.TransactionStatus.IDLE]

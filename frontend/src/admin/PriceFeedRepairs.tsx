@@ -94,12 +94,13 @@ function AppliedLine({
   onUndo: () => void;
   busy: boolean;
 }) {
+  const switchesTape = change.basis !== "system:rename-pin";
   return (
     <div className="adm-repair-act" data-testid="adm-applied-line">
       <span>
         {verb} <b>{change.new_symbol ?? "the canonical ticker"}</b>
-        {change.name_changed && change.new_name ? <> (name → {change.new_name})</> : null} — the next
-        nightly pass re-pulls the tape under it
+        {change.name_changed && change.new_name ? <> (name → {change.new_name})</> : null}
+        {switchesTape ? " — the next nightly pass re-pulls the tape under it" : null}
       </span>
       <button
         type="button"
@@ -454,6 +455,16 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
                 const cands: AdminProbeCandidateOut[] = r.candidates.length
                   ? r.candidates
                   : r.edgar_tickers.map((s) => ({ symbol: s, verified: false, overlap: 0, bars: 0 }));
+                const candSymbols = new Set([
+                  ...cands.map((c) => c.symbol.toUpperCase()),
+                  ...r.edgar_tickers.map((s) => s.toUpperCase()),
+                ]);
+                const adoptedHere = Boolean(
+                  r.change &&
+                    r.change.basis !== "system:rename-pin" &&
+                    r.change.new_symbol &&
+                    candSymbols.has(r.change.new_symbol.toUpperCase()),
+                );
                 return (
                   <li key={r.security_id} data-testid="adm-renamed-row">
                     <div>
@@ -462,14 +473,15 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
                       {r.edgar_name && <> ({r.edgar_name}{former ? <>; formerly {former}</> : null})</>}
                       {filing && <> · 8-K item 5.03 filed {filing.filed}</>}
                     </div>
-                    {r.change ? (
+                    {r.change && (
                       <AppliedLine
                         change={r.change}
-                        verb="adopted"
+                        verb={repairVerb(r.change.action, r.change.basis)}
                         busy={busy}
                         onUndo={() => undo.mutate({ changeId: r.change!.id })}
                       />
-                    ) : (
+                    )}
+                    {!adoptedHere && (
                       <div className="adm-repair-act">
                         {!r.probed && <span className="adm-sub">not probed on this pass ·</span>}
                         {cands.map((c) => (
@@ -541,7 +553,7 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
                     {u.change ? (
                       <AppliedLine
                         change={u.change}
-                        verb="set to"
+                        verb={repairVerb(u.change.action, u.change.basis)}
                         busy={busy}
                         onUndo={() => undo.mutate({ changeId: u.change!.id })}
                       />

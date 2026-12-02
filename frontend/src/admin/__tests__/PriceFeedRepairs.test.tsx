@@ -661,7 +661,7 @@ describe("PriceFeedRepairs — a never-priced name's candidates (W4-3)", () => {
 
   it("an adopted row shows what was applied and offers no candidate to adopt again", () => {
     unpriced({ ...TKAAY, change: { ...CHANGE, security_id: TKAAY_ID, ticker: "TKAAY", new_symbol: "TKAAF", name_changed: false } });
-    expect(screen.getByTestId("adm-applied-line").textContent).toContain("set to TKAAF");
+    expect(screen.getByTestId("adm-applied-line").textContent).toContain("adopted TKAAF");
     expect(screen.queryByTestId("adm-unpriced-candidate")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Adopt / })).toBeNull();
   });
@@ -902,5 +902,114 @@ describe("repairVerb — the two SYSTEM authors read plainly", () => {
     expect(repairVerb("adopt", "system:auto-adopt")).toBe("adopted automatically");
     expect(repairVerb("adopt", "operator:adopt")).toBe("adopted");
     expect(repairVerb("set", "operator:set")).toBe("set to");
+  });
+});
+
+describe("PriceFeedRepairs — rename-pin and prior-symbol changes keep Adopt available", () => {
+  const OLDT_ID = "00000000-0000-4000-8000-000000000001";
+  const EXMP_ID = "00000000-0000-4000-8000-000000000002";
+
+  const renamedRow = (change: Record<string, unknown>) => ({
+    security_id: OLDT_ID,
+    ticker: "OLDT",
+    edge: "2026-09-24",
+    theses: [{ id: "t1", name: "Example Thesis" }],
+    edgar_tickers: ["NEWT"],
+    edgar_name: "Acme Example Corp",
+    former_names: [],
+    name_change_filings: [],
+    candidates: [
+      { symbol: "NEWT", verified: true, overlap: 30, ratio: 1.0, bars: 48, last_bar: "2026-10-15" },
+    ],
+    recommended: "NEWT",
+    probed: true,
+    price_symbol: String(change.new_symbol),
+    change,
+  });
+
+  it("a renamed row with a standing system:rename-pin shows the pin without tape-switch wording, keeps Undo, and keeps Adopt clickable", async () => {
+    show({
+      ...EMPTY,
+      renamed: [
+        renamedRow({
+          ...CHANGE,
+          id: "pin-1",
+          security_id: OLDT_ID,
+          ticker: "OLDT",
+          action: "set",
+          basis: "system:rename-pin",
+          new_symbol: "OLDT",
+          current_symbol: "OLDT",
+          name_changed: false,
+          new_name: null,
+        }),
+      ],
+    });
+    const applied = screen.getByTestId("adm-applied-line");
+    expect(applied.textContent).toContain("pinned automatically (company renamed) to OLDT");
+    expect(applied.textContent).not.toContain("re-pulls the tape under it");
+    expect(within(applied).getByRole("button", { name: "Undo set" })).toBeEnabled();
+    const adoptBtn = screen.getByRole("button", { name: "Adopt NEWT" });
+    expect(adoptBtn).toBeEnabled();
+    await userEvent.click(adoptBtn);
+    expect(h.adopt.mutate).toHaveBeenCalledWith({ securityId: OLDT_ID, symbol: "NEWT" });
+  });
+
+  it("a renamed row with an older operator:set to a prior symbol shows 'set to' and still keeps Adopt clickable", async () => {
+    show({
+      ...EMPTY,
+      renamed: [
+        renamedRow({
+          ...CHANGE,
+          id: "set-1",
+          security_id: OLDT_ID,
+          ticker: "OLDT",
+          action: "set",
+          basis: "operator:set",
+          new_symbol: "OLD2",
+          current_symbol: "OLD2",
+          name_changed: false,
+          new_name: null,
+        }),
+      ],
+    });
+    const applied = screen.getByTestId("adm-applied-line");
+    expect(applied.textContent).toContain("set to OLD2");
+    expect(applied.textContent).toContain("re-pulls the tape under it");
+    const adoptBtn = screen.getByRole("button", { name: "Adopt NEWT" });
+    expect(adoptBtn).toBeEnabled();
+    await userEvent.click(adoptBtn);
+    expect(h.adopt.mutate).toHaveBeenCalledWith({ securityId: OLDT_ID, symbol: "NEWT" });
+  });
+
+  it("an unpriceable row with an operator:set change renders 'set to'", () => {
+    show({
+      ...EMPTY,
+      unpriceable: [
+        {
+          security_id: EXMP_ID,
+          ticker: "EXMP",
+          theses: [{ id: "t1", name: "Example Thesis" }],
+          edgar_tickers: [],
+          vendor_error: "404 Not Found",
+          price_symbol: "EXMP.TO",
+          change: {
+            ...CHANGE,
+            id: "set-2",
+            security_id: EXMP_ID,
+            ticker: "EXMP",
+            action: "set",
+            basis: "operator:set",
+            new_symbol: "EXMP.TO",
+            current_symbol: "EXMP.TO",
+            name_changed: false,
+            new_name: null,
+          },
+        },
+      ],
+    });
+    const applied = screen.getByTestId("adm-applied-line");
+    expect(applied.textContent).toContain("set to EXMP.TO");
+    expect(applied.textContent).toContain("re-pulls the tape under it");
   });
 });
