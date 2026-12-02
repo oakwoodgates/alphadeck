@@ -532,3 +532,54 @@ def test_the_routes_sec_client_is_the_recurring_one():
     assert isinstance(client, EdgarClient)
     assert client.cache_ttl_s == RECURRING_CACHE_TTL_S and client.recurring is True
     assert client.allow_live is True
+
+
+def test_work_item_passes_run_kind_so_failed_steward_clicks_stay_due(world, db):
+    """``_work_item`` passes each attempt's ``run_kind`` into ``AttemptRow`` (matching
+    ``extraction.work_list``): repeated failed steward clicks leave the company due (``retry``),
+    while repeated failed nightly attempts exhaust retries (``waiting``)."""
+    from app.routers.admin_platform_values import _work_item
+    from repositories import platform_extraction_repo as ex_repo
+    from securities import master
+
+    sid = world["sid"]
+    when = _now() - timedelta(days=60)
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO fact_filing_index (tenant_id, security_id, form, accession, filed, primary_doc, "
+            "accepted, source_ref, valid_from) VALUES (%s, %s, '10-Q', %s, %s, 'd.htm', %s, %s, %s)",
+            (DATA_TENANT_ID, sid, _acc(), when.date(), when, _ref(), when.date()),
+        )
+    sec = master.get(db, sid, tenant_id=DATA_TENANT_ID)
+    assert sec is not None and sec.cik is not None
+    key = ex.inputs_key(
+        sec.cik,
+        ex.filings_from_rows(ex_repo.periodic_filings(db, [sid]).get(sid, [])),
+    )
+    for _ in range(3):
+        ex_repo.append_attempt(
+            db,
+            security_id=sid,
+            run_kind="steward",
+            inputs_key=key,
+            status="error",
+            error="SEC timed out",
+        )
+    db.commit()
+
+    item = _work_item(db, sec, sec.cik, "equity")
+    assert (item.reason, item.note) == ("retry", "failed")
+
+    for _ in range(3):
+        ex_repo.append_attempt(
+            db,
+            security_id=sid,
+            run_kind="nightly",
+            inputs_key=key,
+            status="error",
+            error="SEC timed out",
+        )
+    db.commit()
+
+    after_nightly = _work_item(db, sec, sec.cik, "equity")
+    assert (after_nightly.reason, after_nightly.note) == ("retry", "steward click (waiting)")

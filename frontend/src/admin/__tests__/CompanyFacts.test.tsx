@@ -802,6 +802,83 @@ describe("CompanyFacts: the actions and their way back", () => {
     expect(gray).toHaveTextContent("7,777,777");
   });
 
+  it("switching between Fix… on a waiting candidate and Fix again while the form is open updates inputs and payload", async () => {
+    const otherFiling = "https://www.sec.gov/Archives/edgar/data/1/acme-10q-prior.htm";
+    const waiting = cand({ id: "c0000000-0000-4000-8000-000000000011", shares: 12345678, event_date: "2026-09-30", source_ref: FILING });
+    const undoneVer = {
+      ...val({
+        id: "f0000000-0000-4000-8000-000000000019",
+        ratified_by: STEWARD,
+        shares: 7777777,
+        valid_from: "2026-09-01",
+        source_ref: otherFiling,
+      }),
+      set_aside: true,
+    };
+    const correct = dec({ id: "d0000000-0000-4000-8000-000000000015", action: "correct", fact_id: undoneVer.id, undone: true, candidate_id: null });
+    const undo = dec({
+      id: "d0000000-0000-4000-8000-000000000016",
+      action: "undo",
+      fact_id: null,
+      candidate_id: null,
+      revokes: correct.id,
+      recorded_at: "2026-11-14T16:00:00+00:00",
+    });
+    serve(
+      company({
+        state: "awaiting_steward",
+        reason: null,
+        awaiting: waiting,
+        candidates: [waiting],
+        versions: [undoneVer],
+        decisions: [undo, correct],
+      }),
+    );
+    renderPage();
+    const user = userEvent.setup();
+    const b = sharesBlock();
+
+    // Open Fix… from the waiting candidate
+    await user.click(within(b).getByRole("button", { name: "Fix…" }));
+    expect(within(b).getByLabelText("Share count")).toHaveValue(12345678);
+    expect(within(b).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-09-30");
+    expect(within(b).getByLabelText("Filing URL")).toHaveValue(FILING);
+
+    // While the form is already open, click Fix again on the undone Fix decision
+    await user.click(within(within(b).getByTestId("cf-undone-note")).getByRole("button", { name: "Fix again" }));
+    expect(within(b).getByLabelText("Share count")).toHaveValue(7777777);
+    expect(within(b).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-09-01");
+    expect(within(b).getByLabelText("Filing URL")).toHaveValue(otherFiling);
+
+    // Submitting sends the undone version's values without candidate_id
+    await user.click(within(b).getByRole("button", { name: "Save fix" }));
+    expect(mutate(h.correct)).toHaveBeenLastCalledWith({
+      securityId: SEC,
+      body: {
+        fact_type: "shares_outstanding",
+        shares: 7777777,
+        source_ref: otherFiling,
+        event_date: "2026-09-01",
+      },
+    });
+
+    // Clicking Fix… on the waiting candidate while the form is still open restores the candidate's values & candidate_id
+    await user.click(within(b).getByRole("button", { name: "Fix…" }));
+    expect(within(b).getByLabelText("Share count")).toHaveValue(12345678);
+    expect(within(b).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-09-30");
+    await user.click(within(b).getByRole("button", { name: "Save fix" }));
+    expect(mutate(h.correct)).toHaveBeenLastCalledWith({
+      securityId: SEC,
+      body: {
+        fact_type: "shares_outstanding",
+        shares: 12345678,
+        source_ref: FILING,
+        event_date: "2026-09-30",
+        candidate_id: waiting.id,
+      },
+    });
+  });
+
   it("Pin and Unpin swap, each with an optional note", async () => {
     serve(company({ state: "from_filing", reason: null, ratifier: "machine", value: val() }));
     const { unmount } = renderPage();

@@ -411,3 +411,23 @@ def test_stored_refs_include_set_aside_versions(db):
     db.commit()
     assert repo.stored_source_refs(db, sid, "shares_outstanding") == {NEW_REF}
     assert repo.stored_source_refs(db, sid, "cash_burn") == set()
+
+
+def test_aged_share_counts_ignores_versions_dated_after_asof(db):
+    """The prefilter in ``share_counts_dated_before`` bounds ``valid_from <= asof`` so a post-``asof``
+    row never masks a shown count that is past the age limit as of ``asof``."""
+    sid = _company(db, "TST1")
+    old_day = date(2024, 1, 1)
+    future_day = date(2026, 6, 1)
+    asof = date(2026, 1, 1)
+    _shares(db, sid, OLD_REF, old_day, 10_000_000)
+    _shares(db, sid, NEW_REF, future_day, 12_000_000)
+    db.commit()
+
+    aged = state.aged_share_counts(db, asof=asof, limit_days=548)
+    assert sid in aged
+    assert aged[sid].value["valid_from"] == old_day
+    assert aged[sid].age_days == (asof - old_day).days
+
+    # After the newer row's valid_from, it becomes the shown count and is no longer aged
+    assert sid not in state.aged_share_counts(db, asof=date(2026, 7, 1), limit_days=548)

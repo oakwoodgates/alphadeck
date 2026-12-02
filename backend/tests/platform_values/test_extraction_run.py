@@ -730,6 +730,73 @@ def test_the_nightly_takes_its_cap_and_budget_from_the_settings(db, fake_extract
         get_settings.cache_clear()
 
 
+def test_annual_rescan_list_filters_filings_by_public_at_before_checking_annual_path(db):
+    """``annual_rescan_list`` applies the ``public_at <= now`` PIT filter before choosing annual-path
+    companies: a future 20-F does not pull a 10-Q company in, and a future 10-Q does not hide a
+    20-F company."""
+    w = new_workspace(db, "W")
+    at = _now()
+    future_20f = _company(db, "TST1", "31")
+    future_10q = _company(db, "TST2", "32")
+    _card(db, w, [(future_20f, "Fuel"), (future_10q, "Fuel")])
+    _filing(db, future_20f, "10-Q", "31-q1", at - timedelta(days=30))
+    _filing(db, future_20f, "20-F", "31-f1", at + timedelta(days=5))
+    _filing(db, future_10q, "20-F", "32-f1", at - timedelta(days=30))
+    _filing(db, future_10q, "10-Q", "32-q1", at + timedelta(days=5))
+    db.commit()
+
+    got = ex.annual_rescan_list(db, now=at)
+    assert [(i.ticker, i.inputs_key) for i in got.items] == [
+        ("TST2", "32|10-Q:|10-K:|20-F:32-f1|40-F:"),
+    ]
+
+
+def test_run_extraction_sets_deferred_when_connection_fails(db, fake_extract):
+    """A connection failure records the exact remaining unattempted count in ``run.deferred``."""
+    sids, client = _three(db)
+    fake_extract({c: ExtractionResult(facts=[]) for c in (21, 22, 23)})
+    work = ex.work_list(db, include_never=True).items
+    db.rollback()
+
+    def always_fail():
+        raise RuntimeError("database unreachable")
+
+    failed_first = ex.run_extraction(always_fail, work, client=client, run_kind="backfill")
+    assert (failed_first.status, failed_first.attempted, failed_first.deferred) == ("error", 0, 3)
+
+    # First item succeeds, then its connection closes and the reconnect before item 2 fails
+    calls = 0
+    opened: list[Any] = []
+    real_extract_one = ex.extract_one
+
+    def fail_on_second():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            c = connect()
+            opened.append(c)
+            return c
+        raise RuntimeError("reconnect failed")
+
+    orig_extract_one = ex.extract_one
+
+    def close_after_first(conn, item, **kw):
+        res = orig_extract_one(conn, item, **kw)
+        conn.close()
+        return res
+
+    ex.extract_one = close_after_first  # type: ignore[assignment]
+    try:
+        failed_mid = ex.run_extraction(fail_on_second, work, client=client, run_kind="backfill")
+    finally:
+        ex.extract_one = real_extract_one  # type: ignore[assignment]
+        for c in opened:
+            if not c.closed:
+                c.close()
+
+    assert (failed_mid.status, failed_mid.attempted, failed_mid.deferred) == ("error", 1, 2)
+
+
 # --- nothing here feeds the call ---------------------------------------------------------------------------------
 
 

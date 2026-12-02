@@ -498,7 +498,11 @@ def annual_rescan_list(
     companies = {c["security_id"]: c for c in repo.on_card_companies(conn)}
     ids = list(companies)
     filings = repo.periodic_filings(conn, ids)
-    annual = [sid for sid in ids if _annual_path(filings_from_rows(filings.get(sid, [])))]
+    visible = {
+        sid: [f for f in filings_from_rows(filings.get(sid, [])) if f.public_at <= at]
+        for sid in ids
+    }
+    annual = [sid for sid in ids if _annual_path(visible[sid])]
     counts = card_counts(conn, annual)
     attempts = repo.latest_attempts(conn, annual, per_company=_ATTEMPTS_READ) if since else {}
     items: list[WorkItem] = []
@@ -516,7 +520,6 @@ def annual_rescan_list(
         ):
             done_since += 1
             continue
-        fs = filings_from_rows(filings.get(sid, []))
         items.append(
             WorkItem(
                 security_id=sid,
@@ -527,7 +530,7 @@ def annual_rescan_list(
                 pen_only=count.pen_only,
                 reason="rescan",
                 note="annual path, share count only",
-                inputs_key=inputs_key(c["cik"], [f for f in fs if f.public_at <= at]),
+                inputs_key=inputs_key(c["cik"], visible[sid]),
                 fact_types=("shares_outstanding",),
             )
         )
@@ -917,6 +920,7 @@ def run_extraction(
             slowest = max(slowest, clock() - start)
     except Exception as exc:  # noqa: BLE001 — no connection: the run reports it, never raises
         run.status, run.error = "error", f"no database connection ({type(exc).__name__})"
+        run.deferred = len(work) - run.attempted
     finally:
         if conn is not None and not conn.closed:
             conn.close()

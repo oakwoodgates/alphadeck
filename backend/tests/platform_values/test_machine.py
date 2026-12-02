@@ -11,6 +11,7 @@ DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). No ne
 from __future__ import annotations
 
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -324,6 +325,73 @@ def test_a_flag_becomes_a_candidate_with_its_values_flags_and_passages(db):
         "10-q-cover",
     )
     assert cand["located_passages"][0]["excerpt"] == "Class A 10; Class B 20"
+
+
+def test_candidate_normalizes_ads_ratio_columns_symmetrically_and_deduplicates(db):
+    """``_candidate_columns`` stores ``(ads_ratio, ads_shares_per_ads)`` symmetrically via
+    ``ads.storage`` so equivalent facts specifying either or both fields write both columns and
+    deduplicate cleanly."""
+    sid1 = _company(db, "TST1")
+    only_int = _shares(
+        tier=Tier.FLAG,
+        flags=["dual-class"],
+        ads_ratio=5,
+        ads_shares_per_ads=None,
+        ads_ratio_status="known",
+    )
+    first = _record(db, sid1, ExtractionResult(facts=[only_int]))["shares_outstanding"]
+    assert first.written is True
+    (cand1,) = _candidates(db, sid1, "shares_outstanding")
+    assert (cand1["ads_ratio"], cand1["ads_shares_per_ads"], cand1["ads_ratio_status"]) == (
+        5,
+        Decimal("5"),
+        "known",
+    )
+
+    # Equivalent facts setting both fields or only ads_shares_per_ads deduplicate cleanly
+    both = _shares(
+        tier=Tier.FLAG,
+        flags=["dual-class"],
+        ads_ratio=5,
+        ads_shares_per_ads=5.0,
+        ads_ratio_status="known",
+    )
+    second = _record(db, sid1, ExtractionResult(facts=[both]))["shares_outstanding"]
+    assert (second.written, second.candidate_id) == (False, first.candidate_id)
+
+    only_exact = _shares(
+        tier=Tier.FLAG,
+        flags=["dual-class"],
+        ads_ratio=None,
+        ads_shares_per_ads=5.0,
+        ads_ratio_status="known",
+    )
+    third = _record(db, sid1, ExtractionResult(facts=[only_exact]))["shares_outstanding"]
+    assert (third.written, third.candidate_id) == (False, first.candidate_id)
+    assert len(_candidates(db, sid1, "shares_outstanding")) == 1
+
+    # Reverse starting order: only ads_shares_per_ads=5.0 -> populates integer ads_ratio=5 too
+    sid2 = _company(db, "TST2")
+    fourth = _record(db, sid2, ExtractionResult(facts=[only_exact]))["shares_outstanding"]
+    assert fourth.written is True
+    (cand2,) = _candidates(db, sid2, "shares_outstanding")
+    assert (cand2["ads_ratio"], cand2["ads_shares_per_ads"]) == (5, Decimal("5"))
+    fifth = _record(db, sid2, ExtractionResult(facts=[only_int]))["shares_outstanding"]
+    assert (fifth.written, fifth.candidate_id) == (False, fourth.candidate_id)
+    assert len(_candidates(db, sid2, "shares_outstanding")) == 1
+
+    # Fractional ratio: integer ads_ratio stays None, exact ads_shares_per_ads keeps Decimal("0.1")
+    sid3 = _company(db, "TST3")
+    frac = _shares(
+        tier=Tier.FLAG,
+        flags=["dual-class"],
+        ads_ratio=None,
+        ads_shares_per_ads=0.1,
+        ads_ratio_status="known",
+    )
+    _record(db, sid3, ExtractionResult(facts=[frac]))
+    (cand3,) = _candidates(db, sid3, "shares_outstanding")
+    assert (cand3["ads_ratio"], cand3["ads_shares_per_ads"]) == (None, Decimal("0.1"))
 
 
 @pytest.mark.parametrize("fact_type", ["shares_outstanding", "cash_burn"])

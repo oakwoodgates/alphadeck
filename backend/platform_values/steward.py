@@ -388,6 +388,32 @@ def _check_cash_parts(values: Mapping[str, Any]) -> None:
         )
 
 
+def _check_ads_parts(values: Mapping[str, Any]) -> None:
+    """A share count's ADS fields: status in ``ads.STATUSES`` (or None), ``known`` paired with a positive exact
+    decimal ratio, ``terminated`` with ``ads_ratio_changes_on``, and no change date on ``None`` / ``unread``.
+    Else ``bad_ads`` (422)."""
+    ratio, status = values.get("ads_ratio"), values.get("ads_ratio_status")
+    changes_on = values.get("ads_ratio_changes_on")
+    bad = (
+        status not in (None, *ads.STATUSES)
+        or (status == ads.STATUS_KNOWN) != (ratio is not None)
+        or (status == ads.STATUS_TERMINATED and changes_on is None)
+        or (status in (None, ads.STATUS_UNREAD) and changes_on is not None)
+    )
+    if not bad and ratio is not None:
+        try:
+            ads.storage(ratio)
+        except ValueError:
+            bad = True
+    if bad:
+        raise PlatformValueInvalid(
+            "bad_ads",
+            "an ADS ratio (above zero, an exact decimal) goes with ads_ratio_status 'known', and 'known' needs "
+            "a ratio; 'unread' carries no ratio; 'terminated' carries no ratio and needs ads_ratio_changes_on "
+            "(the day the ADR program ended); a change date goes only with 'known' or 'terminated'",
+        )
+
+
 def _check_values(fact_type: FactType, values: Mapping[str, Any]) -> None:
     unknown = set(values) - _VALUE_KEYS[fact_type]
     missing = [k for k in _REQUIRED[fact_type] if values.get(k) is None]
@@ -401,26 +427,7 @@ def _check_values(fact_type: FactType, values: Mapping[str, Any]) -> None:
     if fact_type == "cash_burn":
         _check_cash_parts(values)
     if fact_type == "shares_outstanding":
-        ratio, status = values.get("ads_ratio"), values.get("ads_ratio_status")
-        changes_on = values.get("ads_ratio_changes_on")
-        bad = (
-            status not in (None, *ads.STATUSES)
-            or (status == ads.STATUS_KNOWN) != (ratio is not None)
-            or (status == ads.STATUS_TERMINATED and changes_on is None)
-            or (status in (None, ads.STATUS_UNREAD) and changes_on is not None)
-        )
-        if not bad and ratio is not None:
-            try:
-                ads.storage(ratio)
-            except ValueError:
-                bad = True
-        if bad:
-            raise PlatformValueInvalid(
-                "bad_ads",
-                "an ADS ratio (above zero, an exact decimal) goes with ads_ratio_status 'known', and 'known' needs "
-                "a ratio; 'unread' carries no ratio; 'terminated' carries no ratio and needs ads_ratio_changes_on "
-                "(the day the ADR program ended); a change date goes only with 'known' or 'terminated'",
-            )
+        _check_ads_parts(values)
 
 
 # --- the six actions ---------------------------------------------------------------------------------------------
@@ -468,9 +475,11 @@ def approve(
                 "no_value",
                 f"candidate {candidate_id} has no {', '.join(missing)}; correct the value instead",
             )
-        # the candidate's currency and investment part, by the same rule as a correction
+        # the candidate's currency/investment part and ADS pairing, by the same rules as a correction
         if fact_type == "cash_burn":
             _check_cash_parts(values)
+        if fact_type == "shares_outstanding":
+            _check_ads_parts(values)
         _open(conn, current)
         today = _today()
         _check_shown(
