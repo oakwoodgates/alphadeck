@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 from domain.config import DEFAULT_CONFIG
 from domain.enums import Grade, Kind
@@ -139,3 +139,13 @@ def test_broadcast_only_reaches_basket_members():
         DEFAULT_CONFIG,
     )
     assert out == []
+
+
+def test_strongest_live_fact_ignores_future_dated_rows():
+    """Pure strongest_live_fact enforces valid_from <= asof so future-dated rows never win."""
+    future = _fact(valid_from=_ASOF + timedelta(days=1), ref="theme:future")
+    assert theme_conviction.strongest_live_fact([future], _ASOF, DEFAULT_CONFIG) is None
+
+    live = _fact(valid_from=_ASOF - timedelta(days=10), ref="theme:live")
+    picked = theme_conviction.strongest_live_fact([future, live], _ASOF, DEFAULT_CONFIG)
+    assert picked is not None and picked["source_ref"] == "theme:live"

@@ -185,3 +185,23 @@ def test_the_flag_gates_the_detectors():
     flip_pit = _PricePIT(_bars([100.0] * 20 + [115.0] + [95.0]))
     assert breakdown.detect_flip(flip_pit, SID, ASOF, _OFF) is None  # flag OFF -> no-op
     assert breakdown.detect_flip(flip_pit, SID, ASOF, _ON) is not None  # flag ON -> fires
+
+
+def test_flip_score_zero_close_bars_do_not_raise_zero_division():
+    """Zero-close bars in the base or return-reference slot must not raise ZeroDivisionError."""
+    assert breakdown.flip_score(_bars([0.0] * 20 + [10.0, 5.0]), SID, ASOF, _C) is None
+
+    closes = [100.0] * 20 + [115.0, 95.0]
+    closes[20 - _C.breakout_return_days] = 0.0
+    assert breakdown.flip_score(_bars(closes), SID, ASOF, _C) is None
+
+
+def test_flip_score_honors_breakout_min_base_bars_matching_volume_breakout():
+    """Widening breakout_min_base_bars suppresses flip_score on short tapes, matching volume_breakout.score."""
+    from signals import volume_breakout
+
+    closes = [100.0] * 20 + [115.0, 95.0]
+    widened = _C.model_copy(update={"breakout_min_base_bars": 25})
+    assert breakdown.flip_score(_bars(closes), SID, ASOF, _C) is not None
+    assert breakdown.flip_score(_bars(closes), SID, ASOF, widened) is None
+    assert volume_breakout.score(_bars(closes[:-1]), SID, ASOF, widened) is None

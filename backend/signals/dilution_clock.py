@@ -40,11 +40,14 @@ def _live_converts(
     for f in facts:
         if f.get("instrument_kind") != "convertible_notes":
             continue
+        vf = f.get("valid_from")
+        if vf is not None and vf > asof:
+            continue
         t = ConvertTerms.model_validate(f["terms"])
         if t.maturity_date < asof:  # already matured -> no overhang
             continue
         accession = f["accession"]
-        effective_date = f.get("valid_from") or t.issued_date or date.min
+        effective_date = vf or t.issued_date or date.min
         raw_shares = f.get("shares_outstanding")
         shares = float(raw_shares) if raw_shares else None
         parsed.append((effective_date, accession, t, shares))

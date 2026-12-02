@@ -207,6 +207,16 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "saved."
         ),
     ),
+    RuleEntry(
+        id="2026-12-13d-exit-does-not-silence-other-activist",
+        date=date(2026, 12, 1),
+        label="an exited 13D no longer silences another activist's active 13D",
+        description=(
+            "When a newer Schedule 13D filer exits below 5% via a 13D/A, that exited filing is excluded "
+            "before choosing the live activist anchor so an earlier, still-active 13D by another filer "
+            "remains live through its window instead of being silenced."
+        ),
+    ),
 )
 
 

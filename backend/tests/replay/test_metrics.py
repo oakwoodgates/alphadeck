@@ -3,9 +3,9 @@ from __future__ import annotations
 import uuid
 from datetime import date
 
-from domain.enums import Grade, Verdict
+from domain.enums import Grade, State, Verdict
 from replay.metrics import MIN_N, compute_metrics
-from replay.schema import Outcome
+from replay.schema import CallSnapshot, Outcome
 
 _METRIC_NAMES = {
     "arm_timing_forward_return",
@@ -81,3 +81,68 @@ def test_false_arm_excludes_managing_and_name_selection_is_relative():
     assert fa.summary["adverse"] == 1.0
     ns = next(mr for mr in m.metrics if mr.name == "name_selection_lift")
     assert ns.detail and ns.detail[0]["lift"] == 0.20  # headline 0.30 - peer 0.10
+
+
+class _StubPrices:
+    def __init__(self, bars: list[tuple[date, float]]) -> None:
+        self._bars = sorted(bars, key=lambda b: b[0])
+
+    def first_close_on_or_after(self, security_id: uuid.UUID, d: date) -> tuple[date, float] | None:
+        for bd, close in self._bars:
+            if bd >= d:
+                return (bd, close)
+        return None
+
+    def last_close_through(
+        self, security_id: uuid.UUID, through: date
+    ) -> tuple[date, float] | None:
+        hits = [(bd, close) for bd, close in self._bars if bd <= through]
+        return hits[-1] if hits else None
+
+
+def test_withheld_arm_skips_warming_run_with_no_trading_bar():
+    """A warming run [start, end] containing no trading bar (e.g. a Sunday-only run) is skipped
+    instead of computing a backwards-in-time return from Monday to the preceding Friday."""
+    tid, sid = uuid.uuid4(), uuid.uuid4()
+    fri, sun, mon, wed = date(2026, 8, 14), date(2026, 8, 16), date(2026, 8, 17), date(2026, 8, 19)
+    realized = _StubPrices([(fri, 100.0), (mon, 96.0), (wed, 105.6)])
+
+    sunday_only = [
+        CallSnapshot(
+            thesis_id=tid,
+            asof=sun,
+            state=State.WARMING,
+            verdict=Verdict.NOT_YET,
+            conviction_grade=Grade.CORE,
+        )
+    ]
+    m = compute_metrics(
+        [],
+        timeline={tid: sunday_only},
+        realized=realized,  # type: ignore[arg-type]
+        single_name_security={tid: sid},
+    )
+    wh = next(mr for mr in m.metrics if mr.name == "withheld_arm_counterfactual")
+    assert wh.n == 0
+    assert wh.detail == []
+
+    # Control: a warming run spanning real trading bars is still scored.
+    valid_run = [
+        CallSnapshot(
+            thesis_id=tid,
+            asof=d,
+            state=State.WARMING,
+            verdict=Verdict.NOT_YET,
+            conviction_grade=Grade.CORE,
+        )
+        for d in (mon, wed)
+    ]
+    m_valid = compute_metrics(
+        [],
+        timeline={tid: valid_run},
+        realized=realized,  # type: ignore[arg-type]
+        single_name_security={tid: sid},
+    )
+    wh_valid = next(mr for mr in m_valid.metrics if mr.name == "withheld_arm_counterfactual")
+    assert wh_valid.n == 1
+    assert wh_valid.detail[0]["withheld_return"] == 0.1

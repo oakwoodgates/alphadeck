@@ -242,3 +242,13 @@ def test_picks_binding_over_a_more_recent_provisional():
 
 def test_no_catalyst_no_event():
     assert catalyst_conviction.score([], SID, ASOF) is None
+
+
+def test_future_dated_catalyst_is_ignored():
+    """Pure score enforces valid_from <= asof so a future-dated row never fires or beats a live one."""
+    future_core = _cat(grade="core", d=ASOF + timedelta(days=1), ref="https://x/future")
+    assert catalyst_conviction.score([future_core], SID, ASOF, DEFAULT_CONFIG) is None
+
+    live_flip = _cat(grade="flip", d=ASOF - timedelta(days=5), ref="https://x/live")
+    ev = catalyst_conviction.score([future_core, live_flip], SID, ASOF, DEFAULT_CONFIG)
+    assert ev is not None and ev.grade is Grade.FLIP and ev.provenance[0].ref == "https://x/live"

@@ -93,7 +93,7 @@ def score(
         if not window.is_live(bars[i]["d"], asof):
             break  # bars are ascending; everything earlier is past the freshness window too
         base_high = max(closes[max(0, i - cfg.breakout_52w_base_bars) : i])
-        if closes[i] <= base_high:
+        if base_high <= 0.0 or closes[i] <= base_high:
             continue
         rvol = _rvol(bars, i, cfg)
         if rvol is None or rvol < cfg.breakout_52w_volume_mult:

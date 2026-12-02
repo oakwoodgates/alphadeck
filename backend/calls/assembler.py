@@ -499,7 +499,10 @@ def _member_call(
     # Applied here as well as at the thesis level so the per-member menu and the thesis headline can never
     # disagree about whether a name armed.
     armed = (
-        bool(conv) and bool(conf) and not blocked and _key1_requirement_met(sec, live_entry, cfg)
+        bool(conv)
+        and (bool(conf) or not cfg.arming_requires_confirmation)
+        and not blocked
+        and _key1_requirement_met(sec, live_entry, cfg)
     )
 
     exit_by = _clock(conv)

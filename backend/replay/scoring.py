@@ -209,7 +209,7 @@ def score_window(
     if entry is None:
         return None
     _, entry_close = entry
-    if entry_close == 0:
+    if entry_close <= 0:
         return None
     bars = realized.bars_between(security_id, entry_date, exit_date)
     if not bars:
@@ -291,7 +291,7 @@ def score_episode(ep: Episode, realized: RealizedPrices) -> Outcome:
     # construction, and an empty window then has no exit to report: insufficient_prices is the honest
     # answer, not a signed number (the render sites label a MATURED empty window for what it is).
     window = realized.bars_between(sid, ep.arm_date, ep.exit_by)
-    if not window or entry_close == 0:
+    if not window or entry_close <= 0:
         return out.model_copy(update={"entry_close": entry_close, "insufficient_prices": True})
     exit_date, exit_close = window[-1]["d"], window[-1]["close"]
     peak_date, peak_close = _extreme(window, "close", max)
@@ -316,7 +316,7 @@ def score_episode(ep: Episode, realized: RealizedPrices) -> Outcome:
     arm_until_close = None
     if ep.arm_until is not None:
         au = realized.last_close_through(sid, ep.arm_until)
-        arm_until_close = au[1] if au else None
+        arm_until_close = au[1] if (au is not None and au[0] >= entry[0]) else None
 
     # ``truncated`` asks the TAPE, not the calendar: does this name's price series end before the
     # horizon the return claims to measure? It used to be `exit_date < exit_by`, which collapsed four
