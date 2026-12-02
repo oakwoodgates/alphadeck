@@ -109,7 +109,10 @@ def score(
         if not window.is_live(bars[i]["d"], asof):
             break  # bars are ascending; everything earlier is past the freshness window too
         base_high = max(closes[i - cfg.breakout_base_window : i])
-        ret = closes[i] / closes[i - cfg.breakout_return_days] - 1.0
+        ref = closes[i - cfg.breakout_return_days]
+        if base_high <= 0.0 or ref <= 0.0:
+            continue
+        ret = closes[i] / ref - 1.0
         if closes[i] > base_high and ret >= cfg.breakout_min_return:
             idx = i
             break

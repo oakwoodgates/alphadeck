@@ -33,7 +33,12 @@ def strongest_live_fact(
 ) -> dict[str, Any] | None:
     """The most-recent LIVE theme conviction for a thesis (or None). Live = the event date is within its
     horizon as-of; a theme conviction expires unless re-ratified — no zombie narratives (rule 3)."""
-    live = [f for f in facts if entry_signal_is_live(f["valid_from"], _liveness(f, cfg), asof)]
+    live = [
+        f
+        for f in facts
+        if f["valid_from"] <= asof
+        and entry_signal_is_live(f["valid_from"], _liveness(f, cfg), asof)
+    ]
     if not live:
         return None
     return max(live, key=lambda f: f["valid_from"])  # the operator's latest live ratification

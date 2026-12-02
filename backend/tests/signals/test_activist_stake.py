@@ -618,6 +618,93 @@ def test_exit_flag_on_ignores_a_sub5_amendment_that_predates_the_anchor():
     assert e is not None and e.grade is Grade.CORE
 
 
+def test_exit_flag_on_newer_exited_13d_does_not_silence_older_active_activist():
+    """A newer 13D whose filer exited < 5% via a 13D/A is excluded before choosing the anchor so an
+    earlier, still-active 13D by another activist stays live and the exited episode still rides provenance.
+    """
+    activist_a = _fact(
+        accession="ACC-A-13D",
+        form="SC 13D",
+        filed=ASOF - timedelta(days=40),
+        filer_cik="0001111111",
+        filer_name="Activist A LP",
+        pct=7.5,
+    )
+    activist_b = _fact(
+        accession="ACC-B-13D",
+        form="SC 13D",
+        filed=ASOF - timedelta(days=15),
+        filer_cik="0002222222",
+        filer_name="Activist B LP",
+        pct=6.2,
+    )
+    activist_b_exit = _fact(
+        accession="ACC-B-EXIT",
+        form="SC 13D/A",
+        filed=ASOF - timedelta(days=5),
+        filer_cik="0002222222",
+        filer_name="Activist B LP",
+        pct=4.1,
+    )
+    e = activist_stake.score(
+        [activist_a, activist_b, activist_b_exit], SID, ASOF, _EXIT_ON, subject_cik=_SUBJECT
+    )
+    assert e is not None and e.grade is Grade.CORE
+    assert e.asof == ASOF - timedelta(days=40)
+    assert "Activist A LP" in e.label
+    assert [p.ref for p in e.provenance] == ["ACC-A-13D", "ACC-B-13D", "ACC-B-EXIT"]
+
+
+def test_exit_flag_on_same_activist_reentry_still_fires_and_later_exit_returns_none():
+    """Same activist exiting an older 13D and re-entering with a newer 13D fires on the newer filing;
+    exiting again after the newer filing terminates the fire."""
+    old_entry = _fact(
+        accession="ACC-A-OLD",
+        form="SC 13D",
+        filed=ASOF - timedelta(days=60),
+        filer_cik=_HOLDER,
+        filer_name="Activist A LP",
+        pct=6.0,
+    )
+    old_exit = _fact(
+        accession="ACC-A-OLD-EXIT",
+        form="SC 13D/A",
+        filed=ASOF - timedelta(days=40),
+        filer_cik=_HOLDER,
+        filer_name="Activist A LP",
+        pct=3.5,
+    )
+    reentry = _fact(
+        accession="ACC-A-NEW",
+        form="SC 13D",
+        filed=ASOF - timedelta(days=10),
+        filer_cik=_HOLDER,
+        filer_name="Activist A LP",
+        pct=7.0,
+    )
+    e = activist_stake.score(
+        [old_entry, old_exit, reentry], SID, ASOF, _EXIT_ON, subject_cik=_SUBJECT
+    )
+    assert e is not None and e.grade is Grade.CORE
+    assert e.asof == ASOF - timedelta(days=10)
+    assert [p.ref for p in e.provenance] == ["ACC-A-NEW"]
+
+    new_exit = _fact(
+        accession="ACC-A-NEW-EXIT",
+        form="SC 13D/A",
+        filed=ASOF - timedelta(days=2),
+        filer_cik=_HOLDER,
+        filer_name="Activist A LP",
+        pct=4.2,
+    )
+    assert (
+        activist_stake.score(
+            [old_entry, old_exit, reentry, new_exit], SID, ASOF, _EXIT_ON, subject_cik=_SUBJECT
+        )
+        is None
+    )
+
+
 # --- the two-key gate + the standing guard (the REAL pipeline over a COMPLETE fake) -----------------
 
 # A flat 50.0 base long enough for the 52-week detectors, then one 65.0 close on 3x volume — the

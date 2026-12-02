@@ -157,7 +157,10 @@ def _recent_flip_base(
         if not window.is_live(bars[i]["d"], asof):
             break  # bars are ascending; everything earlier is past the freshness window too
         base_high = max(closes[i - cfg.breakout_base_window : i])
-        ret = closes[i] / closes[i - cfg.breakout_return_days] - 1.0
+        ref = closes[i - cfg.breakout_return_days]
+        if base_high <= 0.0 or ref <= 0.0:
+            continue
+        ret = closes[i] / ref - 1.0
         if closes[i] > base_high and ret >= cfg.breakout_min_return:
             return base_high, bars[i]["d"]
     return None
@@ -176,7 +179,8 @@ def flip_score(
     price still above the base it cleared, -> None.
     """
     bars = [b for b in bars if b.get("close") is not None]
-    if len(bars) <= max(cfg.breakout_base_window, cfg.breakout_return_days):
+    need = max(cfg.breakout_base_window, cfg.breakout_return_days, cfg.breakout_min_base_bars) + 1
+    if len(bars) < need:
         return None
     closes = [float(b["close"]) for b in bars]
     found = _recent_flip_base(bars, closes, asof, cfg)

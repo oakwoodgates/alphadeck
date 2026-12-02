@@ -418,19 +418,17 @@ def score(
         and not _is_misattributed(f, subject_cik)
         and f["accession"] not in screened
     ]
+    # Item 4 — activist EXIT termination (flag-guarded; LIVE default ON since 2026-08-21, an explicit-off
+    # config is byte-identical to pre-flip). Exclude exited originals BEFORE choosing the fire anchor so a
+    # newer 13D whose filer exited below 5% via a 13D/A cannot silence an earlier, still-active 13D by
+    # another activist.
+    if cfg.activist_exit_terminates:
+        live_originals = [f for f in live_originals if not _stake_exited(d_family, f)]
     if not live_originals:
         return None
     # the FIRE ANCHOR: the most recent live original; the accession tail makes a same-day tie
     # deterministic (live/replay byte-parity).
     anchor = max(live_originals, key=lambda f: (f["valid_from"], f["accession"]))
-    # Item 4 — activist EXIT termination (flag-guarded; LIVE default ON since 2026-08-21, an explicit-off
-    # config is byte-identical to pre-flip). Guarded EARLY and short-circuited on the flag: a same-filer
-    # present sub-5% /A after the anchor means the holder sold BELOW 5% (a real exit), so the CORE fire
-    # terminates rather than staying live the full liveness window. Returning None is the clean
-    # termination — the exit /A already post-dates the anchor and predates asof, so any liveness-truncation
-    # would read dead here too.
-    if cfg.activist_exit_terminates and _stake_exited(d_family, anchor):
-        return None
     # the fired episode's evidence: the anchor + every 13D-family filing (amendments included)
     # from the anchor to asof, sorted — the operator sees the whole episode, nothing hidden (#6).
     episode = sorted(

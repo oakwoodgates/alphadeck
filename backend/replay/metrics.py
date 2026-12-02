@@ -181,7 +181,7 @@ def _withheld_arm(
             for start, end in _warming_runs(snaps):
                 a = realized.first_close_on_or_after(sid, start)
                 b = realized.last_close_through(sid, end)
-                if a and b and a[1]:
+                if a and b and a[0] <= b[0] and a[1] > 0:
                     r = b[1] / a[1] - 1
                     runs.append(r)
                     detail.append(

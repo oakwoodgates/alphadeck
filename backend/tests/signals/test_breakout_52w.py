@@ -160,3 +160,9 @@ def test_only_the_flip_8day_without_the_core_52w_is_a_starter():
     assert card.state is State.ARMED
     assert card.verdict is Verdict.STARTER_ENTRY  # the flip confirmation caps it at a starter
     assert card.confirmation_grade is Grade.FLIP and card.entry_grade is Grade.FLIP
+
+
+def test_zero_close_base_does_not_raise_zero_division():
+    """A degenerate zero-close 52-week base must not divide by zero when a positive close follows."""
+    bars = _base_then([10.0], [3000.0], base_close=0.0)
+    assert breakout_52w.score(bars, SID, ASOF, _C) is None

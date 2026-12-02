@@ -153,3 +153,14 @@ def test_hims_breakout_is_a_strong_close_that_holds_so_follow_through_is_inert()
     assert (
         d["volume_backed"] is False and ev.grade is Grade.FLIP
     )  # unchanged: momentum-only on volume
+
+
+def test_zero_close_bars_do_not_raise_zero_division():
+    """Zero-close bars in the base or return-reference slot must be skipped rather than raising ZeroDivisionError."""
+    zero_base = _seq([(0.0, 1000.0, 0.0, 0.0)] * 12 + [_STRONG])
+    assert volume_breakout.score(zero_base, SID, _END, _C) is None
+
+    # Non-zero base_high, but the bar `breakout_return_days` prior has close == 0.0.
+    mixed = list(_BASE)
+    mixed[-_C.breakout_return_days] = (0.0, 1000.0, 0.0, 0.0)
+    assert volume_breakout.score(_seq(mixed + [_STRONG]), SID, _END, _C) is None

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from uuid import uuid4
 
 import pytest
@@ -151,3 +151,16 @@ def test_dilution_score_is_decoupled_from_the_veto_dial():
     # and moving the DEDICATED dial DOES move the score (it now owns "how loud is a severe dilution")
     louder = DEFAULT_CONFIG.model_copy(update={"dilution_severe_score": 0.90})
     assert dilution_clock.score([fact], SID, ASOF, louder).score == 0.90
+
+
+def test_future_dated_dilution_fact_is_ignored_and_missing_valid_from_stays_supported():
+    """Future-dated rows (valid_from > asof) are ignored by both overhang_pct and score, while
+    minimal fixtures omitting valid_from remain supported."""
+    future = _fact(issued=ASOF + timedelta(days=1))
+    assert dilution_clock.overhang_pct([future], ASOF) is None
+    assert dilution_clock.score([future], SID, ASOF, DEFAULT_CONFIG) is None
+
+    minimal = _fact(issued=ASOF - timedelta(days=5))
+    minimal.pop("valid_from")
+    assert dilution_clock.overhang_pct([minimal], ASOF) is not None
+    assert dilution_clock.score([minimal], SID, ASOF, DEFAULT_CONFIG) is not None

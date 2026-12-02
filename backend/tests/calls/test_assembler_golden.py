@@ -660,3 +660,17 @@ def test_event_date_tracks_each_event_when_firings_differ():
     by_kind = {t.kind: t.event_date for t in card.triggers_fired}
     assert by_kind[Kind.INSIDER] == date(2026, 5, 28)
     assert by_kind[Kind.TECHNICAL_BREAKOUT] == ASOF
+
+
+def test_conviction_only_arming_member_call_agrees_with_headline():
+    """When arming_requires_confirmation=False, armed_members[0] must carry the same verdict,
+    entry_grade, and non-None confidence as the thesis headline."""
+    cfg = CallConfig(arming_requires_confirmation=False)
+    card = assemble_call(make_thesis(), [insider_event()], ASOF, cfg)
+    assert card.state is State.ARMED
+    assert len(card.armed_members) == 1
+    member = card.armed_members[0]
+    assert member.security_id == SID
+    assert member.verdict is not None and member.verdict is card.verdict
+    assert member.entry_grade is not None and member.entry_grade is card.entry_grade
+    assert member.confidence is not None and member.confidence == card.confidence
