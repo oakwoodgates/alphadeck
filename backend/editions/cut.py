@@ -786,8 +786,16 @@ def run_cut(
 
     # N — needed to compare a repair, or as the new edition
     if events.repairs or p_changed:
-        out = (runs_dir or _RUNS_DIR) / f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-cut"
-        if not apply:
+        if apply:
+            base = (runs_dir or _RUNS_DIR) / (
+                f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{str(tenant_id)[:8]}-cut"
+            )
+            out = base
+            n = 1
+            while out.exists():
+                out = base.with_name(f"{base.name}-{n}")
+                n += 1
+        else:
             out = work_dir / "new-edition"
         res.new = new_run(
             conn,
@@ -935,7 +943,7 @@ def run_cut(
             raise CutRefused(str(exc)) from exc
         raise
     res.timings["total_s"] = round(time.perf_counter() - t0, 1)
-    _announce(res, notifier, asof=end or known_by.date())
+    _announce(res, notifier, asof=end or known_by.astimezone(market_tz()).date())
     return res
 
 

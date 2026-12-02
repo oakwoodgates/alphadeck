@@ -36,10 +36,13 @@ MODE_APPLY = "apply"
 MODE_DRY_RUN = "dry_run"
 
 
-def artifact_path(base_dir: Path, started_at: datetime) -> Path:
+def artifact_path(base_dir: Path, started_at: datetime, *, tenant_id: str | None = None) -> Path:
     # %H%M%S, no colons — legal on Windows too; the started-at instant names the run (the name sort is the
     # time sort)
-    return base_dir / f"{started_at.strftime('%Y%m%dT%H%M%SZ')}.json"
+    stamp = started_at.strftime("%Y%m%dT%H%M%SZ")
+    if tenant_id:
+        return base_dir / f"{stamp}-{str(tenant_id)[:8]}.json"
+    return base_dir / f"{stamp}.json"
 
 
 def write_edition_run(payload: dict[str, Any], *, base_dir: Path | None = None) -> Path | None:
@@ -47,7 +50,11 @@ def write_edition_run(payload: dict[str, Any], *, base_dir: Path | None = None) 
     run_dir = base_dir or EDITION_RUNS_DIR
     try:
         run_dir.mkdir(parents=True, exist_ok=True)
-        path = artifact_path(run_dir, datetime.fromisoformat(payload["started_at"]))
+        path = artifact_path(
+            run_dir,
+            datetime.fromisoformat(payload["started_at"]),
+            tenant_id=payload.get("tenant_id"),
+        )
         tmp = path.with_name(f".{path.name}.tmp")
         tmp.write_text(json.dumps(payload, indent=1, default=str), encoding="utf-8")
         os.replace(tmp, path)
@@ -66,11 +73,28 @@ def latest_edition_run(
     run_dir = base_dir or EDITION_RUNS_DIR
     if not run_dir.exists():
         return None
+    batch_id: str | None = None
+    batch_docs: list[dict[str, Any]] = []
     for p in sorted(run_dir.glob("*.json"), reverse=True):
         try:
             doc = json.loads(p.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
             continue
-        if isinstance(doc, dict) and doc.get("kind") == KIND and doc.get("mode") == mode:
-            return doc
-    return None
+        if not (isinstance(doc, dict) and doc.get("kind") == KIND and doc.get("mode") == mode):
+            continue
+        if batch_id is None:
+            doc_batch = doc.get("batch_id")
+            if not doc_batch:
+                return doc
+            batch_id = doc_batch
+            batch_docs.append(doc)
+        elif doc.get("batch_id") == batch_id:
+            batch_docs.append(doc)
+        else:
+            break
+    if not batch_docs:
+        return None
+    return max(
+        batch_docs,
+        key=lambda d: (bool(d.get("attention")), d.get("edition") is not None),
+    )

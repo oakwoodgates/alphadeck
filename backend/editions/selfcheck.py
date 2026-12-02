@@ -126,17 +126,29 @@ def cards_match(mine: CallCard, theirs: CallCard) -> tuple[bool, bool]:
 
 
 def recorded_rows_at(
-    conn: psycopg.Connection, night: date, *, known_by: datetime
+    conn: psycopg.Connection,
+    night: date,
+    *,
+    known_by: datetime,
+    tenant_id: UUID | None = None,
 ) -> dict[UUID, dict[str, Any]]:
     """The call of record per thesis at ``night``: the latest HONEST (non-reconstructed) row recorded by the
     cut — the row the Scoreboard reads for that night (the latest append wins)."""
     with conn.cursor() as cur:
-        cur.execute(
-            "SELECT DISTINCT ON (thesis_id) * FROM calls "
-            "WHERE asof = %s AND NOT reconstructed AND recorded_at <= %s "
-            "ORDER BY thesis_id, recorded_at DESC, seq DESC",
-            (night, known_by),
-        )
+        if tenant_id is not None:
+            cur.execute(
+                "SELECT DISTINCT ON (thesis_id) * FROM calls "
+                "WHERE asof = %s AND NOT reconstructed AND recorded_at <= %s AND tenant_id = %s "
+                "ORDER BY thesis_id, recorded_at DESC, seq DESC",
+                (night, known_by, tenant_id),
+            )
+        else:
+            cur.execute(
+                "SELECT DISTINCT ON (thesis_id) * FROM calls "
+                "WHERE asof = %s AND NOT reconstructed AND recorded_at <= %s "
+                "ORDER BY thesis_id, recorded_at DESC, seq DESC",
+                (night, known_by),
+            )
         return {r["thesis_id"]: r for r in cur.fetchall()}
 
 
@@ -155,12 +167,13 @@ def live_edge(
     night: date,
     cfg: CallConfig = DEFAULT_CONFIG,
     code_sha: str | None = None,
+    tenant_id: UUID | None = None,
 ) -> list[EdgeResult]:
     """Compare the engine's card at ``night`` (the latest recorded night) with each thesis's recorded card
     for it. ``code_sha`` = the running image's (``Settings.image_sha``); ``None`` leaves ``same_image``
     unknown."""
     want = config_hash(cfg)
-    rows = recorded_rows_at(conn, night, known_by=known_by)
+    rows = recorded_rows_at(conn, night, known_by=known_by, tenant_id=tenant_id)
     out: list[EdgeResult] = []
     for tid, row in sorted(rows.items(), key=lambda kv: str(kv[0])):
         mine = next((c for c in cards.get(tid, ()) if c.asof == night), None)

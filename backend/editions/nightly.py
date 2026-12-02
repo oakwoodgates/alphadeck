@@ -529,13 +529,15 @@ class NightlyResult:
     cut: dict[str, Any] = field(
         default_factory=dict
     )  # S7 — the automatic cut's result (``CutResult``)
+    tenant_id: UUID | None = None
+    batch_id: str | None = None
 
     def admin_line(self) -> str:
         return admin_line(self)
 
     def payload(self) -> dict[str, Any]:
         ed = self.edition
-        return {
+        doc: dict[str, Any] = {
             "kind": edition_run_log.KIND,
             "mode": self.mode,
             "status": self.status,
@@ -580,6 +582,11 @@ class NightlyResult:
             or bool(self.cut.get("unexplained"))
             or self.cut.get("status") == "failed",
         }
+        if self.tenant_id is not None:
+            doc["tenant_id"] = str(self.tenant_id)
+        if self.batch_id is not None:
+            doc["batch_id"] = self.batch_id
+        return doc
 
 
 def _md(d: date) -> str:
@@ -693,6 +700,7 @@ def run_nightly(
     max_nights: int = MAX_NIGHTS_PER_RUN,
     trial_workers: int | None = None,
     cut_runs_dir: Path | None = None,
+    batch_id: str | None = None,
 ) -> NightlyResult:
     """One nightly run (the module docstring). ``end`` bypasses the gate (a manual run through that night).
     ``trial_workers`` = the automatic cut's workers (default ``editions.cut.TRIAL_WORKERS``, never fewer than
@@ -705,7 +713,15 @@ def run_nightly(
         gate = pass_gate(cron_runs_dir=cron_runs_dir)
     else:
         gate = Gate(True, end, "bypassed: a manual run through --end")
-    result = NightlyResult(mode=mode, status="done", started_at=started, gate=gate, end=gate.end)
+    result = NightlyResult(
+        mode=mode,
+        status="done",
+        started_at=started,
+        gate=gate,
+        end=gate.end,
+        tenant_id=tenant_id,
+        batch_id=batch_id,
+    )
     if not gate.ok:
         result.status, result.reason = "skipped", gate.reason
         return _finish(result, runs_dir, write_artifact and apply, t_all)
@@ -714,7 +730,9 @@ def run_nightly(
         lock: JobLock = acquire_editions_lock(holder=HOLDER)
     except EditionsJobRunning as exc:
         raise NightlyRefused(str(exc)) from exc
-    mirror_dir = (work_dir or _WORK_DIR) / f"{started:%Y%m%dT%H%M%SZ}" / "mirror"
+    mirror_dir = (
+        (work_dir or _WORK_DIR) / f"{started:%Y%m%dT%H%M%SZ}-{str(tenant_id)[:8]}" / "mirror"
+    )
     prior_ro = conn.read_only
     try:
         holder = lock.call_of_record_holder()
@@ -975,6 +993,7 @@ def _self_check(
         night=night,
         cfg=DEFAULT_CONFIG,
         code_sha=get_settings().image_sha,
+        tenant_id=edition.tenant_id,
     )
     conn.commit()
     rows = classify(edge, held={h.thesis_id for h in result.held})
@@ -1022,7 +1041,12 @@ def _finish(
 
 
 def crashed_artifact(
-    *, started_at: datetime, error: BaseException, runs_dir: Path | None = None
+    *,
+    started_at: datetime,
+    error: BaseException,
+    runs_dir: Path | None = None,
+    tenant_id: UUID | None = None,
+    batch_id: str | None = None,
 ) -> None:
     """The job died on an exception Python saw: one ``crashed`` artifact so the Admin line says so (quietly
     loud — it needs a look), never a silent night. Fail-open."""
@@ -1032,6 +1056,8 @@ def crashed_artifact(
         started_at=started_at,
         gate=Gate(False, None, "crashed"),
         reason=type(error).__name__,
+        tenant_id=tenant_id,
+        batch_id=batch_id,
     )
     _finish(r, runs_dir, True, time.perf_counter())
 

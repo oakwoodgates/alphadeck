@@ -1203,8 +1203,8 @@ def daily_digest(inp: DigestInputs) -> DailyDigest:
     # the flagged names among the tape rows and the held names, each once (left out of every figure, kept on screen)
     on_page: dict[UUID, str] = {r.security_id: r.ticker for r in tp.rows}
     for p in positions:
-        if p.security_id is not None and p.ticker is not None:
-            on_page.setdefault(p.security_id, p.ticker)
+        if p.security_id is not None:
+            on_page.setdefault(p.security_id, p.ticker or str(p.security_id))
     flagged = tuple(
         sorted(
             (

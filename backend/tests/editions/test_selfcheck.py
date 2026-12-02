@@ -121,3 +121,41 @@ def test_more_than_a_cent_or_a_non_money_float_is_still_a_mismatch(db, security_
     assert card_differences(mine, _with_sell(base, 2371494.60)) == ["risk_signals"]
     assert is_money_key("usd") and is_money_key("total_usd") and not is_money_key("usd_rank")
     assert equal_within_cents({"close": 0.051}, {"close": 0.055}) is False  # a price, not money
+
+
+def test_live_edge_scopes_recorded_rows_to_tenant_id(db, security_id, tmp_path):
+    """Cross-tenant calls recorded on the same night must not emit foreign ``no_page`` rows when ``tenant_id``
+    is passed."""
+    import uuid
+
+    from domain.thesis import BasketMember
+    from repositories import thesis_repo
+    from tests.calls.factories import make_thesis
+
+    thesis, cards, _ = _edge_cards(db, security_id, tmp_path)
+    other_ws = uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO tenant (id, name, kind) VALUES (%s, %s, 'workspace')",
+            (other_ws, "Other Workspace"),
+        )
+    other_card = make_thesis(
+        id=uuid.uuid4(),
+        tenant_id=other_ws,
+        name="Card B",
+        basket=[BasketMember(ticker="DEVCO", role="Lead developer", security_id=security_id)],
+    )
+    thesis_repo.upsert(db, other_card)
+    db.commit()
+    call_for_thesis(db, other_card.id, NIGHT, record=True, run_kind="cron", workspace=other_ws)
+    db.commit()
+
+    later = datetime.now(timezone.utc)
+    # Scoped to thesis.tenant_id: only the workspace's own card is checked (no foreign no_page row).
+    scoped = live_edge(db, cards, known_by=later, night=NIGHT, tenant_id=thesis.tenant_id)
+    assert len(scoped) == 1
+    assert scoped[0].thesis_id == thesis.id and scoped[0].outcome == "match"
+
+    # Backward-compatible default (tenant_id=None) still sees both recorded calls.
+    unscoped = live_edge(db, cards, known_by=later, night=NIGHT)
+    assert {r.thesis_id for r in unscoped} == {thesis.id, other_card.id}
