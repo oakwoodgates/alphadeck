@@ -2361,6 +2361,51 @@ export function usePlatformQueue(
   });
 }
 
+export type PlatformCoverageOut = components["schemas"]["PlatformCoverageOut"];
+export type PlatformCoverageItemOut = components["schemas"]["PlatformCoverageItemOut"];
+export type PlatformCoverageValueOut = components["schemas"]["PlatformCoverageValueOut"];
+export type PlatformCoverageStateCountsOut = components["schemas"]["PlatformCoverageStateCountsOut"];
+export type PlatformCoverageState = "no_value" | "from_filing" | "awaiting_steward" | "verified" | "pending";
+export type PlatformCoverageValue = "any" | "shares_outstanding" | "cash_burn";
+export type PlatformCoverageSort = "cards" | "ticker" | "name" | "shares_age" | "cash_burn_age" | "open_flags";
+export const PLATFORM_COVERAGE_PAGE = 50;
+
+// Fact Coverage (the quiet card under Shared facts on Admin): every company on at least one live card with the
+// state of its share count and of its cash and burn, in the server's order, fifty to a page. A READ only,
+// steward-only. `state` keeps the companies with a value in that state ("pending" = a newer candidate waits beside
+// the value shown) and `value` says which value the filter reads. The company page's writes invalidate
+// ["admin-platform-coverage"] with the queue, so a decision shows here too. `enabled` lets the card wait until it
+// is opened.
+export function usePlatformCoverage(
+  offset: number,
+  state: PlatformCoverageState | null = null,
+  value: PlatformCoverageValue = "any",
+  sort: PlatformCoverageSort = "cards",
+  order: PlatformQueueOrder | null = null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ["admin-platform-coverage", offset, state ?? null, value, sort, order ?? null] as const,
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/platform-values/coverage", {
+        params: {
+          query: {
+            limit: PLATFORM_COVERAGE_PAGE,
+            offset,
+            ...(state ? { state, value } : {}),
+            sort,
+            ...(order ? { order } : {}),
+          },
+        },
+      });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
 function usePlatformAction<TVars extends { securityId: string }, TOut = CompanyValuesOut>(
   fn: (vars: TVars) => Promise<TOut | undefined>,
   companyOf: (out: TOut) => CompanyValuesOut = (out) => out as unknown as CompanyValuesOut,
@@ -2372,6 +2417,7 @@ function usePlatformAction<TVars extends { securityId: string }, TOut = CompanyV
     onSuccess: (data, vars) => {
       if (data) qc.setQueryData(companyValuesKey(vars.securityId), companyOf(data));
       qc.invalidateQueries({ queryKey: ["admin-platform-queue"] });
+      qc.invalidateQueries({ queryKey: ["admin-platform-coverage"] });
       qc.invalidateQueries({ queryKey: ["admin-status"] });
       qc.invalidateQueries({ queryKey: ["workbench-scored"] });
       // the user's read of the same value (the steward sees it in the Workbench block too)
@@ -2503,6 +2549,7 @@ function useFlagAction<TVars extends { securityId: string }>(fn: (vars: TVars) =
       qc.invalidateQueries({ queryKey: [...companyValuesKey(vars.securityId), "closed-flags"] });
       if (data) qc.setQueryData(companyValuesKey(vars.securityId), data);
       qc.invalidateQueries({ queryKey: ["admin-platform-queue"] });
+      qc.invalidateQueries({ queryKey: ["admin-platform-coverage"] });
       qc.invalidateQueries({ queryKey: ["admin-status"] });
       qc.invalidateQueries({ queryKey: [PLATFORM_VALUES_KEY] });
     },
@@ -2650,12 +2697,33 @@ export type AdminWorkspaceOut = components["schemas"]["AdminWorkspaceOut"];
 export type AdminUserCreateIn = components["schemas"]["AdminUserCreateIn"];
 export type AdminUserCreatedOut = components["schemas"]["AdminUserCreatedOut"];
 export type AdminWorkspaceCapsIn = components["schemas"]["AdminWorkspaceCapsIn"];
+export type AdminTotalsOut = components["schemas"]["AdminTotalsOut"];
+export type AdminUserTokenOut = components["schemas"]["AdminUserTokenOut"];
+export type AdminUserAppOut = components["schemas"]["AdminUserAppOut"];
+export type AdminUsageDayOut = components["schemas"]["AdminUsageDayOut"];
 
 export function useAdminUsers() {
   return useQuery({
     queryKey: ["admin-users"] as const,
     queryFn: async () => {
       const { data, error } = await api.GET("/admin/users");
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+// Steward decisions per week (the quiet card under Owed on the Admin Overview): per queue, the decisions made and
+// undone in each of the last twelve ISO weeks, counted from the queues' append-only decision rows. A READ only,
+// steward-only; what a queue owes now is not in it (the Owed card reads that from each card's own query).
+export type QueueDecisionsOut = components["schemas"]["QueueDecisionsOut"];
+export type QueueDecisionsRowOut = components["schemas"]["QueueDecisionsRowOut"];
+
+export function useQueueDecisions() {
+  return useQuery({
+    queryKey: ["admin-queue-decisions"] as const,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/queue-decisions");
       if (error) throw error;
       return data;
     },

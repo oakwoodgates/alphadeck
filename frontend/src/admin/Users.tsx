@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 
-import type { AdminUserOut, AdminWorkspaceCapsIn, AdminWorkspaceOut } from "../api/hooks";
+import type { AdminTotalsOut, AdminUserOut, AdminWorkspaceCapsIn, AdminWorkspaceOut } from "../api/hooks";
 import {
   useAdminUsers,
   useCreateAdminUser,
@@ -39,6 +39,79 @@ function usedToday(u: AdminUserOut, limits: Record<string, number>): string {
     .filter(([, n]) => n > 0)
     .map(([a, n]) => `${n}${limits[a] ? ` of ${limits[a]}` : ""} ${ACTION_WORD[a] ?? a}`);
   return parts.length ? parts.join(", ") : "nothing";
+}
+
+/** One earlier day's use, "3 extracts, 1 flags": the counts as they were recorded, with no limit beside them. */
+const usedOn = (used: Record<string, number>): string =>
+  Object.entries(used)
+    .filter(([, n]) => n > 0)
+    .map(([a, n]) => `${n} ${ACTION_WORD[a] ?? a}`)
+    .join(", ");
+
+/** A token's scopes in the Settings Agents tab's words: `read`, `read steward`, or `full access` for none. */
+export const scopeWords = (scopes: string[] | null | undefined): string =>
+  scopes == null ? "full access" : scopes.join(" ");
+
+const n = (v: number) => v.toLocaleString("en-US");
+
+/** The platform in one quiet line: exact counts, and when the newest complete backup was taken. */
+export function totalsWords(t: AdminTotalsOut): string {
+  return [
+    `${n(t.users)} ${t.users === 1 ? "user" : "users"} (${n(t.users_enabled)} enabled)`,
+    `${n(t.workspaces)} ${t.workspaces === 1 ? "workspace" : "workspaces"}`,
+    `${n(t.live_cards)} live ${t.live_cards === 1 ? "card" : "cards"}`,
+    `${n(t.companies)} ${t.companies === 1 ? "company" : "companies"} in the security master`,
+    `${n(t.calls)} ${t.calls === 1 ? "row" : "rows"} in the calls log`,
+    t.newest_backup_at ? `newest complete backup ${stamp(t.newest_backup_at)}` : "no complete backup on disk",
+  ].join(" · ");
+}
+
+/** What an account holds, folded: its live personal tokens and connected apps (names, scopes and times, never a
+ *  token or a secret) and its allowance use on the earlier days still held. Nothing renders when it holds none. */
+function Holdings({ u }: { u: AdminUserOut }) {
+  const tokens = u.tokens ?? [];
+  const apps = u.apps ?? [];
+  const history = u.allowance_history ?? [];
+  return (
+    <>
+      {tokens.length + apps.length > 0 && (
+        <details className="adm-quietlist" data-testid="adm-users-access">
+          <summary>
+            {[
+              tokens.length ? `${tokens.length} ${tokens.length === 1 ? "token" : "tokens"}` : null,
+              apps.length ? `${apps.length} connected ${apps.length === 1 ? "app" : "apps"}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </summary>
+          {tokens.map((t, i) => (
+            <div className="adm-sub" key={`t${i}`} data-testid="adm-users-token">
+              Token <b>{t.name}</b> · {scopeWords(t.scopes)} · created {day(t.created_at)} · last used{" "}
+              {stamp(t.last_used_at)}
+            </div>
+          ))}
+          {apps.map((a, i) => (
+            <div className="adm-sub" key={`a${i}`} data-testid="adm-users-app">
+              App <b>{a.client_name}</b>
+              {a.client_known ? "" : " (self-registered)"} · {a.scopes.join(" ")} · granted {day(a.granted_at)}
+            </div>
+          ))}
+        </details>
+      )}
+      {history.length > 0 && (
+        <details className="adm-quietlist" data-testid="adm-users-history">
+          <summary>
+            earlier days ({history.length})
+          </summary>
+          {history.map((h) => (
+            <div className="adm-sub" key={h.market_day}>
+              {h.market_day}: {usedOn(h.used)}
+            </div>
+          ))}
+        </details>
+      )}
+    </>
+  );
 }
 
 type Pending = { kind: "disable" | "enable"; user: AdminUserOut } | { kind: "role"; user: AdminUserOut; role: Role };
@@ -192,6 +265,9 @@ export function Users() {
           Reset a password, revoke another user&apos;s token and manage OAuth clients from the CLI (
           <span className="adm-mono">python -m pipeline.users</span>). Every change here is recorded with who made it.
         </div>
+        <div className="adm-line adm-quiet" data-testid="adm-users-totals">
+          {totalsWords(d.totals)}
+        </div>
 
         {created && (
           <div className="adm-users-once" data-testid="adm-users-password" role="status">
@@ -246,7 +322,10 @@ export function Users() {
                       {u.live_sessions} · {u.live_tokens}
                     </td>
                     <td>{u.webhook_set ? "set" : "—"}</td>
-                    <td>{usedToday(u, d.allowance_limits)}</td>
+                    <td>
+                      {usedToday(u, d.allowance_limits)}
+                      <Holdings u={u} />
+                    </td>
                     <td>
                       <div className="adm-repair-act">
                         <button
@@ -426,6 +505,7 @@ export function Users() {
                 <th scope="col">Live cards</th>
                 <th scope="col">Companies</th>
                 <th scope="col">Most terms on a card</th>
+                <th scope="col">Waiting in onboarding</th>
                 <th scope="col">Actions</th>
               </tr>
             </thead>
@@ -446,6 +526,7 @@ export function Users() {
                   <td>
                     {w.max_terms_on_a_card} <span className="adm-sub">/ {cap(w.cap_terms_per_card)}</span>
                   </td>
+                  <td data-testid="adm-workspaces-waiting">{w.onboarding_waiting ?? 0}</td>
                   <td>
                     <div className="adm-repair-act">
                       <button

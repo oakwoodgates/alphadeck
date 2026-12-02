@@ -3,6 +3,8 @@ one value per company for everyone, read and decided by the steward.
 
 - ``GET  /admin/platform-values/awaiting`` — the flagged candidates waiting for the steward, newest first;
 - ``GET  /admin/platform-values/queue`` — the same, one row per company, with its card count, in queue order;
+- ``GET  /admin/platform-values/coverage`` — Fact Coverage: every company on a live card, with the state of each
+  of its two values (a read of where the shared facts stand, not a queue);
 - ``GET  /admin/platform-values/{security_id}`` — the company's two values: state, versions, candidates, decisions;
 - ``POST /admin/platform-values/candidates/{candidate_id}/approve`` — apply a flagged candidate's own value;
 - ``POST /admin/platform-values/{security_id}/correct`` — set the value by hand, citing the filing;
@@ -61,7 +63,8 @@ from domain.burn_pace import stored_pace
 from domain.cash_currency import currency_symbol
 from domain.extraction import LocatedPassage
 from domain.links import HttpUrlOut
-from domain.platform_values import DerivedState
+from domain.market_time import market_today
+from domain.platform_values import FACT_TYPES, DerivedState, ValueState
 from domain.scopes import DATA_TENANT_ID
 from domain.security import Security
 from domain.settings import get_settings
@@ -78,7 +81,7 @@ from domain.text_types import (
 )
 from ingest.edgar.client import EdgarClient
 from platform_values import extraction, flags, state, steward
-from platform_values.cards import CardCount, card_counts
+from platform_values.cards import CardCount, card_counts, live_card_counts
 from platform_values.machine import MachineOutcome
 from platform_values.steward import (
     PlatformValueConflict,
@@ -113,6 +116,19 @@ NEWER_FILING_FLAG = "newer-filing"
 # a share count shown past the age limit (steward W3): listed for review, never dropped
 PAST_AGE_LIMIT = "past-age-limit"
 ATTEMPTS_SHOWN = 10  # the company read's recent extraction attempts
+# Fact Coverage: the state filter (a ``ValueState``, or ``pending`` = a newer candidate waits beside the value
+# shown), which value the filter reads, and the sorts
+CoverageState = Literal["no_value", "from_filing", "awaiting_steward", "verified", "pending"]
+CoverageValue = Literal["any", "shares_outstanding", "cash_burn"]
+CoverageSort = Literal["cards", "ticker", "name", "shares_age", "cash_burn_age", "open_flags"]
+_COVERAGE_SORT_DEFAULT: dict[CoverageSort, QueueOrder] = {
+    "cards": "desc",
+    "ticker": "asc",
+    "name": "asc",
+    "shares_age": "desc",
+    "cash_burn_age": "desc",
+    "open_flags": "desc",
+}
 # the company read's page of CLOSED user flags (newest closed first); every open one is always listed
 FLAGS_CLOSED_LIMIT_DEFAULT = flags.CLOSED_SHOWN
 FLAGS_CLOSED_LIMIT_MAX = 100
@@ -443,6 +459,78 @@ class PlatformQueueOut(BaseModel):
         default_factory=PlatformQueueSectionCountsOut
     )
     flag_counts: PlatformQueueFlagCountsOut = Field(default_factory=PlatformQueueFlagCountsOut)
+
+
+class PlatformCoverageValueOut(BaseModel):
+    """One value of a Fact Coverage row. ``state`` is the ``ValueState`` (``no_value`` with its ``reason``,
+    ``from_filing``, ``awaiting_steward``, ``verified``); ``pending`` a newer candidate waits beside the value
+    shown; ``pinned`` the steward reviews every future filing value by hand. With a value shown: ``ratifier``
+    (``machine`` / ``carried`` / ``steward``), ``ratified_by`` who set it (``auto``, ``operator`` or the steward's
+    email), ``valid_from`` its date and ``age_days`` its age on the read's market date. ``open_flags`` counts the
+    open user flags on this value (a number only, never whose or what note)."""
+
+    state: str
+    reason: str | None = None
+    pending: bool = False
+    pinned: bool = False
+    ratifier: str | None = None
+    ratified_by: str | None = None
+    valid_from: date | None = None
+    age_days: int | None = None
+    open_flags: int = 0
+
+
+class PlatformCoverageItemOut(BaseModel):
+    """One company on at least one live card: ``cards`` how many live cards hold it across every workspace (a
+    number only, never whose) and ``pen_only`` whether every row it sits in is a Discovered pen, then the state of
+    its share count and of its cash and burn."""
+
+    security_id: UUID
+    ticker: str | None = None
+    name: str | None = None
+    cards: int
+    pen_only: bool = False
+    shares: PlatformCoverageValueOut
+    cash_burn: PlatformCoverageValueOut
+
+
+class PlatformCoverageStateCountsOut(BaseModel):
+    """Companies per state for one value type. The four states add up to the companies counted; ``pending`` (a
+    newer candidate beside the value shown) and ``open_flags`` (at least one open user flag on the value) each
+    count companies already counted in a state."""
+
+    no_value: int = 0
+    from_filing: int = 0
+    awaiting_steward: int = 0
+    verified: int = 0
+    pending: int = 0
+    open_flags: int = 0
+
+
+class PlatformCoverageTotalsOut(BaseModel):
+    """What the page rests on: ``companies`` on at least one live card (``pen_only`` of them only in a Discovered
+    pen), and the state counts of each value type over ALL of them, whatever the filter and the page.
+    """
+
+    companies: int = 0
+    pen_only: int = 0
+    shares_outstanding: PlatformCoverageStateCountsOut = Field(
+        default_factory=PlatformCoverageStateCountsOut
+    )
+    cash_burn: PlatformCoverageStateCountsOut = Field(
+        default_factory=PlatformCoverageStateCountsOut
+    )
+
+
+class PlatformCoverageOut(BaseModel):
+    """A Fact Coverage page: ``items`` in the requested order, ``total`` the companies the filter keeps (whatever
+    the page), ``totals`` the header over every company on a live card, and ``market_day`` the day ages count to.
+    """
+
+    items: list[PlatformCoverageItemOut] = Field(default_factory=list)
+    total: int = 0
+    totals: PlatformCoverageTotalsOut = Field(default_factory=PlatformCoverageTotalsOut)
+    market_day: date
 
 
 ExtractValueOutcome = Literal[
@@ -1258,6 +1346,182 @@ def list_queue(
             pen_only_total=pen_only_total,
             section_counts=section_counts,
             flag_counts=flag_counts,
+        )
+    finally:
+        conn.rollback()
+
+
+# --- Fact Coverage -----------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _CoverageRow:
+    """One company of the coverage read: its card count and its two derived states."""
+
+    security_id: UUID
+    ticker: str | None
+    name: str | None
+    cards: CardCount
+    states: Mapping[str, DerivedState]
+    open_flags: flags.OpenFlags | None
+
+    def flags_on(self, fact_type: str) -> int:
+        if self.open_flags is None:
+            return 0
+        return (
+            self.open_flags.shares
+            if fact_type == "shares_outstanding"
+            else self.open_flags.cash_burn
+        )
+
+    def age_days(self, fact_type: str, day: date) -> int | None:
+        shown = self.states[fact_type].meter_value
+        return (day - shown["valid_from"]).days if shown is not None else None
+
+
+def _coverage_rows(conn: psycopg.Connection, day: date) -> list[_CoverageRow]:
+    """Every company on at least one live card with both states, in a FIXED number of statements whatever the
+    set's size: the card counts (one, counts only), the master's ticker and name (one), ``read_states`` once per
+    value type for all ids (never a loop over companies) and the open user flags (one grouped statement).
+    """
+    counts = live_card_counts(conn)
+    ids = list(counts)
+    names = repo.companies(conn, ids)
+    by_type = {ft: state.read_states(conn, ids, ft, asof=day) for ft in FACT_TYPES}
+    open_flags = flags.open_by_company(conn, ids)
+    rows = []
+    for sid in ids:
+        master = names.get(sid) or {}
+        rows.append(
+            _CoverageRow(
+                security_id=sid,
+                ticker=master.get("ticker"),
+                name=master.get("name"),
+                cards=counts[sid],
+                states={ft: by_type[ft][sid] for ft in FACT_TYPES},
+                open_flags=open_flags.get(sid),
+            )
+        )
+    return rows
+
+
+def _coverage_matches(st: DerivedState, wanted: CoverageState) -> bool:
+    if wanted == "pending":
+        return st.pending is not None
+    return st.state.value == wanted
+
+
+def _coverage_counts(rows: list[_CoverageRow], fact_type: str) -> PlatformCoverageStateCountsOut:
+    by_state = Counter(r.states[fact_type].state for r in rows)
+    return PlatformCoverageStateCountsOut(
+        no_value=by_state[ValueState.NO_VALUE],
+        from_filing=by_state[ValueState.FROM_FILING],
+        awaiting_steward=by_state[ValueState.AWAITING_STEWARD],
+        verified=by_state[ValueState.VERIFIED],
+        pending=sum(1 for r in rows if r.states[fact_type].pending is not None),
+        open_flags=sum(1 for r in rows if r.flags_on(fact_type) > 0),
+    )
+
+
+def _coverage_sort_key(
+    row: _CoverageRow, day: date, *, sort: CoverageSort, order: QueueOrder
+) -> tuple[Any, ...]:
+    """Pen-only companies always last (the queue's rule); then ``sort`` in ``order`` with blanks last (a blank
+    ticker or name, a value with no age); then the card count, the ticker and the id, so the order is total.
+    """
+    sid = str(row.security_id)
+    ticker = (row.ticker or "").strip().upper()
+    tail = (-row.cards.cards, not ticker, ticker, sid)
+
+    def directed(value: Any) -> Any:
+        return _Desc(value) if order == "desc" else value
+
+    if sort == "ticker":
+        return (row.cards.pen_only, not ticker, directed(ticker), sid)
+    if sort == "name":
+        name = (row.name or "").strip().lower()
+        return (row.cards.pen_only, not name, directed(name), not ticker, ticker, sid)
+    if sort in ("shares_age", "cash_burn_age"):
+        age = row.age_days("shares_outstanding" if sort == "shares_age" else "cash_burn", day)
+        return (row.cards.pen_only, age is None, directed(age if age is not None else 0), *tail)
+    if sort == "open_flags":
+        n = sum(row.flags_on(ft) for ft in FACT_TYPES)
+        return (row.cards.pen_only, directed(n), *tail)
+    return (row.cards.pen_only, directed(row.cards.cards), not ticker, ticker, sid)
+
+
+def _coverage_value(row: _CoverageRow, fact_type: str, day: date) -> PlatformCoverageValueOut:
+    st = row.states[fact_type]
+    shown = st.meter_value
+    return PlatformCoverageValueOut(
+        state=st.state.value,
+        reason=st.reason,
+        pending=st.pending is not None,
+        pinned=st.pinned,
+        ratifier=st.ratifier,
+        ratified_by=(shown.get("ratified_by") or "auto") if shown is not None else None,
+        valid_from=shown["valid_from"] if shown is not None else None,
+        age_days=row.age_days(fact_type, day),
+        open_flags=row.flags_on(fact_type),
+    )
+
+
+@router.get("/coverage", response_model=PlatformCoverageOut)
+def list_coverage(
+    limit: int = Query(QUEUE_LIMIT_DEFAULT, ge=1, le=QUEUE_LIMIT_MAX),
+    offset: int = Query(0, ge=0, le=QUEUE_OFFSET_MAX),
+    state_filter: CoverageState | None = Query(None, alias="state"),
+    value: CoverageValue = Query("any"),
+    sort: CoverageSort = Query("cards"),
+    order: QueueOrder | None = Query(None),
+    conn: psycopg.Connection = Depends(get_conn),
+) -> PlatformCoverageOut:
+    """FACT COVERAGE: where the shared facts stand, one row per company on at least one live card in any workspace
+    (``cards`` is a number only: never a card, a workspace or a user). Per value (share count, cash and burn): its
+    ``state`` (``no_value`` with its ``reason``, ``from_filing``, ``awaiting_steward``, ``verified``), whether a
+    newer candidate is ``pending`` beside the value shown, who set the value, its age in days and the number of
+    open user flags on it. ``state`` keeps only the companies with a value in that state (``pending`` = a newer
+    candidate waits); ``value`` says which value the filter reads (``any`` default: either one). ``sort``:
+    ``cards`` (default), ``ticker``, ``name``, ``shares_age``, ``cash_burn_age`` or ``open_flags``, in ``order``
+    (``asc`` / ``desc``; omitted = most cards, oldest value and most flags first, tickers and names A to Z);
+    companies only in a Discovered pen are always last and blanks sort last. ``offset`` / ``limit`` cut the page
+    (``limit`` 1-200, ``offset`` 0-100,000); ``total`` counts the companies the filter keeps and ``totals`` the
+    states over every company on a live card, whatever the filter and the page. Computed on each read, never
+    cached. **422** a parameter out of bounds. Read-only."""
+    try:
+        day = market_today()
+        rows = _coverage_rows(conn, day)
+        totals = PlatformCoverageTotalsOut(
+            companies=len(rows),
+            pen_only=sum(1 for r in rows if r.cards.pen_only),
+            shares_outstanding=_coverage_counts(rows, "shares_outstanding"),
+            cash_burn=_coverage_counts(rows, "cash_burn"),
+        )
+        if state_filter is not None:
+            types = FACT_TYPES if value == "any" else (value,)
+            rows = [
+                r
+                for r in rows
+                if any(_coverage_matches(r.states[ft], state_filter) for ft in types)
+            ]
+        resolved = order or _COVERAGE_SORT_DEFAULT[sort]
+        rows.sort(key=lambda r: _coverage_sort_key(r, day, sort=sort, order=resolved))
+        return PlatformCoverageOut(
+            items=[
+                PlatformCoverageItemOut(
+                    security_id=r.security_id,
+                    ticker=r.ticker,
+                    name=r.name,
+                    cards=r.cards.cards,
+                    pen_only=r.cards.pen_only,
+                    shares=_coverage_value(r, "shares_outstanding", day),
+                    cash_burn=_coverage_value(r, "cash_burn", day),
+                )
+                for r in rows[offset : offset + limit]
+            ],
+            total=len(rows),
+            totals=totals,
+            market_day=day,
         )
     finally:
         conn.rollback()

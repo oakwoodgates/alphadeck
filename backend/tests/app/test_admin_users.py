@@ -7,6 +7,7 @@ a read through the route under test. DB-backed.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from uuid import uuid4
 
 import psycopg
@@ -16,8 +17,11 @@ from fastapi.testclient import TestClient
 from app import allowance, auth
 from app.deps import get_conn
 from app.main import app
+from app.oauth import store as oauth_store
 from domain import market_time
+from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
+from pipeline import backup, onboarding
 from tests.auth_fixtures import sign_out
 from tests.workspaces import new_workspace
 
@@ -493,3 +497,258 @@ def test_the_audit_table_refuses_update_and_unknown_actions(world, db):
             )
     db.rollback()
     assert [x["action"] for x in _audit(db)] == ["disable"]
+
+
+# --- the read's administrative additions: tokens and apps, usage by day, onboarding, totals ----------------------
+
+
+def _company(db, ticker: str):
+    sid = uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, name, cik, valid_from) "
+            "VALUES (%s, %s, %s, %s, '0000000007', '2026-01-01')",
+            (sid, DATA_TENANT_ID, ticker, f"{ticker} Corp"),
+        )
+    return sid
+
+
+def _card(db, workspace, sids, *, archived: bool = False) -> tuple[str, str]:
+    """A card in ``workspace`` holding ``sids``, with a recognizable secret name; returns (id, name)."""
+    tid = uuid4()
+    name = f"secret card {tid.hex[:8]}"
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO thesis (id, tenant_id, name, narrative, archived_at) "
+            "VALUES (%s, %s, %s, 'a secret narrative', CASE WHEN %s THEN now() END)",
+            (tid, workspace, name, archived),
+        )
+        for i, sid in enumerate(sids):
+            cur.execute(
+                "INSERT INTO basket_member (tenant_id, thesis_id, ordinal, ticker, role, security_id) "
+                "VALUES (%s, %s, %s, 'T', 'secret role', %s)",
+                (workspace, tid, i, sid),
+            )
+    return str(tid), name
+
+
+_TEST_CLIENTS = ("known-app", "self-registered")
+
+
+@pytest.fixture
+def two_clients_gone(db):
+    """``oauth_client`` hangs off no user, so it outlives ``TRUNCATE app_user CASCADE``: remove this file's two
+    clients before the test (a re-run registers them again) and after it (no other test counts them). The grants
+    under them go with the users first."""
+
+    def clear() -> None:
+        db.rollback()
+        with db.cursor() as cur:
+            cur.execute("TRUNCATE app_user CASCADE")
+            cur.execute(
+                "DELETE FROM oauth_client WHERE client_id = ANY(%s)", (list(_TEST_CLIENTS),)
+            )
+        db.commit()
+
+    clear()
+    yield
+    clear()
+
+
+def test_the_read_lists_live_tokens_and_connected_apps_and_no_secret(two_clients_gone, world, db):
+    ids = world["ids"]
+    _t1, read_token = auth.create_api_token(db, ids["p"], "laptop", scopes=["read"])
+    _t2, full_token = auth.create_api_token(db, ids["p"], "cron script", scopes=None)
+    gone_id, gone_token = auth.create_api_token(db, ids["p"], "old phone", scopes=["read"])
+    auth.revoke_api_token(db, gone_id)
+    client_secret = "users-tab-client-secret"
+    assert oauth_store.insert_static_client(
+        db,
+        client_id="known-app",
+        client_name="Known App",
+        redirect_uris=["https://app.example/cb"],
+        client_secret=client_secret,
+    )
+    oauth_store.insert_dcr_client(
+        db,
+        client_id="self-registered",
+        client_name=None,
+        redirect_uris=["https://other.example/cb"],
+        scope="read",
+        token_endpoint_auth_method="none",
+        client_secret=None,
+        grant_types=["authorization_code"],
+        metadata={},
+    )
+    grant = oauth_store.upsert_grant(db, user_id=ids["p"], client_id="known-app", scopes=["read"])
+    issued = oauth_store.issue_tokens(
+        db, grant_id=grant, scopes=["read"], resource="https://x.example/mcp"
+    )
+    dropped = oauth_store.upsert_grant(
+        db, user_id=ids["p"], client_id="self-registered", scopes=["read"]
+    )
+    oauth_store.revoke_grant(db, dropped)
+    oauth_store.upsert_grant(
+        db, user_id=ids["s2"], client_id="self-registered", scopes=["read", "steward"]
+    )
+    db.commit()
+
+    r = world["s"].get("/admin/users")
+    assert r.status_code == 200, r.text
+    by_id = {u["id"]: u for u in r.json()["users"]}
+    p, s, s2 = by_id[str(ids["p"])], by_id[str(ids["s"])], by_id[str(ids["s2"])]
+
+    # live tokens only (the revoked one is not listed), each with its scopes as stored
+    assert sorted((t["name"], t["scopes"]) for t in p["tokens"]) == [
+        ("cron script", None),
+        ("laptop", ["read"]),
+    ]
+    assert all(set(t) == {"name", "scopes", "created_at", "last_used_at"} for t in p["tokens"])
+    assert p["live_tokens"] == len(p["tokens"]) == 2
+    assert s["tokens"] == [] and s["apps"] == []
+    # live grants only, by the client's name (its id when it gave none)
+    assert [(a["client_name"], a["client_known"], a["scopes"]) for a in p["apps"]] == [
+        ("Known App", True, ["read"])
+    ]
+    assert p["apps"][0]["granted_at"] is not None
+    assert [(a["client_name"], a["client_known"], a["scopes"]) for a in s2["apps"]] == [
+        ("self-registered", False, ["read", "steward"])
+    ]
+
+    secrets = [read_token, full_token, gone_token, issued.access_token, issued.refresh_token]
+    secrets += [client_secret, oauth_store.hash_secret(client_secret)]
+    secrets += [auth.token_hash(t) for t in (read_token, full_token)]
+    secrets += [oauth_store.hash_secret(t) for t in (issued.access_token, issued.refresh_token)]
+    for secret in secrets:
+        assert secret not in r.text
+
+
+def test_the_read_carries_usage_for_every_day_still_on_file(world, db):
+    ids = world["ids"]
+    today = market_time.market_today()
+    assert allowance.take(db, ids["p"], "extract", 2)
+    with db.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO user_action_count (user_id, action, market_day, count) VALUES (%s, %s, %s, %s)",
+            [
+                (ids["p"], "extract", today - timedelta(days=1), 4),
+                (ids["p"], "term_run", today - timedelta(days=1), 1),
+                (ids["p"], "chain_draft", today - timedelta(days=3), 5),
+                (ids["p"], "holdings", today - timedelta(days=3), 0),  # a zero is not a use
+            ],
+        )
+    db.commit()
+
+    body = world["s"].get("/admin/users").json()
+    by_id = {u["id"]: u for u in body["users"]}
+    p = by_id[str(ids["p"])]
+    assert p["allowance_used"]["extract"] == 2  # today, as before
+    assert p["allowance_history"] == [
+        {
+            "market_day": (today - timedelta(days=1)).isoformat(),
+            "used": {"extract": 4, "term_run": 1},
+        },
+        {"market_day": (today - timedelta(days=3)).isoformat(), "used": {"chain_draft": 5}},
+    ]
+    assert by_id[str(ids["s2"])]["allowance_history"] == []
+
+
+def test_a_workspace_shows_how_many_of_its_companies_wait_in_onboarding(world, db):
+    spaces = world["spaces"]
+    c = {t: _company(db, t) for t in ("QUE", "RUN", "DONE", "FAIL", "ARCH", "OTH")}
+    cards = [
+        _card(db, spaces["p"], [c["QUE"], c["RUN"], c["DONE"], c["FAIL"]]),
+        _card(db, spaces["p"], [c["QUE"]]),  # the same company on a second card counts once
+        _card(db, spaces["p"], [c["ARCH"]], archived=True),
+        _card(db, spaces["s2"], [c["OTH"], c["QUE"]]),
+    ]
+    onboarding.enqueue(db, c.values(), tenant_id=DATA_TENANT_ID, source="cli")
+    with db.cursor() as cur:
+        for ticker, status in (("RUN", "in_progress"), ("DONE", "done"), ("FAIL", "failed")):
+            cur.execute(
+                "UPDATE security_onboarding SET status = %s WHERE security_id = %s",
+                (status, c[ticker]),
+            )
+    db.commit()
+
+    r = world["s"].get("/admin/users")
+    assert r.status_code == 200, r.text
+    waiting = {w["id"]: w["onboarding_waiting"] for w in r.json()["workspaces"]}
+    assert waiting[str(spaces["p"])] == 2  # QUE and RUN: not the done, failed or archived-only ones
+    assert waiting[str(spaces["s2"])] == 2  # OTH and QUE
+    assert waiting[str(spaces["s"])] == 0
+    # a count only: no card of any workspace is named
+    for tid, name in cards:
+        assert tid not in r.text and name not in r.text
+    assert "secret" not in r.text
+
+
+def test_the_totals_line_counts_the_tables(world, db, backups_dir):
+    ids, spaces = world["ids"], world["spaces"]
+
+    def totals() -> dict:
+        r = world["s"].get("/admin/users")
+        assert r.status_code == 200, r.text
+        return r.json()["totals"]
+
+    def scalar(sql: str) -> int:
+        with db.cursor() as cur:
+            cur.execute(sql)
+            n = cur.fetchone()["n"]
+        db.commit()
+        return n
+
+    before = totals()
+    assert (before["users"], before["users_enabled"]) == (3, 3)
+    assert before["workspaces"] == scalar(
+        "SELECT count(*) AS n FROM tenant WHERE kind = 'workspace'"
+    )
+    assert before["live_cards"] == 0 and before["companies"] == 0
+    assert before["calls"] == scalar("SELECT count(*) AS n FROM calls")
+    assert before["newest_backup_at"] is None  # the redirected backup directory is empty
+
+    sid = _company(db, "ONE")
+    _card(db, spaces["p"], [sid])
+    _card(db, spaces["s2"], [sid])
+    _card(db, spaces["p"], [sid], archived=True)
+    _card(db, DATA_TENANT_ID, [])  # a card no user can open is not a workspace's live card
+    auth.set_disabled(db, ids["s2"], True)
+    db.commit()
+    backups_dir.mkdir(parents=True, exist_ok=True)
+    complete = "alphadeck-20261130T031500.sql"
+    assert backup._parse_backup_name(complete) is not None
+    (backups_dir / complete).write_text(
+        "-- dump\n" + backup.DUMP_COMPLETE_MARKER + "\n", encoding="utf-8"
+    )
+    (backups_dir / "alphadeck-20261201T031500.sql").write_text("-- cut short\n", encoding="utf-8")
+
+    after = totals()
+    assert (after["users"], after["users_enabled"]) == (3, 2)
+    assert (after["live_cards"], after["companies"]) == (2, 1)
+    # the newest COMPLETE snapshot: the later file has no trailer, so it is not the answer
+    assert after["newest_backup_at"].startswith("2026-11-30T03:15:00")
+
+
+def test_the_read_with_every_addition_writes_nothing(world, db):
+    ids, spaces = world["ids"], world["spaces"]
+    sid = _company(db, "QUE")
+    _card(db, spaces["p"], [sid])
+    onboarding.enqueue(db, [sid], tenant_id=DATA_TENANT_ID, source="cli")
+    auth.create_api_token(db, ids["p"], "laptop", scopes=["read"])
+    assert allowance.take(db, ids["p"], "extract", 1)
+    db.commit()
+    tables = (*TABLES, "oauth_grant", "oauth_client", "security_onboarding", "thesis", "calls")
+
+    def dump() -> dict[str, list]:
+        out = {}
+        with db.cursor() as cur:
+            for t in tables:
+                cur.execute(f"SELECT t::text AS row FROM {t} t ORDER BY 1")  # a fixed list
+                out[t] = [r["row"] for r in cur.fetchall()]
+        db.commit()
+        return out
+
+    world["s"].get("/admin/users")  # the gate's own first touch, if any, is behind us
+    before = dump()
+    assert world["s"].get("/admin/users").status_code == 200
+    assert dump() == before

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AdminUserOut, AdminUsersOut, AdminWorkspaceOut } from "../../api/hooks";
-import { Users } from "../Users";
+import { Users, scopeWords, totalsWords } from "../Users";
 
 // The Admin "Users" tab over mocked hooks, typed against the generated wire shape (AdminUsersOut, the object
 // GET /admin/users returns in backend/tests/app/test_admin_users.py). The gates: the rows render quietly and a
@@ -44,6 +44,7 @@ const workspace = (over: Partial<AdminWorkspaceOut>): AdminWorkspaceOut => ({
   live_cards: 2,
   companies: 31,
   max_terms_on_a_card: 12,
+  onboarding_waiting: 3,
   ...over,
 });
 
@@ -87,6 +88,15 @@ const readout = (over: Partial<AdminUsersOut> = {}): AdminUsersOut => ({
   ],
   allowance_limits: { extract: 30, price_pull: 10, holdings: 30, chain_draft: 10, term_run: 20, flag: 0 },
   market_day: "2026-12-02",
+  totals: {
+    users: 3,
+    users_enabled: 2,
+    workspaces: 2,
+    live_cards: 42,
+    companies: 9100,
+    calls: 123456,
+    newest_backup_at: "2026-12-01T03:15:00Z",
+  },
   ...over,
 });
 
@@ -326,5 +336,101 @@ describe("Users (the Admin Users tab)", () => {
       "a user with email 'pat@example.com' already exists",
     );
     expect(screen.queryByTestId("adm-users-password")).toBeNull();
+  });
+
+  it("states the platform totals in one quiet line, and says so when no complete backup is on disk", () => {
+    const { rerender } = render(<Users />);
+    const line = screen.getByTestId("adm-users-totals");
+    expect(line).toHaveClass("adm-quiet");
+    expect(line).toHaveTextContent("3 users (2 enabled) · 2 workspaces · 42 live cards");
+    expect(line).toHaveTextContent("9,100 companies in the security master · 123,456 rows in the calls log");
+    expect(line).toHaveTextContent("newest complete backup");
+    expect(document.querySelector(".adm-loud")).toBeNull();
+
+    h.q = { data: readout({ totals: { ...readout().totals, newest_backup_at: null } }), isError: false, error: null };
+    rerender(<Users />);
+    expect(screen.getByTestId("adm-users-totals")).toHaveTextContent("no complete backup on disk");
+    expect(totalsWords({ ...readout().totals, users: 1, users_enabled: 1, live_cards: 1 })).toContain(
+      "1 user (1 enabled)",
+    );
+  });
+
+  it("lists an account's live tokens and connected apps by name and scope, folded, in the Agents tab's words", () => {
+    expect(scopeWords(null)).toBe("full access");
+    expect(scopeWords(["read"])).toBe("read");
+    expect(scopeWords(["read", "steward"])).toBe("read steward");
+    h.q = {
+      data: readout({
+        users: [
+          STEWARD,
+          user({
+            tokens: [
+              { name: "laptop", scopes: ["read", "steward"], created_at: "2026-11-01T10:00:00Z", last_used_at: null },
+              { name: "cli", scopes: null, created_at: "2026-11-02T10:00:00Z", last_used_at: "2026-12-01T10:00:00Z" },
+            ],
+            apps: [
+              {
+                client_name: "Desk app",
+                client_known: false,
+                scopes: ["read"],
+                granted_at: "2026-11-10T10:00:00Z",
+                last_used_at: null,
+              },
+            ],
+          }),
+        ],
+      }),
+      isError: false,
+      error: null,
+    };
+    render(<Users />);
+    const pat = row("pat@example.com");
+    const fold = within(pat).getByTestId("adm-users-access");
+    expect(fold).not.toHaveAttribute("open");
+    expect(fold).toHaveTextContent("2 tokens · 1 connected app");
+    const tokens = within(pat).getAllByTestId("adm-users-token");
+    expect(tokens[0]).toHaveTextContent("laptop · read steward");
+    expect(tokens[0]).toHaveTextContent("last used never");
+    expect(tokens[1]).toHaveTextContent("cli · full access");
+    expect(within(pat).getByTestId("adm-users-app")).toHaveTextContent("Desk app (self-registered) · read · granted");
+    // an account that holds neither shows no fold (WB#3)
+    expect(within(row("steward@example.com")).queryByTestId("adm-users-access")).toBeNull();
+  });
+
+  it("keeps today's use in the row and the earlier days behind a fold", () => {
+    h.q = {
+      data: readout({
+        users: [
+          user({
+            allowance_history: [
+              { market_day: "2026-12-01", used: { extract: 5, flag: 1 } },
+              { market_day: "2026-11-30", used: { term_run: 2 } },
+            ],
+          }),
+        ],
+      }),
+      isError: false,
+      error: null,
+    };
+    render(<Users />);
+    const pat = row("pat@example.com");
+    expect(pat).toHaveTextContent("2 of 30 extracts, 1 flags");
+    const fold = within(pat).getByTestId("adm-users-history");
+    expect(fold).not.toHaveAttribute("open");
+    expect(fold).toHaveTextContent("earlier days (2)");
+    expect(fold).toHaveTextContent("2026-12-01: 5 extracts, 1 flags");
+    expect(fold).toHaveTextContent("2026-11-30: 2 term runs");
+  });
+
+  it("shows each workspace's count of companies waiting in onboarding, quietly", () => {
+    h.q = {
+      data: readout({ workspaces: [workspace({ onboarding_waiting: 3 }), workspace({ id: W_S, onboarding_waiting: 0 })] }),
+      isError: false,
+      error: null,
+    };
+    render(<Users />);
+    expect(screen.getByRole("columnheader", { name: "Waiting in onboarding" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("adm-workspaces-waiting").map((c) => c.textContent)).toEqual(["3", "0"]);
+    expect(document.querySelector(".adm-loud")).toBeNull();
   });
 });

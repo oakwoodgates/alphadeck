@@ -258,10 +258,17 @@ or no CIK, 422 for an ETF, 409 when busy (`tests/app/test_admin_platform_values_
 
 `platform_values/cards.card_counts(conn, security_ids)` gives, in one statement, how many live cards in any
 workspace hold each company (every link included; a card counts once) and whether every row is the Discovered pen
-(`pen_only`). It is the one platform-value read that crosses workspaces, so it returns those two numbers only and
-logs nothing. `tests/app/test_card_count_guard.py` allows two callers: the steward router (the queue order) and
+(`pen_only`); `live_card_counts(conn)` is the same read over every company on a live card. It is the one platform-value read that crosses workspaces, so it returns those two numbers only and
+logs nothing. `tests/app/test_card_count_guard.py` allows two callers: the steward router (the queue order and Fact Coverage) and
 `platform_values/extraction.py` (the extraction work order, never served). A new caller joins that guard's
 `ALLOWED` with the reason it is steward-side.
+
+### Fact Coverage
+
+`GET /admin/platform-values/coverage` (steward; `FactCoverage.tsx`, a quiet card under Shared facts, read when
+opened) lists every company on a live card with each value's state, ratifier, age in days, pending candidate and
+open value flags; state totals cover the whole set. Thirteen statements whatever the page, uncached. Tests:
+`tests/app/test_admin_platform_values_coverage_api.py`.
 
 ## What a user sees
 

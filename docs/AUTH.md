@@ -199,6 +199,13 @@ caps. Reset-password, another user's tokens and the OAuth clients stay CLI-only.
   token answers 403 on all six routes.
 - **The read writes nothing and carries no hash, token or webhook URL.** `last_seen_at` is the newest of a
   user's sessions' `last_seen_at` and personal tokens' `last_used_at`; a connected app's use is not in it.
+- **What else the read carries, names and counts only:** per user, the live personal tokens (name, scopes,
+  created, last used) and connected apps (client name, scopes, granted), through the readers the Settings
+  Agents tab uses; the allowance use of every market day `user_action_count` still holds (today in the row,
+  earlier days folded). Per workspace, how many companies of its live cards wait in onboarding (queued or in
+  progress; `onboarding.waiting_by_workspace`, a count only). And `totals`, one quiet line: users and enabled
+  users, workspaces, live cards across every workspace, security-master rows, `calls` rows (each an exact
+  `count(*)`) and the time of the newest complete backup.
 - **Each write is one transaction: the change plus one `account_audit` row** (actor, target user or
   workspace, action, and the role, disabled stamp or caps before and after; never a password or a hash). A
   refusal writes neither: an email that exists is 409, a change that would leave no enabled super admin is

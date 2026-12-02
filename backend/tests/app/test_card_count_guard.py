@@ -1,4 +1,5 @@
-"""V2 W4a: the GREP GUARD on the cross-workspace card count (``platform_values.cards.card_counts``).
+"""V2 W4a: the GREP GUARD on the cross-workspace card count (``platform_values.cards.card_counts`` and its twin
+with no id list, ``live_card_counts``).
 
 The card count is the one W4 read that looks into every workspace's baskets. It answers two numbers per company,
 and it may run only behind the steward: its one product caller is the steward-only router
@@ -14,13 +15,16 @@ from pathlib import Path
 _BACKEND = Path(__file__).resolve().parents[2]
 _DEFINED_IN = "platform_values/cards.py"
 ALLOWED: dict[str, str] = {
-    "app/routers/admin_platform_values.py": "the steward's queue (require_super_admin)",
+    # ``card_counts`` orders the queue; ``live_card_counts`` is Fact Coverage's row set (a count per company)
+    "app/routers/admin_platform_values.py": "the steward's queue and Fact Coverage (require_super_admin)",
     # V2 W3a: the background extraction's work order (most cards first, pen-only last). Pipeline-side: it runs in
     # the nightly, the onboarding job and the backfill CLI, never behind a user's request, and keeps only the two
     # numbers per company for sorting (nothing of another workspace is served or logged).
     "platform_values/extraction.py": "the background extraction's order (pipeline-side, never served)",
 }
-_NAME = re.compile(r"\bcard_counts\b")
+# both names: the id-list read and ``live_card_counts`` (every company on a live card)
+_NAMES = ("card_counts", "live_card_counts")
+_NAME = re.compile(r"\b(?:" + "|".join(_NAMES) + r")\b")
 
 
 def _product_files() -> list[Path]:
@@ -44,6 +48,15 @@ def test_the_card_count_is_defined_once_and_called_only_by_the_steward_router():
         "card_counts reads every workspace's baskets; only a steward-only caller may use it: "
         f"{sorted(users - {_DEFINED_IN} - set(ALLOWED))}"
     )
+
+
+def test_the_guard_sees_both_names():
+    """``live_card_counts`` is not matched by a ``card_counts`` word search (no boundary inside it), so the guard
+    names it: a file calling only the new read is still caught."""
+    assert _NAME.fullmatch("card_counts") and _NAME.fullmatch("live_card_counts")
+    assert _NAME.search("rows = live_card_counts(conn)") is not None
+    text = (_BACKEND / _DEFINED_IN).read_text(encoding="utf-8")
+    assert all(f"def {name}(" in text for name in _NAMES)
 
 
 def test_the_card_count_module_logs_nothing():

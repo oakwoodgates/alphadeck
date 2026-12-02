@@ -14,9 +14,9 @@ in [FEED_MONITORS](FEED_MONITORS.md).
 |---|---|
 | The page: the tabs, record freshness, cron health, the Owed list, Run daily now, backups, run history | `frontend/src/admin/Admin.tsx` |
 | The tab list, the owed count per queue and per tab, the folds and caps | `frontend/src/admin/tabs.ts`, `owed.ts`, `fold.tsx` |
-| Panels | `SharedFacts.tsx`, `PriceFeedRepairs.tsx`, `InsiderAmendments.tsx`, `InsiderHolds.tsx`, `SplitList.tsx`, `DataFlagList.tsx`, `Onboarding.tsx`, `Users.tsx` (all in `frontend/src/admin/`) |
+| Panels | `SharedFacts.tsx`, `PriceFeedRepairs.tsx`, `InsiderAmendments.tsx`, `InsiderHolds.tsx`, `SplitList.tsx`, `DataFlagList.tsx`, `Onboarding.tsx`, `Users.tsx`, `FactCoverage.tsx`, `QueueDecisions.tsx` (all in `frontend/src/admin/`) |
 | The company page | `CompanyFacts.tsx`, `CorrectForm.tsx`, `FlagsFromUsers.tsx`, `FactSearch.tsx` |
-| Routers | `app/routers/admin.py`, `admin_price_feed.py`, `admin_insider_amendments.py`, `admin_insider_holds.py`, `admin_splits.py`, `admin_onboarding.py`, `admin_platform_values.py`, `admin_users.py` |
+| Routers | `app/routers/admin.py`, `admin_price_feed.py`, `admin_insider_amendments.py`, `admin_insider_holds.py`, `admin_splits.py`, `admin_onboarding.py`, `admin_platform_values.py`, `admin_users.py`, `admin_queues.py` |
 | Schedule and coverage | `pipeline/schedule.py` (the session calendar from `domain/trading_days.py`), `pipeline/night_coverage.py`, `scoreboard/late.py` |
 | Run daily now | `pipeline/daily_job.py`, `pipeline/bounded_pass.py` |
 | Backups | `pipeline/backup.py`, `pipeline/backup_job.py` |
@@ -44,28 +44,28 @@ in [FEED_MONITORS](FEED_MONITORS.md).
 ### Layout
 
 The page is seven tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
-with the address made canonical; choosing a tab pushes, so Back walks tabs. The company page keeps its own address.
+with the address made canonical; choosing a tab pushes, so Back walks tabs.
 
 | Tab | Holds |
 |---|---|
-| Overview | Record freshness, Cron health, and Owed: one line per queue with what it owes, each a link to its tab |
+| Overview | Record freshness, Cron health, Owed (a line per queue with what it owes, linking to its tab), Steward decisions per week |
 | Insiders | Insider amendments, Held insider rows |
 | Prices & splits | Price feed repairs, Splits |
-| Facts & flags | Shared facts, Data flags |
+| Facts & flags | Shared facts, Fact coverage, Data flags |
 | Onboarding | Onboarding |
 | Runs & backups | Run daily now, Backups, Run history |
 | Users | Users, Workspaces |
 
-A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). Each count is the
-one its card shows, read through that card's own query (`useAdminOwed` in `owed.ts`; no request added): Form 4/As
+A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). Each count is
+its card's own, read through that card's query (`useAdminOwed` in `owed.ts`; no request added): Form 4/As
 and held rows owed, the Price feed repairs lists, splits to review and unlisted jumps, companies awaiting the
 steward, failed onboarding names. Data flags add none: the card is read-only and each flag clears in another queue.
-Inside a queue card the owed count is loud in the card's title only: no loud frame or line repeats it over the
+Inside a queue card the owed count is loud in the title only: nothing repeats it over the
 list, and a card with several owed lists heads each in the plain color. The triggers' jobs live above the tabs, so
 a run in flight survives a tab change.
 
-An owed item in Insider amendments, Held insider rows, Price feed repairs or Splits keeps in view its header, its
-one-line summary and its choices, each with what it does. The rest folds behind one summary naming what is inside
+An owed item in Insider amendments, Held insider rows, Price feed repairs or Splits keeps its header, one-line
+summary and choices in view, each choice with what it does. The rest folds behind one summary naming its contents
 with counts (`fold.tsx`): a 4/A's filing line, words, footnotes and both sides' rows; a held row's placement reason,
 copies and filing line; a split's SEC and Massive.com boxes and detail line; the sources behind a price repair. Each
 card's header opens or closes every fold, and a row list in a fold past `EVIDENCE_ROWS_SHOWN` shows its first rows
@@ -73,7 +73,7 @@ and a toggle. Folded is never removed (invariant 6).
 
 Long lists are capped the same way. Backups and Run history show the newest `LIST_SHOWN` (`Admin.tsx`), and a
 history health note longer than a line opens on a click. Shared facts shows `SHOWN_STEP` rows of a page at a time per
-section and offers Next only once the page is all shown, so paging never skips a row. Every toggle is local state.
+section and offers Next only once all are shown, so paging never skips a row. Every toggle is local state.
 
 ### Record freshness
 
@@ -112,8 +112,8 @@ The first card, from `GET /admin/status`.
 
 ### Shared facts
 
-The steward's way into shared share counts and cash/burn ([PLATFORM_VALUES](PLATFORM_VALUES.md)); reads
-`GET /admin/platform-values/queue` and writes nothing.
+The steward's way into shared share counts and cash/burn ([PLATFORM_VALUES](PLATFORM_VALUES.md)), from
+`GET /admin/platform-values/queue`.
 
 - A company search above up to three separate queue cards in order — Share count, User flags, Cash and burn — each
   rendered only when non-empty (invariant 7), carrying its loud owed count in the card title and paged independently.
@@ -214,7 +214,7 @@ scale. Nothing here pushes.
 ### Data flags
 
 The current "is this real?" flags across the steward's own workspace's active cards, computed on read from
-`GET /data-flags` (any signed-in user's route, for their own workspace; [BOARD](BOARD.md), "Data flags"). Names whose
+`GET /data-flags` ([BOARD](BOARD.md), "Data flags"). Names whose
 flags reach a Cockpit number come first. Read-only: each flag names what clears it.
 
 ### Onboarding
@@ -253,15 +253,14 @@ than `backup_stale_hours` in schedule time; the newest pass did not finish withi
 recorded night has no run artifact. The backup and missing-artifact alarms apply only where the run history shows
 the cron. Each finished pass is re-judged by the rule it was assessed under, so an old row never changes color.
 
-The run history (`GET /admin/runs`) lists finished passes newest first; a line ends with where the pass spent its
+A run history line (`GET /admin/runs`) ends with where the pass spent its
 time when the artifact recorded it.
 
 ### Run daily now
 
 `POST /admin/run-daily` starts the cron's exact unit of work (`run_daily_pass`: live ingest, the call of record, the
-artifact, the health page) as a background job and answers 202 with a job id; poll
-`GET /admin/run-daily/jobs/{job_id}`. It answers 409 while any process runs a pass (the cross-process run lock is
-probed first) or the job slot is busy, and 503 when the database cannot be reached. The pass runs in a child process
+artifact, the health page) as a background job (202 with a job id to poll). It answers 409 while any process runs a pass (the cross-process run lock is
+probed first) or the job slot is busy, and 503 with the database unreachable. The pass runs in a child process
 bounded by `cron_run_timeout_s`, the sidecar's limit: past it the child is stopped, its artifact reads crashed and one
 crash page goes out. A lost job never spins; the run history is the authority. A run that starts before that night's
 `RUN_AT` does not satisfy the sidecar's catch-up, so the night's own pass still runs ([FEED_LOOP](FEED_LOOP.md),
@@ -301,6 +300,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `POST /admin/splits/jumps/{security_id}/{step_date}/dismiss`, `/unplaced/{security_id}/{accession}/dismiss`, `/jumps/dismissals/{dismissal_id}/undo`, `/unplaced/dismissals/{dismissal_id}/undo` | Splits | dismiss; undo |
 | `GET /admin/onboarding`, `POST /admin/onboarding/{security_id}/retry` | Onboarding | the queue; retry a failed name |
 | `GET /admin/platform-values/queue` | Shared facts | the queue |
+| `GET /admin/platform-values/coverage` | Fact coverage | each live-card company's value states |
 | `GET /admin/platform-values/awaiting` | none (API only) | flagged candidates waiting, newest first |
 | `GET /admin/platform-values/{security_id}` | Company page | a company's values |
 | `POST /admin/platform-values/candidates/{candidate_id}/approve`, `/dismiss` | Company page | decide a candidate |
@@ -309,6 +309,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `POST /admin/platform-values/{security_id}/pin`, `/unpin` | Company page | pin or unpin the shown value |
 | `POST /admin/platform-values/flags/{flag_id}/close`, `/reopen` | Company page | close or reopen a user's flag |
 | `POST /admin/platform-values/{security_id}/extract` | Company page | Extract now |
+| `GET /admin/queue-decisions` | Steward decisions per week | per queue, decisions made and undone per week, twelve weeks, from the decision rows; an uncountable queue says why (`admin_queues.py`) |
 | `/admin/users`, `/admin/workspaces/{workspace_id}/caps` | Users | six routes: [AUTH](AUTH.md), "The routes" |
 
 ## Who can do what

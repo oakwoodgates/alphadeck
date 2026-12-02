@@ -14,9 +14,12 @@ No thesis id, thesis name, workspace id, user or link label leaves this function
 aggregates inside the database, and only ``(security_id, cards, pen_only)`` comes back. A company on no live card
 is ABSENT from the answer (the caller decides what that means: the queue shows it as 0 cards).
 
+``live_card_counts`` is the same answer with no id list: every company on at least one live card (the steward's
+Fact Coverage read, whose rows are that set). It returns the same two numbers and nothing else.
+
 Steward-side only. Its callers are fixed by ``tests/app/test_card_count_guard.py``: today the steward-only router
-``app/routers/admin_platform_values.py`` (the queue's order); W3's backfill may reuse it for its order (add it to
-that guard in the same change). Read-only; one statement whatever the number of ids.
+``app/routers/admin_platform_values.py`` (the queue's order, Fact Coverage's rows); W3's backfill may reuse it for
+its order (add it to that guard in the same change). Read-only; one statement whatever the number of ids.
 """
 
 from __future__ import annotations
@@ -38,6 +41,21 @@ class CardCount(NamedTuple):
     pen_only: bool
 
 
+_COUNT_SQL = (
+    "SELECT bm.security_id, count(DISTINCT bm.thesis_id) AS cards, "
+    "bool_and(bm.segment IS NOT DISTINCT FROM %(pen)s) AS pen_only "
+    "FROM basket_member bm JOIN thesis t ON t.id = bm.thesis_id "
+    "WHERE t.archived_at IS NULL AND bm.security_id IS NOT NULL"
+)
+
+
+def _counts(rows: list[dict]) -> dict[UUID, CardCount]:
+    return {
+        r["security_id"]: CardCount(cards=int(r["cards"]), pen_only=bool(r["pen_only"]))
+        for r in rows
+    }
+
+
 def card_counts(conn: psycopg.Connection, security_ids: Iterable[UUID]) -> dict[UUID, CardCount]:
     """``{security_id: CardCount}`` for every id on at least one live card, across every workspace, in ONE query.
     An id on no live card is absent. Archived cards never count. Read-only."""
@@ -46,18 +64,19 @@ def card_counts(conn: psycopg.Connection, security_ids: Iterable[UUID]) -> dict[
         return {}
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT bm.security_id, count(DISTINCT bm.thesis_id) AS cards, "
-            "bool_and(bm.segment IS NOT DISTINCT FROM %(pen)s) AS pen_only "
-            "FROM basket_member bm JOIN thesis t ON t.id = bm.thesis_id "
-            "WHERE t.archived_at IS NULL AND bm.security_id = ANY(%(ids)s) "
-            "GROUP BY bm.security_id",
+            _COUNT_SQL + " AND bm.security_id = ANY(%(ids)s) GROUP BY bm.security_id",
             {"pen": DISCOVERED, "ids": ids},
         )
-        rows = cur.fetchall()
-    return {
-        r["security_id"]: CardCount(cards=int(r["cards"]), pen_only=bool(r["pen_only"]))
-        for r in rows
-    }
+        return _counts(cur.fetchall())
 
 
-__all__ = ["DISCOVERED", "CardCount", "card_counts"]
+def live_card_counts(conn: psycopg.Connection) -> dict[UUID, CardCount]:
+    """``card_counts`` with no id list: ``{security_id: CardCount}`` for EVERY company on at least one live card,
+    across every workspace, in ONE query. The same two numbers per company and nothing else. Read-only.
+    """
+    with conn.cursor() as cur:
+        cur.execute(_COUNT_SQL + " GROUP BY bm.security_id", {"pen": DISCOVERED})
+        return _counts(cur.fetchall())
+
+
+__all__ = ["DISCOVERED", "CardCount", "card_counts", "live_card_counts"]

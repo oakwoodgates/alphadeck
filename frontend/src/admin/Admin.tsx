@@ -28,7 +28,9 @@ import { Onboarding } from "./Onboarding";
 import { useAdminOwed, type OwedQueue } from "./owed";
 import { PriceFeedRepairs, repairHandledIds } from "./PriceFeedRepairs";
 import { DataFlagList } from "./DataFlagList";
+import { FactCoverage } from "./FactCoverage";
 import { useShowAll } from "./fold";
+import { QueueDecisions } from "./QueueDecisions";
 import { SharedFacts } from "./SharedFacts";
 import { SplitList } from "./SplitList";
 import { Users } from "./Users";
@@ -875,6 +877,8 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                 a decision, and the company search. Quiet when nothing waits; the whole Admin page is steward-only, so
                 a plain user never mounts it and fires no request. Read-only. */}
             {active === "facts-flags" && <SharedFacts />}
+            {/* 1a2 — FACT COVERAGE, under Shared facts: where every live-card company stands (quiet, read-only) */}
+            {active === "facts-flags" && <FactCoverage />}
 
             {/* 1b — the PRICE FEED REPAIRS (T2 + Q8 + T3), on Prices & splits: renamed names with their
                 splice-verified successors to Adopt, never-priced names to Set / Acknowledge / Remove, the quiet
@@ -940,6 +944,8 @@ export function Admin({ header, tab, onSelectTab }: Props) {
 
             {/* 2b — what is owed, per queue, each a link to its tab (the Overview's to-do list) */}
             {active === "overview" && <OwedCard queues={owed.queues} asof={asof} />}
+            {/* 2c — steward decisions per week, counted from the queues decision rows (quiet, read-only) */}
+            {active === "overview" && <QueueDecisions />}
 
             {/* 3 — the ONE trigger, on Runs & backups: explicit click only, disabled + progress while running */}
             {active === "runs-backups" && (

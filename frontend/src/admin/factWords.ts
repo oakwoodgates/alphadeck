@@ -102,7 +102,7 @@ export interface StatusWords {
 }
 
 /** The status line of a value: its state in words. Loud: awaiting the steward, and the defensive not-shown. */
-export function statusWords(v: PlatformValueOut): StatusWords {
+export function statusWords(v: Pick<PlatformValueOut, "state" | "ratifier" | "reason">): StatusWords {
   switch (v.state) {
     case "awaiting_steward":
       return { label: "Awaiting you", loud: true };

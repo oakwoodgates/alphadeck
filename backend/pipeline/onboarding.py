@@ -308,6 +308,26 @@ def rows(
         return [_row(r) for r in cur.fetchall()]
 
 
+def waiting_by_workspace(conn: psycopg.Connection) -> dict[UUID, int]:
+    """``{workspace id: n}``: how many DISTINCT companies on a workspace's live cards are still waiting in the
+    queue (queued or in progress; a failed name is loud on its own and is not counted). A workspace with none is
+    absent. COUNTS ONLY: the join and the count run inside the database, and nothing of a card (its id, its name,
+    a ticker) comes back, so the steward's Users tab can say "3 companies loading" per workspace without reading
+    any workspace's basket. The queue is DATA (one row per company platform-wide). One statement. Read-only.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT t.tenant_id, count(DISTINCT bm.security_id) AS n
+                 FROM thesis t
+                 JOIN basket_member bm ON bm.thesis_id = t.id
+                 JOIN security_onboarding so ON so.security_id = bm.security_id AND so.tenant_id = %s
+                WHERE t.archived_at IS NULL AND so.status = ANY(%s)
+                GROUP BY t.tenant_id""",
+            (DATA_TENANT_ID, [STATUS_QUEUED, STATUS_IN_PROGRESS]),
+        )
+        return {r["tenant_id"]: int(r["n"]) for r in cur.fetchall()}
+
+
 def is_parked(row: OnboardingRow) -> bool:
     """PARKED = still waiting (queued or in progress) and held by no live basket. The one rule behind the
     readout's ``parked`` count and its waiting list, and each API / MCP row's ``parked``. A failed name is loud

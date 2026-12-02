@@ -377,6 +377,10 @@ vi.mock("../../api/hooks", () => ({
   useRetryOnboarding: () => h.repair,
   // V2 W4c — the Shared facts card (its own behavior is in SharedFacts.test.tsx): an empty queue here
   usePlatformQueue: () => h.queue,
+  // Fact Coverage and the decisions card have their own test files: closed and unread here
+  PLATFORM_COVERAGE_PAGE: 50,
+  usePlatformCoverage: () => ({ data: undefined, isError: false, error: null }),
+  useQueueDecisions: () => ({ data: undefined, isError: false, error: null }),
   useResolveSecurities: () => ({ data: undefined, isFetching: false, isError: false, error: null }),
 }));
 

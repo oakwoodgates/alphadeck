@@ -6639,6 +6639,140 @@
         }
       }
     },
+    "/admin/platform-values/coverage": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Coverage",
+        "description": "FACT COVERAGE: where the shared facts stand, one row per company on at least one live card in any workspace\n(``cards`` is a number only: never a card, a workspace or a user). Per value (share count, cash and burn): its\n``state`` (``no_value`` with its ``reason``, ``from_filing``, ``awaiting_steward``, ``verified``), whether a\nnewer candidate is ``pending`` beside the value shown, who set the value, its age in days and the number of\nopen user flags on it. ``state`` keeps only the companies with a value in that state (``pending`` = a newer\ncandidate waits); ``value`` says which value the filter reads (``any`` default: either one). ``sort``:\n``cards`` (default), ``ticker``, ``name``, ``shares_age``, ``cash_burn_age`` or ``open_flags``, in ``order``\n(``asc`` / ``desc``; omitted = most cards, oldest value and most flags first, tickers and names A to Z);\ncompanies only in a Discovered pen are always last and blanks sort last. ``offset`` / ``limit`` cut the page\n(``limit`` 1-200, ``offset`` 0-100,000); ``total`` counts the companies the filter keeps and ``totals`` the\nstates over every company on a live card, whatever the filter and the page. Computed on each read, never\ncached. **422** a parameter out of bounds. Read-only.",
+        "operationId": "list_coverage_admin_platform_values_coverage_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "no_value",
+                    "from_filing",
+                    "awaiting_steward",
+                    "verified",
+                    "pending"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "any",
+                "shares_outstanding",
+                "cash_burn"
+              ],
+              "type": "string",
+              "default": "any",
+              "title": "Value"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "cards",
+                "ticker",
+                "name",
+                "shares_age",
+                "cash_burn_age",
+                "open_flags"
+              ],
+              "type": "string",
+              "default": "cards",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformCoverageOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/platform-values/flags/{flag_id}/close": {
       "post": {
         "tags": [
@@ -7208,7 +7342,7 @@
           "admin"
         ],
         "summary": "List Users",
-        "description": "Every account and every workspace, for the Admin page's Users tab: role, workspace, disabled or not, last\nseen, live sessions and tokens, whether a webhook is set, today's allowance use, and each workspace's caps\nwith the counts against them. Never a hash, a token or a webhook URL. Writes nothing. A steward's browser\nsession only: 403 for any token or connected app.",
+        "description": "Every account and every workspace, for the Admin page's Users tab: role, workspace, disabled or not, last\nseen, live sessions, each live personal token and connected app (name, scopes, when made and last used),\nwhether a webhook is set, allowance use today and on each earlier market day still on file, each workspace's\ncaps with the counts against them and how many of its companies wait in the onboarding queue, and `totals`:\naccounts, workspaces, live cards, companies, rows in the calls log and the newest complete backup's time.\nNever a hash, a token or a webhook URL. Writes nothing. A steward's browser session only: 403 for any token\nor connected app.",
         "operationId": "list_users_admin_users_get",
         "responses": {
           "200": {
@@ -7453,6 +7587,28 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/queue-decisions": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Queue Decisions",
+        "description": "Steward decisions per week: for each Admin queue, the decisions a steward made and the ones undone in each\nof the last twelve ISO weeks (Monday to Sunday on the market clock; the last week is in progress), counted\nfrom the queues' append-only decision rows. An undo counts in the week it was made, not the week of the\ndecision it reverses; the system's own resolutions are never counted. A queue whose rows cannot give an honest\ncount answers `countable: false` with a one-line `reason` and no numbers. What a queue owes now is not here.\nWrites nothing.",
+        "operationId": "queue_decisions_admin_queue_decisions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueDecisionsOut"
                 }
               }
             }
@@ -17813,6 +17969,57 @@
         "title": "AdminThesisRefOut",
         "description": "A thesis holding a name (``id`` + ``name``) \u2014 where the operator goes to remove it from the basket."
       },
+      "AdminTotalsOut": {
+        "properties": {
+          "users": {
+            "type": "integer",
+            "title": "Users"
+          },
+          "users_enabled": {
+            "type": "integer",
+            "title": "Users Enabled"
+          },
+          "workspaces": {
+            "type": "integer",
+            "title": "Workspaces"
+          },
+          "live_cards": {
+            "type": "integer",
+            "title": "Live Cards"
+          },
+          "companies": {
+            "type": "integer",
+            "title": "Companies"
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls"
+          },
+          "newest_backup_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Backup At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "users",
+          "users_enabled",
+          "workspaces",
+          "live_cards",
+          "companies",
+          "calls"
+        ],
+        "title": "AdminTotalsOut",
+        "description": "The platform in six numbers and one time, each an exact ``count(*)``: accounts (and the enabled ones),\nworkspaces, live cards across every workspace (a count only), rows in the security master, rows in the\n``calls`` log, and when the newest complete backup was taken (None = no complete snapshot is on disk)."
+      },
       "AdminUnfinishedRunOut": {
         "properties": {
           "status": {
@@ -18015,6 +18222,74 @@
         "title": "AdminUnpriceableRowOut",
         "description": "An UNPRICEABLE basket name (Q8): no stored price bar ever, and neither closed (T1) nor renamed (T2)\n\u2014 WONDF's shape. Loud until the operator ratifies one of: set a price symbol (validated by one vendor\nfetch), acknowledge it (\"keep it, unpriced\"), or remove it from the basket in the editor (``theses``).\n``vendor_error`` is what the price leg got that night (a 404); ``edgar_tickers`` what EDGAR lists\n(``[]`` = none). ``change`` = a standing operator Set or Adopt (waiting for the next pass, with its\nUndo).\n\nW4-1 \u2014 when EDGAR lists another symbol for the name, the nightly probe fetched each one once\n(``probed``): ``candidates`` carry what the vendor serves and each one's ``listing_class``;\n``member_class`` is the member's own mark (``adr`` when EDGAR's entity name ends \"/ADR\" or the symbol\nends Y, ``ordinary`` when it ends F, ``null`` unknown). ``recommended`` = the first candidate with bars,\nno fetch error, a fresh last bar and the member's own class (``null`` = none). Adopt takes a probed\ncandidate with bars; one whose class is known to differ from the member's (the foreign ordinary line\nfor an ADR member) needs the request's ``confirm_class``.\n\nW4-2 \u2014 ``deregistered``: when EDGAR lists no symbol for the name and the company filed a Form 15, that\nfiling and the 8-K events before it (``AdminDeregistrationOut``); removing the name in the basket editor\nis then the recommended action. ``null`` otherwise.\n\nW6-4 \u2014 ``massive_ref``: what Massive.com says of the symbol (``AdminMassiveRefOut``; evidence only)."
       },
+      "AdminUsageDayOut": {
+        "properties": {
+          "market_day": {
+            "type": "string",
+            "format": "date",
+            "title": "Market Day"
+          },
+          "used": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Used"
+          }
+        },
+        "type": "object",
+        "required": [
+          "market_day",
+          "used"
+        ],
+        "title": "AdminUsageDayOut",
+        "description": "One earlier market day's allowance use of an account: the count per action, only the actions it used."
+      },
+      "AdminUserAppOut": {
+        "properties": {
+          "client_name": {
+            "type": "string",
+            "title": "Client Name"
+          },
+          "client_known": {
+            "type": "boolean",
+            "title": "Client Known"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scopes"
+          },
+          "granted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Granted At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "client_name",
+          "client_known",
+          "scopes",
+          "granted_at"
+        ],
+        "title": "AdminUserAppOut",
+        "description": "One app connected to an account through the OAuth sign-in (a live grant), never a token or a client secret.\n``client_known`` is false for an app that registered itself (its name is its own claim)."
+      },
       "AdminUserCreateIn": {
         "properties": {
           "email": {
@@ -18158,6 +18433,27 @@
             },
             "type": "object",
             "title": "Allowance Used"
+          },
+          "allowance_history": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUsageDayOut"
+            },
+            "type": "array",
+            "title": "Allowance History"
+          },
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUserTokenOut"
+            },
+            "type": "array",
+            "title": "Tokens"
+          },
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUserAppOut"
+            },
+            "type": "array",
+            "title": "Apps"
           }
         },
         "type": "object",
@@ -18176,7 +18472,7 @@
           "allowance_used"
         ],
         "title": "AdminUserOut",
-        "description": "One account. ``last_seen_at`` is the newest of its browser sessions' ``last_seen_at`` and its personal\ntokens' ``last_used_at`` (None when it never signed in). ``allowance_used`` is today's count per allowance\naction; ``allowance_exempt`` accounts (a steward) are never counted. Never a hash, a token or a webhook URL:\n``webhook_set`` says only whether the user set one."
+        "description": "One account. ``last_seen_at`` is the newest of its browser sessions' ``last_seen_at`` and its personal\ntokens' ``last_used_at`` (None when it never signed in). ``allowance_used`` is today's count per allowance\naction; ``allowance_exempt`` accounts (a steward) are never counted. ``allowance_history`` is the same count\nfor each earlier market day ``user_action_count`` still holds a row of this account for, newest first (the\nnightly prune bounds it). ``tokens`` are its live personal tokens and ``apps`` its connected apps. Never a\nhash, a token or a webhook URL: ``webhook_set`` says only whether the user set one."
       },
       "AdminUserRoleIn": {
         "properties": {
@@ -18194,6 +18490,52 @@
           "role"
         ],
         "title": "AdminUserRoleIn"
+      },
+      "AdminUserTokenOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "scopes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scopes"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "created_at"
+        ],
+        "title": "AdminUserTokenOut",
+        "description": "One live personal access token of an account: its name, never the token or its hash. ``scopes`` is None for\na full-access token (made by the CLI), else what a read-only token may do (``read``, plus ``steward``)."
       },
       "AdminUsersOut": {
         "properties": {
@@ -18222,6 +18564,9 @@
             "type": "string",
             "format": "date",
             "title": "Market Day"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AdminTotalsOut"
           }
         },
         "type": "object",
@@ -18229,10 +18574,11 @@
           "users",
           "workspaces",
           "allowance_limits",
-          "market_day"
+          "market_day",
+          "totals"
         ],
         "title": "AdminUsersOut",
-        "description": "The Users tab's one read. ``allowance_limits`` is the per-day limit per action (0 = no limit) and\n``market_day`` the day ``allowance_used`` counts."
+        "description": "The Users tab's one read. ``allowance_limits`` is the per-day limit per action (0 = no limit) and\n``market_day`` the day ``allowance_used`` counts. ``totals`` is the platform's header line."
       },
       "AdminWorkspaceCapsIn": {
         "properties": {
@@ -18344,6 +18690,11 @@
           "max_terms_on_a_card": {
             "type": "integer",
             "title": "Max Terms On A Card"
+          },
+          "onboarding_waiting": {
+            "type": "integer",
+            "title": "Onboarding Waiting",
+            "default": 0
           }
         },
         "type": "object",
@@ -18356,7 +18707,7 @@
           "max_terms_on_a_card"
         ],
         "title": "AdminWorkspaceOut",
-        "description": "One workspace: its members, its three caps (None = no cap; 0 = nothing more may be added) and the counts\nagainst them. ``max_terms_on_a_card`` is the most search terms on any one live card."
+        "description": "One workspace: its members, its three caps (None = no cap; 0 = nothing more may be added) and the counts\nagainst them. ``max_terms_on_a_card`` is the most search terms on any one live card. ``onboarding_waiting`` is\nhow many distinct companies on its live cards are queued or loading in the onboarding queue (a count only)."
       },
       "AdoptionCardOut": {
         "properties": {
@@ -46111,6 +46462,236 @@
         "title": "PlatformCorrectSharesIn",
         "description": "A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``: ordinary shares\nper ADS, a fraction allowed \u2014 0.1 for an ADS of one-tenth of a share), ``unread``, or ``terminated`` (the ADR\nprogram ended on ``ads_ratio_changes_on``). ``ads_ratio_changes_on`` with ``known``: a ratio change effective\nafter the count's date (the ratio given is the one in force on the count's date)."
       },
+      "PlatformCoverageItemOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "cards": {
+            "type": "integer",
+            "title": "Cards"
+          },
+          "pen_only": {
+            "type": "boolean",
+            "title": "Pen Only",
+            "default": false
+          },
+          "shares": {
+            "$ref": "#/components/schemas/PlatformCoverageValueOut"
+          },
+          "cash_burn": {
+            "$ref": "#/components/schemas/PlatformCoverageValueOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "cards",
+          "shares",
+          "cash_burn"
+        ],
+        "title": "PlatformCoverageItemOut",
+        "description": "One company on at least one live card: ``cards`` how many live cards hold it across every workspace (a\nnumber only, never whose) and ``pen_only`` whether every row it sits in is a Discovered pen, then the state of\nits share count and of its cash and burn."
+      },
+      "PlatformCoverageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformCoverageItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PlatformCoverageTotalsOut"
+          },
+          "market_day": {
+            "type": "string",
+            "format": "date",
+            "title": "Market Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "market_day"
+        ],
+        "title": "PlatformCoverageOut",
+        "description": "A Fact Coverage page: ``items`` in the requested order, ``total`` the companies the filter keeps (whatever\nthe page), ``totals`` the header over every company on a live card, and ``market_day`` the day ages count to."
+      },
+      "PlatformCoverageStateCountsOut": {
+        "properties": {
+          "no_value": {
+            "type": "integer",
+            "title": "No Value",
+            "default": 0
+          },
+          "from_filing": {
+            "type": "integer",
+            "title": "From Filing",
+            "default": 0
+          },
+          "awaiting_steward": {
+            "type": "integer",
+            "title": "Awaiting Steward",
+            "default": 0
+          },
+          "verified": {
+            "type": "integer",
+            "title": "Verified",
+            "default": 0
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending",
+            "default": 0
+          },
+          "open_flags": {
+            "type": "integer",
+            "title": "Open Flags",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "PlatformCoverageStateCountsOut",
+        "description": "Companies per state for one value type. The four states add up to the companies counted; ``pending`` (a\nnewer candidate beside the value shown) and ``open_flags`` (at least one open user flag on the value) each\ncount companies already counted in a state."
+      },
+      "PlatformCoverageTotalsOut": {
+        "properties": {
+          "companies": {
+            "type": "integer",
+            "title": "Companies",
+            "default": 0
+          },
+          "pen_only": {
+            "type": "integer",
+            "title": "Pen Only",
+            "default": 0
+          },
+          "shares_outstanding": {
+            "$ref": "#/components/schemas/PlatformCoverageStateCountsOut"
+          },
+          "cash_burn": {
+            "$ref": "#/components/schemas/PlatformCoverageStateCountsOut"
+          }
+        },
+        "type": "object",
+        "title": "PlatformCoverageTotalsOut",
+        "description": "What the page rests on: ``companies`` on at least one live card (``pen_only`` of them only in a Discovered\npen), and the state counts of each value type over ALL of them, whatever the filter and the page."
+      },
+      "PlatformCoverageValueOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "pending": {
+            "type": "boolean",
+            "title": "Pending",
+            "default": false
+          },
+          "pinned": {
+            "type": "boolean",
+            "title": "Pinned",
+            "default": false
+          },
+          "ratifier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratifier"
+          },
+          "ratified_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratified By"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid From"
+          },
+          "age_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Days"
+          },
+          "open_flags": {
+            "type": "integer",
+            "title": "Open Flags",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "PlatformCoverageValueOut",
+        "description": "One value of a Fact Coverage row. ``state`` is the ``ValueState`` (``no_value`` with its ``reason``,\n``from_filing``, ``awaiting_steward``, ``verified``); ``pending`` a newer candidate waits beside the value\nshown; ``pinned`` the steward reviews every future filing value by hand. With a value shown: ``ratifier``\n(``machine`` / ``carried`` / ``steward``), ``ratified_by`` who set it (``auto``, ``operator`` or the steward's\nemail), ``valid_from`` its date and ``age_days`` its age on the read's market date. ``open_flags`` counts the\nopen user flags on this value (a number only, never whose or what note)."
+      },
       "PlatformDecisionOut": {
         "properties": {
           "id": {
@@ -49091,6 +49672,111 @@
         ],
         "title": "QuadrantTailPointOut",
         "description": "One tail point: x / y on ``session`` (``null`` = not measurable there; ``session`` null = before the\nfirst session read) and its quadrant."
+      },
+      "QueueDecisionsOut": {
+        "properties": {
+          "weeks": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Weeks"
+          },
+          "time_zone": {
+            "type": "string",
+            "title": "Time Zone"
+          },
+          "queues": {
+            "items": {
+              "$ref": "#/components/schemas/QueueDecisionsRowOut"
+            },
+            "type": "array",
+            "title": "Queues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "weeks",
+          "time_zone",
+          "queues"
+        ],
+        "title": "QueueDecisionsOut",
+        "description": "Steward decisions per week: ``weeks`` the twelve Mondays counted, oldest first (the last is the week in\nprogress); ``time_zone`` the market clock the weeks are cut on; one row per queue."
+      },
+      "QueueDecisionsRowOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "countable": {
+            "type": "boolean",
+            "title": "Countable"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "tables": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tables"
+          },
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/QueueWeekOut"
+            },
+            "type": "array",
+            "title": "Weeks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "countable"
+        ],
+        "title": "QueueDecisionsRowOut",
+        "description": "One queue. ``countable`` false means its rows cannot give an honest count: ``reason`` says why and ``weeks``\nis empty. ``tables`` are the decision logs the counts rest on."
+      },
+      "QueueWeekOut": {
+        "properties": {
+          "week_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Week Start"
+          },
+          "made": {
+            "type": "integer",
+            "title": "Made",
+            "default": 0
+          },
+          "undone": {
+            "type": "integer",
+            "title": "Undone",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "week_start"
+        ],
+        "title": "QueueWeekOut",
+        "description": "One ISO week of one queue: ``week_start`` its Monday, ``made`` the steward's decisions stamped in it and\n``undone`` the undos of a steward's decision stamped in it."
       },
       "RadarFundsOut": {
         "properties": {

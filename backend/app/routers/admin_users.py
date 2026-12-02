@@ -1,8 +1,9 @@
 """The Admin "Users" tab (``/admin/users``, docs/AUTH.md "The Users tab"): accounts and workspaces, and four writes.
 
-What it shows: every account (role, workspace, whether it is disabled, when it was last seen, its live sessions
-and tokens, whether it set a webhook, today's allowance use) and every workspace (members, the three caps and the
-counts against them). What it does: create a user, disable and enable one, change a role, set a workspace's caps.
+What it shows: every account (role, workspace, whether it is disabled, when it was last seen, its live sessions,
+its live personal tokens and connected apps by name and scope, whether it set a webhook, its allowance use today
+and on each earlier market day the table still holds), every workspace (members, the three caps and the counts
+against them, how many of its companies wait in the onboarding queue) and one line of platform totals. What it does: create a user, disable and enable one, change a role, set a workspace's caps.
 Each is the same function ``python -m pipeline.users`` runs (``pipeline/users.py``, ``app/auth.py``), so the CLI
 and the page cannot disagree; reset-password, another user's tokens and the OAuth clients stay CLI-only.
 
@@ -36,7 +37,10 @@ from pydantic import BaseModel, Field
 from app import allowance, auth, workspace_caps
 from app.auth import CurrentUser, require_steward_session
 from app.deps import get_conn
+from app.oauth import store as oauth_store
+from domain.scopes import DATA_TENANT_ID
 from domain.text_types import EmailIn, Line
+from pipeline import backup, onboarding
 from pipeline import users as users_cli
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_steward_session)])
@@ -54,11 +58,42 @@ _NO_USER = "no such user"
 # --- wire models -------------------------------------------------------------------------------------------------
 
 
+class AdminUserTokenOut(BaseModel):
+    """One live personal access token of an account: its name, never the token or its hash. ``scopes`` is None for
+    a full-access token (made by the CLI), else what a read-only token may do (``read``, plus ``steward``).
+    """
+
+    name: str
+    scopes: list[str] | None = None
+    created_at: datetime
+    last_used_at: datetime | None = None
+
+
+class AdminUserAppOut(BaseModel):
+    """One app connected to an account through the OAuth sign-in (a live grant), never a token or a client secret.
+    ``client_known`` is false for an app that registered itself (its name is its own claim)."""
+
+    client_name: str
+    client_known: bool
+    scopes: list[str]
+    granted_at: datetime
+    last_used_at: datetime | None = None
+
+
+class AdminUsageDayOut(BaseModel):
+    """One earlier market day's allowance use of an account: the count per action, only the actions it used."""
+
+    market_day: date
+    used: dict[str, int]
+
+
 class AdminUserOut(BaseModel):
     """One account. ``last_seen_at`` is the newest of its browser sessions' ``last_seen_at`` and its personal
     tokens' ``last_used_at`` (None when it never signed in). ``allowance_used`` is today's count per allowance
-    action; ``allowance_exempt`` accounts (a steward) are never counted. Never a hash, a token or a webhook URL:
-    ``webhook_set`` says only whether the user set one."""
+    action; ``allowance_exempt`` accounts (a steward) are never counted. ``allowance_history`` is the same count
+    for each earlier market day ``user_action_count`` still holds a row of this account for, newest first (the
+    nightly prune bounds it). ``tokens`` are its live personal tokens and ``apps`` its connected apps. Never a
+    hash, a token or a webhook URL: ``webhook_set`` says only whether the user set one."""
 
     id: UUID
     email: str
@@ -74,11 +109,16 @@ class AdminUserOut(BaseModel):
     webhook_set: bool
     allowance_exempt: bool
     allowance_used: dict[str, int]
+    allowance_history: list[AdminUsageDayOut] = Field(default_factory=list)
+    tokens: list[AdminUserTokenOut] = Field(default_factory=list)
+    apps: list[AdminUserAppOut] = Field(default_factory=list)
 
 
 class AdminWorkspaceOut(BaseModel):
     """One workspace: its members, its three caps (None = no cap; 0 = nothing more may be added) and the counts
-    against them. ``max_terms_on_a_card`` is the most search terms on any one live card."""
+    against them. ``max_terms_on_a_card`` is the most search terms on any one live card. ``onboarding_waiting`` is
+    how many distinct companies on its live cards are queued or loading in the onboarding queue (a count only).
+    """
 
     id: UUID
     name: str
@@ -89,16 +129,33 @@ class AdminWorkspaceOut(BaseModel):
     live_cards: int
     companies: int
     max_terms_on_a_card: int
+    onboarding_waiting: int = 0
+
+
+class AdminTotalsOut(BaseModel):
+    """The platform in six numbers and one time, each an exact ``count(*)``: accounts (and the enabled ones),
+    workspaces, live cards across every workspace (a count only), rows in the security master, rows in the
+    ``calls`` log, and when the newest complete backup was taken (None = no complete snapshot is on disk).
+    """
+
+    users: int
+    users_enabled: int
+    workspaces: int
+    live_cards: int
+    companies: int
+    calls: int
+    newest_backup_at: datetime | None = None
 
 
 class AdminUsersOut(BaseModel):
     """The Users tab's one read. ``allowance_limits`` is the per-day limit per action (0 = no limit) and
-    ``market_day`` the day ``allowance_used`` counts."""
+    ``market_day`` the day ``allowance_used`` counts. ``totals`` is the platform's header line."""
 
     users: list[AdminUserOut]
     workspaces: list[AdminWorkspaceOut]
     allowance_limits: dict[str, int]
     market_day: date
+    totals: AdminTotalsOut
 
 
 class AdminUserCreateIn(BaseModel):
@@ -160,9 +217,41 @@ def _is_exempt(row: dict[str, Any]) -> bool:
     )
 
 
+def _live_tokens(conn: psycopg.Connection, user_id: UUID) -> list[AdminUserTokenOut]:
+    """The account's live personal tokens, newest first, through the Settings page's own reader
+    (``auth.list_api_tokens``, which never selects the hash)."""
+    return [
+        AdminUserTokenOut(
+            name=t["name"],
+            scopes=t["scopes"],
+            created_at=t["created_at"],
+            last_used_at=t["last_used_at"],
+        )
+        for t in auth.list_api_tokens(conn, user_id)
+        if t["revoked_at"] is None
+    ]
+
+
+def _live_apps(conn: psycopg.Connection, user_id: UUID) -> list[AdminUserAppOut]:
+    """The account's connected apps (live OAuth grants), newest first, through the Settings page's own reader
+    (``oauth.store.list_connections``, which selects no token and no client secret)."""
+    return [
+        AdminUserAppOut(
+            client_name=g["client_name"] or g["client_id"],
+            client_known=g["registration"] == "static",
+            scopes=list(g["scopes"]),
+            granted_at=g["created_at"],
+            last_used_at=g["last_used_at"],
+        )
+        for g in oauth_store.list_connections(conn, user_id)
+        if g["revoked_at"] is None
+    ]
+
+
 def _users(conn: psycopg.Connection, *, user_id: UUID | None = None) -> list[AdminUserOut]:
-    """Every account (or the one ``user_id`` names), oldest first, with today's allowance use from ONE grouped
-    read of ``user_action_count``."""
+    """Every account (or the one ``user_id`` names), oldest first, with its allowance use (today's, and each
+    earlier day's the table still holds) from ONE grouped read of ``user_action_count``, and its live tokens and
+    connected apps from the Settings page's readers, by user id."""
     day = allowance.market_day()
     with conn.cursor() as cur:
         if user_id is None:
@@ -170,13 +259,19 @@ def _users(conn: psycopg.Connection, *, user_id: UUID | None = None) -> list[Adm
         else:
             cur.execute(_USER_SQL + "WHERE u.id = %s", (user_id,))
         rows = list(cur.fetchall())
-        cur.execute(
-            "SELECT user_id, action, count FROM user_action_count WHERE market_day = %s", (day,)
-        )
-        counted = {(r["user_id"], r["action"]): int(r["count"]) for r in cur.fetchall()}
+        cur.execute("SELECT user_id, action, market_day, count FROM user_action_count")
+        counted: dict[tuple[UUID, str], int] = {}
+        earlier: dict[UUID, dict[date, dict[str, int]]] = {}
+        for c in cur.fetchall():
+            if c["market_day"] == day:
+                counted[(c["user_id"], c["action"])] = int(c["count"])
+            elif c["market_day"] < day and int(c["count"]) > 0:
+                by_day = earlier.setdefault(c["user_id"], {})
+                by_day.setdefault(c["market_day"], {})[c["action"]] = int(c["count"])
     out = []
     for r in rows:
         seen = [s for s in (r["session_seen"], r["token_seen"]) if s is not None]
+        history = earlier.get(r["id"], {})
         out.append(
             AdminUserOut(
                 id=r["id"],
@@ -193,6 +288,12 @@ def _users(conn: psycopg.Connection, *, user_id: UUID | None = None) -> list[Adm
                 webhook_set=r["webhook_set"],
                 allowance_exempt=_is_exempt(r),
                 allowance_used={a: counted.get((r["id"], a), 0) for a in ACTIONS},
+                allowance_history=[
+                    AdminUsageDayOut(market_day=d, used=dict(sorted(history[d].items())))
+                    for d in sorted(history, reverse=True)
+                ],
+                tokens=_live_tokens(conn, r["id"]),
+                apps=_live_apps(conn, r["id"]),
             )
         )
     return out
@@ -212,6 +313,7 @@ def _workspaces(
         else:
             cur.execute(sql + "AND t.id = %s", (workspace_id,))
         rows = list(cur.fetchall())
+    waiting = onboarding.waiting_by_workspace(conn)
     out = []
     for r in rows:
         caps = workspace_caps.read_caps(conn, r["id"])
@@ -227,9 +329,38 @@ def _workspaces(
                 live_cards=used.live_cards,
                 companies=used.companies,
                 max_terms_on_a_card=users_cli.max_terms(conn, r["id"]),
+                onboarding_waiting=waiting.get(r["id"], 0),
             )
         )
     return out
+
+
+def _totals(conn: psycopg.Connection) -> AdminTotalsOut:
+    """The header line: exact counts in ONE statement, and the newest complete backup's time from the backup
+    directory (the listing the Backups card reads). Live cards are counted on ``thesis`` directly, every
+    workspace's and never the data tenant's: a count only, so no card of another workspace is read.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT (SELECT count(*) FROM app_user) AS users, "
+            "(SELECT count(*) FROM app_user WHERE disabled_at IS NULL) AS users_enabled, "
+            "(SELECT count(*) FROM tenant WHERE kind = 'workspace') AS workspaces, "
+            "(SELECT count(*) FROM thesis WHERE archived_at IS NULL AND tenant_id <> %s) AS live_cards, "
+            "(SELECT count(*) FROM security_master) AS companies, "
+            "(SELECT count(*) FROM calls) AS calls",
+            (DATA_TENANT_ID,),
+        )
+        row = cur.fetchone()
+    newest = backup.newest_complete_snapshot()
+    return AdminTotalsOut(
+        users=row["users"],
+        users_enabled=row["users_enabled"],
+        workspaces=row["workspaces"],
+        live_cards=row["live_cards"],
+        companies=row["companies"],
+        calls=row["calls"],
+        newest_backup_at=newest.created_at if newest is not None else None,
+    )
 
 
 def _one_user(conn: psycopg.Connection, user_id: UUID) -> AdminUserOut:
@@ -300,15 +431,19 @@ def _audit(
 @router.get("/users", response_model=AdminUsersOut)
 def list_users(conn: psycopg.Connection = Depends(get_conn)) -> AdminUsersOut:
     """Every account and every workspace, for the Admin page's Users tab: role, workspace, disabled or not, last
-    seen, live sessions and tokens, whether a webhook is set, today's allowance use, and each workspace's caps
-    with the counts against them. Never a hash, a token or a webhook URL. Writes nothing. A steward's browser
-    session only: 403 for any token or connected app."""
+    seen, live sessions, each live personal token and connected app (name, scopes, when made and last used),
+    whether a webhook is set, allowance use today and on each earlier market day still on file, each workspace's
+    caps with the counts against them and how many of its companies wait in the onboarding queue, and `totals`:
+    accounts, workspaces, live cards, companies, rows in the calls log and the newest complete backup's time.
+    Never a hash, a token or a webhook URL. Writes nothing. A steward's browser session only: 403 for any token
+    or connected app."""
     try:
         return AdminUsersOut(
             users=_users(conn),
             workspaces=_workspaces(conn),
             allowance_limits={a: allowance.limit_for(a) for a in ACTIONS},  # type: ignore[arg-type]
             market_day=allowance.market_day(),
+            totals=_totals(conn),
         )
     finally:
         conn.rollback()  # end the read transaction; nothing was written

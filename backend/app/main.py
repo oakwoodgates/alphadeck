@@ -18,6 +18,7 @@ from app.routers import (
     admin_onboarding,
     admin_platform_values,
     admin_price_feed,
+    admin_queues,
     admin_splits,
     admin_users,
     auth,
@@ -129,6 +130,8 @@ app.include_router(admin_onboarding.router, dependencies=_STEWARD)
 app.include_router(admin_platform_values.router, dependencies=_STEWARD)
 # the Users tab: accounts and workspace caps; a steward's browser session only (the router's own dependency)
 app.include_router(admin_users.router, dependencies=_STEWARD)
+# steward decisions per week, counted from the queues' append-only decision rows (read-only)
+app.include_router(admin_queues.router, dependencies=_STEWARD)
 # V2 W5a — the user's read of the platform values (state, words, the caller's own flag); any signed-in user
 app.include_router(platform_values.router, dependencies=_USER)
 # V2 W5b — a user's flag on a platform value (/value-flags: raise, list your own, withdraw); plain users
