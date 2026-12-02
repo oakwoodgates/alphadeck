@@ -341,3 +341,43 @@ def test_workers_1_and_6_are_byte_identical(db, security_id, tmp_path):
         assert [_canonical(c) for c in one[tid]] == [_canonical(c) for c in six[tid]]
     # the last thesis joins 06-19 (Juneteenth, no session since F5): its first page is the next session
     assert min(c.asof for c in one[jobs[-1].thesis_id]) == date(2026, 6, 22)
+
+
+def test_prepare_restricts_entries_to_requested_tenant(db, security_id, tmp_path):
+    """``prepare(..., tenant_id=w1)`` must not leak another workspace's thesis entries into ``Prepared.entries``."""
+    from domain.thesis import BasketMember
+    from tests.calls.factories import make_thesis
+
+    w1 = uuid.uuid4()
+    w2 = uuid.uuid4()
+    with db.cursor() as cur:
+        for wid, label in ((w1, "Workspace One"), (w2, "Workspace Two")):
+            cur.execute(
+                "INSERT INTO tenant (id, name, kind) VALUES (%s, %s, 'workspace')", (wid, label)
+            )
+    t1 = make_thesis(
+        id=uuid.uuid4(),
+        tenant_id=w1,
+        name="Card A",
+        basket=[BasketMember(ticker="DEVCO", role="Lead developer", security_id=security_id)],
+    )
+    t2 = make_thesis(
+        id=uuid.uuid4(),
+        tenant_id=w2,
+        name="Card B",
+        basket=[BasketMember(ticker="DEVCO", role="Lead developer", security_id=security_id)],
+    )
+    thesis_repo.upsert(db, t1)
+    thesis_repo.upsert(db, t2)
+    seed_tape(db, security_id)
+    db.commit()
+
+    # Even if frozen passes entries for another tenant, prepare keeps only w1's theses.
+    frozen = {
+        t1.id: {security_id: _entry(t1.id, security_id, date(2026, 6, 8))},
+        t2.id: {security_id: _entry(t2.id, security_id, date(2026, 6, 8))},
+    }
+    prep = prepare(db, tmp_path / "m", end=date(2026, 7, 10), tenant_id=w1, frozen=frozen)
+    assert set(prep.entries) == {t1.id}
+    assert t2.id not in prep.entries
+    assert {r.thesis_id for r in prep.rosters} == {t1.id}

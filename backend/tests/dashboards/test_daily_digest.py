@@ -552,6 +552,18 @@ def test_a_flagged_price_history_keeps_the_line_and_reads_the_reason_in_its_pric
     assert [(f.ticker, f.reason) for f in out.flagged] == [("HHH", "mixed-scale price history")]
 
 
+def test_a_flagged_held_position_with_no_ticker_still_appears_in_digest_flagged():
+    world = _managing()
+    world["roster_tickers"] = {}
+    world["tickers"] = {}
+    out = run(**world, flagged={H: "mixed-scale price history"})
+    (row,) = out.positions
+    assert row.security_id == H and row.ticker is None
+    assert [(f.security_id, f.ticker, f.reason) for f in out.flagged] == [
+        (H, str(H), "mixed-scale price history")
+    ]
+
+
 def test_a_split_between_the_fill_and_the_asof_puts_the_return_on_the_views_scale():
     split = ListedSplit(
         key_date=d(14),

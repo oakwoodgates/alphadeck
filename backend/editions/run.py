@@ -152,6 +152,7 @@ def finish_run(
         night=prep.end,
         cfg=DEFAULT_CONFIG,
         code_sha=get_settings().image_sha,
+        tenant_id=tenant_id,
     )
     conn.commit()
     (out / "selfcheck.json").write_text(
@@ -507,38 +508,69 @@ def _main_nightly(args: argparse.Namespace) -> None:
     from editions import nightly
 
     started = datetime.now(timezone.utc)
+    batch_id = started.isoformat()
     conn = connect()
     if not args.apply:
         conn.read_only = True
     results = []
+    first_error: Exception | None = None
     try:
         # the editions store is per WORKSPACE: every kind='workspace' tenant gets its own pass, never a default
         for workspace in _workspaces(conn, args.workspace):
-            results.append(
-                nightly.run_nightly(
-                    conn,
-                    apply=args.apply,
-                    end=args.end,
-                    workers=args.workers,
-                    keep_mirror=args.keep_mirror,
-                    max_nights=args.max_nights or nightly.MAX_NIGHTS_PER_RUN,
-                    trial_workers=args.trial_workers,
-                    tenant_id=workspace,
+            try:
+                results.append(
+                    nightly.run_nightly(
+                        conn,
+                        apply=args.apply,
+                        end=args.end,
+                        workers=args.workers,
+                        keep_mirror=args.keep_mirror,
+                        max_nights=args.max_nights or nightly.MAX_NIGHTS_PER_RUN,
+                        trial_workers=args.trial_workers,
+                        tenant_id=workspace,
+                        batch_id=batch_id,
+                    )
                 )
-            )
-    except nightly.NightlyRefused as exc:
-        print(
-            f"editions nightly: REFUSED — {exc}. Nothing was written (exit {nightly.EXIT_ALREADY_RUNNING})"
-        )
-        raise SystemExit(nightly.EXIT_ALREADY_RUNNING) from None
+            except nightly.NightlyRefused as exc:
+                print(
+                    f"editions nightly: REFUSED — {exc}. Nothing was written (exit {nightly.EXIT_ALREADY_RUNNING})"
+                )
+                raise SystemExit(nightly.EXIT_ALREADY_RUNNING) from None
+            except (
+                Exception
+            ) as exc:  # noqa: BLE001 — isolate per workspace so remaining workspaces still run
+                try:
+                    if (
+                        not getattr(conn, "closed", False)
+                        and conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE
+                    ):
+                        conn.rollback()
+                except (
+                    Exception
+                ):  # noqa: BLE001 — broken connection must not mask the crash artifact
+                    pass
+                if args.apply:
+                    nightly.crashed_artifact(
+                        started_at=datetime.now(timezone.utc),
+                        error=exc,
+                        tenant_id=workspace,
+                        batch_id=batch_id,
+                    )
+                print(
+                    f"editions nightly: FAILED for workspace {workspace} — {type(exc).__name__}: {exc}"
+                )
+                if first_error is None:
+                    first_error = exc
     except Exception as exc:
         if args.apply:
-            nightly.crashed_artifact(started_at=started, error=exc)
+            nightly.crashed_artifact(started_at=started, error=exc, batch_id=batch_id)
         raise
     finally:
         conn.close()
     for result in results:
         nightly.print_result(result)
+    if first_error is not None:
+        raise first_error
 
 
 def _main_cut(args: argparse.Namespace) -> None:
@@ -571,21 +603,24 @@ def _main_cut(args: argparse.Namespace) -> None:
 
         known_by = db_now(conn)
         conn.commit()
-        results = []
+        results: list[tuple[UUID, Any]] = []
         try:
             # one cut decision per WORKSPACE (each has its own editions), never a default tenant
             for workspace in _workspaces(conn, args.workspace):
                 results.append(
-                    cut.run_cut(
-                        conn,
-                        apply=args.apply,
-                        known_by=known_by,
-                        end=args.end,
-                        tenant_id=workspace,
-                        work_dir=work / str(workspace),
-                        workers=args.workers,
-                        keep_mirror=args.keep_mirror,
-                        lock_probe=lock.call_of_record_holder,
+                    (
+                        workspace,
+                        cut.run_cut(
+                            conn,
+                            apply=args.apply,
+                            known_by=known_by,
+                            end=args.end,
+                            tenant_id=workspace,
+                            work_dir=work / str(workspace),
+                            workers=args.workers,
+                            keep_mirror=args.keep_mirror,
+                            lock_probe=lock.call_of_record_holder,
+                        ),
                     )
                 )
         except cut.CutRefused as exc:
@@ -597,7 +632,7 @@ def _main_cut(args: argparse.Namespace) -> None:
         conn.close()
         lock.release()
         shutil.rmtree(work, ignore_errors=True)
-    for result in results:
+    for workspace, result in results:
         cut.print_cut(result)
         if args.apply and result.status in ("cut", "no_change"):
             from pipeline import edition_run_log
@@ -607,6 +642,7 @@ def _main_cut(args: argparse.Namespace) -> None:
                     "kind": "editions_cut",
                     "mode": "apply",
                     "started_at": known_by.isoformat(),
+                    "tenant_id": str(workspace),
                     "cut": result.as_json(),
                 }
             )

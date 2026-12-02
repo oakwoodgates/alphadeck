@@ -485,6 +485,8 @@ def prepare(
             entries = {
                 tid: {**entries.get(tid, {}), **frozen.get(tid, {})} for tid in {*entries, *frozen}
             }
+        own_ids = {r.thesis_id for r in rosters if r.tenant_id == tenant_id}
+        entries = {tid: es for tid, es in entries.items() if tid in own_ids}
         rosters = [
             r
             for r in rosters

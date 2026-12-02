@@ -529,3 +529,139 @@ def test_a_dry_run_never_pages(db, security_id, tmp_path, monkeypatch):
     pager = _FakeNotifier()
     r = run_nightly(db, end=END, notifier=pager)
     assert r.self_check["status"] == "mismatch" and pager.events == []
+
+
+def test_main_nightly_isolates_workspace_failure_and_surfaces_crash(tmp_path, monkeypatch):
+    """When workspace 1 crashes inside ``_main_nightly``, workspace 2 still runs, workspace 1 gets a crashed
+    artifact sharing ``batch_id``, ``latest_edition_run()`` surfaces the crash, and the error is re-raised.
+    """
+    import psycopg
+
+    from editions import run as editions_run
+
+    w1 = uuid.UUID("11111111-1111-1111-1111-111111111111")
+    w2 = uuid.UUID("22222222-2222-2222-2222-222222222222")
+    rolled_back = []
+    ran = []
+
+    class _FakeConn:
+        read_only = False
+        info = SimpleNamespace(transaction_status=psycopg.pq.TransactionStatus.INERROR)
+
+        def rollback(self) -> None:
+            rolled_back.append(True)
+            self.info.transaction_status = psycopg.pq.TransactionStatus.IDLE
+
+        def close(self) -> None:
+            pass
+
+    fake_conn = _FakeConn()
+    monkeypatch.setattr(editions_run, "connect", lambda: fake_conn)
+    monkeypatch.setattr(editions_run, "_workspaces", lambda conn, named: [w1, w2])
+
+    def fake_run_nightly(conn, *, tenant_id, batch_id=None, apply=False, **kw):
+        ran.append((tenant_id, batch_id))
+        if tenant_id == w1:
+            raise RuntimeError("workspace one boom")
+        started = datetime.now(timezone.utc) + timedelta(seconds=2)
+        res = nightly.NightlyResult(
+            mode=edition_run_log.MODE_APPLY,
+            status="done",
+            started_at=started,
+            gate=nightly.Gate(True, END, "manual"),
+            end=END,
+            tenant_id=tenant_id,
+            batch_id=batch_id,
+        )
+        res.finished_at = started + timedelta(seconds=1)
+        edition_run_log.write_edition_run(res.payload())
+        return res
+
+    monkeypatch.setattr(nightly, "run_nightly", fake_run_nightly)
+
+    with pytest.raises(RuntimeError, match="workspace one boom"):
+        main(["nightly", "--apply", "--end", END.isoformat()])
+
+    assert [tid for tid, _ in ran] == [w1, w2]
+    assert ran[0][1] is not None and ran[0][1] == ran[1][1]
+    assert rolled_back == [True]
+    arts = _artifacts(tmp_path)
+    assert len(arts) == 2
+    picked = edition_run_log.latest_edition_run()
+    assert picked is not None
+    assert picked["status"] == "crashed" and picked["attention"] is True
+    assert picked["tenant_id"] == str(w1)
+
+
+def test_main_cut_writes_distinct_artifacts_per_workspace(tmp_path, monkeypatch):
+    """``_main_cut`` passes each workspace's ``tenant_id`` so same-instant cuts write separate artifacts."""
+    from db import clock as db_clock
+    from editions import cut as cut_mod
+    from editions import run as editions_run
+    from pipeline import run_lock
+
+    w1 = uuid.UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+    w2 = uuid.UUID("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+    fixed_kb = datetime(2026, 10, 24, 3, 0, 0, tzinfo=timezone.utc)
+
+    class _FakeLock:
+        def call_of_record_holder(self):
+            return None
+
+        def release(self):
+            pass
+
+    class _FakeConn:
+        read_only = False
+
+        def commit(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(run_lock, "acquire_editions_lock", lambda holder: _FakeLock())
+    monkeypatch.setattr(editions_run, "connect", lambda: _FakeConn())
+    monkeypatch.setattr(editions_run, "_workspaces", lambda conn, named: [w1, w2])
+    monkeypatch.setattr(db_clock, "db_now", lambda conn: fixed_kb)
+    monkeypatch.setattr(
+        cut_mod,
+        "run_cut",
+        lambda conn, **kw: cut_mod.CutResult("no_change", "apply"),
+    )
+    monkeypatch.chdir(tmp_path)
+
+    main(["cut", "--apply", "--end", END.isoformat()])
+
+    files = sorted((tmp_path / "edition_runs").glob("*.json"))
+    assert len(files) == 2
+    docs = [json.loads(p.read_text(encoding="utf-8")) for p in files]
+    assert {d["tenant_id"] for d in docs} == {str(w1), str(w2)}
+
+
+def test_run_nightly_uses_tenant_suffixed_mirror_dir(db, tmp_path, monkeypatch):
+    """Two workspaces starting in the same second get distinct mirror directories (tenant prefix)."""
+    w1 = uuid.UUID("12345678-1111-1111-1111-111111111111")
+    w2 = uuid.UUID("87654321-2222-2222-2222-222222222222")
+    fixed_now = datetime(2026, 10, 24, 3, 0, 0, tzinfo=timezone.utc)
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_now if tz is not None else fixed_now.replace(tzinfo=None)
+
+    seen_dirs = []
+
+    def spy_plan_pages(conn, mirror_dir, **kw):
+        seen_dirs.append(mirror_dir)
+        return nightly.Plan(edition=None, known_by=kw["known_by"], end=kw["end"])
+
+    monkeypatch.setattr(nightly, "datetime", _FixedDatetime)
+    monkeypatch.setattr(nightly, "plan_pages", spy_plan_pages)
+
+    run_nightly(db, end=END, tenant_id=w1, work_dir=tmp_path / "work", write_artifact=False)
+    run_nightly(db, end=END, tenant_id=w2, work_dir=tmp_path / "work", write_artifact=False)
+
+    assert len(seen_dirs) == 2 and seen_dirs[0] != seen_dirs[1]
+    assert seen_dirs[0].parent.name == "20261024T030000Z-12345678"
+    assert seen_dirs[1].parent.name == "20261024T030000Z-87654321"

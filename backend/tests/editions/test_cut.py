@@ -936,3 +936,129 @@ def test_a_one_night_store_publishes_through_its_night_and_the_nightly_adds_noth
     assert r.cut["status"] == "no_event" and r.n_pages == 0
     assert "up to date through Jul 10" in r.admin_line()
     assert _pages_of(db, ed.id) == pages  # nothing appended, before the start or after it
+
+
+def test_run_cut_uses_disambiguated_tenant_cut_dir(db, security_id, tmp_path, monkeypatch):
+    """``run_cut(..., apply=True)`` names its run directory with the tenant prefix and disambiguates
+    existing collisions with ``-1``, ``-2``, ... instead of crashing with ``FileExistsError``."""
+    _published(db, security_id, monkeypatch, tmp_path)
+    _new_fingerprint(monkeypatch)
+    _change_the_output(monkeypatch)
+
+    fixed_now = datetime(2026, 7, 11, 3, 0, 0, tzinfo=timezone.utc)
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_now if tz is not None else fixed_now.replace(tzinfo=None)
+
+    monkeypatch.setattr(cut, "datetime", _FixedDatetime)
+
+    runs_dir = tmp_path / "cut_runs"
+    base_dir = runs_dir / f"20260711T030000Z-{str(DEFAULT_TENANT_ID)[:8]}-cut"
+    base_dir.mkdir(parents=True)  # pre-existing directory forces -1 disambiguation
+
+    pager = _Pager()
+    res = cut.run_cut(
+        db,
+        apply=True,
+        known_by=db_now(db),
+        end=END,
+        tenant_id=DEFAULT_TENANT_ID,
+        work_dir=tmp_path / "work",
+        runs_dir=runs_dir,
+        workers=1,
+        notifier=pager,
+        engine=nightly.engine_fingerprint(nightly.DEFAULT_CONFIG),
+    )
+    assert res.status == "cut", res
+    assert res.new is not None
+    assert res.new.out.name == f"20260711T030000Z-{str(DEFAULT_TENANT_ID)[:8]}-cut-1"
+
+
+def test_run_cut_announces_market_date_when_end_is_none(tmp_path, monkeypatch):
+    """When ``end=None`` and ``known_by`` is 03:00 UTC (23:00 EDT the previous day), ``_announce`` receives
+    the America/New_York market date (2026-07-10), not the UTC date (2026-07-11)."""
+    from types import SimpleNamespace
+
+    known_by = datetime(2026, 7, 11, 3, 0, 0, tzinfo=timezone.utc)
+    ed = editions_repo.Edition(
+        id=uuid.uuid4(),
+        tenant_id=DEFAULT_TENANT_ID,
+        number=1,
+        parent_id=None,
+        label="first re-run",
+        causes=("initial",),
+        reason={},
+        engine_fingerprint="fp-old",
+        config_hash="cfg-old",
+        code_sha=None,
+        data_known_by=datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+        first_night=date(2026, 6, 8),
+        created_at=datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+    )
+    checked = cut.Checked("fp-old", 1, frozenset(), ed.data_known_by)
+    events = cut.Events(
+        edition=ed,
+        checked=checked,
+        engine={"fingerprint": "fp-new", "config_hash": "cfg-new", "code_sha": None},
+        rules=True,
+        rules_why="fingerprint changed",
+        declared=(),
+        repairs=(),
+        seen=(),
+    )
+    diff = cut.PageDiff(
+        compared=1, differ=[{"thesis_id": "t", "night": "2026-07-10", "fields": ["x"]}]
+    )
+    rules_res = SimpleNamespace(
+        diff=diff,
+        proven=lambda cause: [],
+        stored_by_thesis={},
+        cards_by_thesis={},
+        tested={},
+        as_json=lambda: {},
+    )
+    new_dir = tmp_path / "cut_runs" / "stub"
+    new_dir.mkdir(parents=True)
+    new_res = SimpleNamespace(
+        out=new_dir,
+        held=False,
+        loading=[],
+        meta={"known_by": known_by.isoformat(), "engine": dict(events.engine)},
+        cards={},
+        entries=[],
+        versus=diff,
+        counts={"n_company_nights_changed": 1},
+        as_json=lambda: {},
+    )
+
+    class _StubConn:
+        def commit(self) -> None:
+            pass
+
+    monkeypatch.setattr(cut.editions_repo, "current_edition", lambda conn, tenant_id: ed)
+    monkeypatch.setattr(cut, "detect", lambda conn, edition, **kw: events)
+    monkeypatch.setattr(cut, "rules_trial", lambda conn, edition, **kw: rules_res)
+    monkeypatch.setattr(cut, "new_run", lambda conn, edition, **kw: new_res)
+    monkeypatch.setattr(
+        cut, "publish_plan", lambda *a, **kw: {"number": 2, "label": "x", "causes": []}
+    )
+    monkeypatch.setattr(cut, "load_bodies", lambda out: {})
+    monkeypatch.setattr(cut, "store_edition", lambda *a, **kw: uuid.uuid4())
+
+    pager = _Pager()
+    res = cut.run_cut(
+        _StubConn(),
+        apply=True,
+        known_by=known_by,
+        end=None,
+        tenant_id=DEFAULT_TENANT_ID,
+        work_dir=tmp_path / "work",
+        runs_dir=tmp_path / "cut_runs",
+        workers=1,
+        notifier=pager,
+    )
+    assert res.status == "cut" and res.unexplained is True
+    assert len(pager.health) == 1
+    assert pager.health[0].asof == date(2026, 7, 10)
