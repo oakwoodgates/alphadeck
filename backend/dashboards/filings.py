@@ -1133,7 +1133,7 @@ def _share_count_public(f: Mapping[str, Any]) -> datetime | None:
     (F9, ``db.public_clock``; operator decision 2026-11-04), else ``None``. Nothing is restated here: a public-clock
     read already hands the row its public instant as ``recorded_at`` (``to_public_row``), with our honest ingest
     instant beside it as ``ingested_at``, and that public instant is the filing acceptance exactly when ANY version
-    of the same count and date stores one. So a row whose ``ingested_at`` differs from its ``recorded_at``, or that
+    of the same count and date, at the same ADS ratio (S25), stores one. So a row whose ``ingested_at`` differs from its ``recorded_at``, or that
     carries ``filing_accepted`` itself, has a publication. A read with no ``ingested_at`` (the record clock) has no
     rewritten instant, so only the row's own ``filing_accepted`` counts."""
     accepted, stamped = f.get("filing_accepted"), f.get("recorded_at")
