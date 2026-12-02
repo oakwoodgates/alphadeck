@@ -4,7 +4,8 @@ W5c).
 A flag is private to the user who raised it and the steward. Every user-side read here filters by the user's id IN
 SQL (``user_id = %s``), never after the fetch; ``tests/app/test_value_flag_guard.py`` fails when another product
 file queries the table, or when a user-side read here loses its filter. The steward-side reads (``company_open``,
-``company_closed``, ``reopened_as``, ``open_counts``, ``flag``) are for steward routes only: they name users. The
+``company_closed``, ``reopened_as``, ``open_counts``, ``flag``) are for steward routes only: they name users
+(``steward_weeks`` is steward-side too, and counts only). The
 user-side reads select ``_COLS``, which never carries ``closed_by`` or ``reopened_by`` (who the steward is).
 
 No commit here: the caller (``platform_values.flags``, then the route) owns the transaction. Rows are dicts. The
@@ -264,6 +265,26 @@ def kept_with_note_prefix(
     )
 
 
+def steward_weeks(conn: psycopg.Connection, tz: str, since: Any) -> list[dict]:
+    """Steward side (the Admin decisions-per-week card): one row per week (``week_start``, its Monday on the
+    ``tz`` clock) from ``since`` on, with ``made`` = flags the steward closed in it (``fixed`` or ``kept``;
+    ``withdrawn`` is the user's own) and ``undone`` = flags reopened in it. A closed row can never be edited again
+    (0202's closed-once trigger), so ``closed_at`` is when it was closed; a reopen is a NEW row naming the closed
+    one (``reopens``), stamped ``opened_at``. Counts only: names no user and no company. One statement.
+    """
+    return _all(
+        conn,
+        "SELECT week_start, sum(made)::int AS made, sum(undone)::int AS undone FROM ("
+        "SELECT date_trunc('week', f.closed_at AT TIME ZONE %(tz)s)::date AS week_start, 1 AS made, 0 AS undone "
+        "FROM value_flag f WHERE f.outcome IN ('fixed', 'kept') AND (f.closed_at AT TIME ZONE %(tz)s) >= %(since)s "
+        "UNION ALL "
+        "SELECT date_trunc('week', f.opened_at AT TIME ZONE %(tz)s)::date, 0, 1 "
+        "FROM value_flag f WHERE f.reopens IS NOT NULL AND (f.opened_at AT TIME ZONE %(tz)s) >= %(since)s"
+        ") w GROUP BY week_start",
+        {"tz": tz, "since": since},
+    )
+
+
 __all__ = [
     "any_open",
     "close",
@@ -281,5 +302,6 @@ __all__ = [
     "open_counts",
     "open_flag",
     "reopened_as",
+    "steward_weeks",
     "withdraw",
 ]

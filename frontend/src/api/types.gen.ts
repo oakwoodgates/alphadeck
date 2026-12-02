@@ -3162,6 +3162,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/platform-values/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Coverage
+         * @description FACT COVERAGE: where the shared facts stand, one row per company on at least one live card in any workspace
+         *     (``cards`` is a number only: never a card, a workspace or a user). Per value (share count, cash and burn): its
+         *     ``state`` (``no_value`` with its ``reason``, ``from_filing``, ``awaiting_steward``, ``verified``), whether a
+         *     newer candidate is ``pending`` beside the value shown, who set the value, its age in days and the number of
+         *     open user flags on it. ``state`` keeps only the companies with a value in that state (``pending`` = a newer
+         *     candidate waits); ``value`` says which value the filter reads (``any`` default: either one). ``sort``:
+         *     ``cards`` (default), ``ticker``, ``name``, ``shares_age``, ``cash_burn_age`` or ``open_flags``, in ``order``
+         *     (``asc`` / ``desc``; omitted = most cards, oldest value and most flags first, tickers and names A to Z);
+         *     companies only in a Discovered pen are always last and blanks sort last. ``offset`` / ``limit`` cut the page
+         *     (``limit`` 1-200, ``offset`` 0-100,000); ``total`` counts the companies the filter keeps and ``totals`` the
+         *     states over every company on a live card, whatever the filter and the page. Computed on each read, never
+         *     cached. **422** a parameter out of bounds. Read-only.
+         */
+        get: operations["list_coverage_admin_platform_values_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/platform-values/flags/{flag_id}/close": {
         parameters: {
             query?: never;
@@ -3405,6 +3436,151 @@ export interface paths {
          *     no value written); **422** a fund (its share count is not extracted). Steward only.
          */
         post: operations["extract_now_admin_platform_values__security_id__extract_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Users
+         * @description Every account and every workspace, for the Admin page's Users tab: role, workspace, disabled or not, last
+         *     seen, live sessions, each live personal token and connected app (name, scopes, when made and last used),
+         *     whether a webhook is set, allowance use today and on each earlier market day still on file, each workspace's
+         *     caps with the counts against them and how many of its companies wait in the onboarding queue, and `totals`:
+         *     accounts, workspaces, live cards, companies, rows in the calls log and the newest complete backup's time.
+         *     Never a hash, a token or a webhook URL. Writes nothing. A steward's browser session only: 403 for any token
+         *     or connected app.
+         */
+        get: operations["list_users_admin_users_get"];
+        put?: never;
+        /**
+         * Create User
+         * @description Create an account with a generated password, shown in this reply only and stored only as a hash. Without
+         *     `workspace_id` the user gets a new workspace with the default caps. 409 when the email already has an account
+         *     (nothing is written); 422 when `workspace_id` is not a workspace. A steward's browser session only.
+         */
+        post: operations["create_user_admin_users_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{user_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disable User
+         * @description Disable an account: sign-in is refused and its live sessions and tokens stop on their next request. No row
+         *     is deleted; Enable is the inverse. 404 for an unknown id; 409 when it is the last enabled super admin. A
+         *     steward's browser session only.
+         */
+        post: operations["disable_user_admin_users__user_id__disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{user_id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enable User
+         * @description Enable a disabled account again (the inverse of Disable): its sessions and tokens that have not expired or
+         *     been revoked work again. 404 for an unknown id. A steward's browser session only.
+         */
+        post: operations["enable_user_admin_users__user_id__enable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{user_id}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set User Role
+         * @description Set an account's role, `user` or `super_admin` (the steward), effective on its next request; setting the
+         *     other role is the inverse. 404 for an unknown id; 409 when it would leave no enabled super admin (promote
+         *     another user first). A steward's browser session only.
+         */
+        post: operations["set_user_role_admin_users__user_id__role_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/workspaces/{workspace_id}/caps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Workspace Caps
+         * @description Set one workspace's caps: live cards, distinct companies on them, search terms per card. A given value
+         *     replaces that cap (0 = nothing more may be added); `clear` alone removes all three. A cap below the current
+         *     count refuses only further adds. 422 when the id is not a workspace or `clear` comes with a value. A steward's
+         *     browser session only.
+         */
+        post: operations["set_workspace_caps_admin_workspaces__workspace_id__caps_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/queue-decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Queue Decisions
+         * @description Steward decisions per week: for each Admin queue, the decisions a steward made and the ones undone in each
+         *     of the last twelve ISO weeks (Monday to Sunday on the market clock; the last week is in progress), counted
+         *     from the queues' append-only decision rows. An undo counts in the week it was made, not the week of the
+         *     decision it reverses; the system's own resolutions are never counted. A queue whose rows cannot give an honest
+         *     count answers `countable: false` with a one-line `reason` and no numbers. What a queue owes now is not here.
+         *     Writes nothing.
+         */
+        get: operations["queue_decisions_admin_queue_decisions_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8182,6 +8358,28 @@ export interface components {
             name: string;
         };
         /**
+         * AdminTotalsOut
+         * @description The platform in six numbers and one time, each an exact ``count(*)``: accounts (and the enabled ones),
+         *     workspaces, live cards across every workspace (a count only), rows in the security master, rows in the
+         *     ``calls`` log, and when the newest complete backup was taken (None = no complete snapshot is on disk).
+         */
+        AdminTotalsOut: {
+            /** Users */
+            users: number;
+            /** Users Enabled */
+            users_enabled: number;
+            /** Workspaces */
+            workspaces: number;
+            /** Live Cards */
+            live_cards: number;
+            /** Companies */
+            companies: number;
+            /** Calls */
+            calls: number;
+            /** Newest Backup At */
+            newest_backup_at?: string | null;
+        };
+        /**
          * AdminUnfinishedRunOut
          * @description The NEWEST run artifact, when its pass has not finished (M1): the pass writes its artifact with
          *     ``status: "running"`` at its start and finalizes it at the end, so a ``running`` newest artifact is a
@@ -8278,6 +8476,226 @@ export interface components {
             probed: boolean;
             deregistered?: components["schemas"]["AdminDeregistrationOut"] | null;
             massive_ref?: components["schemas"]["AdminMassiveRefOut"] | null;
+        };
+        /**
+         * AdminUsageDayOut
+         * @description One earlier market day's allowance use of an account: the count per action, only the actions it used.
+         */
+        AdminUsageDayOut: {
+            /**
+             * Market Day
+             * Format: date
+             */
+            market_day: string;
+            /** Used */
+            used: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * AdminUserAppOut
+         * @description One app connected to an account through the OAuth sign-in (a live grant), never a token or a client secret.
+         *     ``client_known`` is false for an app that registered itself (its name is its own claim).
+         */
+        AdminUserAppOut: {
+            /** Client Name */
+            client_name: string;
+            /** Client Known */
+            client_known: boolean;
+            /** Scopes */
+            scopes: string[];
+            /**
+             * Granted At
+             * Format: date-time
+             */
+            granted_at: string;
+            /** Last Used At */
+            last_used_at?: string | null;
+        };
+        /**
+         * AdminUserCreateIn
+         * @description A new account. ``workspace_id`` attaches it to an existing workspace; without one it gets a new workspace
+         *     named after the display name, with the default caps.
+         */
+        AdminUserCreateIn: {
+            /** Email */
+            email: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Role
+             * @default user
+             * @enum {string}
+             */
+            role: "user" | "super_admin";
+            /** Workspace Id */
+            workspace_id?: string | null;
+        };
+        /**
+         * AdminUserCreatedOut
+         * @description The created account and its generated password, which appears here only.
+         */
+        AdminUserCreatedOut: {
+            user: components["schemas"]["AdminUserOut"];
+            /** Password */
+            password: string;
+        };
+        /**
+         * AdminUserOut
+         * @description One account. ``last_seen_at`` is the newest of its browser sessions' ``last_seen_at`` and its personal
+         *     tokens' ``last_used_at`` (None when it never signed in). ``allowance_used`` is today's count per allowance
+         *     action; ``allowance_exempt`` accounts (a steward) are never counted. ``allowance_history`` is the same count
+         *     for each earlier market day ``user_action_count`` still holds a row of this account for, newest first (the
+         *     nightly prune bounds it). ``tokens`` are its live personal tokens and ``apps`` its connected apps. Never a
+         *     hash, a token or a webhook URL: ``webhook_set`` says only whether the user set one.
+         */
+        AdminUserOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Email */
+            email: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "super_admin";
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /** Workspace Name */
+            workspace_name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Disabled At */
+            disabled_at?: string | null;
+            /** Last Seen At */
+            last_seen_at?: string | null;
+            /** Live Sessions */
+            live_sessions: number;
+            /** Live Tokens */
+            live_tokens: number;
+            /** Webhook Set */
+            webhook_set: boolean;
+            /** Allowance Exempt */
+            allowance_exempt: boolean;
+            /** Allowance Used */
+            allowance_used: {
+                [key: string]: number;
+            };
+            /** Allowance History */
+            allowance_history?: components["schemas"]["AdminUsageDayOut"][];
+            /** Tokens */
+            tokens?: components["schemas"]["AdminUserTokenOut"][];
+            /** Apps */
+            apps?: components["schemas"]["AdminUserAppOut"][];
+        };
+        /** AdminUserRoleIn */
+        AdminUserRoleIn: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "super_admin";
+        };
+        /**
+         * AdminUserTokenOut
+         * @description One live personal access token of an account: its name, never the token or its hash. ``scopes`` is None for
+         *     a full-access token (made by the CLI), else what a read-only token may do (``read``, plus ``steward``).
+         */
+        AdminUserTokenOut: {
+            /** Name */
+            name: string;
+            /** Scopes */
+            scopes?: string[] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Last Used At */
+            last_used_at?: string | null;
+        };
+        /**
+         * AdminUsersOut
+         * @description The Users tab's one read. ``allowance_limits`` is the per-day limit per action (0 = no limit) and
+         *     ``market_day`` the day ``allowance_used`` counts. ``totals`` is the platform's header line.
+         */
+        AdminUsersOut: {
+            /** Users */
+            users: components["schemas"]["AdminUserOut"][];
+            /** Workspaces */
+            workspaces: components["schemas"]["AdminWorkspaceOut"][];
+            /** Allowance Limits */
+            allowance_limits: {
+                [key: string]: number;
+            };
+            /**
+             * Market Day
+             * Format: date
+             */
+            market_day: string;
+            totals: components["schemas"]["AdminTotalsOut"];
+        };
+        /**
+         * AdminWorkspaceCapsIn
+         * @description Set the caps given (0 is a real cap), leaving the others; or ``clear`` alone to remove all three.
+         */
+        AdminWorkspaceCapsIn: {
+            /** Live Cards */
+            live_cards?: number | null;
+            /** Companies */
+            companies?: number | null;
+            /** Terms Per Card */
+            terms_per_card?: number | null;
+            /**
+             * Clear
+             * @default false
+             */
+            clear: boolean;
+        };
+        /**
+         * AdminWorkspaceOut
+         * @description One workspace: its members, its three caps (None = no cap; 0 = nothing more may be added) and the counts
+         *     against them. ``max_terms_on_a_card`` is the most search terms on any one live card. ``onboarding_waiting`` is
+         *     how many distinct companies on its live cards are queued or loading in the onboarding queue (a count only).
+         */
+        AdminWorkspaceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Members */
+            members: number;
+            /** Cap Live Cards */
+            cap_live_cards?: number | null;
+            /** Cap Companies */
+            cap_companies?: number | null;
+            /** Cap Terms Per Card */
+            cap_terms_per_card?: number | null;
+            /** Live Cards */
+            live_cards: number;
+            /** Companies */
+            companies: number;
+            /** Max Terms On A Card */
+            max_terms_on_a_card: number;
+            /**
+             * Onboarding Waiting
+             * @default 0
+             */
+            onboarding_waiting: number;
         };
         /**
          * AdoptionCardOut
@@ -19463,6 +19881,147 @@ export interface components {
             ads_ratio_changes_on?: string | null;
         };
         /**
+         * PlatformCoverageItemOut
+         * @description One company on at least one live card: ``cards`` how many live cards hold it across every workspace (a
+         *     number only, never whose) and ``pen_only`` whether every row it sits in is a Discovered pen, then the state of
+         *     its share count and of its cash and burn.
+         */
+        PlatformCoverageItemOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Cards */
+            cards: number;
+            /**
+             * Pen Only
+             * @default false
+             */
+            pen_only: boolean;
+            shares: components["schemas"]["PlatformCoverageValueOut"];
+            cash_burn: components["schemas"]["PlatformCoverageValueOut"];
+        };
+        /**
+         * PlatformCoverageOut
+         * @description A Fact Coverage page: ``items`` in the requested order, ``total`` the companies the filter keeps (whatever
+         *     the page), ``totals`` the header over every company on a live card, and ``market_day`` the day ages count to.
+         */
+        PlatformCoverageOut: {
+            /** Items */
+            items?: components["schemas"]["PlatformCoverageItemOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            totals?: components["schemas"]["PlatformCoverageTotalsOut"];
+            /**
+             * Market Day
+             * Format: date
+             */
+            market_day: string;
+        };
+        /**
+         * PlatformCoverageStateCountsOut
+         * @description Companies per state for one value type. The four states add up to the companies counted; ``pending`` (a
+         *     newer candidate beside the value shown) and ``open_flags`` (at least one open user flag on the value) each
+         *     count companies already counted in a state.
+         */
+        PlatformCoverageStateCountsOut: {
+            /**
+             * No Value
+             * @default 0
+             */
+            no_value: number;
+            /**
+             * From Filing
+             * @default 0
+             */
+            from_filing: number;
+            /**
+             * Awaiting Steward
+             * @default 0
+             */
+            awaiting_steward: number;
+            /**
+             * Verified
+             * @default 0
+             */
+            verified: number;
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+            /**
+             * Open Flags
+             * @default 0
+             */
+            open_flags: number;
+        };
+        /**
+         * PlatformCoverageTotalsOut
+         * @description What the page rests on: ``companies`` on at least one live card (``pen_only`` of them only in a Discovered
+         *     pen), and the state counts of each value type over ALL of them, whatever the filter and the page.
+         */
+        PlatformCoverageTotalsOut: {
+            /**
+             * Companies
+             * @default 0
+             */
+            companies: number;
+            /**
+             * Pen Only
+             * @default 0
+             */
+            pen_only: number;
+            shares_outstanding?: components["schemas"]["PlatformCoverageStateCountsOut"];
+            cash_burn?: components["schemas"]["PlatformCoverageStateCountsOut"];
+        };
+        /**
+         * PlatformCoverageValueOut
+         * @description One value of a Fact Coverage row. ``state`` is the ``ValueState`` (``no_value`` with its ``reason``,
+         *     ``from_filing``, ``awaiting_steward``, ``verified``); ``pending`` a newer candidate waits beside the value
+         *     shown; ``pinned`` the steward reviews every future filing value by hand. With a value shown: ``ratifier``
+         *     (``machine`` / ``carried`` / ``steward``), ``ratified_by`` who set it (``auto``, ``operator`` or the steward's
+         *     email), ``valid_from`` its date and ``age_days`` its age on the read's market date. ``open_flags`` counts the
+         *     open user flags on this value (a number only, never whose or what note).
+         */
+        PlatformCoverageValueOut: {
+            /** State */
+            state: string;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Pending
+             * @default false
+             */
+            pending: boolean;
+            /**
+             * Pinned
+             * @default false
+             */
+            pinned: boolean;
+            /** Ratifier */
+            ratifier?: string | null;
+            /** Ratified By */
+            ratified_by?: string | null;
+            /** Valid From */
+            valid_from?: string | null;
+            /** Age Days */
+            age_days?: number | null;
+            /**
+             * Open Flags
+             * @default 0
+             */
+            open_flags: number;
+        };
+        /**
          * PlatformDecisionOut
          * @description One steward decision: ``action`` ``approve`` / ``correct`` / ``dismiss`` / ``undo``; ``candidate_id`` the
          *     candidate it closes (approve, dismiss; a correct may name one); ``fact_id`` the fact version it wrote (approve,
@@ -20750,6 +21309,60 @@ export interface components {
             y: number | null;
             /** Quadrant */
             quadrant: ("leading" | "weakening" | "lagging" | "improving") | null;
+        };
+        /**
+         * QueueDecisionsOut
+         * @description Steward decisions per week: ``weeks`` the twelve Mondays counted, oldest first (the last is the week in
+         *     progress); ``time_zone`` the market clock the weeks are cut on; one row per queue.
+         */
+        QueueDecisionsOut: {
+            /** Weeks */
+            weeks: string[];
+            /** Time Zone */
+            time_zone: string;
+            /** Queues */
+            queues: components["schemas"]["QueueDecisionsRowOut"][];
+        };
+        /**
+         * QueueDecisionsRowOut
+         * @description One queue. ``countable`` false means its rows cannot give an honest count: ``reason`` says why and ``weeks``
+         *     is empty. ``tables`` are the decision logs the counts rest on.
+         */
+        QueueDecisionsRowOut: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Countable */
+            countable: boolean;
+            /** Reason */
+            reason?: string | null;
+            /** Tables */
+            tables?: string[];
+            /** Weeks */
+            weeks?: components["schemas"]["QueueWeekOut"][];
+        };
+        /**
+         * QueueWeekOut
+         * @description One ISO week of one queue: ``week_start`` its Monday, ``made`` the steward's decisions stamped in it and
+         *     ``undone`` the undos of a steward's decision stamped in it.
+         */
+        QueueWeekOut: {
+            /**
+             * Week Start
+             * Format: date
+             */
+            week_start: string;
+            /**
+             * Made
+             * @default 0
+             */
+            made: number;
+            /**
+             * Undone
+             * @default 0
+             */
+            undone: number;
         };
         /**
          * RadarFundsOut
@@ -29209,6 +29822,42 @@ export interface operations {
             };
         };
     };
+    list_coverage_admin_platform_values_coverage_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                state?: ("no_value" | "from_filing" | "awaiting_steward" | "verified" | "pending") | null;
+                value?: "any" | "shares_outstanding" | "cash_burn";
+                sort?: "cards" | "ticker" | "name" | "shares_age" | "cash_burn_age" | "open_flags";
+                order?: ("asc" | "desc") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCoverageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     close_flag_admin_platform_values_flags__flag_id__close_post: {
         parameters: {
             query?: never;
@@ -29546,6 +30195,211 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_users_admin_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUsersOut"];
+                };
+            };
+        };
+    };
+    create_user_admin_users_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserCreatedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disable_user_admin_users__user_id__disable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enable_user_admin_users__user_id__enable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_user_role_admin_users__user_id__role_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserRoleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_workspace_caps_admin_workspaces__workspace_id__caps_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminWorkspaceCapsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminWorkspaceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    queue_decisions_admin_queue_decisions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueDecisionsOut"];
                 };
             };
         };

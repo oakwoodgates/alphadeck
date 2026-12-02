@@ -65,7 +65,7 @@ doc. Run from `backend/` with the checkout's own venv (`bash scripts/ensure-venv
 
 | Module | Does | Run by | Writes | Owner |
 |---|---|---|---|---|
-| `pipeline.users` | creates users, roles, tokens, workspace caps and OAuth clients | operator | DB | [AUTH](AUTH.md#the-cli-python--m-pipelineusers) |
+| `pipeline.users` | creates users, roles, tokens, workspace caps and OAuth clients (the Admin Users tab also creates, disables, sets roles and caps) | operator | DB | [AUTH](AUTH.md#the-cli-python--m-pipelineusers) |
 | `pipeline.ratify_revenue_mix` | ratifies one purity fact in a named workspace | operator | DB (that workspace) | [TENANT_SCOPES](TENANT_SCOPES.md) |
 
 ## Research and records

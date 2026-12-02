@@ -202,7 +202,8 @@ def _caps_line(caps: workspace_caps.Caps) -> str:
     )
 
 
-def _max_terms(conn: psycopg.Connection, workspace_id: UUID) -> int:
+def max_terms(conn: psycopg.Connection, workspace_id: UUID) -> int:
+    """The most search terms on any one live card of the workspace (0 with no live card)."""
     with conn.cursor() as cur:
         cur.execute(
             "SELECT coalesce(max(coalesce(jsonb_array_length(term_set), 0)), 0) AS n FROM thesis "
@@ -462,7 +463,7 @@ def run(
                 clear=args.clear,
             )
             used = workspace_caps.usage(conn, args.workspace)
-            most = _max_terms(conn, args.workspace)
+            most = max_terms(conn, args.workspace)
             conn.commit()
             emit(f"caps of workspace {args.workspace}")
             emit(f"before: {_caps_line(before)}")

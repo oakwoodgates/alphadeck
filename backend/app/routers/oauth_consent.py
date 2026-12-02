@@ -18,7 +18,7 @@ from uuid import UUID
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.auth import CurrentUser, require_user
+from app.auth import CurrentUser, require_session, require_user
 from app.db_conn import get_conn
 from app.oauth import store
 from app.schemas_api import ConsentDecisionIn, ConsentDecisionOut, ConsentOut, ConsentScopeOut
@@ -30,10 +30,7 @@ _GONE = "this sign-in request has expired or was already answered"
 
 
 def _session_only(user: CurrentUser) -> None:
-    if user.principal != "session":
-        raise HTTPException(
-            status_code=403, detail="only a signed-in browser can answer a sign-in request"
-        )
+    require_session(user, "only a signed-in browser can answer a sign-in request")
 
 
 @router.get("/{consent_id}", response_model=ConsentOut)

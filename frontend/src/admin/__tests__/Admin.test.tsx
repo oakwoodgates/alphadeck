@@ -322,6 +322,8 @@ const h = vi.hoisted(() => ({
   holds: {} as Record<string, unknown>,
   splits: {} as Record<string, unknown>,
   onboarding: {} as Record<string, unknown>,
+  // the Users tab's own read (its behavior is in Users.test.tsx): a small readout by default, set per test
+  users: {} as Record<string, unknown>,
 }));
 
 vi.mock("../../api/hooks", () => ({
@@ -377,7 +379,18 @@ vi.mock("../../api/hooks", () => ({
   useRetryOnboarding: () => h.repair,
   // V2 W4c — the Shared facts card (its own behavior is in SharedFacts.test.tsx): an empty queue here
   usePlatformQueue: () => h.queue,
+  // Fact Coverage and the decisions card have their own test files: closed and unread here
+  PLATFORM_COVERAGE_PAGE: 50,
+  usePlatformCoverage: () => ({ data: undefined, isError: false, error: null }),
+  useQueueDecisions: () => ({ data: undefined, isError: false, error: null }),
   useResolveSecurities: () => ({ data: undefined, isFetching: false, isError: false, error: null }),
+  // the Users tab (its own behavior is in Users.test.tsx): its read, the signed-in account and the four writes
+  useAdminUsers: () => h.users,
+  useMe: () => ({ data: undefined }),
+  useSetAdminUserDisabled: () => h.repair,
+  useSetAdminUserRole: () => h.repair,
+  useSetWorkspaceCaps: () => h.repair,
+  useCreateAdminUser: () => h.repair,
 }));
 
 beforeEach(() => {
@@ -434,6 +447,25 @@ beforeEach(() => {
     isError: false,
     error: null,
   };
+  h.users = {
+    data: {
+      users: [],
+      workspaces: [],
+      allowance_limits: { extract: 30, price_pull: 10, holdings: 30, chain_draft: 10, term_run: 20, flag: 0 },
+      market_day: "2026-12-02",
+      totals: {
+        users: 0,
+        users_enabled: 0,
+        workspaces: 0,
+        live_cards: 0,
+        companies: 0,
+        calls: 0,
+        newest_backup_at: null,
+      },
+    },
+    isError: false,
+    error: null,
+  };
 });
 
 /** The Admin page on one tab (absent = the Overview, the default), inside a router: the tabs' links are real links. */
@@ -456,6 +488,37 @@ describe("Admin — loading + guards", () => {
     h.status = { data: undefined, isLoading: false, error: new Error("boom"), refetch: vi.fn() };
     renderAdmin();
     expect(screen.getByText(/Admin status unavailable/)).toBeInTheDocument();
+  });
+
+  it("the Users tab does not wait on the status read: its body renders while the status still loads", () => {
+    h.status = { data: undefined, isLoading: true, error: null, refetch: vi.fn() };
+    renderAdmin("users");
+    expect(screen.getByRole("tabpanel", { name: "Users" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("adm-panel-users")).getByTestId("adm-users")).toBeInTheDocument();
+    expect(screen.queryByText("Reading the run record…")).toBeNull();
+  });
+
+  it("a status error does not mark or blank the Users tab; Users shows its own error", () => {
+    h.status = { data: undefined, isLoading: false, error: new Error("boom"), refetch: vi.fn() };
+    const { unmount } = renderAdmin("users");
+    expect(screen.queryByText(/Admin status unavailable/)).toBeNull();
+    expect(screen.getByTestId("adm-users")).toBeInTheDocument();
+    unmount();
+
+    h.users = { data: undefined, isError: true, error: { detail: "steward only" } };
+    renderAdmin("users");
+    expect(screen.queryByText(/Admin status unavailable/)).toBeNull();
+    expect(screen.getByTestId("adm-users")).toHaveTextContent("steward only");
+  });
+
+  it("the Users body is mounted only on its tab, and once there with the status loaded", () => {
+    const { unmount } = renderAdmin("users");
+    expect(screen.getAllByTestId("adm-users")).toHaveLength(1);
+    expect(screen.queryByTestId("adm-fresh")).toBeNull();
+    unmount();
+    renderAdmin();
+    expect(screen.queryByTestId("adm-users")).toBeNull();
+    expect(screen.queryByTestId("adm-panel-users")).toBeNull();
   });
 });
 
@@ -1620,6 +1683,7 @@ describe("Admin — tabs (/admin/:tab, docs/ADMIN.md Layout)", () => {
       "Facts & flags",
       "Onboarding",
       "Runs & backups",
+      "Users",
     ]);
     expect(tab("insiders")).toHaveAttribute("aria-selected", "true");
     expect(tab("overview")).toHaveAttribute("aria-selected", "false");

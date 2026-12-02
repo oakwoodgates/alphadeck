@@ -10,7 +10,8 @@ loop reads every term on a card. Three caps on ``tenant`` (migration 0203) bound
 - ``cap_terms_per_card`` — search terms (``thesis.term_set`` entries) on one card.
 
 New workspaces get the ``Settings.workspace_cap_*_default`` values (``pipeline.users``); the steward changes one
-workspace's caps with ``python -m pipeline.users caps``. There is no route for it.
+workspace's caps with ``python -m pipeline.users caps`` or on the Admin page's Users tab
+(``POST /admin/workspaces/{id}/caps``, the same ``pipeline.users.set_caps``).
 
 THE RULE (``refused``): a request is refused only when a count would end ABOVE its cap AND above the count before the
 request. So a workspace already over a cap (the founding workspace has far more than the defaults, and keeps NULL caps

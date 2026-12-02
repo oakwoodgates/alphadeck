@@ -329,3 +329,11 @@ SCOPE_OF["thesis_playbook"] = Scope.WORKSPACE
 SCOPE_OF["thesis_playbook_card"] = Scope.WORKSPACE
 SCOPE_OF["draft_job"] = Scope.WORKSPACE
 # --- end Build Studio block ----------------------------------------------------------------------------------
+
+
+# --- The Admin Users tab: the account audit log (migration 0223) ---------------------------------------------
+# Additive block. ``account_audit`` (one append-only row per account write a steward makes on the Users tab:
+# create, disable, enable, set role, set caps) carries no tenant and is keyed by users (the actor and the target),
+# like ``user_action_count``.
+UNSCOPED_TABLES["account_audit"] = "user-keyed"
+# --- end Users tab block -------------------------------------------------------------------------------------
