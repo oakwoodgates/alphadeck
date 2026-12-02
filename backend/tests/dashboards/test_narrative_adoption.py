@@ -718,7 +718,7 @@ def stub_client(monkeypatch):
     CACHE.clear()
     monkeypatch.setattr(router_mod, "read_cards", fake_cards)
     monkeypatch.setattr(router_mod, "read_page", fake_read)
-    monkeypatch.setattr(router_mod, "read_last_run", lambda: seen["run"])
+    monkeypatch.setattr(router_mod, "read_last_run", lambda workspace=None: seen["run"])
     monkeypatch.setattr(CACHE, "_token_fn", lambda conn: "gen-1")
     app.dependency_overrides[get_conn] = lambda: object()
     yield TestClient(app), seen
@@ -921,7 +921,7 @@ def _store(
 def client_on(db, monkeypatch):
     CACHE.clear()
     monkeypatch.setattr(
-        router_mod, "read_last_run", lambda: None
+        router_mod, "read_last_run", lambda workspace=None: None
     )  # never the host's data/ directory
     app.dependency_overrides[get_conn] = lambda: db
     try:

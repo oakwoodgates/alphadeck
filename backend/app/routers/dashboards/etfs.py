@@ -286,6 +286,14 @@ def read_inputs(
         key=str,
     )
     members = display_members(MEMBERS, "ETFs")
+    flagged = price_flags(
+        conn,
+        [*sorted(fund_ids, key=str), *company_ids],
+        asof,
+        known_at=known_at,
+        clock=clock,
+        workspace=workspace,
+    )
     funds = per_company(
         conn,
         sorted(fund_ids, key=str),
@@ -319,14 +327,7 @@ def read_inputs(
         names={sid: (str(i["name"]) if i.get("name") else None) for sid, i in identity.items()},
         company_closes=closes,
         iwm=_iwm(conn, asof, known_at, clock, workspace=workspace),
-        flagged=price_flags(
-            conn,
-            [*sorted(fund_ids, key=str), *company_ids],
-            asof,
-            known_at=known_at,
-            clock=clock,
-            workspace=workspace,
-        ),
+        flagged=flagged,
         asof=asof,
         live_cards=counted.live_count,
         cards_not_yet_created=counted.not_yet_created,

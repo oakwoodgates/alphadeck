@@ -456,10 +456,12 @@ def since_arm(
         return SinceArm(gap="no_bar")
     last = bars[-1]
     ret = round((last[1] / entry[1] - 1.0) * 100.0, 2)
-    iwm_entry = _first_on_or_after(iwm_bars, arm)
-    iwm_pct = None
-    if iwm_entry is not None and iwm_bars[-1][0] >= iwm_entry[0]:
-        iwm_pct = round((iwm_bars[-1][1] / iwm_entry[1] - 1.0) * 100.0, 2)
+    iwm_by_day = {d: c for d, c in iwm_bars}
+    b0 = iwm_by_day.get(entry[0])
+    b1 = iwm_by_day.get(last[0])
+    iwm_pct = (
+        round((b1 / b0 - 1.0) * 100.0, 2) if b0 is not None and b1 is not None and b0 > 0 else None
+    )
     return SinceArm(entry[0], entry[1], last[0], last[1], ret, iwm_pct)
 
 

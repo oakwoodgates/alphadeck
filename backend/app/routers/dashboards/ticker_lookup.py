@@ -13,6 +13,7 @@ no LLM, no ``call_for_thesis``.
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta
@@ -22,7 +23,7 @@ from uuid import UUID
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg.types.json import Json
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.auth import CurrentUser, require_user
 from app.deps import get_conn, get_workspace
@@ -72,11 +73,10 @@ from domain.links import HttpUrlOut
 from domain.market_time import (
     action_day,
     countdown_origin,
-    known_at_for_asof,
     market_clock,
     market_tz,
+    serve_decisions_asof,
     serve_view,
-    view_day,
 )
 from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
@@ -96,7 +96,7 @@ from indicators.serve import serve as serve_indicators
 from ingest.prices.eod_loader import recent_distinct_bar_counts
 from pipeline.backfill import thesis_existed_on
 from platform_values import user_view
-from repositories import price_feed_repo, split_repo, thesis_repo
+from repositories import price_feed_repo, thesis_repo
 from scoreboard.overlays import (
     SMA_WARMUP_DAYS,
     annotate_sma,
@@ -105,7 +105,6 @@ from scoreboard.overlays import (
     episode_insider_buys,
     episode_insider_sells,
 )
-from scoreboard.prices import PgRealizedPrices
 from securities import master
 from securities.price_history_health import is_thin_history
 from signals import catalyst_conviction
@@ -117,6 +116,7 @@ from signals.horizons import MARGIN_DAYS
 from workbench.scoring import score_member, scored_bounds
 
 router = APIRouter(prefix="/ticker-lookup")
+_log = logging.getLogger(__name__)
 
 PRICE_WINDOW_DAYS = 730  # 2-year loaded horizon so 3M / 6M / 1Y / ALL spans have full history
 
@@ -153,13 +153,24 @@ _DECISIONS_SQL = (
 )
 
 
-def _night(r: dict[str, Any]) -> RecordedNight:
+def _night(r: dict[str, Any]) -> RecordedNight | None:
+    try:
+        card = CallCard.model_validate(r["card"])
+    except ValidationError as exc:
+        _log.warning(
+            "ticker_lookup: skipping unreadable calls row thesis_id=%s asof=%s seq=%s: %s",
+            r["thesis_id"],
+            r["asof"],
+            r["seq"],
+            exc,
+        )
+        return None
     return RecordedNight(
         thesis_id=r["thesis_id"],
         asof=r["asof"],
         seq=r["seq"],
         reconstructed=r["reconstructed"],
-        card=CallCard.model_validate(r["card"]),
+        card=card,
     )
 
 
@@ -171,12 +182,18 @@ def read_nights(
     if not ids:
         return {}, {}
     nights: dict[UUID, list[RecordedNight]] = {}
+    prior: dict[UUID, RecordedNight] = {}
     with conn.cursor() as cur:
         cur.execute(_NIGHTS_SQL, (ids, start, asof))
         for r in cur.fetchall():
-            nights.setdefault(r["thesis_id"], []).append(_night(r))
+            row = _night(r)
+            if row is not None:
+                nights.setdefault(r["thesis_id"], []).append(row)
         cur.execute(_PRIOR_SQL, (ids, start))
-        prior = {r["thesis_id"]: _night(r) for r in cur.fetchall()}
+        for r in cur.fetchall():
+            row = _night(r)
+            if row is not None:
+                prior[r["thesis_id"]] = row
     return nights, prior
 
 
@@ -426,6 +443,7 @@ def read_live_entries(
     origin: date | None,
     *,
     workspace: UUID,
+    decisions_asof: date | None = None,
 ) -> tuple[list[Excluded], tuple[CardCatalyst, ...], list[DecisionRow]]:
     """What is read live on every request: the counted cards that exclude the company, the catalysts of the cards
     it counts on and the operator's decisions on it. The counted cards (names, rosters) come from the shared
@@ -441,10 +459,11 @@ def read_live_entries(
         workspace=workspace,
     ).value
     cards = cards_with_live_entries(conn, counted.cards)
+    d_asof = decisions_asof or asof
     decisions = decision_rows(
-        read_decisions(conn, [t.id for t in cards], security_id, asof, known_at),
+        read_decisions(conn, [t.id for t in cards], security_id, d_asof, known_at),
         security_id,
-        asof,
+        d_asof,
         {t.id: t.name for t in cards},
     )
     return (
@@ -1233,28 +1252,45 @@ def ticker_lookup_price_window(
     security_id: UUID,
     asof: AsofDate = Query(..., description="as-of date; nothing public after it is read"),
     conn: psycopg.Connection = Depends(get_conn),
+    workspace: UUID = Depends(get_workspace),
 ) -> TickerLookupPriceWindowOut:
     """As-of-capped daily price tape with 50d/200d SMAs and dated event overlays (insider buys/sells,
     8-K corporate events, 13D/G stakes) for one company, independent of whether it sits on any thesis
     card. Display only; 404 for an unknown id."""
     if master.get(conn, security_id) is None:
         raise HTTPException(status_code=404, detail="no company with this id")
+    known_at, clock = serve_view(asof)
     tenant = DATA_TENANT_ID
-    reader = PgRealizedPrices(conn, tenant_id=tenant, cap=asof)
+    pit = PointInTimeData(
+        conn,
+        asof=asof,
+        known_at=known_at,
+        data_tenant=tenant,
+        workspace=workspace,
+        basket={security_id},
+        bounds={"fact_price_eod": PRICE_WINDOW_DAYS + SMA_WARMUP_DAYS},
+        clock=clock,
+    )
     floor_anchor = asof - timedelta(days=PRICE_WINDOW_DAYS)
-    warmup = reader.bars_between(security_id, floor_anchor - timedelta(days=SMA_WARMUP_DAYS), asof)
+    warmup_floor = floor_anchor - timedelta(days=SMA_WARMUP_DAYS)
+    warmup = [
+        {
+            "d": b["d"],
+            "open": float(b["open"]) if b.get("open") is not None else None,
+            "high": float(b["high"]) if b.get("high") is not None else None,
+            "low": float(b["low"]) if b.get("low") is not None else None,
+            "close": float(b["close"]),
+            "volume": float(b["volume"]) if b.get("volume") is not None else None,
+        }
+        for b in pit.price_history(security_id)
+        if b["d"] >= warmup_floor and b.get("close") is not None
+    ]
     floor = max(floor_anchor, warmup[0]["d"]) if warmup else floor_anchor
     annotated = annotate_sma(warmup)
     window_bars = [b for b in annotated if b["d"] >= floor]
     day_lows = {b["d"]: b["low"] for b in warmup if b.get("low") is not None}
-    price_scale = tape_scale(
-        split_repo.as_of_rows(
-            conn, tenant_id=tenant, security_ids=[security_id], known_at=reader.known_at
-        )[security_id],
-        through=view_day(reader.known_at),
-    )
-    known_at = known_at_for_asof(asof, now=db_now(conn))
-    _, clock = serve_view(asof)
+    price_scale = tape_scale(pit.split_events(security_id), through=asof)
+    effective_known_at = known_at or db_now(conn)
     buys = episode_insider_buys(
         conn,
         tenant_id=tenant,
@@ -1262,7 +1298,7 @@ def ticker_lookup_price_window(
         start=floor,
         end=asof,
         asof=asof,
-        known_at=known_at,
+        known_at=effective_known_at,
         clock=clock,
         day_lows=day_lows,
         price_scale=price_scale,
@@ -1274,7 +1310,7 @@ def ticker_lookup_price_window(
         start=floor,
         end=asof,
         asof=asof,
-        known_at=known_at,
+        known_at=effective_known_at,
         clock=clock,
         day_lows=day_lows,
         price_scale=price_scale,
@@ -1286,7 +1322,7 @@ def ticker_lookup_price_window(
         start=floor,
         end=asof,
         asof=asof,
-        known_at=known_at,
+        known_at=effective_known_at,
         clock=clock,
     )
     stakes = episode_activist_stakes(
@@ -1296,7 +1332,7 @@ def ticker_lookup_price_window(
         start=floor,
         end=asof,
         asof=asof,
-        known_at=known_at,
+        known_at=effective_known_at,
         clock=clock,
     )
     return TickerLookupPriceWindowOut(
@@ -1343,9 +1379,17 @@ def ticker_lookup(
         lambda: read_lookup(conn, security_id, asof, known_at, clock, workspace=workspace),
         workspace=workspace,
     )
+    decisions_asof = serve_decisions_asof(asof, mclock)
     # the exclusions, card catalysts, decisions, scoring meters, and shared values are read live on every request
     excluded, catalysts, decisions = read_live_entries(
-        conn, security_id, asof, known_at, clock, origin, workspace=workspace
+        conn,
+        security_id,
+        asof,
+        known_at,
+        clock,
+        origin,
+        workspace=workspace,
+        decisions_asof=decisions_asof,
     )
     page = with_live_entries(got.value, excluded, catalysts, decisions)
     scored_out, shared_values, live_catalysts = read_company_extras(

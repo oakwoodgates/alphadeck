@@ -232,10 +232,10 @@ class AdoptionOut(_Wire):
 read_cards = picker_cards
 
 
-def read_last_run() -> dict[str, Any] | None:
-    """The newest applied run artifact of ``pipeline.term_mentions`` (``None`` = none on record); a file read,
-    no database. A module-level name so the tests can stub it."""
-    return latest_run()
+def read_last_run(workspace: UUID | None = None) -> dict[str, Any] | None:
+    """The newest applied run artifact of ``pipeline.term_mentions`` for ``workspace`` (``None`` = none on
+    record); a file read, no database. A module-level name so the tests can stub it."""
+    return latest_run(tenant_id=workspace)
 
 
 def _price_bounds() -> dict[str, int | None]:
@@ -383,7 +383,7 @@ def adoption_for_card(
         c.thesis_id == thesis_id for c in _cards(conn, asof, clock, workspace=workspace).value.cards
     ):
         raise HTTPException(status_code=404, detail="card not counted at this as-of")
-    run = read_last_run()
+    run = read_last_run(workspace)
     # the clock is part of the key (the same date read live today and on the public clock tomorrow are two
     # reads), and so is the newest job run (the weekly job is a "new run" for this page: the cache's own token
     # follows the nightly pass and basket edits only)

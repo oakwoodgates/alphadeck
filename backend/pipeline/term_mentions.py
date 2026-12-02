@@ -632,17 +632,23 @@ def fetch_group(
 # --- the run ------------------------------------------------------------------------------------------------
 
 
-def latest_run(*, runs_dir: Path | None = None) -> dict[str, Any] | None:
-    """The newest parseable APPLIED run artifact, or ``None``. Fail-open per file; no DB, no network."""
+def latest_run(
+    *, runs_dir: Path | None = None, tenant_id: UUID | str | None = None
+) -> dict[str, Any] | None:
+    """The newest parseable APPLIED run artifact (optionally scoped to ``tenant_id``), or ``None``.
+    Fail-open per file; no DB, no network."""
     d = runs_dir or DEFAULT_RUNS_DIR
     if not d.exists():
         return None
+    want = str(tenant_id) if tenant_id is not None else None
     for p in sorted(d.glob("*.json"), reverse=True):
         try:
             doc = json.loads(p.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
             continue
         if isinstance(doc, dict) and doc.get("kind") == PASS_KIND and doc.get("mode") == MODE_APPLY:
+            if want is not None and doc.get("tenant_id") != want:
+                continue
             return doc
     return None
 

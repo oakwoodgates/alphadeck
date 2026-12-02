@@ -532,7 +532,12 @@ def since_fill(
         assert held.entry_price is not None
         if held.opened_on is not None and end[0] < held.opened_on:
             return SinceFill("unpriced", reason="no close on or after the fill date")
-        b0 = bench.on_or_after(held.opened_on) if held.opened_on is not None else None
+        b0 = (
+            bench.on_or_after(held.opened_on)
+            if held.opened_on is not None
+            and (window_start is None or held.opened_on >= window_start)
+            else None
+        )
         b1 = bench.on(end[0])
         return SinceFill(
             "priced",

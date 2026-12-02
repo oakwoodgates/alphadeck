@@ -930,9 +930,8 @@ def sparkline_of(
     own_line, iwm_line = aligned(own, sessions), aligned(bench, sessions)
     start = next((i for i, (a, b) in enumerate(zip(own_line, iwm_line)) if a and b), None)
     if start is None:
-        stock = [
-            100.0 * c / own_line[0] if c is not None and own_line[0] else None for c in own_line
-        ]
+        base = next((c for c in own_line if c is not None and c > 0), None)
+        stock = [100.0 * c / base if c is not None and base else None for c in own_line]
         indexed_iwm: list[float | None] = [None] * n
     else:
         a0, b0 = own_line[start], iwm_line[start]
