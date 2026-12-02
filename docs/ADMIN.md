@@ -3,11 +3,10 @@
 `/admin` is the steward's operations page. It answers three questions from what the nightly already
 wrote (is the record current, did last night's pass work, which platform-data decisions wait for the steward) and
 carries two triggers: Run daily now and a backup. The steward's company page, `/admin/facts/<security_id>`, holds the
-share-count and cash/burn decisions. Only a steward reaches either: the header shows the Admin tab to a steward only,
-the app renders a "stewards only" page to anyone else (`App.tsx`), and every `/admin/*` route is mounted behind
-`require_super_admin` (`app/main.py`; `tests/app/test_auth_gate.py`).
+share-count and cash/burn decisions. Only a steward reaches either: the header hides the tab, `App.tsx` renders a
+"stewards only" page, and every `/admin/*` route answers 403 ("Who can do what").
 Read it before adding a panel, status field or admin route. What each nightly monitor flags, and why, is
-in [FEED_MONITORS](FEED_MONITORS.md); this doc covers what the page shows and what each control does.
+in [FEED_MONITORS](FEED_MONITORS.md).
 
 ## Code
 
@@ -15,9 +14,9 @@ in [FEED_MONITORS](FEED_MONITORS.md); this doc covers what the page shows and wh
 |---|---|
 | The page: the tabs, record freshness, cron health, the Owed list, Run daily now, backups, run history | `frontend/src/admin/Admin.tsx` |
 | The tab list, the owed count per queue and per tab, the folds and caps | `frontend/src/admin/tabs.ts`, `owed.ts`, `fold.tsx` |
-| Panels | `SharedFacts.tsx`, `PriceFeedRepairs.tsx`, `InsiderAmendments.tsx`, `InsiderHolds.tsx`, `SplitList.tsx`, `DataFlagList.tsx`, `Onboarding.tsx` (all in `frontend/src/admin/`) |
+| Panels | `SharedFacts.tsx`, `PriceFeedRepairs.tsx`, `InsiderAmendments.tsx`, `InsiderHolds.tsx`, `SplitList.tsx`, `DataFlagList.tsx`, `Onboarding.tsx`, `Users.tsx` (all in `frontend/src/admin/`) |
 | The company page | `CompanyFacts.tsx`, `CorrectForm.tsx`, `FlagsFromUsers.tsx`, `FactSearch.tsx` |
-| Routers | `app/routers/admin.py`, `admin_price_feed.py`, `admin_insider_amendments.py`, `admin_insider_holds.py`, `admin_splits.py`, `admin_onboarding.py`, `admin_platform_values.py` |
+| Routers | `app/routers/admin.py`, `admin_price_feed.py`, `admin_insider_amendments.py`, `admin_insider_holds.py`, `admin_splits.py`, `admin_onboarding.py`, `admin_platform_values.py`, `admin_users.py` |
 | Schedule and coverage | `pipeline/schedule.py` (the session calendar from `domain/trading_days.py`), `pipeline/night_coverage.py`, `scoreboard/late.py` |
 | Run daily now | `pipeline/daily_job.py`, `pipeline/bounded_pass.py` |
 | Backups | `pipeline/backup.py`, `pipeline/backup_job.py` |
@@ -32,6 +31,8 @@ in [FEED_MONITORS](FEED_MONITORS.md); this doc covers what the page shows and wh
 - **Every write is a steward's decision on platform data:** an append-only row naming its author, with an exact
   undo that refuses (409) when the value it would restore has moved since. These routes act on the data tenant,
   never on the steward's workspace ([TENANT_SCOPES](TENANT_SCOPES.md)).
+- **The exception: the Users tab's account writes,** session only, each with its inverse ([AUTH](AUTH.md),
+  "The Users tab").
 - **Loud only for what the steward must act on** (invariant 7). A list renders only when it has rows. A stopped feed
   pages once but never changes the cron verdict: the run did its job, a feed needs a repair.
 - **Another workspace's card shows as ids,** `workspace <8 hex> · thesis <8 hex>` (`_NameGuard` in `admin.py`);
@@ -42,7 +43,7 @@ in [FEED_MONITORS](FEED_MONITORS.md); this doc covers what the page shows and wh
 
 ### Layout
 
-The page is six tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
+The page is seven tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
 with the address made canonical; choosing a tab pushes, so Back walks tabs. The company page keeps its own address.
 
 | Tab | Holds |
@@ -53,6 +54,7 @@ with the address made canonical; choosing a tab pushes, so Back walks tabs. The 
 | Facts & flags | Shared facts, Data flags |
 | Onboarding | Onboarding |
 | Runs & backups | Run daily now, Backups, Run history |
+| Users | Users, Workspaces |
 
 A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). Each count is the
 one its card shows, read through that card's own query (`useAdminOwed` in `owed.ts`; no request added): Form 4/As
@@ -252,7 +254,7 @@ recorded night has no run artifact. The backup and missing-artifact alarms apply
 the cron. Each finished pass is re-judged by the rule it was assessed under, so an old row never changes color.
 
 The run history (`GET /admin/runs`) lists finished passes newest first; a line ends with where the pass spent its
-time when the artifact recorded it. Procedure for reading all this: the `cron-health` skill.
+time when the artifact recorded it.
 
 ### Run daily now
 
@@ -273,8 +275,7 @@ list (`GET /admin/backups`) and the last snapshot's age are reads. Schedule, ret
 
 ## Contracts
 
-Wire shapes: `backend/openapi.json`. Every route below is steward-only; fourteen sit under `/admin/splits` and twelve
-under `/admin/platform-values`.
+Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 
 | Route | Panel | What it does |
 |---|---|---|
@@ -308,12 +309,13 @@ under `/admin/platform-values`.
 | `POST /admin/platform-values/{security_id}/pin`, `/unpin` | Company page | pin or unpin the shown value |
 | `POST /admin/platform-values/flags/{flag_id}/close`, `/reopen` | Company page | close or reopen a user's flag |
 | `POST /admin/platform-values/{security_id}/extract` | Company page | Extract now |
+| `/admin/users`, `/admin/workspaces/{workspace_id}/caps` | Users | six routes: [AUTH](AUTH.md), "The routes" |
 
 ## Who can do what
 
 | Route, control or CLI | Who | Enforced by |
 |---|---|---|
-| The Admin page, the company page and every `/admin/*` route | steward | `require_super_admin` on each admin router (`app/main.py`); `tests/app/test_auth_gate.py` |
+| The Admin page, the company page and every `/admin/*` route | steward; the Users tab's routes from a browser session only | `require_super_admin` on each admin router (`app/main.py`); `tests/app/test_auth_gate.py` |
 | The explanation on the company page (`POST /workbench/facts/explain`) | steward | `require_super_admin` on the route; `STEWARD_PATHS` in `tests/app/test_auth_gate.py` |
 | The Data flags panel's read (`GET /data-flags`) | anyone signed in, their own workspace | `require_user`, `get_workspace` |
 | The same panels' reads through agent tools (`get_admin_status`, `get_splits`, `get_shared_facts`, `get_insider_holds`, `get_admin_onboarding`) | a steward's token | the tool scope ([AGENT_TOOLS](AGENT_TOOLS.md)) |

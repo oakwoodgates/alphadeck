@@ -1620,6 +1620,7 @@ describe("Admin — tabs (/admin/:tab, docs/ADMIN.md Layout)", () => {
       "Facts & flags",
       "Onboarding",
       "Runs & backups",
+      "Users",
     ]);
     expect(tab("insiders")).toHaveAttribute("aria-selected", "true");
     expect(tab("overview")).toHaveAttribute("aria-selected", "false");

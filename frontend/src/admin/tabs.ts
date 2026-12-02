@@ -9,6 +9,7 @@ export const ADMIN_TABS = [
   { slug: "facts-flags", label: "Facts & flags" },
   { slug: "onboarding", label: "Onboarding" },
   { slug: "runs-backups", label: "Runs & backups" },
+  { slug: "users", label: "Users" },
 ] as const;
 
 export type AdminTab = (typeof ADMIN_TABS)[number]["slug"];

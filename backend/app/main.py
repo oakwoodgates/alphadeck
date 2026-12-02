@@ -19,6 +19,7 @@ from app.routers import (
     admin_platform_values,
     admin_price_feed,
     admin_splits,
+    admin_users,
     auth,
     backtest,
     build_studio,
@@ -126,6 +127,8 @@ app.include_router(admin_splits.router, dependencies=_STEWARD)
 app.include_router(admin_onboarding.router, dependencies=_STEWARD)
 # V2 W2c — the platform values (share count, cash/burn): the steward's queue, company read and six actions
 app.include_router(admin_platform_values.router, dependencies=_STEWARD)
+# the Users tab: accounts and workspace caps; a steward's browser session only (the router's own dependency)
+app.include_router(admin_users.router, dependencies=_STEWARD)
 # V2 W5a — the user's read of the platform values (state, words, the caller's own flag); any signed-in user
 app.include_router(platform_values.router, dependencies=_USER)
 # V2 W5b — a user's flag on a platform value (/value-flags: raise, list your own, withdraw); plain users

@@ -2641,6 +2641,85 @@ export function useRetryOnboarding() {
   });
 }
 
+// --- The Admin "Users" tab (docs/AUTH.md, "The Users tab") ---------------------------------------------------
+// Accounts and workspaces, and the four account writes. A steward's browser SESSION only (the server refuses every
+// token). The read is fetched on mount and after each write, never on a timer: it carries users' emails.
+export type AdminUsersOut = components["schemas"]["AdminUsersOut"];
+export type AdminUserOut = components["schemas"]["AdminUserOut"];
+export type AdminWorkspaceOut = components["schemas"]["AdminWorkspaceOut"];
+export type AdminUserCreateIn = components["schemas"]["AdminUserCreateIn"];
+export type AdminUserCreatedOut = components["schemas"]["AdminUserCreatedOut"];
+export type AdminWorkspaceCapsIn = components["schemas"]["AdminWorkspaceCapsIn"];
+
+export function useAdminUsers() {
+  return useQuery({
+    queryKey: ["admin-users"] as const,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/users");
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+function useAdminUsersAction<TVars, TData>(fn: (vars: TVars) => Promise<TData>, gcTime?: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    retry: false,
+    gcTime,
+    mutationFn: fn,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin-users"] });
+    },
+  });
+}
+
+// CREATE an account. The reply carries the generated password ONCE: `gcTime: 0` keeps it out of the mutation
+// cache once the form lets go of it, and the caller holds it in component state only (never browser storage).
+export function useCreateAdminUser() {
+  return useAdminUsersAction(async (body: AdminUserCreateIn) => {
+    const { data, error } = await api.POST("/admin/users", { body });
+    if (error) throw error;
+    return data;
+  }, 0);
+}
+
+// DISABLE an account, or ENABLE it again (each the other's inverse; no row is deleted).
+export function useSetAdminUserDisabled() {
+  return useAdminUsersAction(async (vars: { userId: string; disabled: boolean }) => {
+    const params = { path: { user_id: vars.userId } };
+    const { data, error } = vars.disabled
+      ? await api.POST("/admin/users/{user_id}/disable", { params })
+      : await api.POST("/admin/users/{user_id}/enable", { params });
+    if (error) throw error;
+    return data;
+  });
+}
+
+// SET an account's role (setting the other role is the inverse).
+export function useSetAdminUserRole() {
+  return useAdminUsersAction(async (vars: { userId: string; role: AdminUserOut["role"] }) => {
+    const { data, error } = await api.POST("/admin/users/{user_id}/role", {
+      params: { path: { user_id: vars.userId } },
+      body: { role: vars.role },
+    });
+    if (error) throw error;
+    return data;
+  });
+}
+
+// SET one workspace's caps (a given value replaces that cap; `clear` alone removes all three).
+export function useSetWorkspaceCaps() {
+  return useAdminUsersAction(async (vars: { workspaceId: string; body: AdminWorkspaceCapsIn }) => {
+    const { data, error } = await api.POST("/admin/workspaces/{workspace_id}/caps", {
+      params: { path: { workspace_id: vars.workspaceId } },
+      body: vars.body,
+    });
+    if (error) throw error;
+    return data;
+  });
+}
+
 function useSplitAction<TVars, TData>(fn: (vars: TVars) => Promise<TData>) {
   const qc = useQueryClient();
   return useMutation({

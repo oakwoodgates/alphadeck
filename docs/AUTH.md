@@ -2,7 +2,7 @@
 
 Who may call the API and what each caller may do: the four ways the gate recognizes a caller, the sign-in rules,
 the routes a user manages their own account with, the steward-only surface, the per-user daily allowances, the
-per-workspace caps, the user CLI and the nightly prune of sign-in rows. Read it before you add a route, a role
+per-workspace caps, the Admin Users tab, the user CLI and the nightly prune of sign-in rows. Read it before you add a route, a role
 check, a setting a user can spend, or a sign-in table. Errors and request limits are in [SECURITY](SECURITY.md);
 the OAuth sign-in for AI clients is in [CONNECTORS](CONNECTORS.md); what a workspace is, in
 [TENANT_SCOPES](TENANT_SCOPES.md).
@@ -18,15 +18,17 @@ the OAuth sign-in for AI clients is in [CONNECTORS](CONNECTORS.md); what a works
 | Daily allowances | `backend/app/allowance.py` |
 | Workspace caps | `backend/app/workspace_caps.py` |
 | The user CLI | `backend/pipeline/users.py` |
+| The Users tab's routes (`/admin/users`, `/admin/workspaces/{id}/caps`) | `backend/app/routers/admin_users.py` |
 | The prune | `backend/db/housekeeping.py` |
-| Tables | migrations `0077_auth.sql`, `0079_user_meta.sql`, `0080_oauth.sql`, `0084_user_action_count.sql`; the caps columns in 0203; `api_token.scopes` in 0214 |
+| Tables | migrations `0077_auth.sql`, `0079_user_meta.sql`, `0080_oauth.sql`, `0084_user_action_count.sql`; the caps columns in 0203; `api_token.scopes` in 0214; `0223_account_audit.sql` |
 
 `app_user` holds the email (unique case-insensitively), the argon2id password hash, the role (`user` or
 `super_admin`, the steward), the workspace and `disabled_at`. `user_session` and `api_token` hold the sha256 of a
 `secrets.token_urlsafe(32)` token, never the token, so a read of these tables cannot be replayed as a credential.
 `api_token.scopes` NULL is a full token; set, the token can only read, with those scopes.
 `user_meta` holds a user's preferences (today the Slack webhook); nothing in it rides into `/auth/me`. The
-`oauth_*` tables are described in [CONNECTORS](CONNECTORS.md).
+`oauth_*` tables are described in [CONNECTORS](CONNECTORS.md). `account_audit` holds one append-only row per
+account write made on the Users tab ("The Users tab" below).
 
 Request paths never delete a sign-in row: sign-out, revocation and disabling stamp a column, and re-enabling clears
 it. The nightly prune deletes expired rows ("Housekeeping" below).
@@ -47,7 +49,8 @@ answers 401 before any parameter is validated. It tries, in order:
 
 Else 401. The gate reads `disabled_at` and the role on every request, so disabling a user, revoking a token and a
 role change all take effect on the next request. `last_seen_at` and `last_used_at` are written at most every five
-minutes. `require_super_admin` is `require_user` plus the role, else 403.
+minutes. `require_super_admin` is `require_user` plus the role, else 403. `require_steward_session` is that plus
+the `session` principal, else 403 (the Users tab).
 
 Open routes: `GET /health` and `POST /auth/login`. `/docs`, `/redoc` and `/openapi.json` sit behind
 `require_user`. When `ALPHADECK_PUBLIC_ORIGIN` is set, `app/main.py` also mounts, outside the gate, the hosted
@@ -98,6 +101,7 @@ Every `/account` route acts on the caller's own rows (no user id in a path) and 
 | `GET`, `POST /account/tokens`; `DELETE /account/tokens/{id}` | the user | a new token is in the create reply only and can only read (the user's role scopes); at most `account.MAX_LIVE_TOKENS` live; another user's id is 404, never 403 |
 | `GET /account/connections`; `DELETE /account/connections/{id}` | the user | the apps connected through OAuth; a disconnect stops every token under the grant |
 | `GET`, `POST /oauth/consent/{id}` | a browser session only | 403 for any bearer, so no app approves its own request ([CONNECTORS](CONNECTORS.md)) |
+| `GET`, `POST /admin/users`; `POST /admin/users/{id}/disable`, `/enable`, `/role`; `POST /admin/workspaces/{id}/caps` | a steward's browser session only | "The Users tab" below |
 
 `backend/tests/app/test_account.py` and `test_account_tokens.py` pin the `/account` rules.
 
@@ -126,7 +130,8 @@ The backend enforces every row; the frontend only hides what a role cannot use.
 | Chain draft, term and tier runs | within the allowance | uncounted | `allowance.charge` |
 | A flag on a shared value (`/value-flags`) | own cards only, one open flag per value, within the allowance | 403 on raise and withdraw; closes and reopens flags on Admin | `routers/value_flags.py` ([VALUE_FLAGS](VALUE_FLAGS.md)) |
 | Add a fund or a SPAC to a card (`/radar/funds/attach`, `/radar/spac/attach`) | a fund must already be in the company list (else 404, nothing written); within the caps | may also add the fund to the company list | the route; `workspace_caps.check` |
-| Accounts, roles, caps, OAuth clients | own profile, password, webhook, tokens and apps | the same | the operator's CLI below |
+| Accounts, roles, caps | own profile, password, webhook, tokens and apps | creates, disables, enables, sets a role and sets caps on the Users tab, from a browser session only | `require_steward_session` on the router; the operator's CLI does the same |
+| Another user's password and tokens, OAuth clients | no | no route | the operator's CLI below only |
 
 **No user-authored writes to the shared company master.** Only a steward adds or changes a `security_master` row.
 A ticker typed into a fund route passes the `securities/symbols.py` pattern before it reaches the master or an
@@ -182,10 +187,40 @@ term routes. Caps belong to the workspace, so the steward is not exempt.
 
 `backend/tests/app/test_workspace_caps.py` pins it, including two racing promotes for the last slot.
 
+## The Users tab
+
+`/admin/users` on the Admin page lists every account and every workspace and offers four writes, each the
+function the CLI runs, so the two cannot disagree: create a user (a generated password, in the create reply
+only, `Cache-Control: no-store`; no founding option), disable and enable, set a role, and set a workspace's
+caps. Reset-password, another user's tokens and the OAuth clients stay CLI-only.
+
+- **A steward's browser session only, the read included** (`auth.require_steward_session` on the router). Why:
+  the read carries every user's email, and an agent or a script must never manage accounts. A steward's full
+  token answers 403 on all six routes.
+- **The read writes nothing and carries no hash, token or webhook URL.** `last_seen_at` is the newest of a
+  user's sessions' `last_seen_at` and personal tokens' `last_used_at`; a connected app's use is not in it.
+- **Each write is one transaction: the change plus one `account_audit` row** (actor, target user or
+  workspace, action, and the role, disabled stamp or caps before and after; never a password or a hash). A
+  refusal writes neither: an email that exists is 409, a change that would leave no enabled super admin is
+  409, a tenant that is not a workspace is 422. A request that changes nothing appends no row.
+- **Every write has its inverse on the tab:** enable undoes disable, the other role undoes a role change,
+  the caps can be set back. An account is never deleted; disabling one is the way back from a create.
+- **The audit table is append-only** (a `no_update` trigger) and nothing deletes from it: no route, no CLI,
+  not the prune. The CLI writes no row there; it runs in the operator's own shell.
+
+- **The panel** (`frontend/src/admin/Users.tsx`) is quiet throughout and mounted only on its tab. Each action
+  asks once, naming its way back, before it fires; a disabled account is grayed, never hidden; a refusal shows
+  the server's sentence. The one-time password sits in a box that says it will not be shown again, held in
+  the panel's state only, so leaving the tab drops it. Edit caps sets the filled fields and leaves the blank
+  ones; one cap cannot be removed alone (remove all three, then set the others).
+
+`backend/tests/app/test_admin_users.py` pins the routes with real users, sessions and tokens.
+
 ## The CLI (`python -m pipeline.users`)
 
-There is no sign-up page and no email delivery: the operator creates every account in the backend container
-(`docker exec -it alphadeck-backend-1 python -m pipeline.users ...`). Flags are in `--help`.
+There is no sign-up page and no email delivery: an account is created on the Users tab or by the operator in
+the backend container (`docker exec -it alphadeck-backend-1 python -m pipeline.users ...`). Flags are in
+`--help`.
 
 | Subcommand | What it does |
 |---|---|
@@ -219,7 +254,8 @@ number of days past its expiry or revocation (`ALPHADECK_PRUNE_*_DAYS`):
 - expired or signed-out browser sessions;
 - daily-allowance counts for old market days.
 
-It never deletes `oauth_grant`, `api_token` or a user (Settings shows revoked ones grayed). `--dry-run` runs the
+It never deletes `oauth_grant`, `api_token`, a user or an `account_audit` row (Settings shows revoked ones
+grayed). `--dry-run` runs the
 same deletes and rolls them back, so its counts are exact. The cron sidecar runs it in each nightly wake, after the
 editions page and before the change-log prune (`prune_expired` in `backend/scripts/daily_cron.sh`, bounded by
 `timeout`, fail-open), so it runs only where the cron runs. `backend/tests/db/test_housekeeping.py` pins it.

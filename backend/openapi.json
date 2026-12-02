@@ -7202,6 +7202,264 @@
         }
       }
     },
+    "/admin/users": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Users",
+        "description": "Every account and every workspace, for the Admin page's Users tab: role, workspace, disabled or not, last\nseen, live sessions and tokens, whether a webhook is set, today's allowance use, and each workspace's caps\nwith the counts against them. Never a hash, a token or a webhook URL. Writes nothing. A steward's browser\nsession only: 403 for any token or connected app.",
+        "operationId": "list_users_admin_users_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUsersOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Create User",
+        "description": "Create an account with a generated password, shown in this reply only and stored only as a hash. Without\n`workspace_id` the user gets a new workspace with the default caps. 409 when the email already has an account\n(nothing is written); 422 when `workspace_id` is not a workspace. A steward's browser session only.",
+        "operationId": "create_user_admin_users_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserCreatedOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/users/{user_id}/disable": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Disable User",
+        "description": "Disable an account: sign-in is refused and its live sessions and tokens stop on their next request. No row\nis deleted; Enable is the inverse. 404 for an unknown id; 409 when it is the last enabled super admin. A\nsteward's browser session only.",
+        "operationId": "disable_user_admin_users__user_id__disable_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/users/{user_id}/enable": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Enable User",
+        "description": "Enable a disabled account again (the inverse of Disable): its sessions and tokens that have not expired or\nbeen revoked work again. 404 for an unknown id. A steward's browser session only.",
+        "operationId": "enable_user_admin_users__user_id__enable_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/users/{user_id}/role": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set User Role",
+        "description": "Set an account's role, `user` or `super_admin` (the steward), effective on its next request; setting the\nother role is the inverse. 404 for an unknown id; 409 when it would leave no enabled super admin (promote\nanother user first). A steward's browser session only.",
+        "operationId": "set_user_role_admin_users__user_id__role_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserRoleIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/workspaces/{workspace_id}/caps": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set Workspace Caps",
+        "description": "Set one workspace's caps: live cards, distinct companies on them, search terms per card. A given value\nreplaces that cap (0 = nothing more may be added); `clear` alone removes all three. A cap below the current\ncount refuses only further adds. 422 when the id is not a workspace or `clear` comes with a value. A steward's\nbrowser session only.",
+        "operationId": "set_workspace_caps_admin_workspaces__workspace_id__caps_post",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminWorkspaceCapsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminWorkspaceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/platform-values/theses/{thesis_id}": {
       "get": {
         "tags": [
@@ -17756,6 +18014,349 @@
         ],
         "title": "AdminUnpriceableRowOut",
         "description": "An UNPRICEABLE basket name (Q8): no stored price bar ever, and neither closed (T1) nor renamed (T2)\n\u2014 WONDF's shape. Loud until the operator ratifies one of: set a price symbol (validated by one vendor\nfetch), acknowledge it (\"keep it, unpriced\"), or remove it from the basket in the editor (``theses``).\n``vendor_error`` is what the price leg got that night (a 404); ``edgar_tickers`` what EDGAR lists\n(``[]`` = none). ``change`` = a standing operator Set or Adopt (waiting for the next pass, with its\nUndo).\n\nW4-1 \u2014 when EDGAR lists another symbol for the name, the nightly probe fetched each one once\n(``probed``): ``candidates`` carry what the vendor serves and each one's ``listing_class``;\n``member_class`` is the member's own mark (``adr`` when EDGAR's entity name ends \"/ADR\" or the symbol\nends Y, ``ordinary`` when it ends F, ``null`` unknown). ``recommended`` = the first candidate with bars,\nno fetch error, a fresh last bar and the member's own class (``null`` = none). Adopt takes a probed\ncandidate with bars; one whose class is known to differ from the member's (the foreign ordinary line\nfor an ADR member) needs the request's ``confirm_class``.\n\nW4-2 \u2014 ``deregistered``: when EDGAR lists no symbol for the name and the company filed a Form 15, that\nfiling and the 8-K events before it (``AdminDeregistrationOut``); removing the name in the basket editor\nis then the recommended action. ``null`` otherwise.\n\nW6-4 \u2014 ``massive_ref``: what Massive.com says of the symbol (``AdminMassiveRefOut``; evidence only)."
+      },
+      "AdminUserCreateIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "Email"
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Display Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "super_admin"
+            ],
+            "title": "Role",
+            "default": "user"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "display_name"
+        ],
+        "title": "AdminUserCreateIn",
+        "description": "A new account. ``workspace_id`` attaches it to an existing workspace; without one it gets a new workspace\nnamed after the display name, with the default caps."
+      },
+      "AdminUserCreatedOut": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/AdminUserOut"
+          },
+          "password": {
+            "type": "string",
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user",
+          "password"
+        ],
+        "title": "AdminUserCreatedOut",
+        "description": "The created account and its generated password, which appears here only."
+      },
+      "AdminUserOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "super_admin"
+            ],
+            "title": "Role"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "workspace_name": {
+            "type": "string",
+            "title": "Workspace Name"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "disabled_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled At"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "live_sessions": {
+            "type": "integer",
+            "title": "Live Sessions"
+          },
+          "live_tokens": {
+            "type": "integer",
+            "title": "Live Tokens"
+          },
+          "webhook_set": {
+            "type": "boolean",
+            "title": "Webhook Set"
+          },
+          "allowance_exempt": {
+            "type": "boolean",
+            "title": "Allowance Exempt"
+          },
+          "allowance_used": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Allowance Used"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "display_name",
+          "role",
+          "workspace_id",
+          "workspace_name",
+          "created_at",
+          "live_sessions",
+          "live_tokens",
+          "webhook_set",
+          "allowance_exempt",
+          "allowance_used"
+        ],
+        "title": "AdminUserOut",
+        "description": "One account. ``last_seen_at`` is the newest of its browser sessions' ``last_seen_at`` and its personal\ntokens' ``last_used_at`` (None when it never signed in). ``allowance_used`` is today's count per allowance\naction; ``allowance_exempt`` accounts (a steward) are never counted. Never a hash, a token or a webhook URL:\n``webhook_set`` says only whether the user set one."
+      },
+      "AdminUserRoleIn": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "super_admin"
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "title": "AdminUserRoleIn"
+      },
+      "AdminUsersOut": {
+        "properties": {
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUserOut"
+            },
+            "type": "array",
+            "title": "Users"
+          },
+          "workspaces": {
+            "items": {
+              "$ref": "#/components/schemas/AdminWorkspaceOut"
+            },
+            "type": "array",
+            "title": "Workspaces"
+          },
+          "allowance_limits": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Allowance Limits"
+          },
+          "market_day": {
+            "type": "string",
+            "format": "date",
+            "title": "Market Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "users",
+          "workspaces",
+          "allowance_limits",
+          "market_day"
+        ],
+        "title": "AdminUsersOut",
+        "description": "The Users tab's one read. ``allowance_limits`` is the per-day limit per action (0 = no limit) and\n``market_day`` the day ``allowance_used`` counts."
+      },
+      "AdminWorkspaceCapsIn": {
+        "properties": {
+          "live_cards": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Cards"
+          },
+          "companies": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Companies"
+          },
+          "terms_per_card": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms Per Card"
+          },
+          "clear": {
+            "type": "boolean",
+            "title": "Clear",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "AdminWorkspaceCapsIn",
+        "description": "Set the caps given (0 is a real cap), leaving the others; or ``clear`` alone to remove all three."
+      },
+      "AdminWorkspaceOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "members": {
+            "type": "integer",
+            "title": "Members"
+          },
+          "cap_live_cards": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Live Cards"
+          },
+          "cap_companies": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Companies"
+          },
+          "cap_terms_per_card": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Terms Per Card"
+          },
+          "live_cards": {
+            "type": "integer",
+            "title": "Live Cards"
+          },
+          "companies": {
+            "type": "integer",
+            "title": "Companies"
+          },
+          "max_terms_on_a_card": {
+            "type": "integer",
+            "title": "Max Terms On A Card"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "members",
+          "live_cards",
+          "companies",
+          "max_terms_on_a_card"
+        ],
+        "title": "AdminWorkspaceOut",
+        "description": "One workspace: its members, its three caps (None = no cap; 0 = nothing more may be added) and the counts\nagainst them. ``max_terms_on_a_card`` is the most search terms on any one live card."
       },
       "AdoptionCardOut": {
         "properties": {

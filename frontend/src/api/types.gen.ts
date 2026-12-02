@@ -3411,6 +3411,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Users
+         * @description Every account and every workspace, for the Admin page's Users tab: role, workspace, disabled or not, last
+         *     seen, live sessions and tokens, whether a webhook is set, today's allowance use, and each workspace's caps
+         *     with the counts against them. Never a hash, a token or a webhook URL. Writes nothing. A steward's browser
+         *     session only: 403 for any token or connected app.
+         */
+        get: operations["list_users_admin_users_get"];
+        put?: never;
+        /**
+         * Create User
+         * @description Create an account with a generated password, shown in this reply only and stored only as a hash. Without
+         *     `workspace_id` the user gets a new workspace with the default caps. 409 when the email already has an account
+         *     (nothing is written); 422 when `workspace_id` is not a workspace. A steward's browser session only.
+         */
+        post: operations["create_user_admin_users_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{user_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disable User
+         * @description Disable an account: sign-in is refused and its live sessions and tokens stop on their next request. No row
+         *     is deleted; Enable is the inverse. 404 for an unknown id; 409 when it is the last enabled super admin. A
+         *     steward's browser session only.
+         */
+        post: operations["disable_user_admin_users__user_id__disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{user_id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enable User
+         * @description Enable a disabled account again (the inverse of Disable): its sessions and tokens that have not expired or
+         *     been revoked work again. 404 for an unknown id. A steward's browser session only.
+         */
+        post: operations["enable_user_admin_users__user_id__enable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{user_id}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set User Role
+         * @description Set an account's role, `user` or `super_admin` (the steward), effective on its next request; setting the
+         *     other role is the inverse. 404 for an unknown id; 409 when it would leave no enabled super admin (promote
+         *     another user first). A steward's browser session only.
+         */
+        post: operations["set_user_role_admin_users__user_id__role_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/workspaces/{workspace_id}/caps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Workspace Caps
+         * @description Set one workspace's caps: live cards, distinct companies on them, search terms per card. A given value
+         *     replaces that cap (0 = nothing more may be added); `clear` alone removes all three. A cap below the current
+         *     count refuses only further adds. 422 when the id is not a workspace or `clear` comes with a value. A steward's
+         *     browser session only.
+         */
+        post: operations["set_workspace_caps_admin_workspaces__workspace_id__caps_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/platform-values/theses/{thesis_id}": {
         parameters: {
             query?: never;
@@ -8278,6 +8395,158 @@ export interface components {
             probed: boolean;
             deregistered?: components["schemas"]["AdminDeregistrationOut"] | null;
             massive_ref?: components["schemas"]["AdminMassiveRefOut"] | null;
+        };
+        /**
+         * AdminUserCreateIn
+         * @description A new account. ``workspace_id`` attaches it to an existing workspace; without one it gets a new workspace
+         *     named after the display name, with the default caps.
+         */
+        AdminUserCreateIn: {
+            /** Email */
+            email: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Role
+             * @default user
+             * @enum {string}
+             */
+            role: "user" | "super_admin";
+            /** Workspace Id */
+            workspace_id?: string | null;
+        };
+        /**
+         * AdminUserCreatedOut
+         * @description The created account and its generated password, which appears here only.
+         */
+        AdminUserCreatedOut: {
+            user: components["schemas"]["AdminUserOut"];
+            /** Password */
+            password: string;
+        };
+        /**
+         * AdminUserOut
+         * @description One account. ``last_seen_at`` is the newest of its browser sessions' ``last_seen_at`` and its personal
+         *     tokens' ``last_used_at`` (None when it never signed in). ``allowance_used`` is today's count per allowance
+         *     action; ``allowance_exempt`` accounts (a steward) are never counted. Never a hash, a token or a webhook URL:
+         *     ``webhook_set`` says only whether the user set one.
+         */
+        AdminUserOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Email */
+            email: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "super_admin";
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /** Workspace Name */
+            workspace_name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Disabled At */
+            disabled_at?: string | null;
+            /** Last Seen At */
+            last_seen_at?: string | null;
+            /** Live Sessions */
+            live_sessions: number;
+            /** Live Tokens */
+            live_tokens: number;
+            /** Webhook Set */
+            webhook_set: boolean;
+            /** Allowance Exempt */
+            allowance_exempt: boolean;
+            /** Allowance Used */
+            allowance_used: {
+                [key: string]: number;
+            };
+        };
+        /** AdminUserRoleIn */
+        AdminUserRoleIn: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "super_admin";
+        };
+        /**
+         * AdminUsersOut
+         * @description The Users tab's one read. ``allowance_limits`` is the per-day limit per action (0 = no limit) and
+         *     ``market_day`` the day ``allowance_used`` counts.
+         */
+        AdminUsersOut: {
+            /** Users */
+            users: components["schemas"]["AdminUserOut"][];
+            /** Workspaces */
+            workspaces: components["schemas"]["AdminWorkspaceOut"][];
+            /** Allowance Limits */
+            allowance_limits: {
+                [key: string]: number;
+            };
+            /**
+             * Market Day
+             * Format: date
+             */
+            market_day: string;
+        };
+        /**
+         * AdminWorkspaceCapsIn
+         * @description Set the caps given (0 is a real cap), leaving the others; or ``clear`` alone to remove all three.
+         */
+        AdminWorkspaceCapsIn: {
+            /** Live Cards */
+            live_cards?: number | null;
+            /** Companies */
+            companies?: number | null;
+            /** Terms Per Card */
+            terms_per_card?: number | null;
+            /**
+             * Clear
+             * @default false
+             */
+            clear: boolean;
+        };
+        /**
+         * AdminWorkspaceOut
+         * @description One workspace: its members, its three caps (None = no cap; 0 = nothing more may be added) and the counts
+         *     against them. ``max_terms_on_a_card`` is the most search terms on any one live card.
+         */
+        AdminWorkspaceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Members */
+            members: number;
+            /** Cap Live Cards */
+            cap_live_cards?: number | null;
+            /** Cap Companies */
+            cap_companies?: number | null;
+            /** Cap Terms Per Card */
+            cap_terms_per_card?: number | null;
+            /** Live Cards */
+            live_cards: number;
+            /** Companies */
+            companies: number;
+            /** Max Terms On A Card */
+            max_terms_on_a_card: number;
         };
         /**
          * AdoptionCardOut
@@ -29537,6 +29806,191 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlatformExtractOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_users_admin_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUsersOut"];
+                };
+            };
+        };
+    };
+    create_user_admin_users_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserCreatedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disable_user_admin_users__user_id__disable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enable_user_admin_users__user_id__enable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_user_role_admin_users__user_id__role_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminUserRoleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_workspace_caps_admin_workspaces__workspace_id__caps_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminWorkspaceCapsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminWorkspaceOut"];
                 };
             };
             /** @description Validation Error */

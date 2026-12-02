@@ -699,9 +699,11 @@ def test_steward_routes_never_act_on_the_callers_workspace():
         "admin_splits.py",
         "admin_onboarding.py",
         "admin_platform_values.py",
+        "admin_users.py",
     ):
         text = (_BACKEND / "app" / "routers" / name).read_text(encoding="utf-8")
-        assert "get_workspace" not in text, name
+        # the whole name: ``account_audit.target_workspace_id`` (admin_users.py) is not the dependency
+        assert re.search(r"\bget_workspace\b", text) is None, name
     offenders = [
         str(p)
         for p in (_BACKEND / "app").rglob("*.py")

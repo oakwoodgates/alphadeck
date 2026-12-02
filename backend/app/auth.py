@@ -741,3 +741,21 @@ def require_super_admin(user: CurrentUser = Depends(require_user)) -> CurrentUse
     if not user.is_super_admin:
         raise HTTPException(status_code=403, detail="stewards only")
     return user
+
+
+def require_session(user: CurrentUser, detail: str) -> None:
+    """403 with ``detail`` unless the caller is a browser SESSION: no bearer of any kind (a personal token, a
+    connected app, the system token) passes, whatever its role or scopes."""
+    if user.principal != "session":
+        raise HTTPException(status_code=403, detail=detail)
+
+
+STEWARD_SESSION_ONLY = "only a steward signed in through the browser can manage accounts"
+
+
+def require_steward_session(user: CurrentUser = Depends(require_super_admin)) -> CurrentUser:
+    """``require_super_admin`` + a browser session, else 403 (the Admin page's Users tab, ``/admin/users``): no
+    token and no connected app reads the user list or changes an account, even a steward's full token.
+    """
+    require_session(user, STEWARD_SESSION_ONLY)
+    return user

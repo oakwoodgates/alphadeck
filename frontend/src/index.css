@@ -2221,6 +2221,13 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 .adm-split-src { font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--txt-3); margin-bottom: 3px; }
 .adm-passage { margin: 5px 0 0; padding: 4px 8px; border-left: 2px solid var(--line-2); color: var(--txt-2); font-size: 11px; line-height: 1.45; }
 .adm-grayed { opacity: 0.55; }
+/* the Users tab (admin/Users.tsx): quiet tables, a confirm line under them, and the one-time password box */
+.adm-users-table tbody td { vertical-align: top; }
+.adm-users-confirm { border: 1px solid var(--line-2); border-radius: 8px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px; }
+.adm-users-form { border-top: 1px solid var(--line); padding-top: 9px; display: flex; flex-direction: column; gap: 7px; align-items: flex-start; }
+.adm-users-form label { display: flex; flex-direction: column; gap: 3px; }
+.adm-users-once { border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel-2); padding: 9px 11px; display: flex; flex-direction: column; gap: 5px; }
+.adm-users-once code { user-select: all; font-size: 13px; color: var(--txt); }
 /* F1-5 — the "Split filings not placed" list can run to dozens of filings: one rule between them, and the Dismiss
    row set off from the passage above it */
 .adm-unplaced > li + li { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }

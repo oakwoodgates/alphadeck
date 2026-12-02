@@ -31,6 +31,7 @@ import { DataFlagList } from "./DataFlagList";
 import { useShowAll } from "./fold";
 import { SharedFacts } from "./SharedFacts";
 import { SplitList } from "./SplitList";
+import { Users } from "./Users";
 import { ADMIN_DEFAULT_TAB, ADMIN_TABS, adminTabLabel, isAdminTab, type AdminTab } from "./tabs";
 
 interface Props {
@@ -910,6 +911,12 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                 load; loud only for a FAILED name (with Retry) or a STALLED queue. Its own read; renders nothing
                 when the queue has never held a name. */}
             {active === "onboarding" && <Onboarding />}
+
+            {/* 1f — USERS, its own tab: accounts and workspaces, with the four account writes (create, disable and
+                enable, role, caps), each behind a confirm step and each with its inverse. Quiet: nothing here is
+                owed. Its own read (a steward's browser session only); mounted only on this tab, so a one-time
+                password it holds is gone once the tab is left. */}
+            {active === "users" && <Users />}
 
             {/* 2 — cron health, on the Overview: the one-word verdict + the last run */}
             {active === "overview" && (

@@ -8,7 +8,7 @@ import { LIMITS } from "../api/limits";
 
 // The login page (docs/AUTH.md): email, password, one error line. Success lands on Home, or back on the OAuth
 // consent page that sent the visitor here (`?next=`, honored for that one path shape only: auth/next.ts). There is
-// no sign-up and no password reset by email: a steward creates accounts with `python -m pipeline.users`.
+// no sign-up and no password reset by email: a steward creates accounts on the Admin Users tab or with `python -m pipeline.users`.
 export function LoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
