@@ -120,6 +120,12 @@ an earlier log already holds is rotated by the operator.
   (`/data/backups` in the container; the same host directory is bound on `backend` and `cron`, so it can be
   copied off the box). It replays only into an empty database. The password reaches `pg_dump` through its
   environment only, and every backup error message is redacted.
+- **Staged, then published:** `pg_dump` writes to `/data/backups_staging` on the Linux-side `appdata` volume, never
+  straight through the Windows bind mount, where a 2 GB write failed with ENOMEM on a VM low on free memory. The
+  finished dump is copied to `/data/backups`; an ENOMEM write is retried up to four times (5, 15, 30 and 60 s),
+  and the copy is checked by size and tail before it is renamed into place. A copy that still fails keeps the
+  dump in staging and fails the backup: the page and `--newest` name the kept file, and the age alarm keeps
+  counting, because the host has no new dump. Staged leftovers older than a day go after the next good publish.
 - **Retention** (after a successful dump only; a failed dump never prunes): the newest `backup_keep` unlabeled
   snapshots stay. A labeled snapshot is deleted only when it is both older than `backup_labeled_max_age_days`
   and outside the newest `backup_labeled_keep` labeled ones. `python -m pipeline.backup --prune-dry-run` lists
