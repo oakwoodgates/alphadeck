@@ -77,7 +77,7 @@ from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from notify import HealthEvent, split_called_off_bit
 from pipeline import edition_run_log, extraction_run_log
-from pipeline.backup import BackupInfo, list_backups, run_backup
+from pipeline.backup import BackupInfo, complete_snapshots, list_backups, run_backup
 from pipeline.backup_job import BackupRunInFlight, start_backup_job
 from pipeline.backup_job import get_job as get_backup_job
 from pipeline.bounded_pass import run_admin_pass
@@ -852,6 +852,7 @@ def _identity_alarms(payloads: list[dict], backend_sha: str | None) -> tuple[lis
 
 def _backup_alarm(
     backups: list[BackupInfo],
+    complete: list[BackupInfo],
     payloads: list[dict],
     *,
     now: datetime,
@@ -862,9 +863,15 @@ def _backup_alarm(
     """B4 — the BACKUP-AGE alarm, SCHEDULE-AWARE like the record edge: the nightly dump rides the weekday
     pass, so the clock is "since the last scheduled night's RUN_AT", never raw wall time (a Friday dump read
     on Sunday is current). The night whose dump is DUE is ``last_expected_asof(now - (stale_hours - 24h))``
-    — at the default 30 h that gives a pass ~6 h after its RUN_AT to leave a dump — and the newest UNLABELED
-    dump must be at/after that night's RUN_AT. A labeled dump is a deliberate recovery point, not the nightly
-    net, so it never satisfies this. ``None`` = no alarm.
+    — at the default 30 h that gives a pass ~6 h after its RUN_AT to leave a dump — and the newest COMPLETE
+    dump must be at/after that night's RUN_AT and not in the future. ``None`` = no alarm.
+
+    S29: COMPLETE is the cron boot gate's own rule (``pipeline.backup.complete_snapshots``: the ``pg_dump``
+    trailer, and at least half the median size of the dumps before it), labeled or not. So a fresh complete
+    labeled dump (a deploy's) is not reported as old, and a truncated or empty file never counts, whatever its
+    name. ``backups`` is the full listing (newest-first) and ``complete`` that rule's subset: a listed file
+    newer than the newest complete one is NAMED as incomplete, so a broken dump stays loud. A FUTURE-dated
+    dump (the clock went backwards) never satisfies the alarm, as it never satisfies the gate.
 
     Only on a stack whose run history shows the CRON sidecar (a ``run_kind == "cron"`` artifact): the
     nightly dump is the sidecar's job, so a stack without one (dev — cron OFF) expects none, and its
@@ -877,19 +884,31 @@ def _backup_alarm(
     grace = timedelta(hours=max(stale_hours - 24.0, 0.0))
     due_night = last_expected_asof(now - grace, run_at)
     due_at = datetime.combine(due_night, run_at, tzinfo=tz)
-    newest = next((b for b in backups if not b.labeled), None)
+    newest = next((b for b in complete if b.created_at <= now), None)
+    complete_names = {b.name for b in complete}
+    broken = [
+        b.name
+        for b in backups
+        if b.name not in complete_names and (newest is None or b.created_at > newest.created_at)
+    ]
+    broken_tail = (
+        f"; newer file(s) on disk are INCOMPLETE (no pg_dump trailer or too small): {', '.join(broken)}"
+        if broken
+        else ""
+    )
     if newest is None:
         return (
-            f"no nightly backup exists — the cron runs here but no unlabeled DB dump is on disk "
-            f"(one was due after the {due_night.isoformat()} pass)"
+            f"no complete backup exists — the cron runs here but no complete DB dump is on disk "
+            f"(one was due after the {due_night.isoformat()} pass){broken_tail}"
         )
     if newest.created_at >= due_at:
         return None
     age_h = (now - newest.created_at).total_seconds() / 3600
+    kind = "labeled" if newest.labeled else "unlabeled"
     return (
-        f"the newest nightly backup ({newest.name}) is {age_h:.0f} h old — no dump since the "
+        f"the newest complete backup ({newest.name}, {kind}) is {age_h:.0f} h old — no dump since the "
         f"{due_night.isoformat()} pass (due within {stale_hours:g} h of the previous one); the nightly "
-        "backup is failing or not running"
+        f"backup is failing or not running{broken_tail}"
     )
 
 
@@ -1051,8 +1070,8 @@ def get_admin_status(
     alarms (Phase 1B) that make the verdict
     ``unhealthy`` though no single run failed: the cron's ``code_sha`` unknown or different from this
     backend's (``backend_sha`` / ``cron_sha``), the last live pass paging through the LOG notifier or
-    running without a User-Agent, and the newest unlabeled DB dump older than the schedule-aware backup
-    window. ``last_run.audit`` is the latest pass's nightly self-audit; a failed check is a run problem.
+    running without a User-Agent, and the newest COMPLETE DB dump (labeled or not, by the cron boot gate's
+    completeness rule) older than the schedule-aware backup window. ``last_run.audit`` is the latest pass's nightly self-audit; a failed check is a run problem.
 
     M1 — a killed or partial pass never reads healthy. A pass writes its artifact ``running`` at its start
     and finalizes it at the end: ``last_run`` is the newest FINISHED pass, and ``unfinished_run`` describes
@@ -1210,6 +1229,7 @@ def get_admin_status(
     status_alarms, cron_sha = _identity_alarms(payloads, backend_sha)
     backup_alarm = _backup_alarm(
         backups,
+        complete_snapshots(),  # S29: the boot gate's completeness rule (reads each dump's 4 KB tail)
         payloads,
         now=now,
         run_at=run_at,

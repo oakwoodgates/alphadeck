@@ -2060,8 +2060,8 @@ export interface paths {
          *     alarms (Phase 1B) that make the verdict
          *     ``unhealthy`` though no single run failed: the cron's ``code_sha`` unknown or different from this
          *     backend's (``backend_sha`` / ``cron_sha``), the last live pass paging through the LOG notifier or
-         *     running without a User-Agent, and the newest unlabeled DB dump older than the schedule-aware backup
-         *     window. ``last_run.audit`` is the latest pass's nightly self-audit; a failed check is a run problem.
+         *     running without a User-Agent, and the newest COMPLETE DB dump (labeled or not, by the cron boot gate's
+         *     completeness rule) older than the schedule-aware backup window. ``last_run.audit`` is the latest pass's nightly self-audit; a failed check is a run problem.
          *
          *     M1 — a killed or partial pass never reads healthy. A pass writes its artifact ``running`` at its start
          *     and finalizes it at the end: ``last_run`` is the newest FINISHED pass, and ``unfinished_run`` describes

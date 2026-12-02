@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 
+from db.clock import db_now
 from domain.call import CallCard, TriggerRef
 from domain.config import DEFAULT_CONFIG, config_hash
 from domain.enums import Kind
@@ -63,7 +64,10 @@ def test_a_difference_is_reported_with_where_it_is(db, security_id, tmp_path):
     tampered: CallCard = mine.model_copy(update={"counter_case": "a different counter-case"})
     calls_repo.append(db, tampered, thesis.tenant_id, config_hash=config_hash(DEFAULT_CONFIG))
     db.commit()
-    later = datetime.now(timezone.utc)
+    # S26: the cut is read from the DATABASE clock, the one that stamped ``recorded_at``. A host
+    # ``datetime.now()`` could land a millisecond behind the stamp (MEASURED: the Docker VM's clock runs
+    # within a few ms of the host's, either way), hide the tampered row and read the cron's row: 'match'.
+    later = db_now(db)
     (r,) = live_edge(db, cards, known_by=later, night=NIGHT)
     assert r.outcome == "mismatch" and r.differs == ["counter_case"]
     # the cut decides which recorded row is the answer key: at the earlier cut, the cron's row still stands
@@ -108,7 +112,7 @@ def test_money_one_cent_apart_matches_and_says_so(db, security_id, tmp_path):
     # the self-check end to end: the recorded row carries the other cent
     calls_repo.append(db, theirs, thesis.tenant_id, config_hash=config_hash(DEFAULT_CONFIG))
     db.commit()
-    (r,) = live_edge(db, {thesis.id: [mine]}, known_by=datetime.now(timezone.utc), night=NIGHT)
+    (r,) = live_edge(db, {thesis.id: [mine]}, known_by=db_now(db), night=NIGHT)  # S26: DB clock
     assert r.outcome == "match" and r.money_within_cent is True
 
 
@@ -150,7 +154,7 @@ def test_live_edge_scopes_recorded_rows_to_tenant_id(db, security_id, tmp_path):
     call_for_thesis(db, other_card.id, NIGHT, record=True, run_kind="cron", workspace=other_ws)
     db.commit()
 
-    later = datetime.now(timezone.utc)
+    later = db_now(db)  # S26: the clock that stamped recorded_at, never the host's
     # Scoped to thesis.tenant_id: only the workspace's own card is checked (no foreign no_page row).
     scoped = live_edge(db, cards, known_by=later, night=NIGHT, tenant_id=thesis.tenant_id)
     assert len(scoped) == 1

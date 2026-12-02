@@ -26,6 +26,19 @@ must never shrink the safety net), and the atomic ``tmp -> os.replace`` means a 
 the list. Every removed file is logged by name. ``--prune-dry-run`` prints exactly what a prune would remove
 (``plan_prune``, the same pure plan the real prune applies) and removes nothing.
 
+STAGED, THEN PUBLISHED (S6, 2026-12): ``pg_dump`` writes into a STAGING directory beside the backups dir
+(``staging_dir_for``: ``/data/backups_staging`` in the container, on the Linux-side ``appdata`` volume), never
+straight through the Windows bind mount. MEASURED on prod 2026-11-29/30: with the Docker VM's FREE memory low (most
+of it in buffers) a write through the bind mount failed with ``Cannot allocate memory`` (ENOMEM) while
+MemAvailable was high, and a 2 GB ``pg_dump`` died with it. The finished dump is then PUBLISHED: a rename when the
+two directories share a filesystem (the host, the tests), else a chunked copy to ``<name>.tmp`` in the backups dir
+that retries ONLY an ENOMEM write (``_ENOMEM_RETRY_SLEEPS_S``, at most four retries per copy, each logged), checks
+the copy's size and tail against the staged file, and renames it into place. The staging step does not cure the
+ENOMEM (the copy writes the same bytes through the same mount); it moves the failure off the long dump onto a
+cheap, retryable copy. If the copy still fails, the staged dump is KEPT and the run raises naming it, so the cron
+pages, the Admin age alarm keeps counting (a staged dump is not on the host) and ``--newest`` names it. Staged
+leftovers older than ``_STAGED_MAX_AGE`` are removed, by name, after a later successful publish.
+
 The AGE GATE (M3, 2026-10-16): ``--if-older-than-h H`` dumps only when the newest COMPLETE snapshot (labeled or
 not, W0/S6) is at least H hours old (or there is none), and otherwise prints one no-op line and exits 0. A
 snapshot is COMPLETE when it is non-empty, carries ``pg_dump``'s completion trailer in its last ``TAIL_BYTES`` and
@@ -43,10 +56,12 @@ prunes the same way, and a skip prunes nothing.
 from __future__ import annotations
 
 import argparse
+import errno
 import logging
 import os
 import re
 import subprocess
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -75,6 +90,23 @@ TAIL_BYTES = 4096
 # W0/S6: a dump smaller than this fraction of the median of the complete dumps before it is not complete.
 _MIN_SIZE_FRACTION = 0.5
 _REFERENCE_DUMPS = 3
+
+# S6: the publish step (staging dir -> backups dir). The copy writes in chunks so an ENOMEM write can be retried
+# from its own offset; only ENOMEM is retried, at most once per entry here (seconds to wait first), per copy.
+_COPY_CHUNK = 8 * 1024 * 1024
+_ENOMEM_RETRY_SLEEPS_S: tuple[float, ...] = (5.0, 15.0, 30.0, 60.0)
+# a staged leftover (a dump whose publish failed, or a killed run's .tmp) older than this is removed, by name,
+# after a later successful publish; a dump runs at most ``backup_timeout_s`` (900 s), so none is still live
+_STAGED_MAX_AGE = timedelta(hours=24)
+_sleep = time.sleep  # the retry wait; a test replaces it
+
+
+def staging_dir_for(base_dir: Path) -> Path:
+    """Where ``pg_dump`` writes before the publish: the backups dir's SIBLING ``<name>_staging``. In the container
+    ``/data/backups`` is the host bind mount and ``/data`` the Linux-side ``appdata`` volume, so this is
+    ``/data/backups_staging``, off the bind mount; on the host it is ``data/backups_staging`` (gitignored).
+    """
+    return base_dir.with_name(f"{base_dir.name}_staging")
 
 
 def dump_is_complete(tail: bytes) -> bool:
@@ -248,8 +280,9 @@ def run_backup(
     dump_runner: Callable[..., None] | None = None,
     tables: Sequence[str] | None = None,
 ) -> BackupResult:
-    """Create ONE snapshot: dump to ``<name>.tmp``, then atomically ``os.replace`` it to ``<name>`` (so a
-    crashed dump never lists), then prune — ONLY after the dump succeeds. ``dump_runner`` is the
+    """Create ONE snapshot: dump to ``<staging>/<name>.tmp``, atomically ``os.replace`` it to ``<staging>/<name>``,
+    PUBLISH it into the backups dir (``_publish``: a rename, or a verified copy that retries only ENOMEM; S6), then
+    prune — ONLY after the publish succeeds. A crashed dump never lists, and neither does a half-copied one. ``dump_runner`` is the
     testability hinge (the ``daily_job._DEFAULT_EXECUTOR`` / ``PriceSource`` seam); when ``None`` it falls
     back to the module-level ``_pg_dump`` resolved AT CALL TIME (so a test that monkeypatches
     ``pipeline.backup._pg_dump`` takes effect, and no unit test needs the real binary). A raising runner
@@ -264,8 +297,11 @@ def run_backup(
     name = f"{_PREFIX}{now.strftime(_TS)}" + (f"-{slug}" if slug else "") + _SUFFIX
     d = base_dir or _DEFAULT_BACKUPS
     d.mkdir(parents=True, exist_ok=True)
+    stage = staging_dir_for(d)
+    stage.mkdir(parents=True, exist_ok=True)
     dest = d / name
-    tmp = d / f"{name}.tmp"
+    staged = stage / name
+    tmp = stage / f"{name}.tmp"
 
     try:
         extra = {"tables": list(tables)} if tables else {}
@@ -276,8 +312,10 @@ def run_backup(
         # writing its own), then re-raise the original error unchanged
         tmp.unlink(missing_ok=True)
         raise
-    os.replace(tmp, dest)  # atomic publish — the *.sql glob only ever sees a COMPLETE dump
+    os.replace(tmp, staged)  # same directory: atomic, so a staged *.sql is always a FINISHED dump
+    _publish(staged, dest)  # S6: rename or verified copy; raises (staged kept) when it cannot
     size = dest.stat().st_size
+    _remove_staged_leftovers(stage, now)
 
     pruned = _prune(  # only after success
         d,
@@ -300,6 +338,129 @@ def run_backup(
         path=dest,
         pruned=pruned,
     )
+
+
+class PublishFailed(RuntimeError):
+    """The dump FINISHED but could not be put into the backups dir. ``staged`` is the kept, finished dump."""
+
+    def __init__(self, staged: Path, dest: Path, reason: str) -> None:
+        self.staged = staged
+        super().__init__(
+            f"backup {dest.name}: the dump finished but was NOT published to {dest.parent} ({reason}); the "
+            f"finished dump is KEPT at {staged}. Copy it by hand: inside the container `cp {staged} {dest}`, "
+            f"or from the host `docker cp <cron or backend container>:{staged} ./data/backups/`"
+        )
+
+
+def _rename_into_place(src: Path, dest: Path) -> None:
+    """``os.replace`` (atomic). Its own name so a test can make it raise EXDEV, the cross-mount case."""
+    os.replace(src, dest)
+
+
+def _open_copy_target(path: Path):
+    """The copy's write handle: UNBUFFERED, so a failed write leaves the offset where the retry seeks back to."""
+    return open(path, "wb", buffering=0)  # closed by the caller's ``with``
+
+
+def _tail(path: Path) -> bytes:
+    size = path.stat().st_size
+    with path.open("rb") as f:
+        f.seek(max(0, size - TAIL_BYTES))
+        return f.read()
+
+
+def _copy_retrying_enomem(src: Path, dst: Path) -> None:
+    """Copy ``src`` to ``dst`` in ``_COPY_CHUNK`` pieces, then fsync. A write that fails with ENOMEM is retried
+    from its own offset after ``_ENOMEM_RETRY_SLEEPS_S[i]`` seconds, at most ``len(_ENOMEM_RETRY_SLEEPS_S)`` times
+    for the whole copy, each retry logged at WARNING; any other error, or one ENOMEM too many, raises.
+    """
+    retries = 0
+    offset = 0
+    with src.open("rb") as fin, _open_copy_target(dst) as fout:
+        while chunk := fin.read(_COPY_CHUNK):
+            view = memoryview(chunk)
+            while view:
+                try:
+                    n = fout.write(view)
+                except OSError as exc:
+                    if exc.errno != errno.ENOMEM or retries >= len(_ENOMEM_RETRY_SLEEPS_S):
+                        raise
+                    wait = _ENOMEM_RETRY_SLEEPS_S[retries]
+                    retries += 1
+                    _log.warning(
+                        "backup publish: ENOMEM writing %s at byte %d; retry %d of %d in %g s",
+                        dst.name,
+                        offset,
+                        retries,
+                        len(_ENOMEM_RETRY_SLEEPS_S),
+                        wait,
+                    )
+                    _sleep(wait)
+                    fout.seek(offset)
+                    continue
+                if not n:  # a regular file never takes zero bytes; never spin on it
+                    raise OSError(f"a write to {dst.name} at byte {offset} made no progress")
+                offset += n
+                view = view[n:]
+        fout.flush()
+        os.fsync(fout.fileno())
+
+
+def _publish(staged: Path, dest: Path) -> None:
+    """Put the FINISHED staged dump at ``dest``. Same filesystem: one atomic rename. Across mounts (EXDEV, the
+    container's staging volume vs the host bind mount): copy to ``<dest>.tmp`` with ``_copy_retrying_enomem``,
+    check the copy's size and last ``TAIL_BYTES`` against the staged file, rename it into place, then delete the
+    staged file. Any failure removes the partial ``<dest>.tmp``, KEEPS the staged dump and raises
+    ``PublishFailed`` naming it: never a silent loss, never a half file in the list."""
+    try:
+        _rename_into_place(staged, dest)
+        return
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise PublishFailed(staged, dest, f"rename failed: {exc}") from None
+    part = dest.with_name(f"{dest.name}.tmp")
+    try:
+        _copy_retrying_enomem(staged, part)
+        want, got = staged.stat().st_size, part.stat().st_size
+        if got != want or _tail(part) != _tail(staged):
+            raise OSError(
+                f"the copy does not match the staged dump ({got} of {want} bytes, or a different tail)"
+            )
+        os.replace(part, dest)  # same directory: atomic
+    except Exception as exc:  # noqa: BLE001 — every failure keeps the staged dump and raises loudly
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            _log.exception("backup publish: could not remove the partial copy %s", part.name)
+        raise PublishFailed(staged, dest, f"copy failed: {exc}") from None
+    try:  # published and verified: the staged copy is now redundant (a leftover is swept after 24 h)
+        staged.unlink(missing_ok=True)
+    except OSError:
+        _log.exception("backup publish: could not remove the staged copy %s", staged.name)
+
+
+def _remove_staged_leftovers(stage: Path, now: datetime) -> list[str]:
+    """After a successful publish: remove staged dumps (``*.sql``) and dead ``*.sql.tmp`` files older than
+    ``_STAGED_MAX_AGE`` by their filename timestamp, each logged by name at WARNING. A name we did not write, or a
+    younger file (a concurrent run's), is never touched; a file that cannot be removed is logged and skipped.
+    """
+    removed: list[str] = []
+    for p in sorted(stage.glob(f"{_PREFIX}*")):
+        base = p.name[: -len(".tmp")] if p.name.endswith(".tmp") else p.name
+        parsed = _parse_backup_name(base)
+        if parsed is None or now - parsed[0] <= _STAGED_MAX_AGE:
+            continue
+        try:
+            p.unlink()
+            removed.append(p.name)
+            _log.warning(
+                "backup staging: removed %s (older than %s; a newer dump is published)",
+                p.name,
+                _STAGED_MAX_AGE,
+            )
+        except OSError:
+            _log.exception("backup staging: failed to remove %s", p.name)
+    return removed
 
 
 def list_backups(*, base_dir: Path | None = None) -> list[BackupInfo]:
@@ -391,14 +552,22 @@ def newest_complete_snapshot(*, base_dir: Path | None = None) -> BackupInfo | No
 
 
 def newest_line(*, base_dir: Path | None = None, now: datetime | None = None) -> str:
-    """One plain line naming the newest COMPLETE snapshot, or saying there is none (the failure page's tail)."""
+    """One plain line naming the newest COMPLETE snapshot, or saying there is none (the failure page's tail). S6: a
+    complete STAGED dump newer than it (its publish failed) is named too, with where it is kept."""
     now = now or datetime.now(timezone.utc)
-    info = newest_complete_snapshot(base_dir=base_dir)
+    d = base_dir or _DEFAULT_BACKUPS
+    info = newest_complete_snapshot(base_dir=d)
+    staged = newest_complete_snapshot(base_dir=staging_dir_for(d))
+    staged_tail = (
+        f"; a newer finished dump was NOT published and is kept at {staging_dir_for(d) / staged.name}"
+        if staged is not None and (info is None or staged.created_at > info.created_at)
+        else ""
+    )
     if info is None:
-        return "NO complete snapshot"
+        return f"NO complete snapshot{staged_tail}"
     age_h = (now - info.created_at).total_seconds() / 3600
     kind = "labeled" if info.labeled else "unlabeled"
-    return f"newest complete snapshot: {info.name} ({kind}, {age_h:.1f} h old)"
+    return f"newest complete snapshot: {info.name} ({kind}, {age_h:.1f} h old){staged_tail}"
 
 
 def plan_prune(

@@ -117,7 +117,8 @@
 # - BACKS UP ON BOOT BY AGE, AND AFTER EVERY WAKE THAT RAN A NIGHT (M3, 2026-10-16). The nightly dump rode only
 #   a weekday-target wake, so a night caught up at BOOT got no snapshot (MEASURED: none for ~4 days around
 #   10-12). Now the boot block ends with `pipeline.backup --if-older-than-h "$BACKUP_MAX_AGE_H"` (default
-#   20; `snapshot ... gated`): it dumps only when the newest unlabeled snapshot is at least that old, else
+#   20; `snapshot ... gated`): it dumps only when the newest COMPLETE snapshot, labeled or not (W0/S6), is
+#   at least that old, else
 #   it prints a no-op line, so the normal boot (last night's dump is hours old) adds nothing and a
 #   crash-looping container dumps about once a day instead of on every restart. The in-loop dump stays
 #   UNCONDITIONAL, deliberately: its job is to capture the run that just finished, and no earlier dump can
@@ -206,7 +207,8 @@ DB_POLL_S="${DB_POLL_S:-5}"
 # minutes by default, ~1.4x the worst measured cold pass. Same non-numeric / non-positive guard as SLICE_S.
 RUN_TIMEOUT_S="${RUN_TIMEOUT_S:-5400}"
 [ "${RUN_TIMEOUT_S}" -ge 1 ] 2>/dev/null || RUN_TIMEOUT_S=5400
-# M3 — the BOOT backup's age gate (hours): dump only when the newest unlabeled snapshot is at least this old.
+# M3 — the BOOT backup's age gate (hours): dump only when the newest COMPLETE snapshot (labeled or not) is at
+# least this old.
 # A script default like DB_POLL_S (not in compose), tunable only to exercise the gate by hand. Same guard.
 BACKUP_MAX_AGE_H="${BACKUP_MAX_AGE_H:-20}"
 [ "${BACKUP_MAX_AGE_H}" -ge 1 ] 2>/dev/null || BACKUP_MAX_AGE_H=20
