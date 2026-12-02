@@ -553,7 +553,9 @@ export function Admin({ header, tab, onSelectTab }: Props) {
   }, [backupJobStatus]);
 
   const status = statusQ.data;
-  const runs = runsQ.data?.runs ?? [];
+  // the Users tab draws nothing from the status read (Users has its own), so it never waits on it
+  const usersTab = active === "users";
+  const runs =runsQ.data?.runs ?? [];
   const backups = backupsQ.data?.backups ?? [];
   // the two long lists, capped to their newest few with "show all N" (the server's order is newest first)
   const backupsCap = useShowAll(backups, LIST_SHOWN, "adm-backups-all");
@@ -625,12 +627,26 @@ export function Admin({ header, tab, onSelectTab }: Props) {
       </div>
 
       <div role="tabpanel" aria-label={adminTabLabel(active)} className="adm-panel">
-        {statusQ.isLoading && <div className="center-note">Reading the run record…</div>}
-        {statusQ.error != null && (
+        {/* the status read's two notes belong to the tabs whose bodies are drawn from it. The Users tab reads
+            nothing from it, so it shows neither: a slow or failed status read never holds or marks that tab. */}
+        {!usersTab && statusQ.isLoading && <div className="center-note">Reading the run record…</div>}
+        {!usersTab && statusQ.error != null && (
           <div className="center-note err">Admin status unavailable — is the backend on :8000?</div>
         )}
 
-        {status && (
+        {/* USERS, its own tab: accounts and workspaces, with the four account writes (create, disable and
+            enable, role, caps), each behind a confirm step and each with its inverse. Quiet: nothing here is
+            owed. Its own read (a steward's browser session only), so it renders as soon as the tab is active,
+            outside the status gate below, and shows its own error. Mounted only on this tab, so a one-time
+            password it holds is gone once the tab is left; it sits at this one place in the tree so the status
+            read landing never remounts it. */}
+        {usersTab && (
+          <div className="adm-body" data-testid="adm-panel-users">
+            <Users />
+          </div>
+        )}
+
+        {status && !usersTab && (
           <div className="adm-body" data-testid={`adm-panel-${active}`}>
             {/* 1 — freshness / the dead-man's switch: loud ONLY when stale (the edge) or gappy (a hole) */}
             {active === "overview" && (
@@ -915,12 +931,6 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                 load; loud only for a FAILED name (with Retry) or a STALLED queue. Its own read; renders nothing
                 when the queue has never held a name. */}
             {active === "onboarding" && <Onboarding />}
-
-            {/* 1f — USERS, its own tab: accounts and workspaces, with the four account writes (create, disable and
-                enable, role, caps), each behind a confirm step and each with its inverse. Quiet: nothing here is
-                owed. Its own read (a steward's browser session only); mounted only on this tab, so a one-time
-                password it holds is gone once the tab is left. */}
-            {active === "users" && <Users />}
 
             {/* 2 — cron health, on the Overview: the one-word verdict + the last run */}
             {active === "overview" && (

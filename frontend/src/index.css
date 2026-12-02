@@ -2223,6 +2223,10 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 .adm-grayed { opacity: 0.55; }
 /* the Users tab (admin/Users.tsx): quiet tables, a confirm line under them, and the one-time password box */
 .adm-users-table tbody td { vertical-align: top; }
+/* Steward decisions per week (admin/QueueDecisions.tsx): the queue label is a row header (th scope="row") that
+   reads as a body cell: left, normal weight, on one line. The table scrolls sideways inside .adm-tblscroll. */
+.sf-table tbody th.adm-decisions-label { text-align: left; font-weight: 400; white-space: nowrap; padding: 5px 8px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); vertical-align: baseline; color: var(--txt); }
+.sf-table tbody tr:last-child th.adm-decisions-label { border-bottom: none; }
 .adm-users-confirm { border: 1px solid var(--line-2); border-radius: 8px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px; }
 .adm-users-form { border-top: 1px solid var(--line); padding-top: 9px; display: flex; flex-direction: column; gap: 7px; align-items: flex-start; }
 .adm-users-form label { display: flex; flex-direction: column; gap: 3px; }

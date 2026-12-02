@@ -70,6 +70,23 @@ describe("QueueDecisions (the card under Owed on the Overview)", () => {
     expect(row.textContent).not.toMatch(/\d/);
   });
 
+  it("keeps each queue label a row header, with the class that sets it left, plain and on one line", () => {
+    render(<QueueDecisions />);
+    for (const [key, label] of [
+      ["shared_facts", "Shared facts"],
+      ["onboarding", "Onboarding"],
+    ]) {
+      const head = within(screen.getByTestId(`adm-decisions-${key}`)).getByRole("rowheader");
+      expect(head).toHaveTextContent(label);
+      expect(head.tagName).toBe("TH");
+      expect(head).toHaveAttribute("scope", "row");
+      expect(head).toHaveClass("adm-decisions-label");
+    }
+    // the reason cell keeps its own class and does not take the no-wrap one
+    const reason = within(screen.getByTestId("adm-decisions-onboarding")).getByRole("cell");
+    expect(reason).not.toHaveClass("adm-decisions-label");
+  });
+
   it("renders nothing before the read lands, and the server's sentence when it fails", () => {
     h.q = { data: undefined, isError: false, error: null };
     const { container, rerender } = render(<QueueDecisions />);

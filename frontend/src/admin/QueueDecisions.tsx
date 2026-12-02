@@ -27,7 +27,9 @@ function Row({ q, weeks }: { q: QueueDecisionsRowOut; weeks: string[] }) {
   if (!q.countable) {
     return (
       <tr data-testid={`adm-decisions-${q.key}`}>
-        <th scope="row">{q.label}</th>
+        <th scope="row" className="adm-decisions-label">
+          {q.label}
+        </th>
         <td colSpan={weeks.length} className="adm-sub">
           {q.reason}
         </td>
@@ -37,7 +39,9 @@ function Row({ q, weeks }: { q: QueueDecisionsRowOut; weeks: string[] }) {
   const by = new Map((q.weeks ?? []).map((w) => [w.week_start, w]));
   return (
     <tr data-testid={`adm-decisions-${q.key}`}>
-      <th scope="row">{q.label}</th>
+      <th scope="row" className="adm-decisions-label">
+        {q.label}
+      </th>
       {weeks.map((w) => {
         const c = by.get(w);
         return <td key={w}>{weekWords(c?.made ?? 0, c?.undone ?? 0)}</td>;
