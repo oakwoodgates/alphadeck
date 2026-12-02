@@ -235,6 +235,21 @@ def stored_bars(
         return {r["d"]: r for r in cur.fetchall()}
 
 
+def stored_rows(
+    conn: psycopg.Connection, security_id: UUID, *, tenant_id: UUID = DEFAULT_TENANT_ID
+) -> list[dict]:
+    """The latest stored version per bar date with every field and its ``recorded_at`` (the as-of read's pick,
+    ``recorded_at DESC, id DESC``; numerics stay Decimal) — what a first night rescales from the store and
+    what its provenance names as the old value."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT DISTINCT ON (d) d, open, high, low, close, volume, recorded_at FROM fact_price_eod "
+            "WHERE tenant_id = %s AND security_id = %s ORDER BY d, recorded_at DESC, id DESC",
+            (tenant_id, security_id),
+        )
+        return [dict(r) for r in cur.fetchall()]
+
+
 def bar_versions(
     conn: psycopg.Connection,
     security_id: UUID,

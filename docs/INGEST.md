@@ -122,9 +122,11 @@ sits behind `ingest/prices/source.py`'s `PriceSource` ([DATA_SOURCES](DATA_SOURC
    step is the vendor's, never on a read alone, because a genuine vendor re-base of a raw store reads the same
    as a doubled split. A company's first night after a split puts its history on the new scale; that night the
    vendor's own post-split bars stand in for stored ones after the step, so history the vendor serves raw again
-   beside a late first post-split bar is still put back on the new scale. Counts ride
-   `BarsResult.split_normalized`; a divide-back is named whenever it changes. Stored bars off the list's scale
-   are repaired with `pipeline.repair_split_basis` (the `data-repair` skill).
+   beside a late first post-split bar is still put back on the new scale. The first night moves the whole
+   company: a stored pre-split bar the vendor does not serve that night (a null close, a date older than its
+   window) is rescaled from the store (`Normalized.from_store`). Counts ride `BarsResult.split_normalized`; a
+   divide-back is named whenever it changes. Stored bars off the list's scale are repaired with
+   `pipeline.repair_split_basis` (the `data-repair` skill).
 5. **Restatements** (`restatement.py`): bars in the vendor pull's newest three sessions use the exact compare, so late
    volume lands. An older bar re-versions only when its close or volume moved past the module's tolerances. An
    older set whose every bar returns to a value the store already replaced is a revert and is held whole until
@@ -133,7 +135,21 @@ sits behind `ingest/prices/source.py`'s `PriceSource` ([DATA_SOURCES](DATA_SOURC
    flip out of the tape. The pending hold is an operational row in `price_restatement_hold` (migration 0047);
    `fact_price_eod` stays insert-only. A hold is never silent: `price_bars_held` on the artifact and one quiet
    line.
-6. **Append:** new and restated bars go in as new versions stamped now.
+6. **One scale or nothing** (`split_guard.py`): for a split on its first night, or one the store reads raw at,
+   the pass's writes dated before the split are all or nothing. The tape as it would stand after the pass must
+   read the split as applied, hold no split-sized step anywhere before it, pass the split-basis monitor
+   (`pipeline.split_basis`) on its window and leave no split-sized step at a first session or at an edge the
+   pass drew. No raw prints are read; the factor is the list's. Why: a pass that moves part of a history leaves bars a split off on both sides of the split,
+   and every view reads them (Yahoo nulls sessions before a split too, not only after). A pass that passes
+   writes its pre-split bars at one stamp and leaves a provenance file in the repair tool's format, so
+   `python -m pipeline.repair_split_basis --revoke STAMP` puts them back; it writes no `data_repair` journal row
+   (nightly data flow, not a repair). A pass that fails writes none of them, neither its own rescale nor the
+   vendor's re-base, still appends the post-split bars, and names the company with the reason and the repair
+   command (`BarsResult.split_refused`), every night until the repair tool fixes it. The pass summary names a
+   first night only when bars moved, and a vendor that re-based its own history as a vendor re-base
+   (`BarsResult.split_vendor_rebased`).
+7. **Append:** new and restated bars go in as new versions stamped now; a split's pre-split bars from step 6
+   share one stamp of their own.
 
 The benchmark leg (SPY, IWM) stamps `recorded_at` from the database clock and compares exactly over the newest
 `benchmark_restate_window` settled sessions; older benchmark bars are never re-versioned by a pass. It feeds

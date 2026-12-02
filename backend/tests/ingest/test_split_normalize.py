@@ -613,6 +613,24 @@ def test_a_first_night_on_a_raw_store_with_the_vendor_raw_still_takes_the_first_
     moved = _moved(norm, stored)
     assert sorted(moved) == _pre(fresh, s)
     assert all(m == pytest.approx(10.0, rel=1e-9) for m in moved.values())
+    # rule zero: the store's newest pre-split bar, served null, moves too — from the store (the price leg
+    # rescales the stored bar), so no bar is left on the raw scale
+    assert norm.from_store == {max(stored): pytest.approx(10.0, rel=1e-9)}
+
+
+def test_a_first_night_vendor_re_base_with_a_null_session_moves_the_null_one_from_the_store():
+    """Rule zero (prod 2026-11-30's shape on VRME's real tape): a RAW store, the vendor re-based its history
+    itself but served the newest pre-split session null. The served bars land as the vendor's re-base (nothing
+    rescaled here); the null one is the first night's, from the store — the only bar this first night MOVED.
+    """
+    stored, fresh, s = _first_night(store_k=0.1, vendor_k=1.0)
+    norm = normalize(fresh, stored, applicable(fx.splits("VRME"), on=T))
+    assert norm.scaled == {} and norm.ours == set()
+    assert norm.from_store == {max(stored): pytest.approx(10.0, rel=1e-9)}
+    assert norm.first_night == ["1-for-10 reverse split 2026-09-29"]
+    assert [(g.split.effective_date, g.first_night, g.state) for g in norm.guard] == [
+        (s.effective_date, True, STORE_RAW)
+    ]
 
 
 def test_a_first_night_vendor_re_base_of_a_raw_store_still_lands():

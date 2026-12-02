@@ -55,6 +55,13 @@ implementation means the invariants can't fork:
   unlisted later split, always lands (the B1 review fix). ``BarsResult.split_normalized`` counts the bars read
   that way per reason (most write nothing), into the run artifact and the pass summary; the summary names a
   divide-back (and logs it at WARNING) only when it changes from the last pass, and every first night.
+- **One scale or nothing (rule zero, ``split_guard``)** — for a split on its first night, or one the store reads
+  RAW at, the pass's writes dated before the split are decided ALL-OR-NOTHING after the restatement compare: the
+  tape as it would stand must read the split applied, carry no split-sized step before it, and pass the T4 gate
+  (``_guard``). Pass: the pre-split bars land at ONE stamp (``clock_timestamp()``, per company) with a provenance
+  file in the repair tool's format (``--revoke STAMP``); a first night also rescales the stored pre-split bars the
+  vendor did not serve (``Normalized.from_store``, recipe B). Fail: none of them land — neither the first night's
+  rescale nor the vendor's re-base — the post-split bars still do, and ``BarsResult.split_refused`` names why.
 - **A vendor's missing close, filled (W6-3b)** — with a ``gap_source`` (the nightly's; the Workbench passes none),
   a session the vendor served NO close for is filled from Massive.com's raw bar under ``gap_fill``'s rule (on or
   after the newest split in force's first session, never on/after a pending split's, only where Massive.com
@@ -75,18 +82,28 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 from uuid import UUID
 
 import psycopg
 
 from domain.market_time import market_tz
 from domain.security import Security
+from domain.settings import get_settings
 from domain.splits import ListedSplit, applicable, listed_from_row
 from domain.splits import pending as pending_splits
-from ingest.prices.eod_loader import bar_versions, ingest_prices, latest_bar_date, stored_bars
+from ingest.prices.eod_loader import (
+    bar_versions,
+    ingest_prices,
+    latest_bar_date,
+    stored_bars,
+    stored_rows,
+)
 from ingest.prices.gap_fill import SOURCE_MASSIVE, FillBar, FillPlan, GapSource
 from ingest.prices.restatement import (
     HeldRevert,
@@ -97,10 +114,23 @@ from ingest.prices.restatement import (
 )
 from ingest.prices.settle import withhold_closed_days, withhold_unsettled
 from ingest.prices.source import PriceSource, YahooPriceSource
-from ingest.prices.split_normalize import REASON_HOLE_AS_SERVED, normalize
+from ingest.prices.split_guard import NO_RAW_PRINTS, judge, must_judge
+from ingest.prices.split_normalize import (
+    REASON_FIRST_NIGHT,
+    REASON_HOLE_AS_SERVED,
+    SCALE_BAND,
+    Normalized,
+    normalize,
+)
+from pipeline import split_repair as sr
 from repositories import split_repo
 
 _log = logging.getLogger(__name__)
+
+# where a first night's provenance file is written (``_write_provenance``); None = the repair tool's own
+# directory (``pipeline.repair_split_basis``: ``data/repairs``, ``/data/repairs`` in the container), so
+# ``--revoke STAMP`` finds it. Tests point it at a temporary directory.
+PROVENANCE_DIR: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -136,6 +166,15 @@ class BarsResult:
     fill_split: str | None = None
     fill_deferred: bool = False
     fill_error: str | None = None
+    # RULE ZERO (``split_guard``) — a guarded split whose vendor re-based its own history tonight (not a first
+    # night of ours: nothing rescaled here); the splits whose pre-split writes were REFUSED (``"<split>:
+    # <reason>"`` — nothing before the split written, the post-split bars appended); the stamp, count and
+    # provenance file of the pre-split bars a split moved tonight (``--revoke STAMP`` puts them back)
+    split_vendor_rebased: tuple[str, ...] = ()
+    split_refused: tuple[str, ...] = ()
+    split_stamp: str | None = None
+    split_stamped: int = 0
+    split_provenance: str | None = None
 
     @property
     def total(self) -> int:
@@ -349,6 +388,7 @@ def ingest_bars_for_security(
         if fill.fills:
             fresh = sorted([*fresh, *(f.bar() for f in fill.fills)], key=lambda r: r["d"])
         fill_error = fill_error or fill.note
+    norm: Normalized | None = None
     if in_force:
         norm = normalize(fresh, stored, in_force)
         fresh, split_normalized, split_first_night = (
@@ -363,16 +403,12 @@ def ingest_bars_for_security(
         # logs it at WARNING — only when its divide-back CHANGES from the last pass, or on a first night
         # (``pipeline.ingest_thesis.print_split_lines``, the re-review's N2)
 
-    appended = ingest_prices(
-        conn,
-        sec.id,
-        [r for r in fresh if last is None or r["d"] > last],
-        tenant_id=tenant_id,
-    )
-
-    # the re-version pass: only meaningful when the fresh pull overlaps stored history (a cache-first
-    # re-click returns the very series already ingested → zero diffs → a no-op)
-    reversioned = held = 0
+    # what the pass would write: the tail (newer than the latest stored bar), then the re-version pass — only
+    # meaningful when the fresh pull overlaps stored history (a cache-first re-click returns the very series
+    # already ingested → zero diffs → a no-op)
+    tail_rows = [r for r in fresh if last is None or r["d"] > last]
+    overlap_rows: list[dict] = []
+    held = 0
     filled_dates = {f.d for f in fill.fills}
     if last is not None and any(r["d"] <= last for r in vendor):
         own = [r for r in fresh if r["d"] not in filled_dates]  # the vendor's bars, normalized
@@ -383,14 +419,53 @@ def ingest_bars_for_security(
             old, held = _resolve_older(
                 conn, sec, plan.old, own, tenant_id=tenant_id, now=now, refreshed=refreshed
             )
-        reversioned = ingest_prices(
-            conn, sec.id, plan.holes + plan.recent + old, tenant_id=tenant_id
-        )
+        overlap_rows = plan.holes + plan.recent + old
     elif last is not None and fill.fills:
         # the vendor served nothing inside the stored window: a fill there is a hole, stored as one
-        reversioned = ingest_prices(
-            conn, sec.id, [f.bar() for f in fill.fills if f.d <= last], tenant_id=tenant_id
+        overlap_rows = [f.bar() for f in fill.fills if f.d <= last]
+
+    # the all-or-nothing gate for a guarded split's pre-split writes (``split_guard``)
+    guarded = (
+        _guard(
+            conn,
+            sec,
+            norm,
+            in_force,
+            tail_rows,
+            overlap_rows,
+            stored,
+            tenant_id=tenant_id,
+            day=day,
         )
+        if norm is not None and norm.guard
+        else None
+    )
+    stamp = None
+    if guarded is not None:
+        tail_rows, overlap_rows = guarded.tail, guarded.overlap
+        if guarded.refused:
+            split_first_night = ()
+            split_normalized.pop(REASON_FIRST_NIGHT, None)
+            for line in guarded.refused:
+                _log.warning(
+                    "price split NOT applied: %s — %s; nothing before the split written",
+                    sec.ticker,
+                    line,
+                )
+        else:
+            if guarded.from_store:
+                split_normalized[REASON_FIRST_NIGHT] = split_normalized.get(
+                    REASON_FIRST_NIGHT, 0
+                ) + len(guarded.from_store)
+            stamp = guarded.stamp
+
+    appended = ingest_prices(conn, sec.id, tail_rows, tenant_id=tenant_id)
+    reversioned = ingest_prices(conn, sec.id, overlap_rows, tenant_id=tenant_id)
+    if guarded is not None and guarded.stamped:
+        # one stamp per company per pass: what the provenance file names (``--revoke STAMP`` puts it back)
+        ingest_prices(conn, sec.id, guarded.stamped, tenant_id=tenant_id, recorded_at=stamp)
+        appended += sum(1 for r in guarded.stamped if last is None or r["d"] > last)
+        reversioned += sum(1 for r in guarded.stamped if last is not None and r["d"] <= last)
     if fill.fills:
         record_fills(conn, sec.id, fill.fills, tenant_id=tenant_id)
 
@@ -406,7 +481,214 @@ def ingest_bars_for_security(
         fill_split=fill.split_label if fill.fills else None,
         fill_deferred=fill.deferred,
         fill_error=fill_error,
+        split_vendor_rebased=guarded.vendor_rebased if guarded and not guarded.refused else (),
+        split_refused=guarded.refused if guarded else (),
+        split_stamp=None if stamp is None else stamp.isoformat(),
+        split_stamped=len(guarded.stamped) if guarded and stamp is not None else 0,
+        split_provenance=guarded.provenance if guarded and stamp is not None else None,
     )
+
+
+@dataclass
+class _Guarded:
+    """The all-or-nothing gate's verdict for one company's pass (``_guard``): the rows to write at the pass's
+    own stamp (``tail`` / ``overlap``), the pre-split rows to write at ONE stamp of their own (``stamped``, named
+    by the provenance file), and what to report."""
+
+    tail: list[dict]
+    overlap: list[dict]
+    stamped: list[dict] = field(default_factory=list)
+    refused: tuple[str, ...] = ()
+    vendor_rebased: tuple[str, ...] = ()
+    from_store: tuple[date, ...] = ()
+    stamp: datetime | None = None
+    provenance: str | None = None
+
+
+def _scale_row(row: Mapping, c: float) -> dict:
+    """A stored bar rescaled by ``c`` (prices x, volume /) — recipe B, the repair tool's."""
+    out: dict = {"d": row["d"]}
+    for f in ("open", "high", "low", "close"):
+        out[f] = None if row.get(f) is None else float(row[f]) * c
+    out["volume"] = None if row.get("volume") is None else float(row["volume"]) / c
+    return out
+
+
+def _sanitize(name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9.-]", "_", name)
+
+
+def _guard(
+    conn: psycopg.Connection,
+    sec: Security,
+    norm: Normalized,
+    in_force: list[ListedSplit],
+    tail_rows: list[dict],
+    overlap_rows: list[dict],
+    stored: dict[date, dict],
+    *,
+    tenant_id: UUID,
+    day: date,
+) -> _Guarded:
+    """RULE ZERO for a split's pre-split writes (``split_guard``): every pre-split bar of the company ends on one
+    scale, or none of tonight's pre-split writes land — neither the first night's rescale nor the vendor's
+    re-base — and the company is named with the reason. The post-split bars land either way (new market
+    information on the right scale). A pass whose pre-split writes MOVE a split (the first night's own rescale,
+    or the vendor's re-base of a guarded split) writes them at ONE stamp and leaves a provenance file in the
+    repair tool's format, so ``python -m pipeline.repair_split_basis --revoke STAMP`` puts them back.
+    """
+    s_g = max(g.split.effective_date for g in norm.guard)
+    full = {r["d"]: r for r in stored_rows(conn, sec.id, tenant_id=tenant_id)}
+    store_rows = [_scale_row(full[d], c) for d, c in sorted(norm.from_store.items()) if d in full]
+    writes = [*tail_rows, *overlap_rows, *store_rows]
+    pre = [r for r in writes if r["d"] < s_g]
+    if not must_judge(norm.guard, writes_pre=bool(pre)):
+        return _Guarded(tail_rows, overlap_rows)
+    post_tail = [r for r in tail_rows if r["d"] >= s_g]
+    post_overlap = [r for r in overlap_rows if r["d"] >= s_g]
+    after: dict[date, Mapping] = dict(full)
+    for r in writes:
+        after[r["d"]] = r
+    reasons = judge(full, after, in_force, norm.guard, asof=day, writes_pre=bool(pre))
+    if reasons:
+        return _Guarded(post_tail, post_overlap, refused=tuple(reasons))
+    ours = set(norm.ours) | {r["d"] for r in store_rows}
+    rebased: list[str] = []
+    for g in norm.guard:
+        k = float(g.split.factor)
+        n = 0
+        for r in pre:
+            old = full.get(r["d"])
+            nc, oc = _num(r.get("close")), _num(old.get("close")) if old else None
+            if r["d"] in ours or r["d"] >= g.split.effective_date or not (nc and oc):
+                continue
+            if abs(math.log(nc / oc) - math.log(k)) <= math.log(SCALE_BAND):
+                n += 1
+        if n:
+            rebased.append(f"{g.split.label} {g.split.effective_date.isoformat()}")
+    if not (ours & {r["d"] for r in pre}) and not rebased:
+        return _Guarded(tail_rows, overlap_rows)  # nothing split-sized moved: ordinary writes
+    with conn.cursor() as cur:
+        cur.execute("SELECT clock_timestamp() AS t")
+        stamp = cur.fetchone()["t"]
+    try:
+        path = _write_provenance(
+            sec,
+            in_force,
+            full,
+            pre,
+            ours,
+            stamp,
+            first_night=list(norm.first_night),
+            vendor_rebased=rebased,
+            t4_before=sr.t4_labels(_tape(full), asof=day),
+        )
+    except Exception as e:  # noqa: BLE001 — no record, no write: the pre-split bars wait, flagged
+        return _Guarded(
+            post_tail,
+            post_overlap,
+            refused=(f"the provenance file could not be written ({type(e).__name__}: {e})",),
+        )
+    return _Guarded(
+        post_tail,
+        post_overlap,
+        stamped=pre,
+        vendor_rebased=tuple(rebased),
+        from_store=tuple(r["d"] for r in store_rows),
+        stamp=stamp,
+        provenance=str(path),
+    )
+
+
+def _tape(rows: Mapping[date, Mapping]) -> list:
+    return [
+        sr.Bar(d, *(_num(r.get(f)) for f in ("open", "high", "low", "close", "volume")))
+        for d, r in sorted(rows.items())
+    ]
+
+
+def _write_provenance(
+    sec: Security,
+    in_force: list[ListedSplit],
+    full: Mapping[date, Mapping],
+    pre: list[dict],
+    ours: set[date],
+    stamp: datetime,
+    *,
+    first_night: list[str],
+    vendor_rebased: list[str],
+    t4_before: list[str],
+) -> Path:
+    """The first night's provenance, in the repair tool's format (``repair_split_basis.build_payload``): per
+    bar old -> new and the stamp, so ``--revoke STAMP`` reads it. A bar the store did not hold (a new date) has
+    nothing to put back and is listed under ``added``. No journal row: a nightly first night is data flow, not
+    a repair (the operator's decision, 2026-12-02)."""
+    from pipeline import repair_split_basis as rsb  # lazy: that module imports this one
+
+    bars, added = [], []
+    for r in sorted(pre, key=lambda r: r["d"]):
+        old = full.get(r["d"])
+        if old is None:
+            added.append(r["d"].isoformat())
+            continue
+        oc, nc = _num(old.get("close")), _num(r.get("close"))
+        bars.append(
+            {
+                "d": r["d"].isoformat(),
+                "label": "first_night" if r["d"] in ours else "vendor",
+                "factor": f"x{nc / oc:.6g}" if oc and nc else "x1",
+                "island": None,
+                "old": {f: rsb._jsonable(old.get(f)) for f in rsb._FIELDS},
+                "old_recorded_at": rsb._jsonable(old.get("recorded_at")),
+                "new": {f: rsb._jsonable(r.get(f)) for f in rsb._FIELDS},
+            }
+        )
+    payload = {
+        "kind": rsb.KIND_FIRST_NIGHT,
+        "rule": f"{rsb.RULE_FIRST_NIGHT}@{get_settings().image_sha or 'unknown'}",
+        "recorded_at": stamp.isoformat(),
+        "appended": len(bars),
+        "holds_cleared": 0,
+        "spot_file": None,
+        "spot_file_sha256": None,
+        "raw_prints": NO_RAW_PRINTS,
+        "companies": [
+            {
+                "ticker": sec.ticker,
+                "price_symbol": sec.price_symbol,
+                "security_id": str(sec.id),
+                "splits": [
+                    {
+                        "key_date": s.key_date.isoformat(),
+                        "effective_date": s.effective_date.isoformat(),
+                        "ratio": f"{s.ratio_from}->{s.ratio_to}",
+                        "factor": str(s.factor),
+                        "label": s.label,
+                        "status": s.status,
+                        "sec_accession": s.sec_accession,
+                        "version_id": s.version_id,
+                    }
+                    for s in in_force
+                ],
+                "first_night": first_night,
+                "vendor_rebased": vendor_rebased,
+                "runs": [],
+                "islands": [],
+                "gates": {
+                    "t4_before": t4_before,
+                    "t4_after": [],
+                    "k_steps_after": [],
+                    "spot_checked": 0,
+                    "spot_near": [],
+                    "raw_prints": NO_RAW_PRINTS,
+                },
+                "bars": bars,
+                "added": added,
+            }
+        ],
+    }
+    name = _sanitize(sec.ticker or str(sec.id)[:8])
+    return rsb.write_payload(payload, PROVENANCE_DIR, suffix=f"{name}-first-night-split-basis")
 
 
 def record_fills(

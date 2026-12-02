@@ -61,7 +61,13 @@ bars are scaled by k, so the tape is on one scale the night the split takes effe
 confirmation, the old bars are moved to the new scale once"). Only for a split of x3 or more either way, with
 no step the size of the split anywhere in the stored run it rescales (no bar already on the new scale) —
 anything less certain is left to the operator's repair tool (``pipeline.repair_split_basis``) and the T4
-monitor. MEASURED on the dev history: VRME 2026-09-29 (1-for-10, the night of its fake +1,276% breakout arm),
+monitor. The first night moves the WHOLE company: the clean-run proof reads every stored pre-split bar, and a
+stored bar the vendor does not serve tonight (a null close, a date older than its window) is rescaled from the
+store (``Normalized.from_store``; MEASURED on prod 2026-11-30: the vendor re-based a 1-for-20's history itself
+but served five sessions null, and those five stayed raw). Whether the night's pre-split writes land at all is
+the price leg's all-or-nothing gate (``split_guard.judge``): every bar on one scale, or none written and the
+company flagged. A first night is NAMED (``first_night``) only when it moved a bar. MEASURED on the dev
+history: VRME 2026-09-29 (1-for-10, the night of its fake +1,276% breakout arm),
 YYAI 2026-08-17 (1-for-20) and LRHC 2026-09-08 (1-for-6) each arrived as the raw history plus the first
 post-split bar. The same rule covers a FIRST PULL (an empty store) on the vendor's own series.
 
@@ -135,10 +141,23 @@ REASON_HOLE_AS_SERVED = "hole_as_served"
 DIVIDE_BACK_REASONS = frozenset({REASON_VENDOR_DOUBLED, REASON_MIS_FACTORED})
 
 
+@dataclass(frozen=True)
+class Guard:
+    """A split in force whose stored tape is not yet known to carry it: tonight is its first night (the store
+    holds no bar on or after its first session), or the store reads RAW at it. Every pre-split write of such a
+    company is all-or-nothing (``split_guard.judge``, the price leg)."""
+
+    split: ListedSplit
+    first_night: bool
+    state: str
+
+
 @dataclass
 class Normalized:
     """What ``normalize`` did: the fresh bars (normalized where needed, otherwise the same dicts) and a count
-    per reason. ``first_night`` names the splits applied to the stored history for the first time tonight.
+    per reason. ``first_night`` names the splits applied to the stored history for the first time tonight: only
+    a split that MOVED at least one bar (a vendor bar rescaled, or a stored bar the vendor did not serve —
+    ``from_store``); a vendor that re-based its own history is not a first night of ours.
     """
 
     bars: list[dict]
@@ -148,6 +167,14 @@ class Normalized:
     # (judged already on the store's scale, or no volume to judge by) — counted, never silent (the re-review's
     # N1); not part of ``total`` (nothing was rescaled)
     as_served: int = 0
+    # the first night's WHOLE-COMPANY half: a stored pre-split bar the vendor did not serve tonight (a null
+    # close, a date older than its window) -> the factor its stored bar is multiplied by (prices x, volume /).
+    # The price leg rescales the STORED bar (recipe B, the repair tool's) in the same pass, or nothing at all
+    from_store: dict[date, float] = field(default_factory=dict)
+    # the fresh bars the first night rescaled (``scaled[first_night]`` counts them)
+    ours: set[date] = field(default_factory=set)
+    # the splits whose pre-split writes are all-or-nothing tonight (``Guard``)
+    guard: list[Guard] = field(default_factory=list)
 
     @property
     def total(self) -> int:
@@ -343,36 +370,47 @@ def normalize(
     splits = sorted(in_force, key=lambda s: s.effective_date)
     if not splits or not fresh:
         return Normalized(bars=[dict(b) for b in fresh])
-    last = splits[-1].effective_date
-    if not any(b["d"] < last for b in fresh):
-        return Normalized(bars=[dict(b) for b in fresh])
     if not stored:
+        last = splits[-1].effective_date
+        if not any(b["d"] < last for b in fresh):
+            return Normalized(bars=[dict(b) for b in fresh])
         return _first_pull(fresh, splits)
+    last = splits[-1].effective_date
     factors = [float(s.factor) for s in splits]
     last_stored = max(stored)
     tail = [b for b in fresh if b["d"] > last_stored]
     fresh_dates = {b["d"] for b in fresh}
+    served = {b["d"] for b in fresh if _num(b.get("close"))}
     state: dict[int, str] = {}
     # the store holds no bar on or after the split's first session yet (``boundary``'s first night)
     first_of: dict[int, bool] = {}
     apply_first: set[int] = set()
+    guard: list[Guard] = []
     for j, s in enumerate(splits):
         st, first = boundary(stored, tail, s)
         state[j], first_of[j] = st, first
+        if first or st == STORE_RAW:
+            guard.append(Guard(s, first, st))
         if not (
             first and st == STORE_RAW and abs(_log(factors[j])) >= _log(FIRST_NIGHT_MIN_FACTOR)
         ):
             continue
-        # the run the first night would rescale: every stored bar before the first session the pull covers
+        # the run the first night rescales: EVERY stored bar before the first session — the ones the pull
+        # covers and the ones it does not (a null close, a date older than the vendor's window), so the whole
+        # company moves or none of it does (the 2026-11-30 partial first night: five sessions the vendor served
+        # null stayed raw beside a re-based history)
         run = [
             c
-            for d in sorted(d for d in stored if d < s.effective_date and d in fresh_dates)
+            for d in sorted(d for d in stored if d < s.effective_date)
             if (c := _num(stored[d].get("close")))
         ]
         if run and _clean_run(run, factors[j]):
             apply_first.add(j)
+    if not any(b["d"] < last for b in fresh) and not apply_first:
+        return Normalized(bars=[dict(b) for b in fresh], guard=guard)
 
-    out = Normalized(bars=[])
+    out = Normalized(bars=[], guard=guard)
+    moved: set[int] = set()  # the first-night splits that moved a bar
 
     def seg(d: date) -> int:
         return sum(1 for s in splits if s.effective_date <= d)
@@ -509,6 +547,8 @@ def normalize(
             if first:
                 c *= math.prod(factors[j] for j in first)
                 reason = REASON_FIRST_NIGHT
+                moved.update(first)
+                out.ours.add(d)
         decided[d] = c
         if reason is not None:
             reasons[d] = reason
@@ -590,6 +630,9 @@ def normalize(
             reasons[d] = (
                 REASON_FIRST_NIGHT if d > last_stored else reasons.get(near, REASON_VENDOR_RAW)
             )
+            if reasons[d] == REASON_FIRST_NIGHT:
+                out.ours.add(d)
+                moved.update(j for j in apply_first if d < splits[j].effective_date)
         elif abs(decided[near] - 1.0) > 1e-12:
             out.as_served += 1
 
@@ -603,7 +646,16 @@ def normalize(
         else:
             result[d] = dict(b)
     out.bars = [result[b["d"]] for b in sorted(fresh, key=lambda b: b["d"])]
+    # --- 6. the first night's whole-company half: a stored pre-split bar the vendor did not serve tonight is
+    # on the same (raw, proven clean) run as the ones it did, so it takes the same factor — from the STORE
+    for d in stored:
+        if d in served or not _num(stored[d].get("close")):
+            continue
+        js = [j for j in apply_first if d < splits[j].effective_date]
+        if js:
+            out.from_store[d] = math.prod(factors[j] for j in js)
+            moved.update(js)
     out.first_night = [
-        f"{splits[j].label} {splits[j].effective_date.isoformat()}" for j in sorted(apply_first)
+        f"{splits[j].label} {splits[j].effective_date.isoformat()}" for j in sorted(moved)
     ]
     return out

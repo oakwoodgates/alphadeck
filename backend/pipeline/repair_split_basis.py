@@ -90,6 +90,11 @@ _log = logging.getLogger("alphadeck.repair_split_basis")
 RULE = "split-basis-repair"
 KIND = "repair_split_basis"
 KIND_REVOKE = "repair_split_basis_revoke"
+# a nightly first night's provenance (``ingest.prices.ingest_security._write_provenance``): the same format,
+# its own kind (it is data flow, not a repair: no journal row, and ``data_flags`` reads the first night from the
+# run artifact instead), revocable with ``--revoke STAMP`` like an apply
+KIND_FIRST_NIGHT = "split_basis_first_night"
+RULE_FIRST_NIGHT = "split-first-night"
 EXIT_REFUSED = 2
 _DEFAULT_LOG_DIR = Path(__file__).resolve().parents[2] / "data" / "repairs"
 _FIELDS = ("open", "high", "low", "close", "volume")
@@ -595,7 +600,8 @@ class RevokeRefused(ValueError):
 
 
 def find_provenance(stamp: str, base_dir: Path | None = None) -> tuple[Path, dict[str, Any]]:
-    """The apply's provenance file for ``stamp`` (its ``recorded_at``, compared as instants)."""
+    """The apply's provenance file for ``stamp`` (its ``recorded_at``, compared as instants) — an apply of this
+    tool, or a nightly first night (``KIND_FIRST_NIGHT``)."""
     want = datetime.fromisoformat(stamp)
     run_dir = base_dir or _DEFAULT_LOG_DIR
     for path in sorted(run_dir.glob("*-split-basis.json")):
@@ -603,7 +609,7 @@ def find_provenance(stamp: str, base_dir: Path | None = None) -> tuple[Path, dic
             blob = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
-        if blob.get("kind") == KIND and blob.get("recorded_at"):
+        if blob.get("kind") in (KIND, KIND_FIRST_NIGHT) and blob.get("recorded_at"):
             if datetime.fromisoformat(blob["recorded_at"]) == want:
                 return path, blob
     raise RevokeRefused(f"no {KIND} provenance file under {run_dir} for recorded_at {stamp}")

@@ -717,6 +717,23 @@ def build_run_payload(
                         for label in getattr(x, "price_split_first_night", ()) or ()
                     }
                 ),
+                # rule zero (``ingest.prices.split_guard``): a guarded split the vendor re-based itself, and the
+                # splits whose pre-split writes were REFUSED (nothing before the split written). `[]` on a
+                # normal night; readers use `.get`
+                "price_split_vendor_rebased": sorted(
+                    {
+                        f"{x.ticker or x.security_id}: {label}"
+                        for x in r.ingested
+                        for label in getattr(x, "price_split_vendor_rebased", ()) or ()
+                    }
+                ),
+                "price_split_refused": sorted(
+                    {
+                        f"{x.ticker or x.security_id}: {label}"
+                        for x in r.ingested
+                        for label in getattr(x, "price_split_refused", ()) or ()
+                    }
+                ),
                 "form4_skipped": sum(x.form4_skipped for x in r.ingested),
                 # the ETF sleeves' fund-shares samples (net flow F2) — 0 on an all-equity thesis
                 "fund_shares_appended": sum(x.fund_shares_appended for x in r.ingested),

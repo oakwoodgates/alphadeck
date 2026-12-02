@@ -1,13 +1,13 @@
-"""A first night that leaves a company PARTLY rescaled (prod, the night of 2026-11-30), DB-backed, COUNT THE TABLE.
+"""Rule zero for a split's first night (``ingest.prices.split_guard``), DB-backed, COUNT THE TABLE.
 
-THE CASE, real values. A confirmed 1-for-20 reverse split, first session 2026-11-30. The store held the history raw
-through 11-27. That night the vendor re-based its history itself (x20) but served NULL closes for the five sessions
-11-19 .. 11-25 (``parse_yahoo_chart`` drops a null close). The price leg named a first night, rescaled nothing
-itself (every served bar already read "carries the split"), and the vendor's re-base landed through T6/T5 on
-every date it served. The five stored bars it did not serve stayed raw: an island x20 inside a tape the view now
-reads as carrying the split (T4 flagged "island x26", the ``splits_applied`` audit failed). The next night left it
-as it was: the store now holds post-split bars, so it is no longer a first night, and the vendor still serves the
-five dates null.
+THE CASE, real values (prod, the night of 2026-11-30). A confirmed 1-for-20 reverse split, first session 2026-11-30.
+The store held the history raw through 11-27. That night the vendor re-based its history itself (x20) but served
+NULL closes for the five sessions 11-19 .. 11-25 (``parse_yahoo_chart`` drops a null close). Before the fix the
+price leg named a first night, rescaled nothing itself, the vendor's re-base landed on every date it served, and the
+five stored bars it did not serve stayed raw: an island x20 every view read (T4 "island x26", the
+``splits_applied`` audit failed), which the next night could not heal. Now the first night moves the WHOLE company
+(the five from the store) at one stamp with a revocable provenance file, or — when the tape cannot be put on one
+scale — writes nothing before the split and names the company.
 
 PROVENANCE. The stored values (close, volume of the raw versions; dates 2026-10-15 .. 11-27) are prod's Admin
 ``/admin/splits/{version}/tape`` readings. The vendor's bars are its pull of the 12-01 night (prod's price cache,
@@ -16,6 +16,11 @@ vendor served, the version prod wrote on the 11-30 night equals this pull's valu
 and the 11-30 night's ``split_reads`` counted zero rescaled bars, so the five sessions were not served that night
 either. The stored rows carry no open / high / low: the tape readings hold only close and volume, and neither
 ``split_normalize`` nor the restatement compare reads them. The company is named by a neutral ticker.
+
+Two cases are CONTRACTS on these real inputs with one stated edit each, named where used: "a store that kept a
+vendor island" stores 10-15 at the vendor's own adjusted value (4.07, volume 34,124 — the store a past vendor
+island leaves; the first night's clean-run proof then refuses); "the vendor served the five" serves 11-19 .. 11-25
+at the stored raw close x20 and volume / 20 (the re-base without the nulls).
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ import pytest
 from db.session import DEFAULT_TENANT_ID
 from domain.security import Security
 from domain.splits import STATUS_CONFIRMED
+from ingest.prices import ingest_security
 from ingest.prices.eod_loader import ingest_prices, parse_yahoo_chart
 from ingest.prices.ingest_security import ingest_bars_for_security
 from repositories import split_repo
@@ -274,9 +280,10 @@ VENDOR = [
 ]
 
 
-def _payload(through: date) -> dict:
-    """The vendor's chart payload up to ``through`` (09:30 ET stamps, as Yahoo serves them)."""
-    rows = [r for r in VENDOR if date.fromisoformat(r[0]) <= through]
+def _payload(through: date, edit: dict | None = None) -> dict:
+    """The vendor's chart payload up to ``through`` (09:30 ET stamps, as Yahoo serves them); ``edit`` replaces
+    the named dates' rows (a stated edit)."""
+    rows = [(edit or {}).get(r[0], r) for r in VENDOR if date.fromisoformat(r[0]) <= through]
     ts = [
         int(datetime.fromisoformat(f"{r[0]}T14:30:00+00:00").timestamp())
         for r in rows  # 09:30 ET in November = 14:30 UTC
@@ -287,14 +294,16 @@ def _payload(through: date) -> dict:
 
 
 class _Vendor:
-    def __init__(self, through: date):
-        self.bars = parse_yahoo_chart(_payload(through))
+    def __init__(self, through: date, edit: dict | None = None):
+        self.bars = parse_yahoo_chart(_payload(through, edit))
 
     def get_bars(self, ticker, *, allow_live=False, force_refresh=False):
         return [dict(b) for b in self.bars]
 
 
-def _seed(db):
+def _seed(db, edit: dict | None = None):
+    """The company, its confirmed split and the stored raw tape; ``edit`` replaces named dates' (close,
+    volume) (a stated edit)."""
     import uuid
 
     sid = uuid.UUID(SID)
@@ -334,8 +343,8 @@ def _seed(db):
             "open": None,
             "high": None,
             "low": None,
-            "close": Decimal(c),
-            "volume": Decimal(v),
+            "close": Decimal((edit or {}).get(d, (c, v))[0]),
+            "volume": Decimal((edit or {}).get(d, (c, v))[1]),
         }
         for d, c, v in STORED
     ]
@@ -383,40 +392,169 @@ def _scales(db, sid) -> dict[date, float]:
     return {d: newest[d] / raw[d] for d in raw if d < FIRST}
 
 
-def test_the_vendor_nulls_the_five_sessions_and_the_leg_names_a_first_night_it_did_not_apply(db):
-    """What main does tonight, stated as MEASURED on prod: the five null sessions never reach the leg, the leg
-    rescales nothing itself, the vendor's re-base lands on the 26 dates it served, the five stay raw, and the
-    next night changes nothing."""
+def _on_one_scale(db, sid) -> str | None:
+    """``"new"`` / ``"raw"`` when every stored pre-split bar is on one scale, else None (two scales)."""
+    scales = _scales(db, sid)
+    if all(abs(s / K - 1) < 0.03 for s in scales.values()):
+        return "new"
+    if all(abs(s - 1) < 0.03 for s in scales.values()):
+        return "raw"
+    return None
+
+
+def _provenance(stamp: str) -> dict:
+    from pipeline import repair_split_basis as rsb
+
+    path, blob = rsb.find_provenance(stamp, ingest_security.PROVENANCE_DIR)
+    assert path.name.endswith(f"-{TK}-first-night-split-basis.json")
+    return blob
+
+
+def test_a_first_night_with_five_null_sessions_moves_the_whole_company(db):
+    """The 2026-11-30 night, fixed. The vendor re-based 26 sessions and served five null; the five are rescaled
+    from the store (x20 exactly, volume / 20), so every pre-split bar is on one scale. ONE stamp names the 31
+    pre-split bars, the provenance file (the repair tool's format, no raw prints) lists them, the summary reads
+    a first night (five moved) AND a vendor re-base. The next night writes only its new bar."""
     sid = _seed(db)
     vendor = _Vendor(FIRST)
     assert not {b["d"] for b in vendor.bars} & set(GAP)  # the null closes are dropped at the parse
     n0 = _rows(db, sid)
     first = _night(db, sid, vendor, NIGHT_1)
+    assert first.split_refused == ()
     assert first.split_first_night == ("1-for-20 reverse split 2026-11-30",)
-    assert first.split_normalized == {}  # nothing rescaled by the leg (prod's ``reasons: {}``)
-    assert (first.appended, first.reversioned, first.held) == (1, 26, 0)
-    assert _rows(db, sid) == n0 + 27
-    scales = _scales(db, sid)
-    assert {d for d, s in scales.items() if abs(s - 1) < 1e-9} == set(GAP)
-    assert all(abs(s / K - 1) < 0.03 for d, s in scales.items() if d not in GAP)
+    assert first.split_vendor_rebased == ("1-for-20 reverse split 2026-11-30",)
+    assert first.split_normalized == {"first_night": 5}
+    assert (first.appended, first.reversioned, first.held) == (1, 31, 0)
+    assert first.split_stamped == 31
+    assert _rows(db, sid) == n0 + 32
+    assert _on_one_scale(db, sid) == "new"
+    raw = {date.fromisoformat(d): float(c) for d, c, _ in STORED}
+    newest = _newest(db, sid)
+    for d in GAP:
+        assert newest[d] == pytest.approx(raw[d] * K, rel=1e-9)
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) AS n FROM fact_price_eod WHERE security_id = %s AND recorded_at = %s",
+            (sid, datetime.fromisoformat(first.split_stamp)),
+        )
+        assert cur.fetchone()["n"] == 31
+    blob = _provenance(first.split_stamp)
+    assert blob["kind"] == "split_basis_first_night" and "no raw prints" in blob["raw_prints"]
+    (comp,) = blob["companies"]
+    assert len(comp["bars"]) == 31 and comp["added"] == []
+    assert {b["d"] for b in comp["bars"] if b["label"] == "first_night"} == {
+        d.isoformat() for d in GAP
+    }
     n1 = _rows(db, sid)
     second = _night(db, sid, _Vendor(date(2026, 12, 1)), NIGHT_2)
-    assert second.split_first_night == ()
+    assert (second.split_first_night, second.split_vendor_rebased, second.split_refused) == (
+        (),
+        (),
+        (),
+    )
     assert (second.appended, second.reversioned, second.held) == (1, 0, 0)  # 12-01 only
-    assert _rows(db, sid) == n1 + 1
-    assert {d for d, s in _scales(db, sid).items() if abs(s - 1) < 1e-9} == set(GAP)
+    assert _rows(db, sid) == n1 + 1 and _on_one_scale(db, sid) == "new"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the first night is not all-or-nothing: five raw bars stay beside a re-based tape (fix pending)",
-)
-def test_a_first_night_leaves_every_pre_split_bar_on_one_scale(db):
-    """RULE ZERO for the first night: after the pass, every stored pre-split bar is on ONE scale (all on the new
-    one, or all left raw and the company flagged). Fails on main: 26 bars at ~x20, five at x1."""
+def test_the_first_night_is_revocable_by_its_stamp(db):
+    """``--revoke STAMP`` reads the first night's provenance and appends every prior value back (nothing
+    deleted): the tape is raw again, on one scale."""
+    from pipeline import repair_split_basis as rsb
+
     sid = _seed(db)
-    _night(db, sid, _Vendor(FIRST), NIGHT_1)
+    first = _night(db, sid, _Vendor(FIRST), NIGHT_1)
+    n1 = _rows(db, sid)
+    res = rsb.revoke(db, _provenance(first.split_stamp))
+    assert res.appended == 31 and _rows(db, sid) == n1 + 31
+    assert _on_one_scale(db, sid) == "raw"
+
+
+def test_a_first_night_that_cannot_reach_one_scale_writes_nothing_before_the_split(db):
+    """CONTRACT, "a store that kept a vendor island": 10-15 stored on the new scale already, so the first
+    night's clean-run proof refuses to rescale (a split-sized step inside the run) and the five null sessions
+    cannot move. The vendor's re-base of the other 25 would leave two scales: NONE of it lands, the post-split
+    11-30 bar does, and the company is named with the reason. The next night (no longer a first night, the
+    store reads RAW) refuses the re-base again."""
+    sid = _seed(db, edit={"2026-10-15": ("4.070000171661377", "34124")})
+    n0 = _rows(db, sid)
+    first = _night(db, sid, _Vendor(FIRST), NIGHT_1)
+    assert first.split_refused and first.split_first_night == ()
+    assert first.split_vendor_rebased == () and first.split_stamp is None
+    assert "first_night" not in first.split_normalized
+    assert (first.appended, first.reversioned) == (1, 0)
+    assert _rows(db, sid) == n0 + 1
     scales = _scales(db, sid)
-    on_new = {d for d, s in scales.items() if abs(s / K - 1) < 0.03}
-    on_raw = {d for d, s in scales.items() if abs(s - 1) < 0.03}
-    assert on_new == set(scales) or on_raw == set(scales), (sorted(on_new), sorted(on_raw))
+    assert all(abs(s - 1) < 1e-9 for d, s in scales.items() if d.isoformat() != "2026-10-15")
+    second = _night(db, sid, _Vendor(date(2026, 12, 1)), NIGHT_2)
+    assert second.split_refused and (second.appended, second.reversioned) == (1, 0)
+    assert _rows(db, sid) == n0 + 2
+
+
+def test_a_vendor_re_base_with_nothing_missing_is_named_a_vendor_re_base_not_a_first_night(db):
+    """CONTRACT, "the vendor served the five": the vendor re-based every pre-split session itself. Nothing is
+    rescaled here, so no first night is named; the re-base is named for what it is, and it still lands at one
+    stamp with its provenance (revocable)."""
+    raw = {d: (float(c), float(v)) for d, c, v in STORED}
+    edit = {
+        d.isoformat(): (
+            d.isoformat(),
+            None,
+            None,
+            None,
+            raw[d.isoformat()][0] * K,
+            raw[d.isoformat()][1] / K,
+        )
+        for d in GAP
+    }
+    sid = _seed(db)
+    first = _night(db, sid, _Vendor(FIRST, edit), NIGHT_1)
+    assert first.split_first_night == () and first.split_normalized == {}
+    assert first.split_vendor_rebased == ("1-for-20 reverse split 2026-11-30",)
+    assert first.split_refused == () and first.split_stamped == 31
+    assert _on_one_scale(db, sid) == "new"
+    bars = _provenance(first.split_stamp)["companies"][0]["bars"]
+    assert all(b["label"] == "vendor" for b in bars)
+
+
+def test_the_pass_summary_names_a_refusal_a_vendor_re_base_and_the_undo(capsys, caplog):
+    import logging
+    import uuid
+
+    from pipeline.ingest_thesis import NameResult, print_split_lines, split_reads_of
+
+    a, b = uuid.uuid4(), uuid.uuid4()
+    rows = [
+        NameResult(
+            "RSPL",
+            a,
+            0,
+            0,
+            price_bars_split_normalized={"first_night": 5},
+            price_split_first_night=("1-for-20 reverse split 2026-11-30",),
+            price_split_vendor_rebased=("1-for-20 reverse split 2026-11-30",),
+            price_split_stamp="2026-12-01T03:31:00+00:00",
+            price_split_stamped=31,
+            price_split_provenance="/data/repairs/x-RSPL-first-night-split-basis.json",
+        ),
+        NameResult(
+            "XSPL",
+            b,
+            0,
+            0,
+            price_split_refused=("T4 would flag the tape: island x20.00 (2026-11-19..2026-11-25)",),
+        ),
+    ]
+    reads = split_reads_of(rows)
+    assert reads[str(a)]["stamped"]["bars"] == 31 and "refused" not in reads[str(a)]
+    assert reads[str(b)]["refused"] and reads[str(b)]["reasons"] == {}
+    with caplog.at_level(logging.WARNING, logger="pipeline.ingest_thesis"):
+        print_split_lines(rows, previous=None)
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("split list: 5 price bar(s) of 2 name(s)")
+    first = next(x for x in out if x.startswith("RSPL: split applied"))
+    assert "31 bar(s) at 2026-12-01T03:31:00+00:00" in first
+    assert "--revoke 2026-12-01T03:31:00+00:00" in first
+    assert any(x.startswith("RSPL: the vendor re-based its own history") for x in out)
+    refused = next(x for x in out if x.startswith("XSPL: split NOT applied"))
+    assert "pipeline.repair_split_basis --ticker XSPL" in refused
+    assert sum(1 for r in caplog.records if r.levelno == logging.WARNING) == 3
