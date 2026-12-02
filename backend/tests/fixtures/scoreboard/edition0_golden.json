@@ -95,23 +95,16 @@
     },
     {
      "claim": "timing's false-negative side: the move during windows the gate WITHHELD (a gate that never fires is useless)",
-     "detail": [
-      {
-       "thesis_id": "00000000-0000-0000-0000-00000000e0b2",
-       "warm_end": "2026-07-13",
-       "warm_start": "2026-07-13",
-       "withheld_return": -0.0385
-      }
-     ],
+     "detail": [],
      "insufficient_n": true,
-     "n": 1,
+     "n": 0,
      "name": "withheld_arm_counterfactual",
      "note": "single-name theses only; positive => the withhold cost upside, negative => it dodged a drawdown.",
      "summary": {
-      "max": -0.0385,
-      "mean": -0.0385,
-      "median": -0.0385,
-      "min": -0.0385
+      "max": null,
+      "mean": null,
+      "median": null,
+      "min": null
      }
     },
     {
