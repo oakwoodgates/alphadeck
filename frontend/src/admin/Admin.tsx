@@ -555,7 +555,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
   const status = statusQ.data;
   // the Users tab draws nothing from the status read (Users has its own), so it never waits on it
   const usersTab = active === "users";
-  const runs =runsQ.data?.runs ?? [];
+  const runs = runsQ.data?.runs ?? [];
   const backups = backupsQ.data?.backups ?? [];
   // the two long lists, capped to their newest few with "show all N" (the server's order is newest first)
   const backupsCap = useShowAll(backups, LIST_SHOWN, "adm-backups-all");
