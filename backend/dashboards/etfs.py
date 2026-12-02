@@ -96,8 +96,12 @@ def range_position(sig: DisplaySignal | None) -> Reading:
     above = reading_of(sig, "pct_above_52w_low")
     if off.value is None or above.value is None:
         return Reading(None, off.note or above.note or "no data")
-    inv_low = 1.0 / (1.0 + above.value / 100.0)
-    inv_high = 1.0 / (1.0 + off.value / 100.0)
+    denom_low = 1.0 + above.value / 100.0
+    denom_high = 1.0 + off.value / 100.0
+    if denom_low <= 0.0 or denom_high <= 0.0:
+        return Reading(None, "n/a: invalid range")
+    inv_low = 1.0 / denom_low
+    inv_high = 1.0 / denom_high
     width = inv_high - inv_low
     if width <= 0.0:
         return Reading(None, "n/a: flat range")

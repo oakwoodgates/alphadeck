@@ -164,12 +164,24 @@ def latest_basket_snapshot(conn: psycopg.Connection) -> Any:
     return row["m"] if row else None
 
 
-def live_cards(conn: psycopg.Connection) -> tuple[tuple[Any, str, bool], ...]:
-    """The live (unarchived) cards, sorted by id, with their names and the meta index switch (a rename or a
-    flip of the switch shows on the next lookup)."""
+def live_cards(conn: psycopg.Connection) -> tuple[tuple[Any, str, bool, str], ...]:
+    """The live (unarchived) cards, sorted by id, with their names, the meta index switch, and a hash of
+    ``term_set`` (a rename, switch flip, or term-set edit shows on the next lookup)."""
     with conn.cursor() as cur:
-        cur.execute("SELECT id, name, meta_index FROM thesis WHERE archived_at IS NULL ORDER BY id")
-        return tuple((r["id"], r["name"], r["meta_index"]) for r in cur.fetchall())
+        cur.execute(
+            "SELECT id, name, meta_index, md5(coalesce(term_set::text, '')) AS term_hash "
+            "FROM thesis WHERE archived_at IS NULL ORDER BY id"
+        )
+        return tuple((r["id"], r["name"], r["meta_index"], r["term_hash"]) for r in cur.fetchall())
+
+
+def latest_term_mentions(conn: psycopg.Connection) -> tuple[Any, int]:
+    """``(max(recorded_at), count(*))`` over ``fact_term_mentions``: a ``pipeline.term_mentions`` run appends
+    rows here, so a move clears page entries while keeping company pieces."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT max(recorded_at) AS m, count(*) AS n FROM fact_term_mentions")
+        row = cur.fetchone()
+    return (row["m"], int(row["n"])) if row else (None, 0)
 
 
 def latest_repair(conn: psycopg.Connection) -> tuple[Any, int]:
@@ -214,7 +226,7 @@ class Generation(NamedTuple):
 def generation_token(conn: psycopg.Connection) -> Generation:
     return Generation(
         hard=(latest_run_identity(), latest_repair(conn)),
-        soft=(latest_basket_snapshot(conn), live_cards(conn)),
+        soft=(latest_basket_snapshot(conn), live_cards(conn), latest_term_mentions(conn)),
         stamps=stamp_fingerprint(conn),
     )
 

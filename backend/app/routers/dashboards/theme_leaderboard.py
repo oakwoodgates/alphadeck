@@ -12,6 +12,7 @@ wire models live here, not in ``app/schemas_api.py`` (rule 8)."""
 
 from __future__ import annotations
 
+import logging
 from dataclasses import fields
 from datetime import date, datetime
 from typing import Literal
@@ -19,7 +20,7 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.deps import get_conn, get_workspace
 from dashboards.baskets import (
@@ -69,6 +70,7 @@ from signals.display.base import DisplayMember
 from signals.horizons import display_bounds
 
 router = APIRouter(prefix="/theme-leaderboard")
+_log = logging.getLogger(__name__)
 
 # The calls-log read: a plain SELECT scoped to the counted cards' ids. "In effect at D" = the greatest (asof, seq)
 # with asof <= D, one row per card (the What Changed and Hot Board read).
@@ -247,14 +249,23 @@ def read_recorded(conn: psycopg.Connection, ids: list[UUID], asof: date) -> dict
     a card with no row by then is absent."""
     if not ids:
         return {}
+    out: dict[UUID, Recorded] = {}
     with conn.cursor() as cur:
         cur.execute(_IN_EFFECT_SQL, (ids, asof))
-        return {
-            r["thesis_id"]: recorded_of(
-                r["asof"], r["reconstructed"], CallCard.model_validate(r["card"])
-            )
-            for r in cur.fetchall()
-        }
+        for r in cur.fetchall():
+            try:
+                card = CallCard.model_validate(r["card"])
+            except ValidationError as exc:
+                _log.warning(
+                    "theme_leaderboard: skipping unreadable calls row thesis_id=%s asof=%s seq=%s: %s",
+                    r["thesis_id"],
+                    r["asof"],
+                    r["seq"],
+                    exc,
+                )
+                continue
+            out[r["thesis_id"]] = recorded_of(r["asof"], r["reconstructed"], card)
+    return out
 
 
 def _view(

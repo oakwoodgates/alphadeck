@@ -7,13 +7,14 @@ of the two nights) and the master's tickers, then hands them to the pure compute
 
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict
 from datetime import date
 from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.deps import get_conn, get_workspace
 from dashboards.what_changed import (
@@ -35,6 +36,7 @@ from repositories import thesis_repo
 from securities import master
 
 router = APIRouter(prefix="/what-changed")
+_log = logging.getLogger(__name__)
 
 # The calls log reads: plain SELECTs, all scoped to the live cards' ids. "In effect at D" = the greatest
 # (asof, seq) with asof <= D, one row per card: the log appends only on change, so the last row on or before
@@ -62,17 +64,28 @@ def _previous_night(conn: psycopg.Connection, ids: list[UUID], latest: date) -> 
 
 
 def _in_effect(conn: psycopg.Connection, ids: list[UUID], on: date) -> dict[UUID, RecordedCall]:
+    out: dict[UUID, RecordedCall] = {}
     with conn.cursor() as cur:
         cur.execute(_IN_EFFECT_SQL, (ids, on))
-        return {
-            r["thesis_id"]: RecordedCall(
+        for r in cur.fetchall():
+            try:
+                card = CallCard.model_validate(r["card"])
+            except ValidationError as exc:
+                _log.warning(
+                    "what_changed: skipping unreadable calls row thesis_id=%s asof=%s seq=%s: %s",
+                    r["thesis_id"],
+                    r["asof"],
+                    r["seq"],
+                    exc,
+                )
+                continue
+            out[r["thesis_id"]] = RecordedCall(
                 asof=r["asof"],
                 seq=r["seq"],
                 reconstructed=r["reconstructed"],
-                card=CallCard.model_validate(r["card"]),
+                card=card,
             )
-            for r in cur.fetchall()
-        }
+    return out
 
 
 class _Wire(BaseModel):

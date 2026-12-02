@@ -184,6 +184,11 @@ class Market:
         """Market sessions strictly after ``d`` (up to the as-of)."""
         return len(self.dates) - bisect_right(self.dates, d)
 
+    def last_on_or_before(self, d: date) -> date | None:
+        """The last market session on or before ``d``, or ``None`` when the market tape begins after it."""
+        i = bisect_right(self.dates, d) - 1
+        return self.dates[i] if i >= 0 else None
+
     def behind(self, name_last: date | None) -> bool:
         """Does the name's tape stop more than ``stale_days`` calendar days short of the market's last bar? A
         name with no bar at all is behind; with no market tape nothing is."""
@@ -285,13 +290,15 @@ def exit_by_span(
         return Span("none")
     if exit_by > asof:
         return Span("maturing")
+    name_last = bars[-1].d if bars else None
     if entry_i is None:
-        return Span("path_ended")
+        return Span("path_ended" if market.behind(name_last) else "none")
     j = bisect_right(bars, exit_by, key=lambda b: b.d) - 1
     if j < entry_i:
         return Span("none")
-    name_last = bars[-1].d
-    if name_last < exit_by and market.behind(name_last):
+    assert name_last is not None
+    market_end = market.last_on_or_before(exit_by) or exit_by
+    if name_last < market_end and market.behind(name_last):
         return Span("path_ended")
     return _counted(bars[entry_i], bars[j], bench)
 
