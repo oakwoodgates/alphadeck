@@ -88,7 +88,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -655,6 +655,17 @@ def fundamentals_row(
     }
 
 
+_MIN_UTC = datetime.min.replace(tzinfo=timezone.utc)
+
+
+def _acceptance_utc(dt: datetime | None) -> datetime:
+    if dt is None:
+        return _MIN_UTC
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def plan_versions(
     held: dict[tuple[str, date, date], HeldFiling], quarters: Iterable[QuarterPoint]
 ) -> tuple[list[PlannedVersion], int]:
@@ -675,6 +686,9 @@ def plan_versions(
       contract tag said $2,290,574 on the 2024 filing; superseded, a swept event was dated a year late).
       Skipped; the read keeps the number and D3a dates it at this filing.
     - A share filing held with a different number -> skip (unchanged behavior for those series).
+    - Multiple incoming points sharing the same ``(metric_key, period_end, valid_from)`` (e.g. a daytime filing
+      and a same-evening amendment whose F7 acceptance rolls ``valid_from`` back to the same public date) are
+      collapsed to the single latest filing before planning; earlier duplicates count toward ``skipped``.
 
     ``held`` is not mutated."""
     held = dict(held)
@@ -683,9 +697,19 @@ def plan_versions(
     reported: dict[tuple[str, date], list[tuple[date, float]]] = {}
     for q in quarters:
         reported.setdefault((q.metric_key, q.period_end), []).append((q.filed, q.value))
+    # Collapse incoming points that land on the same public-date storage key (metric, period_end, valid_from):
+    # keep the latest filing (by filed, accepted, input order) and count collapsed earlier duplicates as skipped.
+    by_key: dict[tuple[str, date, date], tuple[tuple[date, datetime, int], int, QuarterPoint]] = {}
+    for idx, q in enumerate(quarters):
+        key = (q.metric_key, q.period_end, q.valid_from)
+        rank = (q.filed, _acceptance_utc(q.accepted), idx)
+        prev = by_key.get(key)
+        if prev is None or rank > prev[0]:
+            by_key[key] = (rank, idx, q)
+    deduped = [q for _rank, _idx, q in sorted(by_key.values(), key=lambda x: x[1])]
     out: list[PlannedVersion] = []
-    skipped = 0
-    for q in quarters:
+    skipped = len(quarters) - len(deduped)
+    for q in deduped:
         # the stored filing key: its PUBLIC date (``valid_from`` — the filing date unless F7 dated it by its
         # acceptance; a stored filing keeps its stored dating, ``carry_stored_acceptance``)
         key = (q.metric_key, q.period_end, q.valid_from)

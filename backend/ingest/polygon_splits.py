@@ -101,7 +101,7 @@ def _dec(v: object) -> Decimal | None:
         d = Decimal(str(v)) if not isinstance(v, Decimal) else v
     except (InvalidOperation, ValueError):
         return None
-    if not d > 0:
+    if not d.is_finite() or d <= 0:
         return None
     # an integral value reads as the integer: v1 serves ``16.0`` where v3 served ``16`` (the same stored numeric)
     return d.to_integral_value() if d == d.to_integral_value() else d

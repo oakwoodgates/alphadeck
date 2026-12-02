@@ -54,6 +54,50 @@ def test_parse_yahoo_chart():
     assert rows[0]["close"] == 10.2 and rows[1]["volume"] == 2000
 
 
+def test_parse_yahoo_chart_deduplicates_same_utc_date_and_skips_invalid_entries():
+    # 1748908800 = 2025-06-03 00:00:00Z, 1748966400 = 2025-06-03 16:00:00Z (same UTC date)
+    # 1748995200 = 2025-06-04 00:00:00Z, 1748822400 = 2025-06-02 00:00:00Z (out-of-order earlier date)
+    payload = {
+        "chart": {
+            "result": [
+                {
+                    "timestamp": [
+                        1748908800,
+                        1748966400,
+                        None,
+                        1748995200,
+                        1749081600,
+                        1748822400,
+                    ],
+                    "indicators": {
+                        "quote": [
+                            {
+                                "open": [10.0, 10.1, 9.0, 12.0, 13.0, 8.0],
+                                "high": [10.5, 10.9, 9.5, 12.5, 13.5, 8.5],
+                                "low": [9.8, 10.0, 8.5, 11.5, 12.5, 7.5],
+                                "close": [10.2, 10.8, 9.2, float("nan"), float("inf"), 8.2],
+                                "volume": [1000, 2500, 500, 3000, 4000, 800],
+                            }
+                        ]
+                    },
+                }
+            ]
+        }
+    }
+    rows = parse_yahoo_chart(payload)
+    assert [r["d"] for r in rows] == [date(2025, 6, 2), date(2025, 6, 3)]
+    assert rows[0]["close"] == 8.2
+    # Duplicate date keeps the later bar's OHLCV
+    assert rows[1] == {
+        "d": date(2025, 6, 3),
+        "open": 10.1,
+        "high": 10.9,
+        "low": 10.0,
+        "close": 10.8,
+        "volume": 2500,
+    }
+
+
 def _bar(d: date) -> dict:
     return {"d": d, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 100.0}
 
