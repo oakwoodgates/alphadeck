@@ -66,13 +66,15 @@ alphadeck-mcp = "agent_tools.server:main"
 # Flat layout: list the packages explicitly (no auto-discovery, so the venv/data dirs are never scanned).
 [tool.setuptools]
 packages = [
-    "agent_tools", "agent_tools.views", "agent_tools.views.dashboards",
+    "agent_tools", "agent_tools.views", "agent_tools.views.admin", "agent_tools.views.dashboards",
     "agent_tools.views.research",
-    "app", "app.routers", "app.routers.dashboards",
-    "calls", "db", "domain", "llm",
-    "ingest", "ingest.edgar", "ingest.funds", "ingest.prices",
-    "pipeline", "repositories", "securities", "signals", "signals.display", "replay", "scoreboard", "editions",
-    "platform_values",
+    "app", "app.oauth", "app.routers", "app.routers.dashboards",
+    "backtest", "calls", "corpus", "dashboards", "db", "domain", "gardener", "indicators", "llm",
+    "ingest", "ingest.doe", "ingest.edgar", "ingest.funds", "ingest.prices",
+    "notify",
+    "pipeline", "radar", "repositories", "securities", "securities.business_type",
+    "signals", "signals.display", "replay", "scoreboard", "editions",
+    "platform_values", "workbench",
 ]
 
 [tool.setuptools.package-data]
