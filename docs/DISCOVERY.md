@@ -114,7 +114,10 @@ name it surfaces carries `discovery_source="off_universe"`: its origin, not a cl
 - `resolve_discovered_chain` matches each placement to a discovered CIK by exact ticker, then exact name. An unmatched
   name goes to `_resolve_one`: a unique exact match is PLACED; a contradiction, several rows or a partial match is
   AMBIGUOUS with candidate rows (ticker and CIK) for a person to pick; no row is ABSENT, shown and never placed
-  ([invariant 11](INVARIANTS.md#11-entity-resolution-is-an-exact-allowlist)).
+  ([invariant 11](INVARIANTS.md#11-entity-resolution-is-an-exact-allowlist)). The exact-name rows come from their own
+  uncapped query (`master.exact_name_matches`), never from the capped substring net, so a cut cannot hide the match
+  or a second row that makes it non-unique. The pick list is every exact-name row, then up to 10 rows of the ranked
+  substring net; it orders and never decides.
 - Every in-master discovered CIK the organizer did not emit is appended to a "Discovered" segment, so the organizer's
   mistakes cost layout, never a company (`test_draft_endpoint_dropped_discovered_name_surfaces`). A failed organize
   leaves every name there.
