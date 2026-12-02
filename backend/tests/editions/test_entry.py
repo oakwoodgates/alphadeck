@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from psycopg.types.json import Json
 
 from db.bitemporal import append_fact
+from db.clock import db_now
 from db.session import DEFAULT_TENANT_ID
 from editions.entry import (
     Snapshot,
@@ -190,7 +191,8 @@ def test_a_snapshot_taken_after_the_watermark_is_never_read(db, security_id):
     thesis = persist_thesis(db, security_id)  # upsert writes a snapshot at now()
     rosters = load_rosters(db, known_by=datetime.now(timezone.utc) - timedelta(days=1), cutoff=None)
     assert thesis.id not in {r.thesis_id for r in rosters}  # the thesis itself did not exist yet
-    rosters = load_rosters(db, known_by=datetime.now(timezone.utc), cutoff=None)
+    # S26: the DB clock stamped the snapshot, so the DB clock bounds the read (a host reading can trail it)
+    rosters = load_rosters(db, known_by=db_now(db), cutoff=None)
     (mine,) = [r for r in rosters if r.thesis_id == thesis.id]
     assert len(mine.snapshots) == 1 and mine.seed is None
 
