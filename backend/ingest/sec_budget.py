@@ -44,6 +44,7 @@ the IP past 10/s; the VPS move (X10) gives prod its own IP. Forks never go live 
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from collections.abc import Callable
@@ -228,7 +229,7 @@ class SecBudget:
         """SEC said "too many" (429 / 503): push the GLOBAL next slot out by ``seconds``, so every process
         pauses, not only this one. Falls back to the local limiter when the database is unreachable.
         """
-        if seconds <= 0:
+        if not math.isfinite(seconds) or seconds <= 0:
             return
         self._fallback.penalize(seconds)
         if time.monotonic() < self._down_until:

@@ -57,6 +57,50 @@ def test_an_unreadable_row_is_skipped_and_counted():
     assert [r.ticker for r in rows] == ["ABC"] and skipped == 2 and nxt is None
 
 
+def test_non_finite_split_ratios_are_skipped_without_crashing():
+    assert ps._dec("NaN") is None
+    assert ps._dec("Infinity") is None
+    assert ps._dec("-Infinity") is None
+    body = json.dumps(
+        {
+            "results": [
+                {
+                    "id": "S1",
+                    "ticker": "TST1",
+                    "execution_date": "2026-01-02",
+                    "split_from": 10,
+                    "split_to": 1,
+                },
+                {
+                    "id": "S2",
+                    "ticker": "DEVCO",
+                    "execution_date": "2026-01-02",
+                    "split_from": "NaN",
+                    "split_to": 1,
+                },
+                {
+                    "id": "S3",
+                    "ticker": "ACME",
+                    "execution_date": "2026-01-02",
+                    "split_from": 2,
+                    "split_to": "Infinity",
+                },
+                {
+                    "id": "S4",
+                    "ticker": "EXMP",
+                    "execution_date": "2026-01-02",
+                    "split_from": "-Infinity",
+                    "split_to": 1,
+                },
+            ],
+            "status": "OK",
+        }
+    )
+    rows, nxt, skipped = ps.parse_splits_page(body)
+    assert [r.ticker for r in rows] == ["TST1"]
+    assert skipped == 3 and nxt is None
+
+
 def test_a_runaway_cursor_is_refused(tmp_path):
     page = '{"results": [], "next_url": "https://api.polygon.io/v3/reference/splits?cursor=again"}'
     n = {"i": 0}

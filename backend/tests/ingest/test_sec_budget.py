@@ -357,3 +357,20 @@ def test_the_default_rate_keeps_headroom_under_SECs_ten_per_second():
     assert rate == 8.5
     # slots 1/rate apart: a closed one-second window holds at most floor(rate) + 1 request starts
     assert math.floor(rate) + 1 == 9 < 10
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), -2.0, 0.0])
+def test_sec_budget_penalize_ignores_non_finite_and_non_positive(bad):
+    class _SpyStore:
+        def __init__(self) -> None:
+            self.penalties: list[float] = []
+
+        def penalize(self, seconds: float) -> None:
+            self.penalties.append(seconds)
+
+    spy = _SpyStore()
+    b = SecBudget("interactive", rate_per_sec=8.0, store=spy)
+    before = b._fallback._next
+    b.penalize(bad)
+    assert spy.penalties == []
+    assert b._fallback._next == before

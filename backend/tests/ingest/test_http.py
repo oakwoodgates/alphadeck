@@ -330,3 +330,47 @@ def test_every_refusal_is_counted_by_status_and_host(monkeypatch):
         "http:query1.finance.yahoo.com": 1,
         "http_404:query1.finance.yahoo.com": 1,
     }
+
+
+@pytest.mark.parametrize("raw", ["-5", "nan", "inf", "-inf"])
+def test_invalid_retry_after_falls_back_to_exponential_backoff(monkeypatch, raw):
+    _seq(monkeypatch, [_FakeResp(429, {"Retry-After": raw}), _FakeResp(200)])
+    slept: list[float] = []
+    throttled: list[float] = []
+    resp = polite_get(
+        "http://x",
+        backoff_base=2.0,
+        backoff_cap=30.0,
+        sleep=slept.append,
+        on_throttle=throttled.append,
+    )
+    assert resp.status_code == 200
+    assert slept == [2.0]
+    assert throttled == [2.0]
+
+
+def test_oversized_numeric_retry_after_is_clamped_to_backoff_cap(monkeypatch):
+    _seq(monkeypatch, [_FakeResp(429, {"Retry-After": "86400"}), _FakeResp(200)])
+    slept: list[float] = []
+    throttled: list[float] = []
+    resp = polite_get(
+        "http://x",
+        backoff_cap=30.0,
+        sleep=slept.append,
+        on_throttle=throttled.append,
+    )
+    assert resp.status_code == 200
+    assert slept == [30.0]
+    assert throttled == [30.0]
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), -1.0, 0.0])
+def test_rate_limiter_penalize_ignores_non_finite_and_non_positive(monkeypatch, bad):
+    clock = [100.0]
+    monkeypatch.setattr(http_mod.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(http_mod.time, "sleep", lambda s: None)
+    rl = RateLimiter(max_per_sec=10)
+    rl.acquire()
+    before = rl._next
+    rl.penalize(bad)
+    assert rl._next == before

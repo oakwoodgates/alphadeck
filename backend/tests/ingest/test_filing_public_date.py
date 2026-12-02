@@ -12,6 +12,8 @@ Dates: 2026-10-26 is a Monday; EDT (UTC-4) until 2026-11-01.
 from __future__ import annotations
 
 import json
+import uuid
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -33,10 +35,12 @@ from ingest.edgar.acceptance import (
 from ingest.edgar.form8k import ingest_form8k
 from ingest.edgar.schedule13 import ingest_schedule13
 from ingest.fundamentals import (
+    HeldFiling,
     QuarterPoint,
     carry_stored_acceptance,
     date_revenue_points,
     dated_points,
+    plan_versions,
     store_quarters,
 )
 
@@ -379,3 +383,54 @@ def test_migration_0072_adds_the_nullable_columns(db):
             )
             row = cur.fetchone()
             assert row is not None and row["is_nullable"] == "YES", (table, col)
+
+
+def test_plan_versions_collapses_same_public_date_incoming_filings():
+    daytime = _q(100.0, MON, accession="ACC-DAY")
+    evening_amend = replace(_q(105.0, TUE, accession="ACC-EVE"), accepted=_utc(EVENING_MON))
+    assert daytime.valid_from == MON and evening_amend.valid_from == MON
+
+    # Empty store: collapses to one planned original (the later filing) and counts 1 skipped.
+    planned, skipped = plan_versions({}, [daytime, evening_amend])
+    assert skipped == 1
+    assert len(planned) == 1
+    assert planned[0].point == evening_amend
+    assert planned[0].supersedes is None and planned[0].supersedes_value is None
+
+    # Store already holds the daytime filing: collapses to one re-parse superseding it.
+    uid = uuid.uuid4()
+    key = ("revenue", date(2026, 9, 30), MON)
+    planned2, skipped2 = plan_versions({key: HeldFiling(1, 100.0, uid)}, [daytime, evening_amend])
+    assert skipped2 == 1
+    assert len(planned2) == 1
+    assert planned2[0].point == evening_amend
+    assert planned2[0].supersedes == uid and planned2[0].supersedes_value == 100.0
+
+
+def test_store_quarters_collapses_same_public_date_filings_without_unique_violation(
+    db, security_id
+):
+    daytime = _q(100.0, MON, accession="ACC-DAY")
+    evening_amend = replace(_q(105.0, TUE, accession="ACC-EVE"), accepted=_utc(EVENING_MON))
+
+    res = store_quarters(db, security_id, [daytime, evening_amend])
+    db.commit()
+    assert (res.appended, res.skipped) == (1, 1)
+    assert _count(db, "fact_fundamentals") == 1
+    rows = as_of(
+        db,
+        "fact_fundamentals",
+        security_id=security_id,
+        asof=MON,
+        known_at=_KNOWN,
+        tenant_id=DEFAULT_TENANT_ID,
+    )
+    assert [(r["valid_from"], float(r["value"]), r["accession"]) for r in rows] == [
+        (MON, 105.0, "ACC-EVE")
+    ]
+
+    # Re-running with both points appends nothing.
+    res2 = store_quarters(db, security_id, [daytime, evening_amend])
+    db.commit()
+    assert res2.appended == 0
+    assert _count(db, "fact_fundamentals") == 1

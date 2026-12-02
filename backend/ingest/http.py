@@ -15,6 +15,7 @@ non-2xx status is counted per host (``http_<status>:<host>``, X5), so the run ar
 
 from __future__ import annotations
 
+import math
 import random
 import threading
 import time
@@ -67,7 +68,7 @@ class RateLimiter:
         EVERY thread sharing this limiter backs off together — not just the one that received the answer
         (the others would otherwise keep firing into the same wall). Never shortens a wait already queued.
         """
-        if seconds <= 0:
+        if not math.isfinite(seconds) or seconds <= 0:
             return
         with self._lock:
             self._next = max(self._next, time.monotonic() + seconds)
@@ -117,15 +118,18 @@ def _jittered(delay: float) -> float:
 
 
 def _retry_after_seconds(resp: Any) -> float | None:
-    """A numeric ``Retry-After`` (seconds) when present, else ``None`` (we fall back to exponential backoff;
-    the rare HTTP-date form is ignored rather than mis-parsed)."""
+    """A finite, non-negative numeric ``Retry-After`` (seconds) when present, else ``None`` (we fall back to
+    exponential backoff; negative / non-finite values and the rare HTTP-date form are ignored)."""
     raw = resp.headers.get("Retry-After")
     if raw is None:
         return None
     try:
-        return float(raw)
+        val = float(raw)
     except (TypeError, ValueError):
         return None
+    if not math.isfinite(val) or val < 0:
+        return None
+    return val
 
 
 def _host(url: str) -> str:
@@ -196,6 +200,8 @@ def polite_get(
                 delay = min(backoff_base * (2**attempt), backoff_cap)
                 if jitter:
                     delay = _jittered(delay)
+            else:
+                delay = min(delay, backoff_cap)
             if on_throttle is not None and status in _THROTTLE_STATUS:
                 on_throttle(delay)  # the whole pool pauses with this caller
             note("backoff_s", delay)  # X5 — time lost to a retry's backoff

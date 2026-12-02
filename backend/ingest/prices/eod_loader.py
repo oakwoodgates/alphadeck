@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta, timezone
 from io import StringIO
@@ -88,22 +89,32 @@ def parse_yahoo_chart(payload: dict) -> list[dict]:
     lows = quote.get("low") or []
     closes = quote.get("close") or []
     vols = quote.get("volume") or []
-    rows: list[dict] = []
+    by_date: dict[date, dict] = {}
     for i, t in enumerate(ts):
-        close = closes[i] if i < len(closes) else None
-        if close is None:  # Yahoo emits nulls for half-days / gaps
+        if (
+            t is None
+            or isinstance(t, bool)
+            or not isinstance(t, (int, float))
+            or not math.isfinite(t)
+        ):
             continue
-        rows.append(
-            {
-                "d": datetime.fromtimestamp(t, tz=timezone.utc).date(),
-                "open": opens[i] if i < len(opens) else None,
-                "high": highs[i] if i < len(highs) else None,
-                "low": lows[i] if i < len(lows) else None,
-                "close": close,
-                "volume": vols[i] if i < len(vols) else None,
-            }
-        )
-    return rows
+        close = closes[i] if i < len(closes) else None
+        if (
+            close is None
+            or isinstance(close, bool)
+            or (isinstance(close, (int, float)) and not math.isfinite(close))
+        ):  # Yahoo emits nulls for half-days / gaps
+            continue
+        d = datetime.fromtimestamp(t, tz=timezone.utc).date()
+        by_date[d] = {
+            "d": d,
+            "open": opens[i] if i < len(opens) else None,
+            "high": highs[i] if i < len(highs) else None,
+            "low": lows[i] if i < len(lows) else None,
+            "close": close,
+            "volume": vols[i] if i < len(vols) else None,
+        }
+    return [by_date[d] for d in sorted(by_date)]
 
 
 def fetch_eod(
