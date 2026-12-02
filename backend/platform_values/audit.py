@@ -25,25 +25,53 @@ Each check is a ``Finding`` with a severity (``high``, ``normal``, ``info``). Th
 - ``single-source-auto`` (``info``): a periodic AUTO value read from the companyfacts cover tag alone. Counted in
   the header and listed in the CSV, never in the LOUD table.
 
-A STEWARD-set value whose only findings are structural (``STRUCTURAL``) is listed in its own table, "Reviewed by
-the steward; structural findings", and is not LOUD; a HIGH finding or ``stale-18m`` keeps it loud. Machine and
-carried values keep their loudness.
+THE STEWARD CHECK (``steward-check``; rule zero: a steward-set value is not proven by having been set). Every
+STEWARD-set count is read again by today's extractor, exactly as the snapshot reads it
+(``extract_with_annual_fallback`` then ``machine.plan``, on the same cache-only client), and the reading is judged
+against the steward's value with the compare's own rules (``verify._same_filing``: the accession, else the date;
+``verify.fact_values``: the count and its ADS divisor, EXACT). One class per value (``STEWARD_CLASSES``):
+
+- ``CONFIRMED``: the same filing (or the same as-of date), the same count and divisor, planned ``auto``. Quiet.
+- ``CONFIRMED-FLAGGED``: the same, but the extractor still flags it (planned ``flag``). Not loud; listed in its own
+  section with the extractor's flags.
+- ``DIFFERS``: the same filing or date, another count or divisor. LOUD, HIGH.
+- ``UNCONFIRMED``: no value (the extractor's reason and flags quoted), or a reading OLDER than the steward's cited
+  document (the detail says the steward's document is newer than what the extractor reads). LOUD.
+- ``NEWER-IN-QUEUE``: a reading of a NEWER filing that the steward's queue already holds (the state's pending
+  candidate names that filing). Not loud; listed.
+- ``NEWER``: a newer filing's reading no pending candidate carries. LOUD.
+- ``UNCHECKED``: the extractor could not run (not cached, no CIK, an error, an ETF). Listed UNAUDITED, never
+  confirmed.
+
+A STEWARD-set value whose only findings are structural (``STRUCTURAL``) is quiet only when the extractor confirms it
+(or the newer filing waits in the queue): it is listed in "Confirmed by the extractor; structural findings". An
+unconfirmed or unchecked one keeps its structural findings loud. A HIGH finding or ``stale-18m`` keeps a value loud
+even when confirmed (the HIGH ADS check distrusts the very parser that confirms). Machine and carried values are not
+re-extracted and keep their loudness.
 
 A value whose filing or companyfacts is not cached is listed UNAUDITED with the reason (the checks that need no
 document still run); it is never skipped.
 
-``apply_flags`` (``--apply --as <steward>``): one ``value_flag`` per value with a LOUD finding, as the steward's
-account, through ``platform_values.flags.raise_flag`` (its lock, its state read: ``seen_fact_id`` is the value
-shown), every reason in its note (which opens ``Audit:``); no allowance charge and no Slack message (both are the
-user route's). It skips a value that already has an open flag (anyone's) and refuses in the nightly window and while
-a pass holds the call-of-record lock. It changes no value (invariant 10: a flag is a recommendation; the steward
-decides).
+KEPT AFTER AN AUDIT: a value that would be LOUD, whose CURRENT fact carries a flag the steward closed ``kept`` with a
+note opening ``Audit:`` (not reopened since), is listed "kept after an audit" and not raised again, unless something
+material changed since the keep. A new fact is a new id, so it never matches. Each note carries ``[key <hex>]``
+(``material_key``: the loud checks, which are HIGH, and the steward check's class with the reading's filing and
+count, or its no-value reason); a different key re-raises. A note written before the key existed is matched by its
+check names alone, and one without a ``steward-check`` never matches a row that has one.
+
+``apply_flags`` (``--apply --as <steward>``): one ``value_flag`` per LOUD value, as the steward's account, through
+``platform_values.flags.raise_flag`` (its lock, its state read: ``seen_fact_id`` is the value shown), every reason in
+its note (which opens ``Audit:``); no allowance charge and no Slack message (both are the user route's). It skips a
+value that already has an open flag (anyone's) and refuses in the nightly window and while a pass holds the
+call-of-record lock. It changes no value (invariant 10: a flag is a recommendation; the steward decides).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -62,8 +90,23 @@ from ingest.edgar import ads_ratio
 from ingest.edgar import annual_shares as ann
 from ingest.edgar.client import CachedNotFound, InvalidBody
 from ingest.edgar.converts import clean_filing_text
+from platform_values import machine
+from platform_values.extraction import error_reason, extractable
 from platform_values.state import read_states
-from platform_values.verify import RecordingClient, accession_of, doc_cache_key
+from platform_values.verify import (
+    RecordingClient,
+    _default_extract,
+    _divisor,
+    _dump_fact,
+    _iso,
+    _json_safe,
+    _require_today_seam,
+    _same_filing,
+    accession_of,
+    doc_cache_key,
+    fact_values,
+    value_text,
+)
 from repositories import platform_value_repo as repo
 
 STALE_DAYS = 548  # 18 months
@@ -71,8 +114,33 @@ NOTE_MAX = 2000  # the flag note's limit (``app.routers.value_flags``: Prose up 
 NOTE_PREFIX = "Audit:"
 
 HIGH, NORMAL, INFO = "high", "normal", "info"
-# The findings about a value's shape, not its reading: on a steward-set value they go to the reviewed table.
+# The findings about a value's shape, not its reading: on a steward-set value the extractor confirms they go to the
+# confirmed table.
 STRUCTURAL = frozenset({"class-sum-unweighted", "first-of-multi-class", "no-statement-crosscheck"})
+
+# --- the steward check (the module docstring) ------------------------------------------------------------------------
+STEWARD_CHECK = "steward-check"
+CONFIRMED = "CONFIRMED"
+CONFIRMED_FLAGGED = "CONFIRMED-FLAGGED"
+DIFFERS = "DIFFERS"
+UNCONFIRMED = "UNCONFIRMED"
+NEWER = "NEWER"
+NEWER_IN_QUEUE = "NEWER-IN-QUEUE"
+UNCHECKED = "UNCHECKED"
+STEWARD_CLASSES: tuple[str, ...] = (
+    DIFFERS,
+    UNCONFIRMED,
+    NEWER,
+    NEWER_IN_QUEUE,
+    CONFIRMED_FLAGGED,
+    CONFIRMED,
+    UNCHECKED,
+)
+# The classes under which a steward value's structural findings are quiet.
+STEWARD_QUIET = frozenset({CONFIRMED, CONFIRMED_FLAGGED, NEWER_IN_QUEUE})
+_EXTRACTOR_NOTE_MAX = 300  # the extractor's note, quoted in a finding
+_KEY_RE = re.compile(r"^Audit: \[key ([0-9a-f]+)\]")
+_LEGACY_PART_RE = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*): ", re.DOTALL)
 
 # fraction words a ratio phrase can carry; today's parser reads ``one-tenth`` as 1 (it rejects only half, quarter
 # and third)
@@ -133,6 +201,13 @@ class AuditRow:
     ads_ratio_status: str | None
     findings: list[Finding] = field(default_factory=list)
     unaudited: list[str] = field(default_factory=list)
+    # the steward check (steward-set values only): its class, today's extractor reading (``reading_summary``) and the
+    # part of the material key the reading gives
+    steward_check: str | None = None
+    extractor: dict[str, Any] | None = None
+    steward_key: str = ""
+    # the closed ``kept`` audit flag that still covers this value (``kept_match``), else None
+    kept: dict[str, Any] | None = None
 
     @property
     def _flagged(self) -> list[Finding]:
@@ -140,29 +215,65 @@ class AuditRow:
 
     @property
     def reviewed(self) -> bool:
-        """A STEWARD-set value whose every finding is structural (``STRUCTURAL``): the steward already looked at this
-        value, so it is listed in its own table, not LOUD. A HIGH finding or ``stale-18m`` keeps it loud; machine and
-        carried values keep their loudness."""
+        """A STEWARD-set value the extractor confirms (or whose newer filing waits in the queue: ``STEWARD_QUIET``)
+        and whose every other finding is structural (``STRUCTURAL``): listed in its own table, not LOUD. A HIGH
+        finding or ``stale-18m`` keeps it loud; an unconfirmed or unchecked steward value keeps its structural
+        findings loud; machine and carried values keep their loudness."""
         flagged = self._flagged
         return (
             ratifier_kind(self.ratified_by) == "steward"
+            and self.steward_check in STEWARD_QUIET
             and bool(flagged)
             and all(f.check in STRUCTURAL and f.severity != HIGH for f in flagged)
         )
 
     @property
-    def loud(self) -> bool:
+    def findings_loud(self) -> bool:
+        """LOUD by its findings, before a steward's earlier keep is considered."""
         return bool(self._flagged) and not self.reviewed
+
+    @property
+    def loud(self) -> bool:
+        return self.findings_loud and self.kept is None
 
     @property
     def high(self) -> bool:
         return any(f.severity == HIGH for f in self.findings)
 
+    def material_key(self) -> str:
+        """What a steward's keep covers (the module docstring): the loud checks, which of them are HIGH, and the
+        steward check's class with its reading. 12 hex characters."""
+        items = sorted(
+            {
+                (f.check, f.severity == HIGH, self.steward_key if f.check == STEWARD_CHECK else "")
+                for f in self._flagged
+            }
+        )
+        return hashlib.sha256(json.dumps(items).encode()).hexdigest()[:12]
+
     def note(self) -> str:
-        """The flag note: ``Audit:`` then every LOUD finding, bounded to ``NOTE_MAX``."""
+        """The flag note: ``Audit: [key <material_key>]`` then every LOUD finding, bounded to ``NOTE_MAX``."""
         parts = [f"{f.check}: {f.detail}" for f in self.findings if f.severity != INFO]
-        text = f"{NOTE_PREFIX} " + " | ".join(parts)
+        text = f"{NOTE_PREFIX} [key {self.material_key()}] " + " | ".join(parts)
         return text if len(text) <= NOTE_MAX else text[: NOTE_MAX - 1] + "…"
+
+
+def kept_match(row: AuditRow, note: str | None) -> bool:
+    """Does a closed ``kept`` flag's note still cover ``row`` (same fact checked by the caller)? A keyed note: its key
+    equals ``row.material_key()``. A note from before the key: its check names equal the row's loud check names (a
+    row with a ``steward-check`` never matches one, since such notes had none)."""
+    text = note or ""
+    m = _KEY_RE.match(text)
+    if m is not None:
+        return m.group(1) == row.material_key()
+    if not text.startswith(NOTE_PREFIX) or any(f.check == STEWARD_CHECK for f in row._flagged):
+        return False  # not an audit note; or a steward check, which every such note carries with its key
+    checks = set()
+    for part in text[len(NOTE_PREFIX) :].strip().split(" | "):
+        pm = _LEGACY_PART_RE.match(part)
+        if pm is not None:
+            checks.add(pm.group(1))
+    return bool(checks) and checks == {f.check for f in row._flagged}
 
 
 # --- the pure checks -------------------------------------------------------------------------------------------------
@@ -454,6 +565,113 @@ def audit_value(
     return out
 
 
+def reading_summary(p: Any) -> dict[str, Any]:
+    """Today's extractor reading of one company's share count (``p``: ``machine.plan``'s result), as the report and
+    ``steward_check`` read it: the plan's kind and reason, and the fact's value, ADS fields, date, filing, flags and
+    note (bounded)."""
+    out: dict[str, Any] = {"kind": p.kind, "reason": p.reason, "fact": None}
+    if p.fact is not None:
+        d = _dump_fact(p.fact)
+        note = d.get("note") or ""
+        out["fact"] = _json_safe(
+            {
+                "value": d.get("value"),
+                "ads_ratio": d.get("ads_ratio"),
+                "ads_shares_per_ads": d.get("ads_shares_per_ads"),
+                "ads_ratio_status": d.get("ads_ratio_status"),
+                "event_date": d.get("event_date"),
+                "source": d.get("source"),
+                "source_ref": d.get("source_ref"),
+                "flags": list(d.get("flags") or []),
+                "note": (
+                    note
+                    if len(note) <= _EXTRACTOR_NOTE_MAX
+                    else note[: _EXTRACTOR_NOTE_MAX - 1] + "…"
+                ),
+            }
+        )
+    return out
+
+
+def _filing_text(accession: str | None, day: str | None) -> str:
+    return " ".join(x for x in (f"dated {day}" if day else None, accession) if x) or "undated"
+
+
+def steward_check(
+    steward: Mapping[str, Any],
+    reading: Mapping[str, Any],
+    *,
+    pending: Mapping[str, Any] | None = None,
+) -> tuple[str, Finding, str]:
+    """Judge one STEWARD-set share count against today's extractor reading. PURE. ``steward`` is the shown fact
+    (``shares``, ``valid_from``, ``source_ref`` and its ADS fields); ``reading`` is ``reading_summary``'s dict;
+    ``pending`` the state's newer undecided candidate (``DerivedState.pending``), if any. Returns ``(class, finding,
+    material part)`` (the module docstring): the finding is INFO for the quiet classes, NORMAL or HIGH (``DIFFERS``)
+    for the loud ones; the material part is what a steward's keep covers (the class, the reading's filing and value,
+    or its no-value reason)."""
+    shares = float(steward["shares"])
+    mine = (shares, _divisor(steward))
+    st_acc = accession_of(steward.get("source_ref"))
+    st_day = _iso(steward.get("valid_from"))
+    st_text = f"{value_text('shares_outstanding', steward)} ({_filing_text(st_acc, st_day)})"
+    fact = reading.get("fact")
+    got = fact_values("shares_outstanding", fact)
+    flags = ", ".join((fact or {}).get("flags") or ()) or "none"
+    note = (fact or {}).get("note") or ""
+    tail = f"; the extractor's flags: {flags}" + (f"; its note: {note}" if note else "")
+    if got is None:
+        why = reading.get("reason") or "a reading with no value"
+        detail = f"today's extractor reaches no value ({why}), so the steward's {st_text} is not confirmed{tail}"
+        return UNCONFIRMED, Finding(STEWARD_CHECK, NORMAL, detail), f"{UNCONFIRMED}|none|{why}"
+    r_acc = accession_of(fact.get("source_ref"))
+    r_day = _iso(fact.get("event_date"))
+    r_text = f"{value_text('shares_outstanding', fact)} ({_filing_text(r_acc, r_day)})"
+    material = f"{r_acc or r_day}|{got[0]!r}|{got[1]!r}"
+    how = _same_filing(st_acc, st_day, r_acc, r_day) or (
+        "event_date" if r_day and st_day and r_day == st_day else None
+    )
+    if how is not None:
+        if got == mine:
+            if reading.get("kind") == "auto":
+                detail = f"today's extractor reads the same {r_text} (matched by {how})"
+                return CONFIRMED, Finding(STEWARD_CHECK, INFO, detail), f"{CONFIRMED}|{material}"
+            detail = f"today's extractor reads the same {r_text} (matched by {how}) but still flags it{tail}"
+            cls = CONFIRMED_FLAGGED
+            return cls, Finding(STEWARD_CHECK, INFO, detail), f"{cls}|{material}"
+        detail = (
+            f"today's extractor reads {r_text} from the same filing (matched by {how}); the steward's value is "
+            f"{st_text}{tail}"
+        )
+        return DIFFERS, Finding(STEWARD_CHECK, HIGH, detail), f"{DIFFERS}|{material}"
+    if r_day and st_day and r_day > st_day:
+        queued = pending is not None and (
+            _same_filing(
+                accession_of(pending.get("source_ref")),
+                _iso(pending.get("event_date")),
+                r_acc,
+                r_day,
+            )
+            is not None
+        )
+        if queued:
+            detail = (
+                f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}; a candidate of "
+                "that filing awaits the steward"
+            )
+            cls = NEWER_IN_QUEUE
+            return cls, Finding(STEWARD_CHECK, INFO, detail), f"{cls}|{material}"
+        detail = (
+            f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}, and no candidate of "
+            f"that filing awaits the steward{tail}"
+        )
+        return NEWER, Finding(STEWARD_CHECK, NORMAL, detail), f"{NEWER}|{material}"
+    detail = (
+        f"the steward's cited document is newer than what today's extractor reads: the steward's {st_text}; the "
+        f"extractor's newest reading is {r_text}, so the steward's value is not confirmed{tail}"
+    )
+    return UNCONFIRMED, Finding(STEWARD_CHECK, NORMAL, detail), f"{UNCONFIRMED}|{material}"
+
+
 # --- the run (reads the database read-only and the cache) -----------------------------------------------------------
 
 
@@ -498,9 +716,17 @@ def audit(
     cache_dir: Path,
     tickers: Iterable[str] = (),
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
+    extract: Callable[..., Any] | None = None,
 ) -> AuditReport:
-    """Every share count shown on ``today`` (data tenant; ``tickers`` scopes it), audited. Read-only: the caller passes
-    a read-only connection; the cache is read through a cache-only ``RecordingClient``."""
+    """Every share count shown on ``today`` (data tenant; ``tickers`` scopes it), audited, every steward-set one
+    re-read by today's extractor (``extract``, a seam for tests; default this checkout's
+    ``extract_with_annual_fallback``). Read-only: the caller passes a read-only connection; the cache is read through
+    one cache-only ``RecordingClient``, whose ``live_fetches`` the report counts. The database reads end before the
+    extraction loop."""
+    from repositories import value_flag_repo
+
+    extract = extract or _default_extract()
+    _require_today_seam(extract)
     ids = list(repo.companies_with_platform_rows(conn))
     masters = repo.master_rows(conn, ids)
     want = {t.strip().upper() for t in tickers if t.strip()}
@@ -579,11 +805,73 @@ def audit(
         )
         rows.append(row)
     conn.rollback()
+
+    # the steward check: today's extractor over every steward-set count (no database read inside the loop)
+    started = time.monotonic()
+    for row in rows:
+        if ratifier_kind(row.ratified_by) != "steward":
+            continue
+        m = masters.get(row.security_id, {})
+        cik = str(m.get("cik") or "").strip()
+        why = None
+        if not extractable(m):
+            why = "an ETF: not extracted"
+        elif not cik.isdigit():
+            why = "no CIK"
+        else:
+            try:
+                result = extract(client, cik, values_only=True, today=today)
+                p = machine.plan(
+                    result, "shares_outstanding", cache_dir=cache_dir, cik=cik, today=today
+                )
+            except Exception as exc:  # noqa: BLE001 — each company's fault is its own row, listed
+                reason = error_reason(exc)
+                why = (
+                    reason
+                    if isinstance(exc, CacheMiss)
+                    else f"error:{type(exc).__name__} ({reason})"
+                )
+            else:
+                row.extractor = reading_summary(p)
+                st = states[row.security_id]
+                row.steward_check, finding, row.steward_key = steward_check(
+                    shown[row.security_id], row.extractor, pending=st.pending
+                )
+                row.findings.append(finding)
+        if why is not None:
+            row.steward_check = UNCHECKED
+            row.unaudited.append(f"today's extractor: {why}")
+    extract_s = time.monotonic() - started
+
+    # kept after an audit: a closed ``kept`` audit flag on the CURRENT fact whose note still covers the row
+    candidates = [r for r in rows if r.findings_loud]
+    kept_rows = value_flag_repo.kept_with_note_prefix(
+        conn, [r.fact_id for r in candidates], NOTE_PREFIX
+    )
+    conn.rollback()
+    by_fact: dict[Any, list[dict]] = {}
+    for k in kept_rows:
+        by_fact.setdefault(k["seen_fact_id"], []).append(k)
+    for r in candidates:
+        hit = next((k for k in by_fact.get(r.fact_id, []) if kept_match(r, k.get("note"))), None)
+        if hit is not None:
+            r.kept = {
+                "flag_id": str(hit["id"]),
+                "closed_at": _iso(hit["closed_at"]),
+                "closed_by": hit["closed_by"],
+                "outcome_note": hit.get("outcome_note"),
+            }
+
     counts = Counter(f.check for r in rows for f in r.findings)
     counts["values"] = len(rows)
     counts["loud_values"] = sum(r.loud for r in rows)
     counts["reviewed_values"] = sum(r.reviewed for r in rows)
     counts["unaudited_values"] = sum(bool(r.unaudited) for r in rows)
+    counts["kept_values"] = sum(r.kept is not None for r in rows)
+    counts["steward_values"] = sum(r.steward_check is not None for r in rows)
+    for cls in STEWARD_CLASSES:
+        counts[f"steward:{cls}"] = sum(r.steward_check == cls for r in rows)
+    counts["extract_ms"] = round(extract_s * 1000)
     counts["live_fetches"] = client.live_fetches
     return AuditReport(
         today=today,
@@ -613,66 +901,139 @@ def _value_text(r: AuditRow) -> str:
     return f"{r.value:,.0f}{ads_text}"
 
 
+def _reading_text(r: AuditRow) -> str:
+    """Today's extractor reading of a steward value, for the report."""
+    if r.extractor is None:
+        return "-"
+    fact = r.extractor.get("fact")
+    if fact_values("shares_outstanding", fact) is None:
+        return f"no value ({r.extractor.get('reason') or 'a reading with no value'})"
+    where = _filing_text(accession_of(fact.get("source_ref")), fact.get("event_date"))
+    return f"{value_text('shares_outstanding', fact)} ({where}; planned {r.extractor['kind']})"
+
+
+def _extractor_flags(r: AuditRow) -> str:
+    fact = (r.extractor or {}).get("fact") or {}
+    return ", ".join(fact.get("flags") or ()) or "none"
+
+
+def _found(r: AuditRow) -> str:
+    return "; ".join(f"{f.check}: {f.detail}" for f in r.findings if f.severity != INFO)
+
+
+def _table(lines: list[str], title: str, head: list[str], body: list[list[Any]]) -> None:
+    lines += [
+        "",
+        f"## {title} ({len(body)})",
+        "",
+        "| " + " | ".join(head) + " |",
+        "|" + "---|" * len(head),
+    ]
+    lines += ["| " + " | ".join(_cell(x) for x in cells) + " |" for cells in body]
+    if not body:
+        lines.append("| none" + " |" * len(head))
+
+
+# the report's totals, never listed among the findings
+_TOTALS = frozenset(
+    {
+        "values",
+        "loud_values",
+        "reviewed_values",
+        "unaudited_values",
+        "kept_values",
+        "steward_values",
+        "extract_ms",
+        "live_fetches",
+    }
+)
+
+
 def render_markdown(rep: AuditReport) -> str:
     c = rep.counts
-    totals = ("values", "loud_values", "reviewed_values", "unaudited_values", "live_fetches")
-    checks = sorted(k for k in c if k not in totals)
+    checks = sorted(k for k in c if k not in _TOTALS and not k.startswith("steward:"))
     lines = [
         f"# Verify audit: standing share counts on {rep.today.isoformat()}",
         "",
         f"- database: {rep.database}",
         f"- cache: {rep.cache_dir}",
-        f"- values audited: {c.get('values', 0):,}; LOUD: {c.get('loud_values', 0):,}; reviewed by the steward "
-        f"(structural only): {c.get('reviewed_values', 0):,}; UNAUDITED (not cached): "
-        f"{c.get('unaudited_values', 0):,}",
+        f"- values audited: {c.get('values', 0):,}; LOUD: {c.get('loud_values', 0):,}; confirmed by the extractor "
+        f"with structural findings only: {c.get('reviewed_values', 0):,}; kept after an audit: "
+        f"{c.get('kept_values', 0):,}; UNAUDITED (not cached): {c.get('unaudited_values', 0):,}",
+        f"- steward check: {c.get('steward_values', 0):,} steward-set values re-read by today's extractor in "
+        f"{c.get('extract_ms', 0) / 1000:,.1f} s: "
+        + ", ".join(f"{cls} {c.get(f'steward:{cls}', 0):,}" for cls in STEWARD_CLASSES),
         f"- single-source-auto (not loud; in the CSV): {c.get('single-source-auto', 0):,}",
         f"- live SEC fetches: {c.get('live_fetches', 0)}",
         "- findings: " + (", ".join(f"{k} {c[k]:,}" for k in checks) or "none"),
-        "",
-        f"## LOUD ({len(rep.loud)})",
-        "",
-        "| severity | ticker | value | as of | set by | findings |",
-        "|---|---|---|---|---|---|",
     ]
-    for r in rep.loud:
-        found = "; ".join(f"{f.check}: {f.detail}" for f in r.findings if f.severity != INFO)
-        lines.append(
-            "| "
-            + " | ".join(
-                _cell(x)
-                for x in (
-                    "HIGH" if r.high else "normal",
-                    r.ticker,
-                    _value_text(r),
-                    r.valid_from.isoformat(),
-                    r.ratified_by,
-                    found,
-                )
-            )
-            + " |"
-        )
-    if not rep.loud:
-        lines.append("| none | | | | | |")
-    reviewed = [r for r in rep.rows if r.reviewed]
-    lines += [
-        "",
-        f"## Reviewed by the steward; structural findings ({len(reviewed)})",
-        "",
-        "| ticker | value | as of | set by | findings |",
-        "|---|---|---|---|---|",
-    ]
-    for r in reviewed:
-        found = "; ".join(f"{f.check}: {f.detail}" for f in r.findings if f.severity != INFO)
-        lines.append(
-            "| "
-            + " | ".join(
-                _cell(x)
-                for x in (r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by, found)
-            )
-            + " |"
-        )
-    if not reviewed:
-        lines.append("| none | | | | |")
+    _table(
+        lines,
+        "LOUD",
+        ["severity", "ticker", "value", "as of", "set by", "findings"],
+        [
+            ["HIGH" if r.high else "normal", r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by,
+             _found(r)]
+            for r in rep.loud
+        ],
+    )  # fmt: skip
+    not_confirmed = sorted(
+        (r for r in rep.rows if r.steward_check in (DIFFERS, UNCONFIRMED, NEWER)),
+        key=lambda r: (STEWARD_CLASSES.index(r.steward_check or DIFFERS), r.ticker or ""),
+    )
+    _table(
+        lines,
+        "Steward values today's extractor does not confirm (each also LOUD unless kept)",
+        ["class", "ticker", "steward value", "as of", "set by", "extractor reads", "extractor flags", "kept"],
+        [
+            [r.steward_check, r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by, _reading_text(r),
+             _extractor_flags(r), "kept after an audit" if r.kept else ""]
+            for r in not_confirmed
+        ],
+    )  # fmt: skip
+    _table(
+        lines,
+        "Confirmed by the extractor, which still flags it",
+        ["ticker", "value", "as of", "set by", "extractor reads", "extractor flags"],
+        [
+            [r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by, _reading_text(r),
+             _extractor_flags(r)]
+            for r in rep.rows
+            if r.steward_check == CONFIRMED_FLAGGED
+        ],
+    )  # fmt: skip
+    _table(
+        lines,
+        "Newer filing, already in the steward's queue",
+        ["ticker", "steward value", "as of", "set by", "extractor reads", "extractor flags"],
+        [
+            [r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by, _reading_text(r),
+             _extractor_flags(r)]
+            for r in rep.rows
+            if r.steward_check == NEWER_IN_QUEUE
+        ],
+    )  # fmt: skip
+    _table(
+        lines,
+        "Confirmed by the extractor; structural findings",
+        ["ticker", "value", "as of", "set by", "findings"],
+        [
+            [r.ticker, _value_text(r), r.valid_from.isoformat(), r.ratified_by, _found(r)]
+            for r in rep.rows
+            if r.reviewed
+        ],
+    )
+    _table(
+        lines,
+        "Kept after an audit (raised again only when the value or a finding changes)",
+        ["ticker", "value", "as of", "kept by", "closed", "steward's note", "findings"],
+        [
+            [r.ticker, _value_text(r), r.valid_from.isoformat(), r.kept["closed_by"], r.kept["closed_at"],
+             r.kept["outcome_note"], _found(r)]
+            for r in rep.rows
+            if r.kept is not None
+        ],
+    )  # fmt: skip
     un = [r for r in rep.rows if r.unaudited]
     lines += ["", f"## UNAUDITED ({len(un)})", ""]
     lines += [f"- {r.ticker}: {'; '.join(r.unaudited)}" for r in un] or ["- none"]
@@ -702,9 +1063,16 @@ def render_csv(rep: AuditReport) -> str:
             "findings",
             "unaudited",
             "source_ref",
+            "steward_check",
+            "extractor_kind",
+            "extractor_value",
+            "extractor_filing",
+            "extractor_flags",
+            "kept_after_audit",
         ]
     )
     for r in rep.rows:
+        fact = (r.extractor or {}).get("fact") or {}
         w.writerow(
             [
                 r.ticker,
@@ -718,18 +1086,32 @@ def render_csv(rep: AuditReport) -> str:
                 r.ratified_by or "",
                 "yes" if r.loud else "",
                 (
-                    "high"
-                    if r.high
+                    "kept"
+                    if r.kept is not None
                     else (
-                        "normal"
-                        if r.loud
-                        else ("reviewed" if r.reviewed else ("info" if r.findings else ""))
+                        "high"
+                        if r.high
+                        else (
+                            "normal"
+                            if r.loud
+                            else ("reviewed" if r.reviewed else ("info" if r.findings else ""))
+                        )
                     )
                 ),
                 ";".join(f.check for f in r.findings),
                 " | ".join(f"{f.check}: {f.detail}" for f in r.findings),
                 "; ".join(r.unaudited),
                 r.source_ref or "",
+                r.steward_check or "",
+                (r.extractor or {}).get("kind") or "",
+                value_text("shares_outstanding", fact) if fact.get("value") is not None else "",
+                (
+                    _filing_text(accession_of(fact.get("source_ref")), fact.get("event_date"))
+                    if fact
+                    else ""
+                ),
+                ",".join(fact.get("flags") or ()),
+                (r.kept or {}).get("closed_at") or "",
             ]
         )
     return buf.getvalue()
@@ -759,6 +1141,10 @@ def to_json(rep: AuditReport) -> dict[str, Any]:
                 "high": r.high,
                 "findings": [f.__dict__ for f in r.findings],
                 "unaudited": r.unaudited,
+                "steward_check": r.steward_check,
+                "extractor": r.extractor,
+                "kept": r.kept,
+                "material_key": r.material_key() if r.findings_loud else None,
             }
             for r in rep.rows
         ],
@@ -829,11 +1215,20 @@ def apply_flags(
 
 
 __all__ = [
+    "CONFIRMED",
+    "CONFIRMED_FLAGGED",
+    "DIFFERS",
     "HIGH",
     "INFO",
+    "NEWER",
+    "NEWER_IN_QUEUE",
     "NORMAL",
     "NOTE_PREFIX",
     "STALE_DAYS",
+    "STEWARD_CHECK",
+    "STEWARD_CLASSES",
+    "UNCHECKED",
+    "UNCONFIRMED",
     "ApplyResult",
     "AuditReport",
     "AuditRow",
@@ -843,8 +1238,11 @@ __all__ = [
     "audit",
     "audit_value",
     "cover_counts",
+    "kept_match",
+    "reading_summary",
     "render_csv",
     "render_markdown",
     "statement_rows",
+    "steward_check",
     "to_json",
 ]

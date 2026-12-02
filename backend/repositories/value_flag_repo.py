@@ -244,6 +244,26 @@ def open_counts(conn: psycopg.Connection, security_ids: Iterable[UUID] | None = 
     )
 
 
+def kept_with_note_prefix(
+    conn: psycopg.Connection, fact_ids: Iterable[UUID], note_prefix: str
+) -> list[dict]:
+    """Steward side (the verify audit, ``platform_values.audit``): the share-count flags closed ``kept`` whose
+    ``seen_fact_id`` is one of ``fact_ids`` and whose note opens ``note_prefix``, never one reopened since (its
+    reopening row speaks for it), newest closed first; one statement. Names no user."""
+    ids = list(dict.fromkeys(fact_ids))
+    if not ids:
+        return []
+    return _all(
+        conn,
+        "SELECT f.id, f.security_id, f.seen_fact_id, f.note, f.closed_at, f.closed_by, f.outcome_note "
+        "FROM value_flag f WHERE f.seen_fact_id = ANY(%s) AND f.value_type = 'shares_outstanding' "
+        "AND f.closed_at IS NOT NULL AND f.outcome = 'kept' AND starts_with(f.note, %s) "
+        "AND NOT EXISTS (SELECT 1 FROM value_flag r WHERE r.reopens = f.id) "
+        "ORDER BY f.closed_at DESC, f.id DESC",
+        (ids, note_prefix),
+    )
+
+
 __all__ = [
     "any_open",
     "close",
@@ -255,6 +275,7 @@ __all__ = [
     "for_user",
     "insert",
     "is_reopened",
+    "kept_with_note_prefix",
     "lock_row",
     "mine",
     "open_counts",
