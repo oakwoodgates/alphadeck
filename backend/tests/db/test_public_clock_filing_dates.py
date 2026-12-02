@@ -8,6 +8,8 @@
 - A share count counts from its filing's acceptance (its ``filing_accepted``, or a restating version's), a version
   never counts before the one it replaced (the running max), and with every version visible the public pick is
   the record pick.
+- S25: the ADS ratio is part of a share count's statement. A version that changes only the ratio (or its status or
+  change date) never borrows the older version's filing acceptance, and never drags the older version to its own.
 - The freeze ceiling reads each as it stood at the cut.
 
 Dates: 2026-10-26 is a Monday; EDT (UTC-4). Fixed instants throughout.
@@ -16,12 +18,14 @@ Dates: 2026-10-26 is a Monday; EDT (UTC-4). Fixed instants throughout.
 from __future__ import annotations
 
 from datetime import date, datetime, time, timezone
+from decimal import Decimal
 
 from psycopg import sql
 
 from db.bitemporal import append_fact, as_of
-from db.public_clock import PUBLIC_COL, public_params, public_versions_sql
+from db.public_clock import _SAME_STATEMENT, PUBLIC_COL, public_params, public_versions_sql
 from db.session import DEFAULT_TENANT_ID
+from domain import ads
 from domain.market_time import market_tz
 
 T = DEFAULT_TENANT_ID
@@ -298,3 +302,191 @@ def test_the_freeze_ceiling_reads_a_share_count_as_it_stood_at_the_cut(db, secur
     ]  # before the restatement: ratification
     assert instants(None) == [FILED_AT, FILED_AT]
     db.commit()
+
+
+# --- S25: the ADS ratio is part of the statement ----------------------------------------------------------------
+#
+# Two versions of one share-count fact are ONE statement (one publication) only when they state the same count on
+# the same date WITH THE SAME ADS RATIO (``domain.ads.SHARE_KEYS``: the ratio as ``ads.ratio_of`` reads it, its
+# status and its change date). A version that changes only the ratio is a different statement: it counts from its
+# own filing, else from when it was written, and the version before it keeps its own filing's instant.
+
+RATIO_FIXED = datetime(2026, 9, 20, tzinfo=UTC)  # when a ratio-only version was written
+SHARES = "fact_shares_outstanding"
+
+
+def _ads_version(db, sid, *, recorded_at, accepted=None, valid_from=date(2026, 8, 3), **ads_cols):
+    """One version of one fact (the same ``source_ref``): the count fixed, the ADS columns as given."""
+    append_fact(
+        db,
+        SHARES,
+        {
+            "tenant_id": T,
+            "security_id": sid,
+            "shares": 1_000_000.0,
+            "source": "20-f-cover",
+            "source_ref": REF,
+            "ratified_by": "auto",
+            "valid_from": valid_from,
+            "recorded_at": recorded_at,
+            "filing_accession": "0000000001-26-000001" if accepted else None,
+            "filing_accepted": accepted,
+            **ads_cols,
+        },
+    )
+    db.commit()
+
+
+def _count(db, sid) -> int:
+    """The TABLE's rows for the security (not the read: the as-of read dedups)."""
+    with db.cursor() as cur:
+        cur.execute(f"SELECT count(*) AS n FROM {SHARES} WHERE security_id = %s", (sid,))
+        n = cur.fetchone()["n"]
+    db.commit()
+    return n
+
+
+def _instants(db, sid, cut: datetime | None = None) -> list[datetime]:
+    """Every version's public instant, from the one SQL the history read and the backtest export share."""
+    q = public_versions_sql(
+        SHARES,
+        where=sql.SQL("tenant_id = %(t)s AND security_id = %(s)s"),
+        ceiling=cut is not None,
+    )
+    with db.cursor() as cur:
+        cur.execute(q, {"t": T, "s": sid, **public_params(cut)})
+        out = sorted(r[PUBLIC_COL] for r in cur.fetchall())
+    db.commit()
+    return out
+
+
+def test_a_ratio_only_version_never_borrows_the_old_filings_acceptance(db, security_id):
+    """LGHL-shaped: the count and its date unchanged, the ratio read again as 32,500 (was 1) with no filing of its
+    own on file. Between the old filing and the new version's write, a history view reads the OLD ratio (the new
+    one was not public yet); after it, the new one. Nothing is hidden: both versions stay, each with its instant.
+    """
+    _ads_version(
+        db,
+        security_id,
+        recorded_at=RATIFIED,
+        accepted=FILED_AT,
+        ads_ratio=1,
+        ads_shares_per_ads=Decimal(1),
+        ads_ratio_status="known",
+    )
+    _ads_version(
+        db,
+        security_id,
+        recorded_at=RATIO_FIXED,
+        ads_ratio=32_500,
+        ads_shares_per_ads=Decimal(32_500),
+        ads_ratio_status="known",
+    )
+    assert _count(db, security_id) == 2
+
+    (mid,) = _read(db, SHARES, security_id, date(2026, 9, 15), datetime(2026, 9, 15, tzinfo=UTC))
+    assert ads.ratio_of(mid) == 1 and mid["recorded_at"] == FILED_AT
+    (late,) = _read(db, SHARES, security_id, date(2026, 10, 1), FAR)
+    assert ads.ratio_of(late) == 32_500 and late["recorded_at"] == RATIO_FIXED
+    assert _instants(db, security_id) == [FILED_AT, RATIO_FIXED]
+    # with every version visible the public pick is still the record pick (the live read is unchanged)
+    rec = _read(db, SHARES, security_id, date(2026, 10, 1), FAR, clock="record")
+    assert [r["id"] for r in rec] == [late["id"]]
+    assert _count(db, security_id) == 2  # the reads wrote nothing
+
+
+def test_a_later_filings_ratio_never_drags_the_old_version_to_its_acceptance(db, security_id):
+    """The same fact restated with a NEW ratio carrying a later filing's acceptance R: the old version keeps its
+    own acceptance A, so a view between A and R reads the old ratio (it read nothing before S25: the old version
+    took R), and from R the new one."""
+    later = datetime(2026, 9, 18, 20, 0, tzinfo=UTC)  # R, the later filing's acceptance
+    _ads_version(
+        db,
+        security_id,
+        recorded_at=RATIFIED,
+        accepted=FILED_AT,
+        ads_ratio=1,
+        ads_shares_per_ads=Decimal(1),
+        ads_ratio_status="known",
+    )
+    _ads_version(
+        db,
+        security_id,
+        recorded_at=RATIO_FIXED,
+        accepted=later,
+        ads_ratio=32_500,
+        ads_shares_per_ads=Decimal(32_500),
+        ads_ratio_status="known",
+    )
+    assert _count(db, security_id) == 2
+
+    (between,) = _read(
+        db, SHARES, security_id, date(2026, 8, 20), datetime(2026, 8, 20, tzinfo=UTC)
+    )
+    assert ads.ratio_of(between) == 1 and between["recorded_at"] == FILED_AT
+    (after,) = _read(db, SHARES, security_id, date(2026, 9, 19), datetime(2026, 9, 19, tzinfo=UTC))
+    assert ads.ratio_of(after) == 32_500 and after["recorded_at"] == later
+    assert _instants(db, security_id) == [FILED_AT, later]
+    assert _count(db, security_id) == 2
+
+
+def test_a_stated_ratio_change_date_is_its_own_statement(db, security_id):
+    """BWAY-shaped: 2 ordinary shares per ADS on the 2025-12-31 count both times, the second version adding the
+    stated change effective 2026-03-03 (``ads_ratio_changes_on``, which withholds or re-scales the cap). Written
+    later with no filing of its own, it counts from its write, not from the 20-F's acceptance."""
+    accepted = datetime(2026, 4, 15, 20, 0, tzinfo=UTC)
+    first, second = datetime(2026, 5, 1, tzinfo=UTC), datetime(2026, 11, 30, tzinfo=UTC)
+    common = {"valid_from": date(2025, 12, 31), "ads_ratio": 2, "ads_ratio_status": "known"}
+    _ads_version(db, security_id, recorded_at=first, accepted=accepted, **common)
+    _ads_version(
+        db, security_id, recorded_at=second, ads_ratio_changes_on=date(2026, 3, 3), **common
+    )
+    (mid,) = _read(db, SHARES, security_id, date(2026, 6, 1), datetime(2026, 6, 1, tzinfo=UTC))
+    assert mid["ads_ratio_changes_on"] is None and mid["recorded_at"] == accepted
+    (late,) = _read(db, SHARES, security_id, date(2026, 12, 1), FAR)
+    assert late["ads_ratio_changes_on"] == date(2026, 3, 3) and late["recorded_at"] == second
+    assert _instants(db, security_id) == [accepted, second]
+    assert _count(db, security_id) == 2
+
+
+def test_an_integer_ratio_and_its_exact_restatement_are_one_statement(db, security_id):
+    """A row stored before 0222 carries only the integer ``ads_ratio`` 5; the repair's restatement carries 5 in both
+    columns and the filing's acceptance. ``ads.ratio_of`` reads both as 5, so they stay one statement and the old
+    version counts from the filing too (the F9 rule, unchanged)."""
+    _ads_version(db, security_id, recorded_at=RATIFIED, ads_ratio=5, ads_ratio_status="known")
+    _ads_version(
+        db,
+        security_id,
+        recorded_at=datetime(2026, 10, 31, tzinfo=UTC),
+        accepted=FILED_AT,
+        ads_ratio=5,
+        ads_shares_per_ads=Decimal(5),
+        ads_ratio_status="known",
+    )
+    assert _instants(db, security_id) == [FILED_AT, FILED_AT]
+    (row,) = _read(db, SHARES, security_id, date(2026, 8, 20), datetime(2026, 8, 20, tzinfo=UTC))
+    assert row["filing_accepted"] == FILED_AT and ads.ratio_of(row) == 5
+
+
+def test_the_statement_key_covers_every_ads_column_a_cap_reads():
+    """Every column the cap reader takes off a share row (``domain.ads.SHARE_KEYS``) is in the statement key, so a
+    new ADS column cannot be left out of it silently. Pure: no database."""
+    keyed = {c for cols in _SAME_STATEMENT[SHARES] for c in cols}
+    assert set(ads.SHARE_KEYS) <= keyed
+
+
+def test_the_freeze_ceiling_reads_a_ratio_only_version_as_it_stood_at_the_cut(db, security_id):
+    _ads_version(
+        db,
+        security_id,
+        recorded_at=RATIFIED,
+        accepted=FILED_AT,
+        ads_ratio=1,
+        ads_ratio_status="known",
+    )
+    _ads_version(
+        db, security_id, recorded_at=RATIO_FIXED, ads_ratio=32_500, ads_ratio_status="known"
+    )
+    assert _instants(db, security_id, datetime(2026, 9, 1, tzinfo=UTC)) == []
+    assert _instants(db, security_id, datetime(2026, 9, 15, tzinfo=UTC)) == [FILED_AT]
+    assert _instants(db, security_id, FAR) == [FILED_AT, RATIO_FIXED]

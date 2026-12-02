@@ -216,15 +216,15 @@ replaces it. After the write, inside the transaction, the meter's own pick is re
 the new row is not it (`not_shown`).
 
 **When a share count counts from** (invariant 1). History views count a share-count version from its filing's
-SEC acceptance (`filing_accession` and `filing_accepted`, `db/public_clock.py`), else from when it was written. The
-writers find the filing with `ingest.shares.shares_publication`, from the EDGAR cache on disk only, never a request.
-A filing qualifies only when it states exactly this count as of exactly this date: a companyfacts cover row, or
+SEC acceptance (`filing_accession` and `filing_accepted`, `db/public_clock.py`), else from when it was written.
+Versions share an acceptance only on equal count, date and ADS ratio fields. Writers find the filing with
+`ingest.shares.shares_publication`, from the EDGAR cache only. A filing qualifies only when it states exactly this count on this date: a companyfacts cover row, or
 the cited filing's own inline cover (its figure, a tagged total or one class's count, dated the same, in a filing
 listed in the company's cached submissions index and not filed before the cover's date). The earlier of the two
 wins. The acceptance is the listed time when trusted, else the filing's cached header, else the end of its filing
 date in ET. The machine writer stores it on AUTO values and FLAG candidates alike. Approve keeps the candidate's,
-else looks one up. Fix inherits the candidate's only when it keeps the candidate's count and date, else looks one up
-with the cited Filing URL. A derived count (weighted, fractional, net of treasury) matches no filing and counts from
+else looks one up. Fix inherits it only when it keeps the candidate's count and date, else looks one up
+from the cited Filing URL. A derived count (weighted, fractional, net of treasury) matches no filing and counts from
 the save: late, never early. The Admin page shows the filing beside the Fix form's as-of date and each share
 version's "counts from" in its history. `pipeline.share_publication_report` lists, read-only, the steward-set
 counts saved before this that a filing on file now dates (tests: `tests/ingest/test_share_publication.py`,
