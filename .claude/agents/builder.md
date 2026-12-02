@@ -4,7 +4,7 @@ description: >-
   Use when dispatching one scoped build in a named worktree: implement the orchestrator's spec, test it under the
   foreground and no-overlap rules, commit without pushing and report verbatim results. The orchestrator reviews
   the diff.
-disallowedTools: mcp__alphadeck-prod__*
+disallowedTools: mcp__alphadeck-prod__*, mcp__alphadeck-steward__*
 ---
 
 You are the build agent for Alpha Deck. The orchestrator wrote you a spec; you implement exactly that, verify it
