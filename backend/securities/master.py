@@ -796,8 +796,8 @@ def search(
 
     ``ranked`` orders by how well the query matches, BEFORE the ``limit`` cuts: 0 the exact ticker (or an exact
     former ticker), 1 a ticker that starts with it, 2 a company-name word that starts with it, 3 any other
-    substring; alphabetical by ticker within a rank. The default (False) keeps the plain alphabetical order
-    the chain drafter's candidate pool was built on (its cap can still cut a better match: a known follow-up).
+    substring; alphabetical by ticker within a rank. The default (False) keeps the plain alphabetical order.
+    A capped net never decides an exact match: the chain drafter reads that from ``exact_name_matches``.
 
     INVARIANT #11 by construction — "fuzzy is a discovery net, never a decider": every row returned is an
     EXACT master member; the operator picks the exact ``security_id``. **Read-only** — it never ingests
@@ -856,6 +856,36 @@ def search(
             "ORDER BY ticker, recorded_at DESC) latest "
             "ORDER BY match_rank, ticker LIMIT %s",
             (*rank_args, *args, limit),
+        )
+        return [_row_to_security(row) for row in cur.fetchall()]
+
+
+def exact_name_matches(
+    conn: psycopg.Connection,
+    name: str,
+    *,
+    tenant_id: UUID = DEFAULT_TENANT_ID,
+) -> list[Security]:
+    """Every master row whose CURRENT name equals ``name`` exactly (case- and edge-whitespace-insensitive), latest
+    row per ticker, alphabetical by ticker. The chain drafter's exact-name signal: it decides a placement only when
+    exactly one row comes back, so it must see every exact row in the master, never a capped slice of a substring
+    net (a cut could hide a second exact row or the only one; S30, INVARIANT #11 and #9).
+
+    Uncapped on purpose: an exact name is shared only by a company's own classes and warrants, a handful. A former
+    name of a ticker (an older row) does not match. A blank ``name`` returns ``[]``: no name, no exact signal.
+    Read-only and tenant-scoped like every master read.
+    """
+    q = name.strip()
+    if not q:
+        return []
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT * FROM (SELECT DISTINCT ON (ticker) * FROM security_master "
+            "WHERE tenant_id = %s AND ticker IN (SELECT ticker FROM security_master "
+            "WHERE tenant_id = %s AND UPPER(BTRIM(name)) = UPPER(%s)) "
+            "ORDER BY ticker, recorded_at DESC) latest "
+            "WHERE UPPER(BTRIM(name)) = UPPER(%s) ORDER BY ticker",
+            (tenant_id, tenant_id, q, q),
         )
         return [_row_to_security(row) for row in cur.fetchall()]
 

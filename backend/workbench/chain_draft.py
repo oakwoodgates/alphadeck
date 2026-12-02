@@ -43,7 +43,8 @@ from workbench.enrichment import overlay_identity
 # WARNINGs propagate to uvicorn's root handler — visible in `docker compose logs` (#9: never strip silently).
 _log = logging.getLogger("alphadeck.workbench")
 
-# How many master rows to offer the operator when a proposed name is ambiguous (the pick list).
+# How many substring-net rows to offer the operator when a proposed name is ambiguous (the pick list). Every
+# exact-name row is offered on top of these, never cut.
 _CANDIDATE_LIMIT = 10
 
 # The fallback bucket for an EDGAR-discovered, in-master name the organizer didn't arrange into a segment. The
@@ -298,19 +299,23 @@ def _resolve_one(
     ticker = (p.ticker or "").strip().upper()
     name = p.name.strip()
 
-    # The substring net by name — also the candidate pool when nothing resolves uniquely.
-    candidates = master.search(
-        conn, name, tenant_id=tenant_id, limit=_CANDIDATE_LIMIT, ranked=False
-    )
-
     # Two independent EXACT, UNIQUE signals. `ids_for_tickers` is an exact lookup (one row per ticker), so a
     # ticker hit is unique by construction; a name hit is unique only if exactly one master name equals it
-    # (two rows sharing it — e.g. a dual-class pair — is NOT unique, so by_name stays None → the pick).
+    # (two rows sharing it — e.g. a dual-class pair — is NOT unique, so by_name stays None → the pick). The
+    # exact-name rows come from their OWN uncapped query, never from the capped substring net below: a cut
+    # there could hide the only exact row, or a second one that makes the name non-unique (S30, #11 / #9).
     by_ticker = (
         master.ids_for_tickers(conn, [ticker], tenant_id=tenant_id).get(ticker) if ticker else None
     )
-    name_exact = [c for c in candidates if (c.name or "").strip().upper() == name.upper()]
+    name_exact = master.exact_name_matches(conn, name, tenant_id=tenant_id)
     by_name = name_exact[0].id if len(name_exact) == 1 else None
+
+    # The pick list when nothing resolves uniquely: every exact-name row first, then the RANKED substring net
+    # (exact ticker, ticker prefix, name-word prefix, other substring), deduped. It orders, never decides — the
+    # operator picks; only the two exact signals above ever place a name.
+    net = master.search(conn, name, tenant_id=tenant_id, limit=_CANDIDATE_LIMIT, ranked=True)
+    exact_ids = {c.id for c in name_exact}
+    candidates = [*name_exact, *(c for c in net if c.id not in exact_ids)]
 
     # A ticker/name CONTRADICTION (both resolve, to DIFFERENT rows) is not a confident match — choosing one
     # would be a judgment call (we can't know which the model meant) — so it goes to the operator's pick,

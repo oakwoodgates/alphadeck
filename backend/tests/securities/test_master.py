@@ -210,12 +210,56 @@ def test_ranked_search_keeps_latest_row_and_literal_wildcards(db):
     assert [h.ticker for h in master.search(db, "a_b", ranked=True)] == ["AB"]
 
 
-def test_unranked_search_order_is_unchanged_for_the_chain_drafter(db):
-    """The default (what chain_draft passes) stays alphabetical by ticker: the exact ticker is not promoted."""
+def test_unranked_search_order_stays_alphabetical(db):
+    """The default stays alphabetical by ticker: the exact ticker is not promoted."""
     _seed_spir(db)
     got = [s.ticker for s in master.search(db, "spir", limit=50)]
     assert got == sorted(got)
     assert got.index("SPIR") > got.index("INSP")
+
+
+# --- exact_name_matches: the chain drafter's exact-name signal (uncapped, never a slice of the net; S30) ---
+
+
+def test_exact_name_matches_every_row_case_and_edge_whitespace_insensitive(db):
+    """Every row whose name equals the query exactly, alphabetical by ticker, however many substring neighbors
+    sort ahead of it; a longer name containing the query is not exact."""
+    _seed_spir(db)  # eleven substring neighbors of "spir"
+    a = _insert(db, ticker="SPIRB", name="  spire global inc. ")
+    b = _insert(db, ticker="SPIR2", name="Spire Global Inc.")
+    _insert(db, ticker="SPGH", name="Spire Global Inc. Holdings")
+    got = master.exact_name_matches(db, " Spire Global Inc.")
+    assert [s.ticker for s in got] == ["SPIR", "SPIR2", "SPIRB"]
+    assert {a, b} <= {s.id for s in got}
+
+
+def test_exact_name_matches_reads_the_current_name_only(db):
+    """A ticker's former name (an older row) is not an exact match; its current name is."""
+    _insert(
+        db,
+        ticker="OKLO",
+        name="Old Name Corp",
+        recorded_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    oklo = _insert(
+        db, ticker="OKLO", name="Oklo Inc.", recorded_at=datetime(2026, 6, 1, tzinfo=timezone.utc)
+    )
+    assert master.exact_name_matches(db, "Old Name Corp") == []
+    assert [s.id for s in master.exact_name_matches(db, "oklo inc.")] == [oklo]
+
+
+def test_exact_name_matches_blank_and_tenant_scoped(db):
+    """A blank name has no exact signal (a nameless row never matches it); another tenant's master is not read."""
+    _insert(db, ticker="XNUL", name=None)
+    _insert(db, ticker="XEMP", name="")
+    _insert(db, ticker="OKLO", name="Oklo Inc.")
+    assert master.exact_name_matches(db, "") == []
+    assert master.exact_name_matches(db, "   ") == []
+    assert master.exact_name_matches(db, "Oklo Inc.", tenant_id=uuid.uuid4()) == []
+    assert master.exact_name_matches(db, "Oklo Inc. ") != []
+    assert (
+        master.exact_name_matches(db, "% Inc.") == []
+    )  # a LIKE wildcard is a literal character here
 
 
 # --- ids_for_ciks: the EDGAR-first discovery resolution (CIK -> security id, the cleanest #11) ---
