@@ -385,6 +385,7 @@ INSIDER_TXN_COLUMNS: tuple[str, ...] = (
     "ownership_nature",
     "txn_footnotes",
     "filing_natures",
+    "issuer_trading_symbol",
 )
 
 
@@ -2206,6 +2207,8 @@ def emitted_row(
             "ownership_nature": row.get("ownership_nature"),
             "txn_footnotes": row.get("txn_footnotes"),
             "filing_natures": row.get("filing_natures"),
+            # the filing's issuerTradingSymbol (0224) — absent on a 4/A record stored before it (-> None)
+            "issuer_trading_symbol": row.get("issuer_trading_symbol"),
         }
     )
     out[AMENDS_ACCESSION] = original

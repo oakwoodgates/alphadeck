@@ -1289,6 +1289,7 @@ def ticker_lookup_price_window(
     annotated = annotate_sma(warmup)
     window_bars = [b for b in annotated if b["d"] >= floor]
     day_lows = {b["d"]: b["low"] for b in warmup if b.get("low") is not None}
+    day_highs = {b["d"]: b["high"] for b in warmup if b.get("high") is not None}
     price_scale = tape_scale(pit.split_events(security_id), through=asof)
     effective_known_at = known_at or db_now(conn)
     buys = episode_insider_buys(
@@ -1302,6 +1303,7 @@ def ticker_lookup_price_window(
         clock=clock,
         day_lows=day_lows,
         price_scale=price_scale,
+        day_highs=day_highs,
     )
     sells = episode_insider_sells(
         conn,

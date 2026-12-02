@@ -15,6 +15,10 @@ display tape, ``signals/display/insider_flow.py``, which shows sells unscreened;
   pre-Dec-2022 norm) is KEPT: absence must never assert "planned" *or* "discretionary", and on the
   risk side keeping unknowns errs cautious (a louder counter-case). This is the first reader of the
   tri-state flag migration 0022 captured; the BUY detector still does not read it.
+- **Non-common securities** (a sale of the issuer's preferred, notes, warrants or rights, named so by the
+  row's own ``security_title``: ``domain.insider_instrument``, rule ``2026-12-insider-non-common-and-above-high``)
+  are not supply of the common line: screened out, named in the label and detail only when present. A NULL
+  title is kept. The SAME predicate the buy side and the display flow read (one shared domain module).
 - **Issuer self-filings** (the company transacting its own stock — buyback/treasury/ADR mechanics)
   are never personal insider supply; same identity screen as the buy side.
 - **Foreign/ordinary rows mis-filed on an ADR's tape** (a dual-listed issuer's home-market ordinary
@@ -67,6 +71,7 @@ from uuid import UUID
 from domain.config import DEFAULT_CONFIG, CallConfig
 from domain.enums import Kind, Role
 from domain.insider_holds import filing_night_clause, held_detail, is_filing_night
+from domain.insider_instrument import OTHER_SECURITY, is_other_security, other_security_label
 from domain.insider_internal_transfers import is_internal_transfer, screened_label
 from domain.insider_joint_reports import JOINT_REPORTERS, joint_accessions, joint_labels, roles_of
 from domain.market_time import view_day
@@ -90,6 +95,9 @@ _SELF = "self"  # the issuer filing on itself — never personal insider supply
 _BELOW_LOW = "below_low"  # below the day's tape — a discounted secondary, a different risk family
 _IMPLAUSIBLE = "implausible"  # physically-impossible $ — bad source data (#3)
 _FOREIGN = "foreign"  # a home-market ordinary line mis-filed on the ADR's tape — the wrong instrument (S2c)
+# a sale of a NON-COMMON security of the issuer (preferred, notes, warrants, rights) by its own title
+# (domain.insider_instrument) — not supply of the common line. Its wire value is the bucket verbatim.
+_OTHER = OTHER_SECURITY
 # a sale matched to a buy between LINKED filers (domain.insider_internal_transfers, tagged in the read) — an
 # internal transfer, never insider supply. Its wire value is the bucket verbatim.
 _TRANSFER = "internal_transfer"
@@ -101,7 +109,7 @@ _TRANSFER = "internal_transfer"
 # in ``InsiderSellOut.character``'s Literal — so a new bucket added WITHOUT its wire-map entry + Literal
 # value fails THAT test loudly, never as a runtime response-validation 500 on ``/scoreboard/price-window``.
 SELL_SCREEN_BUCKETS: frozenset[str] = frozenset(
-    {_KEPT, _PLANNED, _SELF, _BELOW_LOW, _IMPLAUSIBLE, _FOREIGN, _TRANSFER}
+    {_KEPT, _PLANNED, _SELF, _BELOW_LOW, _IMPLAUSIBLE, _FOREIGN, _OTHER, _TRANSFER}
 )
 
 
@@ -173,7 +181,8 @@ def _screen(
     price_scale: Callable[[date], float] | None = None,
 ) -> str:
     """Which bucket does this code-S row land in? Ordered most-structural first (implausible data, then
-    the wrong-INSTRUMENT foreign line, then identity — the issuer itself, then a transfer to a linked filer —
+    the wrong-INSTRUMENT foreign line, then a non-common security by its own title, then identity — the
+    issuer itself, then a transfer to a linked filer —
     then price, then the plan flag) so a row tripping
     several screens has ONE deterministic attribution. Absent price context only disables the below-low
     screen — a sale with no day low is KEPT (recall-safe, #9: we cannot prove it was off-market). Note the
@@ -185,6 +194,8 @@ def _screen(
         return _IMPLAUSIBLE
     if _is_foreign_ordinary(txn):  # S2c: a home-market ordinary sale mis-filed on the ADR's tape
         return _FOREIGN
+    if is_other_security(txn):  # preferred / notes / warrants / rights by the row's own title
+        return _OTHER
     if _is_issuer_self(txn, issuer_name):
         return _SELF
     if is_internal_transfer(
@@ -321,6 +332,7 @@ def score(
     implausible_w = [t for t in buckets[_IMPLAUSIBLE] if _in_window(t)]
     foreign_w = [t for t in buckets[_FOREIGN] if _in_window(t)]
     transfer_w = [t for t in buckets[_TRANSFER] if _in_window(t)]
+    other_w = [t for t in buckets[_OTHER] if _in_window(t)]
     unknown_plan = [t for t in cluster if t.get("aff_10b5_1") is None]
 
     label = (
@@ -341,6 +353,11 @@ def score(
     transfers = screened_label(transfer_w)  # sales to a linked filer, set aside (named, #6)
     if transfers:
         label += f"; {transfers}"
+    other = other_security_label(
+        other_w
+    )  # non-common securities, screened (named, #6; only when present)
+    if other:
+        label += f"; {other}"
     joint = joint_labels(cluster)  # trades several persons reported, counted once (named, #6)
     if joint:
         label += f"; counted once: {'; '.join(joint)}"
@@ -367,6 +384,11 @@ def score(
     if joint:  # only when present — a card without a joint report keeps its exact detail (no churn)
         detail["joint_reports_counted_once"] = sum(1 for t in cluster if t.get(JOINT_REPORTERS))
         detail["joint_reporters"] = joint
+    if other_w:  # only when present — a card without one keeps its exact detail (no churn)
+        detail["other_security_screened"] = len(other_w)
+        detail["other_security_screened_usd"] = round(
+            float(sum(float(t.get("usd") or 0) for t in other_w)), 2
+        )
     if transfer_w:  # likewise only when present — a card without a transfer keeps its exact detail
         detail["internal_transfer_screened"] = len(transfer_w)
         detail["internal_transfer_screened_usd"] = round(

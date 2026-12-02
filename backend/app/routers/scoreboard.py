@@ -604,6 +604,8 @@ def get_price_window(
         # The offer-price insider screen needs the EOD low on each trade date — built from the SAME asof-capped
         # price view (no lookahead); an absent low keeps the buy (recall-safe, #9).
         day_lows = {b["d"]: b["low"] for b in warmup if b.get("low") is not None}
+        # ...and the EOD high, for the mirror screen above the day's high (an absent high keeps the buy, #9)
+        day_highs = {b["d"]: b["high"] for b in warmup if b.get("high") is not None}
         # S2 — the bars above are the stored tape on the split list's scale (read as of the reader's
         # ``known_at``, the scorer's axis) and a Form 4 price is as traded: the screens put it on the tape's
         # scale with the splits the store held at that same instant (``domain.splits.tape_scale``) — the call's
@@ -626,6 +628,7 @@ def get_price_window(
             clock=clock,
             day_lows=day_lows,
             price_scale=price_scale,
+            day_highs=day_highs,
         )
         corp_events = episode_corporate_events(
             conn,

@@ -177,6 +177,22 @@ and the replay mirror alike, in this order: 4/A resolution, held rows, joint rep
 `pipeline.repair_insider_ownership` and `pipeline.repair_insider_filer_text` append the 0054 and 0055 evidence
 to stored rows from cached filings; a row whose filing is not cached stays bare and never merges or screens.
 
+**Which security a row trades.** The ingest stores every Form 4 of a CIK under each ingested security of that CIK,
+so a filing about another instrument of the issuer lands on the member's tape. Two filing fields say which:
+
+- `security_title` (per transaction, 0041). A title that positively names a non-common security (preferred,
+  notes, debentures, bonds, warrants, rights, warrant-bearing units) is set aside by the insider detectors, the
+  display flow and the Scoreboard chart (`domain/insider_instrument.py`, rule
+  `2026-12-insider-non-common-and-above-high`). The row stays stored; a NULL or ambiguous title is kept.
+- `issuer_trading_symbol` (per filing, 0224): the `<issuerTradingSymbol>` the filer named, recorded verbatim. No
+  reader screens on it.
+
+`pipeline.repair_insider_trading_symbol` fills both onto stored rows from cached filings (NULL-only, append-only
+versions, dry run by default). Its dry run also reports, read-only, every stored symbol that differs from the
+member's current ticker, grouped by (filing symbol, member ticker) with row and filing counts, and the rows the
+title screen sets aside. A renamed company's old ticker and a different listed line look alike in that report;
+it is the measurement for deciding whether a filing-ticker screen is worth building.
+
 ## 8-K items
 
 `fact_corporate_event` (migration 0038) holds one row per member 8-K: form, the SEC item codes (`items`),
@@ -272,7 +288,7 @@ out of the replay mirror (`db.bitemporal.DISPLAY_ONLY_FACT_TABLES`), and its fai
 | 4/A panel: apply, keep, add, link, undo-pick, revoke (`/admin/insider-amendments/...`) | Steward | `require_super_admin` on the router; `tests/app/test_auth_gate.py`, `tests/app/test_admin_insider_amendments_api.py` |
 | Held rows: approve, dismiss, revoke (`/admin/insider-holds/...`) | Steward | `require_super_admin`; `tests/app/test_admin_insider_holds_api.py` |
 | Split list review (`/admin/splits/...`) | Steward | `require_super_admin`; `tests/app/test_auth_gate.py` |
-| `relink_amendments`, `rederive_amendment_matches`, `repair_insider_ownership`, `repair_insider_filer_text`, `backfill_aff10b5_1`, `backfill_splits` (all `pipeline.`) | Operator | Dry run by default; the call-of-record or repair lock; the `data-repair` skill |
+| `relink_amendments`, `rederive_amendment_matches`, `repair_insider_ownership`, `repair_insider_filer_text`, `repair_insider_trading_symbol`, `backfill_aff10b5_1`, `backfill_splits` (all `pipeline.`) | Operator | Dry run by default; the call-of-record or repair lock; the `data-repair` skill |
 
 ## Settings
 

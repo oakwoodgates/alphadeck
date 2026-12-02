@@ -1965,7 +1965,11 @@ class InsiderBuyOut(BaseModel):
     didn't count (#6). The chart's non-set-aside dots reconcile with the panel's net-flow.
     ``internal_transfer`` = a buy matched to a sale between LINKED filers (``domain.insider_internal_transfers``
     — James Kim's AMKR shares moved to his children's partnership): set aside like the call sets it aside;
-    ``transfer_with`` names the counterparties.
+    ``transfer_with`` names the counterparties. ``other_security`` = the row's own title names a non-common
+    security of the issuer (preferred, notes, warrants, rights; ``domain.insider_instrument``) and
+    ``above_high`` = priced more than the dial above the day's own high: both set aside, as the call sets them
+    aside. ``foreign_ordinary`` = a home-market ordinary line on a US ADR's tape: labeled, still counted in the
+    panel's flow (the call screens it), like ``self_filing``.
 
     ``private_passage`` / ``private_counterparty`` — a buy the filer's OWN footnote says was a private purchase
     (``domain.insider_private_purchases``: a deterministic phrase list, the passage located verbatim — never a
@@ -1988,7 +1992,14 @@ class InsiderBuyOut(BaseModel):
         date  # recorded_at::date — our ingest time; the second "ingested" line when it differs
     )
     character: Literal[
-        "open_market", "self_filing", "primary_market", "implausible", "internal_transfer"
+        "open_market",
+        "self_filing",
+        "primary_market",
+        "implausible",
+        "internal_transfer",
+        "foreign_ordinary",
+        "other_security",
+        "above_high",
     ]
     transfer_with: list[str] | None = None  # the counterparties of an internal transfer; else None
     private_passage: str | None = (
@@ -2021,7 +2032,8 @@ class InsiderSellOut(BaseModel):
 
     ``internal_transfer`` = a sale matched to a buy between LINKED filers (``domain.insider_internal_transfers``
     — a transfer within the filer group, never insider supply), screened like the call screens it;
-    ``transfer_with`` names the counterparties (``None`` on every other sale).
+    ``transfer_with`` names the counterparties (``None`` on every other sale). ``other_security`` = the row's
+    own title names a non-common security of the issuer (preferred, notes, warrants, rights), screened.
     """
 
     d: date
@@ -2039,6 +2051,7 @@ class InsiderSellOut(BaseModel):
         "below_low",
         "implausible",
         "foreign_ordinary",
+        "other_security",
         "internal_transfer",
     ]
     transfer_with: list[str] | None = None  # the counterparties of an internal transfer; else None
