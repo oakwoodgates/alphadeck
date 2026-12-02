@@ -257,16 +257,18 @@ audit's `--apply`. Flags and exit codes: `--help`.
   `MOVED`, `UNCHANGED` and `UNCOMPARABLE` (not cached, no CIK, an error, or missing from one snapshot). Equal code
   hashes print a warning. It writes `.md`, `.csv` (every row) and `.json`.
 - **`audit`** re-reads every share count shown today against its own filing and companyfacts in the cache and
-  lists what rule zero names: an ADS ratio of 1 the filing does not prove (high when the evidence has a fraction
-  word, a sentence that changes the depositary ratio, another parenthesized number, or only a table row), an OTC
-  ADR's shape at 1:1, the first count of a multi-class cover (not when it is the others' total), an unweighted
-  class sum, a 20-F or 40-F count with no companyfacts statement count of its date (or one that disagrees beyond its
-  rounding), a count the cover does not print (never on a steward's correction), an 18-month-old value, and a V1
-  value with nothing behind it. A periodic AUTO from the cover tag alone is counted, not loud. A steward-set value
-  whose only findings are structural is listed apart as reviewed, not loud. A value whose documents are not cached
-  is listed unaudited. `--apply --as <steward>` (the operator's, after a backup) raises one
-  flag per loud value as that steward, note opening `Audit:`; no allowance, no Slack message, no value changed
-  (invariant 10). It refuses in the nightly window and during a pass, and skips a value with an open flag.
+  lists what rule zero names: an unproven ADS ratio of 1, an OTC ADR's shape, one class of several or an unweighted
+  class sum, an annual count no statement confirms, a count the cover does not print, an 18-month-old value and an
+  unbacked V1 value (each check: `platform_values/audit.py`). A cover-tag-only AUTO is counted, not loud; a value
+  whose documents are not cached is listed unaudited.
+- **The steward check** re-reads every steward-set count with this checkout's extractor, as `snapshot` does, and
+  matches it as `compare` does (exact count and ADS divisor). LOUD: `DIFFERS` (HIGH), `UNCONFIRMED` (no value, or
+  the steward's document is newer) and `NEWER` (no candidate waits). Listed: `CONFIRMED-FLAGGED`,
+  `NEWER-IN-QUEUE`. Quiet: `CONFIRMED`. `UNCHECKED` is unaudited. Structural findings are quiet only when confirmed.
+- **`--apply --as <steward>`** (the operator's, after a backup) raises one flag per loud value as that steward, note
+  opening `Audit: [key <hex>]`; no allowance, no Slack message, no value changed (invariant 10). It refuses in the
+  nightly window and during a pass, and skips a value with an open flag, or one kept after an audit flag on its
+  current fact whose key is unchanged.
 
 Both checkouts run as one-off containers of the dev image on the dev network, with the checkout's `backend` mounted
 read-only over `/app`, the dev database URL and the dev appdata volume read-only (the EDGAR cache, refreshed from
@@ -274,7 +276,8 @@ prod by the `dev-stack` skill). The baseline is a checkout of `main` that has th
 carry it too (a branch without the `today=` seam on `extract_with_annual_fallback` fails at start). A discovery
 change still re-scores recall (`recall-rescore`).
 
-Tests: `tests/platform_values/test_verify_classify.py`, `test_verify_snapshot.py`, `test_verify_audit.py`.
+Tests: `tests/platform_values/test_verify_classify.py`, `test_verify_snapshot.py`, `test_verify_audit.py`,
+`test_verify_audit_steward.py`.
 
 ## Settings and the kill switch
 

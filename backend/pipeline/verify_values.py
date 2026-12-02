@@ -12,10 +12,12 @@
 - ``compare`` reads two snapshots of the same ``--today`` (else it refuses, exit 2) and the steward's answer key
   (read-only), and writes ``<out>.md``, ``<out>.csv`` (every row with its class) and ``<out>.json``; it prints the
   Markdown. Exit 3 when the LOUD table has a row.
-- ``audit`` checks every standing share count against its own filing and companyfacts from the cache; report only by
-  default (exit 3 when a value is LOUD). ``--apply --as <steward email>`` raises one flag per LOUD value as that
-  steward (no allowance, no Slack), skips a value with an open flag, refuses inside the nightly window and while a
-  pass runs (exit 75), and changes no value.
+- ``audit`` checks every standing share count against its own filing and companyfacts from the cache, and re-reads
+  every steward-set one with THIS checkout's extractor (cache only: exit 1 if a request was made) to judge it
+  against the steward's value; report only by default (exit 3 when a value is LOUD). ``--apply --as <steward
+  email>`` raises one flag per LOUD value as that steward (no allowance, no Slack), skips a value with an open flag
+  and one the steward kept after an earlier audit flag (unless the value or a finding changed since), refuses inside
+  the nightly window and while a pass runs (exit 75), and changes no value.
 
 THE DATABASE is ``DATABASE_URL`` (``db/session.py`` defaults to PROD when it is unset): run it in a one-off container
 of the dev image on the dev network, with the dev database URL (the doc's recipe). Every report names the database
@@ -212,6 +214,9 @@ def run_audit(
     conn = _read_only(connect_fn)
     try:
         rep = audit_mod.audit(conn, today=day, cache_dir=cache, tickers=tickers)
+    except verify.VerifyRefused as e:
+        echo(f"{NAME}: REFUSED: {e}; nothing written (exit {EXIT_FAILED})")
+        return EXIT_FAILED
     finally:
         conn.close()
     md = audit_mod.render_markdown(rep)
@@ -248,7 +253,8 @@ def run_audit(
     )
     echo(
         f"{NAME}: APPLY as {as_email}: {len(res.raised):,} flags raised · {len(res.skipped_open):,} skipped (an "
-        f"open flag already) · {len(res.skipped_changed):,} skipped (the value changed since the audit read it)"
+        f"open flag already) · {len(res.skipped_changed):,} skipped (the value changed since the audit read it) · "
+        f"{rep.counts.get('kept_values', 0):,} kept after an audit (not raised again)"
     )
     if res.skipped_changed:
         echo(f"{NAME}: changed since the read: {', '.join(res.skipped_changed)}")

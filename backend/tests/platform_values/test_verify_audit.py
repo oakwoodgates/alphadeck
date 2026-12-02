@@ -26,6 +26,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from domain.market_time import market_today
+from domain.platform_values import ratifier_kind
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from ingest.edgar import annual_shares as ann
@@ -438,17 +439,26 @@ def test_value_not_in_passage_is_never_raised_on_a_steward_correction():
     assert "value-not-in-passage" in got
 
 
-def test_a_steward_value_with_only_structural_findings_is_reviewed_not_loud():
-    def rated(by: str, *findings: tuple[str, str]) -> au.AuditRow:
-        r = _row(5, ratified_by=by, ticker=f"T{len(findings)}{by[:2].upper()}")
+def test_a_steward_value_with_only_structural_findings_is_quiet_only_when_the_extractor_confirms_it():
+    """Structural findings on a steward value are quiet only under a confirming steward check (CONFIRMED,
+    CONFIRMED-FLAGGED, or a newer filing already in the queue); an unconfirmed or unchecked steward value keeps them
+    loud (the steward check itself: ``test_verify_audit_steward.py``)."""
+
+    def rated(by: str, *findings: tuple[str, str], check: str | None = au.CONFIRMED) -> au.AuditRow:
+        r = _row(5, ratified_by=by, ticker=f"T{len(findings)}{by[:2].upper()}{check or ''}")
         r.findings = [au.Finding(c, sev, "x") for c, sev in findings]
+        r.steward_check = check if ratifier_kind(by) == "steward" else None
         return r
 
     s = "steward@example.test"
-    structural = rated(
-        s, ("class-sum-unweighted", au.NORMAL), ("no-statement-crosscheck", au.NORMAL)
-    )
+    pair = (("class-sum-unweighted", au.NORMAL), ("no-statement-crosscheck", au.NORMAL))
+    structural = rated(s, *pair)
     assert structural.reviewed and not structural.loud
+    for quiet in (au.CONFIRMED_FLAGGED, au.NEWER_IN_QUEUE):
+        assert rated(s, *pair, check=quiet).reviewed
+    for loud in (au.UNCHECKED, None):  # never confirmed: the structural findings stay loud
+        r = rated(s, *pair, check=loud)
+        assert r.loud and not r.reviewed
     assert rated(s, ("class-sum-unweighted", au.NORMAL), ("stale-18m", au.NORMAL)).loud
     assert rated(s, ("first-of-multi-class", au.NORMAL), ("ads-one-unproven", au.HIGH)).loud
     assert rated(s, ("statement-disagrees", au.NORMAL)).loud  # not structural
@@ -459,6 +469,6 @@ def test_a_steward_value_with_only_structural_findings_is_reviewed_not_loud():
         today=date(2026, 7, 23), rows=[structural, machine], database="d", cache_dir="c"
     )
     md = au.render_markdown(rep)
-    assert "## LOUD (1)" in md and "## Reviewed by the steward; structural findings (1)" in md
-    reviewed_table = md.split("## Reviewed by the steward")[1].split("## UNAUDITED")[0]
+    assert "## LOUD (1)" in md and "## Confirmed by the extractor; structural findings (1)" in md
+    reviewed_table = md.split("## Confirmed by the extractor; structural")[1].split("## Kept")[0]
     assert structural.ticker in reviewed_table and machine.ticker not in reviewed_table
