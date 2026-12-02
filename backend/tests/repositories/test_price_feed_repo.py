@@ -373,3 +373,60 @@ def test_every_repair_that_writes_moves_the_companys_change_stamp(db):
     assert None not in seen[1:] and seen[1:] == sorted(
         set(seen[1:])
     )  # every write drew a later seq
+
+
+def test_concurrent_revoke_serializes_without_unique_violation(db):
+    """Two concurrent revokes on the same ack serialize via ``_lock_master``: one commits and the other
+    cleanly raises ``LookupError`` (never ``UniqueViolation``), leaving exactly 2 rows."""
+    import threading
+
+    from db.session import connect
+
+    sid = uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, name, valid_from) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (sid, DEFAULT_TENANT_ID, "TST1", "SYNTHETIC TEST ONE", "2026-01-01"),
+        )
+    db.commit()
+
+    ack, created = repo.acknowledge(db, sid, reason="keep unpriced", basis="operator:acknowledge")
+    db.commit()
+    assert created is True
+
+    barrier = threading.Barrier(2)
+    results: list[object] = []
+    lock = threading.Lock()
+
+    def worker() -> None:
+        conn = connect()
+        try:
+            barrier.wait(timeout=10)
+            rv = repo.revoke(conn, ack.id, reason="revoked", basis="operator:revoke")
+            conn.commit()
+            with lock:
+                results.append(rv)
+        except Exception as exc:  # noqa: BLE001 — asserting exact exception class below
+            conn.rollback()
+            with lock:
+                results.append(exc)
+        finally:
+            conn.close()
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=15)
+        assert not t.is_alive()
+
+    assert len(results) == 2
+    succeeded = [r for r in results if isinstance(r, repo.PriceFeedAck)]
+    failed = [r for r in results if isinstance(r, Exception)]
+    assert (
+        len(succeeded) == 1 and succeeded[0].action == "revoke" and succeeded[0].revokes == ack.id
+    )
+    assert len(failed) == 1 and isinstance(failed[0], LookupError)
+    db.rollback()
+    assert _count(db, "price_feed_ack") == 2

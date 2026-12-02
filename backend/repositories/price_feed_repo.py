@@ -405,6 +405,16 @@ def revoke(
         raise ValueError(f"action must be one of {ACK_DECISIONS}, got {action!r}")
     if not reason.strip() or not basis.strip():
         raise ValueError("a revoke needs a reason and a basis")
+    what = "acknowledgment" if action == ACK_ACKNOWLEDGE else "feed-limitation mark"
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT security_id FROM price_feed_ack WHERE id = %s AND action = %s",
+            (ack_id, action),
+        )
+        found = cur.fetchone()
+    if found is None:
+        raise LookupError(f"no active {what} with id {ack_id}")
+    _lock_master(conn, found["security_id"])
     with conn.cursor() as cur:
         cur.execute(
             f"""INSERT INTO price_feed_ack
@@ -417,7 +427,6 @@ def revoke(
         )
         row = cur.fetchone()
     if row is None:
-        what = "acknowledgment" if action == ACK_ACKNOWLEDGE else "feed-limitation mark"
         raise LookupError(f"no active {what} with id {ack_id}")
     mark_changed(conn, [row["security_id"]])  # the company's change stamp (dashboards)
     return PriceFeedAck(**row)

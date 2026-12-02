@@ -346,6 +346,63 @@ def test_dismiss_hides_the_card_behind_the_dismissed_filter_and_undo_brings_it_b
     assert _dismissals(db) == 2
 
 
+def test_undo_jump_dismissal_writes_nothing_when_jump_is_no_longer_listed(client, db, monkeypatch):
+    """Undoing a jump dismissal whose jump aged out or is now covered by a listed split returns 404 and
+    appends NO row to ``split_jump_dismissal`` (moving the clock back still allows a clean 200 undo).
+    """
+    from tests import split_s5_fixtures as s5
+
+    sid = _company(db, "TSTJ", None, "Test Jump Corp")
+    bars = [
+        (date(2026, 8, 21), 0.50, 1_000_000),
+        (date(2026, 8, 24), 4.00, 250_000),
+        (date(2026, 8, 25), 3.90, 220_000),
+        (date(2026, 8, 26), 3.80, 210_000),
+        (date(2026, 8, 27), 3.70, 200_000),
+        (date(2026, 8, 28), 3.60, 190_000),
+    ]
+    with db.cursor() as cur:
+        for d, close, volume in bars:
+            cur.execute(
+                "INSERT INTO fact_price_eod (tenant_id, security_id, d, close, volume, valid_from, recorded_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (DEFAULT_TENANT_ID, sid, d, close, volume, d, _served(d)),
+            )
+    db.commit()
+    s5.seed_thesis(db, [("TSTJ", sid)])
+
+    today = [date(2026, 8, 28)]
+    monkeypatch.setattr(admin_splits, "market_today", lambda: today[0])
+
+    r = client.post(f"{BASE}/jumps/{sid}/2026-08-24/dismiss", json={"reason": "real move"})
+    assert r.status_code == 200, r.text
+    dismissal_id = r.json()["dismissal_id"]
+    assert _dismissals(db) == 1
+
+    # Aged out (> 30 days later): undo must return 404 and write nothing
+    today[0] = date(2026, 10, 15)
+    aged = client.post(f"{BASE}/jumps/dismissals/{dismissal_id}/undo")
+    assert aged.status_code == 404
+    assert _dismissals(db) == 1
+
+    # Moving market_today back: the dismissal is still standing and undoes cleanly with 200
+    today[0] = date(2026, 8, 28)
+    undone = client.post(f"{BASE}/jumps/dismissals/{dismissal_id}/undo")
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["dismissal_id"] is None
+    assert _dismissals(db) == 2
+
+    # Covered by a newly listed split: undo must return 404 and write nothing
+    r2 = client.post(f"{BASE}/jumps/{sid}/2026-08-24/dismiss", json={"reason": "real move again"})
+    assert r2.status_code == 200, r2.text
+    dismissal_id_2 = r2.json()["dismissal_id"]
+    assert _dismissals(db) == 3
+    _listed(db, sid, date(2026, 8, 24), 8, 1)
+    covered = client.post(f"{BASE}/jumps/dismissals/{dismissal_id_2}/undo")
+    assert covered.status_code == 404
+    assert _dismissals(db) == 3
+
+
 def test_a_dismissal_never_reaches_the_split_night_hold():
     """STRUCTURAL: the split-night hold (the signal and its pure rules) never names the dismissal log or its
     repository — the card's Dismiss is display, never a call input."""

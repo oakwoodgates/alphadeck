@@ -553,6 +553,26 @@ def _master_symbols(
         return {r["id"]: (r["ticker"], r["price_symbol"]) for r in cur.fetchall()}
 
 
+def _has_price_bars(
+    conn: psycopg.Connection, pairs: list[tuple[UUID, UUID]]
+) -> set[tuple[UUID, UUID]]:
+    """``(tenant_id, security_id)`` pairs that have at least one stored bar in ``fact_price_eod`` (one SELECT)."""
+    if not pairs:
+        return set()
+    sids = list({sid for _, sid in pairs})
+    wanted = set(pairs)
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT DISTINCT tenant_id, security_id FROM fact_price_eod WHERE security_id = ANY(%s)",
+            (sids,),
+        )
+        return {
+            (r["tenant_id"], r["security_id"])
+            for r in cur.fetchall()
+            if (r["tenant_id"], r["security_id"]) in wanted
+        }
+
+
 def price_repairs_out(conn: psycopg.Connection, payloads: list[dict]) -> AdminPriceRepairsOut:
     """The panel (see ``AdminPriceRepairsOut``): the inventory from the newest pass that looked, overlaid
     with the LIVE repair logs (standing changes, active acknowledgments, standing CIK re-points) and the
@@ -633,11 +653,18 @@ def price_repairs_out(conn: psycopg.Connection, payloads: list[dict]) -> AdminPr
                     massive_ref=massive_ref_out(row.massive_ref),
                 )
             )
+    has_bars = _has_price_bars(
+        conn, [(a.tenant_id, a.security_id) for a in acks if a.security_id not in inv]
+    )
     acknowledged = [
         _ack_out(
             a,
             ticker=symbols.get(a.security_id, (None, None))[0],
-            still_unpriceable=(inv[a.security_id].unpriceable if a.security_id in inv else None),
+            still_unpriceable=(
+                inv[a.security_id].unpriceable
+                if a.security_id in inv
+                else False if (a.tenant_id, a.security_id) in has_bars else None
+            ),
         )
         for a in acks
     ]
@@ -688,9 +715,12 @@ def _symbol(raw: str) -> str:
 
 
 def _ticker_of(conn: psycopg.Connection, security_id: UUID) -> str | None:
-    with conn.cursor() as cur:
-        cur.execute("SELECT ticker FROM security_master WHERE id = %s", (security_id,))
-        row = cur.fetchone()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT ticker FROM security_master WHERE id = %s", (security_id,))
+            row = cur.fetchone()
+    finally:
+        conn.rollback()  # a read: hold no snapshot across vendor fetches or disk reads
     if row is None:
         raise HTTPException(status_code=404, detail="security not found")
     return row["ticker"]

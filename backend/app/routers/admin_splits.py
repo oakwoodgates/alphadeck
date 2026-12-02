@@ -1593,17 +1593,27 @@ def _commit_jump(conn: psycopg.Connection, fn: Callable[[], _T]) -> _T:
         raise
 
 
+def _find_jump(
+    conn: psycopg.Connection, *, tenant_id: UUID, security_id: UUID, step_date: date
+) -> AdminSplitJumpOut | None:
+    """The jump as the panel lists it now (with its standing dismissal, if any), or ``None`` when not listed."""
+    keep, gone = _jumps(conn, tenant_id=tenant_id, asof=market_today())
+    for j in (*keep, *gone):
+        if j.security_id == security_id and j.step_date == step_date:
+            return j
+    return None
+
+
 def _jump_now(
     conn: psycopg.Connection, *, tenant_id: UUID, security_id: UUID, step_date: date
 ) -> AdminSplitJumpOut:
     """The jump as the panel lists it now (with its standing dismissal, if any); 404 when it is not listed."""
     try:
-        keep, gone = _jumps(conn, tenant_id=tenant_id, asof=market_today())
+        found = _find_jump(conn, tenant_id=tenant_id, security_id=security_id, step_date=step_date)
     finally:
         conn.rollback()  # a read: hold no snapshot
-    for j in (*keep, *gone):
-        if j.security_id == security_id and j.step_date == step_date:
-            return j
+    if found is not None:
+        return found
     raise HTTPException(
         status_code=404,
         detail=f"no split-shaped jump on {step_date.isoformat()} is listed for security {security_id}",
@@ -1653,13 +1663,22 @@ def undo_jump_dismissal(
     """UNDO a dismissal (author ``operator:undo``, append-only): the card is back on the "is this real?" list.
     **404** unknown dismissal (or its jump no longer listed), **409** already undone."""
     reason = (body.reason if body and body.reason else None) or "undone by the operator"
-    row = _commit_jump(
-        conn,
-        lambda: split_jump_repo.undo(conn, dismissal_id, tenant_id=DATA_TENANT_ID, reason=reason),
-    )
-    return _jump_now(
-        conn, tenant_id=DATA_TENANT_ID, security_id=row["security_id"], step_date=row["step_date"]
-    )
+
+    def act() -> AdminSplitJumpOut:
+        row = split_jump_repo.undo(conn, dismissal_id, tenant_id=DATA_TENANT_ID, reason=reason)
+        found = _find_jump(
+            conn,
+            tenant_id=DATA_TENANT_ID,
+            security_id=row["security_id"],
+            step_date=row["step_date"],
+        )
+        if found is None:
+            raise LookupError(
+                f"no split-shaped jump on {row['step_date'].isoformat()} is listed for security {row['security_id']}"
+            )
+        return found
+
+    return _commit_jump(conn, act)
 
 
 def _unplaced_now(
