@@ -200,3 +200,29 @@ def test_assert_single_worker_warns_not_raises_on_garbage():
     """An unparseable value only warns (uvicorn ignores it under the Dockerfile's explicit --workers 1) —
     a typo'd deploy var must not brick the boot when the effective worker count is still one."""
     draft_jobs.assert_single_worker({"WEB_CONCURRENCY": "lots"})  # no raise
+
+
+def test_executor_failure_rolls_back_registration_and_cap(monkeypatch):
+    """If spawning the worker fails, neither the thesis slot nor the global cap is leaked."""
+    monkeypatch.setattr(
+        draft_jobs,
+        "get_settings",
+        lambda: SimpleNamespace(
+            draft_job_running_ttl_s=600.0,
+            draft_job_finished_ttl_s=1800.0,
+            draft_jobs_max_running=1,
+        ),
+    )
+
+    def _boom_executor(job, run):
+        raise RuntimeError("can't start new thread")
+
+    tid = uuid4()
+    with pytest.raises(RuntimeError, match="can't start new thread"):
+        draft_jobs.start_draft_job(tid, lambda: object(), executor=_boom_executor)
+
+    assert draft_jobs.has_room()
+    assert draft_jobs._jobs == {}
+    # Same thesis starts immediately and cap=1 has room.
+    jid = draft_jobs.start_draft_job(tid, lambda: "ok", executor=_inline)
+    assert draft_jobs.get_job(jid).status == "done"

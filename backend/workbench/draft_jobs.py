@@ -196,7 +196,15 @@ def start_draft_job(
         _jobs[job.job_id] = job
         _active_by_thesis[tid] = job.job_id
         _live.add(job.job_id)
-    (executor or _DEFAULT_EXECUTOR)(job, run)
+    try:
+        (executor or _DEFAULT_EXECUTOR)(job, run)
+    except BaseException:
+        with _lock:
+            _jobs.pop(job.job_id, None)
+            if _active_by_thesis.get(tid) == job.job_id:
+                del _active_by_thesis[tid]
+            _live.discard(job.job_id)
+        raise
     return job.job_id
 
 

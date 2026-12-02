@@ -87,7 +87,8 @@ class IngestJob:
     # builds the shown text (``errors.message``) once it knows the caller. Both None otherwise.
     error_ref: str | None = None
     error_detail: str | None = None
-    created_at: float = field(default_factory=monotonic)
+    created_at: float = field(default_factory=lambda: monotonic())
+    started_at: float | None = None
     finished_at: float | None = None
     last_polled_at: float | None = None
 
@@ -149,12 +150,18 @@ def reset_state() -> None:
         _live.clear()
 
 
+_ABANDONED_QUEUED_ERROR = (
+    "queued ingest was abandoned (the prior run stalled) — the nightly cron will pick the names up"
+)
+
+
 def _reap_locked() -> None:
     """Bound the registry. MUST be called holding ``_lock``. Drop a finished job past
     ``ingest_job_finished_ttl_s``; flip a still-running job past ``ingest_job_running_ttl_s`` to
-    ``failed`` and free the slot (the abandoned-thread backstop). A QUEUED job past the running TTL is
-    flipped to a VISIBLE ``failed`` too — its predecessor's thread is the only thing that ever starts it,
-    so a stalled predecessor must never strand it silently (the nightly cron remains the backstop).
+    ``failed`` and free the slot (the abandoned-thread backstop). A QUEUED job whose predecessor
+    times out (or that exceeds the running TTL on its own) is flipped to a VISIBLE ``failed`` too
+    — its predecessor's thread is the only thing that ever starts it, so a stalled predecessor
+    must never strand it silently (the nightly cron remains the backstop).
     """
     s = get_settings()
     now = monotonic()
@@ -162,19 +169,24 @@ def _reap_locked() -> None:
         job = _jobs[jid]
         if job.status == "queued":
             if now - job.created_at > s.ingest_job_running_ttl_s:
-                job.status, job.error, job.finished_at = (
-                    "failed",
-                    "queued ingest was abandoned (the prior run stalled) — the nightly cron will "
-                    "pick the names up",
-                    now,
-                )
+                job.status, job.error, job.finished_at = "failed", _ABANDONED_QUEUED_ERROR, now
                 if _queued_by_thesis.get(job.thesis_id) == jid:
                     del _queued_by_thesis[job.thesis_id]
         elif job.finished_at is None:
-            if now - job.created_at > s.ingest_job_running_ttl_s:
+            started = job.started_at if job.started_at is not None else job.created_at
+            if now - started > s.ingest_job_running_ttl_s:
                 job.status, job.error, job.finished_at = "failed", "ingest timed out", now
                 if _active_by_thesis.get(job.thesis_id) == jid:
                     del _active_by_thesis[job.thesis_id]
+                    qid = _queued_by_thesis.pop(job.thesis_id, None)
+                    if qid is not None:
+                        queued = _jobs.get(qid)
+                        if queued is not None and queued.status == "queued":
+                            queued.status, queued.error, queued.finished_at = (
+                                "failed",
+                                _ABANDONED_QUEUED_ERROR,
+                                now,
+                            )
         elif now - job.finished_at > s.ingest_job_finished_ttl_s:
             del _jobs[jid]
 
@@ -212,11 +224,19 @@ def start_ingest_job(
         cap = _cap()
         if cap > 0 and len(_live) >= cap:
             raise IngestCapReached(tid)
-        job = IngestJob(uuid4().hex, tid, set(security_ids), runner)
+        job = IngestJob(uuid4().hex, tid, set(security_ids), runner, started_at=monotonic())
         _jobs[job.job_id] = job
         _active_by_thesis[tid] = job.job_id
         _live.add(job.job_id)
-    (executor or _DEFAULT_EXECUTOR)(job)
+    try:
+        (executor or _DEFAULT_EXECUTOR)(job)
+    except BaseException:
+        with _lock:
+            _jobs.pop(job.job_id, None)
+            if _active_by_thesis.get(tid) == job.job_id:
+                del _active_by_thesis[tid]
+            _live.discard(job.job_id)
+        raise
     return job
 
 
@@ -273,6 +293,7 @@ def _run_one(job: IngestJob) -> "IngestJob | None":
                 queued = _jobs.get(qid)
                 if queued is not None and queued.status == "queued":
                     queued.status = "running"
+                    queued.started_at = monotonic()
                     _active_by_thesis[job.thesis_id] = queued.job_id
                     next_job = queued
     return next_job

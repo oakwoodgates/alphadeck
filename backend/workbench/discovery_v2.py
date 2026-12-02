@@ -21,6 +21,7 @@ Nothing is auto-placed into live voting or written to ``fact_revenue_mix``: ever
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import logging
 import re
@@ -79,6 +80,16 @@ _TAIL_LINE_RE = re.compile(
 )
 
 SubTier = Literal["1a", "1b", "2a", "2b", "3a", "3b", "3c"]
+
+
+def _savepoint(conn: Any) -> contextlib.AbstractContextManager[Any]:
+    """Open a Postgres ``SAVEPOINT`` when ``conn`` supports ``transaction()``, else no-op.
+
+    Fail-open DB reads isolate their SQL inside a savepoint so a missing table or query error
+    rolls back cleanly without poisoning the caller's outer transaction (``InFailedSqlTransaction``).
+    """
+    tx = getattr(conn, "transaction", None)
+    return tx() if callable(tx) else contextlib.nullcontext()
 
 
 def _name_tokens(name: str) -> set[str]:
@@ -607,10 +618,12 @@ def _run_corpus_net(
         if not query_text.strip():
             continue
         try:
-            hits = hybrid_search(conn, query_text, tenant_id=data_tenant_id)
+            with _savepoint(conn):
+                hits = hybrid_search(conn, query_text, tenant_id=data_tenant_id)
         except TypeError:
             try:
-                hits = hybrid_search(conn, query_text)
+                with _savepoint(conn):
+                    hits = hybrid_search(conn, query_text)
             except Exception as exc:  # noqa: BLE001
                 _log.warning("discovery_v2: corpus search failed (fail-open): %s", exc)
                 continue
@@ -627,6 +640,12 @@ def _run_corpus_net(
             hits_count += 1
             acc = accums.setdefault(sid, _CandidateAccum(security_id=sid))
             source_kind = h.get("source") if isinstance(h, Mapping) else getattr(h, "source", None)
+            fts_rank = h.get("fts_rank") if isinstance(h, Mapping) else getattr(h, "fts_rank", None)
+            sem_rank = (
+                h.get("semantic_rank")
+                if isinstance(h, Mapping)
+                else getattr(h, "semantic_rank", None)
+            )
             fts_score = (
                 h.get("fts_score") if isinstance(h, Mapping) else getattr(h, "fts_score", None)
             )
@@ -635,22 +654,32 @@ def _run_corpus_net(
                 if isinstance(h, Mapping)
                 else getattr(h, "semantic_score", None)
             )
+            has_fts = fts_rank is not None or bool(fts_score)
+            has_sem = sem_rank is not None or bool(sem_score)
             if source_kind in ("corpus_fts", "corpus_semantic"):
                 acc.discovery_sources.add(str(source_kind))
             else:
-                if fts_score:
+                if has_fts:
                     acc.discovery_sources.add("corpus_fts")
-                if sem_score:
+                if has_sem:
                     acc.discovery_sources.add("corpus_semantic")
-                if not fts_score and not sem_score:
+                if not has_fts and not has_sem:
                     acc.discovery_sources.add("corpus_fts")
-            section = h.get("section") if isinstance(h, Mapping) else getattr(h, "section", None)
+            section = (
+                h.get("matched_section") or h.get("section")
+                if isinstance(h, Mapping)
+                else (getattr(h, "matched_section", None) or getattr(h, "section", None))
+            )
             if section:
                 acc.corpus_sections.add(str(section).lower())
             snippet = (
-                h.get("snippet") or h.get("chunk_text")
+                h.get("matched_excerpt") or h.get("snippet") or h.get("chunk_text")
                 if isinstance(h, Mapping)
-                else (getattr(h, "snippet", None) or getattr(h, "chunk_text", None))
+                else (
+                    getattr(h, "matched_excerpt", None)
+                    or getattr(h, "snippet", None)
+                    or getattr(h, "chunk_text", None)
+                )
             )
             if isinstance(snippet, str) and snippet.strip() and not acc.corpus_snippet:
                 acc.corpus_snippet = snippet.strip()[:400]
@@ -701,9 +730,11 @@ def _run_etf_net(
                         "discovery_v2: OpenFIGI CUSIP map failed for %s: %s", sec.ticker, exc
                     )
             tickers = [h.ticker for h in report.holdings if h.ticker] + list(cusip_tickers.values())
-            master_ids = (
-                master.ids_for_tickers(conn, tickers, tenant_id=data_tenant_id) if tickers else {}
-            )
+            if tickers:
+                with _savepoint(conn):
+                    master_ids = master.ids_for_tickers(conn, tickers, tenant_id=data_tenant_id)
+            else:
+                master_ids = {}
             overlap = etf_overlap.classify(
                 report.holdings, master_ids, set(), cusip_tickers=cusip_tickers
             )
@@ -772,18 +803,26 @@ def _run_radar_nets(
 
     # --- SPAC Radar matches persisted for this thesis ---
     try:
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT DISTINCT ON (accession) cik, accession, matched_signal, matched_broad, source_ref, valid_from "
-                "FROM fact_spac_match "
-                "WHERE tenant_id = %s AND thesis_id = %s "
-                "ORDER BY accession, recorded_at DESC",
-                (workspace_tenant_id, thesis.id),
+        with _savepoint(conn):
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT DISTINCT ON (accession) cik, accession, matched_signal, matched_broad, source_ref, valid_from "
+                    "FROM fact_spac_match "
+                    "WHERE tenant_id = %s AND thesis_id = %s "
+                    "ORDER BY accession, recorded_at DESC",
+                    (workspace_tenant_id, thesis.id),
+                )
+                spac_rows = list(cur.fetchall())
+            cik_ids = (
+                master.ids_for_ciks(
+                    conn,
+                    [r["cik"] for r in spac_rows if r.get("cik")],
+                    tenant_id=data_tenant_id,
+                )
+                if spac_rows
+                else {}
             )
-            spac_rows = list(cur.fetchall())
         if spac_rows:
-            spac_ciks = [r["cik"] for r in spac_rows if r.get("cik")]
-            cik_ids = master.ids_for_ciks(conn, spac_ciks, tenant_id=data_tenant_id)
             for r in spac_rows:
                 cik = r.get("cik")
                 sid = cik_ids.get(cik) if cik else None
@@ -813,35 +852,39 @@ def _run_radar_nets(
         sig_list = [t.term for t in active_terms if t.tier is TermTier.SIGNAL]
         brd_list = [t.term for t in active_terms if t.tier is TermTier.BROAD]
         if sig_list or brd_list:
-            views = fund_repo.series_views(conn, tenant_id=data_tenant_id, launches_only=True)
-            symbols = fund_repo.symbol_rows(conn, tenant_id=data_tenant_id)
-            sym_by_series: dict[str, list[str]] = {}
-            for sr in symbols:
-                if sr.series_id and sr.symbol:
-                    sym_by_series.setdefault(sr.series_id, []).append(sr.symbol.upper())
+            with _savepoint(conn):
+                views = fund_repo.series_views(conn, tenant_id=data_tenant_id, launches_only=True)
+                symbols = fund_repo.symbol_rows(conn, tenant_id=data_tenant_id)
+                sym_by_series: dict[str, list[str]] = {}
+                for sr in symbols:
+                    if sr.series_id and sr.symbol:
+                        sym_by_series.setdefault(sr.series_id, []).append(sr.symbol.upper())
 
-            matched_tickers: dict[str, tuple[list[str], list[str], str]] = {}
-            for v in views:
-                sig_hit, brd_hit = matcher.match_term_set(v.series_name, sig_list, brd_list)
-                if not sig_hit and not brd_hit:
-                    continue
-                tkrs = sym_by_series.get(v.series_id or "", [])
-                for tkr in tkrs:
-                    matched_tickers.setdefault(tkr, (list(sig_hit), list(brd_hit), v.source_ref))
-            if matched_tickers:
-                tkr_ids = master.ids_for_tickers(
-                    conn, matched_tickers.keys(), tenant_id=data_tenant_id
+                matched_tickers: dict[str, tuple[list[str], list[str], str]] = {}
+                for v in views:
+                    sig_hit, brd_hit = matcher.match_term_set(v.series_name, sig_list, brd_list)
+                    if not sig_hit and not brd_hit:
+                        continue
+                    tkrs = sym_by_series.get(v.series_id or "", [])
+                    for tkr in tkrs:
+                        matched_tickers.setdefault(
+                            tkr, (list(sig_hit), list(brd_hit), v.source_ref)
+                        )
+                tkr_ids = (
+                    master.ids_for_tickers(conn, matched_tickers.keys(), tenant_id=data_tenant_id)
+                    if matched_tickers
+                    else {}
                 )
-                for tkr, sid in tkr_ids.items():
-                    sig_hit, brd_hit, sref = matched_tickers[tkr]
-                    fund_hits += 1
-                    acc = accums.setdefault(sid, _CandidateAccum(security_id=sid, ticker=tkr))
-                    acc.discovery_sources.add("fund_radar")
-                    acc.fund_source_ref = sref
-                    acc.matched_terms.update(sig_hit)
-                    acc.matched_terms.update(brd_hit)
-                    acc.matched_signal_terms.update(sig_hit)
-                    acc.matched_broad_terms.update(brd_hit)
+            for tkr, sid in tkr_ids.items():
+                sig_hit, brd_hit, sref = matched_tickers[tkr]
+                fund_hits += 1
+                acc = accums.setdefault(sid, _CandidateAccum(security_id=sid, ticker=tkr))
+                acc.discovery_sources.add("fund_radar")
+                acc.fund_source_ref = sref
+                acc.matched_terms.update(sig_hit)
+                acc.matched_terms.update(brd_hit)
+                acc.matched_signal_terms.update(sig_hit)
+                acc.matched_broad_terms.update(brd_hit)
     except Exception as exc:  # noqa: BLE001 — fail-open
         _log.warning("discovery_v2: Fund radar net skipped (%s: %s)", type(exc).__name__, exc)
 
@@ -884,11 +927,14 @@ def _load_corpus_profiles(
     # Prefer repositories.corpus_repo if available; fall back to direct read guarded by to_regclass.
     try:
         corpus_repo = importlib.import_module("repositories.corpus_repo")
-        getter = getattr(corpus_repo, "get_profiles_for_securities", None) or getattr(
-            corpus_repo, "profiles_for", None
+        getter = (
+            getattr(corpus_repo, "latest_profiles_for_securities", None)
+            or getattr(corpus_repo, "get_profiles_for_securities", None)
+            or getattr(corpus_repo, "profiles_for", None)
         )
         if callable(getter):
-            raw = getter(conn, ids, tenant_id=tenant_id)
+            with _savepoint(conn):
+                raw = getter(conn, ids, tenant_id=tenant_id)
             if isinstance(raw, Mapping):
                 out: dict[UUID, dict[str, Any]] = {}
                 for sid, prof in raw.items():
@@ -906,28 +952,30 @@ def _load_corpus_profiles(
         pass
 
     try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT to_regclass('security_business_profile') AS tbl")
-            row = cur.fetchone()
-            tbl = row["tbl"] if isinstance(row, dict) else (row[0] if row else None)
-            if not tbl:
-                return {}
-            cur.execute(
-                "SELECT DISTINCT ON (security_id) security_id, item1_text, segment_text, source_url, form "
-                "FROM security_business_profile "
-                "WHERE tenant_id = %s AND security_id = ANY(%s) "
-                "ORDER BY security_id, filing_date DESC NULLS LAST, extracted_at DESC",
-                (tenant_id, ids),
-            )
-            return {
-                r["security_id"]: {
-                    "item1_text": r.get("item1_text"),
-                    "segment_text": r.get("segment_text"),
-                    "source_url": r.get("source_url"),
-                    "form": r.get("form"),
-                }
-                for r in cur.fetchall()
+        with _savepoint(conn):
+            with conn.cursor() as cur:
+                cur.execute("SELECT to_regclass('security_business_profile') AS tbl")
+                row = cur.fetchone()
+                tbl = row["tbl"] if isinstance(row, dict) else (row[0] if row else None)
+                if not tbl:
+                    return {}
+                cur.execute(
+                    "SELECT DISTINCT ON (security_id) security_id, item1_text, segment_text, source_url, form "
+                    "FROM security_business_profile "
+                    "WHERE tenant_id = %s AND security_id = ANY(%s) "
+                    "ORDER BY security_id, filing_date DESC NULLS LAST, extracted_at DESC",
+                    (tenant_id, ids),
+                )
+                rows = cur.fetchall()
+        return {
+            r["security_id"]: {
+                "item1_text": r.get("item1_text"),
+                "segment_text": r.get("segment_text"),
+                "source_url": r.get("source_url"),
+                "form": r.get("form"),
             }
+            for r in rows
+        }
     except Exception as exc:  # noqa: BLE001 — fail-open
         _log.warning(
             "discovery_v2: corpus profile lookup skipped (%s: %s)", type(exc).__name__, exc
