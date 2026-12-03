@@ -1767,6 +1767,10 @@ export type AdminLateOnlyNightOut = components["schemas"]["AdminLateOnlyNightOut
 export type AdminMissingClosesOut = components["schemas"]["AdminMissingClosesOut"];
 export type AdminMissingCloseOut = components["schemas"]["AdminMissingCloseOut"];
 export type AdminArrivedCloseOut = components["schemas"]["AdminArrivedCloseOut"];
+// S28 — the company-list refresh's line and the conflicts it left unapplied (read-only)
+export type AdminMasterRefreshOut = components["schemas"]["AdminMasterRefreshOut"];
+export type AdminMasterConflictOut = components["schemas"]["AdminMasterConflictOut"];
+export type AdminConflictHolderOut = components["schemas"]["AdminConflictHolderOut"];
 export type AdminRunsOut = components["schemas"]["AdminRunsOut"];
 export type AdminRunJobRef = components["schemas"]["AdminRunJobRef"];
 export type AdminRunJobStatus = components["schemas"]["AdminRunJobStatus"];

@@ -29,6 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app import warm_hook
 from app.auth import CurrentUser, require_super_admin
+from app.company_list_conflicts import conflicts_out
 from app.deps import get_conn
 from app.errors import RETRY_AFTER_S, fail
 from app.oauth import store as oauth_store
@@ -47,6 +48,7 @@ from app.schemas_api import (
     AdminOAuthClientsOut,
     AdminPartialNightOut,
     AdminPlatformExtractionOut,
+    AdminPriceRepairsOut,
     AdminReconstructedNightOut,
     AdminRecordOut,
     AdminRunEnvOut,
@@ -101,7 +103,7 @@ from pipeline.insider_hold_scan import new_more_of as hold_new_more
 from pipeline.missing_closes import loud_lines as missing_close_loud_lines
 from pipeline.missing_closes import quiet_line as missing_close_quiet_line
 from pipeline.night_coverage import NightCoverage, read_night_coverage
-from pipeline.populate_master import latest_master_run
+from pipeline.populate_master import latest_finished_master_run, latest_master_run, run_date
 from pipeline.run_lock import probe_pass_lock
 from pipeline.schedule import (
     expected_runs_behind,
@@ -1440,10 +1442,17 @@ def get_admin_status(
     except Exception:  # noqa: BLE001 — the line is a passenger on the status read
         _log.exception("editions cut line failed (fail-open — the status read is unaffected)")
 
-    # the weekly company-list refresh, as its newest APPLIED run's one line (a file read; no DB). Fail-open.
+    # the weekly company-list refresh, as its newest APPLIED run's one line (a file read), plus S28's conflict
+    # list from the newest FINISHED run, overlaid live (SELECTs in a SAVEPOINT; the T7 rows from the price-repairs
+    # read above). Fail-open.
     master_refresh = None
     try:
-        master_refresh = _master_refresh_out(latest_master_run())
+        master_refresh = _master_refresh_out(
+            latest_master_run(),
+            finished=latest_finished_master_run(),
+            conn=conn,
+            repairs=price_repairs,
+        )
     except Exception:  # noqa: BLE001 — the line is a passenger on the status read
         _log.exception("company-list line failed (fail-open — the status read is unaffected)")
 
@@ -1524,16 +1533,38 @@ def get_admin_status(
     )
 
 
-def _master_refresh_out(doc: Mapping | None) -> AdminMasterRefreshOut | None:
+def _master_refresh_out(
+    doc: Mapping | None,
+    *,
+    finished: Mapping | None = None,
+    conn: psycopg.Connection | None = None,
+    repairs: AdminPriceRepairsOut | None = None,
+) -> AdminMasterRefreshOut | None:
     """The company-list refresh's newest applied artifact -> its one Admin line (``None`` until it has run).
     The line is the job's own (``MasterPlan.admin_line``) — composed once, where the run's facts are.
+
+    S28 — the conflicts come from ``finished``, the newest FINISHED run (``doc`` itself when it finished; a failed
+    run has no plan, so the last known list stays readable and ``conflicts_from`` names its date), overlaid live by
+    ``company_list_conflicts.conflicts_out`` (SELECTs only).
     """
     if not doc or not doc.get("admin_line") or not doc.get("started_at"):
         return None
+    if finished is None and doc.get("status") == "finished":
+        finished = doc
+    conflicts, error = conflicts_out(conn, finished, repairs)
+    refreshed_on = run_date(dict(finished)) if finished else None
     return AdminMasterRefreshOut(
         line=str(doc["admin_line"]),
         ran_at=datetime.fromisoformat(str(doc.get("finished_at") or doc["started_at"])),
         attention=bool(doc.get("attention")),
+        refreshed_on=refreshed_on,
+        conflicts_from=(
+            refreshed_on
+            if finished is not None and finished.get("started_at") != doc.get("started_at")
+            else None
+        ),
+        conflicts=conflicts,
+        conflicts_error=error,
     )
 
 

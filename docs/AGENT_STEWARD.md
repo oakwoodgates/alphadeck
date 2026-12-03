@@ -6,7 +6,9 @@ recipes and how a steward connects. Everything here is read-only; every action i
 **Admin reads.** The steward's five tools read one Admin panel each, live and undated, over the panel's own GET
 (`views/admin/`): `get_splits` (Admin > Splits; `section=unplaced` pages the split filings the list could not place,
 each with the listed split it most likely concerns; `called_off` names the filings that call a listed split off),
-`get_admin_status`, `get_shared_facts` (Admin > Shared facts:
+`get_admin_status` (the status read; its `lines.master_refresh` carries the company-list conflicts' counts by
+reading, how many touch a live basket and the first three rows, and `section=master_refresh` pages every conflict
+whole), `get_shared_facts` (Admin > Shared facts:
 the queue — optionally narrowed by `section` (`user_flags`, `cash_burn`, `shares_outstanding`) or `flag` (an
 extractor flag slug or `newer-filing`; refused on `user_flags` and `company`) — and `section=company` with `t` for
 the company page, `fact` narrowing it to one value),
@@ -47,6 +49,8 @@ accession, one quoted line and the arithmetic, names its two independent sources
 only: ... not confirmed", and is applied only by the steward's click on the company page. `insider-review` follows
 `next_cursor` to the end (the owed row carries `accepted`, the time the rule judges against). `admin-triage` maps
 each `attention` line of the status reply: the tape cross-check and missing closes go to `price-feed-review`; the
-company-list refresh's conflicts have no tool, recipe or panel, and it says so. The onboarding reply's
+company-list refresh's conflicts are read off the status line (no extra call) and go to Admin > Prices & splits >
+Company list conflicts, with `price-feed-review` suggested only for a `possible_successor` row (its Successor CIK
+Adopt settles it); for any other reading nothing on Admin settles a conflict yet, and it suggests none. The onboarding reply's
 `counts_note` says a parked name (no live basket holds it) is never "stalled" and that `parked` overlaps
 `queued` and `in_progress`.

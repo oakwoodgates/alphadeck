@@ -14,7 +14,7 @@ in [FEED_MONITORS](FEED_MONITORS.md).
 |---|---|
 | The page: the tabs, record freshness, cron health, the Owed list, Run daily now, backups, run history | `frontend/src/admin/Admin.tsx` |
 | The tab list, the owed count per queue and per tab, the folds and caps | `frontend/src/admin/tabs.ts`, `owed.ts`, `fold.tsx` |
-| Panels | `SharedFacts.tsx`, `PriceFeedRepairs.tsx`, `InsiderAmendments.tsx`, `InsiderHolds.tsx`, `SplitList.tsx`, `DataFlagList.tsx`, `Onboarding.tsx`, `Users.tsx`, `FactCoverage.tsx`, `QueueDecisions.tsx` (all in `frontend/src/admin/`) |
+| Panels | `SharedFacts.tsx`, `PriceFeedRepairs.tsx`, `CompanyListConflicts.tsx`, `InsiderAmendments.tsx`, `InsiderHolds.tsx`, `SplitList.tsx`, `DataFlagList.tsx`, `Onboarding.tsx`, `Users.tsx`, `FactCoverage.tsx`, `QueueDecisions.tsx` (all in `frontend/src/admin/`) |
 | The company page | `CompanyFacts.tsx`, `CorrectForm.tsx`, `FlagsFromUsers.tsx`, `FactSearch.tsx` |
 | Routers | `app/routers/admin.py`, `admin_price_feed.py`, `admin_insider_amendments.py`, `admin_insider_holds.py`, `admin_splits.py`, `admin_onboarding.py`, `admin_platform_values.py`, `admin_users.py`, `admin_queues.py` |
 | Schedule and coverage | `pipeline/schedule.py` (the session calendar from `domain/trading_days.py`), `pipeline/night_coverage.py`, `scoreboard/late.py` |
@@ -50,7 +50,7 @@ with the address made canonical; choosing a tab pushes, so Back walks tabs.
 |---|---|
 | Overview | Record freshness, Cron health, Owed (a line per queue with what it owes, linking to its tab), Steward decisions per week |
 | Insiders | Insider amendments, Held insider rows |
-| Prices & splits | Price feed repairs, Splits |
+| Prices & splits | Price feed repairs, Company list conflicts, Splits |
 | Facts & flags | Shared facts, Fact coverage, Data flags |
 | Onboarding | Onboarding |
 | Runs & backups | Run daily now, Backups, Run history |
@@ -58,11 +58,11 @@ with the address made canonical; choosing a tab pushes, so Back walks tabs.
 
 A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). Each count is
 its card's own, read through that card's query (`useAdminOwed` in `owed.ts`; no request added): Form 4/As
-and held rows owed, the Price feed repairs lists, splits to review and unlisted jumps, companies awaiting the
-steward, failed onboarding names. Data flags add none: the card is read-only and each flag clears in another queue.
-Inside a queue card the owed count is loud in the title only: nothing repeats it over the
-list, and a card with several owed lists heads each in the plain color. The triggers' jobs live above the tabs, so
-a run in flight survives a tab change.
+and held rows owed, the Price feed repairs lists, live-basket company-list conflicts, splits to review and
+unlisted jumps, companies awaiting the steward, failed onboarding names. Data flags add none: the card is
+read-only and each flag clears in another queue. Inside a queue card the owed count is loud in the title only:
+nothing repeats it over the list, and a card with several owed lists heads each in the plain color. The triggers'
+jobs live above the tabs, so a run in flight survives a tab change.
 
 An owed item in Insider amendments, Held insider rows, Price feed repairs or Splits keeps its header, one-line
 summary and choices in view, each choice with what it does. The rest folds behind one summary naming its contents
@@ -71,9 +71,9 @@ copies and filing line; a split's SEC and Massive.com boxes and detail line; the
 card's header opens or closes every fold, and a row list in a fold past `EVIDENCE_ROWS_SHOWN` shows its first rows
 and a toggle. Folded is never removed (invariant 6).
 
-Long lists are capped the same way. Backups and Run history show the newest `LIST_SHOWN` (`Admin.tsx`), and a
-history health note longer than a line opens on a click. Shared facts shows `SHOWN_STEP` rows of a page at a time per
-section and offers Next only once all are shown, so paging never skips a row. Every toggle is local state.
+Backups and Run history show the newest `LIST_SHOWN` (`Admin.tsx`), and a history health note longer than a line
+opens on a click. Shared facts shows `SHOWN_STEP` rows of a page at a time per section and offers Next only once all
+are shown, so paging never skips a row. Every toggle is local state.
 
 ### Record freshness
 

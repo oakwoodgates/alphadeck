@@ -156,6 +156,46 @@ def test_a_failed_fetch_writes_nothing_and_records_a_loud_line(db, dirs):
     assert "refresh FAILED" in doc["admin_line"]
 
 
+def test_carry_conflicts_counts_the_refreshes_a_conflict_has_stood_through():
+    """S28 — pure: a conflict seen again keeps its first date and adds one; a new one starts at the run's date; a
+    previous run written before the stamps counts from that run's date."""
+    prev = {
+        "started_at": "2026-11-21T14:00:00+00:00",
+        "plan": {
+            "conflicts": [
+                {
+                    "kind": "rename",
+                    "cik": "1",
+                    "ticker": "A",
+                    "first_seen": "2026-11-07",
+                    "refreshes_seen": 3,
+                },
+                {"kind": "new_class", "cik": "2", "ticker": "B"},  # an older artifact: no stamps
+            ]
+        },
+    }
+    now = [
+        {"kind": "rename", "cik": "1", "ticker": "A"},
+        {"kind": "new_class", "cik": "2", "ticker": "B"},
+        {"kind": "new_class", "cik": "2", "ticker": "C"},
+        {
+            "kind": "new_primary",
+            "cik": "1",
+            "ticker": "A",
+        },  # same CIK and ticker, another kind: new
+    ]
+    out = populate_master.carry_conflicts(now, prev, date(2026, 11, 28))
+    assert [(c["first_seen"], c["refreshes_seen"]) for c in out] == [
+        ("2026-11-07", 4),
+        ("2026-11-21", 2),
+        ("2026-11-28", 1),
+        ("2026-11-28", 1),
+    ]
+    assert (
+        populate_master.carry_conflicts(now[:1], None, date(2026, 11, 28))[0]["refreshes_seen"] == 1
+    )
+
+
 def test_the_job_holds_its_OWN_lock_a_second_refresh_is_refused(db, dirs, capsys):
     _seed(db)
     before = _counts(db)

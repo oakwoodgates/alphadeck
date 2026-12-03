@@ -1408,6 +1408,29 @@ describe("Admin — the company-list line (the weekly master refresh)", () => {
     renderAdmin();
     expect(screen.queryByTestId("adm-master-refresh")).toBeNull();
   });
+
+  it("links to Prices & splits only when the run left a conflict (S28)", () => {
+    h.status = {
+      ...h.status,
+      data: { ...STATUS_CURRENT, master_refresh: { line: LINE, ran_at: "2026-10-25T13:00:40Z", attention: false } },
+    };
+    renderAdmin();
+    expect(screen.queryByTestId("adm-master-refresh-link")).toBeNull();
+    h.status = {
+      ...h.status,
+      data: {
+        ...STATUS_CURRENT,
+        master_refresh: {
+          line: LINE.replace("0 conflicts", "1 conflicts"),
+          ran_at: "2026-10-25T13:00:40Z",
+          attention: true,
+          conflicts: [{ kind: "rename", cik: "0001990035", ticker: "SXPN", holders: [] }],
+        },
+      },
+    };
+    renderAdmin();
+    expect(screen.getByTestId("adm-master-refresh-link")).toHaveAttribute("href", "/admin/prices-splits");
+  });
 });
 
 describe("Admin — the shared-facts line (V2 W3c background extraction)", () => {
@@ -1788,16 +1811,27 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
           closed: [],
           applied: [],
         },
+        // S28 — one conflict touching a live basket (owed) and one not (quiet, never counted)
+        master_refresh: {
+          line: "Company list · refreshed Nov 28 · 0 new · 0 renames · 2 conflicts",
+          ran_at: "2026-11-28T14:05:00Z",
+          attention: true,
+          conflicts: [
+            { kind: "rename", cik: "0001990001", ticker: "GXRO", touches_basket: true, holders: [] },
+            { kind: "new_class", cik: "0001990033", ticker: "SXAT", touches_basket: false, holders: [] },
+          ],
+        },
       },
     };
   };
-  const count = (slug: string) => screen.queryByTestId(`adm-tab-count-${slug}`);
+  const count =(slug: string) => screen.queryByTestId(`adm-tab-count-${slug}`);
 
   it("labels each tab with what is owed there, loud", () => {
     owing();
     renderAdmin();
     expect(count("insiders")).toHaveTextContent("18"); // 2 amendments + 16 held rows (the API's count)
-    expect(count("prices-splits")).toHaveTextContent("6"); // 1 renamed + 1 never priced + 3 to review + 1 jump
+    // 1 renamed + 1 never priced + 1 conflict touching a basket + 3 to review + 1 jump
+    expect(count("prices-splits")).toHaveTextContent("7");
     expect(count("facts-flags")).toHaveTextContent("5"); // 7 waiting less the 2 only in a Discovered pen
     expect(count("onboarding")).toHaveTextContent("1"); // the failed name, not the queued one
     for (const slug of ["insiders", "prices-splits", "facts-flags", "onboarding"]) {
@@ -1881,18 +1915,19 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     expect(screen.getByTestId("adm-owed-price-repairs")).toHaveTextContent(
       "1 successor issuer(s) owed a predecessor link · 1 renamed name(s) · 1 name(s) never priced",
     );
-    expect(count("prices-splits")).toHaveTextContent("7"); // the 6 above + the one unlinked successor issuer
+    expect(count("prices-splits")).toHaveTextContent("8"); // the 7 above + the one unlinked successor issuer
   });
 
   it("the Overview's Owed list: one line per queue, loud in the card's words, each a link to its tab", () => {
     owing();
     renderAdmin();
     const owed = screen.getByTestId("adm-owed");
-    expect(within(owed).getAllByRole("listitem")).toHaveLength(6);
+    expect(within(owed).getAllByRole("listitem")).toHaveLength(7);
     const line = (key: string) => screen.getByTestId(`adm-owed-${key}`);
     expect(line("amendments")).toHaveTextContent("2 Form 4/A amendment(s) owed your decision");
     expect(line("holds")).toHaveTextContent("16 insider row(s) held and owed your decision");
     expect(line("price-repairs")).toHaveTextContent("1 renamed name(s) · 1 name(s) never priced");
+    expect(line("company-list")).toHaveTextContent("1 conflict(s) touch a live basket");
     expect(line("splits")).toHaveTextContent(
       "3 split(s) need your review · 1 split-shaped jump(s) with no split listed",
     );

@@ -6,17 +6,26 @@ import {
   usePlatformQueue,
   useSplitList,
 } from "../api/hooks";
+import { conflictsOwed } from "./CompanyListConflicts";
 import { ADMIN_TABS, type AdminTab } from "./tabs";
 
 // What the steward owes, per queue and per Admin tab (docs/ADMIN.md, "Layout"). Every count is the number the
 // queue's own card already shows, read through the SAME TanStack queries the cards use (same keys, so the cache
 // answers and no request is added): the Insider amendments' owed list, the Held insider rows' owed count, the
-// loud Price feed repairs lists (from the status read; a predecessor row while no link stands), the Splits card's review list and its unlisted
+// loud Price feed repairs lists (from the status read; a predecessor row while no link stands), the Company list
+// conflicts touching a live basket (the same read), the Splits card's review list and its unlisted
 // jumps, the Shared facts companies that await the steward, and the Onboarding names that failed. Data flags are
 // not here: that card is read-only and never an alarm (#7), and each flag is cleared in another queue. Derives
 // nothing new; a count is null until its read answers.
 
-export type OwedKey = "amendments" | "holds" | "price-repairs" | "splits" | "shared-facts" | "onboarding";
+export type OwedKey =
+  | "amendments"
+  | "holds"
+  | "price-repairs"
+  | "company-list"
+  | "splits"
+  | "shared-facts"
+  | "onboarding";
 
 export interface OwedQueue {
   key: OwedKey;
@@ -69,6 +78,9 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
   // an older backend without the panel owes nothing there (the freshness card keeps those rows)
   const nRepairs = status ? nSuccessor + nPredecessor + nRenamed + nUnpriced : null;
 
+  // S28 — the company-list conflicts touching a live basket (the rest are quiet on the card, never owed)
+  const nConflicts = status ? conflictsOwed(status.master_refresh) : null;
+
   const nReview = splits ? (splits.needs_review ?? []).length : null;
   const nJumps = splits ? (splits.unlisted_jumps ?? []).length : null;
   const nSplits = sum([nReview, nJumps]);
@@ -109,6 +121,15 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
         nUnpriced > 0 && `${nUnpriced} name(s) never priced`,
       ]),
       loud: (nRepairs ?? 0) > 0,
+      failed: failedRead(statusQ),
+    },
+    {
+      key: "company-list",
+      label: "Company list conflicts",
+      tab: "prices-splits",
+      count: nConflicts,
+      words: nConflicts ? `${nConflicts} conflict(s) touch a live basket` : "",
+      loud: (nConflicts ?? 0) > 0,
       failed: failedRead(statusQ),
     },
     {

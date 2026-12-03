@@ -20,6 +20,7 @@ SECTIONS = (
     ("price_repairs", None),
     ("split_defects", None),
     ("missing_closes", None),
+    ("master_refresh", None),
     ("record", None),
     ("run", None),
 )
@@ -66,6 +67,18 @@ PRICE_REPAIR_LISTS = (
     "predecessor",
     "predecessor_linked",
     "limitations",
+)
+# S28 — the company-list conflicts: the first rows ride the default reply's master_refresh line (cut to these keys)
+CONFLICTS_SHOWN = 3
+CONFLICT_KEYS = (
+    "kind",
+    "cik",
+    "ticker",
+    "old_ticker",
+    "reading",
+    "touches_basket",
+    "first_seen",
+    "refreshes_seen",
 )
 MISSED_SHOWN = 10
 NEWLY_STALE_SHOWN = 10
@@ -175,6 +188,8 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         line = payload.get(name)
         if line is not None:
             lines[name] = _pick(line, keys)
+    if isinstance(payload.get("master_refresh"), dict):
+        lines["master_refresh"].update(_conflict_counts(payload["master_refresh"]))
     cc = _crosscheck(payload.get("missing_closes"))
     if cc is not None:
         out = _pick(cc, ("line", "disagree_line"))
@@ -219,6 +234,36 @@ def _massive(row: Any) -> Any:
     return out
 
 
+def _conflict_row(row: Any) -> Any:
+    """S28 — a company-list conflict cut to what the default reply quotes: the change, its reading and each holder's
+    CIK, ticker and name. The section carries every field."""
+    if not isinstance(row, dict):
+        return row
+    out = _pick(row, CONFLICT_KEYS)
+    out["holders"] = [
+        _pick(h, ("cik", "ticker", "name")) for h in row.get("holders") or [] if isinstance(h, dict)
+    ]
+    return out
+
+
+def _conflict_counts(panel: dict[str, Any]) -> dict[str, Any]:
+    """S28 — the company-list line's conflicts as counts (total, touching a live basket, by reading) and the first
+    rows, in the API's order (the basket-touching rows first). Read the rest with section=master_refresh.
+    """
+    rows = [r for r in panel.get("conflicts") or [] if isinstance(r, dict)]
+    by_reading: dict[str, int] = {}
+    for r in rows:
+        by_reading[str(r.get("reading"))] = by_reading.get(str(r.get("reading")), 0) + 1
+    out: dict[str, Any] = {
+        "refreshed_on": panel.get("refreshed_on"),
+        "conflicts_from": panel.get("conflicts_from"),
+        "touching_basket": sum(1 for r in rows if r.get("touches_basket")),
+        "by_reading": by_reading,
+    }
+    head(out, "conflicts", [_conflict_row(r) for r in rows], CONFLICTS_SHOWN)
+    return out
+
+
 def _scalars(panel: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
     return _pick(panel, keys)
 
@@ -249,7 +294,13 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         lists.append(("daytime_only_asofs", record.get("daytime_only_asofs") or []))
         return paged(reply, lists, req.cursor, section)
     panel = payload.get(section)
-    if section not in ("tape", "price_repairs", "split_defects", "missing_closes"):
+    if section not in (
+        "tape",
+        "price_repairs",
+        "split_defects",
+        "missing_closes",
+        "master_refresh",
+    ):
         raise ViewError(f"Unknown section {section!r}.")
     if panel is None:
         reply["present"] = (
@@ -281,6 +332,22 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         )
         lists = [(k, panel.get(k) or []) for k in PRICE_REPAIR_LISTS]
         lists = [(k, [_massive(_deregistered(r)) for r in rows]) for k, rows in lists]
+    elif section == "master_refresh":
+        # S28 — the company-list conflicts, every field, the basket-touching rows first (the API's order)
+        reply.update(
+            _scalars(
+                panel,
+                (
+                    "line",
+                    "ran_at",
+                    "attention",
+                    "refreshed_on",
+                    "conflicts_from",
+                    "conflicts_error",
+                ),
+            )
+        )
+        lists = [("conflicts", panel.get("conflicts") or [])]
     elif section == "split_defects":
         reply.update(_scalars(panel, ("asof", "ran_at", "window_days", "newly_flagged", "error")))
         lists = [("defects", panel.get("defects") or []), ("settled", panel.get("settled") or [])]

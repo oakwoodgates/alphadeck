@@ -96,6 +96,19 @@ def onboard_runs_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def master_runs_dir(tmp_path, monkeypatch):
+    """S28 — redirect the company-list refresh's run artifacts (``pipeline/populate_master``) to a per-test tmp dir
+    for EVERY app test: ``/admin/status`` reads the newest one for its line and the conflict list, so a dev
+    machine's real ``data/master_runs`` must never leak into an assertion. Request it by name to write one.
+    """
+    from pipeline import populate_master
+
+    d = tmp_path / "master_runs"
+    monkeypatch.setattr(populate_master, "DEFAULT_RUNS_DIR", d)
+    return d
+
+
+@pytest.fixture(autouse=True)
 def edition_runs_dir(tmp_path, monkeypatch):
     """Editions S5 — redirect the editions nightly page job's run artifacts (``pipeline/edition_run_log``) to a
     per-test tmp dir for EVERY app test: ``/admin/status`` reads the newest one for its editions line, so a dev

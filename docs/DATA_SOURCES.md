@@ -188,6 +188,20 @@ per-instrument exchange.
   stays attached) and appends the pair to `security_ticker_history` (migration 0066); new classes are inserted
   non-primary; at most one primary per CIK; primacy moves only on structural grounds, never on file order alone;
   a ticker another CIK holds is a conflict, never applied; a CIK SEC no longer lists is left untouched.
+- **Conflicts are listed, never settled by the refresh.** The run artifact keeps each with its holders, what SEC's
+  file said of each holder's CIK that run (`listed_in_file`, `lists_ticker`) and `first_seen` / `refreshes_seen`,
+  carried from the previous finished run on kind, CIK and ticker. Each refresh plans from scratch, so a conflict
+  repeats while its cause stands and clears when the state moves: the holder is renamed off the ticker, a
+  successor-CIK Adopt re-points it, it leaves the live baskets, or SEC's file changes. A rename blocked by a CIK
+  SEC no longer lists never clears by itself.
+- **The Admin list** (Prices & splits, `app/company_list_conflicts.py` in `GET /admin/status`, read-only) shows the
+  newest finished run's conflicts (after a failed run, `conflicts_from` names it) with a live overlay: the rows'
+  current ticker and CIK, the live cards holding them (counted, never named), the last bar, the successor-CIK
+  scan's state, and `moved_since`. Its `reading` is a label from exact identifiers, first match wins, never a
+  verdict: `possible_successor` (the scan names this CIK for a holder; its Adopt on Price feed repairs settles it),
+  `holder_renamed_away` (clears next refresh), `listed_twice` (SEC lists the ticker under a holder's CIK too),
+  `held_by_basket_row`, `held_by_delisted_row` (every holder CIK is out of the file), `held`. Rows touching a live
+  basket are loud and owed; the rest sit in a quiet fold. Nothing on Admin settles a non-successor conflict yet.
 - **Prices follow a rename only when safe.** A renamed row with stored bars and no price symbol is pinned to its
   old ticker (`system:rename-pin`, undoable on Admin); once the old symbol stops, the rename probe adopts the new
   ticker only on a splice of at least `AUTO_ADOPT_MIN_OVERLAP` shared bars at a ratio of exactly one

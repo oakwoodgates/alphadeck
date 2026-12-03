@@ -2221,6 +2221,9 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 .adm-split-src { font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--txt-3); margin-bottom: 3px; }
 .adm-passage { margin: 5px 0 0; padding: 4px 8px; border-left: 2px solid var(--line-2); color: var(--txt-2); font-size: 11px; line-height: 1.45; }
 .adm-grayed { opacity: 0.55; }
+/* S28 — the Company list conflicts card's reading chip: a label, never a verdict; the successor one in the link hue */
+.adm-reading { display: inline-block; font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; border-radius: 5px; padding: 1px 6px; margin-right: 6px; color: var(--txt-2); border: 1px solid var(--line-2); vertical-align: 1px; }
+.adm-reading.r-successor { color: var(--leader); border-color: color-mix(in srgb, var(--leader) 40%, transparent); }
 /* the Users tab (admin/Users.tsx): quiet tables, a confirm line under them, and the one-time password box */
 .adm-users-table tbody td { vertical-align: top; }
 /* Steward decisions per week (admin/QueueDecisions.tsx): the queue label is a row header (th scope="row") that

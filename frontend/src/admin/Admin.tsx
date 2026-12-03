@@ -25,6 +25,7 @@ import { errText } from "../workbench/format";
 import { InsiderAmendments } from "./InsiderAmendments";
 import { InsiderHolds } from "./InsiderHolds";
 import { Onboarding } from "./Onboarding";
+import { CompanyListConflicts } from "./CompanyListConflicts";
 import { useAdminOwed, type OwedQueue } from "./owed";
 import { PriceFeedRepairs, repairHandledIds } from "./PriceFeedRepairs";
 import { DataFlagList } from "./DataFlagList";
@@ -791,6 +792,19 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                     data-testid="adm-master-refresh"
                   >
                     {status.master_refresh.line}
+                    {/* S28 — the conflicts are listed on Prices & splits (Company list conflicts) */}
+                    {(status.master_refresh.conflicts ?? []).length > 0 && (
+                      <>
+                        {" · "}
+                        <Link
+                          className="adm-link"
+                          to={adminTabPath("prices-splits", asof)}
+                          data-testid="adm-master-refresh-link"
+                        >
+                          open Prices &amp; splits
+                        </Link>
+                      </>
+                    )}
                   </div>
                 )}
                 {/* V2 W3c — background extraction of the shared share counts and cash/burn, as the backend's one line
@@ -901,6 +915,14 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                 closed and acknowledged names, and every standing repair with its Undo. Renders only when there is
                 something in it; every action is the operator's click with its inverse beside it. */}
             {active === "prices-splits" && status.price_repairs && <PriceFeedRepairs repairs={status.price_repairs} />}
+
+            {/* S28 — COMPANY LIST CONFLICTS, on Prices & splits after Price feed repairs (a possible successor's
+                Adopt lives there): the changes the weekly company-list refresh left unapplied because another
+                company holds the ticker. Read-only; loud only for the rows touching a live basket; renders nothing
+                without a conflict. */}
+            {active === "prices-splits" && status.master_refresh && (
+              <CompanyListConflicts refresh={status.master_refresh} />
+            )}
 
             {/* 1c — INSIDER AMENDMENTS (R8-A), on Insiders: the stored Form 4/As owed a decision (a void suppresses
                 its original meanwhile) with the evidence and Ratify / Keep / Link, each with its Undo; the

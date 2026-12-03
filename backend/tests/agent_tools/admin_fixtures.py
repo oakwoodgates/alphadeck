@@ -439,6 +439,27 @@ def split_tape(version_id: str, around: str) -> dict[str, Any]:
     return _dump(AdminSplitTapeOut, body)
 
 
+def _conflict(
+    ticker: str, kind: str, reading: str, *, touches: bool = False, old: str | None = None
+) -> dict[str, Any]:
+    """One ``AdminMasterConflictOut`` row (validated with the status body by ``_dump``)."""
+    return {
+        "kind": kind,
+        "cik": "0001990001",
+        "ticker": ticker,
+        "old_ticker": old,
+        "name": f"{ticker} Co",
+        "detail": f"{kind} {ticker} NOT applied",
+        "holders": [
+            {"cik": "0001990002", "security_id": uid(f"holder-{ticker}"), "ticker": ticker}
+        ],
+        "first_seen": "2026-10-25",
+        "refreshes_seen": 2,
+        "reading": reading,
+        "touches_basket": touches,
+    }
+
+
 def status() -> dict[str, Any]:
     """The Admin status: a healthy verdict with one alarm, two missed nights, a last run with four problems and
     two audit rows (one failed), a tape with two stale rows and one newly stale, three splits needing review.
@@ -597,6 +618,14 @@ def status() -> dict[str, Any]:
             "line": "Master refreshed.",
             "ran_at": "2026-11-01T14:00:00Z",
             "attention": False,
+            "refreshed_on": "2026-11-01",
+            # S28 — the conflicts, basket-touching rows first (the API's order), one of each reading the view counts
+            "conflicts": [
+                _conflict("XMPL", "new_company", "possible_successor", touches=True),
+                _conflict("GXRO", "rename", "held_by_delisted_row", touches=True, old="GXMNF"),
+                _conflict("SXAT", "new_class", "listed_twice"),
+                _conflict("SXPN", "rename", "held_by_delisted_row", old="IXPH"),
+            ],
         },
         "data_tenant_theses": 0,
         "oauth_clients": {"static": 2, "dcr": 1},
@@ -1224,7 +1253,7 @@ def _renamed(n: int, *, verified: bool, probed: bool = True) -> dict[str, Any]:
         "probed": probed,
         "price_symbol": ticker,
         "change": None,
-        # W6-4 — the first renamed name is delisted on Massive.com (INDV's measured shape); the rest carry none
+        # W6-4 — the first renamed name is delisted on Massive.com (a measured shape); the rest carry none
         "massive_ref": (
             _massive_ref(ticker, active=False, delisted_utc="2026-11-03") if n == 1 else None
         ),
