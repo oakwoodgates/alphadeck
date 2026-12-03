@@ -187,6 +187,11 @@ def views(monkeypatch):
         "tickers_for",
         lambda conn, ids, tenant_id=None: {s: TICKERS[s] for s in ids if s in TICKERS},
     )
+    # no steward insider history flag stands here (CONN is no database): the flag's own read is
+    # tested in tests/app/test_insider_history_flag.py
+    monkeypatch.setattr(
+        filings_mod.insider_history_data_flag_repo, "standing_for", lambda conn, ids: {}
+    )
     return v
 
 
