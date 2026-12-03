@@ -187,11 +187,12 @@ so a filing about another instrument of the issuer lands on the member's tape. T
 - `issuer_trading_symbol` (per filing, 0224): the `<issuerTradingSymbol>` the filer named, recorded verbatim. No
   reader screens on it.
 
-`pipeline.repair_insider_trading_symbol` fills both onto stored rows from cached filings (NULL-only, append-only
-versions, dry run by default). Its dry run also reports, read-only, every stored symbol that differs from the
-member's current ticker, grouped by (filing symbol, member ticker) with row and filing counts, and the rows the
-title screen sets aside. A renamed company's old ticker and a different listed line look alike in that report;
-it is the measurement for deciding whether a filing-ticker screen is worth building.
+`pipeline.repair_insider_trading_symbol` fills a NULL title from the cached filing only where the filed title
+makes a title screen fire: a non-common title on any code (the Ticker Lookup filings page tags a whole Form 4 from
+any of its rows), or a title naming the stored foreign symbol on code P or S. A common title changes no screen, so
+it stays NULL. A versioned row gets the symbol too when it is NULL; no other row gets one, since no reader screens
+on it. NULL-only, append-only versions, dry run by default; the dry run lists every title it would write, with
+rows per code and screen.
 
 ## 8-K items
 
