@@ -218,6 +218,9 @@ Every API request opens one database connection for its run; there is no pool. P
   `stop` holds. After a reboot all containers start at once; the backend's `db.wait` polls Postgres for up to
   `ALPHADECK_DB_WAIT_S` before migrating, and the restart policy is the backstop. The cron waits for the database on
   its own (`DB_WAIT_S`).
+- A stop or restart still in flight when Docker goes down counts as an explicit stop. A Docker Desktop Restart that
+  hangs on a stalled VM, followed by a reboot, leaves those containers `Exited`, and a stopped cron misses the
+  nightly. After any reboot, check `docker ps` and start what is down (the `stack-recovery` skill).
 - A machine that is off writes no run artifact and sends no page: the external heartbeat is the dead-man's switch
   ([CRON_SIDECAR](CRON_SIDECAR.md), "Failure handling").
 - A stack that will not load (a 502, a blank app, no answer): the `stack-recovery` skill.
