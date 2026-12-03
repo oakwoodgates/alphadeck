@@ -119,3 +119,15 @@ describe("ordering", () => {
     expect(w.closing.map((r) => r.ticker)).toEqual(["DDD", "CCC"]);
   });
 });
+
+describe("no forward bar", () => {
+  it("a just-armed episode with only its arm-day bar shows a dash, not +0.0%", () => {
+    const e = ep({ arm_date: ASOF, exit_date: ASOF, forward_return: 0 });
+    const row = week([e]).armed[0];
+    expect(row.ret).toMatchObject({ text: "—", label: "awaiting forward bar" });
+  });
+  it("the same guard covers a pass row's record return", () => {
+    const e = ep({ arm_date: ASOF, exit_date: ASOF, forward_return: 0, operator: op({ action: "passed", operator_return: null }) });
+    expect(week([e]).decisions[0].ret?.text).toBe("—");
+  });
+});

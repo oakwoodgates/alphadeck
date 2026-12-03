@@ -1,4 +1,5 @@
 import { closeReasonLine, fmtReturn, returnLabel } from "../../scoreboard/rows";
+import { noForwardBar } from "../../scoreboard/scorecard";
 import { dayCount, daysFrom, fmtDate } from "../../util/format";
 import type { OperatorSpanOut, ScoreboardEpisodeOut, ScoreboardResponse } from "./useRecordWeek";
 
@@ -95,7 +96,7 @@ export function inAhead(d: string | null | undefined, asof: string, days: number
 }
 
 const epReturn = (e: ScoreboardEpisodeOut): RowReturn => {
-  const r = fmtReturn(e.forward_return);
+  const r = fmtReturn(noForwardBar(e) ? null : e.forward_return);
   return { text: r.text, cls: r.cls, label: returnLabel(e) };
 };
 
@@ -188,7 +189,7 @@ export function buildWeek(data: ScoreboardResponse, asof: string, days: number):
           const ret = { text: r.text, cls: r.cls, label: `your return · ${op.running ? "running" : "realized"}` };
           out.decisions.push(epRow("decisions", op.decision_date, "you took it", ret, e, t.name, asof));
         } else {
-          const r = fmtReturn(e.forward_return);
+          const r = fmtReturn(noForwardBar(e) ? null : e.forward_return);
           const ret = { text: r.text, cls: r.cls, label: `record · ${returnLabel(e)}` };
           out.decisions.push(epRow("decisions", op.decision_date, "you passed", ret, e, t.name, asof));
         }
