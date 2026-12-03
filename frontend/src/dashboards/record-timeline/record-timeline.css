@@ -1,0 +1,58 @@
+/* Record Timeline (docs/dashboards/record-timeline.md): trading set. Its own sheet, imported by the component, never
+   index.css (docs/DASHBOARDS.md rule 8); every rule sits under .rtl. One accent, --armed, for live bars only
+   (invariant 7, WB#3); everything else is the app's grays. */
+
+.rtl { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rtl .rtl-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.rtl .rtl-chips { display: inline-flex; gap: 5px; }
+.rtl .rtl-chip { font: inherit; font-size: 11px; color: var(--txt-3); background: transparent; border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+.rtl .rtl-chip:hover { color: var(--txt-2); }
+.rtl .rtl-chip.on { color: var(--txt); background: var(--panel-2); }
+.rtl .rtl-work { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); line-height: 1.5; }
+.rtl .rtl-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 10.5px; color: var(--txt-3); }
+.rtl .rtl-lg { display: inline-flex; align-items: center; gap: 5px; }
+.rtl .rtl-sw { display: inline-block; width: 14px; height: 7px; border-radius: 1px; background: var(--txt-3); }
+.rtl .rtl-sw.rtl-live { background: var(--armed); }
+.rtl .rtl-sw.rtl-cooling { background: var(--txt-3); }
+.rtl .rtl-sw.rtl-final { background: var(--txt-4); }
+.rtl .rtl-sw.rtl-thin { height: 2px; background: var(--txt-3); }
+.rtl .rtl-sw.rtl-dash { height: 0; background: none; border-top: 2px dashed var(--txt-4); }
+.rtl .rtl-sw.rtl-tick { width: 2px; height: 10px; background: var(--txt-2); }
+.rtl .rtl-sw.rtl-ring { background: none; outline: 1px solid var(--txt); outline-offset: 1px; }
+.rtl .rtl-sw.rtl-fade { background: linear-gradient(to right, transparent, var(--txt-3)); }
+.rtl .rtl-detail { font-family: var(--mono); font-size: 10.5px; color: var(--txt-2); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; min-height: 22px; white-space: pre-line; }
+
+/* the axis scrolls sideways; the name column stays pinned on a phone */
+.rtl .rtl-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-2); }
+.rtl .rtl-inner { position: relative; }
+.rtl .rtl-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); min-height: 26px; }
+.rtl .rtl-name { position: sticky; left: 0; z-index: 3; flex: none; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 2px 8px; font: inherit; text-align: left; color: var(--txt-2); background: var(--bg-2); border: 0; border-right: 1px solid var(--line-2); cursor: pointer; }
+.rtl .rtl-name:hover { background: var(--panel); }
+.rtl .rtl-tkr { font-family: var(--mono); font-size: 11.5px; font-weight: 700; }
+.rtl .rtl-sub { font-family: var(--mono); font-size: 9.5px; color: var(--txt-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rtl .rtl-track { position: relative; flex: none; height: 26px; }
+.rtl .rtl-axis { position: sticky; top: 0; z-index: 4; background: var(--bg-2); }
+.rtl .rtl-tick-lbl { position: absolute; top: 6px; padding-left: 4px; font-family: var(--mono); font-size: 9.5px; color: var(--txt-3); border-left: 1px solid var(--line-2); height: 14px; line-height: 14px; }
+.rtl .rtl-asof-lbl { position: absolute; top: 6px; margin-left: -4px; transform: translateX(-100%); font-family: var(--mono); font-size: 9.5px; color: var(--txt); white-space: nowrap; padding-right: 6px; background: var(--bg-2); }
+.rtl .rtl-asof { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--txt-2); z-index: 2; pointer-events: none; }
+
+.rtl .rtl-head { position: sticky; left: 0; display: flex; align-items: baseline; gap: 10px; padding: 4px 8px; background: var(--panel); border-bottom: 1px solid var(--line); width: max-content; min-width: 100%; box-sizing: border-box; z-index: 3; }
+.rtl .rtl-fold { font: inherit; font-size: 11.5px; font-weight: 600; color: var(--txt); background: none; border: 0; padding: 0; cursor: pointer; }
+.rtl .rtl-quiet { font-size: 10px; color: var(--txt-3); }
+.rtl .rtl-counts { font-family: var(--mono); font-size: 10px; color: var(--txt-3); }
+
+/* a bar: thick while armed, thin to exit-by, dashed past the as-of (a horizon, not history) */
+.rtl .rtl-bar { position: absolute; top: 0; bottom: 0; padding: 0; margin: 0; border: 0; background: none; cursor: pointer; }
+.rtl .rtl-bar:focus-visible { outline: 1px solid var(--txt-2); outline-offset: 1px; }
+.rtl .rtl-seg { position: absolute; top: 50%; }
+.rtl .rtl-seg.rtl-armed { height: 10px; margin-top: -5px; background: var(--txt-3); border-radius: 1px; }
+.rtl .rtl-seg.rtl-window { height: 3px; margin-top: -1.5px; background: var(--txt-3); }
+.rtl .rtl-seg.rtl-horizon { height: 0; margin-top: -1px; border-top: 2px dashed var(--txt-4); }
+.rtl .rtl-bar.rtl-live .rtl-armed { background: var(--armed); }
+.rtl .rtl-bar.rtl-live .rtl-window { background: var(--armed); opacity: 0.6; }
+.rtl .rtl-bar.rtl-cooling .rtl-armed, .rtl .rtl-bar.rtl-cooling .rtl-window { background: var(--txt-3); }
+.rtl .rtl-bar.rtl-final .rtl-armed, .rtl .rtl-bar.rtl-final .rtl-window { background: var(--txt-4); }
+.rtl .rtl-bar.rtl-hold .rtl-armed { outline: 1px solid var(--txt); outline-offset: 1px; }
+.rtl .rtl-seg.rtl-openleft { -webkit-mask-image: linear-gradient(to right, transparent, #000 16px); mask-image: linear-gradient(to right, transparent, #000 16px); border-radius: 0; }
+.rtl .rtl-until { position: absolute; top: 4px; width: 2px; height: 18px; margin-left: -1px; background: var(--txt-2); pointer-events: none; }
+.rtl .rtl-until.rtl-later { opacity: 0.5; }
