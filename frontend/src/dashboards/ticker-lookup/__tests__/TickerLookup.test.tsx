@@ -706,3 +706,39 @@ describe("TickerLookup — dossier upgrades (Price & events, Fundamentals, Catal
     expect(within(fact).getByText("live")).toBeInTheDocument();
   });
 });
+
+describe("TickerLookup — the steward's insider history flag", () => {
+  it("states the flag on the identity and tags only the trigger the server marked", () => {
+    const base = payload();
+    setup(
+      payload({
+        insider_history_flag: {
+          cutoff: "2026-06-01",
+          note: "One filer, several tracking stocks.",
+          reason: "Insider rows dated before 2026-06-01 may include trades in other securities of the same issuer.",
+          clears: "The steward's Undo on Admin clears it.",
+        },
+        triggers: {
+          ...base.triggers,
+          events: [
+            trigger({ insider_history_mixed: true, label: "Director bought early" }),
+            trigger({ label: "Director bought late" }),
+          ],
+        },
+      }),
+    );
+    const line = screen.getByTestId("tl-insider-history");
+    expect(line).toHaveTextContent("Data flag on its insider history");
+    expect(line).toHaveTextContent("may include another security's trade");
+    expect(line).toHaveAttribute("title", "The steward's Undo on Admin clears it.");
+    const tags = screen.getAllByTestId("tl-trigger-mixed");
+    expect(tags).toHaveLength(1);
+    expect(tags[0].closest("td")).toHaveTextContent("Director bought early");
+  });
+
+  it("shows neither without the flag", () => {
+    setup();
+    expect(screen.queryByTestId("tl-insider-history")).toBeNull();
+    expect(screen.queryByTestId("tl-trigger-mixed")).toBeNull();
+  });
+});

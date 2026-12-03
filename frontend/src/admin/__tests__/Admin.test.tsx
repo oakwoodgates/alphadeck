@@ -362,6 +362,10 @@ vi.mock("../../api/hooks", () => ({
   useApproveHold: () => h.repair,
   useDismissHold: () => h.repair,
   useRevokeHoldDecision: () => h.repair,
+  // the Insider history flags card (its own behavior is in InsiderHistoryFlags.test.tsx): none here
+  useInsiderHistoryFlags: () => ({ data: { flags: [] }, isError: false, error: null }),
+  useSetInsiderHistoryFlag: () => h.repair,
+  useUndoInsiderHistoryFlag: () => h.repair,
   // split plan S1 — the Splits panel (its own behavior is in SplitList.test.tsx): empty here
   useDataFlags: () => ({ data: undefined, isError: false }),
   useSplitList: () => h.splits,

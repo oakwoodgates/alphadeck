@@ -50,8 +50,10 @@ class DataFlagOut(BaseModel):
     """One data issue on one name, as of the view's day (``domain/data_flags.py``). ``level``: ``in_doubt``
     (the number is shown grayed, the reason on hover) or ``known_wrong`` (the number is not shown: "—" with
     the reason). ``columns`` = the Cockpit cells it reaches (empty = no number on the row is touched: shown in
-    the panel and Admin only). ``dates`` = the bars the Scoreboard chart shades. ``call_affected`` = the
-    split-night hold is holding this name's price triggers on the call card."""
+    the panel and Admin only). ``dates`` = the bars the Scoreboard chart shades. ``until`` = the day the issue
+    stops applying: rows dated before it are in doubt (``insider_history_mixed``: the steward's cutoff; null =
+    open-ended). ``call_affected`` = the split-night hold is holding this name's price triggers on the call card.
+    """
 
     kind: str
     label: str
@@ -59,6 +61,7 @@ class DataFlagOut(BaseModel):
     reason: str
     clears: str
     since: date | None = None
+    until: date | None = None
     affects: list[str] = Field(default_factory=list)
     columns: list[str] = Field(default_factory=list)
     dates: list[date] = Field(default_factory=list)
@@ -141,6 +144,7 @@ def _flag_out(f: DataFlag) -> DataFlagOut:
         reason=f.reason,
         clears=f.clears,
         since=f.since,
+        until=f.until,
         affects=list(f.affects),
         columns=list(f.columns),
         dates=list(f.dates),

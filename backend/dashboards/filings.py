@@ -94,6 +94,8 @@ from db.clock import db_now
 from domain.burn_pace import stored_pace
 from domain.cash_currency import currency_symbol
 from domain.insider_amendments import AMENDS_ACCESSION
+from domain.insider_history_flag import TAG as TAG_INSIDER_HISTORY_MIXED
+from domain.insider_history_flag import InsiderHistoryFlag, in_doubt
 from domain.insider_instrument import is_other_security
 from domain.insider_internal_transfers import is_internal_transfer, transfer_with
 from domain.insider_joint_reports import JOINT_REPORTERS
@@ -109,6 +111,7 @@ from domain.platform_values import ratifier_kind
 from domain.scopes import DATA_TENANT_ID
 from domain.splits import ratio_label
 from platform_values import words
+from repositories import insider_history_data_flag_repo
 from securities import master
 from signals.corporate_events import item_label
 
@@ -204,6 +207,8 @@ TAG_ITEMS_PENDING = "items not yet resolved"
 TAG_RE_REPORTED = "re-reported"
 TAG_NEEDS_REVIEW = "needs review"
 TAG_FILER_UNRESOLVED = "filer identity unresolved"
+# TAG_INSIDER_HISTORY_MIXED (imported): a Form 4 row holding a trade dated before the steward's insider history
+# cutoff (``domain/insider_history_flag.py``): the trade may be another security's of the same issuer
 
 # how far (days) from "one year earlier" a prior-year period end may sit and still be the same fiscal period
 # (a 52/53-week filer's period end drifts a few days from year to year)
@@ -524,7 +529,12 @@ def _code_summary(code: str, rows: Sequence[Mapping[str, Any]]) -> tuple[str, fl
     return (f"{head} · {fmt_usd(total_usd)}" if total_usd else head), total_usd
 
 
-def _form4_group(accession: str, rows: Sequence[Mapping[str, Any]], who: Who) -> FilingRow | None:
+def _form4_group(
+    accession: str,
+    rows: Sequence[Mapping[str, Any]],
+    who: Who,
+    history: InsiderHistoryFlag | None = None,
+) -> FilingRow | None:
     first = rows[0]
     owner = str(first.get("insider_name") or "reporting owner not named")
     names = list(dict.fromkeys(str(r.get("insider_name")) for r in rows if r.get("insider_name")))
@@ -578,6 +588,8 @@ def _form4_group(accession: str, rows: Sequence[Mapping[str, Any]], who: Who) ->
         tags.append(TAG_OTHER_SECURITY)
     if any(r.get("aff_10b5_1") is True for r in rows):
         tags.append(TAG_10B5_1)
+    if any(in_doubt(_day(r.get("valid_from")), history) for r in rows):
+        tags.append(TAG_INSIDER_HISTORY_MIXED)
 
     # instants are read as aware UTC before they are ordered, so a mix of aware and naive stamps cannot raise
     accepted = [_instant(a) for a in (r.get("accepted") for r in rows) if isinstance(a, datetime)]
@@ -616,17 +628,21 @@ def _form4_group(accession: str, rows: Sequence[Mapping[str, Any]], who: Who) ->
     )
 
 
-def rows_from_insider_txns(rows: Iterable[Mapping[str, Any]], who: Who) -> list[FilingRow]:
+def rows_from_insider_txns(
+    rows: Iterable[Mapping[str, Any]], who: Who, *, history: InsiderHistoryFlag | None = None
+) -> list[FilingRow]:
     """One row per Form 4 filing: the stored transaction rows GROUPED BY ACCESSION, the transactions summed by
     code. A group of an applied 4/A's emitted rows (``amends_accession``) is a ``form4a`` row; ``merge_4a``
     folds it into the 4/A's own record row. A group that cannot be dated at all (no acceptance and no recorded
-    instant: impossible from the point-in-time view) is left out."""
+    instant: impossible from the point-in-time view) is left out. ``history`` = the steward's standing insider
+    history flag on the company: a row holding a trade dated before its cutoff carries
+    ``TAG_INSIDER_HISTORY_MIXED`` (shown, never dropped)."""
     groups: dict[str, list[Mapping[str, Any]]] = {}
     for r in rows:
         groups.setdefault(str(r.get("accession") or ""), []).append(r)
     out = []
     for accession, group in groups.items():
-        row = _form4_group(accession, group, who) if accession else None
+        row = _form4_group(accession, group, who, history) if accession else None
         if row is not None:
             out.append(row)
     return out
@@ -1371,6 +1387,7 @@ def rows_for_company(
     clock: Literal["record", "public"],
     amendments: Sequence[Mapping[str, Any]] = (),
     kinds: Collection[FilingKind] | None = None,
+    history: InsiderHistoryFlag | None = None,
 ) -> list[FilingRow]:
     """Every source's rows for one company, through the point-in-time view ``pit`` (the accessors
     ``PointInTimeData`` serves), the 4/A records folded in. The window is the caller's.
@@ -1378,7 +1395,7 @@ def rows_for_company(
     ``kinds`` = read only these kinds (``None`` = every kind). A kind left out is never read: its accessor is not
     called, so a ``PointInTimeData`` view never loads its table. ``form4`` and ``form4a`` share one accessor
     (``insider_txns``); either one reads it, and each keeps only its own rows. ``amendments`` (the 4/A records)
-    matter to ``form4a`` alone.
+    matter to ``form4a`` alone. ``history`` = the company's standing insider history flag (its Form 4 rows' tag).
 
     The EDGAR index rows come LAST and only for a filing no other row shows: an index row whose accession any
     other row carries (an 8-K, a Form 4 or 4/A, a 13D/G, a revenue print, a split, a dilution, a catalyst) is
@@ -1393,7 +1410,7 @@ def rows_for_company(
     tape_4a: list[FilingRow] = []
     form4: list[FilingRow] = []
     if want("form4") or want("form4a"):
-        for row in rows_from_insider_txns(pit.insider_txns(sid), who):
+        for row in rows_from_insider_txns(pit.insider_txns(sid), who, history=history):
             (tape_4a if row.kind == "form4a" else form4).append(row)
     rows: list[FilingRow] = []
     if want("8k"):
@@ -1481,6 +1498,13 @@ def read_filing_rows(
     names.update({k: v for k, v in (tickers or {}).items() if v})
     reads_4a = kinds is None or "form4a" in kinds
     amendments: dict[UUID, list[dict[str, Any]]] | None = None
+    # the steward's insider history flags (one small SELECT, only when the insider family is read): a Form 4 row
+    # dated before a flag's cutoff carries its tag, and the flag is part of each company's stored piece
+    history = (
+        insider_history_data_flag_repo.standing_for(conn, ids)
+        if kinds is None or FORM4_KINDS & set(kinds)
+        else {}
+    )
 
     def read(pit: Any, sid: UUID) -> tuple[FilingRow, ...]:
         nonlocal amendments
@@ -1492,7 +1516,12 @@ def read_filing_rows(
             )
         who = Who(sid, names.get(sid, "?"), pit.security_cik(sid), pit.security_name(sid))
         rows = rows_for_company(
-            pit, who, clock=clock, amendments=amendments.get(sid, ()), kinds=kinds
+            pit,
+            who,
+            clock=clock,
+            amendments=amendments.get(sid, ()),
+            kinds=kinds,
+            history=history.get(sid),
         )
         return tuple(r for r in rows if start <= r.date <= asof)
 
@@ -1506,6 +1535,6 @@ def read_filing_rows(
         workspace=workspace,
         piece=filings_piece(kinds, days),
         # what a stored result depends on besides the company, the view and the piece's name: the ticker the
-        # rows show and the tenant the tickers and the 4/A records are read under
-        variant=lambda sid: (names.get(sid, "?"), tenant_id),
+        # rows show, the tenant the tickers and the 4/A records are read under, and the insider history flag
+        variant=lambda sid: (names.get(sid, "?"), tenant_id, history.get(sid)),
     )

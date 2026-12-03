@@ -28,6 +28,10 @@ kinds (and the one quiet marker) from the monitors that already exist — it add
   ``domain.insider_holds.hold_states`` over the read's own inputs (``db.insider_resolution.load_inputs``) on the
   view's clock, so the flag says exactly what the insider read did (a history view sees only holds public by its
   night and decisions made by then — no lookahead, #1).
+- ``insider_history_mixed`` — the steward's standing insider history flag (``repositories.
+  insider_history_data_flag_repo.standing_for``, migration 0226): insider rows dated before its cutoff may hold
+  other securities' trades. It describes OUR store, not the market, so every view reads it (a past as-of is where
+  it matters most); it never feeds a call.
 - the ``short_price_history`` marker — ``domain.data_flags.short_history_note`` over the view's tape.
 
 Nothing here writes, and nothing on the call path imports it (``tests/domain/test_data_flags.py``).
@@ -47,6 +51,7 @@ from typing import Any
 from uuid import UUID
 
 from domain import ads
+from domain import insider_history_flag as insider_history
 from domain.data_flags import (
     BAR,
     FEED_STOPPED,
@@ -54,6 +59,7 @@ from domain.data_flags import (
     IN_DOUBT,
     INSIDER,
     INSIDER_DAYS,
+    INSIDER_HISTORY_MIXED,
     INSIDER_HOLD_OWED,
     KNOWN_WRONG,
     MARKET_CAP,
@@ -75,6 +81,7 @@ from domain.data_flags import (
     short_history_note,
     sort_flags,
 )
+from domain.insider_history_flag import InsiderHistoryFlag
 from domain.insider_holds import (
     BUCKET_OWED,
     OWED_FLAG_CLEARS,
@@ -120,6 +127,7 @@ from pipeline.split_basis import (
     window_days,
 )
 from pipeline.tape_health import is_tape_stale
+from repositories import insider_history_data_flag_repo
 from signals.split_hold import HOLD_LOOKBACK_DAYS  # the hold's own read window — one definition
 
 # How near a list row's first session must sit to a hold's step to be "the same split" (the hold's own
@@ -814,6 +822,29 @@ def held_rows_flag(
     )
 
 
+def insider_history_data_flag(flag: InsiderHistoryFlag | None, *, asof: date) -> DataFlag | None:
+    """The steward's insider history flag (``domain/insider_history_flag.py``): in doubt, reaching each insider cell
+    whose window ``(asof - N, asof]`` holds a day before the cutoff (its oldest day, ``asof - N + 1``, is before
+    it), else none: past the longest window the flag lists in the panel and marks no row (WB#3). ``until`` = the
+    cutoff. ``None`` when no flag stands."""
+    if flag is None:
+        return None
+    columns = tuple(
+        cell
+        for cell, days in INSIDER_DAYS.items()
+        if asof - timedelta(days=days) + timedelta(days=1) < flag.cutoff
+    )
+    return DataFlag(
+        kind=INSIDER_HISTORY_MIXED,
+        level=IN_DOUBT,
+        reason=insider_history.reason(flag),
+        clears=insider_history.clears(flag),
+        until=flag.cutoff,
+        affects=(INSIDER,),
+        columns=columns,
+    )
+
+
 def split_labels(
     security_id: UUID,
     split_rows: Sequence[Mapping[str, Any]],
@@ -900,6 +931,7 @@ def member_flags(
     fundamentals_lag: FundamentalsLag | None = None,
     owed_holds: Sequence[Mapping[str, Any]] = (),
     issuer_cik: str | None = None,
+    insider_history_flag: InsiderHistoryFlag | None = None,
 ) -> MemberFlags:
     """Every flag and quiet marker on ONE security as of ``asof`` — pure over the view's reads.
 
@@ -911,7 +943,8 @@ def member_flags(
     same rule that moves it to Admin's quiet settled line, so a flap Admin calls settled draws no ⚑ here.
     ``fundamentals_lag`` = SEC's data behind a filed report (``pipeline.fundamentals_lag``, today's view only).
     ``owed_holds`` = the held insider rows the view's insider read leaves out, owed a steward decision
-    (``owed_holds`` below); ``issuer_cik`` names their filings' EDGAR folder.
+    (``owed_holds`` below); ``issuer_cik`` names their filings' EDGAR folder. ``insider_history_flag`` = the
+    steward's standing insider history flag on this security (``None`` = none).
     """
     bar_dates = _bar_dates(bars)
     flags: list[DataFlag] = []
@@ -987,6 +1020,11 @@ def member_flags(
     if held is not None:
         flags.append(held)
 
+    # 8. the steward's insider history flag (rows before its cutoff may hold other securities' trades)
+    mixed_history = insider_history_data_flag(insider_history_flag, asof=asof)
+    if mixed_history is not None:
+        flags.append(mixed_history)
+
     # the quiet marker: information, not a defect (never a row mark)
     note = short_history_note(bar_dates, asof)
 
@@ -1049,8 +1087,8 @@ def read_flags(
     the fundamentals reading needs (``fundamentals_lags``, over the EDGAR cache on disk). SELECTs only.
 
     ``price_only`` is for a caller that keeps only the flags reaching a price cell (``dashboards.baskets``): it
-    skips the three reads that feed flags reaching none (the fundamentals lag, the owed insider holds, the share
-    count behind the market-cap flag), so those flags are absent from the answer. Every price-reaching input
+    skips the four reads that feed flags reaching none (the fundamentals lag, the owed insider holds, the steward's
+    insider history flag, the share count behind the market-cap flag), so those flags are absent from the answer. Every price-reaching input
     (bars, splits, versions, settle check, corrections, stopped-feed reading) is read exactly as before.
     """
     from signals.base import (
@@ -1086,8 +1124,9 @@ def read_flags(
                     BarVersion(r["recorded_at"], _num(r["close"]))
                 )
     settled_names = _settled_flap_names(conn, pit, versions, tenant_id=tenant_id, asof=asof)
-    # price_only: the three reads below feed only flags that reach no price cell (the fundamentals lag, the
-    # owed insider holds and the market cap's share count), so a price-only caller skips them
+    # price_only: the four reads below feed only flags that reach no price cell (the fundamentals lag, the
+    # steward's insider history flag, the owed insider holds and the market cap's share count), so a
+    # price-only caller skips them
     lags = (
         fundamentals_lags(conn, tenant_id=tenant_id, ids=ids, asof=asof, cache_dir=edgar_cache_dir)
         if live and not price_only
@@ -1095,7 +1134,9 @@ def read_flags(
     )
     owed: dict[UUID, list[Mapping[str, Any]]] = {}
     ciks: dict[UUID, str | None] = {}
+    mixed: dict[UUID, InsiderHistoryFlag] = {}
     if not price_only:
+        mixed = insider_history_data_flag_repo.standing_for(conn, ids)
         owed, ciks = owed_holds(
             conn,
             ids,
@@ -1126,6 +1167,7 @@ def read_flags(
             fundamentals_lag=lags.get(sid),
             owed_holds=owed.get(sid, ()),
             issuer_cik=ciks.get(sid),
+            insider_history_flag=mixed.get(sid),
         )
     on_pit = _ON_PIT.get()
     if on_pit is not None:

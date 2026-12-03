@@ -71,6 +71,9 @@ SELECT
     (SELECT count(*)::text
      FROM security_predecessor
      WHERE tenant_id = %(data_tenant)s) AS predecessor_tok,
+    (SELECT count(*)::text
+     FROM insider_history_data_flag
+     WHERE tenant_id = %(data_tenant)s) AS insider_history_tok,
     (SELECT count(*)::text || ':' || coalesce(max(recorded_at)::text, '')
      FROM operator_decision
      WHERE tenant_id = %(workspace)s) AS decision_tok,

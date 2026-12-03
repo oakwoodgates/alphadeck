@@ -3,8 +3,10 @@
 The default reply keeps who the company is, the cards it sits on (its link and ``context_role`` per card, the
 recorded call in effect there), the triggers the recorded calls show on it (each source's ``detail`` dropped), its
 tape figures (the sparkline series dropped), the next five catalysts of its cards, the operator's decisions and a
-filings summary. ``section="filings"`` lists the filing rows newest first, ``section="triggers"`` every trigger
-event of record on the name, ``section="catalysts"`` every upcoming catalyst of its cards, ``section="cards"`` every
+filings summary; ``insider_history_flag`` (every reply, only when the steward set one: insider rows dated before
+its cutoff may include other securities' trades of the same issuer; each trigger it reaches carries
+``insider_history_mixed``, each Form 4 row the tag). ``section="filings"`` lists the filing rows newest first,
+``section="triggers"`` every trigger event of record on the name, ``section="catalysts"`` every upcoming catalyst of its cards, ``section="cards"`` every
 card row and ``section="decisions"`` every decision, 25 to a page (each section's list is the default reply's list,
 in the same order).
 
@@ -92,7 +94,7 @@ def _cards(cards: dict[str, Any]) -> dict[str, Any]:
 
 
 def _event(e: dict[str, Any]) -> dict[str, Any]:
-    return {
+    out = {
         "thesis_id": e.get("thesis_id"),
         "recorded_on": e.get("recorded_on"),
         "reconstructed": e.get("reconstructed"),
@@ -108,6 +110,10 @@ def _event(e: dict[str, Any]) -> dict[str, Any]:
             for s in e.get("sources") or []
         ],
     }
+    if e.get("insider_history_mixed"):
+        # a Form 4 trigger fired before the steward's insider history cutoff (named only when true)
+        out["insider_history_mixed"] = True
+    return out
 
 
 def _tape(tape: dict[str, Any]) -> dict[str, Any]:
@@ -234,6 +240,9 @@ def view_ticker(
         "matched": resolved.get("matched"),
         "cache": page.get("cache"),
     }
+    if page.get("insider_history_flag"):
+        # the steward's insider history data flag: rows dated before its cutoff may be other securities' trades
+        reply["insider_history_flag"] = page["insider_history_flag"]
     if "compute_ms" in page:
         # on a cache hit the API still reports the cold time: it rides as what a cold read costs, never as this
         # read's time (the same rule as the dashboards' header)

@@ -159,6 +159,13 @@ each with the reason on hover. A row gets a quiet ⚑ only when a flag reaches o
 Board too. Flags apply only once the view's display and scored reads have landed. Unnamed cells borrow the
 state of named cells whose windows contain theirs (`DERIVED_CELL_REACH`). A flag never alerts.
 
+The steward's insider history flag (`insider_history_mixed`, `until` = its cutoff; set on [ADMIN](ADMIN.md),
+Insiders tab, for one SEC filer's several stocks) grays the insider cells while their window reaches before the
+cutoff. Everything dated before it carries the tag "may include another security's trade": Form 4 filing rows (every
+filings page, Ticker Lookup), Form 4-sourced triggers (call card, panel, drawer, Ticker Lookup) and the chart's
+insider chips, which also gray. Ticker Lookup states it on Identity; MCP `lookup_ticker` carries
+`insider_history_flag`.
+
 ### The per-name panel
 
 A row click opens a read-only, non-modal panel over the rail; the table stays live. It shows this name's call

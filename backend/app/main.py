@@ -14,6 +14,7 @@ from app.routers import (
     account,
     admin,
     admin_insider_amendments,
+    admin_insider_history,
     admin_insider_holds,
     admin_onboarding,
     admin_platform_values,
@@ -122,6 +123,8 @@ app.include_router(admin_price_feed.router, dependencies=_STEWARD)
 app.include_router(admin_insider_amendments.router, dependencies=_STEWARD)  # R8-A
 # bad dates step 3 — the held insider rows' queue (approve / dismiss, each with its Undo)
 app.include_router(admin_insider_holds.router, dependencies=_STEWARD)
+# the steward's insider history data flag (a tracking-stock issuer's mixed Form 4 history; set / Undo)
+app.include_router(admin_insider_history.router, dependencies=_STEWARD)
 # split plan S1 — the split list's review panel
 app.include_router(admin_splits.router, dependencies=_STEWARD)
 # X1 — the staged cold-ingest queue

@@ -3,7 +3,7 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import type { DisplaySignal, PriceBar, ScoreboardEpisodeOut } from "../api/hooks";
 import { useEpisodePriceWindow, useMemberPanel } from "../api/hooks";
 import { DataFlagsSection, FlagWrap } from "../cockpit/DataFlagMark";
-import { cellFlag, stoppedFeedReason } from "../cockpit/dataFlags";
+import { cellFlag, insiderHistoryCutoff, stoppedFeedReason } from "../cockpit/dataFlags";
 import {
   AdvCell,
   DisplayHeadlineRow,
@@ -19,7 +19,7 @@ import { fmtDate, gradeClass, SETUP_STRENGTH_TOOLTIP } from "../util/format";
 import { isRerun } from "./editions";
 import { EventLedger } from "./EventLedger";
 import { identityCells, transitionLines } from "./ledger";
-import { buildOverlayEvents, type ChartSpan, flagBands, tapeSignals } from "./overlay";
+import { buildOverlayEvents, type ChartSpan, flagBands, tapeSignals, withInsiderHistory } from "./overlay";
 import {
   closeReasonLine,
   episodeBadges,
@@ -157,20 +157,24 @@ export function EpisodeScorecard({
   // knew it. No asof → no tape argument at all (never a fabricated as-of on a chip that claims one, #6).
   const events = useMemo(
     () =>
-      buildOverlayEvents(
-        ep,
-        windowQ.data?.insider_buys ?? [],
-        windowQ.data?.bars ?? NO_BARS,
-        asof ? { signals: tapeSignals(memberSignals), asof } : undefined,
-        // Slice B: the widened recorded families off the SAME price-window response — sells, 8-Ks,
-        // 13D/G stakes — through the same numbering (screened/passive rows gray via eventSetAside).
-        {
-          sells: windowQ.data?.insider_sells ?? [],
-          filings: windowQ.data?.corporate_events ?? [],
-          stakes: windowQ.data?.activist_stakes ?? [],
-          // S3: the company's splits, each on its first day at the new price
-          splits: memberFlags?.splits ?? [],
-        },
+      withInsiderHistory(
+        buildOverlayEvents(
+          ep,
+          windowQ.data?.insider_buys ?? [],
+          windowQ.data?.bars ?? NO_BARS,
+          asof ? { signals: tapeSignals(memberSignals), asof } : undefined,
+          // Slice B: the widened recorded families off the SAME price-window response — sells, 8-Ks,
+          // 13D/G stakes — through the same numbering (screened/passive rows gray via eventSetAside).
+          {
+            sells: windowQ.data?.insider_sells ?? [],
+            filings: windowQ.data?.corporate_events ?? [],
+            stakes: windowQ.data?.activist_stakes ?? [],
+            // S3: the company's splits, each on its first day at the new price
+            splits: memberFlags?.splits ?? [],
+          },
+        ),
+        // the steward's insider history flag: the trades before its cutoff gray and say so (WB #2)
+        insiderHistoryCutoff(memberFlags),
       ),
     [ep, windowQ.data, memberSignals, memberFlags, asof],
   );

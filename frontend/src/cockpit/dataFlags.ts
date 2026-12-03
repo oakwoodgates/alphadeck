@@ -147,3 +147,50 @@ export function factorWords(factor: number): string {
 function fmtNum(x: number): string {
   return Number.isInteger(x) ? String(x) : String(Math.round(x * 1000) / 1000);
 }
+
+// --- the steward's insider history flag (kind `insider_history_mixed`, backend `domain/insider_history_flag.py`) ---
+// One SEC filer with several listed stocks (tracking stocks): its insider rows dated before the steward's cutoff
+// (`until`) may be another of its stocks' trades. Every reader of that history labels the rows before the cutoff
+// and never hides them (WB#2); a row on or after it reads as before (WB#3).
+
+export const INSIDER_HISTORY_KIND = "insider_history_mixed";
+/** The short label a row before the cutoff carries (the filings rows' server tag reads the same words). */
+export const MIXED_HISTORY_TAG = "may include another security's trade";
+
+/** The cutoff of a member's insider history flag (rows dated before it are in doubt), or null. */
+export function insiderHistoryCutoff(
+  member: Pick<MemberDataFlagsOut, "flags"> | null | undefined,
+): string | null {
+  return (member?.flags ?? []).find((f) => f.kind === INSIDER_HISTORY_KIND)?.until ?? null;
+}
+
+/** Each flagged member's cutoff by ticker (the call card's trigger rows carry a ticker, not an id). */
+export function insiderHistoryByTicker(resp: DataFlagsResponse | null | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of resp?.members ?? []) {
+    const cutoff = insiderHistoryCutoff(m);
+    if (cutoff != null && m.ticker) out.set(m.ticker, cutoff);
+  }
+  return out;
+}
+
+/** Is a row dated `d` before the cutoff? (The one rule; an undated row or no cutoff: no.) */
+export function beforeCutoff(d: string | null | undefined, cutoff: string | null | undefined): boolean {
+  return d != null && cutoff != null && d < cutoff;
+}
+
+/** Does a trigger rest on insider history before the cutoff? A Form 4-sourced trigger fired before it. */
+export function triggerReadsMixedHistory(
+  t: { event_date?: string | null; sources?: readonly { source: string }[] | null },
+  cutoff: string | null | undefined,
+): boolean {
+  return (t.sources ?? []).some((s) => s.source === "form4") && beforeCutoff(t.event_date, cutoff);
+}
+
+/** The hover sentence behind the tag. */
+export function mixedHistoryTitle(cutoff: string): string {
+  return (
+    `The steward flagged this company's insider history: rows dated before ${cutoff} may include trades in ` +
+    "other securities of the same issuer (one SEC filer, several listed stocks)."
+  );
+}

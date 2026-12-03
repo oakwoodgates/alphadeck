@@ -52,6 +52,11 @@ THE KINDS (``KINDS``):
   (``domain.insider_holds.hold_state`` — the read's own ladder, over the read's own inputs on the view's clock).
   In doubt; it reaches the insider cells whose window holds the filing's market date (the latest the trade can
   be), else none. Absent when nothing is owed.
+- ``insider_history_mixed`` (migration 0226) — the STEWARD marked the company's stored insider history: rows dated
+  before a cutoff may include trades in other securities of the same issuer (one SEC filer, several listed stocks:
+  tracking stocks). In doubt; it reaches the insider cells whose window ``(asof - N, asof]`` holds a day before the
+  cutoff, else none (the panel still lists it). ``until`` = the cutoff. The only kind a person sets, not a monitor
+  (``domain/insider_history_flag.py``); it describes OUR store, so it reads on every view.
 
 A QUIET MARKER (``DataNote``) sits one step below a flag: INFORMATION about a name, not a defect in its data. It
 never marks a row, never grays a cell, and is listed apart from the flags. One kind at launch:
@@ -68,6 +73,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+from domain.insider_history_flag import KIND as _INSIDER_HISTORY_KIND
+from domain.insider_history_flag import LABEL as _INSIDER_HISTORY_LABEL
+
 # --- levels ---------------------------------------------------------------------------------------------
 IN_DOUBT = "in_doubt"
 KNOWN_WRONG = "known_wrong"
@@ -81,6 +89,7 @@ FEED_STOPPED = "price_feed_stopped"
 MKTCAP_SHARES = "market_cap_share_count"
 FUNDAMENTALS_LAG = "fundamentals_not_current"
 INSIDER_HOLD_OWED = "insider_row_held"
+INSIDER_HISTORY_MIXED = _INSIDER_HISTORY_KIND  # "insider_history_mixed"
 KINDS = (
     SPLIT_HOLD,
     SPLIT_REVIEW,
@@ -89,6 +98,7 @@ KINDS = (
     MKTCAP_SHARES,
     FUNDAMENTALS_LAG,
     INSIDER_HOLD_OWED,
+    INSIDER_HISTORY_MIXED,
 )
 
 KIND_LABEL = {
@@ -99,6 +109,7 @@ KIND_LABEL = {
     MKTCAP_SHARES: "market cap on a pre-split or unreadable share count",
     FUNDAMENTALS_LAG: "fundamentals not current",
     INSIDER_HOLD_OWED: "insider row held for review",
+    INSIDER_HISTORY_MIXED: _INSIDER_HISTORY_LABEL,
 }
 
 # --- quiet markers (information, not a defect — never a row mark) -----------------------------------------
@@ -175,13 +186,15 @@ class DataFlag:
     ``columns`` are the CELLS the issue reaches (``cells_for``) — empty when no column on the row reads the
     affected dates (the flag is real, the row's numbers are not touched: it shows in the panel and Admin, never
     as a row mark). ``affects`` are the GROUPS the kind can reach. ``dates`` are the bar dates the Scoreboard
-    chart shades (the affected bars), ``since`` when the issue began, ``clears`` what ends it."""
+    chart shades (the affected bars), ``since`` when the issue began, ``until`` the day the issue stops applying
+    (rows dated before it are in doubt; ``None`` = open-ended), ``clears`` what ends it."""
 
     kind: str
     level: str
     reason: str
     clears: str
     since: date | None = None
+    until: date | None = None
     affects: tuple[str, ...] = ()
     columns: tuple[str, ...] = ()
     dates: tuple[date, ...] = ()

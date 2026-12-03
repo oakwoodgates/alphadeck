@@ -2795,6 +2795,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/insider-history-flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Insider History Flags
+         * @description Every insider history flag the steward set: standing first, then undone ones (kept, grayed, with "Set
+         *     again"). Read-only.
+         */
+        get: operations["list_insider_history_flags_admin_insider_history_flags_get"];
+        put?: never;
+        /**
+         * Set Insider History Flag
+         * @description SET the insider history data flag on the company with this ticker: its insider rows dated before
+         *     ``cutoff`` may include trades in other securities of the same issuer. Every reader shows it, grayed and
+         *     labeled; no call, detector or stored fact changes. ``POST .../{id}/undo`` reverses it. Answers the card's whole
+         *     list. **404** no company with that ticker, **409** a flag already stands on it (undo it first), **422** a blank
+         *     note.
+         */
+        post: operations["set_insider_history_flag_admin_insider_history_flags_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/insider-history-flags/{flag_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Insider History Flag
+         * @description UNDO an insider history flag: append the inverse row; every reader is then what it was before the set. The
+         *     undone row stays listed with "Set again". Answers the card's whole list. **404** unknown flag, **409** already
+         *     undone.
+         */
+        post: operations["undo_insider_history_flag_admin_insider_history_flags__flag_id__undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/splits": {
         parameters: {
             query?: never;
@@ -6083,6 +6134,74 @@ export interface components {
              * @default false
              */
             standing: boolean;
+        };
+        /**
+         * AdminInsiderHistoryFlagIn
+         * @description Set the flag: the company's current ticker, the cutoff (its insider rows dated before it may hold other
+         *     securities' trades of the same issuer) and the steward's short note (what the history mixes, why that date).
+         */
+        AdminInsiderHistoryFlagIn: {
+            /** Ticker */
+            ticker: string;
+            /**
+             * Cutoff
+             * Format: date
+             */
+            cutoff: string;
+            /** Note */
+            note: string;
+        };
+        /**
+         * AdminInsiderHistoryFlagOut
+         * @description One set row as the card shows it. ``standing`` = no undo reverses it; ``undone_at`` / ``undone_by`` = its
+         *     undo, when one does. ``reason`` = the sentence every reader shows. ``set_by`` / ``undone_by`` = the steward's
+         *     email (the steward's own read only).
+         */
+        AdminInsiderHistoryFlagOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Name */
+            name?: string | null;
+            /**
+             * Cutoff
+             * Format: date
+             */
+            cutoff: string;
+            /** Note */
+            note: string;
+            /** Reason */
+            reason: string;
+            /** Set By */
+            set_by: string;
+            /**
+             * Set At
+             * Format: date-time
+             */
+            set_at: string;
+            /** Standing */
+            standing: boolean;
+            /** Undone At */
+            undone_at?: string | null;
+            /** Undone By */
+            undone_by?: string | null;
+        };
+        /**
+         * AdminInsiderHistoryFlagsOut
+         * @description Every insider history flag: standing first (ticker order), then undone (newest undo first).
+         */
+        AdminInsiderHistoryFlagsOut: {
+            /** Flags */
+            flags?: components["schemas"]["AdminInsiderHistoryFlagOut"][];
         };
         /**
          * AdminInsiderHoldOut
@@ -12119,8 +12238,9 @@ export interface components {
          * @description One data issue on one name, as of the view's day (``domain/data_flags.py``). ``level``: ``in_doubt``
          *     (the number is shown grayed, the reason on hover) or ``known_wrong`` (the number is not shown: "—" with
          *     the reason). ``columns`` = the Cockpit cells it reaches (empty = no number on the row is touched: shown in
-         *     the panel and Admin only). ``dates`` = the bars the Scoreboard chart shades. ``call_affected`` = the
-         *     split-night hold is holding this name's price triggers on the call card.
+         *     the panel and Admin only). ``dates`` = the bars the Scoreboard chart shades. ``until`` = the day the issue
+         *     stops applying: rows dated before it are in doubt (``insider_history_mixed``: the steward's cutoff; null =
+         *     open-ended). ``call_affected`` = the split-night hold is holding this name's price triggers on the call card.
          */
         DataFlagOut: {
             /** Kind */
@@ -12138,6 +12258,8 @@ export interface components {
             clears: string;
             /** Since */
             since?: string | null;
+            /** Until */
+            until?: string | null;
             /** Affects */
             affects?: string[];
             /** Columns */
@@ -24507,6 +24629,26 @@ export interface components {
             /** Flag */
             flag: string | null;
         };
+        /**
+         * TickerLookupInsiderHistoryOut
+         * @description The steward's insider history data flag on the company: its insider rows dated before ``cutoff`` may
+         *     include trades in other securities of the same issuer (one SEC filer, several listed stocks). ``note`` = the
+         *     steward's words; ``reason`` / ``clears`` = the flag's sentences. A Form 4 filing row holding such a trade
+         *     carries the tag ``may include another security's trade``.
+         */
+        TickerLookupInsiderHistoryOut: {
+            /**
+             * Cutoff
+             * Format: date
+             */
+            cutoff: string;
+            /** Note */
+            note: string;
+            /** Reason */
+            reason: string;
+            /** Clears */
+            clears: string;
+        };
         /** TickerLookupKindCountOut */
         TickerLookupKindCountOut: {
             /**
@@ -24559,7 +24701,8 @@ export interface components {
          *     public by the end of that date). ``catalyst_facts`` = the company's own catalyst facts (also rows of the
          *     filing reader, listed here once); ``card_catalysts`` = the thesis-level catalysts of the cards it counts on;
          *     ``scored`` = Workbench scoring meters (runway, dilution overhang, catalysts, purity, market-cap provenance);
-         *     ``shared_values`` = platform share-count and cash/burn status with provenance. ``cache`` / ``compute_ms`` =
+         *     ``shared_values`` = platform share-count and cash/burn status with provenance. ``insider_history_flag`` = the
+         *     steward's insider history data flag, null when none stands. ``cache`` / ``compute_ms`` =
          *     whether the page came from the shared dashboard cache and how long it took when computed.
          */
         TickerLookupOut: {
@@ -24586,6 +24729,7 @@ export interface components {
             decisions: components["schemas"]["TickerLookupDecisionOut"][];
             /** Decisions Voided */
             decisions_voided: number;
+            insider_history_flag?: components["schemas"]["TickerLookupInsiderHistoryOut"] | null;
             scored?: components["schemas"]["ScoredMemberOut"] | null;
             shared_values?: components["schemas"]["UserCompanyValuesOut"] | null;
             /**
@@ -24758,7 +24902,9 @@ export interface components {
          *     of it). ``recorded_on`` = the first night in the window the record shows it; ``label`` = its label that night
          *     and ``label_changes`` = how many distinct other labels the record showed for it from then through the
          *     as-of; ``recorded_after_days`` = how far that trails the fire date; ``turns`` = the key an entry trigger
-         *     turns; ``live`` = still on the card in effect at the as-of.
+         *     turns; ``live`` = still on the card in effect at the as-of; ``insider_history_mixed`` = a Form 4-sourced
+         *     trigger fired before the steward's insider history cutoff (its trades may be another security's of the same
+         *     issuer: shown, labeled, never hidden).
          */
         TickerLookupTriggerOut: {
             /**
@@ -24800,6 +24946,11 @@ export interface components {
             sources: components["schemas"]["TickerLookupSourceOut"][];
             /** Live */
             live: boolean;
+            /**
+             * Insider History Mixed
+             * @default false
+             */
+            insider_history_mixed: boolean;
         };
         /** TickerLookupTriggersOut */
         TickerLookupTriggersOut: {
@@ -29628,6 +29779,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminInsiderHoldOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_insider_history_flags_admin_insider_history_flags_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminInsiderHistoryFlagsOut"];
+                };
+            };
+        };
+    };
+    set_insider_history_flag_admin_insider_history_flags_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminInsiderHistoryFlagIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminInsiderHistoryFlagsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_insider_history_flag_admin_insider_history_flags__flag_id__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminInsiderHistoryFlagsOut"];
                 };
             };
             /** @description Validation Error */

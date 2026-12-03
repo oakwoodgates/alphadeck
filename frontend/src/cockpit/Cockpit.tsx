@@ -17,7 +17,14 @@ import { useCountdownOrigin } from "../clock";
 import { CallCard } from "../components/CallCard";
 import type { ThesisTab } from "../nav";
 import { DataFlagMark, FlagWrap } from "./DataFlagMark";
-import { cellFlag, derivedCellFlag, factorWords, flagsBySid, stoppedFeedReason } from "./dataFlags";
+import {
+  cellFlag,
+  derivedCellFlag,
+  factorWords,
+  flagsBySid,
+  insiderHistoryByTicker,
+  stoppedFeedReason,
+} from "./dataFlags";
 import {
   AdvCell,
   fmtLastPrice,
@@ -1680,6 +1687,7 @@ export function Cockpit({
               thesisId={thesisId}
               foreignFiler={foreignFiler}
               basketMembers={resolvedBasketMembers}
+              insiderHistory={insiderHistoryByTicker(flagsApply ? flagsQ.data : undefined)}
               onSelectTicker={(tk) => {
                 if (resolveNameKey(groups, tk)) onSelectName(tk);
               }}

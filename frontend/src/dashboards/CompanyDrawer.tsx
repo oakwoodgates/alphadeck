@@ -16,7 +16,7 @@ import { useDecisions, useEpisodePriceWindow, useMemberPanel } from "../api/hook
 import { useAppClock, useCountdownOrigin } from "../clock";
 import { groupBasket, type BucketDef, type BucketKey, type BucketRow } from "../cockpit/buckets";
 import { DataFlagsSection, FlagWrap } from "../cockpit/DataFlagMark";
-import { cellFlag, stoppedFeedReason } from "../cockpit/dataFlags";
+import { cellFlag, insiderHistoryCutoff, stoppedFeedReason } from "../cockpit/dataFlags";
 import {
   AdvCell,
   DisplayHeadlineRow,
@@ -39,6 +39,7 @@ import {
   type ChartSpan,
   flagBands,
   tapeSignals,
+  withInsiderHistory,
 } from "../scoreboard/overlay";
 import {
   businessTypeLabel,
@@ -263,21 +264,25 @@ export function CompanyDrawer({
     [dataFlags, windowQ.data],
   );
 
+  const insiderCutoff = insiderHistoryCutoff(dataFlags);
   const events = useMemo(
     () =>
-      buildMemberOverlayEvents({
-        bars: windowQ.data?.bars ?? NO_BARS,
-        triggers: ownTriggers,
-        risks,
-        decisions: myDecisions,
-        insiderBuys: windowQ.data?.insider_buys ?? [],
-        sells: windowQ.data?.insider_sells ?? [],
-        filings: windowQ.data?.corporate_events ?? [],
-        stakes: windowQ.data?.activist_stakes ?? [],
-        splits: dataFlags?.splits ?? [],
-        tape: { signals: tapeSignals(display), asof },
-      }),
-    [windowQ.data, ownTriggers, risks, myDecisions, dataFlags, display, asof],
+      withInsiderHistory(
+        buildMemberOverlayEvents({
+          bars: windowQ.data?.bars ?? NO_BARS,
+          triggers: ownTriggers,
+          risks,
+          decisions: myDecisions,
+          insiderBuys: windowQ.data?.insider_buys ?? [],
+          sells: windowQ.data?.insider_sells ?? [],
+          filings: windowQ.data?.corporate_events ?? [],
+          stakes: windowQ.data?.activist_stakes ?? [],
+          splits: dataFlags?.splits ?? [],
+          tape: { signals: tapeSignals(display), asof },
+        }),
+        insiderCutoff,
+      ),
+    [windowQ.data, ownTriggers, risks, myDecisions, dataFlags, display, asof, insiderCutoff],
   );
 
   const smaSig = sigByKind.get("sma_position") ?? null;
@@ -741,6 +746,7 @@ export function CompanyDrawer({
                           icon="◉"
                           variant="hit"
                           showGrade
+                          mixedBefore={insiderCutoff}
                         />
                       ))
                     ) : (
@@ -760,6 +766,7 @@ export function CompanyDrawer({
                           icon="▲"
                           variant="warn"
                           showGrade={false}
+                          mixedBefore={insiderCutoff}
                         />
                       ))
                     ) : (

@@ -5648,6 +5648,112 @@
         }
       }
     },
+    "/admin/insider-history-flags": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Insider History Flags",
+        "description": "Every insider history flag the steward set: standing first, then undone ones (kept, grayed, with \"Set\nagain\"). Read-only.",
+        "operationId": "list_insider_history_flags_admin_insider_history_flags_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminInsiderHistoryFlagsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set Insider History Flag",
+        "description": "SET the insider history data flag on the company with this ticker: its insider rows dated before\n``cutoff`` may include trades in other securities of the same issuer. Every reader shows it, grayed and\nlabeled; no call, detector or stored fact changes. ``POST .../{id}/undo`` reverses it. Answers the card's whole\nlist. **404** no company with that ticker, **409** a flag already stands on it (undo it first), **422** a blank\nnote.",
+        "operationId": "set_insider_history_flag_admin_insider_history_flags_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminInsiderHistoryFlagIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminInsiderHistoryFlagsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/insider-history-flags/{flag_id}/undo": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Undo Insider History Flag",
+        "description": "UNDO an insider history flag: append the inverse row; every reader is then what it was before the set. The\nundone row stays listed with \"Set again\". Answers the card's whole list. **404** unknown flag, **409** already\nundone.",
+        "operationId": "undo_insider_history_flag_admin_insider_history_flags__flag_id__undo_post",
+        "parameters": [
+          {
+            "name": "flag_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Flag Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminInsiderHistoryFlagsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/splits": {
       "get": {
         "tags": [
@@ -13247,6 +13353,145 @@
         ],
         "title": "AdminInsiderDecisionOut",
         "description": "One operator decision (``apply`` / ``keep`` / ``link`` / ``revoke``); ``standing`` = not undone."
+      },
+      "AdminInsiderHistoryFlagIn": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date",
+            "title": "Cutoff"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "cutoff",
+          "note"
+        ],
+        "title": "AdminInsiderHistoryFlagIn",
+        "description": "Set the flag: the company's current ticker, the cutoff (its insider rows dated before it may hold other\nsecurities' trades of the same issuer) and the steward's short note (what the history mixes, why that date)."
+      },
+      "AdminInsiderHistoryFlagOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date",
+            "title": "Cutoff"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "set_by": {
+            "type": "string",
+            "title": "Set By"
+          },
+          "set_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Set At"
+          },
+          "standing": {
+            "type": "boolean",
+            "title": "Standing"
+          },
+          "undone_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone At"
+          },
+          "undone_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "security_id",
+          "cutoff",
+          "note",
+          "reason",
+          "set_by",
+          "set_at",
+          "standing"
+        ],
+        "title": "AdminInsiderHistoryFlagOut",
+        "description": "One set row as the card shows it. ``standing`` = no undo reverses it; ``undone_at`` / ``undone_by`` = its\nundo, when one does. ``reason`` = the sentence every reader shows. ``set_by`` / ``undone_by`` = the steward's\nemail (the steward's own read only)."
+      },
+      "AdminInsiderHistoryFlagsOut": {
+        "properties": {
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/AdminInsiderHistoryFlagOut"
+            },
+            "type": "array",
+            "title": "Flags"
+          }
+        },
+        "type": "object",
+        "title": "AdminInsiderHistoryFlagsOut",
+        "description": "Every insider history flag: standing first (ticker order), then undone (newest undo first)."
       },
       "AdminInsiderHoldOut": {
         "properties": {
@@ -26830,6 +27075,18 @@
             ],
             "title": "Since"
           },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          },
           "affects": {
             "items": {
               "type": "string"
@@ -26874,7 +27131,7 @@
           "clears"
         ],
         "title": "DataFlagOut",
-        "description": "One data issue on one name, as of the view's day (``domain/data_flags.py``). ``level``: ``in_doubt``\n(the number is shown grayed, the reason on hover) or ``known_wrong`` (the number is not shown: \"\u2014\" with\nthe reason). ``columns`` = the Cockpit cells it reaches (empty = no number on the row is touched: shown in\nthe panel and Admin only). ``dates`` = the bars the Scoreboard chart shades. ``call_affected`` = the\nsplit-night hold is holding this name's price triggers on the call card."
+        "description": "One data issue on one name, as of the view's day (``domain/data_flags.py``). ``level``: ``in_doubt``\n(the number is shown grayed, the reason on hover) or ``known_wrong`` (the number is not shown: \"\u2014\" with\nthe reason). ``columns`` = the Cockpit cells it reaches (empty = no number on the row is touched: shown in\nthe panel and Admin only). ``dates`` = the bars the Scoreboard chart shades. ``until`` = the day the issue\nstops applying: rows dated before it are in doubt (``insider_history_mixed``: the steward's cutoff; null =\nopen-ended). ``call_affected`` = the split-night hold is holding this name's price triggers on the call card."
       },
       "DataFlagSplitOut": {
         "properties": {
@@ -57533,6 +57790,36 @@
         "title": "TickerLookupIndicatorsOut",
         "description": "Technical indicators for one company at the as-of, computed on the same stored bars its display readings\nread, on the same clock (``record`` live, ``public`` at a past as-of). ``flag`` = the price data flag that\nreaches this company's price readings at the as-of (named, never hidden), else ``null``. Tape context only:\nevery value is a literal reading of the bars."
       },
+      "TickerLookupInsiderHistoryOut": {
+        "properties": {
+          "cutoff": {
+            "type": "string",
+            "format": "date",
+            "title": "Cutoff"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "clears": {
+            "type": "string",
+            "title": "Clears"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cutoff",
+          "note",
+          "reason",
+          "clears"
+        ],
+        "title": "TickerLookupInsiderHistoryOut",
+        "description": "The steward's insider history data flag on the company: its insider rows dated before ``cutoff`` may\ninclude trades in other securities of the same issuer (one SEC filer, several listed stocks). ``note`` = the\nsteward's words; ``reason`` / ``clears`` = the flag's sentences. A Form 4 filing row holding such a trade\ncarries the tag ``may include another security's trade``."
+      },
       "TickerLookupKindCountOut": {
         "properties": {
           "kind": {
@@ -57739,6 +58026,16 @@
             "type": "integer",
             "title": "Decisions Voided"
           },
+          "insider_history_flag": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TickerLookupInsiderHistoryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scored": {
             "anyOf": [
               {
@@ -57789,7 +58086,7 @@
           "compute_ms"
         ],
         "title": "TickerLookupOut",
-        "description": "The whole page for one company. ``clock``: ``record`` (the live read) or ``public`` (a past as-of: what was\npublic by the end of that date). ``catalyst_facts`` = the company's own catalyst facts (also rows of the\nfiling reader, listed here once); ``card_catalysts`` = the thesis-level catalysts of the cards it counts on;\n``scored`` = Workbench scoring meters (runway, dilution overhang, catalysts, purity, market-cap provenance);\n``shared_values`` = platform share-count and cash/burn status with provenance. ``cache`` / ``compute_ms`` =\nwhether the page came from the shared dashboard cache and how long it took when computed."
+        "description": "The whole page for one company. ``clock``: ``record`` (the live read) or ``public`` (a past as-of: what was\npublic by the end of that date). ``catalyst_facts`` = the company's own catalyst facts (also rows of the\nfiling reader, listed here once); ``card_catalysts`` = the thesis-level catalysts of the cards it counts on;\n``scored`` = Workbench scoring meters (runway, dilution overhang, catalysts, purity, market-cap provenance);\n``shared_values`` = platform share-count and cash/burn status with provenance. ``insider_history_flag`` = the\nsteward's insider history data flag, null when none stands. ``cache`` / ``compute_ms`` =\nwhether the page came from the shared dashboard cache and how long it took when computed."
       },
       "TickerLookupPlaceOut": {
         "properties": {
@@ -58294,6 +58591,11 @@
           "live": {
             "type": "boolean",
             "title": "Live"
+          },
+          "insider_history_mixed": {
+            "type": "boolean",
+            "title": "Insider History Mixed",
+            "default": false
           }
         },
         "type": "object",
@@ -58315,7 +58617,7 @@
           "live"
         ],
         "title": "TickerLookupTriggerOut",
-        "description": "One trigger the recorded calls show on the company (identity: role, kind, fire date; the label is not part\nof it). ``recorded_on`` = the first night in the window the record shows it; ``label`` = its label that night\nand ``label_changes`` = how many distinct other labels the record showed for it from then through the\nas-of; ``recorded_after_days`` = how far that trails the fire date; ``turns`` = the key an entry trigger\nturns; ``live`` = still on the card in effect at the as-of."
+        "description": "One trigger the recorded calls show on the company (identity: role, kind, fire date; the label is not part\nof it). ``recorded_on`` = the first night in the window the record shows it; ``label`` = its label that night\nand ``label_changes`` = how many distinct other labels the record showed for it from then through the\nas-of; ``recorded_after_days`` = how far that trails the fire date; ``turns`` = the key an entry trigger\nturns; ``live`` = still on the card in effect at the as-of; ``insider_history_mixed`` = a Form 4-sourced\ntrigger fired before the steward's insider history cutoff (its trades may be another security's of the same\nissuer: shown, labeled, never hidden)."
       },
       "TickerLookupTriggersOut": {
         "properties": {

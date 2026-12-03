@@ -3146,3 +3146,59 @@ export function useRecordStart() {
     },
   });
 }
+
+// --- insider history flags --------------------------------------------------------------------------------------
+// The steward's data flag on a company whose stored insider history, before a cutoff, mixes in other securities of
+// the same issuer (one SEC filer, several listed stocks). Set and Undo each APPEND a row (the server refuses a
+// second set while one stands); each write answers the whole list, which replaces this read. Display only: the
+// data flags, the filings rows and Ticker Lookup re-read; no call does.
+export type AdminInsiderHistoryFlagOut = components["schemas"]["AdminInsiderHistoryFlagOut"];
+export type AdminInsiderHistoryFlagsOut = components["schemas"]["AdminInsiderHistoryFlagsOut"];
+
+export const INSIDER_HISTORY_FLAGS_KEY = ["admin-insider-history-flags"] as const;
+
+export function useInsiderHistoryFlags() {
+  return useQuery({
+    queryKey: INSIDER_HISTORY_FLAGS_KEY,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/insider-history-flags");
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+function useInsiderHistoryWrite<TVars>(fn: (vars: TVars) => Promise<AdminInsiderHistoryFlagsOut>) {
+  const qc = useQueryClient();
+  return useMutation({
+    retry: false, // a 409 (one already stands, or it is already undone) is shown, never re-sent
+    mutationFn: fn,
+    onSuccess: (data) => {
+      qc.setQueryData(INSIDER_HISTORY_FLAGS_KEY, data);
+      qc.invalidateQueries({ queryKey: ["data-flags"] });
+      return invalidateDashboards(qc);
+    },
+  });
+}
+
+// SET the flag: a ticker, the cutoff (insider rows dated before it are in doubt) and the steward's note.
+export function useSetInsiderHistoryFlag() {
+  return useInsiderHistoryWrite(async (vars: { ticker: string; cutoff: string; note: string }) => {
+    const { data, error } = await api.POST("/admin/insider-history-flags", {
+      body: { ticker: vars.ticker.trim(), cutoff: vars.cutoff, note: vars.note.trim() },
+    });
+    if (error) throw error;
+    return data;
+  });
+}
+
+// UNDO a standing flag: appends the undo row; every read is as before the set.
+export function useUndoInsiderHistoryFlag() {
+  return useInsiderHistoryWrite(async (vars: { flagId: string }) => {
+    const { data, error } = await api.POST("/admin/insider-history-flags/{flag_id}/undo", {
+      params: { path: { flag_id: vars.flagId } },
+    });
+    if (error) throw error;
+    return data;
+  });
+}

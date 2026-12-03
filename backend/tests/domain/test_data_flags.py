@@ -152,6 +152,9 @@ def test_nothing_on_the_call_path_reads_a_flag():
         "pipeline.data_flags",
         "pipeline.fundamentals_lag",  # the fundamentals reading (data hygiene, 2026-10-24)
         "app.routers.data_flags",
+        "domain.insider_history_flag",  # the steward's insider history flag (migration 0226)
+        "repositories.insider_history_data_flag_repo",
+        "app.routers.admin_insider_history",
     )
     for pkg in ("calls", "signals"):
         for src in sorted((BACKEND / pkg).rglob("*.py")):
