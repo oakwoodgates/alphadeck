@@ -14,6 +14,7 @@ import type {
   ScoreboardEpisodeOut,
   TriggerRefOut,
 } from "../api/hooks";
+import { beforeCutoff, MIXED_HISTORY_TAG, triggerReadsMixedHistory } from "../cockpit/dataFlags";
 import { closeReasonLabel, fmtReturn } from "./rows";
 // overlay → scorecard → rows is acyclic (scorecard imports only ../api/hooks + ./rows — checked); if
 // scorecard ever came to need overlay, move these two guards into rows.ts instead of closing the loop.
@@ -242,6 +243,9 @@ interface ChipBase {
   family: OverlayFamily;
   date: string; // the chip's x anchor (the transaction / arm / lifecycle date)
   closeThatDay: number | null; // market close on/around that date (guide-line anchor + tooltip context)
+  /** The steward's insider history cutoff when this chip reads insider history before it (`withInsiderHistory`):
+   *  the trade may be another security's of the same issuer. Absent on every other chip. */
+  mixedBefore?: string;
 }
 export interface InsiderChipEvent extends ChipBase {
   family: "insider";
@@ -753,6 +757,8 @@ export function is13DFamily(form: string): boolean {
  *  control holder or an insider — the server's `holder`, never re-derived here). Everything else
  *  carries its family weight. */
 export function eventSetAside(e: OverlayEvent): boolean {
+  // a trade before the steward's insider history cutoff may be another security's: grayed + labeled (WB #2)
+  if ((e.family === "insider" || e.family === "sell") && e.mixedBefore != null) return true;
   if (e.family === "insider") return insiderSetAside(e.buy);
   if (e.family === "sell") return e.sell.character !== "kept";
   if (e.family === "activist") return !is13DFamily(e.stake.form) || e.stake.holder != null;
@@ -994,6 +1000,35 @@ function splitTooltip(e: SplitChipEvent): TooltipContent {
 /** The hover card for a chip — a pure builder (jsdom can't test coordinates, so test THIS). Always
  *  available: the number is never a dead reference (#6). */
 export function overlayTooltip(e: OverlayEvent): TooltipContent {
+  const tip = familyTooltip(e);
+  // the steward's insider history flag: one line on the chip and its ledger row (they share this builder)
+  return e.mixedBefore != null ? { ...tip, lines: [...tip.lines, mixedHistoryLine(e.mixedBefore)] } : tip;
+}
+
+/** The line a chip before the steward's insider history cutoff carries. */
+export function mixedHistoryLine(cutoff: string): string {
+  return `${MIXED_HISTORY_TAG}: the steward flagged this company's insider history before ${cutoff}`;
+}
+
+/** Mark the chips that read the company's insider history before the steward's cutoff (the member's data
+ *  flag `insider_history_mixed`, `until`): every insider buy and sale dated before it, and every Form 4-sourced
+ *  trigger or risk fired before it. Nothing is removed or renumbered; `cutoff` null returns the list as is. */
+export function withInsiderHistory(events: OverlayEvent[], cutoff: string | null): OverlayEvent[] {
+  if (cutoff == null) return events;
+  return events.map((e) => {
+    const reads =
+      e.family === "insider"
+        ? beforeCutoff(e.buy.d, cutoff)
+        : e.family === "sell"
+          ? beforeCutoff(e.sell.d, cutoff)
+          : e.family === "trigger" || e.family === "risk"
+            ? triggerReadsMixedHistory(e.trigger, cutoff)
+            : false;
+    return reads ? { ...e, mixedBefore: cutoff } : e;
+  });
+}
+
+function familyTooltip(e: OverlayEvent): TooltipContent {
   if (e.family === "insider") return insiderTooltip(e);
   if (e.family === "sell") return sellTooltip(e);
   if (e.family === "filing") return filingTooltip(e);

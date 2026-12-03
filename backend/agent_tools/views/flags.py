@@ -1,8 +1,8 @@
 """``get_data_flags``: the data flags on a card's names (``GET /theses/{id}/data-flags``) or on every card's names
 (``GET /data-flags``, the cross-card read: slow, so the reply states ``compute_s``).
 
-Per member: ``ticker``, ``marked``, each flag's kind / label / level / reason / what clears it / since when / the
-fields it affects / ``call_affected``,
+Per member: ``ticker``, ``marked``, each flag's kind / label / level / reason / what clears it / since when / until
+when (rows dated before ``until`` are in doubt) / the fields it affects / ``call_affected``,
 the counts of notes and splits, and (cross-card) the cards holding it. The API lists only the names that carry a flag, a
 note or a split: ``names_total`` is its own count of the card's names, ``listed`` the rows it returned (never a
 count of clean names). Every value is copied from the API's JSON.
@@ -30,6 +30,7 @@ def _member(m: dict[str, Any], *, cross_card: bool) -> dict[str, Any]:
                 "reason": f.get("reason"),
                 "clears": f.get("clears"),
                 "since": f.get("since"),
+                "until": f.get("until"),
                 "affects": f.get("affects"),
                 "call_affected": f.get("call_affected"),
             }

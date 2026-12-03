@@ -13,7 +13,7 @@ import { useDecisions } from "../api/hooks";
 import { useAppClock, useCountdownOrigin } from "../clock";
 import { TriggerRow } from "../components/CallCard";
 import { DataFlagsSection, FlagWrap } from "./DataFlagMark";
-import { cellFlag } from "./dataFlags";
+import { cellFlag, insiderHistoryCutoff } from "./dataFlags";
 import { DisplayHeadlineRow, DisplaySignalsSection } from "./DisplaySignalsSection";
 import { Meter } from "../workbench/Meter";
 import {
@@ -326,7 +326,14 @@ export function NamePanel({
         // newest-first, same idiom as the rail (frontend-only display sort)
         [...own].sort(byEventDateDesc).map((t, i) => (
           // provenance rides every row (#6); the redundant same-ticker chip is stripped
-          <TriggerRow key={i} item={{ ...t, ticker: null }} icon="◉" variant="hit" showGrade />
+          <TriggerRow
+            key={i}
+            item={{ ...t, ticker: null }}
+            icon="◉"
+            variant="hit"
+            showGrade
+            mixedBefore={insiderHistoryCutoff(dataFlags)}
+          />
         ))
       ) : (
         <div className="np-stateline">None live.</div>
@@ -335,7 +342,14 @@ export function NamePanel({
       <div className="np-h">Risk signals · this name</div>
       {risks.length > 0 ? (
         [...risks].sort(byEventDateDesc).map((t, i) => (
-          <TriggerRow key={i} item={{ ...t, ticker: null }} icon="▲" variant="warn" showGrade={false} />
+          <TriggerRow
+            key={i}
+            item={{ ...t, ticker: null }}
+            icon="▲"
+            variant="warn"
+            showGrade={false}
+            mixedBefore={insiderHistoryCutoff(dataFlags)}
+          />
         ))
       ) : (
         <div className="np-stateline">None active.</div>

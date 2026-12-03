@@ -70,6 +70,7 @@ from db.bitemporal import append_fact
 from db.session import DEFAULT_TENANT_ID
 from domain.call import CallCard, KeyState, MemberCall, TriggerRef
 from domain.enums import Authorship, ContextRole, Grade, Kind, State, Verdict
+from domain.insider_history_flag import InsiderHistoryFlag
 from domain.market_time import market_today
 from domain.signal import Provenance
 from domain.thesis import (
@@ -678,6 +679,32 @@ def test_a_source_links_through_the_issuer_cik_and_a_price_reference_has_no_link
     assert e.sources[0].detail == ("insiders: Jane Roe", "usd: 12000.0")
     assert e.sources[1].detail == ()  # a stated None asserts nothing
     assert log(nights_of(cc(triggers_fired=[t])), cik=None).events[0].sources[0].url is None
+
+
+def test_a_form4_trigger_fired_before_the_insider_history_cutoff_is_marked_and_nothing_else_is():
+    flag = InsiderHistoryFlag(
+        flag_id=uuid.uuid4(), security_id=SID, cutoff=date(2026, 10, 15), note="n"
+    )
+    insider = Provenance(source="form4", ref=ACC)
+    early = trig(kind=Kind.INSIDER, label="early buy", on=date(2026, 10, 1), sources=[insider])
+    late = trig(kind=Kind.INSIDER, label="late buy", on=date(2026, 10, 20), sources=[insider])
+    price = trig(on=date(2026, 10, 1))  # a price trigger before the cutoff reads no insider row
+    nights = nights_of(cc(triggers_fired=[early, late, price]))
+
+    def marks(history):
+        got = trigger_log(
+            SID,
+            [CardMeta(T1, "Card 1", "TLA")],
+            nights,
+            {},
+            window_start=ASOF - timedelta(days=365),
+            cik=CIK,
+            history=history,
+        )
+        return {e.label: e.insider_history_mixed for e in got.events}
+
+    assert marks(flag) == {"early buy": True, "late buy": False, "8-day breakout": False}
+    assert set(marks(None).values()) == {False}
 
 
 def test_refs_on_reads_every_place_a_trigger_can_sit_once_per_identity():
@@ -1324,11 +1351,13 @@ def test_the_router_wire_shape(stub_client):
         "card_catalysts",
         "decisions",
         "decisions_voided",
+        "insider_history_flag",
         "scored",
         "shared_values",
         "cache",
         "compute_ms",
     ]
+    assert body["insider_history_flag"] is None  # no steward flag on this company
     assert body["identity"]["ticker"] == "TLA" and body["identity"]["cap"]["gap"] == "no_price"
     row = body["cards"]["rows"][0]
     assert row["thesis_name"] == "Card A" and [k["link"] for k in row["links"]] == ["Core", "Rest"]

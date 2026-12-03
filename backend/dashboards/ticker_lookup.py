@@ -58,6 +58,7 @@ from dashboards.series import aligned
 from domain.call import CallCard, TriggerRef
 from domain.config import DEFAULT_CONFIG
 from domain.enums import Kind
+from domain.insider_history_flag import InsiderHistoryFlag, in_doubt
 from domain.splits import ListedSplit
 from domain.thesis import Thesis, is_silent
 from signals.display.base import DisplayMetric, DisplaySignal
@@ -194,6 +195,9 @@ class TriggerEvent:
     turns: TurnsKey | None  # the key an entry trigger turns; None for a risk signal
     sources: tuple[SourceRef, ...]
     live: bool  # the same identity is on the card in effect at the as-of
+    # a Form 4-sourced trigger whose fire date is before the steward's insider history cutoff: its trades may be
+    # another security's of the same issuer (``domain/insider_history_flag.py``); shown, labeled, never hidden
+    insider_history_mixed: bool = False
 
 
 @dataclass(frozen=True)
@@ -243,6 +247,7 @@ def _event(
     cik: str | None,
     live: bool,
     label_changes: int,
+    history: InsiderHistoryFlag | None = None,
 ) -> TriggerEvent:
     fired, seen = ref.event_date, night.asof
     return TriggerEvent(
@@ -264,6 +269,8 @@ def _event(
             for p in ref.sources
         ),
         live=live,
+        insider_history_mixed=any(p.source == "form4" for p in ref.sources)
+        and in_doubt(fired, history),
     )
 
 
@@ -275,10 +282,13 @@ def trigger_log(
     *,
     window_start: date,
     cik: str | None,
+    history: InsiderHistoryFlag | None = None,
 ) -> TriggerLog:
     """The triggers the recorded calls show on ``sid`` across the cards in ``metas``, newest recorded night
     first. ``nights`` = each card's ``calls`` rows dated in [window_start, as-of]; ``prior`` = the row in effect
     the night before the window opened. See the module note for the identity, the recorded night and ``live``.
+    ``history`` = the steward's standing insider history flag on ``sid``: a Form 4-sourced trigger fired before
+    its cutoff carries ``insider_history_mixed``.
     """
     events: list[TriggerEvent] = []
     nights_read = reconstructed = before_live = 0
@@ -315,7 +325,16 @@ def trigger_log(
                         later.setdefault(tid, set()).update(others)
         for tid, (night, role, ref) in firsts.items():
             events.append(
-                _event(ref, role, meta, night, cik, tid in live_ids, len(later.get(tid, ())))
+                _event(
+                    ref,
+                    role,
+                    meta,
+                    night,
+                    cik,
+                    tid in live_ids,
+                    len(later.get(tid, ())),
+                    history,
+                )
             )
     events.sort(
         key=lambda e: (
@@ -1158,6 +1177,9 @@ class Lookup:
     card_catalysts: tuple[CardCatalyst, ...]
     decisions: tuple[DecisionRow, ...]
     decisions_voided: int
+    # the steward's standing insider history flag (``None`` = none): rows dated before its cutoff may hold other
+    # securities' trades of the same issuer
+    insider_history: InsiderHistoryFlag | None = None
 
 
 def lookup(
@@ -1168,6 +1190,7 @@ def lookup(
     filing_rows: Iterable[FilingRow],
     catalysts: Sequence[CardCatalyst],
     decisions: Sequence[DecisionRow],
+    insider_history: InsiderHistoryFlag | None = None,
 ) -> Lookup:
     """Assemble the page from its sections (each already built by its own pure function)."""
     section, facts = filings_section(filing_rows)
@@ -1181,6 +1204,7 @@ def lookup(
         card_catalysts=tuple(catalysts),
         decisions=tuple(decisions),
         decisions_voided=sum(1 for d in decisions if d.voided),
+        insider_history=insider_history,
     )
 
 

@@ -428,6 +428,7 @@ def test_get_data_flags_per_thesis_reports_the_names_total_and_the_rows_listed()
         "reason",
         "clears",
         "since",
+        "until",
         "affects",
         "call_affected",
     }
@@ -526,6 +527,31 @@ def test_lookup_ticker_default_fits_and_summarizes_the_filings():
     assert "sparkline" not in reply["tape"]
     for e in reply["triggers"]["events"]:
         assert all("detail" not in s for s in e["sources"])
+
+
+def test_lookup_ticker_carries_the_insider_history_flag_and_the_triggers_it_reaches():
+    page = fx.ticker_lookup()
+    assert "insider_history_flag" not in ticker_view.view_ticker(
+        page, resolved=fx.ticker_resolve(), asof=fx.ASOF
+    )
+    flag = {"cutoff": "2025-06-01", "note": "n", "reason": "r", "clears": "c"}
+    page = {**page, "insider_history_flag": flag}
+    page["triggers"] = {
+        **page["triggers"],
+        "events": [
+            {**e, "insider_history_mixed": i == 0} for i, e in enumerate(page["triggers"]["events"])
+        ],
+    }
+    reply = ticker_view.view_ticker(page, resolved=fx.ticker_resolve(), asof=fx.ASOF)
+    assert size(reply) <= ticker_view.BUDGET
+    assert reply["insider_history_flag"] == flag
+    events = reply["triggers"]["events"]
+    assert events[0]["insider_history_mixed"] is True
+    assert all("insider_history_mixed" not in e for e in events[1:])
+    section = ticker_view.view_ticker(
+        page, resolved=fx.ticker_resolve(), asof=fx.ASOF, section="filings"
+    )
+    assert section["insider_history_flag"] == flag
 
 
 def test_lookup_ticker_default_cursor_walks_every_trigger_event():

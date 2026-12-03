@@ -67,6 +67,7 @@ from dashboards.ticker_lookup import (
 )
 from db.clock import db_now
 from domain import ads
+from domain import insider_history_flag as insider_history
 from domain.call import CallCard
 from domain.config import DEFAULT_CONFIG
 from domain.links import HttpUrlOut
@@ -96,7 +97,7 @@ from indicators.serve import serve as serve_indicators
 from ingest.prices.eod_loader import recent_distinct_bar_counts
 from pipeline.backfill import thesis_existed_on
 from platform_values import user_view
-from repositories import price_feed_repo, thesis_repo
+from repositories import insider_history_data_flag_repo, price_feed_repo, thesis_repo
 from scoreboard.overlays import (
     SMA_WARMUP_DAYS,
     annotate_sma,
@@ -399,7 +400,16 @@ def read_lookup(
         )
         for t in mine
     ]
-    triggers = trigger_log(security_id, metas, nights, prior, window_start=window_start, cik=me.cik)
+    history = insider_history_data_flag_repo.standing_for(conn, [security_id]).get(security_id)
+    triggers = trigger_log(
+        security_id,
+        metas,
+        nights,
+        prior,
+        window_start=window_start,
+        cik=me.cik,
+        history=history,
+    )
 
     read = per_company(
         conn,
@@ -431,6 +441,7 @@ def read_lookup(
         filing_rows,
         (),
         (),
+        insider_history=history,
     )
 
 
@@ -754,7 +765,9 @@ class TickerLookupTriggerOut(_Wire):
     of it). ``recorded_on`` = the first night in the window the record shows it; ``label`` = its label that night
     and ``label_changes`` = how many distinct other labels the record showed for it from then through the
     as-of; ``recorded_after_days`` = how far that trails the fire date; ``turns`` = the key an entry trigger
-    turns; ``live`` = still on the card in effect at the as-of.
+    turns; ``live`` = still on the card in effect at the as-of; ``insider_history_mixed`` = a Form 4-sourced
+    trigger fired before the steward's insider history cutoff (its trades may be another security's of the same
+    issuer: shown, labeled, never hidden).
     """
 
     thesis_id: UUID
@@ -772,6 +785,19 @@ class TickerLookupTriggerOut(_Wire):
     turns: Literal["conviction", "confirmation"] | None
     sources: list[TickerLookupSourceOut]
     live: bool
+    insider_history_mixed: bool = False
+
+
+class TickerLookupInsiderHistoryOut(BaseModel):
+    """The steward's insider history data flag on the company: its insider rows dated before ``cutoff`` may
+    include trades in other securities of the same issuer (one SEC filer, several listed stocks). ``note`` = the
+    steward's words; ``reason`` / ``clears`` = the flag's sentences. A Form 4 filing row holding such a trade
+    carries the tag ``may include another security's trade``."""
+
+    cutoff: date
+    note: str
+    reason: str
+    clears: str
 
 
 class TickerLookupTriggersOut(_Wire):
@@ -1093,7 +1119,8 @@ class TickerLookupOut(_Wire):
     public by the end of that date). ``catalyst_facts`` = the company's own catalyst facts (also rows of the
     filing reader, listed here once); ``card_catalysts`` = the thesis-level catalysts of the cards it counts on;
     ``scored`` = Workbench scoring meters (runway, dilution overhang, catalysts, purity, market-cap provenance);
-    ``shared_values`` = platform share-count and cash/burn status with provenance. ``cache`` / ``compute_ms`` =
+    ``shared_values`` = platform share-count and cash/burn status with provenance. ``insider_history_flag`` = the
+    steward's insider history data flag, null when none stands. ``cache`` / ``compute_ms`` =
     whether the page came from the shared dashboard cache and how long it took when computed."""
 
     asof: date
@@ -1107,6 +1134,7 @@ class TickerLookupOut(_Wire):
     card_catalysts: list[TickerLookupCardCatalystOut]
     decisions: list[TickerLookupDecisionOut]
     decisions_voided: int
+    insider_history_flag: TickerLookupInsiderHistoryOut | None = None
     scored: ScoredMemberOut | None = None
     shared_values: UserCompanyValuesOut | None = None
     cache: Literal["hit", "computed"]
@@ -1398,6 +1426,8 @@ def ticker_lookup(
         conn, security_id, asof, known_at, clock, workspace=workspace, user_id=user.id
     )
     payload = asdict(page)
+    payload.pop("insider_history", None)
+    history = page.insider_history
     for cf in payload["catalyst_facts"]:
         cf["live"] = (cf["date"], cf["headline"]) in live_catalysts
     return TickerLookupOut.model_validate(
@@ -1407,6 +1437,16 @@ def ticker_lookup(
             "clock": clock,
             "scored": scored_out,
             "shared_values": shared_values,
+            "insider_history_flag": (
+                None
+                if history is None
+                else TickerLookupInsiderHistoryOut(
+                    cutoff=history.cutoff,
+                    note=history.note,
+                    reason=insider_history.reason(history),
+                    clears=insider_history.clears(history),
+                )
+            ),
             "cache": got.status,
             "compute_ms": got.compute_ms,
         }

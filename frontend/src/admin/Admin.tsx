@@ -23,6 +23,7 @@ import { ASOF, adminTabPath, scoreboardPath, validAsof } from "../nav";
 import { hoursLate } from "../scoreboard/late";
 import { errText } from "../workbench/format";
 import { InsiderAmendments } from "./InsiderAmendments";
+import { InsiderHistoryFlags } from "./InsiderHistoryFlags";
 import { InsiderHolds } from "./InsiderHolds";
 import { Onboarding } from "./Onboarding";
 import { CompanyListConflicts } from "./CompanyListConflicts";
@@ -934,6 +935,11 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                 Undo); the rule-placed, filer-corrected, decided, dismissed and held Form 4/A rows quiet. Its own
                 read; renders nothing when no row is held. */}
             {active === "insiders" && <InsiderHolds />}
+
+            {/* 1c'' — INSIDER HISTORY FLAGS, on Insiders: the steward's data flag on a company whose stored insider
+                history, before a cutoff, holds other securities' trades of the same issuer. Set (ticker, cutoff,
+                note) and Undo each append; an undone flag stays listed with Set again. Quiet: it owes nothing. */}
+            {active === "insiders" && <InsiderHistoryFlags />}
 
             {/* 1d — SPLITS (split plan S1), on Prices & splits: the split list the backfill filled from Massive.com +
                 each company's SEC filing. Loud only for the splits one source cannot settle (the SEC passage and

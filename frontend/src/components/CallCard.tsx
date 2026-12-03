@@ -20,6 +20,7 @@ import { DecisionActions } from "./DecisionActions";
 import { RailPanel } from "./RailPanel";
 import { ExternalLink, safeHttpUrl } from "./ExternalLink";
 import { ProvenanceSources } from "./ProvenanceSources";
+import { MIXED_HISTORY_TAG, mixedHistoryTitle, triggerReadsMixedHistory } from "../cockpit/dataFlags";
 
 type TriggerLike = NonNullable<CallCardResponse["triggers_fired"]>[number];
 
@@ -61,6 +62,7 @@ export function CallCard({
   foreignFiler,
   onSelectTicker,
   basketMembers,
+  insiderHistory,
 }: {
   card: CallCardResponse;
   thesisId?: string;
@@ -69,7 +71,12 @@ export function CallCard({
   onSelectTicker?: (ticker: string) => void;
   /** Optional resolved basket members passed to DecisionActions for early-override name attribution. */
   basketMembers?: readonly { security_id: string; ticker: string }[];
+  /** The steward's insider history flag per ticker (its cutoff): a Form 4 trigger or risk row fired before it
+   *  carries the "may include another security's trade" tag. Absent → the card is byte-identical. */
+  insiderHistory?: ReadonlyMap<string, string>;
 }) {
+  const cutoffOf = (ticker: string | null | undefined) =>
+    ticker ? (insiderHistory?.get(ticker) ?? null) : null;
   const sc = STATE_CLASS[card.state] ?? "incub";
   const accent = accentVar(sc);
   // F1 — a recompute is a date before the server's current night (the default view is read live)
@@ -154,7 +161,15 @@ export function CallCard({
         {triggers.length > 0 && (
           <RailPanel label="Triggers fired" count={triggers.length}>
             {triggers.map((t, i) => (
-              <TriggerRow key={i} item={t} icon="◉" variant="hit" showGrade onSelectTicker={onSelectTicker} />
+              <TriggerRow
+                key={i}
+                item={t}
+                icon="◉"
+                variant="hit"
+                showGrade
+                onSelectTicker={onSelectTicker}
+                mixedBefore={cutoffOf(t.ticker)}
+              />
             ))}
           </RailPanel>
         )}
@@ -195,6 +210,7 @@ export function CallCard({
                 variant="warn"
                 showGrade={false}
                 onSelectTicker={onSelectTicker}
+                mixedBefore={cutoffOf(r.ticker)}
               />
             ))}
           </RailPanel>
@@ -315,13 +331,17 @@ export function TriggerRow({
   variant,
   showGrade,
   onSelectTicker,
+  mixedBefore,
 }: {
   item: TriggerLike;
   icon: string;
   variant: "hit" | "warn";
   showGrade: boolean;
   onSelectTicker?: (ticker: string) => void;
+  /** The company's insider history cutoff (the steward's flag): a Form 4 row fired before it is tagged. */
+  mixedBefore?: string | null;
 }) {
+  const mixed = mixedBefore != null && triggerReadsMixedHistory(item, mixedBefore);
   // the other origin's live catalyst, shown but not counted (V2 W6d); never the link row's own "source"
   const alsoLive = (item.sources ?? []).filter((s) => s.detail?.also_live === true);
   const url = (item.sources ?? []).find((s) => !alsoLive.includes(s) && safeHttpUrl(s.url))?.url;
@@ -357,6 +377,11 @@ export function TriggerRow({
         {item.origin === "operator" && (
           <span className="origin-chip" title={yourEntryTitle(item.sources ?? [])}>
             your entry
+          </span>
+        )}
+        {mixed && (
+          <span className="origin-chip mixed-history" title={mixedHistoryTitle(mixedBefore!)}>
+            {MIXED_HISTORY_TAG}
           </span>
         )}
         <ProvenanceSources sources={item.sources ?? []} />

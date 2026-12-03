@@ -80,6 +80,7 @@ export const trigger = (over: Partial<LookupTrigger> = {}): LookupTrigger => ({
   turns: "conviction",
   sources: [{ source: "form4", ref: "0000876543-26-000010", url: EDGAR, detail: ["usd: 12000.0"] }],
   live: true,
+  insider_history_mixed: false,
   ...over,
 });
 
@@ -304,6 +305,7 @@ export const payload = (over: Partial<TickerLookupOut> = {}): TickerLookupOut =>
     decision({ id: "d1", voided: true }),
   ],
   decisions_voided: 1,
+  insider_history_flag: null,
   scored: null,
   shared_values: null,
   cache: "computed",

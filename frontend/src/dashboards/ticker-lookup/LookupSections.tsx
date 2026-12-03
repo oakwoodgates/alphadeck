@@ -3,6 +3,7 @@ import { Link, useInRouterContext } from "react-router";
 import { ColorType, LineStyle, createChart, type IChartApi, type SeriesMarker, type Time } from "lightweight-charts";
 
 import type { PlaybookListItemOut } from "../../api/buildHooks";
+import { MIXED_HISTORY_TAG } from "../../cockpit/dataFlags";
 import { useAppClock, useCountdownOrigin } from "../../clock";
 import { ExternalLink, isSecLink } from "../../components/ExternalLink";
 import { ProvenanceSources } from "../../components/ProvenanceSources";
@@ -231,6 +232,12 @@ export function IdentitySection({ d }: { d: TickerLookupOut }) {
           Data flag on its price readings: {i.flag}. The market cap is withheld and the price figures below are grayed.
         </div>
       )}
+      {d.insider_history_flag && (
+        <div className="tl-flag" data-testid="tl-insider-history" title={d.insider_history_flag.clears}>
+          Data flag on its insider history: {d.insider_history_flag.reason} Form 4 rows and insider triggers dated
+          before {fmtDay(d.insider_history_flag.cutoff)} carry the tag &ldquo;{MIXED_HISTORY_TAG}&rdquo;.
+        </div>
+      )}
     </section>
   );
 }
@@ -425,6 +432,11 @@ function TriggerLine({ e, onSelectThesis }: { e: LookupTrigger; onSelectThesis: 
       <td className="tl-quiet">{e.grade ?? "—"}</td>
       <td className="tl-label" title={labelTitle(e)}>
         {e.label}
+        {e.insider_history_mixed && (
+          <span className="tl-ftag" data-testid="tl-trigger-mixed">
+            {MIXED_HISTORY_TAG}
+          </span>
+        )}
       </td>
       <td className="tl-quiet">{keyWords(e)}</td>
       <td className="tl-src">
