@@ -22,7 +22,9 @@ Desktop restart; the database is never part of the fix.
 Prod is app 8080 and API 8000; dev is 8081 and 8001; a fork is 808N and 800N.
 
 1. Containers: `docker ps -a --format '{{.Names}}\t{{.Status}}' | grep alphadeck`. Backend and postgres read
-   `(healthy)`; frontend and cron read `Up`.
+   `(healthy)`; frontend and cron read `Up`. A container `Exited` after a Docker or machine restart had a stop or
+   restart in flight when Docker went down, so `unless-stopped` leaves it stopped. Frontend or cron: `docker start`
+   it (a stopped cron misses the nightly). Backend or postgres: stop and ask.
 2. The three probes, each `curl -s -o /dev/null -w '%{http_code}' <url>`:
    - the app: `http://localhost:8080/`
    - the backend: `http://localhost:8000/health`
@@ -32,7 +34,8 @@ Prod is app 8080 and API 8000; dev is 8081 and 8001; a fork is 808N and 800N.
 | App | Backend | Proxy | Cause | Fix |
 |---|---|---|---|---|
 | 200 | 200 | 502 | nginx kept the old backend address after a backend recreate | `docker restart alphadeck-frontend-1` |
-| 000 | 200 | any | the host-to-container port relay is wedged, common after a Docker Desktop restart; confirm with `docker exec alphadeck-frontend-1 sh -c 'wget -qO- localhost/ \| head -c 80'` | `docker restart alphadeck-frontend-1` |
+| 000 | 200 | 000 | the frontend is `Exited` in step 1: it was stopped mid-flight when Docker went down | `docker start alphadeck-frontend-1`, and the cron if it is `Exited` too |
+| 000 | 200 | any | the frontend is `Up`, but the host-to-container port relay is wedged, common after a Docker Desktop restart; confirm with `docker exec alphadeck-frontend-1 sh -c 'wget -qO- localhost/ \| head -c 80'` | `docker restart alphadeck-frontend-1` |
 | error | error | error | the Docker daemon is down | the operator restarts Docker Desktop (quit from the tray and relaunch; `wsl --shutdown` first if that fails) |
 | 200 | 200 | 413 on a large save | the body limit in `frontend/nginx.conf` | raise it there, then deploy `frontend` |
 | any | unhealthy or restarting | any | the backend boot failed (database wait, a migration) | read `docker logs --tail 50 alphadeck-backend-1` and stop |
