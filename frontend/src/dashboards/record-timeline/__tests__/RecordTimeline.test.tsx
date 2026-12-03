@@ -123,6 +123,16 @@ describe("Record Timeline", () => {
     expect(screen.getAllByTestId("rtl-row")).toHaveLength(2);
   });
 
+  it("presses the chip showing the same set when the default range is not among the chips", () => {
+    const mid = final({ arm_date: "2026-06-10", dearm_date: "2026-06-12", exit_by: "2026-07-10", security_id: "s2", ticker: "ZZM" });
+    const old = final({ arm_date: "2025-02-01", dearm_date: "2025-02-05", exit_by: "2025-03-10", security_id: "s9", ticker: "ZZO" });
+    serve([thesis("t1", "Alpha Test Group", [ep({}), mid, old])]);
+    renderIt();
+    const pressed = screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent);
+    expect(pressed).toEqual(["12 mo"]);
+    expect(screen.queryByRole("button", { name: "6 mo" })).toBeNull();
+  });
+
   it("draws no range control when every range shows the same episodes", () => {
     serve([thesis("t1", "Alpha Test Group", [ep({})])]);
     renderIt();

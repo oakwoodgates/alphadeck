@@ -4,6 +4,7 @@ import {
   buildAxis,
   buildGroups,
   dayNum,
+  effectiveRange,
   geometry,
   groupCounts,
   inRange,
@@ -188,5 +189,24 @@ describe("geometry", () => {
     const labels = monthTicks(axis).map((t) => t.label);
     expect(labels[0]).toMatch(/\d{4}$/);
     expect(labels).toContain("Jan 2027");
+  });
+});
+
+describe("the effective range", () => {
+  // 3 shows one, 6 and 12 show the same two, all shows three
+  const eps = [
+    ep({}),
+    ep({ arm_date: "2026-06-10", dearm_date: "2026-06-12", status: "closed", exit_by: "2026-07-10", security_id: "s2" }),
+    ep({ arm_date: "2025-01-05", dearm_date: "2025-01-20", status: "closed", matured: true, exit_by: "2025-03-01", security_id: "s3" }),
+  ];
+  it("drops 6 from the chips when 12 shows the same set", () => {
+    expect(rangeChips(eps, ASOF)).toEqual(["3", "12", "all"]);
+  });
+  it("presses the narrowest chip showing the same set when the chosen range was dropped", () => {
+    const chips = rangeChips(eps, ASOF);
+    expect(effectiveRange("6", chips, eps, ASOF)).toBe("12");
+    expect(effectiveRange("3", chips, eps, ASOF)).toBe("3");
+    expect(effectiveRange("all", chips, eps, ASOF)).toBe("all");
+    expect(effectiveRange("6", [], eps, ASOF)).toBe("6");
   });
 });

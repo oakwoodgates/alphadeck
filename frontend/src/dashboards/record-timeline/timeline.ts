@@ -72,6 +72,14 @@ export function rangeChips(all: readonly TimelineEpisode[], asof: string): Range
   return chips.length ? [...chips, "all"] : [];
 }
 
+/** The chip to press for a chosen range. A range dropped from the chips because a wider one shows the same
+ *  episodes is pressed as the narrowest chip that shows that same set, so one chip is always on. */
+export function effectiveRange(chosen: RangeKey, chips: readonly RangeKey[], all: readonly TimelineEpisode[], asof: string): RangeKey {
+  if (!chips.length || chips.includes(chosen)) return chosen;
+  const count = (r: RangeKey) => all.filter((e) => inRange(e, asof, r)).length;
+  return chips.find((c) => count(c) === count(chosen)) ?? chosen;
+}
+
 export const rangeLabel = (r: RangeKey) => (r === "all" ? "All" : `${r} mo`);
 
 // ---- groups and rows ----

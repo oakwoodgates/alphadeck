@@ -12,6 +12,7 @@ import {
   buildAxis,
   buildGroups,
   DEFAULT_RANGE,
+  effectiveRange,
   episodeTitle,
   geometry,
   groupCounts,
@@ -91,7 +92,7 @@ function Bar({
 export default function RecordTimeline({ asof, onSelectThesis }: DashboardProps) {
   const q = useRecordTimeline(asof);
   const data = q.data;
-  const [range, setRange] = useState<RangeKey>(DEFAULT_RANGE);
+  const [chosen, setRange] = useState<RangeKey>(DEFAULT_RANGE);
   const [folds, setFolds] = useState<Record<string, boolean>>({});
   const [detail, setDetail] = useState<string | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -100,10 +101,11 @@ export default function RecordTimeline({ asof, onSelectThesis }: DashboardProps)
 
   const theses = useMemo(() => data?.theses ?? [], [data]);
   const everyEpisode = useMemo(() => theses.flatMap((t) => t.episodes), [theses]);
+  const chips = useMemo(() => rangeChips(everyEpisode, asof), [everyEpisode, asof]);
+  const range = effectiveRange(chosen, chips, everyEpisode, asof);
   const groups = useMemo(() => buildGroups(theses, asof, range), [theses, asof, range]);
   const shown = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
   const axis = useMemo(() => buildAxis(shown, asof, range), [shown, asof, range]);
-  const chips = useMemo(() => rangeChips(everyEpisode, asof), [everyEpisode, asof]);
   const ticks = useMemo(() => monthTicks(axis), [axis]);
   const hidden = everyEpisode.length - everyEpisode.filter((e) => inRange(e, asof, range)).length;
   const hiddenTheses = theses.filter((t) => t.episodes.length > 0).length - groups.length;
