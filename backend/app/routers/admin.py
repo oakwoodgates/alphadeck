@@ -29,7 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app import warm_hook
 from app.auth import CurrentUser, require_super_admin
-from app.company_list_conflicts import conflicts_out
+from app.company_list_conflicts import conflicts_out, standing_renames_out
 from app.deps import get_conn
 from app.errors import RETRY_AFTER_S, fail
 from app.oauth import store as oauth_store
@@ -1546,17 +1546,30 @@ def _master_refresh_out(
     S28 — the conflicts come from ``finished``, the newest FINISHED run (``doc`` itself when it finished; a failed
     run has no plan, so the last known list stays readable and ``conflicts_from`` names its date), overlaid live by
     ``company_list_conflicts.conflicts_out`` (SELECTs only).
+
+    S28 PR 2 — ``attention`` is true while an OWED conflict stands (touching a live basket, neither acknowledged
+    nor renamed by the steward) or when the newest run failed: a conflict nobody owes repeats weekly and never keeps
+    the line loud (WB#3). ``renames`` lists the steward's standing renames with their Undo, conflict or not.
     """
     if not doc or not doc.get("admin_line") or not doc.get("started_at"):
         return None
     if finished is None and doc.get("status") == "finished":
         finished = doc
     conflicts, error = conflicts_out(conn, finished, repairs)
+    renames = []
+    if conn is not None:
+        try:
+            with conn.transaction():
+                renames = standing_renames_out(conn)
+        except Exception as e:  # noqa: BLE001 — the list is a passenger on the line
+            error = error or f"{type(e).__name__}: {e}"[:300]
     refreshed_on = run_date(dict(finished)) if finished else None
+    failed = doc.get("status") != "finished" and bool(doc.get("attention"))
     return AdminMasterRefreshOut(
         line=str(doc["admin_line"]),
         ran_at=datetime.fromisoformat(str(doc.get("finished_at") or doc["started_at"])),
-        attention=bool(doc.get("attention")),
+        attention=failed or any(c.owed for c in conflicts),
+        renames=renames,
         refreshed_on=refreshed_on,
         conflicts_from=(
             refreshed_on

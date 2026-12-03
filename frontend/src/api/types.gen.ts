@@ -2535,6 +2535,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/company-list/conflicts/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge Conflict
+         * @description ACKNOWLEDGE one company-list conflict: "seen, keep as is", with the steward's reason. A flag, never a fix:
+         *     nothing is written to the company list. The conflict stops counting as owed and moves to the card's quiet fold,
+         *     still listed with Revoke. Idempotent: an active acknowledgment of the key comes back as it is. **409** the newest
+         *     finished refresh has no conflict with this key (it changed or cleared), or the conflict is not owed (it touches
+         *     no live basket, or the steward renamed it).
+         */
+        post: operations["acknowledge_conflict_admin_company_list_conflicts_acknowledge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/company-list/conflicts/acks/{ack_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Conflict Acknowledgment
+         * @description REVOKE an acknowledgment: append the inverse row. The conflict, while it stands and touches a live basket,
+         *     is owed and loud again. **404** no acknowledgment with that id, **409** already revoked.
+         */
+        post: operations["revoke_conflict_acknowledgment_admin_company_list_conflicts_acks__ack_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/company-list/conflicts/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Conflict Rename
+         * @description APPLY the refresh's own unapplied rename: our row moves from its old ticker to the one SEC's file gives its
+         *     CIK, through the refresh's own writers (the ticker history row, and the price pin to the old ticker when the row
+         *     has stored bars and no price symbol). Offered only where every holder of the ticker is a row whose CIK SEC's
+         *     file no longer lists, none sits in a live basket or carries a live tape, and nothing moved since the refresh.
+         *     The holder row is not written. ``POST .../renames/{id}/undo`` reverses it exactly. **409** the conflict changed
+         *     or cleared, the rename is not offered for it (the reason is the message), a refresh is running, or the rows
+         *     moved; **404** our row is gone.
+         */
+        post: operations["apply_conflict_rename_admin_company_list_conflicts_rename_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/company-list/conflicts/renames/{change_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Conflict Rename
+         * @description UNDO a steward rename: the price pin it made is undone through the repair log, the row's prior ticker, name,
+         *     exchange and primary flag come back exactly, and an undo row names the rename. **404** unknown rename, **409**
+         *     already undone, a later rename or price change stands (undo that first), a refresh is running, or the row
+         *     changed since.
+         */
+        post: operations["undo_conflict_rename_admin_company_list_conflicts_renames__change_id__undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/insider-amendments": {
         parameters: {
             query?: never;
@@ -5471,6 +5565,50 @@ export interface components {
             current_cik?: string | null;
         };
         /**
+         * AdminConflictAckIn
+         * @description Acknowledge one conflict: its ``key`` as the status read gave it, and the steward's reason (required).
+         */
+        AdminConflictAckIn: {
+            /** Key */
+            key: string;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * AdminConflictAckOut
+         * @description The steward's acknowledgment of one company-list conflict ("seen, keep as is"): a flag, never a fix (it
+         *     writes nothing to the company list). ``action`` is ``acknowledge`` or, on a revoke's answer, ``revoke``;
+         *     ``actor`` is the steward's email.
+         */
+        AdminConflictAckOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Action
+             * @default acknowledge
+             * @enum {string}
+             */
+            action: "acknowledge" | "revoke";
+            /** Key */
+            key: string;
+            /** Ticker */
+            ticker: string;
+            /** Reason */
+            reason: string;
+            /** Actor */
+            actor: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Revokes */
+            revokes?: string | null;
+        };
+        /**
          * AdminConflictHolderOut
          * @description One company already holding the ticker a company-list change wanted: a master row of another CIK, or
          *     (``security_id`` null) another CIK in SEC's own file. ``listed_in_file`` / ``lists_ticker`` are what SEC's
@@ -5502,6 +5640,14 @@ export interface components {
             current_cik?: string | null;
             /** Last Bar */
             last_bar?: string | null;
+        };
+        /**
+         * AdminConflictRenameIn
+         * @description Apply one conflict's unapplied rename: its ``key`` as the status read gave it (a stale key is a 409).
+         */
+        AdminConflictRenameIn: {
+            /** Key */
+            key: string;
         };
         /**
          * AdminConflictSuccessorOut
@@ -6527,10 +6673,16 @@ export interface components {
          *     lists the ticker under a holder's CIK too), ``held_by_basket_row`` (a holder sits in a live basket),
          *     ``held_by_delisted_row`` (every holder's CIK is out of SEC's file), else ``held``.
          *
-         *     ``touches_basket`` is true when this CIK's rows or a holder sit in a live basket now (the panel's owed rows);
-         *     ``cards`` counts this CIK's live cards. ``current_ticker`` / ``last_bar`` are the run's row (a rename's) now;
-         *     ``moved_since`` is true when that row or a holder no longer holds the ticker the run saw (the next refresh
-         *     re-checks).
+         *     ``touches_basket`` is true when this CIK's rows or a holder sit in a live basket now; ``cards`` counts this
+         *     CIK's live cards. ``current_ticker`` / ``last_bar`` are the run's row (a rename's) now; ``moved_since`` is true
+         *     when that row or a holder no longer holds the ticker the run saw (the next refresh re-checks).
+         *
+         *     The steward's actions (S28 PR 2): ``key`` names this conflict exactly (``ack_key``: kind, CIK, tickers, our row
+         *     and every holder), what an acknowledgment or a rename posts back. ``acknowledgment`` is the active one for this
+         *     key; ``renamed`` the standing steward rename of our row onto this ticker. ``owed`` = touches a live basket and
+         *     neither is set: the panel's loud rows and the tab's count. ``rename_offer`` = the steward may apply the
+         *     refresh's own rename here: a rename read ``held_by_delisted_row`` whose rows have not moved, read with the
+         *     overlay, and whose holders have no live tape of their own (a bar within ``tape_stale_days``).
          */
         AdminMasterConflictOut: {
             /** Kind */
@@ -6585,6 +6737,23 @@ export interface components {
              */
             moved_since: boolean;
             successor?: components["schemas"]["AdminConflictSuccessorOut"] | null;
+            /**
+             * Key
+             * @default
+             */
+            key: string;
+            /**
+             * Owed
+             * @default false
+             */
+            owed: boolean;
+            acknowledgment?: components["schemas"]["AdminConflictAckOut"] | null;
+            renamed?: components["schemas"]["AdminTickerChangeOut"] | null;
+            /**
+             * Rename Offer
+             * @default false
+             */
+            rename_offer: boolean;
         };
         /**
          * AdminMasterRefreshOut
@@ -6595,9 +6764,11 @@ export interface components {
          *     applied) or failed: the one case worth a louder line.
          *
          *     ``conflicts`` lists those unapplied changes, from the newest FINISHED run (``refreshed_on``); when the newest
-         *     run failed, ``conflicts_from`` names the finished run they come from. Read-only: nothing here settles one.
-         *     ``conflicts_error`` says why the live overlay (the current rows, baskets, tapes and the successor scan) could
-         *     not be read; the rows then carry what the run recorded alone.
+         *     run failed, ``conflicts_from`` names the finished run they come from. ``conflicts_error`` says why the live
+         *     overlay (the current rows, baskets, tapes, the successor scan and the steward's actions) could not be read; the
+         *     rows then carry what the run recorded alone. ``renames`` lists the steward's standing renames, each with its
+         *     Undo (it stays after its conflict clears). ``attention`` is true while an OWED conflict stands (touching a live
+         *     basket, neither acknowledged nor renamed) or when the newest run failed.
          */
         AdminMasterRefreshOut: {
             /** Line */
@@ -6623,6 +6794,11 @@ export interface components {
             conflicts: components["schemas"]["AdminMasterConflictOut"][];
             /** Conflicts Error */
             conflicts_error?: string | null;
+            /**
+             * Renames
+             * @default []
+             */
+            renames: components["schemas"]["AdminTickerChangeOut"][];
         };
         /**
          * AdminMissingCloseOut
@@ -8804,6 +8980,57 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /**
+         * AdminTickerChangeOut
+         * @description One steward rename of a company-list conflict (``security_ticker_change``): our row moved from
+         *     ``old_ticker`` to ``new_ticker``, the ticker SEC's file gives its CIK, through the refresh's own writers.
+         *     ``pinned`` = the rename pinned the price leg to the old ticker (stored bars, no price symbol), as every refresh
+         *     rename does. ``current_ticker`` is the row now; ``undoable`` = the row still holds the rename's values, so its
+         *     Undo is exact. On an undo's answer ``action`` is ``undo``.
+         */
+        AdminTickerChangeOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /**
+             * Action
+             * @default rename
+             * @enum {string}
+             */
+            action: "rename" | "undo";
+            /** Old Ticker */
+            old_ticker: string;
+            /** New Ticker */
+            new_ticker: string;
+            /** Cik */
+            cik?: string | null;
+            /**
+             * Pinned
+             * @default false
+             */
+            pinned: boolean;
+            /** Actor */
+            actor: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Current Ticker */
+            current_ticker?: string | null;
+            /**
+             * Undoable
+             * @default false
+             */
+            undoable: boolean;
         };
         /**
          * AdminTotalsOut
@@ -29419,6 +29646,134 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminPredecessorLinkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acknowledge_conflict_admin_company_list_conflicts_acknowledge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminConflictAckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminConflictAckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_conflict_acknowledgment_admin_company_list_conflicts_acks__ack_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ack_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminConflictAckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_conflict_rename_admin_company_list_conflicts_rename_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminConflictRenameIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTickerChangeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_conflict_rename_admin_company_list_conflicts_renames__change_id__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTickerChangeOut"];
                 };
             };
             /** @description Validation Error */

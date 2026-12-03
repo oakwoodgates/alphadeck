@@ -806,10 +806,14 @@ def test_a_line_the_api_does_not_have_is_absent_and_a_null_panel_stays_null():
 
 def test_the_master_refresh_line_carries_its_conflict_counts_and_first_rows():
     """S28 — the triage reads the conflicts off the default reply (no extra call): counts by reading, how many
-    touch a live basket, and the first rows cut to the change, its reading and the holders."""
+    touch a live basket and how many are OWED (PR 2: touching one, neither acknowledged nor renamed by the
+    steward), and the first rows cut to the change, its reading, the steward's actions and the holders.
+    """
     line = ok(FakeApi(), "get_admin_status")["lines"]["master_refresh"]
     assert line["refreshed_on"] == "2026-11-01" and line["conflicts_from"] is None
     assert line["touching_basket"] == 2 and line["conflicts_total"] == 4
+    assert (line["owed"], line["acknowledged"], line["renamed"]) == (1, 1, 1)
+    assert (line["rename_offered"], line["renames_standing"]) == (1, 1)
     assert line["by_reading"] == {
         "possible_successor": 1,
         "held_by_delisted_row": 2,
@@ -824,6 +828,10 @@ def test_the_master_refresh_line_carries_its_conflict_counts_and_first_rows():
         "old_ticker": "GXMNF",
         "reading": "held_by_delisted_row",
         "touches_basket": True,
+        "owed": False,
+        "rename_offer": True,
+        "acknowledged": True,
+        "renamed": False,
         "first_seen": "2026-10-25",
         "refreshes_seen": 2,
         "holders": [{"cik": "0001990002", "ticker": "GXRO", "name": None}],
@@ -833,10 +841,14 @@ def test_the_master_refresh_line_carries_its_conflict_counts_and_first_rows():
 def test_the_master_refresh_section_pages_every_conflict_whole():
     reply = ok(FakeApi(), "get_admin_status", section="master_refresh")
     assert reply["section"] == "master_refresh" and reply["refreshed_on"] == "2026-11-01"
-    assert reply["totals"] == {"conflicts": 4}
+    assert reply["totals"] == {"conflicts": 4, "renames": 1}
     assert [c["ticker"] for c in reply["conflicts"]] == ["XMPL", "GXRO", "SXAT", "SXPN"]
     assert reply["conflicts"][3]["detail"] == "rename SXPN NOT applied"
     assert reply["conflicts"][0]["holders"][0]["security_id"]
+    # PR 2 — the steward's actions ride the rows whole, and the standing renames page beside them
+    assert reply["conflicts"][1]["acknowledgment"]["reason"] == "the member's own rename waits"
+    assert reply["conflicts"][3]["renamed"]["new_ticker"] == "SXPN"
+    assert [r["old_ticker"] for r in reply["renames"]] == ["IXPH"]
 
 
 def test_the_tape_section_pages_the_stale_rows_whole():
