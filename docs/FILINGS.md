@@ -57,7 +57,9 @@ before a capture stays NULL until a history repair appends a version):
 **The other-issuer screen.** A company's submissions feed also lists the ownership filings it made as the
 reporting owner of another company's stock. A Form 4 or 4/A whose issuer CIK is not the member's is not stored
 (a counted `form4_other_issuer` skip). Rows stored before the screen are kept and screened at read; the
-member's CIK set includes every steward CIK re-point, so an Adopt never hides a predecessor's own history.
+member's CIK set includes every steward CIK re-point and every standing predecessor link, so neither hides a
+predecessor's own history. The leg walks every CIK of the lineage ([DATA_SOURCES](DATA_SOURCES.md),
+"Predecessor CIK"), the current one first, and stores a filing two CIKs list once.
 
 ### Held rows: a date that cannot be true
 

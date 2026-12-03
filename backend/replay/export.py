@@ -30,6 +30,7 @@ from db.public_clock import (
 )
 from db.set_aside import active_ids, exclusion_sql, has_set_aside
 from domain.scopes import as_tenants, resolve_scopes, tenants_for
+from securities.cik_lineage import STANDING_LINK_SQL
 
 # The bitemporal fact tables, taken from the as-of read's own whitelist (single source of truth — the
 # mirror can never drift from the set of tables the live reader knows) MINUS the display-only tables no detector
@@ -345,6 +346,9 @@ _SECURITY_CIK_SQL = (
     "WHERE tenant_id = %(t)s AND prior_cik IS NOT NULL "
     "UNION SELECT security_id::text, ltrim(new_cik, '0') FROM security_cik_change "
     "WHERE tenant_id = %(t)s AND new_cik IS NOT NULL "
+    # S31 — a confirmed predecessor link (standing only), the insider reader's own-issuer set
+    "UNION SELECT l.security_id::text, ltrim(l.cik, '0') FROM (" + STANDING_LINK_SQL + ") l "
+    "WHERE l.tenant_id = %(t)s "
     "ORDER BY 1, 2"
 )
 

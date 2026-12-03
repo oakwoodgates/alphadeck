@@ -4921,6 +4921,104 @@
         }
       }
     },
+    "/admin/price-feed/{security_id}/link-predecessor": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Link Predecessor",
+        "description": "LINK a successor issuer to its PREDECESSOR's CIK (S31) \u2014 the steward's confirmation of the nightly\ndetector's link row (the member's own submissions list an 8-K12B / 8-K12G3). From the next pass on, the\nfiling legs read the predecessor's filings too (each counted from its own SEC acceptance), and the insider\nreader counts them as this security's own. When the pass RECOMMENDED a predecessor only that CIK is\naccepted (basis ``operator:link-predecessor``); when it found none the steward types the CIK (basis\n``operator:link-typed``). The click makes no network request and changes no master column.\n``POST /admin/price-feed/predecessor-links/{id}/undo`` reverses it. **404** unknown security, **409** no\nlink row for this name / not the recommended CIK / the master moved since the pass / the CIK is already\nits predecessor or its own, **422** a malformed CIK.",
+        "operationId": "link_predecessor_admin_price_feed__security_id__link_predecessor_post",
+        "parameters": [
+          {
+            "name": "security_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Security Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPredecessorLinkIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPredecessorLinkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/price-feed/predecessor-links/{link_id}/undo": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Undo Predecessor Link",
+        "description": "UNDO a predecessor link (S31): append an ``undo`` row naming it (basis ``operator:undo``). The filings\nthe link brought in stay stored and leave every reader through the lineage; the next pass lists the name\nagain. **404** unknown link, **409** already undone.",
+        "operationId": "undo_predecessor_link_admin_price_feed_predecessor_links__link_id__undo_post",
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPredecessorLinkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/insider-amendments": {
       "get": {
         "tags": [
@@ -14132,6 +14230,294 @@
         "title": "AdminPlatformExtractionOut",
         "description": "Background extraction of the shared share counts and cash/burn (V2 W3), as ONE plain-English line: the\nnewer of the nightly pass's ``platform_extraction`` block (``data/cron_runs``) and the newest backfill,\nonboarding or by-hand run (``data/extraction_runs``) \u2014 e.g. \"Shared facts \u00b7 Nov 14: 42 extracted: 31 applied,\n6 to the steward, 5 nothing found \u00b7 2 failed (ACME: SEC unreachable) \u00b7 118 still due \u00b7 84 SEC requests \u00b7\n3m 12s\". Backend-authored copy (the FE renders, never composes). ``attention`` is true only when a company\nfailed, the run itself failed, a company waits after repeated failures, or never-extracted companies are held\nback until the first backfill: the cases worth a louder line. ``run_kind`` says which run it is."
       },
+      "AdminPredecessorCandidateOut": {
+        "properties": {
+          "cik": {
+            "type": "string",
+            "title": "Cik"
+          },
+          "security_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "master_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Master Name"
+          },
+          "listed": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listed"
+          },
+          "qualifies": {
+            "type": "boolean",
+            "title": "Qualifies",
+            "default": false
+          },
+          "entity_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Name"
+          },
+          "former_names": {
+            "items": {
+              "$ref": "#/components/schemas/AdminFormerNameOut"
+            },
+            "type": "array",
+            "title": "Former Names",
+            "default": []
+          },
+          "deregistrations": {
+            "items": {
+              "$ref": "#/components/schemas/AdminFilingRefOut"
+            },
+            "type": "array",
+            "title": "Deregistrations",
+            "default": []
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cik"
+        ],
+        "title": "AdminPredecessorCandidateOut",
+        "description": "One sibling master row (S31): another CIK on our master holding the member's ticker or price symbol.\n``listed`` = the symbols SEC's ticker map gave that CIK on the pass (``[]`` = none: it no longer trades under\nit, so ``qualifies``; ``null`` = not read). ``entity_name``, ``former_names`` and ``deregistrations`` (its\nForm 15) are evidence read from its submissions when it qualifies; ``error`` says why that read failed."
+      },
+      "AdminPredecessorLinkIn": {
+        "properties": {
+          "cik": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Cik"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cik"
+        ],
+        "title": "AdminPredecessorLinkIn",
+        "description": "The predecessor CIK the steward links (S31): digits, with or without the zero padding. When the pass\nrecommended one it must be that CIK; when it recommended none (predecessor unknown) the steward types it."
+      },
+      "AdminPredecessorLinkOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "predecessor_cik": {
+            "type": "string",
+            "title": "Predecessor Cik"
+          },
+          "successor_cik": {
+            "type": "string",
+            "title": "Successor Cik"
+          },
+          "basis": {
+            "type": "string",
+            "title": "Basis"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "current_cik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Cik"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "security_id",
+          "action",
+          "predecessor_cik",
+          "successor_cik",
+          "basis",
+          "created_at"
+        ],
+        "title": "AdminPredecessorLinkOut",
+        "description": "One steward predecessor link (``security_predecessor``, migration 0225): a ``link`` or the ``undo`` of\none. ``predecessor_cik``'s filings read as this security's history while the link stands. ``basis`` names\nthe author (``operator:link-predecessor`` for the recommended CIK, ``operator:link-typed`` for a typed one,\n``operator:undo``). ``current_cik`` is the master's CIK now (a standing link only)."
+      },
+      "AdminPredecessorRowOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "theses": {
+            "items": {
+              "$ref": "#/components/schemas/AdminThesisRefOut"
+            },
+            "type": "array",
+            "title": "Theses",
+            "default": []
+          },
+          "member_cik": {
+            "type": "string",
+            "title": "Member Cik"
+          },
+          "master_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Master Name"
+          },
+          "succession_filings": {
+            "items": {
+              "$ref": "#/components/schemas/AdminFilingRefOut"
+            },
+            "type": "array",
+            "title": "Succession Filings",
+            "default": []
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/AdminPredecessorCandidateOut"
+            },
+            "type": "array",
+            "title": "Candidates",
+            "default": []
+          },
+          "recommended": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended"
+          },
+          "current_cik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Cik"
+          },
+          "linked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminPredecessorLinkOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "member_cik"
+        ],
+        "title": "AdminPredecessorRowOut",
+        "description": "A member that is a SUCCESSOR ISSUER with no linked predecessor (S31): its own submissions list a\nsuccession report (``succession_filings``: 8-K12B / 8-K12G3), so its company's earlier filings sit under a\npredecessor's CIK and every reader keyed by its CIK sees a company born on the succession date. A pending\nRECOMMENDATION: nothing links until the steward confirms. ``recommended`` = the one sibling row whose CIK SEC's\nticker map no longer lists (``null`` = predecessor unknown: the steward types the CIK). ``member_cik`` is the\nCIK the pass saw; ``current_cik`` the master's now; ``linked`` the standing link once confirmed."
+      },
       "AdminPriceFeedAckOut": {
         "properties": {
           "id": {
@@ -14326,6 +14712,22 @@
             "title": "Cik Applied",
             "default": []
           },
+          "predecessor": {
+            "items": {
+              "$ref": "#/components/schemas/AdminPredecessorRowOut"
+            },
+            "type": "array",
+            "title": "Predecessor",
+            "default": []
+          },
+          "predecessor_linked": {
+            "items": {
+              "$ref": "#/components/schemas/AdminPredecessorLinkOut"
+            },
+            "type": "array",
+            "title": "Predecessor Linked",
+            "default": []
+          },
           "limitations": {
             "items": {
               "$ref": "#/components/schemas/AdminFeedLimitationOut"
@@ -14337,7 +14739,7 @@
         },
         "type": "object",
         "title": "AdminPriceRepairsOut",
-        "description": "The \"Price feed repairs\" panel (T2 + Q8 + T3 + T7): one place for every feed decision the operator\nowes or has made. The INVENTORY (``renamed`` / ``unpriceable`` / ``closed``) comes from the newest\nfinished, full-roster live run artifact that evaluated recency (``asof`` / ``ran_at``); the DECISIONS are\nread LIVE from the append-only repair logs, so a click shows at once: an acknowledged name moves from\n``unpriceable`` to ``acknowledged``, an Adopt shows as the row's ``change`` with its Undo. Read-only.\n\n- ``renamed`` \u2014 loud: the splice-probed successors, each with Adopt (and Undo once adopted);\n- ``unpriceable`` \u2014 loud: never priced, not acknowledged \u2014 Set symbol / Acknowledge / Remove;\n- ``acknowledged`` \u2014 QUIET: every active acknowledgment, each revocable;\n- ``closed`` \u2014 QUIET: names that stopped trading (T1) \u2014 no repair; their vendor 404 is expected (T3);\n- ``applied`` \u2014 every STANDING operator price-symbol change, each with its Undo (the inverse stays\n  visible after the repair healed the tape and the name left the inventory, WB#1);\n- ``expected_misses`` \u2014 how many vendor 404s that pass excused as expected (closed / acknowledged);\n- ``successor`` (T7) \u2014 loud: members whose company now files under a NEW CIK (the filing legs read the\n  dead one), each with its recommended successor to Adopt (and Undo once adopted). From the newest\n  finished, full-roster live artifact whose successor scan RAN (``successor_asof``);\n- ``cik_applied`` (T7) \u2014 every STANDING successor-CIK re-point, each with its Undo (WB#1);\n- ``limitations`` (0056) \u2014 QUIET: the known feed limitations (\"the vendor serves no history\"), the\n  newest mark per name \u2014 active ones with their Undo, then undone ones (grayed, \"Mark again\").\n``probe_error`` = the rename probe failed on that pass (``renamed`` rows then carry no verdict);\n``successor_error`` = the newest live pass's successor scan failed (its rows then are the last good\npass's, or none)."
+        "description": "The \"Price feed repairs\" panel (T2 + Q8 + T3 + T7): one place for every feed decision the operator\nowes or has made. The INVENTORY (``renamed`` / ``unpriceable`` / ``closed``) comes from the newest\nfinished, full-roster live run artifact that evaluated recency (``asof`` / ``ran_at``); the DECISIONS are\nread LIVE from the append-only repair logs, so a click shows at once: an acknowledged name moves from\n``unpriceable`` to ``acknowledged``, an Adopt shows as the row's ``change`` with its Undo. Read-only.\n\n- ``renamed`` \u2014 loud: the splice-probed successors, each with Adopt (and Undo once adopted);\n- ``unpriceable`` \u2014 loud: never priced, not acknowledged \u2014 Set symbol / Acknowledge / Remove;\n- ``acknowledged`` \u2014 QUIET: every active acknowledgment, each revocable;\n- ``closed`` \u2014 QUIET: names that stopped trading (T1) \u2014 no repair; their vendor 404 is expected (T3);\n- ``applied`` \u2014 every STANDING operator price-symbol change, each with its Undo (the inverse stays\n  visible after the repair healed the tape and the name left the inventory, WB#1);\n- ``expected_misses`` \u2014 how many vendor 404s that pass excused as expected (closed / acknowledged);\n- ``successor`` (T7) \u2014 loud: members whose company now files under a NEW CIK (the filing legs read the\n  dead one), each with its recommended successor to Adopt (and Undo once adopted). From the newest\n  finished, full-roster live artifact whose successor scan RAN (``successor_asof``);\n- ``cik_applied`` (T7) \u2014 every STANDING successor-CIK re-point, each with its Undo (WB#1);\n- ``predecessor`` (S31) \u2014 loud: successor issuers with no linked predecessor, each with its recommended\n  predecessor CIK (or none: the steward types it) to link. From the same scanned pass as ``successor``;\n- ``predecessor_linked`` (S31) \u2014 every STANDING predecessor link, each with its Undo (WB#1);\n- ``limitations`` (0056) \u2014 QUIET: the known feed limitations (\"the vendor serves no history\"), the\n  newest mark per name \u2014 active ones with their Undo, then undone ones (grayed, \"Mark again\").\n``probe_error`` = the rename probe failed on that pass (``renamed`` rows then carry no verdict);\n``successor_error`` = the newest live pass's successor scan failed (its rows then are the last good\npass's, or none)."
       },
       "AdminPriceSymbolChangeOut": {
         "properties": {

@@ -51,6 +51,14 @@ REAX), so every filing leg reads the dead CIK.
   RECOMMENDED is accepted, and the click makes no network request. **Undo** restores every touched column
   byte-for-byte (``security_cik_change``, 0049).
 
+S31 — the PREDECESSOR LINK (the same detector, ``PredecessorRow``): a member whose own submissions list a
+succession report and whose lineage names no predecessor, so its history reads from the succession date.
+
+- **Link predecessor** -> an append-only ``security_predecessor`` row (0225): the recommended CIK, or a CIK the
+  steward types when none was recommended. No master column changes and the click makes no network request;
+  the next pass's filing legs read the predecessor's filings (``securities/cik_lineage.py``). **Undo** appends
+  the inverse row.
+
 Nothing runs without the operator's click; every write names the operator as its author (``basis``), runs
 in one transaction under the master row's lock, and is append-only. The read model (``price_repairs_out``)
 is consumed by ``GET /admin/status`` (``admin.py``), which stays a read: it reads the run artifacts and the
@@ -82,6 +90,10 @@ from app.schemas_api import (
     AdminFormerNameOut,
     AdminMassiveRefOut,
     AdminNameChangeFilingOut,
+    AdminPredecessorCandidateOut,
+    AdminPredecessorLinkIn,
+    AdminPredecessorLinkOut,
+    AdminPredecessorRowOut,
     AdminPriceFeedAckOut,
     AdminPriceRepairsOut,
     AdminPriceSymbolChangeOut,
@@ -105,8 +117,9 @@ from ingest.prices.source import DEFAULT_RANGE, PriceSource, YahooPriceSource
 from pipeline import successor_cik
 from pipeline.cron_run_log import carried_inventory, is_finished, list_run_logs
 from pipeline.tape_health import is_unpriceable
-from repositories import cik_change_repo, price_feed_repo
+from repositories import cik_change_repo, predecessor_link_repo, price_feed_repo
 from repositories.cik_change_repo import CikChange, StandingCikChange
+from repositories.predecessor_link_repo import PredecessorLink, StandingLink
 from repositories.price_feed_repo import (
     ACK_LIMITED_HISTORY,
     FeedLimitation,
@@ -130,6 +143,8 @@ BASIS_UNDO = "operator:undo"
 BASIS_ACK = "operator:acknowledge"
 BASIS_REVOKE = "operator:revoke"
 BASIS_ADOPT_CIK = "operator:adopt-cik"
+BASIS_LINK = "operator:link-predecessor"
+BASIS_LINK_TYPED = "operator:link-typed"
 BASIS_LIMITED = "operator:limited-history"
 
 # A LIMITED-HISTORY mark is refused when the vendor pull that should evidence it returns MORE than this many
@@ -476,6 +491,93 @@ def _successor_out(
     return doc, out, [_cik_change_out(c) for c in standing.values()]
 
 
+# --- S31: the predecessor-link inventory ---------------------------------------------------------------
+
+
+def _link_out(link: PredecessorLink, *, ticker: str | None = None) -> AdminPredecessorLinkOut:
+    standing = isinstance(link, StandingLink)
+    return AdminPredecessorLinkOut(
+        id=link.id,
+        security_id=link.security_id,
+        ticker=link.ticker if standing else ticker,  # type: ignore[attr-defined]
+        action=link.action,
+        predecessor_cik=link.predecessor_cik,
+        successor_cik=link.successor_cik,
+        basis=link.basis,
+        created_at=link.created_at,
+        current_cik=link.current_cik if standing else None,  # type: ignore[attr-defined]
+    )
+
+
+def _predecessor_candidate_out(c: dict) -> AdminPredecessorCandidateOut:
+    listed = c.get("listed")
+    return AdminPredecessorCandidateOut(
+        cik=str(c["cik"]),
+        security_id=UUID(str(c["security_id"])) if c.get("security_id") else None,
+        ticker=c.get("ticker"),
+        master_name=c.get("master_name"),
+        listed=[str(x) for x in listed] if isinstance(listed, list) else None,
+        qualifies=isinstance(listed, list) and not listed,
+        entity_name=c.get("entity_name"),
+        former_names=_formers_out(c.get("former_names")),
+        deregistrations=_filings_out(c.get("deregistrations")),
+        error=c.get("error"),
+    )
+
+
+def _predecessor_out(
+    conn: psycopg.Connection, doc: dict | None
+) -> tuple[list[AdminPredecessorRowOut], list[AdminPredecessorLinkOut]]:
+    """``(the pass's link rows overlaid with the LIVE link log + the master's current CIK, every standing
+    link)``. A row whose security now has a standing link carries it as ``linked`` (the click shows at once).
+    SELECTs only."""
+    block = (doc or {}).get("successor_cik")
+    raw = (block.get("links") if isinstance(block, dict) else None) or []
+    standing = predecessor_link_repo.standing_links(conn)
+    by_sid: dict[UUID, StandingLink] = {}
+    for link in standing:
+        by_sid.setdefault(link.security_id, link)
+    rows: dict[UUID, dict] = {}
+    for r in raw:
+        try:
+            rows[UUID(str(r["security_id"]))] = r
+        except Exception:  # noqa: BLE001 — a malformed row is skipped, never a raise
+            continue
+    current: dict[UUID, str | None] = {}
+    if rows:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, cik FROM security_master WHERE id = ANY(%s)", (list(rows),))
+            current = {r["id"]: r["cik"] for r in cur.fetchall()}
+    out: list[AdminPredecessorRowOut] = []
+    for sid, r in rows.items():
+        try:
+            out.append(
+                AdminPredecessorRowOut(
+                    security_id=sid,
+                    ticker=r.get("ticker"),
+                    theses=[
+                        AdminThesisRefOut(id=UUID(str(t["id"])), name=str(t.get("name") or ""))
+                        for t in r.get("theses") or []
+                        if isinstance(t, dict) and t.get("id")
+                    ],
+                    member_cik=str(r["member_cik"]),
+                    master_name=r.get("master_name"),
+                    succession_filings=_filings_out(r.get("succession_filings")),
+                    candidates=[
+                        _predecessor_candidate_out(c)
+                        for c in r.get("candidates") or []
+                        if isinstance(c, dict) and c.get("cik")
+                    ],
+                    recommended=r.get("recommended"),
+                    current_cik=current.get(sid),
+                    linked=_link_out(by_sid[sid]) if sid in by_sid else None,
+                )
+            )
+        except Exception:  # noqa: BLE001 — skip a malformed row, never blank the panel
+            continue
+    return out, [_link_out(link) for link in standing]
+
+
 # --- the read model ------------------------------------------------------------------------------------
 
 
@@ -678,6 +780,8 @@ def price_repairs_out(conn: psycopg.Connection, payloads: list[dict]) -> AdminPr
     # T7 — the successor-CIK block reads its OWN inventory artifact (the newest pass whose scan ran) and the
     # live CIK change log; independent of the price inventory above
     sdoc, successor, cik_applied = _successor_out(conn, payloads)
+    # S31 — the predecessor-link rows ride the same scanned inventory; the link log is read live
+    predecessor, predecessor_linked = _predecessor_out(conn, sdoc)
     # 0056 — the known feed limitations (quiet), each joined to the inventory: a marked name whose tape
     # STOPPED is still a stale row everywhere else on this page; its limitation row says so too
     limitations = [
@@ -690,6 +794,8 @@ def price_repairs_out(conn: psycopg.Connection, payloads: list[dict]) -> AdminPr
         successor_error=_successor_error(payloads),
         successor=successor,
         cik_applied=cik_applied,
+        predecessor=predecessor,
+        predecessor_linked=predecessor_linked,
         asof=_date((doc or {}).get("asof")),
         ran_at=str(doc["started_at"]) if doc and doc.get("started_at") else None,
         probe_evaluated=probe_evaluated,
@@ -1248,3 +1354,84 @@ def undo_cik_change(
     undone / a later change stands / the master moved since."""
     out = _commit(conn, lambda: cik_change_repo.undo(conn, change_id, basis=BASIS_UNDO))
     return _cik_change_out(out, ticker=_ticker_of(conn, out.security_id))  # type: ignore[union-attr,arg-type]
+
+
+# --- S31: the predecessor-link writes ------------------------------------------------------------------
+
+
+def _link_row(security_id: UUID) -> tuple[dict | None, dict | None]:
+    """``(the pass that WROTE this security's link row, the row)`` from the carried inventory the panel shows;
+    ``(None, None)`` when no pass has scanned or the security has no link row."""
+    inv = successor_cik.carried_successors(list_run_logs(limit=20))
+    hit = inv.link_source_of(security_id) if inv is not None else None
+    if hit is None:
+        return None, None
+    row, src = hit
+    return dict(src), dict(row)
+
+
+@router.post("/{security_id}/link-predecessor", response_model=AdminPredecessorLinkOut)
+def link_predecessor(
+    security_id: UUID,
+    body: AdminPredecessorLinkIn,
+    conn: psycopg.Connection = Depends(get_conn),
+) -> AdminPredecessorLinkOut:
+    """LINK a successor issuer to its PREDECESSOR's CIK (S31) — the steward's confirmation of the nightly
+    detector's link row (the member's own submissions list an 8-K12B / 8-K12G3). From the next pass on, the
+    filing legs read the predecessor's filings too (each counted from its own SEC acceptance), and the insider
+    reader counts them as this security's own. When the pass RECOMMENDED a predecessor only that CIK is
+    accepted (basis ``operator:link-predecessor``); when it found none the steward types the CIK (basis
+    ``operator:link-typed``). The click makes no network request and changes no master column.
+    ``POST /admin/price-feed/predecessor-links/{id}/undo`` reverses it. **404** unknown security, **409** no
+    link row for this name / not the recommended CIK / the master moved since the pass / the CIK is already
+    its predecessor or its own, **422** a malformed CIK."""
+    cik = _cik(body.cik)
+    ticker = _ticker_of(conn, security_id)
+    who = ticker or security_id
+    doc, row = _link_row(security_id)
+    if doc is None or row is None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{who} has no predecessor-link row on the last pass (no succession report seen)",
+        )
+    rec = row.get("recommended")
+    if rec and cik != rec:
+        raise HTTPException(
+            status_code=409,
+            detail=f"CIK {cik} is not the predecessor the detector recommended for {who} ({rec})",
+        )
+    cand = next(
+        (c for c in row.get("candidates") or [] if isinstance(c, dict) and c.get("cik") == cik),
+        None,
+    )
+    detail = {
+        "pass_asof": doc.get("asof"),
+        "member_cik": row.get("member_cik"),
+        "recommended": rec,
+        "typed": not rec,
+        "succession_filings": row.get("succession_filings"),
+        "candidate": cand,
+    }
+    link = _commit(
+        conn,
+        lambda: predecessor_link_repo.link(
+            conn,
+            security_id,
+            predecessor_cik=cik,
+            expected_successor=str(row.get("member_cik")),
+            basis=BASIS_LINK if rec else BASIS_LINK_TYPED,
+            detail=detail,
+        ),
+    )
+    return _link_out(link, ticker=ticker)  # type: ignore[arg-type]
+
+
+@router.post("/predecessor-links/{link_id}/undo", response_model=AdminPredecessorLinkOut)
+def undo_predecessor_link(
+    link_id: UUID, conn: psycopg.Connection = Depends(get_conn)
+) -> AdminPredecessorLinkOut:
+    """UNDO a predecessor link (S31): append an ``undo`` row naming it (basis ``operator:undo``). The filings
+    the link brought in stay stored and leave every reader through the lineage; the next pass lists the name
+    again. **404** unknown link, **409** already undone."""
+    out = _commit(conn, lambda: predecessor_link_repo.undo(conn, link_id, basis=BASIS_UNDO))
+    return _link_out(out, ticker=_ticker_of(conn, out.security_id))  # type: ignore[union-attr,arg-type]

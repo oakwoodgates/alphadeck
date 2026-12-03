@@ -465,8 +465,8 @@ class HealthEvent:
         if self.successor_cik_new:
             bits.append(
                 f"{len(self.successor_cik_new)} name(s) now file under a NEW CIK (a successor issuer — the "
-                f"filing legs read the dead one): {', '.join(self.successor_cik_new)} — Adopt on the Admin "
-                "page, not a cron error"
+                f"filing legs miss the other CIK's filings): {', '.join(self.successor_cik_new)} — Adopt or link "
+                "on the Admin page, not a cron error"
             )
         # R8-A / R8-B — a Form 4/A owed the operator's decision (an ambiguous one: pick the original it amends)
         if self.insider_amendments_new or self.insider_amendments_more:

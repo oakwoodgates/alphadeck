@@ -42,6 +42,7 @@ TABLES = (
     "price_symbol_change",
     "price_feed_ack",
     "security_cik_change",
+    "security_predecessor",
     "split_jump_dismissal",
     "split_filing_dismissal",
     "platform_value_decision",
@@ -313,6 +314,29 @@ def test_price_feed_decisions_across_its_three_logs(world, db):
         created_at=_at(world, 1),
     )
     assert _weeks(world, "price_feed") == {5: (2, 0), 4: (0, 1), 3: (1, 0), 1: (1, 0), 0: (1, 1)}
+
+
+def test_price_feed_counts_the_predecessor_links_and_their_undos(world, db):
+    """S31 — a steward's predecessor link is a price-feed decision; its undo counts as undone."""
+    sid = world["sid"]
+
+    def link(action: str, weeks_ago: int, *, undoes=None):
+        return _insert(
+            db,
+            "security_predecessor",
+            security_id=sid,
+            action=action,
+            predecessor_cik="0000000007",
+            successor_cik="0000000008",
+            basis="operator:undo" if undoes else "operator:link-predecessor",
+            undoes=undoes,
+            created_at=_at(world, weeks_ago),
+        )
+
+    first = link("link", 4)
+    link("undo", 2, undoes=first)
+    link("link", 0)
+    assert _weeks(world, "price_feed") == {4: (1, 0), 2: (0, 1), 0: (1, 0)}
 
 
 def test_split_dismissals_of_jumps_and_filings(world, db):

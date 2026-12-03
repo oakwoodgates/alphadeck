@@ -429,6 +429,61 @@ def test_CONCURRENT_fetch_writes_exactly_what_the_SERIAL_walk_writes(
     assert json.loads(card1)["state"] != "incubating"  # a real, opinionated card was compared
 
 
+# --- S31: a LINKED predecessor's filings are fetched ahead exactly as the serial walk reads them -----------
+
+
+def test_CONCURRENT_fetch_of_a_LINKED_PREDECESSOR_writes_exactly_what_the_SERIAL_walk_writes(
+    db, tmp_path, capsys, concurrency
+):
+    """AAA's security carries a confirmed link to GGG's CIK (a direct-input contract: AAA succeeded it), and
+    GGG's own no-ticker row sits later in the basket. The walk reads the predecessor's submissions and Form 4s
+    for AAA; the concurrent run must write, print and request exactly what the serial one does."""
+    from repositories import predecessor_link_repo
+
+    s = {
+        "AAA": _security(db, "AAA", _SYN["AAA"]),
+        "BBB": _security(db, "BBB", _SYN["BBB"]),
+        "GGG": _security(db, None, _SYN["GGG"]),
+    }
+    predecessor_link_repo.link(
+        db, s["AAA"], predecessor_cik=_SYN["GGG"], expected_successor=_SYN["AAA"], basis="t"
+    )
+    db.commit()
+    tid = _thesis(db, [(t, s[t]) for t in ("AAA", "BBB", "GGG")])
+    baseline = _snapshot(db)
+
+    concurrency(1)
+    r1, out1, c1, sec1, px1 = _walk(db, tid, cache_dir=tmp_path / "serial", seed=3, capsys=capsys)
+    snap1 = _snapshot(db)
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT DISTINCT issuer_cik FROM fact_insider_txn WHERE security_id = %s", (s["AAA"],)
+        )
+        issuers = {r["issuer_cik"] for r in cur.fetchall()}
+    db.rollback()
+    assert issuers == {
+        str(int(_SYN["AAA"])),
+        str(int(_SYN["GGG"])),
+    }  # the predecessor's Form 4s too
+    written = _changed(baseline, snap1)
+    _reset(db, written)
+    assert _snapshot(db) == baseline
+
+    concurrency(6)
+    r2, out2, c2, sec2, px2 = _walk(
+        db, tid, cache_dir=tmp_path / "concurrent", seed=5, capsys=capsys
+    )
+    snap2 = _snapshot(db)
+
+    assert sec2.max_in_flight >= 2
+    assert snap2 == snap1
+    assert _comparable(r2) == _comparable(r1)
+    assert out2 == out1
+    assert collections.Counter(sec2.urls) == collections.Counter(sec1.urls)
+    assert (c2.live_fetches, c2.live_completed) == (c1.live_fetches, c1.live_completed)
+    assert [r.edgar_completed for r in r2] == [r.edgar_completed for r in r1]
+
+
 # --- S2: the split list's normalization runs in the WRITER's price leg, on the handed-over bars ------------
 
 

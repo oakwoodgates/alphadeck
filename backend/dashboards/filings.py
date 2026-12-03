@@ -606,7 +606,8 @@ def _form4_group(accession: str, rows: Sequence[Mapping[str, Any]], who: Who) ->
         date=dated,
         headline=f"{filer}: " + "; ".join(summaries),
         detail=tuple(detail),
-        url=filing_index_url(who.cik, accession),
+        # S31: the filing's own issuer CIK first (a linked predecessor's Form 4 sits under its own CIK)
+        url=filing_index_url(first.get("issuer_cik") or who.cik, accession),
         accession=accession,
         tags=tuple(tags),
         routine=routine,
@@ -667,7 +668,8 @@ def rows_from_amendments(rows: Iterable[Mapping[str, Any]], who: Who) -> list[Fi
                 date=day,
                 headline=f"4/A{by} {amends}",
                 detail=tuple(detail),
-                url=filing_index_url(who.cik or r.get("issuer_cik"), accession),
+                # S31: the filing's own issuer CIK first (a linked predecessor's 4/A sits under its own CIK)
+                url=filing_index_url(r.get("issuer_cik") or who.cik, accession),
                 accession=str(accession) if accession else None,
             )
         )

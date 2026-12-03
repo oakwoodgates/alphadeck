@@ -28,6 +28,7 @@ from psycopg import sql
 from db.public_clock import Clock, aux_public_sql, hold_select_sql, public_params
 from domain.insider_amendments import ResolutionInputs, group_inputs
 from domain.scopes import as_tenants
+from securities.cik_lineage import STANDING_LINK_SQL
 
 RESOLVED_TABLE = "fact_insider_txn"
 
@@ -94,7 +95,10 @@ def load_inputs(
             "UNION SELECT security_id, prior_cik FROM security_cik_change "
             "WHERE tenant_id = ANY(%(t)s) AND security_id = ANY(%(ids)s) AND prior_cik IS NOT NULL "
             "UNION SELECT security_id, new_cik FROM security_cik_change "
-            "WHERE tenant_id = ANY(%(t)s) AND security_id = ANY(%(ids)s) AND new_cik IS NOT NULL",
+            "WHERE tenant_id = ANY(%(t)s) AND security_id = ANY(%(ids)s) AND new_cik IS NOT NULL "
+            # S31 — a confirmed predecessor link (standing only: an undone link's filings leave the read)
+            "UNION SELECT l.security_id, l.cik FROM (" + STANDING_LINK_SQL + ") l "
+            "WHERE l.tenant_id = ANY(%(t)s) AND l.security_id = ANY(%(ids)s)",
             p,
         )
         ciks = [(r["security_id"], r["cik"]) for r in cur.fetchall()]

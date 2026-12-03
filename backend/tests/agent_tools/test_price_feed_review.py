@@ -107,6 +107,24 @@ def test_the_price_feed_review_call_plan_costs_at_most_three_calls_and_24000_cha
     assert repairs["successor_error"] is None
 
 
+def test_the_predecessor_rows_ride_the_count_and_the_section_with_their_evidence():
+    """S31 — the successor issuers with no linked predecessor: one recommended, one unknown (the steward types
+    the CIK), counted in the default reply and paged in the section like every other list."""
+    listed, prompt, status, repairs, more, spent = _run_the_plan(
+        renamed=1, unpriceable=1, successor=1, closed=0, predecessor=2
+    )
+    check_the_spend(spent, calls=MAX_CALLS, chars=MAX_CHARS)
+    assert status["price_repairs"]["predecessor"] == 2 and repairs["totals"]["predecessor"] == 2
+    rows = repairs["predecessor"] + (more["predecessor"] if more else [])
+    linkable, unknown = rows
+    assert linkable["recommended"] == linkable["candidates"][0]["cik"]
+    assert linkable["candidates"][0]["qualifies"] is True
+    assert linkable["candidates"][0]["deregistrations"][0]["form"] == "15-12B"
+    assert linkable["succession_filings"][0]["form"] == "8-K12B"
+    assert unknown["recommended"] is None and unknown["candidates"] == []
+    assert "Link predecessor <recommended>" in prompt
+
+
 def test_a_cut_panel_is_read_to_its_next_page_within_the_budget():
     listed, prompt, status, repairs, more, spent = _run_the_plan(
         renamed=8,

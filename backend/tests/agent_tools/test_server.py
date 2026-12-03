@@ -353,7 +353,7 @@ def test_prompts_render_within_their_size_and_carry_the_arguments():
         "admin-triage": 3_000,
         "facts-review": 4_500,
         "insider-review": 3_000,
-        "price-feed-review": 2_000,
+        "price-feed-review": 2_300,  # S31 added the predecessor list and its Link suggestion
     }  # the existing three stay under 1,500
     for name in PROMPT_NAMES:
         raw = (Path(server_mod.__file__).parent / "prompts" / f"{name}.md").read_text("utf-8")

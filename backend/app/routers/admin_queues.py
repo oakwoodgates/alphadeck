@@ -91,6 +91,7 @@ class _Source:
 #   price_symbol_change         basis ``operator:adopt|set|undo`` (the nightly writes its own)    0046
 #   price_feed_ack              basis ``operator:*``                                              0046, 0056
 #   security_cik_change         basis ``operator:adopt-cik|undo``                                 0049
+#   security_predecessor        basis ``operator:link-predecessor|link-typed|undo``               0225
 #   split_jump_dismissal        author ``operator:*`` (a check constraint)                        0068
 #   split_filing_dismissal      author ``operator:*`` (a check constraint)                        0218
 #   platform_value_decision     ``decided_by`` a steward's email on every row                     0205
@@ -121,6 +122,7 @@ _SOURCES: dict[str, tuple[_Source, ...]] = {
         _Source("price_symbol_change", "created_at", _OPERATOR, "d.action = 'undo'", "undoes"),
         _Source("price_feed_ack", "created_at", _OPERATOR, "d.action = 'revoke'", "revokes"),
         _Source("security_cik_change", "created_at", _OPERATOR, "d.action = 'undo'", "undoes"),
+        _Source("security_predecessor", "created_at", _OPERATOR, "d.action = 'undo'", "undoes"),
     ),
     "split_dismissals": (
         _Source("split_jump_dismissal", "recorded_at", _ANY, "d.action = 'undo'", "undoes"),
@@ -145,7 +147,7 @@ _QUEUES: tuple[tuple[str, str, tuple[str, ...], str | None], ...] = (
     (
         "price_feed",
         "Price feed repairs",
-        ("price_symbol_change", "price_feed_ack", "security_cik_change"),
+        ("price_symbol_change", "price_feed_ack", "security_cik_change", "security_predecessor"),
         None,
     ),
     (

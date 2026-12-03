@@ -45,12 +45,30 @@ WHAT THIS IS, AND IS NOT:
   line and stays on Admin.
 - **Fail-open for the pass, loud for the operator.** Any fault returns ``evaluated=False`` with the
   ``error`` (printed loud, shown on Admin) — never an exception into the cron, never a lost record.
+
+S31 — THE PREDECESSOR LINK (the other half of a succession). A member whose OWN submissions list a succession
+report (8-K12B / 8-K12G3 / 8-K15D5 — read by the ingest's stop facts, ``NameResult.succession_filings``, zero
+extra fetches) IS a successor issuer: EDGAR keeps its company's earlier filings under the predecessor's CIK, so
+every reader keyed by its CIK sees a company born on the succession date. Unless its lineage already names a
+predecessor (``securities/cik_lineage.py``: a confirmed link, or a standing T7 adopt's prior CIK), it gets a
+LINK ROW — a pending recommendation (#10), never applied:
+
+- **recommended** = the ONE sibling master row on another CIK holding the member's ticker or price symbol whose
+  CIK SEC's ticker map no longer lists (exact identifiers only, #11 — the predecessor's master row from before
+  the company list inserted the successor's). Its Form 15 and EDGAR name ride along as evidence, never a gate.
+- **predecessor unknown** = no sibling qualifies (or more than one does): the row shows the member's succession
+  report and the steward types the CIK. The 8-K12B's own words are never matched.
+
+The steward confirms on Admin ("Successor CIK", ``POST /admin/price-feed/{id}/link-predecessor``); nothing
+links until then. A link row pages ONCE through the same carry-forward (``carried_successors``). Cost: one
+ticker-map read on a night some link row has a sibling (shared with the rule above), plus one submissions read
+per sibling candidate (the cache first).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -70,6 +88,7 @@ from ingest.edgar.succession import (
     fetch_ticker_map,
     succession_filings,
 )
+from securities import cik_lineage
 
 if TYPE_CHECKING:  # the scan opens a connection; the pure core never needs psycopg
     import psycopg
@@ -220,6 +239,98 @@ class SuccessorRow:
         }
 
 
+@dataclass(frozen=True)
+class PredecessorCandidate:
+    """One sibling master row (S31): another CIK holding the member's ticker or price symbol on our master,
+    with what SEC's ticker map lists for that CIK tonight (``listed``: ``()`` = none, it no longer trades under
+    it; ``None`` = not read) and the evidence read from its submissions (its EDGAR name, ``formerNames`` and
+    deregistration filings; ``error`` when that read failed)."""
+
+    cik: str
+    security_id: UUID | None = None
+    ticker: str | None = None
+    master_name: str | None = None
+    listed: tuple[str, ...] | None = None
+    entity_name: str | None = None
+    former_names: tuple[FormerName, ...] = ()
+    deregistrations: tuple[FilingRef, ...] = ()
+    error: str | None = None
+
+    @property
+    def qualifies(self) -> bool:
+        """SEC's map lists no symbol for this CIK tonight: the predecessor's row, not a live company."""
+        return self.listed == ()
+
+    def to_json(self) -> dict:
+        return {
+            "cik": self.cik,
+            "security_id": str(self.security_id) if self.security_id else None,
+            "ticker": self.ticker,
+            "master_name": self.master_name,
+            "listed": list(self.listed) if self.listed is not None else None,
+            "entity_name": self.entity_name,
+            "former_names": [
+                {"name": f.name, "since": f.since, "until": f.until} for f in self.former_names
+            ],
+            "deregistrations": [f.to_json() for f in self.deregistrations],
+            "error": self.error,
+        }
+
+
+@dataclass(frozen=True)
+class PredecessorRow:
+    """One member that is a successor issuer with no linked predecessor (S31): who it is, its CIK as the master
+    holds it (``member_cik``, the link's drift check), its own succession reports, the theses that hold it, and
+    each sibling candidate. ``recommended`` = the ONE qualifying candidate's CIK, else ``None`` (the steward
+    types the predecessor's CIK)."""
+
+    security_id: UUID
+    ticker: str | None
+    price_symbol: str | None
+    member_cik: str
+    master_name: str | None
+    succession_filings: tuple[FilingRef, ...]
+    candidates: tuple[PredecessorCandidate, ...] = ()
+    theses: tuple[tuple[UUID, str], ...] = ()
+
+    @property
+    def recommended(self) -> str | None:
+        hits = sorted({c.cik for c in self.candidates if c.qualifies})
+        return hits[0] if len(hits) == 1 else None
+
+    @property
+    def key(self) -> str:
+        """The page-once diff key: the security AND the predecessor it recommends (``unknown`` when none), so a
+        recommendation that appears later is news again."""
+        return f"{self.security_id}:predecessor:{self.recommended or 'unknown'}"
+
+    @property
+    def label(self) -> str:
+        """``"XOM: successor issuer (8-K12B 2026-07-01), link predecessor CIK 0000034088"``, the page / report
+        line for one row (``predecessor unknown`` when none is recommended)."""
+        who = self.ticker or str(self.security_id)
+        ev = self.succession_filings[0] if self.succession_filings else None
+        what = f" ({ev.form} {ev.filed.isoformat()})" if ev else ""
+        rec = self.recommended
+        tail = f"link predecessor CIK {rec}" if rec else "predecessor unknown"
+        return f"{who}: successor issuer{what}, {tail}"
+
+    def to_json(self) -> dict:
+        return {
+            "security_id": str(self.security_id),
+            "ticker": self.ticker,
+            "price_symbol": self.price_symbol,
+            "member_cik": self.member_cik,
+            "master_name": self.master_name,
+            "theses": [{"id": str(i), "name": n} for i, n in self.theses],
+            "succession_filings": [f.to_json() for f in self.succession_filings],
+            "candidates": [c.to_json() for c in self.candidates],
+            "recommended": self.recommended,
+            "key": self.key,
+            "label": self.label,
+        }
+
+
 @dataclass
 class SuccessorScan:
     """One pass's successor-CIK outcome — the artifact's ``successor_cik`` block, the printed report and
@@ -237,14 +348,21 @@ class SuccessorScan:
     no_ticker: int = 0
     fetches: int = 0
     duration_s: float = 0.0
+    # S31 — the successor issuers with no linked predecessor (``PredecessorRow``), and the NEW ones (they page)
+    links: tuple[PredecessorRow, ...] = ()
+    new_links: tuple[PredecessorRow, ...] = ()
 
     @property
     def known(self) -> int:
         return len(self.rows) - len(self.new)
 
     @property
+    def known_links(self) -> int:
+        return len(self.links) - len(self.new_links)
+
+    @property
     def new_labels(self) -> tuple[str, ...]:
-        return tuple(r.label for r in self.new)
+        return tuple(r.label for r in self.new) + tuple(r.label for r in self.new_links)
 
     def payload(self) -> dict:
         """The run artifact's ``successor_cik`` key (ONE nested object, like ``rename_probe``). Readers use
@@ -259,7 +377,8 @@ class SuccessorScan:
                 "fetches": self.fetches,
                 "duration_s": round(self.duration_s, 3),
                 "rows": [r.to_json() for r in self.rows],
-                "new": [{"key": r.key, "label": r.label} for r in self.new],
+                "links": [r.to_json() for r in self.links],
+                "new": [{"key": r.key, "label": r.label} for r in (*self.new, *self.new_links)],
             }
         }
 
@@ -272,6 +391,7 @@ class _Member:
     security_id: UUID
     listed: tuple[str, ...] | None
     theses: list[tuple[UUID, str]] = field(default_factory=list)
+    succession: tuple[FilingRef, ...] = ()
 
 
 def members_of(results: Iterable) -> dict[UUID, _Member]:
@@ -287,6 +407,8 @@ def members_of(results: Iterable) -> dict[UUID, _Member]:
                 m = out[x.security_id] = _Member(x.security_id, getattr(x, "edgar_tickers", None))
             elif m.listed is None:
                 m.listed = getattr(x, "edgar_tickers", None)
+            if not m.succession:
+                m.succession = tuple(getattr(x, "succession_filings", None) or ())
             if ref[0] is not None and ref not in m.theses:
                 m.theses.append(ref)
     return out
@@ -363,30 +485,37 @@ def run_successor_scan(
     evaluated pass. FAIL-OPEN for the pass. A ``--no-live`` pass does not scan (its symbol lists are cache
     reads, and it must never become the diff baseline). ``previous`` is called only after a successful
     scan. The clients are seams (tests inject a cache dir); by default the network client carries the
-    recurring TTL and the evidence client is cache-only."""
+    recurring TTL and the evidence client is cache-only. S31 — the same pass judges every member whose own
+    submissions list a succession report and whose lineage names no predecessor (``PredecessorRow``): its
+    sibling master rows, SEC's ticker map (read once, shared) and each qualifying sibling's evidence.
+    """
     if not allow_live:
         return SuccessorScan()
     t0 = clock()
-    live = None
-    before = 0
+    net = _LazyLive(live_client)
     try:
         members = members_of(results)
         judged = [m for m in members.values() if m.listed is not None]
         empty = [m for m in judged if m.listed == ()]
+        succ = [m for m in members.values() if m.succession]
         rows: list[SuccessorRow] = []
-        if empty:
+        links: list[PredecessorRow] = []
+        if empty or succ:
             conn = connect()
             try:
                 conn.read_only = (
                     True  # the scan reads the master; structurally it cannot write a row
                 )
-                stored = _read_master(conn, [m.security_id for m in empty])
+                stored = _read_master(conn, [m.security_id for m in (*empty, *succ)])
+                # S31 — a successor issuer whose lineage already names a predecessor needs no link
+                linked = cik_lineage.predecessor_ciks(conn, [m.security_id for m in succ])
+                unlinked = [
+                    m for m in succ if m.security_id in stored and m.security_id not in linked
+                ]
+                siblings = _read_siblings(conn, [m.security_id for m in unlinked])
                 conn.rollback()
             finally:
                 conn.close()
-            live = live_client or _default_live_client()
-            before = live.live_fetches
-            ticker_map = fetch_ticker_map(live)
             cache = cache_client or _default_cache_client()
             for m in sorted(empty, key=lambda x: str(x.security_id)):
                 s = stored.get(m.security_id)
@@ -397,7 +526,7 @@ def run_successor_scan(
                     ticker=s["ticker"],
                     price_symbol=s["price_symbol"],
                     listed=m.listed,
-                    ticker_map=ticker_map,
+                    ticker_map=net.ticker_map(),
                 )
                 if not found:
                     continue
@@ -410,7 +539,9 @@ def run_successor_scan(
                         # AS STORED (the Adopt's drift check compares it to the master verbatim)
                         stored_cik=str(s["cik"]),
                         master_name=s["name"],
-                        candidates=tuple(_successor(live, c, on) for c, on in found.items()),
+                        candidates=tuple(
+                            _successor(net.client(), c, on) for c, on in found.items()
+                        ),
                         theses=tuple(m.theses),
                         old_entity_name=old_name,
                         old_former_names=old_formers,
@@ -418,13 +549,29 @@ def run_successor_scan(
                         old_error=old_err,
                     )
                 )
+            for m in sorted(unlinked, key=lambda x: str(x.security_id)):
+                s = stored[m.security_id]
+                sibs = siblings.get(m.security_id, [])
+                listed = _listed_by_cik(net.ticker_map()) if sibs else {}
+                links.append(
+                    PredecessorRow(
+                        security_id=m.security_id,
+                        ticker=s["ticker"],
+                        price_symbol=s["price_symbol"],
+                        member_cik=str(s["cik"]),
+                        master_name=s["name"],
+                        succession_filings=m.succession,
+                        candidates=tuple(
+                            _predecessor(cache, net, sib, listed.get(cik10(sib["cik"]) or "", ()))
+                            for sib in sibs
+                        ),
+                        theses=tuple(m.theses),
+                    )
+                )
         rows.sort(key=lambda r: (r.ticker or "", str(r.security_id)))
+        links.sort(key=lambda r: (r.ticker or "", str(r.security_id)))
     except Exception as e:  # noqa: BLE001 — a monitor fault is reported, never a failed pass
-        return SuccessorScan(
-            error=_err(e),
-            fetches=(live.live_fetches - before) if live is not None else 0,
-            duration_s=clock() - t0,
-        )
+        return SuccessorScan(error=_err(e), fetches=net.fetches(), duration_s=clock() - t0)
     try:
         prior = previous()
     except (
@@ -432,14 +579,108 @@ def run_successor_scan(
     ):  # noqa: BLE001 — an unreadable baseline errs LOUD (a repeat page, never a miss)
         prior = None
     new = tuple(r for r in rows if prior is None or r.key not in prior)
+    new_links = tuple(r for r in links if prior is None or r.key not in prior)
     return SuccessorScan(
         evaluated=True,
         rows=tuple(rows),
         new=new,
         judged=len(judged),
         no_ticker=len(empty),
-        fetches=(live.live_fetches - before) if live is not None else 0,
+        fetches=net.fetches(),
         duration_s=clock() - t0,
+        links=tuple(links),
+        new_links=new_links,
+    )
+
+
+class _LazyLive:
+    """The scan's network client and SEC's ticker map, each made or read on FIRST use only — a night with
+    nothing to judge makes no request — and the requests it made (``fetches``)."""
+
+    def __init__(self, injected: EdgarClient | None) -> None:
+        self._injected = injected
+        self._client: EdgarClient | None = None
+        self._before = 0
+        self._map: dict[str, frozenset[str]] | None = None
+
+    def client(self) -> EdgarClient:
+        if self._client is None:
+            self._client = self._injected or _default_live_client()
+            self._before = self._client.live_fetches
+        return self._client
+
+    def ticker_map(self) -> dict[str, frozenset[str]]:
+        if self._map is None:
+            self._map = fetch_ticker_map(self.client())
+        return self._map
+
+    def fetches(self) -> int:
+        return (self._client.live_fetches - self._before) if self._client is not None else 0
+
+
+_SIBLINGS_SQL = """
+SELECT s.id AS member_id, o.id, o.cik, o.ticker, o.name
+  FROM security_master s
+  JOIN security_master o
+    ON o.tenant_id = s.tenant_id AND o.id <> s.id AND o.cik IS NOT NULL AND o.cik <> s.cik
+   AND (o.ticker = s.ticker OR o.ticker = s.price_symbol)
+ WHERE s.id = ANY(%s)
+ ORDER BY s.id, o.cik, o.ticker, o.id
+"""
+
+
+def _read_siblings(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, list[dict]]:
+    """S31 — ``member id -> its sibling master rows``: the rows of ANOTHER CIK in the member's tenant holding its
+    ticker or price symbol (exact symbol equality, never a name). One SELECT."""
+    if not ids:
+        return {}
+    out: dict[UUID, list[dict]] = {}
+    with conn.cursor() as cur:
+        cur.execute(_SIBLINGS_SQL, (ids,))
+        for r in cur.fetchall():
+            out.setdefault(r["member_id"], []).append(dict(r))
+    return out
+
+
+def _listed_by_cik(ticker_map: Mapping[str, frozenset[str]]) -> dict[str, tuple[str, ...]]:
+    """SEC's ticker map inverted: ``10-digit CIK -> its symbols`` (a CIK absent from the result lists none)."""
+    out: dict[str, list[str]] = {}
+    for sym, ciks in ticker_map.items():
+        for c in ciks:
+            out.setdefault(c, []).append(sym)
+    return {c: tuple(sorted(v)) for c, v in out.items()}
+
+
+def _predecessor(
+    cache: EdgarClient, net: _LazyLive, sib: Mapping, listed: tuple[str, ...]
+) -> PredecessorCandidate:
+    """One sibling row as a candidate, with its evidence when it QUALIFIES (SEC's map lists nothing for its
+    CIK): its submissions from the cache, else one network read. A still-listed sibling (a live company that
+    holds the symbol too) is shown without a read. Never raises."""
+    cik = cik10(sib.get("cik")) or str(sib.get("cik"))
+    base = PredecessorCandidate(
+        cik=cik,
+        security_id=sib.get("id"),
+        ticker=sib.get("ticker"),
+        master_name=sib.get("name"),
+        listed=listed,
+    )
+    if not base.qualifies:
+        return base
+    try:
+        subs = fetch_submissions(cache, cik)
+    except Exception:  # noqa: BLE001 — not cached: one network read below
+        try:
+            subs = fetch_submissions(net.client(), cik)
+        except (
+            Exception
+        ) as e:  # noqa: BLE001 — evidence only; the recommendation does not depend on it
+            return replace(base, error=_err(e))
+    return replace(
+        base,
+        entity_name=entity_name(subs),
+        former_names=former_names(subs),
+        deregistrations=deregistration_filings(subs),
     )
 
 
@@ -453,7 +694,10 @@ def keys_of(doc: Mapping) -> set[str]:
     if not isinstance(block, Mapping):
         return set()
     return {
-        str(r["key"]) for r in block.get("rows") or [] if isinstance(r, Mapping) and r.get("key")
+        str(r["key"])
+        for key in ("rows", "links")
+        for r in block.get(key) or []
+        if isinstance(r, Mapping) and r.get("key")
     }
 
 
@@ -479,29 +723,37 @@ class CarriedSuccessors:
     """The successor-CIK inventory a baseline reads (``carried_successors``): ``newest`` = the newest pass
     whose scan ran (the night the inventory is "as of"); ``rows`` = each carried row paired with the pass
     that wrote it, one per security (the newest pass's row wins), in the order the passes are read.
+    ``links`` (S31) = the predecessor-link rows (``PredecessorRow``), carried by the same rule.
     """
 
     newest: Mapping
     rows: tuple[tuple[Mapping, Mapping], ...]
+    links: tuple[tuple[Mapping, Mapping], ...] = ()
 
     def keys(self) -> set[str]:
-        """The page-once diff keys (``SuccessorRow.key``) of the carried rows."""
-        return {str(r["key"]) for r, _ in self.rows if r.get("key")}
+        """The page-once diff keys (``SuccessorRow.key`` / ``PredecessorRow.key``) of the carried rows."""
+        return {str(r["key"]) for r, _ in (*self.rows, *self.links) if r.get("key")}
 
     def source_of(self, security_id: object) -> tuple[Mapping, Mapping] | None:
         """``(row, the pass that wrote it)`` for one security, or ``None``."""
         sid = str(security_id)
         return next(((r, d) for r, d in self.rows if str(r.get("security_id")) == sid), None)
 
+    def link_source_of(self, security_id: object) -> tuple[Mapping, Mapping] | None:
+        """S31 — ``(link row, the pass that wrote it)`` for one security, or ``None``."""
+        sid = str(security_id)
+        return next(((r, d) for r, d in self.links if str(r.get("security_id")) == sid), None)
+
     def as_doc(self) -> dict:
-        """The newest pass's payload with its ``successor_cik.rows`` replaced by the carried rows — the
-        artifact-shaped view the Admin panel walks. Built in memory, never written."""
+        """The newest pass's payload with its ``successor_cik.rows`` (and ``links``) replaced by the carried
+        rows — the artifact-shaped view the Admin panel walks. Built in memory, never written."""
         block = self.newest.get("successor_cik")
         return {
             **self.newest,
             "successor_cik": {
                 **(block if isinstance(block, Mapping) else {}),
                 "rows": [r for r, _ in self.rows],
+                "links": [r for r, _ in self.links],
             },
         }
 
@@ -526,6 +778,7 @@ def carried_successors(payloads: Iterable[Mapping]) -> CarriedSuccessors | None:
     ingested theses that hold the member) on the newest scanned pass that COVERED it. A thesis the catch-up
     skipped keeps its rows from the last pass that covered it; the look-back ends at the newest full-roster
     scanned pass; a thesis off the roster takes its rows with it. One row per security, the newest pass's.
+    S31 — the predecessor-link rows (the block's ``links``) are carried by the very same rule, apart.
 
     OLD ARTIFACTS read as covering only what they list: a row with no thesis attribution covers no thesis,
     so it counts only when its pass is the NEWEST scanned pass (today's whole-artifact reading); it is never
@@ -544,16 +797,20 @@ def carried_successors(payloads: Iterable[Mapping]) -> CarriedSuccessors | None:
     for t, i in inv.theses:
         if isinstance(t.get("id"), str) and t["id"]:
             covered.setdefault(i, set()).add(t["id"])
-    out: dict[str, tuple[Mapping, Mapping]] = {}
-    for i, doc in enumerate(inv.passes):
-        block = doc.get("successor_cik")
-        for r in (block.get("rows") if isinstance(block, Mapping) else None) or []:
-            if not isinstance(r, Mapping) or not r.get("security_id"):
-                continue
-            held = _row_theses(r)
-            if (held & covered.get(i, set())) or (i == 0 and not held):
-                out.setdefault(str(r["security_id"]), (r, doc))
-    return CarriedSuccessors(newest=inv.newest, rows=tuple(out.values()))
+
+    def carry(key: str) -> tuple[tuple[Mapping, Mapping], ...]:
+        out: dict[str, tuple[Mapping, Mapping]] = {}
+        for i, doc in enumerate(inv.passes):
+            block = doc.get("successor_cik")
+            for r in (block.get(key) if isinstance(block, Mapping) else None) or []:
+                if not isinstance(r, Mapping) or not r.get("security_id"):
+                    continue
+                held = _row_theses(r)
+                if (held & covered.get(i, set())) or (i == 0 and not held):
+                    out.setdefault(str(r["security_id"]), (r, doc))
+        return tuple(out.values())
+
+    return CarriedSuccessors(newest=inv.newest, rows=carry("rows"), links=carry("links"))
 
 
 def previous_successor_keys(*, base_dir: Path | None = None) -> set[str] | None:
@@ -585,9 +842,12 @@ def report_lines(scan: SuccessorScan) -> list[str]:
     clean or un-scanned (``--no-live``) night — loudness marks the exception."""
     if scan.error:
         return [f"SUCCESSOR-CIK DETECTOR FAILED — {scan.error} (tonight's CIKs were not checked)"]
-    if not scan.evaluated or not scan.rows:
+    if not scan.evaluated or not (scan.rows or scan.links):
         return []
     lines: list[str] = []
+    lines += _link_lines(scan)
+    if not scan.rows:
+        return lines
     if scan.new:
         lines.append(
             "SUCCESSOR CIK — NEW: the company now files under another CIK, so the filing legs read the "
@@ -603,5 +863,24 @@ def report_lines(scan: SuccessorScan) -> list[str]:
         lines.append(
             f"{scan.known} known successor-CIK name(s) awaiting the operator's Adopt (Admin page): "
             f"{', '.join(r.ticker or str(r.security_id) for r in known)}"
+        )
+    return lines
+
+
+def _link_lines(scan: SuccessorScan) -> list[str]:
+    """S31 — the predecessor-link part of the printed block: NEW rows LOUD, known ones ONE quiet line."""
+    lines: list[str] = []
+    if scan.new_links:
+        lines.append(
+            "PREDECESSOR CIK — NEW: a successor issuer whose earlier filings sit under its predecessor's CIK "
+            "(its history reads from the succession date); link on the Admin page:"
+        )
+        lines += [f"  {r.label}" for r in scan.new_links]
+    if scan.known_links:
+        fresh = {r.key for r in scan.new_links}
+        known = [r for r in scan.links if r.key not in fresh]
+        lines.append(
+            f"{scan.known_links} known successor issuer(s) awaiting the steward's predecessor link (Admin "
+            f"page): {', '.join(r.ticker or str(r.security_id) for r in known)}"
         )
     return lines

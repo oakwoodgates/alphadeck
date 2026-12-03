@@ -63,6 +63,8 @@ PRICE_REPAIR_LISTS = (
     "applied",
     "successor",
     "cik_applied",
+    "predecessor",
+    "predecessor_linked",
     "limitations",
 )
 MISSED_SHOWN = 10
@@ -159,7 +161,7 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         reply["price_repairs"] = None
     else:
         out = {"asof": repairs.get("asof")}
-        for key in ("renamed", "unpriceable", "successor", "limitations", "closed"):
+        for key in ("renamed", "unpriceable", "successor", "predecessor", "limitations", "closed"):
             out[key] = len(repairs.get(key) or [])
         # W4-2 — the never-priced names whose company filed a Form 15 (their rows carry the evidence)
         out["deregistered"] = sum(

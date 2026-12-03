@@ -70,7 +70,7 @@ from ingest.edgar.form4a import existing_amendment_accessions, form4_leg_filings
 from ingest.edgar.submissions import form4_doc_url
 from pipeline import pass_timings
 from pipeline.pass_timings import timed
-from securities import master
+from securities import cik_lineage, master
 
 # Filing documents one handoff holds in memory before relying on the immutable disk cache (see MEMORY).
 _MEMO_DOC_BYTES = 8 * 1024 * 1024
@@ -242,6 +242,9 @@ class _Job:
     # X1 — a name still ONBOARDING: the Form 4 leg reads only the filings filed since this date and no 4/A,
     # so the job fetches exactly those (``form4_leg_filings`` — the one rule both use). None = the full walk.
     filed_since: date | None = None
+    # S31 — the company's confirmed PREDECESSOR CIKs (``securities/cik_lineage.py``) not fetched earlier in the
+    # walk: the Form 4 leg reads each one's submissions after the current CIK's, so the job fetches them too
+    predecessors: tuple[str, ...] = ()
 
 
 class FetchAhead:
@@ -384,7 +387,20 @@ class FetchAhead:
             if wanted not in self._symbols:
                 self._symbols.add(wanted)
                 symbol = wanted
-        if cik is None and symbol is None:
+        predecessors: list[str] = []
+        if sec.cik:
+            # S31 — the lineage the legs walk (``ingest_thesis._filers``), each CIK fetched once per walk
+            for p in cik_lineage.predecessor_ciks(self._conn, [sid]).get(sid, ()):
+                if _cik_key(p) not in self._ciks:
+                    self._ciks.add(_cik_key(p))
+                    predecessors.append(p)
+            if predecessors and cik is None:
+                tenant = self._tenant_id
+                seen4 = frozenset(existing_accessions(self._conn, sec.id, tenant_id=tenant))
+                seen4a = frozenset(
+                    existing_amendment_accessions(self._conn, sec.id, tenant_id=tenant)
+                )
+        if cik is None and symbol is None and not predecessors:
             return None
         return _Job(
             str(sec.ticker or sec.id),
@@ -393,6 +409,7 @@ class FetchAhead:
             seen4a,
             symbol,
             filed_since=window.filed_since if window is not None else None,
+            predecessors=tuple(predecessors),
         )
 
     # --- the pool's tasks --------------------------------------------------------------------------------
@@ -400,10 +417,11 @@ class FetchAhead:
     def _run(self, job: _Job) -> Handoff:
         """One company: its submissions index (then its new documents, fanned out), then its price pull."""
         handoff = Handoff()
-        if job.cik is not None:
+        filers = ((job.cik,) if job.cik is not None else ()) + job.predecessors
+        for filer in filers:
             before = thread_completed(self._client)
             # the serial walk makes these reads inside the Form 4 leg — counted there (submissions nested)
-            timed("form4")(self._filings)(job, handoff)
+            timed("form4")(self._filings)(job, handoff, filer)
             handoff.add_completed(thread_completed(self._client) - before)
         if job.symbol is not None:
             key = (job.symbol, self._allow_live, self._force_refresh)
@@ -418,11 +436,12 @@ class FetchAhead:
                 handoff.prices[key] = _Outcome("bars", value=bars)
         return handoff
 
-    def _filings(self, job: _Job, handoff: Handoff) -> None:
-        assert job.cik is not None
+    def _filings(self, job: _Job, handoff: Handoff, filer: str) -> None:
+        """One filer CIK's submissions and its new Form 4 / 4/A documents (``filer`` = the company's current
+        CIK or, S31, one of its predecessors)."""
         rec = _RecordingEdgar(self._client, handoff)
         try:
-            subs = self._fetch_submissions(rec, job.cik)
+            subs = self._fetch_submissions(rec, filer)
         except Exception:  # noqa: BLE001 — recorded: the writer's first read raises it in place
             return
         # exactly the documents the Form 4 leg will read (THE ONE RULE, ``form4_leg_filings``): for a name still
@@ -437,7 +456,7 @@ class FetchAhead:
                 if key in self._claimed:
                     continue  # another company of this walk lists the same filing: fetched once
                 self._claimed.add(key)
-            url = form4_doc_url(job.cik, f["accession"], f["primary_doc"])
+            url = form4_doc_url(filer, f["accession"], f["primary_doc"])
             handoff.pending.append(self._pool.submit(self._doc_job, rec, url, key))
 
     def _document(self, rec: _RecordingEdgar, url: str, key: str) -> None:
