@@ -636,6 +636,9 @@ const CHARACTER_LINE: Partial<Record<InsiderBuyOut["character"], string>> = {
   self_filing: "issuer self-filing (not a personal buy)",
   primary_market: "primary-market (offer-price, set aside)",
   implausible: "implausible $ (bad source data, set aside)",
+  other_security: "non-common security (preferred, notes, warrants or rights; set aside)",
+  above_high: "above double the day's high (not open-market, set aside)",
+  foreign_ordinary: "foreign ordinary line on the ADR tape (wrong instrument; the call screens it)",
   // internal_transfer: its own line (transferLine) — it names the counterparty
   // open_market: no line — "passed the available screens", the unbadged default
 };
@@ -661,15 +664,18 @@ export function privatePurchaseLine(b: InsiderBuyOut): string | null {
 }
 
 /** Is this buy SET ASIDE (excluded from the panel's open-market flow)? `primary_market` /
- *  `implausible` / `internal_transfer` — a `self_filing` is labeled but still counted today (the
- *  net-flow re-base is deferred). Set-aside buys render grayed + labeled, never hidden (WB #2: pruning
+ *  `implausible` / `internal_transfer` / `other_security` / `above_high` — a `self_filing` or a
+ *  `foreign_ordinary` buy is labeled but still counted in the panel's flow today (the call screens both;
+ *  the net-flow re-base is deferred). Set-aside buys render grayed + labeled, never hidden (WB #2: pruning
  *  hides, it never vanishes) — the chip and its ledger row both read this one helper. A private purchase
  *  is NOT set aside (it counts; its note is a quiet line). */
 export function insiderSetAside(b: InsiderBuyOut): boolean {
   return (
     b.character === "primary_market" ||
     b.character === "implausible" ||
-    b.character === "internal_transfer"
+    b.character === "internal_transfer" ||
+    b.character === "other_security" ||
+    b.character === "above_high"
   );
 }
 
@@ -725,6 +731,7 @@ const SELL_CHARACTER_LINE: Partial<Record<InsiderSellOut["character"], string>> 
   below_low: "below the day's low (discounted secondary, set aside)",
   implausible: "implausible $ (bad source data, set aside)",
   foreign_ordinary: "foreign ordinary line on the ADR tape (wrong instrument, screened)",
+  other_security: "non-common security (preferred, notes, warrants or rights; screened)",
   // internal_transfer: its own line (transferLine) — it names the counterparty
   // kept: no line — what the risk detector's cluster counts, the unbadged default
 };
@@ -740,7 +747,7 @@ export function is13DFamily(form: string): boolean {
 
 /** Is this chip SET ASIDE (grayed, never hidden — WB #2)? The ONE helper the chart chip and its
  *  ledger row both read, across every family that has a gray state: an insider buy via
- *  `insiderSetAside` (primary-market / implausible); a sell whose character is anything but `kept`
+ *  `insiderSetAside` (primary-market / implausible / non-common security / above the high); a sell whose character is anything but `kept`
  *  (screened out of the detector's cluster); an activist filing outside the 13D family (passive —
  *  mirrors "13G fires nothing" as display weight), or a 13D the call's holder screen set aside (a
  *  control holder or an insider — the server's `holder`, never re-derived here). Everything else

@@ -2060,8 +2060,8 @@ export interface paths {
          *     alarms (Phase 1B) that make the verdict
          *     ``unhealthy`` though no single run failed: the cron's ``code_sha`` unknown or different from this
          *     backend's (``backend_sha`` / ``cron_sha``), the last live pass paging through the LOG notifier or
-         *     running without a User-Agent, and the newest unlabeled DB dump older than the schedule-aware backup
-         *     window. ``last_run.audit`` is the latest pass's nightly self-audit; a failed check is a run problem.
+         *     running without a User-Agent, and the newest COMPLETE DB dump (labeled or not, by the cron boot gate's
+         *     completeness rule) older than the schedule-aware backup window. ``last_run.audit`` is the latest pass's nightly self-audit; a failed check is a run problem.
          *
          *     M1 — a killed or partial pass never reads healthy. A pass writes its artifact ``running`` at its start
          *     and finalizes it at the end: ``last_run`` is the newest FINISHED pass, and ``unfinished_run`` describes
@@ -16455,7 +16455,11 @@ export interface components {
          *     didn't count (#6). The chart's non-set-aside dots reconcile with the panel's net-flow.
          *     ``internal_transfer`` = a buy matched to a sale between LINKED filers (``domain.insider_internal_transfers``
          *     — James Kim's AMKR shares moved to his children's partnership): set aside like the call sets it aside;
-         *     ``transfer_with`` names the counterparties.
+         *     ``transfer_with`` names the counterparties. ``other_security`` = the row's own title names a non-common
+         *     security of the issuer (preferred, notes, warrants, rights; ``domain.insider_instrument``) and
+         *     ``above_high`` = priced more than the dial above the day's own high: both set aside, as the call sets them
+         *     aside. ``foreign_ordinary`` = a home-market ordinary line on a US ADR's tape: labeled, still counted in the
+         *     panel's flow (the call screens it), like ``self_filing``.
          *
          *     ``private_passage`` / ``private_counterparty`` — a buy the filer's OWN footnote says was a private purchase
          *     (``domain.insider_private_purchases``: a deterministic phrase list, the passage located verbatim — never a
@@ -16491,7 +16495,7 @@ export interface components {
              * Character
              * @enum {string}
              */
-            character: "open_market" | "self_filing" | "primary_market" | "implausible" | "internal_transfer";
+            character: "open_market" | "self_filing" | "primary_market" | "implausible" | "internal_transfer" | "foreign_ordinary" | "other_security" | "above_high";
             /** Transfer With */
             transfer_with?: string[] | null;
             /** Private Passage */
@@ -16524,7 +16528,8 @@ export interface components {
          *
          *     ``internal_transfer`` = a sale matched to a buy between LINKED filers (``domain.insider_internal_transfers``
          *     — a transfer within the filer group, never insider supply), screened like the call screens it;
-         *     ``transfer_with`` names the counterparties (``None`` on every other sale).
+         *     ``transfer_with`` names the counterparties (``None`` on every other sale). ``other_security`` = the row's
+         *     own title names a non-common security of the issuer (preferred, notes, warrants, rights), screened.
          */
         InsiderSellOut: {
             /**
@@ -16553,7 +16558,7 @@ export interface components {
              * Character
              * @enum {string}
              */
-            character: "kept" | "planned" | "self_filing" | "below_low" | "implausible" | "foreign_ordinary" | "internal_transfer";
+            character: "kept" | "planned" | "self_filing" | "below_low" | "implausible" | "foreign_ordinary" | "other_security" | "internal_transfer";
             /** Transfer With */
             transfer_with?: string[] | null;
         };

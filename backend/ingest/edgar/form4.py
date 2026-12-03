@@ -368,7 +368,11 @@ def parse_form4(xml: str) -> list[dict]:
     It also carries the per-transaction ``security_title`` (``<securityTitle>``) and the filing-level
     ``issuer_foreign_symbol`` (``<issuerForeignTradingSymbol>``) — the two fields the ADR/dual-listed screen
     reads to drop a home-market ordinary-share row mis-filed on a US ADR's tape (S2c; see
-    ``_is_foreign_ordinary`` in the insider detectors). Both empty/absent -> None (recall-safe #9).
+    ``_is_foreign_ordinary`` in the insider detectors). Both empty/absent -> None (recall-safe #9). The
+    per-transaction title also feeds the non-common-security screen (``domain.insider_instrument``).
+
+    It also carries the filing-level ``issuer_trading_symbol`` (``<issuerTradingSymbol>``, migration 0224): the
+    listed line the filer named, recorded verbatim and screened on by no reader. Empty/absent -> None.
 
     And the per-transaction OWNERSHIP evidence (migration 0054): ``direct_indirect`` (``'D'``/``'I'``) and
     ``shares_owned_after`` (``<sharesOwnedFollowingTransaction>`` — the holding the trade left; ``None`` when
@@ -393,6 +397,9 @@ def parse_form4(xml: str) -> list[dict]:
     # onto every row for the ADR/dual-listed mis-attribution screen (see ``_is_foreign_ordinary`` in the
     # insider detectors). Empty/absent -> None (a US issuer declares none; recall-safe #9).
     issuer_fsym = (root.findtext("issuer/issuerForeignTradingSymbol") or "").strip() or None
+    # filing-level trading symbol the FILER named (migration 0224), verbatim (trimmed; empty -> None). Recorded
+    # only: no reader screens on it (the backfill's dry-run measures how often it differs from the member).
+    issuer_tsym = (root.findtext("issuer/issuerTradingSymbol") or "").strip() or None
     role = _role(root.find("reportingOwner/reportingOwnerRelationship"))
     aff = _aff_10b5_1(root)  # filing-level -> stamped onto every row below
     footnotes = {
@@ -432,6 +439,8 @@ def parse_form4(xml: str) -> list[dict]:
                 # the S2c ADR/dual-listed screen inputs — per-txn title + filing-level foreign symbol
                 "security_title": title,
                 "issuer_foreign_symbol": issuer_fsym,
+                # the filing's own issuerTradingSymbol (0224) — recorded, not screened on
+                "issuer_trading_symbol": issuer_tsym,
                 # the per-txn ownership evidence (0054) — the joint-report rule's only inputs
                 "direct_indirect": _direct_indirect(t),
                 "shares_owned_after": _shares_owned_after(t),
@@ -726,6 +735,9 @@ def ingest_form4(
             # pipeline.repair_adr_insider_misattribution (re-parse the cached XML, append-only re-version).
             "security_title": t["security_title"],
             "issuer_foreign_symbol": t["issuer_foreign_symbol"],
+            # the filing's own issuerTradingSymbol (migration 0224) — recorded, not screened on. NULL on rows
+            # ingested before it; repaired by pipeline.repair_insider_trading_symbol.
+            "issuer_trading_symbol": t["issuer_trading_symbol"],
             # the ownership evidence (migration 0054) — NULL on rows ingested before it; the stored history
             # is repaired by pipeline.repair_insider_ownership. A NULL row never merges as a joint report.
             "direct_indirect": t["direct_indirect"],

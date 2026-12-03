@@ -94,6 +94,7 @@ from db.clock import db_now
 from domain.burn_pace import stored_pace
 from domain.cash_currency import currency_symbol
 from domain.insider_amendments import AMENDS_ACCESSION
+from domain.insider_instrument import is_other_security
 from domain.insider_internal_transfers import is_internal_transfer, transfer_with
 from domain.insider_joint_reports import JOINT_REPORTERS
 from domain.links import (  # noqa: F401  (the public names pages import from here)
@@ -195,6 +196,9 @@ _CODE_ORDER = tuple(FORM4_CODE_LABELS)  # P, S, A, M, F, G, then any other code 
 
 TAG_ISSUER_SELF = "issuer self-filing"
 TAG_INTERNAL_TRANSFER = "internal transfer"
+# a row whose own title names a non-common security (preferred, notes, warrants, rights): the call and the
+# flow leave it out (domain.insider_instrument, rule 2026-12-insider-non-common-and-above-high)
+TAG_OTHER_SECURITY = "non-common security"
 TAG_10B5_1 = "10b5-1 plan"
 TAG_ITEMS_PENDING = "items not yet resolved"
 TAG_RE_REPORTED = "re-reported"
@@ -570,6 +574,8 @@ def _form4_group(accession: str, rows: Sequence[Mapping[str, Any]], who: Who) ->
         tags.append(TAG_ISSUER_SELF)
     if any(is_internal_transfer(r) for r in rows):
         tags.append(TAG_INTERNAL_TRANSFER)
+    if any(is_other_security(r) for r in rows):
+        tags.append(TAG_OTHER_SECURITY)
     if any(r.get("aff_10b5_1") is True for r in rows):
         tags.append(TAG_10B5_1)
 
@@ -1133,7 +1139,7 @@ def _share_count_public(f: Mapping[str, Any]) -> datetime | None:
     (F9, ``db.public_clock``; operator decision 2026-11-04), else ``None``. Nothing is restated here: a public-clock
     read already hands the row its public instant as ``recorded_at`` (``to_public_row``), with our honest ingest
     instant beside it as ``ingested_at``, and that public instant is the filing acceptance exactly when ANY version
-    of the same count and date stores one. So a row whose ``ingested_at`` differs from its ``recorded_at``, or that
+    of the same count and date, at the same ADS ratio (S25), stores one. So a row whose ``ingested_at`` differs from its ``recorded_at``, or that
     carries ``filing_accepted`` itself, has a publication. A read with no ``ingested_at`` (the record clock) has no
     rewritten instant, so only the row's own ``filing_accepted`` counts."""
     accepted, stamped = f.get("filing_accepted"), f.get("recorded_at")

@@ -8,7 +8,7 @@ nightly editions job (``editions.cut``) reads ``pending`` — the rows applied a
 
 Hooked (each tool's ``main`` journals its ``--apply`` / ``--revoke``; ``--execute`` for the two backfills):
 ``repair_benchmark_bars``, ``dedup_identical_versions`` (deletes), ``repair_insider_ownership``,
-``repair_insider_filer_text``, ``relink_amendments``, ``rederive_amendment_matches``, ``set_aside_fundamentals``
+``repair_insider_filer_text``, ``repair_insider_trading_symbol``, ``relink_amendments``, ``rederive_amendment_matches``, ``set_aside_fundamentals``
 (apply + revoke), ``repair_split_basis`` (apply + revoke), ``reingest_fundamentals``, ``backfill_splits``,
 ``split_history`` (its run journals as ``backfill_splits``), ``repair_filing_dates``,
 ``repair_shares_cover_dates``, ``repair_activist_misattribution`` (deletes),

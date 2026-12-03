@@ -95,22 +95,93 @@ def test_lone_partial_match_is_ambiguous_not_placed(db):
     assert [c.ticker for c in p.candidates] == ["OKLO"]
 
 
-def test_candidate_net_stays_unranked(db, monkeypatch):
-    """The drafter's candidate pool keeps the plain alphabetical net (INVARIANT #9: its order was never
-    re-scored); a search-ranking change elsewhere must not move it."""
-    from securities import master
+# Ten rows whose tickers sort before LAKE and whose names contain "Lake Corp" at a word start: the substring
+# net for "Lake Corp" is full (cap 10) before it reaches the LAKE row, ranked or not (S30).
+_LAKE_NEIGHBORS = [
+    ("ALKA", "Alpine Lake Corp"),
+    ("BLKC", "Blue Lake Corp"),
+    ("CLKC", "Clear Lake Corp"),
+    ("DLKC", "Deep Lake Corp"),
+    ("ELKC", "East Lake Corp"),
+    ("FLKC", "Fox Lake Corp"),
+    ("GLKC", "Grand Lake Corp"),
+    ("HLKC", "High Lake Corp"),
+    ("ILKC", "Indian Lake Corp"),
+    ("JLKC", "Jade Lake Corp"),
+]
 
-    seen: list[dict] = []
-    real = master.search
 
-    def spy(conn, query, **kw):
-        seen.append(kw)
-        return real(conn, query, **kw)
+def _seed_lake_neighbors(db, n=10):
+    for t, name in _LAKE_NEIGHBORS[:n]:
+        _insert(db, t, name=name)
 
-    monkeypatch.setattr(master, "search", spy)
-    _insert(db, "OKLO", name="Oklo Inc.")
-    resolve_placements(db, [_seg(ProposedPlacement(name="Oklo"))], tenant_id=DEFAULT_TENANT_ID)
-    assert seen and all(kw.get("ranked") is False for kw in seen)
+
+def test_exact_name_past_the_candidate_cut_still_places(db):
+    """S30: the unique exact-name row sorts past the 10-row substring net. The exact signal is its own query, so
+    it still auto-places (it used to fall to a pick list that did not even offer it)."""
+    _seed_lake_neighbors(db)
+    lake = _insert(db, "LAKE", name="Lake Corp")
+    chain = resolve_placements(
+        db, [_seg(ProposedPlacement(name="Lake Corp"))], tenant_id=DEFAULT_TENANT_ID
+    )
+    (p,) = chain.placements
+    assert p.status is PlacementStatus.PLACED and p.security_id == lake
+
+
+def test_second_exact_row_past_the_cut_keeps_the_name_ambiguous(db):
+    """INVARIANT #11: a name shared by two rows is not unique, even when one of them sorts past the substring
+    net's cut (it used to look unique inside the slice and auto-place). Both exact rows lead the pick list.
+    """
+    _seed_lake_neighbors(db, n=9)
+    first = _insert(db, "ALKE", name="Lake Corp")  # inside the first ten
+    second = _insert(db, "LAKE", name="Lake Corp")  # eleventh alphabetically
+    chain = resolve_placements(
+        db, [_seg(ProposedPlacement(name="Lake Corp"))], tenant_id=DEFAULT_TENANT_ID
+    )
+    (p,) = chain.placements
+    assert p.status is PlacementStatus.AMBIGUOUS and p.security_id is None
+    assert [c.security_id for c in p.candidates[:2]] == [first, second]
+
+
+def test_ticker_name_contradiction_past_the_cut_is_ambiguous(db):
+    """INVARIANT #11: the ticker resolves to one row and the exact name to another that sorts past the cut. The
+    contradiction is seen, so it goes to the pick list (it used to auto-place on the ticker's row).
+    """
+    _seed_lake_neighbors(db)
+    lake = _insert(db, "LAKE", name="Lake Corp")
+    smr = _insert(db, "SMR", name="NuScale Power Corporation")
+    chain = resolve_placements(
+        db, [_seg(ProposedPlacement(name="Lake Corp", ticker="SMR"))], tenant_id=DEFAULT_TENANT_ID
+    )
+    (p,) = chain.placements
+    assert p.status is PlacementStatus.AMBIGUOUS and p.security_id is None
+    assert {c.security_id for c in p.candidates} == {lake, smr}
+
+
+def test_blank_name_never_places_on_a_nameless_row(db):
+    """A blank proposed name carries no exact-name signal: it never auto-places on a row whose name is empty."""
+    _insert(db, "XNUL", name=None)
+    chain = resolve_placements(
+        db, [_seg(ProposedPlacement(name="  "))], tenant_id=DEFAULT_TENANT_ID
+    )
+    (p,) = chain.placements
+    assert p.status is not PlacementStatus.PLACED and p.security_id is None
+
+
+def test_pick_list_exact_rows_then_ranked_net(db):
+    """The pick list orders, never decides: every exact-name row first (by ticker), then the ranked substring net
+    (a name word that starts with the query before an inner substring), deduped."""
+    _insert(db, "ALKX", name="Unlake Corp Holdings")  # inner substring (rank 3)
+    _insert(db, "BLKC", name="Blue Lake Corp")  # a name word starts with it (rank 2)
+    lake = _insert(db, "LAKE", name="Lake Corp")
+    lakew = _insert(db, "LAKEW", name="Lake Corp")
+    chain = resolve_placements(
+        db, [_seg(ProposedPlacement(name="Lake Corp"))], tenant_id=DEFAULT_TENANT_ID
+    )
+    (p,) = chain.placements
+    assert p.status is PlacementStatus.AMBIGUOUS
+    assert [c.ticker for c in p.candidates] == ["LAKE", "LAKEW", "BLKC", "ALKX"]
+    assert [c.security_id for c in p.candidates[:2]] == [lake, lakew]
 
 
 def test_absent_when_no_master_row(db):

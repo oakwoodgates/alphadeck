@@ -181,6 +181,7 @@ def episode_insider_buys(
     price_scale: Callable[[date], float] | None = None,
     issuer_name: Any = _UNSET,
     rows: list[dict[str, Any]] | None = None,
+    day_highs: dict[date, float] | None = None,
 ) -> list[dict[str, Any]]:
     """The window's code-P insider buys, as-of-capped on both axes, each carrying its ``character``.
 
@@ -197,7 +198,10 @@ def episode_insider_buys(
 
     DEFERRED (operator decision 3): a ``self_filing`` buy is labeled but NOT set aside — the panel's
     90d net-flow still counts it (``insider_flow._is_open_market_buy`` is identity-blind); re-basing
-    that figure is a separate, operator-signed decision. See ``signals/display/insider_flow.py``.
+    that figure is a separate, operator-signed decision. See ``signals/display/insider_flow.py``. A
+    ``foreign_ordinary`` buy is labeled the same way (the call screens it; the flow still counts it).
+    ``other_security`` (a non-common security by its own title) and ``above_high`` (priced above the day's
+    high, ``day_highs``; absent = no such screen) are set aside like ``primary_market``.
 
     Each row carries TWO honest clocks (the MRVL two-clock fix): ``d`` = ``valid_from`` (the chip's x,
     the transaction date); ``disclosed`` = ``accepted::date`` — the real SEC acceptance date (the tooltip's
@@ -247,7 +251,7 @@ def episode_insider_buys(
                 "ingested": _ingested(r),
                 # the buy's server-classified character (deterministic field predicates, #3);
                 # set-asides ride grayed-and-labeled instead of hidden (option (a) — WB #2)
-                "character": _screen(r, day_lows, resolved_issuer, price_scale),
+                "character": _screen(r, day_lows, resolved_issuer, price_scale, day_highs),
                 # an internal transfer's counterparties (the read's tag) — None on every other buy
                 "transfer_with": list(transfer_with(r)) or None,
                 "private_passage": note.passage if note else None,
@@ -365,6 +369,7 @@ def episode_insider_overlays(
     day_lows: dict[date, float],
     clock: Clock = "record",
     price_scale: Callable[[date], float] | None = None,
+    day_highs: dict[date, float] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Load ``fact_insider_txn`` and ``security_master.name`` ONCE and return ``(buys, sells)``."""
     issuer_name = security_issuer_name(conn, tenant_id, security_id)
@@ -390,6 +395,7 @@ def episode_insider_overlays(
         price_scale=price_scale,
         issuer_name=issuer_name,
         rows=rows,
+        day_highs=day_highs,
     )
     sells = episode_insider_sells(
         conn,

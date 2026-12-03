@@ -60,8 +60,14 @@ the shared read resolves Form 4/As, held rows, joint reports and internal transf
 "Form 4/A: stored apart, resolved at read" and "Joint reports and internal transfers"), plus the day's price
 bars. **Screens** (each row stays stored; only the call skips it): a buy priced below the day's low by
 `insider_offmarket_below_low_frac` (an offer-price subscription; a row with no bar is kept, a filing-night row
-skips the test), a row above `insider_max_plausible_txn_usd`, an issuer filing on its own stock (by CIK, else by
-name), a row whose issuer is another company, and an internal-transfer buy, named in the label. A planned
+skips the test), a buy priced more than `insider_offmarket_above_high_frac` above the day's high (1.0: more than
+double it; split-scaled like the low test, a row with no bar is kept; a forward split missing from the split list
+is the named residual), a row above `insider_max_plausible_txn_usd`, an issuer filing on its own stock (by CIK,
+else by name), a row whose issuer is another company, a row whose own title names a non-common security of the
+issuer (preferred, notes, debentures, bonds, warrants, rights, warrant-bearing units; `domain.insider_instrument`,
+a NULL title is kept), and an internal-transfer buy. The internal transfers, the non-common rows and the
+above-high rows inside the chosen cluster's window are named in the label, each only when present (rule
+`2026-12-insider-non-common-and-above-high`). A planned
 (10b5-1) buy counts at `insider_10b5_1_buy_weight`, a dormant dial; only an explicit true flag is planned.
 
 **The walk.** Every kept-buy date is a candidate anchor; its cluster is the buys in
@@ -78,7 +84,8 @@ trade date; `recorded_at` is never read; a 4/A-corrected buy counts from the 4/A
 A trade older than the longest graded window is never a candidate, so `horizons()` stays exact.
 
 Tests: `tests/signals/test_insider_conviction.py`, `test_insider_internal_transfer_screens.py`,
-`test_insider_holds_signals.py`, `test_insider_split_scale.py`, `test_insider_signal_codes.py`.
+`test_insider_holds_signals.py`, `test_insider_split_scale.py`, `test_insider_signal_codes.py`,
+`test_insider_non_common_screens.py`; the title rule: `tests/domain/test_insider_instrument.py`.
 
 ### `catalyst_conviction`
 
@@ -157,8 +164,10 @@ one when `insider_sell_require_senior`) selling at least `insider_sell_min_usd` 
 `insider_sell_cluster_window_days`. Candidate anchors are walked newest first; the first that is fresh
 (`insider_sell_liveness_days`) and clears every floor fires, so a lone later sale cannot silence a live cluster.
 **Screens**, named in the label: planned (10b5-1) sales (an unknown flag is kept), issuer self-filings,
-implausible rows, internal-transfer sales, and sales below the day's low (a discounted secondary, not
-open-market supply; a filing-night row skips the test). **Score** is capped at `insider_sell_max_score`, below
+implausible rows, internal-transfer sales, sales whose own title names a non-common security (the buy side's
+predicate; named in the label and the detail only when present), and sales below the day's low (a discounted
+secondary, not open-market supply; a filing-night row skips the test). There is no above-the-high screen on
+sales. **Score** is capped at `insider_sell_max_score`, below
 `risk_block_severity`: sales are weak predictors, so it feeds the counter-case and setup strength and never
 withholds. Switch `insider_sell_enabled`. Tests: `tests/signals/test_insider_sell.py`.
 

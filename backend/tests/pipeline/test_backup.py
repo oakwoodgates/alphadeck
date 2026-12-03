@@ -5,6 +5,8 @@ publish so a crashed dump never lists."""
 
 from __future__ import annotations
 
+import errno
+import os
 import shutil
 import subprocess
 import traceback
@@ -767,3 +769,208 @@ def test_real_pg_dump_produces_a_dump_and_mutates_nothing(tmp_path, db):
     content = r.path.read_text(encoding="utf-8", errors="replace")
     assert "PostgreSQL database dump" in content
     assert _table_counts(db) == before  # a pg_dump is read-only — it mutates no row
+
+
+# --- S6: staged on the Linux side, then published to the bind mount ---------------------------------------
+# The container dumps into /data/backups_staging (the appdata volume) and publishes into /data/backups (the
+# Windows bind mount, where a write can fail with ENOMEM). A test cannot mount two filesystems, so the
+# cross-mount rename is made to raise EXDEV and the copy's writes are made to fail through the two seams.
+
+_BIG_BODY = (
+    "-- dummy dump\n" + "INSERT INTO t VALUES (1);\n" * 40 + backup.DUMP_COMPLETE_MARKER + "\n"
+)
+
+
+def _big_dump(url: str, dest: Path, *, timeout_s: float) -> None:
+    dest.write_text(_BIG_BODY, encoding="utf-8")
+
+
+class _FlakyWrites:
+    """The real write handle, except: the writes numbered in ``fail_on`` raise ``err`` (nothing written), and
+    the writes numbered in ``drop_on`` claim success while writing nothing (a lying mount)."""
+
+    def __init__(self, real, *, fail_on=(), err=errno.ENOMEM, drop_on=()):
+        self.real, self.fail_on, self.err, self.drop_on, self.n = (
+            real,
+            set(fail_on),
+            err,
+            set(drop_on),
+            0,
+        )
+
+    def write(self, data):
+        self.n += 1
+        if self.n in self.fail_on:
+            raise OSError(self.err, os.strerror(self.err))
+        if self.n in self.drop_on:
+            return len(data)
+        return self.real.write(data)
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.real.close()
+
+
+@pytest.fixture
+def cross_mount(monkeypatch):
+    """Make the staged -> backups rename a cross-mount one (EXDEV), shrink the copy chunk so a 1 KB dump takes
+    many writes, and record the retry waits instead of sleeping. Returns ``(set_writes, sleeps)``.
+    """
+
+    def _exdev(src, dest):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    monkeypatch.setattr(backup, "_rename_into_place", _exdev)
+    monkeypatch.setattr(backup, "_COPY_CHUNK", 64)
+    sleeps: list[float] = []
+    monkeypatch.setattr(backup, "_sleep", sleeps.append)
+
+    def set_writes(**kw):
+        monkeypatch.setattr(
+            backup, "_open_copy_target", lambda p: _FlakyWrites(open(p, "wb", buffering=0), **kw)
+        )
+
+    return set_writes, sleeps
+
+
+def test_the_dump_is_written_in_STAGING_and_published_by_rename_on_one_filesystem(tmp_path):
+    base = tmp_path / "backups"
+    seen: list[Path] = []
+
+    def _runner(url: str, dest: Path, *, timeout_s: float) -> None:
+        seen.append(dest)
+        _big_dump(url, dest, timeout_s=timeout_s)
+
+    r = backup.run_backup(
+        base_dir=base, database_url="postgresql://t", now=_NOW, dump_runner=_runner
+    )
+    assert backup.staging_dir_for(base) == tmp_path / "backups_staging"
+    assert seen == [
+        tmp_path / "backups_staging" / f"{r.name}.tmp"
+    ]  # never written in the backups dir
+    assert (base / r.name).read_text(encoding="utf-8") == _BIG_BODY
+    assert list((tmp_path / "backups_staging").iterdir()) == []  # moved, nothing left behind
+    assert list(base.glob("*.tmp")) == []
+
+
+def test_an_ENOMEM_write_across_mounts_is_retried_from_its_offset_and_the_copy_is_exact(
+    tmp_path, cross_mount, caplog
+):
+    """MEASURED failure (S6): a write through the bind mount fails with ENOMEM. The copy retries that write
+    from its own offset (writes 3 and 4 fail, mid-file), logs each retry and publishes a byte-exact dump.
+    """
+    set_writes, sleeps = cross_mount
+    set_writes(fail_on={3, 4})
+    base = tmp_path / "backups"
+    with caplog.at_level("WARNING", logger="alphadeck.backup"):
+        r = backup.run_backup(
+            base_dir=base, database_url="postgresql://t", now=_NOW, dump_runner=_big_dump
+        )
+    assert (base / r.name).read_text(encoding="utf-8") == _BIG_BODY
+    assert sleeps == [5.0, 15.0]
+    assert sum("ENOMEM writing" in m for m in caplog.messages) == 2
+    assert list((tmp_path / "backups_staging").iterdir()) == []  # published and verified: removed
+    assert list(base.glob("*.tmp")) == []
+    assert backup.newest_complete_snapshot(base_dir=base).name == r.name
+
+
+def test_a_PERSISTENT_ENOMEM_keeps_the_finished_dump_staged_and_fails_loudly(tmp_path, cross_mount):
+    """Four retries, then a loud failure: nothing half-copied lists, nothing is pruned, the finished dump is
+    kept in staging and the error names it (the cron pages; ``--newest`` names it too)."""
+    set_writes, sleeps = cross_mount
+    set_writes(fail_on=set(range(1, 100)))
+    base = tmp_path / "backups"
+    base.mkdir()
+    _seed(base, "20260101T000000", "20260102T000000")
+    with pytest.raises(backup.PublishFailed) as exc:
+        backup.run_backup(
+            base_dir=base, database_url="postgresql://t", now=_NOW, keep=1, dump_runner=_big_dump
+        )
+    staged = tmp_path / "backups_staging" / f"alphadeck-{_NOW.strftime(backup._TS)}.sql"
+    assert exc.value.staged == staged and str(staged) in str(exc.value)
+    assert "NOT published" in str(exc.value) and os.strerror(errno.ENOMEM) in str(exc.value)
+    assert staged.read_text(encoding="utf-8") == _BIG_BODY  # the finished dump survives, intact
+    assert sleeps == [5.0, 15.0, 30.0, 60.0]
+    assert sorted(p.name for p in base.iterdir()) == [  # no new file, no .tmp, no prune
+        "alphadeck-20260101T000000.sql",
+        "alphadeck-20260102T000000.sql",
+    ]
+    line = backup.newest_line(base_dir=base, now=_NOW)
+    assert line.startswith("newest complete snapshot: alphadeck-20260102T000000.sql")
+    assert f"NOT published and is kept at {staged}" in line
+    # the boot gate reads the host's dir only, so the next boot dumps again
+    assert backup.fresh_snapshot(20, base_dir=base, now=_NOW) is None
+
+
+def test_a_non_ENOMEM_write_error_is_not_retried(tmp_path, cross_mount):
+    set_writes, sleeps = cross_mount
+    set_writes(fail_on={2}, err=errno.EIO)
+    base = tmp_path / "backups"
+    with pytest.raises(backup.PublishFailed, match="copy failed"):
+        backup.run_backup(
+            base_dir=base, database_url="postgresql://t", now=_NOW, dump_runner=_big_dump
+        )
+    assert sleeps == []
+    assert list(base.glob("*")) == []
+    assert len(list((tmp_path / "backups_staging").glob("*.sql"))) == 1
+
+
+def test_a_copy_that_does_not_match_the_staged_dump_is_refused(tmp_path, cross_mount):
+    """A write that claims success but lands nothing: the size check catches it, nothing is published."""
+    set_writes, sleeps = cross_mount
+    set_writes(drop_on={2})
+    base = tmp_path / "backups"
+    with pytest.raises(backup.PublishFailed, match="does not match the staged dump"):
+        backup.run_backup(
+            base_dir=base, database_url="postgresql://t", now=_NOW, dump_runner=_big_dump
+        )
+    assert list(base.glob("*")) == []
+    assert len(list((tmp_path / "backups_staging").glob("*.sql"))) == 1
+
+
+def test_a_rename_that_fails_for_another_reason_keeps_the_staged_dump(tmp_path, monkeypatch):
+    def _denied(src, dest):
+        raise OSError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(backup, "_rename_into_place", _denied)
+    base = tmp_path / "backups"
+    with pytest.raises(backup.PublishFailed, match="rename failed"):
+        backup.run_backup(
+            base_dir=base, database_url="postgresql://t", now=_NOW, dump_runner=_big_dump
+        )
+    assert list(base.glob("*")) == []
+    assert len(list((tmp_path / "backups_staging").glob("*.sql"))) == 1
+
+
+def test_staged_leftovers_older_than_a_day_are_removed_after_a_successful_publish(tmp_path, caplog):
+    base = tmp_path / "backups"
+    stage = tmp_path / "backups_staging"
+    stage.mkdir(parents=True)
+    old_dump = stage / f"alphadeck-{_stamp(30)}.sql"
+    old_tmp = stage / f"alphadeck-{_stamp(48)}-pre-deploy.sql.tmp"
+    young = (
+        stage / f"alphadeck-{_stamp(1)}.sql"
+    )  # a concurrent run's, or an hour-old failed publish
+    foreign = stage / "notes.txt"
+    for p in (old_dump, old_tmp, young, foreign):
+        p.write_text(_COMPLETE_BODY, encoding="utf-8")
+    with caplog.at_level("WARNING", logger="alphadeck.backup"):
+        backup.run_backup(
+            base_dir=base, database_url="postgresql://t", now=_NOW, dump_runner=_big_dump
+        )
+    assert sorted(p.name for p in stage.iterdir()) == sorted([young.name, foreign.name])
+    assert sum("backup staging: removed" in m for m in caplog.messages) == 2
+
+
+def test_newest_line_names_a_staged_dump_when_no_snapshot_is_on_the_host(tmp_path):
+    base = tmp_path / "backups"
+    stage = backup.staging_dir_for(base)
+    stage.mkdir(parents=True)
+    (stage / f"alphadeck-{_stamp(1)}.sql").write_text(_COMPLETE_BODY, encoding="utf-8")
+    line = backup.newest_line(base_dir=base, now=_NOW)
+    assert line.startswith("NO complete snapshot; a newer finished dump was NOT published")

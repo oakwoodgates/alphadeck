@@ -248,7 +248,7 @@ The one-word verdict `cron.status`, its detail and alarms, and the last finished
 With a finished pass the order is `unhealthy`, `stale`, `gappy`, `running`, `healthy`; without one, `running` if the
 first pass is in flight, else `never_ran`. The status alarms (`cron.alarms`): the cron's last pass ran with an unknown
 `code_sha`; the cron's sha differs from the backend's (compared only for a cron pass that started after this backend
-did); the last live pass paged through the log notifier or had no SEC User-Agent; the newest unlabeled dump is older
+did); the last live pass paged through the log notifier or had no SEC User-Agent; the newest complete dump is older
 than `backup_stale_hours` in schedule time; the newest pass did not finish within the run timeout or crashed; a
 recorded night has no run artifact. The backup and missing-artifact alarms apply only where the run history shows
 the cron. Each finished pass is re-judged by the rule it was assessed under, so an old row never changes color.

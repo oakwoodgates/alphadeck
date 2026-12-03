@@ -75,6 +75,7 @@ current rule or fills a recurring gap.
 | `repair_impossible_txn_dates` | deletes impossible-date Form 4 | one-off | yes | [DATA_SOURCES] |
 | `repair_insider_filer_text` | Form 4 filer text | one-off | yes | [DATA_SOURCES] |
 | `repair_insider_ownership` | Form 4 ownership evidence | one-off | yes | [DATA_SOURCES] |
+| `repair_insider_trading_symbol` | Form 4 symbols | one-off | yes | [DATA_SOURCES] |
 | `repair_shares_cover_dates` | typo cover dates | one-off | yes | [PLATFORM_VALUES] |
 | `repair_split_basis` | bars onto the split scale | reusable | yes | [FEED_LOOP] |
 | `repoint_canonical` | members on a non-primary sibling | one-off | no | [DISCOVERY] |

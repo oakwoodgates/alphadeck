@@ -70,7 +70,8 @@ fact_shares_outstanding        published  F9 (2026-11): the ACCEPTANCE of a fili
                                           count on its date — its companyfacts cover row, or (S13) the cited
                                           filing's own inline cover (``ingest.shares.shares_publication``;
                                           ``filing_accepted`` —
-                                          on any version of the fact stating that same count and date: one
+                                          on any version of the fact stating that same count and date with
+                                          the same ADS ratio, status and change date (S25): one
                                           publication), else the version's ``recorded_at`` (an operator-typed
                                           count counts from its ratification); then the RUNNING MAX over the
                                           fact's versions in record order, so a version never counts before
@@ -299,17 +300,32 @@ def _start_of_day(col: sql.Composable) -> sql.Composable:
     )
 
 
-# The columns that make two versions of a ``published`` fact ONE statement (the same count on the same date): a
-# publication stored on any of them is the publication of all of them (F9).
-_SAME_STATEMENT: dict[str, tuple[str, ...]] = {
-    "fact_shares_outstanding": ("shares", "valid_from"),
+# The values that make two versions of a ``published`` fact ONE statement: a publication stored on any of them is
+# the publication of all of them (F9). Each entry is one value, read as the COALESCE of its columns in order, and
+# compared NULL-safe (``IS NOT DISTINCT FROM``: a domestic count carries no ADS columns, and its restatement must
+# still match it). A share count's statement is its count on its date AT ITS ADS RATIO (S25, 2026-12): the ratio as
+# ``domain.ads.ratio_of`` reads it (0222's exact column, else 0025's integer, so a pre-0222 integer 5 and a 5 in
+# both columns are one ratio), its status and its stated change date, every ADS column the cap reads
+# (``domain.ads.SHARE_KEYS``; a test pins the cover). Without them a version that changed only the ratio borrowed
+# the older filing's acceptance (the new ratio counted before its filing existed), or a later filing's acceptance
+# on it moved the older version to that instant (the old ratio's history vanished). Neither hides a version now:
+# a ratio-only version with no filing of its own counts from when it was written, late and never early.
+_SAME_STATEMENT: dict[str, tuple[tuple[str, ...], ...]] = {
+    "fact_shares_outstanding": (
+        ("shares",),
+        ("valid_from",),
+        ("ads_shares_per_ads", "ads_ratio"),
+        ("ads_ratio_status",),
+        ("ads_ratio_changes_on",),
+    ),
 }
 
 
 def _published_sql(table: str, alias: str, ceiling: bool) -> sql.Composable:
     """A ``published`` version's public instant over ``{table} AS {alias}`` (F9, the module table): the running
     max, over the fact's versions recorded up to and including this one, of each version's own instant — the
-    filing acceptance stored on ANY version stating its count on its date (the newest such statement), else its
+    filing acceptance stored on ANY version making the same statement (``_SAME_STATEMENT``: its count on its date
+    at its ADS ratio; the newest such statement), else its
     own ``recorded_at``. Correlated subqueries over the WHOLE fact (never the read's ``where``), so the history
     read and the backtest export compute the same instant; ``ceiling`` bounds the statement lookup to the rows
     held at the cut (the earlier versions are older than this one, so held whenever it is)."""
@@ -321,6 +337,15 @@ def _published_sql(table: str, alias: str, ceiling: bool) -> sql.Composable:
             sql.SQL("{} = {}").format(sql.Identifier(a, c), sql.Identifier(b, c)) for c in cols
         )
 
+    def value(alias_: str, cols: Sequence[str]) -> sql.Composable:
+        ids = [sql.Identifier(alias_, c) for c in cols]
+        return ids[0] if len(ids) == 1 else sql.SQL("COALESCE({})").format(sql.SQL(", ").join(ids))
+
+    same_statement = sql.SQL(" AND ").join(
+        sql.SQL("{} IS NOT DISTINCT FROM {}").format(value("w", cols), value("u", cols))
+        for cols in _SAME_STATEMENT[table]
+    )
+
     col_w = sql.Identifier("w", PUBLIC_TIME[table].column)
     statement = sql.SQL(
         "(SELECT {col_w} FROM {tbl} w WHERE {same_fact} AND {same_count} AND {col_w} IS NOT NULL{ceil} "
@@ -329,7 +354,7 @@ def _published_sql(table: str, alias: str, ceiling: bool) -> sql.Composable:
         col_w=col_w,
         tbl=tbl,
         same_fact=same("w", "u", part),
-        same_count=same("w", "u", _SAME_STATEMENT[table]),
+        same_count=same_statement,
         ceil=_ceil(sql.Identifier("w", "recorded_at"), ceiling),
     )
     return sql.SQL(

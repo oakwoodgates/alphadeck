@@ -21,6 +21,7 @@ from db.session import DEFAULT_TENANT_ID
 from domain.feed_kinds import StaleFeedLabel
 from domain.settings import get_settings
 from pipeline import bounded_pass, daily, daily_job
+from pipeline.backup import DUMP_COMPLETE_MARKER
 from pipeline.cron_run_log import build_run_payload, write_cron_run_log
 from pipeline.daily import ThesisRunResult
 from pipeline.tape_health import StaleTape
@@ -1155,11 +1156,15 @@ def _cron_artifact(**kw):
     return _artifact(asof=_FRI, at=datetime(2026, 7, 18, 2, 31, tzinfo=timezone.utc), **kw)
 
 
-def _dump(backups_dir, utc_stamp: str, label: str | None = None):
-    """A real snapshot listing entry — `list_backups` dates a dump by its filename timestamp (UTC)."""
+def _dump(backups_dir, utc_stamp: str, label: str | None = None, *, complete: bool = True):
+    """A real snapshot listing entry — `list_backups` dates a dump by its filename timestamp (UTC). A
+    ``complete`` one ends with ``pg_dump``'s own trailer, as every finished plain-SQL dump does (S29: the
+    alarm counts only COMPLETE dumps, the boot gate's rule); ``complete=False`` is a truncated file.
+    """
     backups_dir.mkdir(parents=True, exist_ok=True)
     name = f"alphadeck-{utc_stamp}" + (f"-{label}" if label else "") + ".sql"
-    (backups_dir / name).write_text("-- dump\n", encoding="utf-8")
+    tail = f"\n{DUMP_COMPLETE_MARKER}\n--\n" if complete else ""
+    (backups_dir / name).write_text("-- dump\n" + tail, encoding="utf-8")
     return name
 
 
@@ -1287,7 +1292,8 @@ def test_backup_alarm_is_SCHEDULE_AWARE_a_friday_dump_is_current_all_weekend(
     body = client.get("/admin/status").json()
     assert body["cron"]["status"] == "unhealthy"
     assert any(
-        "newest nightly backup" in a and "2026-07-20 pass" in a for a in body["cron"]["alarms"]
+        "newest complete backup" in a and "unlabeled" in a and "2026-07-20 pass" in a
+        for a in body["cron"]["alarms"]
     )
 
 
@@ -1303,16 +1309,79 @@ def test_backup_alarm_clears_once_the_due_night_has_a_dump(
     assert not any("backup" in a for a in alarms)
 
 
-def test_backup_alarm_a_LABELED_dump_never_satisfies_the_nightly_net(
+def test_backup_alarm_a_complete_LABELED_dump_after_the_due_night_satisfies_it(
     client, db, monkeypatch, backend_sha, backups_dir
 ):
-    """A labeled dump is a deliberate recovery point, not the nightly net — with only labeled dumps on
-    disk there is NO nightly backup, and the alarm says so."""
+    """S29: the alarm judges freshness by the boot gate's rule, so a COMPLETE labeled dump (a deploy's
+    pre-deploy snapshot) taken after the due night's RUN_AT is a current backup, not an old one."""
     _friday_record(db, monkeypatch)
     _cron_artifact()
-    _dump(backups_dir, "20260718T031000", label="pre-migration")
-    body = client.get("/admin/status").json()
-    assert any("no nightly backup exists" in a for a in body["cron"]["alarms"])
+    _dump(backups_dir, "20260718T031000")  # Friday's nightly
+    _dump(backups_dir, "20260721T031000", label="pre-deploy")  # Monday 2026-07-20 23:10 ET, labeled
+    _pin(monkeypatch, datetime(2026, 7, 21, 5, 0))
+    alarms = client.get("/admin/status").json()["cron"]["alarms"]
+    assert not any("backup" in a for a in alarms)
+
+
+def test_backup_alarm_a_labeled_dump_BEFORE_the_due_night_does_not_satisfy_it(
+    client, db, monkeypatch, backend_sha, backups_dir
+):
+    """A labeled dump counts by the same clock as a nightly one: Monday 22:00 ET is before Monday's RUN_AT,
+    so Monday night's dump is still missing, and the alarm names the labeled dump as the newest."""
+    _friday_record(db, monkeypatch)
+    _cron_artifact()
+    _dump(backups_dir, "20260718T031000")
+    _dump(backups_dir, "20260721T020000", label="pre-deploy")  # Monday 22:00 ET
+    _pin(monkeypatch, datetime(2026, 7, 21, 5, 0))
+    alarms = client.get("/admin/status").json()["cron"]["alarms"]
+    assert any(
+        "newest complete backup (alphadeck-20260721T020000-pre-deploy.sql, labeled)" in a
+        and "2026-07-20 pass" in a
+        for a in alarms
+    )
+
+
+def test_backup_alarm_an_INCOMPLETE_dump_never_counts_and_is_named(
+    client, db, monkeypatch, backend_sha, backups_dir
+):
+    """A truncated dump (no pg_dump trailer) after the due night is not a backup: the alarm still fires,
+    reads its age from the newest COMPLETE dump, and names the broken file so it stays loud."""
+    _friday_record(db, monkeypatch)
+    _cron_artifact()
+    _dump(backups_dir, "20260718T031000")  # Friday's, complete
+    broken = _dump(backups_dir, "20260721T031000", complete=False)  # Monday night's, truncated
+    _pin(monkeypatch, datetime(2026, 7, 21, 5, 0))
+    alarms = client.get("/admin/status").json()["cron"]["alarms"]
+    assert any(
+        "newest complete backup (alphadeck-20260718T031000.sql, unlabeled)" in a
+        and "INCOMPLETE" in a
+        and broken in a
+        for a in alarms
+    )
+
+
+def test_backup_alarm_with_ONLY_incomplete_dumps_says_no_complete_backup_exists(
+    client, db, monkeypatch, backend_sha, backups_dir
+):
+    _friday_record(db, monkeypatch)
+    _cron_artifact()
+    broken = _dump(backups_dir, "20260718T031000", label="pre-migration", complete=False)
+    alarms = client.get("/admin/status").json()["cron"]["alarms"]
+    assert any("no complete backup exists" in a and broken in a for a in alarms)
+
+
+def test_backup_alarm_a_FUTURE_dated_dump_never_satisfies_it(
+    client, db, monkeypatch, backend_sha, backups_dir
+):
+    """The clock went backwards: a dump stamped after now is no proof of a current backup (the boot gate
+    reads it the same way), so the alarm reads the newest dump that is not in the future."""
+    _friday_record(db, monkeypatch)
+    _cron_artifact()
+    _dump(backups_dir, "20260718T031000")  # Friday's
+    _dump(backups_dir, "20260801T031000")  # stamped eleven days ahead
+    _pin(monkeypatch, datetime(2026, 7, 21, 5, 0))
+    alarms = client.get("/admin/status").json()["cron"]["alarms"]
+    assert any("newest complete backup (alphadeck-20260718T031000.sql" in a for a in alarms)
 
 
 def test_backup_alarm_is_OFF_on_a_stack_without_the_cron_sidecar(
