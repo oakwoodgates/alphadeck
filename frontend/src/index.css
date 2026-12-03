@@ -1461,6 +1461,9 @@ tr.bkt.sel td:first-child { box-shadow: inset 2px 0 0 var(--gc); }
 .wb-matches li button:disabled { opacity: 0.5; cursor: default; }
 .wb-matches b { font-family: var(--mono); font-weight: 700; }
 .wb-matches .co { color: var(--txt-3); font-size: 11px; }
+/* a one-company pick list's line label (S32): quiet; "common" reads a shade stronger, never loud (WB#3) */
+.line-kind { font-size: 9.5px; letter-spacing: 0.03em; color: var(--txt-4); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+.line-kind.common { color: var(--txt-2); border-color: var(--line-2); }
 
 /* The facts panel (hybrid-2b) — extract → ratify → re-score, in the DD rail. Compact rows; the located
    passage is readable INLINE (the FLAG ratification decision), not a tooltip. */

@@ -52343,6 +52343,17 @@
             "title": "Candidates",
             "default": []
           },
+          "pick_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pick Note"
+          },
           "matched_terms": {
             "items": {
               "type": "string"
@@ -54902,6 +54913,26 @@
               }
             ],
             "title": "Cik"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "common",
+                  "share_class",
+                  "other",
+                  "preferred",
+                  "unit",
+                  "warrant",
+                  "right"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
           }
         },
         "additionalProperties": false,
@@ -54911,7 +54942,7 @@
           "ticker"
         ],
         "title": "SecurityCandidate",
-        "description": "A master row offered for the operator to pick (ticker + CIK shown so a homonym is disambiguated)."
+        "description": "A master row offered for the operator to pick (ticker + CIK shown so a homonym is disambiguated).\n\n``kind`` labels a line when the name's exact matches are all lines of ONE company (``workbench.pick_list``):\n``common``, ``share_class``, ``other`` (the data can't tell: a Nasdaq-style class, a tracking stock, a foreign\nordinary), ``preferred``, ``unit``, ``warrant`` or ``right``, read from the SEC ticker form. ``None`` = not a\none-company pick (no label). Display only: it orders and labels, never picks (INVARIANT #10 / #11)."
       },
       "SecurityMatchOut": {
         "properties": {

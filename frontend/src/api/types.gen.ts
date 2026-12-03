@@ -22428,6 +22428,8 @@ export interface components {
              * @default []
              */
             candidates: components["schemas"]["SecurityCandidate"][];
+            /** Pick Note */
+            pick_note?: string | null;
             /**
              * Matched Terms
              * @default []
@@ -23421,6 +23423,11 @@ export interface components {
         /**
          * SecurityCandidate
          * @description A master row offered for the operator to pick (ticker + CIK shown so a homonym is disambiguated).
+         *
+         *     ``kind`` labels a line when the name's exact matches are all lines of ONE company (``workbench.pick_list``):
+         *     ``common``, ``share_class``, ``other`` (the data can't tell: a Nasdaq-style class, a tracking stock, a foreign
+         *     ordinary), ``preferred``, ``unit``, ``warrant`` or ``right``, read from the SEC ticker form. ``None`` = not a
+         *     one-company pick (no label). Display only: it orders and labels, never picks (INVARIANT #10 / #11).
          */
         SecurityCandidate: {
             /**
@@ -23434,6 +23441,8 @@ export interface components {
             name?: string | null;
             /** Cik */
             cik?: string | null;
+            /** Kind */
+            kind?: ("common" | "share_class" | "other" | "preferred" | "unit" | "warrant" | "right") | null;
         };
         /**
          * SecurityMatchOut

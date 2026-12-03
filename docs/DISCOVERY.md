@@ -118,6 +118,12 @@ name it surfaces carries `discovery_source="off_universe"`: its origin, not a cl
   uncapped query (`master.exact_name_matches`), never from the capped substring net, so a cut cannot hide the match
   or a second row that makes it non-unique. The pick list is every exact-name row, then up to 10 rows of the ranked
   substring net; it orders and never decides.
+- Lines of one company share its exact name, so such a name with no usable ticker stays AMBIGUOUS. When two or more
+  exact-name rows share one CIK, `workbench/pick_list.py` reorders the same rows (never adds or cuts one), labels
+  each line from the SEC ticker form (`sec_tickers.line_form`: preferred, warrant, unit, right, share class) and puts
+  the common first: the company's only plain line. Several plain lines read "other line" and none goes first, since
+  a Nasdaq dual class, tracking stocks under one CIK and a foreign ordinary look alike there; `is_primary`
+  would favor one by SEC file order. A one-line note says why (`tests/workbench/test_pick_list.py`).
 - Every in-master discovered CIK the organizer did not emit is appended to a "Discovered" segment, so the organizer's
   mistakes cost layout, never a company (`test_draft_endpoint_dropped_discovered_name_surfaces`). A failed organize
   leaves every name there.
@@ -269,6 +275,8 @@ A setting reaches the stack only when compose passes it; otherwise the default i
 - The no-number bound on drafted prose rests on the prompt wherever the schema cannot block a figure; there is no
   post-filter.
 - AMBIGUOUS and ABSENT rows carry no thesis-fit sentence.
+- The pick-list labels read only the ticker form: a common beside a plain-ticker preferred or warrant gets
+  "other line", never "common".
 - A restart loses running and finished drafts; the run log keeps completed ones.
 
 ## Related

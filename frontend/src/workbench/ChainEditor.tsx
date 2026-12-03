@@ -56,6 +56,7 @@ import {
   signalAcronymTermsFrom,
   type JunkTellContext,
 } from "./junkTells";
+import { ambiguousNote, lineKindLabel } from "./lineKind";
 import { RunPicker } from "./RunPicker";
 import { groupHasTerm, hasTermUniverse, termsInclude, termUniverse } from "./termFilter";
 import {
@@ -3112,12 +3113,13 @@ export function ChainEditor({
                       <div className="rnote">
                         {unlisted
                           ? "no current listing found in EDGAR — a guess (listing-presence heuristic), not a delisting; place it anyway if it's real"
-                          : "matched several CIKs (e.g. a redomicile) — choose which entity is the real one before it can place"}
+                          : ambiguousNote(p.pick_note)}
                       </div>
                       {pickOpen.has(p.name) && (
                         <ul className="wb-matches">
                           {p.candidates.map((c) => {
                             const inBasket = keys.has(c.security_id);
+                            const kind = lineKindLabel(c.kind);
                             return (
                               <li key={c.security_id}>
                                 <button
@@ -3126,6 +3128,9 @@ export function ChainEditor({
                                   onClick={() => pickAmbiguous(p, c)}
                                 >
                                   <b>{c.ticker}</b>
+                                  {kind ? (
+                                    <span className={`line-kind ${c.kind}`}>{kind}</span>
+                                  ) : null}
                                   {c.cik ? <span className="cik">CIK {c.cik}</span> : null}
                                   {c.name ? <span className="co">{c.name}</span> : null}
                                   {inBasket ? <span className="muted"> · in basket</span> : null}
