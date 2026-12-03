@@ -71,6 +71,7 @@ const READS_RECORD = [
   "what-changed",
   "your-calls",
   "track-record",
+  "results-wall",
 ];
 
 describe("the history dashboards carry the note", () => {
