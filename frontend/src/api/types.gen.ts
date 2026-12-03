@@ -5420,6 +5420,58 @@ export interface components {
             current_cik?: string | null;
         };
         /**
+         * AdminConflictHolderOut
+         * @description One company already holding the ticker a company-list change wanted: a master row of another CIK, or
+         *     (``security_id`` null) another CIK in SEC's own file. ``listed_in_file`` / ``lists_ticker`` are what SEC's
+         *     file said on that run (is the CIK in it; does it list this ticker under that CIK too), ``null`` for a run
+         *     written before they were recorded. ``cards`` (live cards holding the row), ``current_ticker``,
+         *     ``current_cik`` and ``last_bar`` are read now.
+         */
+        AdminConflictHolderOut: {
+            /** Cik */
+            cik?: string | null;
+            /** Security Id */
+            security_id?: string | null;
+            /** Ticker */
+            ticker: string;
+            /** Name */
+            name?: string | null;
+            /** Listed In File */
+            listed_in_file?: boolean | null;
+            /** Lists Ticker */
+            lists_ticker?: boolean | null;
+            /**
+             * Cards
+             * @default 0
+             */
+            cards: number;
+            /** Current Ticker */
+            current_ticker?: string | null;
+            /** Current Cik */
+            current_cik?: string | null;
+            /** Last Bar */
+            last_bar?: string | null;
+        };
+        /**
+         * AdminConflictSuccessorOut
+         * @description The nightly successor-CIK scan (T7) names this conflict's CIK for a holder: ``recommended`` (Adopt waits
+         *     on Price feed repairs) or ``adopted`` (a standing Adopt; the conflict clears at the next refresh).
+         */
+        AdminConflictSuccessorOut: {
+            /**
+             * Holder Security Id
+             * Format: uuid
+             */
+            holder_security_id: string;
+            /** Holder Ticker */
+            holder_ticker?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "recommended" | "adopted";
+        };
+        /**
          * AdminCronOut
          * @description The one-word cron verdict + a plain-English detail. ``unhealthy`` (the LAST run froze / errored /
          *     withheld on total ingest failure / failed to refresh the benchmark tape) is deliberately its own
@@ -6344,12 +6396,89 @@ export interface components {
             traded_on?: string | null;
         };
         /**
+         * AdminMasterConflictOut
+         * @description One change the company-list refresh did NOT apply because another company holds the ticker
+         *     (``securities/master_refresh.py`` rule 4). ``kind``, ``cik``, ``ticker``, ``old_ticker``, ``security_id``,
+         *     ``name``, ``holders`` and ``detail`` are the run's own record; ``first_seen`` / ``refreshes_seen`` count the
+         *     finished runs it has stood through (``null`` for a run written before they were stamped).
+         *
+         *     ``reading`` is a deterministic label from exact identifiers, for display only (never a verdict), first match
+         *     wins: ``possible_successor`` (the successor scan names this CIK for a holder), ``holder_renamed_away`` (the
+         *     same run renamed every holder row off the ticker: clears at the next refresh), ``listed_twice`` (SEC's file
+         *     lists the ticker under a holder's CIK too), ``held_by_basket_row`` (a holder sits in a live basket),
+         *     ``held_by_delisted_row`` (every holder's CIK is out of SEC's file), else ``held``.
+         *
+         *     ``touches_basket`` is true when this CIK's rows or a holder sit in a live basket now (the panel's owed rows);
+         *     ``cards`` counts this CIK's live cards. ``current_ticker`` / ``last_bar`` are the run's row (a rename's) now;
+         *     ``moved_since`` is true when that row or a holder no longer holds the ticker the run saw (the next refresh
+         *     re-checks).
+         */
+        AdminMasterConflictOut: {
+            /** Kind */
+            kind: string;
+            /** Cik */
+            cik: string;
+            /** Ticker */
+            ticker: string;
+            /** Old Ticker */
+            old_ticker?: string | null;
+            /** Security Id */
+            security_id?: string | null;
+            /** Name */
+            name?: string | null;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /**
+             * Holders
+             * @default []
+             */
+            holders: components["schemas"]["AdminConflictHolderOut"][];
+            /** First Seen */
+            first_seen?: string | null;
+            /** Refreshes Seen */
+            refreshes_seen?: number | null;
+            /**
+             * Reading
+             * @default held
+             * @enum {string}
+             */
+            reading: "possible_successor" | "holder_renamed_away" | "listed_twice" | "held_by_basket_row" | "held_by_delisted_row" | "held";
+            /**
+             * Touches Basket
+             * @default false
+             */
+            touches_basket: boolean;
+            /**
+             * Cards
+             * @default 0
+             */
+            cards: number;
+            /** Current Ticker */
+            current_ticker?: string | null;
+            /** Last Bar */
+            last_bar?: string | null;
+            /**
+             * Moved Since
+             * @default false
+             */
+            moved_since: boolean;
+            successor?: components["schemas"]["AdminConflictSuccessorOut"] | null;
+        };
+        /**
          * AdminMasterRefreshOut
          * @description The weekly company-list refresh (``python -m pipeline.populate_master --live --apply``), as ONE
          *     plain-English line from its newest APPLIED run artifact (``data/master_runs``) — e.g. "Company list ·
          *     refreshed Oct 25 · 298 new · 23 renames · 0 conflicts". Backend-authored copy (the FE renders, never
          *     composes). ``attention`` is true only when the run left a CONFLICT (a ticker another company holds — not
          *     applied) or failed: the one case worth a louder line.
+         *
+         *     ``conflicts`` lists those unapplied changes, from the newest FINISHED run (``refreshed_on``); when the newest
+         *     run failed, ``conflicts_from`` names the finished run they come from. Read-only: nothing here settles one.
+         *     ``conflicts_error`` says why the live overlay (the current rows, baskets, tapes and the successor scan) could
+         *     not be read; the rows then carry what the run recorded alone.
          */
         AdminMasterRefreshOut: {
             /** Line */
@@ -6364,6 +6493,17 @@ export interface components {
              * @default false
              */
             attention: boolean;
+            /** Refreshed On */
+            refreshed_on?: string | null;
+            /** Conflicts From */
+            conflicts_from?: string | null;
+            /**
+             * Conflicts
+             * @default []
+             */
+            conflicts: components["schemas"]["AdminMasterConflictOut"][];
+            /** Conflicts Error */
+            conflicts_error?: string | null;
         };
         /**
          * AdminMissingCloseOut
@@ -8210,7 +8350,8 @@ export interface components {
          *     ``editions_cut`` (editions S7) is the automatic cut's one line for seven days after it published the
          *     newest edition (a DB read of that edition); ``null`` otherwise. Never a cron verdict.
          *     ``master_refresh`` is the weekly company-list refresh's one line, from its newest applied run artifact
-         *     (``data/master_runs``; a directory read — no DB); ``null`` until it has run. Never a cron verdict.
+         *     (``data/master_runs``; a directory read), with the conflicts the newest finished run left unapplied, overlaid
+         *     by SELECTs of the rows they name; ``null`` until it has run. Never a cron verdict.
          *     ``platform_extraction`` (V2 W3c) is background extraction's one line: the newer of the nightly pass's block
          *     and the newest backfill / onboarding / by-hand run (directory reads — no DB); ``null`` until one has run.
          *     Never a cron verdict.

@@ -350,6 +350,49 @@ def test_a_ticker_reuse_conflict_is_surfaced_not_applied(db):
     assert plan.counts()["conflicts"] == 1 and "1 conflicts" in plan.admin_line(date(2026, 10, 25))
 
 
+def test_a_conflict_records_what_SECs_file_said_of_each_holder(db):
+    """S28 — each holder carries whether its CIK is in SEC's file at all and whether the file lists the very
+    ticker under it too (the next refresh overwrites the cached file, so only the run records it).
+    """
+    gone = "0001990036"  # out of the file: a held_by_delisted_row holder
+    listed = "0001990034"  # in the file, listing the same ticker: SEC lists it twice
+    _row(db, cik=_CIK, ticker="IXPH")
+    _row(db, cik=gone, ticker="SXPN", name="Old Co")
+    _row(db, cik=_OTHER, ticker="AXST")
+    _row(db, cik=listed, ticker="SXAT", name="Holder Co")
+    plan, _ = _refresh(
+        db,
+        [
+            (_CIK, "SXPN", "Our Co", "Nasdaq"),
+            (_OTHER, "AXST", "Other Co", "Nasdaq"),
+            (_OTHER, "SXAT", "Other Co", "Nasdaq"),
+            (listed, "SXAT", "Holder Co", "Nasdaq"),
+        ],
+    )
+    by = {c.ticker: c for c in plan.conflicts}
+    assert set(by) == {"SXPN", "SXAT"}
+    (h,) = by["SXPN"].holders
+    assert (h.cik, h.listed_in_file, h.lists_ticker) == (gone, False, False)
+    (h,) = by["SXAT"].holders
+    assert (h.cik, h.listed_in_file, h.lists_ticker) == (listed, True, True)
+    assert plan.to_json()["conflicts"][0]["holders"][0].keys() >= {"listed_in_file", "lists_ticker"}
+
+
+def test_a_holder_only_SECs_file_names_is_listed_by_construction(db):
+    _row(db, cik=_CIK, ticker="ABCU")
+    plan, _ = _refresh(
+        db,
+        [
+            (_CIK, "ABCU", "Co", "Nasdaq"),
+            (_CIK, "ABCW", "Co", "Nasdaq"),
+            (_OTHER, "ABCW", "X", "NYSE"),
+        ],
+    )
+    (c,) = plan.conflicts
+    (h,) = c.holders
+    assert h.security_id is None and (h.listed_in_file, h.lists_ticker) == (True, True)
+
+
 def test_a_new_company_on_a_live_basket_members_ticker_is_a_conflict(db):
     """A NEW CIK whose ticker a live-basket row of another CIK holds may be that member's SUCCESSOR issuer
     (T7): inserting it would block the operator's Adopt, so it is a conflict, not an insert."""

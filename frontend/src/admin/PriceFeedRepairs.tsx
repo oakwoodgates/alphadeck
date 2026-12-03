@@ -363,7 +363,7 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
 
   return (
     <EvidenceScope value={evidence.cmd}>
-      <section className="adm-card" data-testid="adm-price-repairs">
+      <section className="adm-card" id="adm-price-repairs" data-testid="adm-price-repairs">
         <div className="adm-h">
           Price feed repairs
           {nOwed > 0 ? (

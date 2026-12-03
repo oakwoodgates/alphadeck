@@ -31,7 +31,7 @@ import argparse
 import json
 import sys
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -64,8 +64,12 @@ def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def latest_master_run(*, runs_dir: Path | None = None) -> dict[str, Any] | None:
-    """The newest parseable APPLIED run artifact, or ``None``. Fail-open per file; no DB, no network."""
+def latest_master_run(
+    *, runs_dir: Path | None = None, finished_only: bool = False
+) -> dict[str, Any] | None:
+    """The newest parseable APPLIED run artifact, or ``None``. Fail-open per file; no DB, no network.
+    ``finished_only`` skips a FAILED run (it has no plan): the newest run whose conflicts can be read.
+    """
     d = runs_dir or DEFAULT_RUNS_DIR
     if not d.exists():
         return None
@@ -75,8 +79,53 @@ def latest_master_run(*, runs_dir: Path | None = None) -> dict[str, Any] | None:
         except Exception:  # noqa: BLE001 — skip-unreadable, never a failed read
             continue
         if isinstance(doc, dict) and doc.get("kind") == PASS_KIND and doc.get("mode") == MODE_APPLY:
+            if finished_only and doc.get("status") != _STATUS_FINISHED:
+                continue
             return doc
     return None
+
+
+def latest_finished_master_run(*, runs_dir: Path | None = None) -> dict[str, Any] | None:
+    """The newest FINISHED applied run artifact (a failed run is skipped), or ``None``: where the Admin conflict
+    list reads from, so a failed refresh never hides the last known conflicts."""
+    return latest_master_run(runs_dir=runs_dir, finished_only=True)
+
+
+def conflict_key(c: dict[str, Any]) -> tuple[str, str, str]:
+    """One conflict's identity across refreshes: its kind, its CIK and the ticker the change wanted."""
+    return (str(c.get("kind")), str(c.get("cik")), str(c.get("ticker")))
+
+
+def run_date(doc: dict[str, Any]) -> date | None:
+    """The market date a run artifact started on (``None`` when its stamp is unreadable)."""
+    try:
+        return _market_date(datetime.fromisoformat(str(doc["started_at"])))
+    except (KeyError, ValueError, TypeError):
+        return None
+
+
+def carry_conflicts(
+    conflicts: list[dict[str, Any]], previous: dict[str, Any] | None, when: date
+) -> list[dict[str, Any]]:
+    """Each of this run's conflicts with ``first_seen`` (an ISO date) and ``refreshes_seen``, carried from the
+    previous FINISHED run's conflict of the same key (``conflict_key``): seen again adds one; new starts at this
+    run's date and 1. A previous conflict written before the stamps existed counts from that run's date and 1.
+    Pure over its inputs."""
+    before: dict[tuple[str, str, str], dict[str, Any]] = {}
+    prev_date = run_date(previous) if previous else None
+    for c in ((previous or {}).get("plan") or {}).get("conflicts") or []:
+        if isinstance(c, dict):
+            before[conflict_key(c)] = c
+    out = []
+    for c in conflicts:
+        prior = before.get(conflict_key(c))
+        if prior is None:
+            first, seen = when.isoformat(), 1
+        else:
+            first = prior.get("first_seen") or (prev_date.isoformat() if prev_date else None)
+            seen = int(prior.get("refreshes_seen") or 1) + 1
+        out.append({**c, "first_seen": first or when.isoformat(), "refreshes_seen": seen})
+    return out
 
 
 def _write_artifact(doc: dict[str, Any], runs_dir: Path) -> Path | None:
@@ -288,12 +337,18 @@ def _refresh(
             print(f"company-list: the fund list was NOT refreshed ({type(e).__name__}: {e})")
     when = _market_date(started)
     line = plan.admin_line(when)
+    planned = plan.to_json()
+    # each conflict's first_seen / refreshes_seen, carried from the previous FINISHED run (read before this
+    # run's artifact is written): the Admin list says how long a conflict has stood
+    planned["conflicts"] = carry_conflicts(
+        planned["conflicts"], latest_finished_master_run(runs_dir=runs_dir), when
+    )
     doc.update(
         status=_STATUS_FINISHED,
         finished_at=now().isoformat(),
         counts=plan.counts(),
         written=written,
-        plan=plan.to_json(),
+        plan=planned,
         admin_line=line,
         attention=bool(plan.conflicts),
     )
@@ -301,7 +356,7 @@ def _refresh(
     if plan.conflicts:
         print(
             f"COMPANY LIST — {len(plan.conflicts)} CONFLICT(S) NOT APPLIED (another company holds the "
-            "ticker); listed above and on the Admin page"
+            "ticker); listed above and on Admin > Prices & splits > Company list conflicts"
         )
     print(f"company-list: {line}" + (f" · {path}" if path else ""))
     return 0

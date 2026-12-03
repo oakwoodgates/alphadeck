@@ -209,13 +209,20 @@ class Rename:
 
 @dataclass(frozen=True)
 class Holder:
-    """A row (or a file listing) already holding a ticker a change wanted."""
+    """A row (or a file listing) already holding a ticker a change wanted.
+
+    ``listed_in_file`` and ``lists_ticker`` record what SEC's file said of the holder's CIK on THIS run (the next
+    refresh overwrites the cached file, so the run artifact is the only place the answer survives): is the CIK in
+    the file at all, and does the file list this very ticker under it too. A holder from SEC's own file (no master
+    row) is both by construction. ``None`` = an artifact written before the fields existed."""
 
     cik: str | None
     security_id: UUID | None  # None = another CIK in SEC's own file lists it
     ticker: str
     name: str | None = None
     in_basket: bool = False
+    listed_in_file: bool | None = None
+    lists_ticker: bool | None = None
 
     def to_json(self) -> dict:
         return {
@@ -224,6 +231,8 @@ class Holder:
             "ticker": self.ticker,
             "name": self.name,
             "in_basket": self.in_basket,
+            "listed_in_file": self.listed_in_file,
+            "lists_ticker": self.lists_ticker,
         }
 
 
@@ -650,15 +659,24 @@ def plan_refresh(
 
     def holders(ticker: str, cik: str) -> tuple[Holder, ...]:
         """Who ELSE holds ``ticker``: a master row of another (or no) CIK, or another CIK in SEC's file."""
+        listing = file_ciks_by_ticker.get(ticker, set())
         out = [
-            Holder(r.cik, r.id, r.ticker, r.name, r.id in basket)
+            Holder(
+                r.cik,
+                r.id,
+                r.ticker,
+                r.name,
+                r.id in basket,
+                listed_in_file=r.cik in by_cik_file,
+                lists_ticker=r.cik in listing,
+            )
             for r in rows_by_ticker.get(ticker, ())
             if r.cik != cik
         ]
         known = {h.cik for h in out}
         out += [
-            Holder(c, None, ticker)
-            for c in sorted(file_ciks_by_ticker.get(ticker, set()) - {cik})
+            Holder(c, None, ticker, listed_in_file=True, lists_ticker=True)
+            for c in sorted(listing - {cik})
             if c not in known
         ]
         return tuple(out)

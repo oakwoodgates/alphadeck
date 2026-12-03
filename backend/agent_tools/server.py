@@ -88,7 +88,7 @@ from .views.ticker import view_ticker
 from .window import NightlyState
 
 NAME = "alphadeck"
-VERSION = "2.17.0"
+VERSION = "2.18.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -1487,17 +1487,20 @@ def build_server(
         "The steward's Admin status (GET /admin/status), read live: the cron verdict and its alarms, the "
         "record's edge and missed nights, the newest finished pass and any unfinished one, the newest backup, "
         "the identity pair (backend_sha, cron_sha), the feed-freshness counts, the split-basis and "
-        "price-repair counts, the one-line jobs (editions, missing closes, master refresh) and the panel's "
-        "counts (splits needing review, fundamentals set aside, data-tenant theses, OAuth clients). "
-        "section=tape, price_repairs, split_defects, missing_closes, record or run reads one panel in full. A "
-        "health readout, never a call input. Steward scope.",
+        "price-repair counts, the one-line jobs (editions, missing closes, master refresh with its conflict "
+        "counts and first rows) and the panel's counts (splits needing review, fundamentals set aside, "
+        "data-tenant theses, OAuth clients). section=tape, price_repairs, split_defects, missing_closes, "
+        "master_refresh (the company-list conflicts), record or run reads one panel in full. A health "
+        "readout, never a call input. Steward scope.",
         scope=STEWARD,
     )
     async def get_admin_status(
         section: Annotated[
             str | None,
             Field(
-                description="tape, price_repairs, split_defects, missing_closes, record or run.",
+                description=(
+                    "tape, price_repairs, split_defects, missing_closes, master_refresh, record or run."
+                ),
                 max_length=40,
             ),
         ] = None,

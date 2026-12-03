@@ -121,7 +121,10 @@ def test_the_admin_triage_recipe_is_the_prompt_and_a_plain_principal_is_refused(
 
 def test_the_triage_maps_every_attention_line_or_says_none_exists():
     text = prompt_file(NAME)
-    assert "master_refresh" in text and "NO tool, recipe or panel" in text
+    # S28 — the company-list conflicts are listed now: the line carries them, and only a possible successor maps
+    assert "master_refresh" in text and "NO tool, recipe or panel" not in text
+    assert "Admin > Prices & splits > Company list conflicts" in text
+    assert "possible_successor" in text and "touching_basket" in text
     assert "price-feed-review" in text and "tape_crosscheck" in text and "missing_closes" in text
     assert "attention, no tool maps it" in text
     # a parked onboarding name is never stalled, and parked is not extra to queued and in_progress

@@ -804,6 +804,41 @@ def test_a_line_the_api_does_not_have_is_absent_and_a_null_panel_stays_null():
     assert reply["tape"] is None and reply["last_run"] is None
 
 
+def test_the_master_refresh_line_carries_its_conflict_counts_and_first_rows():
+    """S28 — the triage reads the conflicts off the default reply (no extra call): counts by reading, how many
+    touch a live basket, and the first rows cut to the change, its reading and the holders."""
+    line = ok(FakeApi(), "get_admin_status")["lines"]["master_refresh"]
+    assert line["refreshed_on"] == "2026-11-01" and line["conflicts_from"] is None
+    assert line["touching_basket"] == 2 and line["conflicts_total"] == 4
+    assert line["by_reading"] == {
+        "possible_successor": 1,
+        "held_by_delisted_row": 2,
+        "listed_twice": 1,
+    }
+    assert [c["ticker"] for c in line["conflicts"]] == ["XMPL", "GXRO", "SXAT"]
+    gxro = line["conflicts"][1]
+    assert gxro == {
+        "kind": "rename",
+        "cik": "0001990001",
+        "ticker": "GXRO",
+        "old_ticker": "GXMNF",
+        "reading": "held_by_delisted_row",
+        "touches_basket": True,
+        "first_seen": "2026-10-25",
+        "refreshes_seen": 2,
+        "holders": [{"cik": "0001990002", "ticker": "GXRO", "name": None}],
+    }
+
+
+def test_the_master_refresh_section_pages_every_conflict_whole():
+    reply = ok(FakeApi(), "get_admin_status", section="master_refresh")
+    assert reply["section"] == "master_refresh" and reply["refreshed_on"] == "2026-11-01"
+    assert reply["totals"] == {"conflicts": 4}
+    assert [c["ticker"] for c in reply["conflicts"]] == ["XMPL", "GXRO", "SXAT", "SXPN"]
+    assert reply["conflicts"][3]["detail"] == "rename SXPN NOT applied"
+    assert reply["conflicts"][0]["holders"][0]["security_id"]
+
+
 def test_the_tape_section_pages_the_stale_rows_whole():
     reply = ok(FakeApi(), "get_admin_status", section="tape")
     assert reply["section"] == "tape" and reply["newly_stale"] == ["TK01 price"]
@@ -966,7 +1001,7 @@ def test_a_panel_the_api_has_not_produced_yet_reads_as_not_present():
         (
             {"section": "bogus"},
             "Unknown section 'bogus'; `get_admin_status` has: tape, price_repairs, split_defects, "
-            "missing_closes, record, run.",
+            "missing_closes, master_refresh, record, run.",
         ),
     ],
 )
