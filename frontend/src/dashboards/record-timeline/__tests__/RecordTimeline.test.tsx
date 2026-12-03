@@ -133,6 +133,14 @@ describe("Record Timeline", () => {
     expect(screen.queryByRole("button", { name: "6 mo" })).toBeNull();
   });
 
+  it("shows no return for a single-bar open episode", async () => {
+    serve([thesis("t1", "Alpha Test Group", [ep({ exit_date: "2026-11-01", forward_return: 0 })])]);
+    renderIt();
+    expect(document.querySelector(".rtl-sub")?.textContent).not.toMatch(/%/);
+    await userEvent.hover(screen.getByRole("button", { name: /ZZA, live/ }));
+    expect(screen.getByTestId("rtl-detail")).not.toHaveTextContent("0.0%");
+  });
+
   it("draws no range control when every range shows the same episodes", () => {
     serve([thesis("t1", "Alpha Test Group", [ep({})])]);
     renderIt();
