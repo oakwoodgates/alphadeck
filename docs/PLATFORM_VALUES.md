@@ -127,7 +127,7 @@ the extractor's parse into a value. It takes an already-fetched `ExtractionResul
 |---|---|
 | AUTO | `machine_action` decides: apply a fact; a `flag` candidate flagged `pinned` for a pinned company; or nothing (`already_on_file`, `older_than_on_file`, `after_today`) |
 | an annual share count the annual rule accepts | treated as AUTO |
-| FLAG, or AUTO with no number | a `flag` candidate with raw values, flags, filing, date and located passages |
+| FLAG, AUTO with no number, or a predecessor's value | a `flag` candidate with raw values, flags, filing, date and located passages |
 | no value | a `nothing` candidate with the extractor's reason |
 | an exception | nothing; the caller records a failed attempt |
 
@@ -136,7 +136,7 @@ re-applied. A strictly newer filing replaces a verified value unless the company
 to the newest one is not written again. Only the extractor's own parse is read: a fact with an `estimate_source` is
 ignored and the module imports nothing from `llm` (invariant 3;
 `tests/platform_values/test_machine.py::test_the_writer_imports_no_model_code`). Callers: background extraction
-and the steward's Extract now, both through `platform_values.extraction.extract_one`, with the request lock wait
+and the steward's Extract now, through `platform_values.extraction.extract_one`, with the request lock wait
 (`ingest_lock_request_wait_s`) so one busy company cannot spend a run's budget.
 
 ### The annual share-count rule
@@ -146,7 +146,7 @@ when `domain.platform_values.annual_shares_auto_eligible` holds: source `annual-
 filing's financial statements confirming it (`statements-agree`), other flags only from `ANNUAL_ONLY_FLAGS` (never a fractional, changed or terminated ADS
 ratio: each carries an `ads-*` flag), an ADS ratio `known` (at least 1) or absent, and an as-of date 0 to `ExtractorConfig.annual_shares_auto_max_age_days` days
 old. Anything else, and a pinned company, still queues. The applied fact keeps its real as-of date and acceptance,
-and its note says it was applied as an annual figure. Share counts only: annual cash and burn always wait for the
+and its note says it was applied as an annual figure. Share counts only: annual cash and burn wait for the
 steward. Tests: `tests/domain/test_platform_values.py`, `tests/platform_values/test_machine.py`.
 
 **Two sources, never the cover alone** (operator 2026-11-30): a 20-F cover's "outstanding" is often its issued count,

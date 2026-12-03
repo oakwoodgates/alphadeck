@@ -48,7 +48,7 @@ from domain.settings import get_settings
 from ingest import CacheMiss
 from ingest.edgar.acceptance import filing_date_bound, parse_filing_date, resolve_public_acceptance
 from ingest.edgar.client import CachedNotFound, InvalidBody
-from ingest.edgar.extract import extract_with_annual_fallback
+from ingest.edgar.extract import extract_with_annual_fallback, from_predecessor, lineage_filer
 from ingest.edgar.filing_index import parse_is_xbrl
 from ingest.edgar.submissions import fetch_submissions, index_filings
 from platform_values.cards import card_counts
@@ -56,6 +56,7 @@ from platform_values.machine import MachineOutcome, record_extraction
 from platform_values.state import awaiting
 from repositories import platform_extraction_repo as repo
 from repositories import platform_value_repo as value_repo
+from securities import cik_lineage
 
 # The forms the extractor chooses from (``ingest.edgar.extract``: the 10-Q / 10-K periodic path, else the 20-F /
 # 40-F annual path). Exact match: an amendment (10-Q/A) or a current report (8-K, 6-K) is never read.
@@ -601,8 +602,12 @@ def extract_one(
     1. Rolls back any open transaction on ``conn`` (the writer commits; nothing of the caller's rides along).
     2. FETCHES with the company free, through ``client`` (the caller's; this function never builds one): the
        submissions index (the inputs key) and ``extract_with_annual_fallback(..., values_only=True)``.
+       S31 PR 2 — over the company's CIK LINEAGE (``securities/cik_lineage.py``, one SELECT, then the read is
+       ended): the inputs key covers every CIK's periodic filings (the stored filing index holds them all, so the
+       gate and the attempt agree), and ``lineage_filer`` picks the CIK the extractor reads (the current one
+       whenever it has a periodic filing); a predecessor's values come back FLAG (``from_predecessor``).
     3. Only then calls the machine writer (``record_extraction``, which takes the company lock for at most
-       ``wait_s`` and commits), with ``cache_dir`` (the client's) and ``cik``.
+       ``wait_s`` and commits), with ``cache_dir`` (the client's) and ``cik`` (the CIK whose filing was read).
     4. Appends the attempt and commits: ``done`` (the writer's reason per type), ``error`` (``error_reason``: a
        fetch or write failure; nothing else is written, so a value awaiting the steward stays awaiting), ``busy``
        (``CompanyLockBusy``: nothing written, not a failure) or ``skipped`` (no CIK: nothing fetched).
@@ -617,17 +622,26 @@ def extract_one(
     outcomes: Mapping[str, MachineOutcome] = {}
     err = detail = None
     try:
-        key = inputs_key(
-            company.cik, filings_from_submissions(fetch_submissions(client, company.cik))
+        preds = cik_lineage.predecessor_ciks(conn, [company.security_id]).get(
+            company.security_id, ()
         )
-        result = extract_with_annual_fallback(client, company.cik, values_only=True)
+        conn.rollback()  # end the read: nothing stays open across the fetches
+        ciks = cik_lineage.lineage(company.cik, preds)
+        key = inputs_key(
+            company.cik,
+            [f for c in ciks for f in filings_from_submissions(fetch_submissions(client, c))],
+        )
+        filer = lineage_filer(client, ciks)
+        result = from_predecessor(
+            extract_with_annual_fallback(client, filer, values_only=True), filer, int(company.cik)
+        )
         outcomes = record_extraction(
             conn,
             company.security_id,
             result,
             wait_s=wait_s,
             cache_dir=getattr(client, "cache_dir", None),
-            cik=company.cik,
+            cik=company.cik if filer == int(company.cik) else str(filer),
             fact_types=company.fact_types,
         )
     except CompanyLockBusy:

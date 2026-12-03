@@ -3113,6 +3113,78 @@ def extract_with_annual_fallback(
     return annual_facts_for_security(client, cik, cfg=cfg, today=today)
 
 
+# --- S31 PR 2: a successor issuer's CIK lineage ------------------------------------------------------------------
+#
+# A successor issuer (8-K12B / 8-K12G3) keeps its ticker under a NEW CIK; until it files its own periodic report, its
+# newest 10-Q / 10-K / 20-F / 40-F sits under a confirmed PREDECESSOR's CIK (``securities/cik_lineage.py``). The
+# extractor reads ONE company's filings (the values filing, its companyfacts, the previous quarter, the 10-K's class
+# terms), so the lineage picks WHICH CIK it reads (``lineage_filer``) and every number read from a predecessor is
+# offered for the steward, never applied (``from_predecessor``).
+
+# The flag on every value read from a predecessor's filing: never AUTO (it is not in the annual rule's
+# ``ANNUAL_ONLY_FLAGS`` either), so it waits for the steward like any flag.
+PREDECESSOR_FILING = "predecessor-filing"
+
+
+def _has_periodic(subs: dict[str, Any]) -> bool:
+    return any(filings_of(subs, form) for form in _PERIODIC_FORMS + _ANNUAL_FORMS)
+
+
+def lineage_filer(client: EdgarClient, ciks: list[str] | tuple[str, ...]) -> int:
+    """WHICH CIK of a lineage (``cik_lineage.lineage``: the current CIK first) the extractor reads (S31 PR 2):
+
+    - the CURRENT CIK whenever its submissions list any 10-Q, 10-K, 20-F or 40-F (exact form). Its own filings are
+      the listed company's: a predecessor that keeps filing as a subsidiary (registered debt) never displaces it;
+    - otherwise the predecessor whose newest such filing is newest by public time (``_public_at``; a tie keeps the
+      lineage order);
+    - the current CIK when no CIK of the lineage lists one (the extractor's own empty reasons then apply).
+
+    One submissions read per CIK (cache-first, the filing legs keep them cached); a lineage of one reads nothing.
+    """
+    current = int(ciks[0])
+    if len(ciks) < 2 or _has_periodic(fetch_submissions(client, current)):
+        return current
+    best: tuple[datetime, int] | None = None
+    for c in ciks[1:]:
+        subs = fetch_submissions(client, int(c))
+        rows = [r for form in _PERIODIC_FORMS + _ANNUAL_FORMS for r in filings_of(subs, form)[:1]]
+        if not rows:
+            continue
+        newest = max(_public_at(r) for r in rows)
+        if best is None or newest > best[0]:
+            best = (newest, int(c))
+    return best[1] if best is not None else current
+
+
+def from_predecessor(result: ExtractionResult, filer: int, current: int) -> ExtractionResult:
+    """``result`` as read from ``filer``'s filings, for the company now on ``current`` (S31 PR 2). Unchanged when they
+    are the same CIK. Otherwise every candidate carries ``PREDECESSOR_FILING`` and says so in its note, and any
+    AUTO one is FLAG: a predecessor's number is never applied without the steward (rule zero), and its share count
+    may sit on another basis (a reorganization's exchange ratio is not always 1:1)."""
+    if int(filer) == int(current):
+        return result
+    why = (
+        f"Read from the predecessor's filing (CIK {int(filer)}): this company (CIK {int(current)}) has filed no "
+        "10-Q, 10-K, 20-F or 40-F of its own yet. Check the succession's exchange ratio before approving a share "
+        "count: a predecessor's count is this company's only at one new share for one old."
+    )
+    facts = [
+        f.model_copy(
+            update={
+                "tier": Tier.FLAG if f.tier == Tier.AUTO else f.tier,
+                "flags": (
+                    [*f.flags, PREDECESSOR_FILING]
+                    if PREDECESSOR_FILING not in f.flags
+                    else list(f.flags)
+                ),
+                "note": f"{why} {f.note}".strip(),
+            }
+        )
+        for f in result.facts
+    ]
+    return result.model_copy(update={"facts": facts})
+
+
 def _annual_purity_for_subs(
     client: EdgarClient, cik: int, subs: dict[str, Any]
 ) -> ExtractionResult:
@@ -3255,6 +3327,7 @@ __all__ = [
     "CLASS_OUTSIDE_EPS",
     "COMPANYFACTS_BEHIND",
     "COVER_AFTER_FILING",
+    "PREDECESSOR_FILING",
     "PriorFiling",
     "RefusedCover",
     "YTD_DERIVED_ACROSS_FILINGS",
@@ -3265,6 +3338,8 @@ __all__ = [
     "extract_for_security",
     "extract_purity_for_security",
     "extract_with_annual_fallback",
+    "from_predecessor",
+    "lineage_filer",
     "ExtractedFact",
     "refused_cover_note",
     "screen_cover_rows",

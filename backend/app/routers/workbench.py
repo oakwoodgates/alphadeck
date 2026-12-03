@@ -89,7 +89,12 @@ from domain.thesis import (
 )
 from ingest.edgar import nport
 from ingest.edgar.client import EdgarClient
-from ingest.edgar.extract import extract_purity_for_security, extract_with_annual_fallback
+from ingest.edgar.extract import (
+    extract_purity_for_security,
+    extract_with_annual_fallback,
+    from_predecessor,
+    lineage_filer,
+)
 from ingest.edgar.fulltext import DiscoveryUnavailable
 from ingest.prices import ingest_security as price_leg
 from ingest.prices.eod_loader import latest_bar_date, recent_distinct_bar_counts
@@ -111,7 +116,7 @@ from pipeline import onboarding
 from platform_values import steward
 from platform_values.steward import PlatformValueConflict, PlatformValueInvalid
 from repositories import price_feed_repo, thesis_catalyst_repo, thesis_repo
-from securities import coherence, figi, fund_tickers, master
+from securities import cik_lineage, coherence, figi, fund_tickers, master
 from securities.business_type import resolve_business_type
 from securities.price_history_health import is_thin_history
 from signals.base import PointInTimeData
@@ -669,16 +674,26 @@ def extract_scoring_facts(
     cik = master.ciks_for(conn, {security_id}, tenant_id=DATA_TENANT_ID).get(security_id)
     if not cik:
         raise HTTPException(status_code=404, detail="no CIK for this security — resolve it first")
+    # S31 PR 2: a successor issuer's lineage (its current CIK first); the extractor reads a predecessor's filings only
+    # while the company has no periodic filing of its own, and then offers every value as a flag
+    lineage = cik_lineage.lineage(
+        cik, cik_lineage.predecessor_ciks(conn, [security_id]).get(security_id, ())
+    )
     # END THE READ before calling out (security hardening PR 2): only reads ran on this transaction since the gate's
     # and the allowance's commits, so the rollback loses nothing, and no request sits idle in a transaction across
     # the network (the request connection's idle-in-transaction timeout, db.session.connect_request).
     conn.rollback()
     try:
         client = EdgarClient(allow_live=True)
-        result = (
-            extract_with_annual_fallback(client, cik)
-            if user.is_super_admin
-            else extract_purity_for_security(client, cik)
+        filer = lineage_filer(client, lineage)
+        result = from_predecessor(
+            (
+                extract_with_annual_fallback(client, filer)
+                if user.is_super_admin
+                else extract_purity_for_security(client, filer)
+            ),
+            filer,
+            int(cik),
         )
     except (
         Exception

@@ -50,9 +50,10 @@ from domain.scopes import DATA_TENANT_ID, WORKSPACE_ANY
 from domain.security import Security
 from domain.settings import get_settings
 from ingest.edgar.client import RECURRING_CACHE_TTL_S, CachedNotFound, EdgarClient
+from ingest.edgar.lineage_facts import ShareBasis
 from ingest.fundamentals import ScreenedRow, ingest_fundamentals_for_security
 from repositories import thesis_repo
-from securities import master
+from securities import cik_lineage, master
 
 
 @dataclass
@@ -72,6 +73,9 @@ class NameResult:
     # nightly prints and records WHY a filing's figure is absent (``pipeline.daily._print_fundamentals``,
     # the run artifact's per-thesis ``fundamentals_screened``) — a dropped data row is never silent (#9)
     screened: tuple[ScreenedRow, ...] = ()
+    # S31 PR 2 — the predecessors whose share rows this read held out (share basis not shown 1:1): counted on the
+    # nightly's summary line (``pipeline.daily._print_fundamentals``); the data flag says why on read
+    held_out: tuple[ShareBasis, ...] = ()
 
 
 @dataclass
@@ -113,6 +117,22 @@ def ingest_fundamentals_for_securities(
                 continue
             # pulled earlier this pass: read the copy just written, never the network again
             reader = EdgarClient(cache_dir=client.cache_dir, allow_live=False)
+        # S31 PR 2 — a successor issuer's confirmed predecessors (``securities/cik_lineage.py``) are read with it; each
+        # predecessor CIK is pulled at most once per pass too (a copy pulled this pass is read from the cache)
+        preds = cik_lineage.predecessor_ciks(conn, [sec.id]).get(sec.id, ()) if cik else ()
+        pred_failed = next(
+            ((p, memo.companies[int(p)]) for p in preds if memo.companies.get(int(p)) is not None),
+            None,
+        )
+        if pred_failed is not None:
+            p, (perr, _absent) = pred_failed
+            results.append(NameResult(sec.ticker, sec.id, error=f"predecessor CIK {p}: {perr}"))
+            continue
+        pred_readers = {
+            p: EdgarClient(cache_dir=client.cache_dir, allow_live=False)
+            for p in preds
+            if int(p) in memo.companies
+        }
         # W1 — the per-company write lock (`db/write_lock.py`): the store is a read-compare-append on this
         # security's `fact_fundamentals` versions, so it runs only while this connection holds the company —
         # a concurrent writer (a hand-run CLI vs the nightly) can never interleave with it. A company still
@@ -131,11 +151,17 @@ def ingest_fundamentals_for_securities(
         try:
             with lock:  # released after the commit — the commit happens under the lock
                 res = ingest_fundamentals_for_security(
-                    conn, sec, client=reader, tenant_id=tenant_id
+                    conn,
+                    sec,
+                    client=reader,
+                    tenant_id=tenant_id,
+                    predecessor_clients=pred_readers,
                 )
                 conn.commit()
             if cik is not None:
                 memo.companies.setdefault(cik, None)
+                for p in preds:
+                    memo.companies.setdefault(int(p), None)
             results.append(
                 NameResult(
                     sec.ticker,
@@ -143,6 +169,7 @@ def ingest_fundamentals_for_securities(
                     appended=res.appended,
                     skipped=res.skipped,
                     screened=res.screened,
+                    held_out=res.held_out,
                 )
             )
         except Exception as e:  # noqa: BLE001 — fail-visible: capture, roll back, keep going

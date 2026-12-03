@@ -218,18 +218,19 @@ per-instrument exchange.
   dead CIK, and its filing legs go quiet. `pipeline/successor_cik.py` reads SEC's ticker map each night and
   flags such a member; the re-point is the steward's Adopt on Admin (`master.set_cik`, migration 0049, with an
   exact Undo). `populate_master` never re-keys a CIK. EDGAR links built from the current CIK still resolve.
-- **Predecessor CIK.** A successor issuer (an 8-K12B or 8-K12G3: a holding-company reorganization or a
-  redomicile) keeps its ticker, but its earlier filings stay under the predecessor's CIK, so a member on the new
-  CIK reads a company born on the succession date. A security's CIK lineage (`securities/cik_lineage.py`) is
-  its current CIK, the prior CIK of each standing successor-CIK adopt, and each standing steward link
-  (`security_predecessor`, migration 0225). The Form 4 and 4/A, 8-K, 13D/G and filing-index legs, the
-  fetch-ahead and the insider reader's own-issuer screen read the whole lineage; each filing counts from its own
-  acceptance and is stored once by accession. The same nightly scan recommends a link when a member's own
-  submissions list a succession report: the sibling master row on another CIK holding its ticker, when SEC's
-  map lists no symbol for that CIK (exact identifiers only, never a name). Otherwise it reads "predecessor
-  unknown" and the steward types the CIK. Nothing links until the steward confirms on Admin, and Undo appends
-  the inverse. `pipeline.backfill_predecessor_filings` stores a linked predecessor's filings before the next
-  pass. Extraction, annual share counts, runway, converts and companyfacts still read the current CIK only.
+- **Predecessor CIK.** A successor issuer (an 8-K12B or 8-K12G3 reorganization or redomicile) keeps its ticker,
+  but its earlier filings stay under the predecessor's CIK. A security's CIK lineage (`securities/cik_lineage.py`)
+  is its current CIK, the prior CIK of each standing successor-CIK adopt, and each standing steward link
+  (`security_predecessor`, migration 0225). The filing legs (Form 4 and 4/A, 8-K, 13D/G, the filing index), the
+  fetch-ahead and the own-issuer screen read the whole lineage; each filing counts from its own acceptance,
+  stored once by accession. The nightly scan recommends a link from a member's own succession report (the
+  sibling row holding its ticker on a CIK SEC's map lists no symbol for; exact identifiers, never a name), else
+  reads "predecessor unknown" and the steward types the CIK. The steward confirms on Admin; Undo appends the
+  inverse. `pipeline.backfill_predecessor_filings` stores a linked predecessor's filings before the next pass.
+- **Numbers over the lineage.** Fundamentals parse every lineage CIK's companyfacts as one document
+  (`ingest/edgar/lineage_facts.py`), the current CIK first. A predecessor's share rows join only on a proven 1:1
+  basis, else the `predecessor_share_basis` data flag says why. Extraction reads a predecessor only while the
+  current CIK lists no periodic report, always as FLAG ([PLATFORM_VALUES](PLATFORM_VALUES.md)).
 
 ## USASpending (DOE awards)
 

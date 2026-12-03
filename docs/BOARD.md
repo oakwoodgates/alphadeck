@@ -166,6 +166,10 @@ filings page, Ticker Lookup), Form 4-sourced triggers (call card, panel, drawer,
 insider chips, which also gray. Ticker Lookup states it on Identity; MCP `lookup_ticker` carries
 `insider_history_flag`.
 
+A successor issuer whose predecessor's share counts the share history leaves out (`predecessor_share_basis`,
+[DATA_SOURCES](DATA_SOURCES.md) "Predecessor CIK") is in doubt and reaches no cell: the panel and Admin's quiet
+list show it, today's view only.
+
 ### The per-name panel
 
 A row click opens a read-only, non-modal panel over the rail; the table stays live. It shows this name's call

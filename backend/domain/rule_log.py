@@ -244,6 +244,22 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "link takes the predecessor's filings back out of every reader."
         ),
     ),
+    RuleEntry(
+        id="2026-12-successor-issuer-predecessor-values",
+        date=date(2026, 12, 3),
+        label="a successor issuer's revenue and share history include its linked predecessor's filings",
+        description=(
+            "For a company with a linked predecessor CIK (or a standing successor-CIK adopt), the nightly "
+            "fundamentals leg also reads the predecessor's SEC companyfacts: its quarterly revenue joins the "
+            "series the revenue-acceleration trigger reads, each quarter counted from its own filing, and where "
+            "both companies' filings report one quarter on one day the company's own wins. The predecessor's "
+            "share counts join the series the share-creep risk reads only when one of the company's own filings "
+            "restates a predecessor count at the same number (one new share for one old) and none differs; "
+            "otherwise they stay out and a data flag says why. Revenue and share-creep reads can change for "
+            "linked names, in replays and editions too. Share counts and cash shown as platform values read a "
+            "predecessor's filing only while the company has none of its own, and then wait for the steward."
+        ),
+    ),
 )
 
 

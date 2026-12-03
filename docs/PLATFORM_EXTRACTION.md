@@ -55,7 +55,7 @@ A failure is never a candidate, so it never hides a value awaiting the steward.
 **The inputs key** (`extraction.inputs_key`) names what the extractor reads: the CIK plus the accession of the
 newest 10-Q, 10-K, 20-F and 40-F (`PERIODIC_FORMS`, exact form match: an amendment or an 8-K never changes it), plus
 `|6-K:<accession>` for the newest 6-K carrying XBRL (`TAGGED_6K`): a press release never changes it, since the
-index keeps `isXBRL` (`fact_filing_index.is_xbrl`, migration 0221; older rows NULL, never counted). An attempt records the key from the submissions index it read; the gate
+index keeps `isXBRL` (`fact_filing_index.is_xbrl`, migration 0221; older rows NULL, never counted). An attempt records the key from the submissions index it read (every lineage CIK's); the gate
 computes the current key from the stored filing index (`fact_filing_index`).
 
 ## When a company is due
