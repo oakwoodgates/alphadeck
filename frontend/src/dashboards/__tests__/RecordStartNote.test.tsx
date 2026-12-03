@@ -63,11 +63,16 @@ const READS_RECORD = [
   "idea-timeline",
   "insider-tracker",
   "narrative-index",
+  "record-lanes",
+  "record-timeline",
+  "record-week",
   "theme-leaderboard",
   "ticker-lookup",
   "trigger-log",
   "what-changed",
+  "your-calls",
   "track-record",
+  "results-wall",
 ];
 
 describe("the history dashboards carry the note", () => {

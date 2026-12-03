@@ -1,0 +1,49 @@
+/* Your Calls (docs/dashboards/your-calls.md) — its own sheet, imported by the component, never index.css
+   (docs/DASHBOARDS.md rule 8). The trading set's TAPE look (docs/DASHBOARDS.md §Looks): dense rows, mono
+   tabular numerals, a sticky header, no cards, a hairline between rows. The sign tone (the app's positive and
+   negative mixed into gray) sits only on signed returns. The page's ONE accent is the "Needs an answer"
+   heading and its count (invariant 7, WB#3). Nothing is bold but the ticker. App color tokens only. */
+
+.your-calls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  --yc-pos: color-mix(in srgb, var(--pos) 55%, var(--txt-3));
+  --yc-neg: color-mix(in srgb, var(--neg) 55%, var(--txt-3));
+  --yc-accent: var(--warm);
+}
+.your-calls .yc-work { font-size: 11.5px; color: var(--txt-3); }
+.your-calls .yc-quiet { font-size: 11px; color: var(--txt-4); }
+.your-calls .yc-dim { color: var(--txt-3); }
+
+.your-calls .yc-section { margin-top: 10px; }
+.your-calls .yc-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--txt-3); }
+.your-calls .yc-n { font-family: var(--mono); font-size: 10px; font-weight: 400; color: var(--txt-4); font-variant-numeric: tabular-nums; }
+.your-calls .yc-hint { font-size: 9.5px; font-weight: 400; letter-spacing: 0.06em; }
+.your-calls .yc-fold { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.your-calls .yc-fold:hover { color: var(--txt-2); }
+.your-calls .yc-chev { display: inline-block; width: 12px; }
+.your-calls .yc-needs .yc-head { color: var(--yc-accent); }
+.your-calls .yc-needs .yc-n { color: var(--yc-accent); }
+.your-calls .yc-empty { font-size: 11.5px; color: var(--txt-4); padding: 2px 0; }
+
+.your-calls .yc-scroll { overflow-x: auto; }
+.your-calls .yc-table { border-collapse: collapse; width: 100%; font-size: 11.5px; color: var(--txt-2); }
+.your-calls .yc-table th { position: sticky; top: 0; z-index: 2; background: var(--bg); text-align: left; font-size: 9.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--txt-3); padding: 0 10px 4px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.your-calls .yc-table td { padding: 4px 10px 4px 0; vertical-align: middle; border-bottom: 1px solid var(--line); }
+.your-calls .yc-table th:first-child,
+.your-calls .yc-table td:first-child { position: sticky; left: 0; background: var(--bg); }
+.your-calls .yc-row { cursor: pointer; outline: none; }
+.your-calls .yc-row:hover td { background: color-mix(in srgb, var(--panel) 60%, transparent); }
+.your-calls .yc-row:focus-visible td { background: var(--panel); }
+.your-calls .yc-tk { font-family: var(--mono); font-weight: 600; color: var(--txt); }
+.your-calls .yc-thesis { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.your-calls .yc-num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.your-calls .yc-ret { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.your-calls .yc-pos { color: var(--yc-pos); }
+.your-calls .yc-neg { color: var(--yc-neg); }
+.your-calls .yc-mark { font-size: 10px; color: var(--txt-3); }
+.your-calls .yc-stance { color: var(--txt-3); white-space: nowrap; }
+.your-calls .yc-reason { color: var(--txt-3); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.your-calls .yc-cockpit { font: inherit; font-size: 11.5px; color: var(--txt-2); background: transparent; border: 1px solid var(--line-2); border-radius: 6px; padding: 2px 8px; cursor: pointer; }

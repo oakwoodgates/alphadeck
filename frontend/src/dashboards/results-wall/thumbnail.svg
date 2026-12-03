@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">
+<path fill="none" stroke="#9aa3b0" stroke-width="3.5" stroke-linecap="round" d="M20 28h28M20 108h28"/>
+<g fill="none" stroke="#2a313c">
+<rect x="20" y="40" width="64" height="44" rx="3"/>
+<rect x="92" y="40" width="64" height="44" rx="3"/>
+<rect x="164" y="40" width="64" height="44" rx="3"/>
+<rect x="236" y="40" width="64" height="44" rx="3"/>
+<rect x="20" y="120" width="64" height="44" rx="3"/>
+<rect x="92" y="120" width="64" height="44" rx="3"/>
+</g>
+<path fill="none" stroke="#1e232c" d="M20 62h64M92 62h64M164 62h64M236 62h64M20 142h64M92 142h64"/>
+<g fill="none" stroke="#5a6470" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M26 66L36 62L46 56L56 58L66 50L78 46"/>
+<path d="M98 60L108 64L118 70L130 66L140 74L150 76"/>
+<path d="M170 62L182 60L194 64L206 58L220 60"/>
+<path d="M242 62L254 54L266 48L278 44L292 46"/>
+<path d="M26 146L40 150L54 156L68 158L78 160"/>
+</g>
+<g fill="none" stroke="#3c4450" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="3 2.5">
+<path d="M98 140L110 142L124 140L140 142L150 140"/>
+</g>
+<path fill="none" stroke="#3c4450" stroke-width="3" stroke-linecap="round" d="M24 94h14M96 94h14M168 94h14M240 94h14M24 174h14M96 174h14"/>
+</svg>
