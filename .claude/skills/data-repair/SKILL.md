@@ -62,6 +62,7 @@ current rule or fills a recurring gap.
 | `backfill_aff10b5_1` | Form 4 10b5-1 flag | one-off | yes | [DATA_SOURCES] |
 | `backfill_fund_shares` | ETF share history | reusable | no | [DATA_SOURCES] |
 | `backfill_insider_holds` | impossible-date Form 4 holds | reusable | yes | [DATA_SOURCES] |
+| `backfill_predecessor_filings` | a linked predecessor's filings, now | reusable | yes | [DATA_SOURCES] |
 | `backfill_splits` | the split list | reusable | yes | [DATA_SOURCES] |
 | `backfill_surfaced_terms` | members' discovery terms | one-off | no | [DISCOVERY] |
 | `dedup_identical_versions` | deletes identical re-versions | one-off | yes | [INVARIANTS] |

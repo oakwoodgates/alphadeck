@@ -21,6 +21,8 @@ const h = vi.hoisted(() => ({
   undoCik: {} as Record<string, unknown>,
   markLimited: {} as Record<string, unknown>,
   undoLimited: {} as Record<string, unknown>,
+  linkPred: {} as Record<string, unknown>,
+  undoPred: {} as Record<string, unknown>,
 }));
 
 vi.mock("../../api/hooks", () => ({
@@ -33,6 +35,9 @@ vi.mock("../../api/hooks", () => ({
   useUndoCikChange: () => h.undoCik,
   useMarkLimitedHistory: () => h.markLimited,
   useUndoLimitedHistory: () => h.undoLimited,
+  // S31 — the predecessor links render inside this panel (their behavior is in PredecessorLinks.test.tsx)
+  useLinkPredecessor: () => h.linkPred,
+  useUndoPredecessorLink: () => h.undoPred,
 }));
 
 const m = () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null });
@@ -47,6 +52,8 @@ beforeEach(() => {
   h.undoCik = m();
   h.markLimited = m();
   h.undoLimited = m();
+  h.linkPred = m();
+  h.undoPred = m();
 });
 
 const HLLK_ID = "1ab2376c-df06-4928-9d6a-868a49eb936b";

@@ -98,6 +98,7 @@ differ as the skill says.
 | `pipeline.backfill_aff10b5_1` | Form 4 10b5-1 checkbox | on execute |
 | `pipeline.backfill_fund_shares` | ETF share-count history | always |
 | `pipeline.backfill_insider_holds` | Form 4 rows held for an impossible date | on apply |
+| `pipeline.backfill_predecessor_filings` | a linked predecessor's filings, before the next pass | on apply |
 | `pipeline.backfill_splits` | the split list | on apply |
 | `pipeline.backfill_surfaced_terms` | members' discovery terms | always |
 | `pipeline.dedup_identical_versions` | byte-identical re-versions (deletes) | on apply |

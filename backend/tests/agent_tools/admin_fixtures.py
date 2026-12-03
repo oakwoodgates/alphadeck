@@ -1353,8 +1353,63 @@ def _successor(n: int, *, recommended: bool) -> dict[str, Any]:
     }
 
 
+def _predecessor(n: int, *, recommended: bool) -> dict[str, Any]:
+    """S31 — a successor issuer with no linked predecessor: one sibling row on a CIK SEC no longer lists (it
+    qualifies and is recommended), or none (predecessor unknown)."""
+    new = f"{2_000_000 + n:010d}"
+    old = f"{1_000_000 + n:010d}"
+    candidates = (
+        [
+            {
+                "cik": old,
+                "security_id": uid("repair", "predecessor-sibling", n),
+                "ticker": f"TK{n:02d}",
+                "master_name": f"Company {n:02d} Inc.",
+                "listed": [],
+                "qualifies": True,
+                "entity_name": f"Company {n:02d} Inc.",
+                "former_names": [],
+                "deregistrations": [
+                    {
+                        "form": "15-12B",
+                        "filed": "2026-09-25",
+                        "accession": f"{n:010d}-26-000042",
+                        "items": [],
+                    }
+                ],
+                "error": None,
+            }
+        ]
+        if recommended
+        else []
+    )
+    return {
+        "security_id": uid("repair", "predecessor", n),
+        "ticker": f"TK{n:02d}",
+        "theses": _repair_thesis(n),
+        "member_cik": new,
+        "master_name": f"Company {n:02d} Holdings plc",
+        "succession_filings": [
+            {
+                "form": "8-K12B",
+                "filed": "2026-09-20",
+                "accession": f"{n:010d}-26-000041",
+                "items": [],
+            }
+        ],
+        "candidates": candidates,
+        "recommended": old if recommended else None,
+        "current_cik": new,
+        "linked": None,
+    }
+
+
 def status_with_price_repairs(
-    renamed: int = 3, unpriceable: int = 4, successor: int = 2, closed: int = 2
+    renamed: int = 3,
+    unpriceable: int = 4,
+    successor: int = 2,
+    closed: int = 2,
+    predecessor: int = 0,
 ) -> dict[str, Any]:
     """``GET /admin/status`` with a full Price feed repairs panel: ``renamed`` names (the first has a verified
     successor symbol, the second a probe that verified none, the rest were not probed), ``unpriceable`` names never
@@ -1403,6 +1458,8 @@ def status_with_price_repairs(
         "successor_error": None,
         "successor": [_successor(50 + n, recommended=n == 0) for n in range(successor)],
         "cik_applied": [],
+        "predecessor": [_predecessor(60 + n, recommended=n == 0) for n in range(predecessor)],
+        "predecessor_linked": [],
         "limitations": status()["price_repairs"]["limitations"],
     }
     return _dump(AdminStatusOut, body)

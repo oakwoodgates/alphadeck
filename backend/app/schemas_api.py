@@ -2989,6 +2989,63 @@ class AdminSuccessorRowOut(BaseModel):
     change: AdminCikChangeOut | None = None
 
 
+class AdminPredecessorCandidateOut(BaseModel):
+    """One sibling master row (S31): another CIK on our master holding the member's ticker or price symbol.
+    ``listed`` = the symbols SEC's ticker map gave that CIK on the pass (``[]`` = none: it no longer trades under
+    it, so ``qualifies``; ``null`` = not read). ``entity_name``, ``former_names`` and ``deregistrations`` (its
+    Form 15) are evidence read from its submissions when it qualifies; ``error`` says why that read failed.
+    """
+
+    cik: str
+    security_id: UUID | None = None
+    ticker: str | None = None
+    master_name: str | None = None
+    listed: list[str] | None = None
+    qualifies: bool = False
+    entity_name: str | None = None
+    former_names: list[AdminFormerNameOut] = []
+    deregistrations: list[AdminFilingRefOut] = []
+    error: str | None = None
+
+
+class AdminPredecessorLinkOut(BaseModel):
+    """One steward predecessor link (``security_predecessor``, migration 0225): a ``link`` or the ``undo`` of
+    one. ``predecessor_cik``'s filings read as this security's history while the link stands. ``basis`` names
+    the author (``operator:link-predecessor`` for the recommended CIK, ``operator:link-typed`` for a typed one,
+    ``operator:undo``). ``current_cik`` is the master's CIK now (a standing link only)."""
+
+    id: UUID
+    security_id: UUID
+    ticker: str | None = None
+    action: str
+    predecessor_cik: str
+    successor_cik: str
+    basis: str
+    created_at: datetime
+    current_cik: str | None = None
+
+
+class AdminPredecessorRowOut(BaseModel):
+    """A member that is a SUCCESSOR ISSUER with no linked predecessor (S31): its own submissions list a
+    succession report (``succession_filings``: 8-K12B / 8-K12G3), so its company's earlier filings sit under a
+    predecessor's CIK and every reader keyed by its CIK sees a company born on the succession date. A pending
+    RECOMMENDATION: nothing links until the steward confirms. ``recommended`` = the one sibling row whose CIK SEC's
+    ticker map no longer lists (``null`` = predecessor unknown: the steward types the CIK). ``member_cik`` is the
+    CIK the pass saw; ``current_cik`` the master's now; ``linked`` the standing link once confirmed.
+    """
+
+    security_id: UUID
+    ticker: str | None = None
+    theses: list[AdminThesisRefOut] = []
+    member_cik: str
+    master_name: str | None = None
+    succession_filings: list[AdminFilingRefOut] = []
+    candidates: list[AdminPredecessorCandidateOut] = []
+    recommended: str | None = None
+    current_cik: str | None = None
+    linked: AdminPredecessorLinkOut | None = None
+
+
 class AdminPriceRepairsOut(BaseModel):
     """The "Price feed repairs" panel (T2 + Q8 + T3 + T7): one place for every feed decision the operator
     owes or has made. The INVENTORY (``renamed`` / ``unpriceable`` / ``closed``) comes from the newest
@@ -3007,6 +3064,9 @@ class AdminPriceRepairsOut(BaseModel):
       dead one), each with its recommended successor to Adopt (and Undo once adopted). From the newest
       finished, full-roster live artifact whose successor scan RAN (``successor_asof``);
     - ``cik_applied`` (T7) — every STANDING successor-CIK re-point, each with its Undo (WB#1);
+    - ``predecessor`` (S31) — loud: successor issuers with no linked predecessor, each with its recommended
+      predecessor CIK (or none: the steward types it) to link. From the same scanned pass as ``successor``;
+    - ``predecessor_linked`` (S31) — every STANDING predecessor link, each with its Undo (WB#1);
     - ``limitations`` (0056) — QUIET: the known feed limitations ("the vendor serves no history"), the
       newest mark per name — active ones with their Undo, then undone ones (grayed, "Mark again").
     ``probe_error`` = the rename probe failed on that pass (``renamed`` rows then carry no verdict);
@@ -3029,6 +3089,8 @@ class AdminPriceRepairsOut(BaseModel):
     successor_error: str | None = None
     successor: list[AdminSuccessorRowOut] = []
     cik_applied: list[AdminCikChangeOut] = []
+    predecessor: list[AdminPredecessorRowOut] = []
+    predecessor_linked: list[AdminPredecessorLinkOut] = []
     limitations: list[AdminFeedLimitationOut] = []
 
 
@@ -3059,6 +3121,14 @@ class AdminFeedLimitationIn(BaseModel):
 class AdminSuccessorCikIn(BaseModel):
     """The successor CIK the operator adopts (T7) — digits, with or without the zero padding; it must be
     the CIK the nightly detector recommended for the name."""
+
+    cik: str = Field(min_length=1, max_length=16)
+
+
+class AdminPredecessorLinkIn(BaseModel):
+    """The predecessor CIK the steward links (S31): digits, with or without the zero padding. When the pass
+    recommended one it must be that CIK; when it recommended none (predecessor unknown) the steward types it.
+    """
 
     cik: str = Field(min_length=1, max_length=16)
 

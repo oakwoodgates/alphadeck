@@ -203,7 +203,7 @@ def _problems(health: HealthEvent | None) -> list[str]:
     if health.successor_cik_new:
         out.append(
             f"{len(health.successor_cik_new)} name(s) now file under a NEW CIK: "
-            f"{', '.join(health.successor_cik_new)} — Adopt on the Price feed repairs panel, "
+            f"{', '.join(health.successor_cik_new)} — Adopt or link on the Price feed repairs panel, "
             f"{_BENIGN_MARK} in this run"
         )
     # R8-A — a Form 4/A NEWLY owed the operator's decision: the decision is the operator's, not a cron fault,

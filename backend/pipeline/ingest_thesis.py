@@ -81,6 +81,7 @@ from ingest.edgar.submissions import (
     name_change_filings,
     schedule13_filings,
 )
+from ingest.edgar.succession import FilingRef, succession_filings
 from ingest.funds.ingest_security import (
     fund_shares_applies,
     ingest_fund_shares_for_security,
@@ -108,7 +109,8 @@ if TYPE_CHECKING:  # the nightly passes one in (S4); the unit itself never build
     from pipeline.detect_splits import SplitDetector
 from domain.scopes import WORKSPACE_ANY
 from repositories import thesis_repo
-from securities import master, sec_tickers
+from securities import cik_lineage, master, sec_tickers
+from securities.cik_lineage import cik10
 
 _log = logging.getLogger(__name__)
 
@@ -255,6 +257,11 @@ class NameResult:
     # (``submissions.deregistration``). A fact, never a judgment: the tape monitor puts it on a never-priced
     # row EDGAR lists no symbol for (``pipeline/tape_health.py``); None = no Form 15, or not read.
     deregistration: Deregistration | None = None
+    # S31 — the SUCCESSION EVIDENCE, off the same cached submissions (zero extra fetches): the company's own
+    # 8-K12B / 8-K12G3 / 8-K15D5 reports (``ingest.edgar.succession.succession_filings``), newest first — it
+    # is a successor issuer. The predecessor-link detector's trigger (``pipeline/successor_cik.py``), never a
+    # judgment here; ``()`` = none, or not read.
+    succession_filings: tuple[FilingRef, ...] = ()
     # Q18 — every FILING a leg skipped this pass (``ingest.skips``): a Form 4 it could not fetch or parse,
     # a 13D-family filing that is the owner's own outbound stake, a 13D/G whose filer identity did not
     # resolve. The counts above are unchanged; this names the filings so the cron can count the ones that
@@ -383,14 +390,71 @@ def _form4_leg(
     nonzero; every new hold has already printed in full at the row level (the skip-counter lesson — the tally
     accompanies the loud report, it never stands in for it). A filing with a hold is listed by
     ``existing_accessions``, so a filing whose every row is held is read once, not every pass."""
-    if not sec.cik:
+    filers = _filers(conn, sec)
+    if not filers:
         return 0, 0, 0, ()
     seen = existing_accessions(conn, sec.id, tenant_id=tenant_id)
+    own = frozenset(c for c in (cik10(x) for x in filers) if c)
     appended = 0
     skipped = 0
     txn_rejected = 0
     skips: list[IngestSkip] = []
-    subs = fetch_submissions(client, sec.cik)
+    # S31 — every CIK of the security's LINEAGE (``securities/cik_lineage.py``): the current CIK first (alone for
+    # a security with no predecessor, byte-identical to before), then each confirmed predecessor. One ``seen``
+    # set across them, so a filing both CIKs list is stored once (the first walk's).
+    for filer in filers:
+        a, s_, r = _form4_filer(
+            conn,
+            client,
+            sec,
+            filer,
+            own=own,
+            seen=seen,
+            skips=skips,
+            tenant_id=tenant_id,
+            known_skips=known_skips,
+            filed_since=filed_since,
+            acceptance=acceptance,
+        )
+        appended += a
+        skipped += s_
+        txn_rejected += r
+    return appended, skipped, txn_rejected, tuple(skips)
+
+
+def _filers(conn: psycopg.Connection, sec: Security) -> tuple[str, ...]:
+    """S31 — the CIKs whose filings are this security's history (``securities/cik_lineage.py``): its current CIK
+    first, then each confirmed predecessor (a standing link, a standing T7 adopt's prior CIK). ``()`` for a name
+    with no CIK — the legs' own guard. One SELECT; every filing leg reads it, so they cannot disagree.
+    """
+    if not sec.cik:
+        return ()
+    preds = cik_lineage.predecessor_ciks(conn, [sec.id]).get(sec.id, ())
+    return cik_lineage.lineage(sec.cik, preds)
+
+
+def _form4_filer(
+    conn: psycopg.Connection,
+    client: EdgarClient,
+    sec: Security,
+    filer: str,
+    *,
+    own: frozenset[str],
+    seen: set[str],
+    skips: list[IngestSkip],
+    tenant_id: UUID,
+    known_skips: Collection[str] | None,
+    filed_since: date | None,
+    acceptance: AcceptanceTally | None,
+) -> tuple[int, int, int]:
+    """The Form 4 leg (``_form4_leg``) over ONE filer CIK's submissions: ``(appended, skipped, txn_rejected)``.
+    ``filer`` names the documents' EDGAR path and the acceptance header; a filing about an issuer in ``own``
+    (the lineage) is this security's, any other issuer's is the R8-A skip. ``seen`` grows with every filing
+    read, so a second filer listing the same accession does not store it twice."""
+    appended = 0
+    skipped = 0
+    txn_rejected = 0
+    subs = fetch_submissions(client, filer)
     # THE ONE RULE for which documents this leg reads (``form4_leg_filings`` — the fetch-ahead plans its
     # pre-fetch with the very same call): every Form 4 + every 4/A, or for a name still onboarding (X1) only
     # the Form 4s filed since ``filed_since`` and no 4/A
@@ -399,13 +463,17 @@ def _form4_leg(
     for f in originals:
         if f["accession"] in seen:
             continue  # already have this filing's txns — skip (no duplicate append)
-        url = form4_doc_url(sec.cik, f["accession"], f["primary_doc"])
+        url = form4_doc_url(filer, f["accession"], f["primary_doc"])
         doc = f["primary_doc"].rsplit("/", 1)[-1]
         try:
             xml = client.get_text(url, f"forms/{f['accession']}/{doc}")
             # R8-A — a filing about ANOTHER issuer (the member is its reporting owner) is never stored;
             # it is recorded as a Q18 skip, so a known one is counted rather than re-printed nightly
-            other = other_issuer_cik(xml, sec.cik)
+            other = other_issuer_cik(xml, filer)
+            member = filer
+            if other is not None and cik10(other) in own:
+                # S31 — a filing about another CIK of this security's LINEAGE is its own history
+                member, other = other, None
             if other is not None:
                 why = f"Form 4 about issuer CIK {other}, not this security (reporting owner)"
                 skips.append(
@@ -416,7 +484,7 @@ def _form4_leg(
                 continue
             # the SEC acceptance (the public instant on history views) — the ownership XML has none, so it
             # comes from the enumeration, checked against the filing date (``ingest.edgar.acceptance``)
-            resolved = resolve_filing_acceptance(client, sec.cik, f)
+            resolved = resolve_filing_acceptance(client, filer, f)
             one = ingest_form4(
                 conn,
                 sec.id,
@@ -424,9 +492,10 @@ def _form4_leg(
                 f["accession"],
                 tenant_id=tenant_id,
                 accepted=resolved.at,
-                member_cik=sec.cik,
+                member_cik=member,
                 filed=filed_by.get(f["accession"]),
             )
+            seen.add(f["accession"])
             if acceptance is not None:
                 acceptance.add(resolved)  # counted once the filing parsed and stored
             appended += one.appended
@@ -449,14 +518,14 @@ def _form4_leg(
     if not amendments:
         # no 4/A to read: none filed (``ingest_amendments`` would return at once), or X1's windowed
         # (onboarding) read, which stores no 4/A — its original may not be stored yet (``form4_leg_filings``)
-        return appended, skipped, txn_rejected, tuple(skips)
+        return appended, skipped, txn_rejected
     # R8-A — the Form 4/A leg (``ingest.edgar.form4a``): AFTER tonight's originals, from the SAME cached
     # submissions document; stored as filed + linked, never written into fact_insider_txn
     amend, amend_skips = ingest_amendments(
         conn,
         client,
         sec.id,
-        sec.cik,
+        filer,
         sec.ticker,
         subs,
         tenant_id=tenant_id,
@@ -473,7 +542,7 @@ def _form4_leg(
         tail = f", {applied} applied by the system" if applied else ""
         tail += f", {amend.pending} for the operator (Admin)" if amend.pending else ""
         print(f"  {sec.ticker or sec.id}: +{len(amend.stored)} form 4/A stored + linked{tail}")
-    return appended, skipped, txn_rejected, tuple(skips)
+    return appended, skipped, txn_rejected
 
 
 @timed("form8k")
@@ -488,19 +557,24 @@ def _form8k_leg(
     ``accessionNumber``, no per-filing documents. Append-if-changed inside ``ingest_form8k``: a
     re-run of an unchanged tape appends ZERO rows; a stored filing whose items RESOLVE (NULL -> the
     real codes) gets a new version (never an UPDATE)."""
-    if not sec.cik:
-        return 0, 0
-    filings = form8k_filings(fetch_submissions(client, sec.cik))
-    # F7: a set-aside listed acceptance is checked against the filing's CACHED header (never fetched)
-    res = ingest_form8k(
-        conn,
-        sec.id,
-        sec.cik,
-        filings,
-        tenant_id=tenant_id,
-        cache_dir=getattr(client, "cache_dir", None),
-    )
-    return res.appended, res.reversioned
+    appended = 0
+    reversioned = 0
+    # S31 — every CIK of the lineage, the current one first (``_filers``); the surface compare dedups an
+    # accession two filers list, and each filing's source link names its own filer's CIK
+    for filer in _filers(conn, sec):
+        filings = form8k_filings(fetch_submissions(client, filer))
+        # F7: a set-aside listed acceptance is checked against the filing's CACHED header (never fetched)
+        res = ingest_form8k(
+            conn,
+            sec.id,
+            filer,
+            filings,
+            tenant_id=tenant_id,
+            cache_dir=getattr(client, "cache_dir", None),
+        )
+        appended += res.appended
+        reversioned += res.reversioned
+    return appended, reversioned
 
 
 @timed("schedule13")
@@ -526,26 +600,37 @@ def _schedule13_leg(
 
     Q18 — ``skips`` names the outbound (owner-filed) and identity-failed filings; ``known_skips`` mutes the
     lines of the ones that skipped the same way last pass (``ingest_schedule13``)."""
-    if not sec.cik:
-        return 0, 0, 0, ()
-    filings = filed_on_or_after(schedule13_filings(fetch_submissions(client, sec.cik)), filed_since)
-    res = ingest_schedule13(
-        conn,
-        sec.id,
-        sec.cik,
-        filings,
-        client,
-        tenant_id=tenant_id,
-        known_skips=known_skips,
-        cache_dir=getattr(client, "cache_dir", None),
-    )
-    skips = tuple(
-        IngestSkip(SCHEDULE13_OUTBOUND, acc, sec.id, sec.ticker, why) for acc, why in res.outbound
-    ) + tuple(
-        IngestSkip(SCHEDULE13_IDENTITY, acc, sec.id, sec.ticker, why)
-        for acc, why in res.identity_failures
-    )
-    return res.appended, res.reversioned, res.identity_skipped, skips
+    appended = 0
+    reversioned = 0
+    identity_skipped = 0
+    skips: tuple[IngestSkip, ...] = ()
+    # S31 — every CIK of the lineage, the current one first (``_filers``); each filer is the subject its own
+    # schedules are indexed under, so a predecessor's inbound stakes are read as its own
+    for filer in _filers(conn, sec):
+        filings = filed_on_or_after(
+            schedule13_filings(fetch_submissions(client, filer)), filed_since
+        )
+        res = ingest_schedule13(
+            conn,
+            sec.id,
+            filer,
+            filings,
+            client,
+            tenant_id=tenant_id,
+            known_skips=known_skips,
+            cache_dir=getattr(client, "cache_dir", None),
+        )
+        appended += res.appended
+        reversioned += res.reversioned
+        identity_skipped += res.identity_skipped
+        skips += tuple(
+            IngestSkip(SCHEDULE13_OUTBOUND, acc, sec.id, sec.ticker, why)
+            for acc, why in res.outbound
+        ) + tuple(
+            IngestSkip(SCHEDULE13_IDENTITY, acc, sec.id, sec.ticker, why)
+            for acc, why in res.identity_failures
+        )
+    return appended, reversioned, identity_skipped, skips
 
 
 @timed("filing_index")
@@ -562,10 +647,18 @@ def _filing_index_leg(
     INSERT-ONLY (``ingest.edgar.filing_index``): only the not-yet-stored accessions append — a stored one is
     never re-versioned, so a re-run appends ZERO rows. The caller runs it as a PASSENGER (``_ingest_one``).
     """
-    if not sec.cik:
-        return FilingIndexResult()
-    rows = index_filings(fetch_submissions(client, sec.cik))
-    return ingest_filing_index(conn, sec.id, sec.cik, rows, tenant_id=tenant_id)
+    out = FilingIndexResult()
+    # S31 — every CIK of the lineage, the current one first (``_filers``): insert-only by accession, so a
+    # filing two filers list is stored once, under the first filer's link
+    for filer in _filers(conn, sec):
+        rows = index_filings(fetch_submissions(client, filer))
+        res = ingest_filing_index(conn, sec.id, filer, rows, tenant_id=tenant_id)
+        out = FilingIndexResult(
+            appended=out.appended + res.appended,
+            skipped=out.skipped + res.skipped,
+            accepted_set_aside=out.accepted_set_aside + res.accepted_set_aside,
+        )
+    return out
 
 
 # The price leg lives in ``ingest.prices.ingest_security.ingest_bars_for_security`` now — ONE
@@ -876,6 +969,7 @@ class _StopFacts:
     renames: tuple[NameChangeFiling, ...] = ()
     mapped: tuple[str, ...] | None = None
     deregistration: Deregistration | None = None
+    succession: tuple[FilingRef, ...] = ()
 
 
 def _tape_edge(conn: psycopg.Connection, sec: Security, *, tenant_id: UUID) -> date | None:
@@ -906,6 +1000,10 @@ def _stop_facts(client: EdgarClient, sec: Security) -> _StopFacts:
     tickers in SEC's CACHED ticker map ride along (``mapped`` — the rename guard's second source; a disk read
     memoized per file version, never a fetch; its own try, so a damaged map costs only that input). W4-2 — the
     DEREGISTRATION evidence (the newest Form 15 and the 8-K events before it) is one more walk of the same doc.
+    S31 — the SUCCESSION evidence (the company's own 8-K12B / 8-K12G3: it is a successor issuer) is one more:
+    the predecessor-link detector's trigger (``pipeline/successor_cik.py``). Reads the CURRENT CIK only, by
+    design: these facts describe today's listing, and a predecessor's Form 15 is the succession itself, never a
+    stop of this security's tape.
     """
     if not sec.cik:
         return _StopFacts()
@@ -923,6 +1021,7 @@ def _stop_facts(client: EdgarClient, sec: Security) -> _StopFacts:
             renames=name_change_filings(subs),
             mapped=mapped,
             deregistration=deregistration(subs),
+            succession=succession_filings(subs),
         )
     except Exception as e:  # noqa: BLE001 — a monitor read never costs a name its result
         print(f"  warn: {sec.ticker or sec.id} delisting read failed: {e}")
@@ -1168,6 +1267,7 @@ def _ingest_one(
         former_names=stop.formers,
         name_change_filings=stop.renames,
         deregistration=stop.deregistration,
+        succession_filings=stop.succession,
         ingest_skips=tuple(skips),
         # the EDGAR legs above ran against this CIK (each is gated on it) — the freeze floor's denominator
         edgar_cik=sec.cik or None,

@@ -35,6 +35,7 @@ import {
   useEvidenceAll,
   useShowAll,
 } from "./fold";
+import { PredecessorLinksInForce, PredecessorRows, predecessorOwed } from "./PredecessorLinks";
 import {
   adoptable,
   candidateFacts,
@@ -317,6 +318,9 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
   const applied = repairs.applied.filter((c) => !onRow.has(c.security_id));
   const onSuccessorRow = new Set(successor.map((r) => r.security_id));
   const cikApplied = (repairs.cik_applied ?? []).filter((c) => !onSuccessorRow.has(c.security_id));
+  // S31 — the successor issuers' predecessor links (their own components, PredecessorLinks.tsx)
+  const predecessor = repairs.predecessor ?? [];
+  const predecessorLinked = repairs.predecessor_linked ?? [];
   const limitations = repairs.limitations ?? [];
   const activeLimits = limitations.filter((l) => l.active).length;
   const busy =
@@ -337,12 +341,15 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
     applied.length ||
     successor.length ||
     cikApplied.length ||
+    predecessor.length ||
+    predecessorLinked.length ||
     limitations.length ||
     repairs.successor_error ||
     repairs.probe_error;
   // the header's expand/collapse-all over the owed rows' evidence; absent when no owed row has a fold
   const evidence = useEvidenceAll(
     successor.some((r) => successorEvidence(r) != null) ||
+      predecessor.length > 0 ||
       renamed.some((r) => renamedEvidence(r) != null) ||
       unpriceable.some((u) => unpricedEvidence(u) != null),
   );
@@ -351,8 +358,8 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
   const failed = [adopt, setSym, undo, ack, revoke, adoptCik, undoCik, markLimited, undoLimited].find(
     (m) => m.isError,
   );
-  // owed here: the three loud lists (the tab's count is the same sum)
-  const nOwed = successor.length + renamed.length + unpriceable.length;
+  // owed here: the loud lists, a predecessor row only while no link stands on it (the tab's count is the same sum)
+  const nOwed = successor.length + predecessorOwed(predecessor) + renamed.length + unpriceable.length;
 
   return (
     <EvidenceScope value={evidence.cmd}>
@@ -434,6 +441,8 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
             </div>
           </div>
         )}
+
+        <PredecessorRows rows={predecessor} asof={repairs.successor_asof} />
 
         {repairs.successor_error && (
           <div className="adm-line adm-loud" data-testid="adm-successor-error">
@@ -785,6 +794,8 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
             </ul>
           </details>
         )}
+
+        <PredecessorLinksInForce links={predecessorLinked} rows={predecessor} />
 
         {failed && <div className="adm-err">{errText(failed.error)}</div>}
       </section>

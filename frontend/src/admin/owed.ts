@@ -11,7 +11,7 @@ import { ADMIN_TABS, type AdminTab } from "./tabs";
 // What the steward owes, per queue and per Admin tab (docs/ADMIN.md, "Layout"). Every count is the number the
 // queue's own card already shows, read through the SAME TanStack queries the cards use (same keys, so the cache
 // answers and no request is added): the Insider amendments' owed list, the Held insider rows' owed count, the
-// three loud Price feed repairs lists (from the status read), the Splits card's review list and its unlisted
+// loud Price feed repairs lists (from the status read; a predecessor row while no link stands), the Splits card's review list and its unlisted
 // jumps, the Shared facts companies that await the steward, and the Onboarding names that failed. Data flags are
 // not here: that card is read-only and never an alarm (#7), and each flag is cleared in another queue. Derives
 // nothing new; a count is null until its read answers.
@@ -62,10 +62,12 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
 
   const repairs = status?.price_repairs;
   const nSuccessor = (repairs?.successor ?? []).length;
+  // S31 — a successor issuer owes its predecessor link only while none stands (the panel's predecessorOwed)
+  const nPredecessor = (repairs?.predecessor ?? []).filter((r) => !r.linked).length;
   const nRenamed = (repairs?.renamed ?? []).length;
   const nUnpriced = (repairs?.unpriceable ?? []).length;
   // an older backend without the panel owes nothing there (the freshness card keeps those rows)
-  const nRepairs = status ? nSuccessor + nRenamed + nUnpriced : null;
+  const nRepairs = status ? nSuccessor + nPredecessor + nRenamed + nUnpriced : null;
 
   const nReview = splits ? (splits.needs_review ?? []).length : null;
   const nJumps = splits ? (splits.unlisted_jumps ?? []).length : null;
@@ -102,6 +104,7 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
       count: nRepairs,
       words: join([
         nSuccessor > 0 && `${nSuccessor} name(s) now file under a new CIK`,
+        nPredecessor > 0 && `${nPredecessor} successor issuer(s) owed a predecessor link`,
         nRenamed > 0 && `${nRenamed} renamed name(s)`,
         nUnpriced > 0 && `${nUnpriced} name(s) never priced`,
       ]),

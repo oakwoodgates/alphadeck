@@ -45,7 +45,7 @@ Every monitor here follows one discipline, and a new one must too:
 | Stopped-tape classes | `tape_health.classify_stop`, `ingest/edgar/form25.py` | A stale price tape is closed, renamed, unpriceable or a plain feed gap | Closed is quiet; the others are loud until repaired |
 | Expected price misses | `pipeline/price_feed.py` | A vendor 404 on a name classified closed or acknowledged unpriceable | Quiet; removed from the name's errors |
 | Rename probe and auto-adopt | `pipeline/rename_probe.py` (`run_rename_probe`, `run_auto_adopt`) | A splice-verified successor symbol for each renamed tape, and a same-class fresh one for an unpriceable name; adopts only for a name the company-list refresh pinned | Recommendation on Admin; one quiet line |
-| Successor CIK | `pipeline/successor_cik.py`, `ingest/edgar/succession.py` | A member whose company now files under a new CIK | New ones page once |
+| Successor CIK | `pipeline/successor_cik.py`, `ingest/edgar/succession.py` | A member whose company now files under a new CIK; a successor issuer whose predecessor's CIK is not linked (with the recommended predecessor, or none) | New ones page once |
 | Split-basis defects | `pipeline/split_basis.py` | A stored tape that mixes two split bases (island, cliff, flap); a flap no reader sees is settled and named, never a defect | New ones page once |
 | Split-shaped jumps | `pipeline/split_jumps.py` | A jump the split-night hold released with no split listed | Admin Splits panel and one quiet line; never a page |
 | Missing closes | `pipeline/missing_closes.py` | A company with no close for the night's session | Quiet nightly; loud on Admin once still missing after the next session's pass; never a page |
@@ -211,7 +211,11 @@ Every steward decision here is an append-only row with an undo; nothing is appli
   an unadjusted forward split. The flap check and `splits_applied` still catch a listed one.
 - After a successor CIK is adopted, the card's filing links are built from the current CIK
   (`schemas_api.edgar_url`), so an older filing's link names the successor's CIK. EDGAR resolves the filing by
-  accession whatever the CIK segment, so the link works; only the segment is wrong.
+  accession whatever the CIK segment, so the link works; only the segment is wrong. A Form 4 row's link names
+  its own issuer CIK, so a linked predecessor's Form 4 links to the predecessor.
+- A predecessor link is recommended only when a sibling master row holds the member's ticker on a CIK SEC's
+  map no longer lists. A company the master never held under its old CIK reads "predecessor unknown", and the
+  steward types the CIK.
 
 ## Related
 

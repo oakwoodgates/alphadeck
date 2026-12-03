@@ -230,6 +230,20 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "below the day's low; both stay stored, are named on the card and shown grayed on the chart."
         ),
     ),
+    RuleEntry(
+        id="2026-12-successor-issuer-predecessor-history",
+        date=date(2026, 12, 2),
+        label="a successor issuer's linked predecessor history reaches its insider, 8-K and filing tapes",
+        description=(
+            "When a company re-registers under a new CIK as a successor issuer (an 8-K12B or 8-K12G3) and the "
+            "steward links its predecessor's CIK (or a standing successor-CIK adopt already names it), the "
+            "nightly insider (Form 4 and 4/A), 8-K, 13D/G and filing-index legs also read the predecessor's "
+            "filings and store them on the successor's security, each counted from its own SEC acceptance, and "
+            "the insider reader counts a Form 4 about the predecessor as the company's own. Replays and "
+            "editions shift for linked names: their history no longer starts on the succession date. An undone "
+            "link takes the predecessor's filings back out of every reader."
+        ),
+    ),
 )
 
 

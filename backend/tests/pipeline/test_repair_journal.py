@@ -282,7 +282,22 @@ def _aff10b5_1(monkeypatch, tmp_path):
     return m, argv, [*argv, "--execute"], ("backfill_aff10b5_1", 3)
 
 
+def _predecessor_filings(monkeypatch, tmp_path):
+    from pipeline import backfill_predecessor_filings as m
+
+    sid = uuid.uuid4()
+    monkeypatch.setattr(m, "targets", lambda conn, wanted, **k: {sid: ("0000000111",)})
+    monkeypatch.setattr(
+        m, "preview", lambda conn, s, preds, cache, **k: m.Preview(s, "SUCC", "0000000222")
+    )
+    monkeypatch.setattr(
+        m, "apply_one", lambda conn, client, s, **k: {"form4": 4, "form8k": 1, "filing_index": 3}
+    )
+    return m, [], ["--apply"], ("backfill_predecessor_filings", 8)
+
+
 TOOLS = {
+    "backfill_predecessor_filings": _predecessor_filings,
     "repair_benchmark_bars": _benchmark_bars,
     "dedup_identical_versions": _dedup,
     "repair_insider_ownership": _insider_ownership,

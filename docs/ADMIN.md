@@ -148,11 +148,11 @@ The stopped-feed inventory's decisions, read live from the repair log; shown onl
 - **Acknowledged, closed and in force** (quiet): acknowledged names, closed names, and standing Adopts or Sets
   whose tape healed, each with its inverse.
 - **Known feed limitations** (quiet): names whose vendor serves no history ([FEED_MONITORS](FEED_MONITORS.md), "Known
-  feed limitations"), marked through the API with a reason once a vendor fetch shows bars but no history (else
-  409). A mark quiets nothing else and has an undo.
-- **Successor CIK** (loud): a member whose CIK lists no symbol while SEC's ticker map gives its ticker to another
-  registrant. Adopt CIK re-points `security_master.cik` in place (only the recommended successor; else 409, as for
-  a CIK another row holds); undo restores every touched column.
+  feed limitations"): an API mark with a reason, 409 unless a vendor fetch shows bars but no history; it quiets
+  nothing else and has an undo.
+- **Successor CIK** (loud): Adopt CIK re-points `security_master.cik` (409 if another row holds it); Link
+  appends a predecessor link. Each takes the recommended CIK (else 409; Link takes a typed one when none is), with
+  an exact undo ([DATA_SOURCES](DATA_SOURCES.md), "Successor CIK", "Predecessor CIK").
 
 ### Insider amendments
 
@@ -287,7 +287,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `POST /admin/price-feed/changes/{change_id}/undo` | Price feed repairs | undo a symbol change |
 | `POST /admin/price-feed/{security_id}/acknowledge`, `POST /admin/price-feed/acks/{ack_id}/revoke` | Price feed repairs | keep unpriced; revoke |
 | `POST /admin/price-feed/{security_id}/limited-history`, `POST /admin/price-feed/limitations/{mark_id}/revoke` | Price feed repairs | mark a known limitation; undo |
-| `POST /admin/price-feed/{security_id}/adopt-cik`, `POST /admin/price-feed/cik-changes/{change_id}/undo` | Price feed repairs | adopt a successor CIK; undo |
+| `POST /admin/price-feed/{security_id}/adopt-cik`, `/link-predecessor`; `POST /admin/price-feed/cik-changes/{change_id}/undo`, `/predecessor-links/{link_id}/undo` | Price feed repairs | adopt a successor CIK, link a predecessor; undo |
 | `GET /admin/insider-amendments` | Insider amendments | the buckets |
 | `POST /admin/insider-amendments/{security_id}/{accession}/apply`, `/keep`, `/add`, `/link`, `/undo-pick` | Insider amendments | verdicts, link, undo the system's pick |
 | `POST /admin/insider-amendments/decisions/{decision_id}/revoke` | Insider amendments | undo a decision |
