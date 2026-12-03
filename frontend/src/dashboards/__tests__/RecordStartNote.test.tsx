@@ -68,6 +68,7 @@ const READS_RECORD = [
   "trigger-log",
   "what-changed",
   "track-record",
+  "results-wall",
 ];
 
 describe("the history dashboards carry the note", () => {
