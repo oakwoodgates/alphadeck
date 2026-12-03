@@ -90,7 +90,9 @@ def _filer_text(monkeypatch, tmp_path):
 def _trading_symbol(monkeypatch, tmp_path):
     from pipeline import repair_insider_trading_symbol as m
 
-    res = SimpleNamespace(rows_versioned=5, symbols_filled=5, titles_filled=1, as_json=lambda: {})
+    res = SimpleNamespace(
+        rows_versioned=5, symbols_filled=5, left_null_no_screen=1, as_json=lambda: {}
+    )
     monkeypatch.setattr(m, "run_repair", lambda conn, **k: res)
     _quiet(monkeypatch, m, "report")
     argv = ["--cache-dir", str(tmp_path)]

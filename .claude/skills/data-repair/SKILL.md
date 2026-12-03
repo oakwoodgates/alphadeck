@@ -28,6 +28,8 @@ Flags: each module's `--help` (read its argparse block).
     takes the onboarding job's lock and refuses in the nightly window or beside a pass.
     `backfill_fund_shares` takes company locks. No lock: `backfill_surfaced_terms`,
     `resolve_price_symbols`, `repoint_canonical`.
+  - `repair_insider_trading_symbol` fills only titles that change a screen; read its dry run's full title
+    list before `--apply`.
   - Refuse an unset `DATABASE_URL`: `dedup_identical_versions`, `repair_catalyst_dates`,
     `repair_impossible_txn_dates`.
 - The journal (`repositories/data_repair_repo.py`): one row per write or revoke, even one that changed
@@ -75,7 +77,7 @@ current rule or fills a recurring gap.
 | `repair_impossible_txn_dates` | deletes impossible-date Form 4 | one-off | yes | [DATA_SOURCES] |
 | `repair_insider_filer_text` | Form 4 filer text | one-off | yes | [DATA_SOURCES] |
 | `repair_insider_ownership` | Form 4 ownership evidence | one-off | yes | [DATA_SOURCES] |
-| `repair_insider_trading_symbol` | Form 4 symbols | one-off | yes | [DATA_SOURCES] |
+| `repair_insider_trading_symbol` | Form 4 titles that change a screen | one-off | yes | [DATA_SOURCES] |
 | `repair_shares_cover_dates` | typo cover dates | one-off | yes | [PLATFORM_VALUES] |
 | `repair_split_basis` | bars onto the split scale | reusable | yes | [FEED_LOOP] |
 | `repoint_canonical` | members on a non-primary sibling | one-off | no | [DISCOVERY] |
