@@ -16,7 +16,7 @@ in [FEED_MONITORS](FEED_MONITORS.md).
 | The tab list, the owed count per queue and per tab, the folds and caps | `frontend/src/admin/tabs.ts`, `owed.ts`, `fold.tsx` |
 | Panels | `SharedFacts.tsx`, `PriceFeedRepairs.tsx`, `CompanyListConflicts.tsx`, `InsiderAmendments.tsx`, `InsiderHolds.tsx`, `InsiderHistoryFlags.tsx`, `SplitList.tsx`, `DataFlagList.tsx`, `Onboarding.tsx`, `Users.tsx`, `FactCoverage.tsx`, `QueueDecisions.tsx` (all in `frontend/src/admin/`) |
 | The company page | `CompanyFacts.tsx`, `CorrectForm.tsx`, `FlagsFromUsers.tsx`, `FactSearch.tsx` |
-| Routers | `app/routers/admin.py`, `admin_price_feed.py`, `admin_insider_amendments.py`, `admin_insider_holds.py`, `admin_insider_history.py`, `admin_splits.py`, `admin_onboarding.py`, `admin_platform_values.py`, `admin_users.py`, `admin_queues.py` |
+| Routers | `app/routers/admin.py`, `admin_price_feed.py`, `admin_company_list.py`, `admin_insider_amendments.py`, `admin_insider_holds.py`, `admin_insider_history.py`, `admin_splits.py`, `admin_onboarding.py`, `admin_platform_values.py`, `admin_users.py`, `admin_queues.py` |
 | Schedule and coverage | `pipeline/schedule.py` (the session calendar from `domain/trading_days.py`), `pipeline/night_coverage.py`, `scoreboard/late.py` |
 | Run daily now | `pipeline/daily_job.py`, `pipeline/bounded_pass.py` |
 | Backups | `pipeline/backup.py`, `pipeline/backup_job.py` |
@@ -58,7 +58,7 @@ with the address made canonical; choosing a tab pushes, so Back walks tabs.
 
 A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). Each count is
 its card's own, read through that card's query (`useAdminOwed` in `owed.ts`; no request added): Form 4/As
-and held rows owed, the Price feed repairs lists, live-basket company-list conflicts, splits to review and
+and held rows owed, the Price feed repairs lists, owed company-list conflicts, splits to review and
 unlisted jumps, companies awaiting the steward, failed onboarding names. Data flags (read-only, clearing
 elsewhere) and Insider history flags add none. Inside a queue card only the title's owed count is loud; a card with
 several owed lists heads each in the plain color. The triggers' jobs live above the tabs, so a run in flight
@@ -66,8 +66,8 @@ survives a tab change.
 
 An owed item in Insider amendments, Held insider rows, Price feed repairs or Splits keeps its header, one-line
 summary and choices in view, each choice with what it does. The rest folds behind one summary naming its contents
-with counts (`fold.tsx`): a 4/A's filing line, words, footnotes and both sides' rows; a held row's placement reason,
-copies and filing line; a split's SEC and Massive.com boxes and detail line; the sources behind a price repair. Each
+with counts (`fold.tsx`): a 4/A's filing and rows, a held row's reason and copies, a split's two sources, a
+repair's sources. Each
 card's header opens or closes every fold, and a row list in a fold past `EVIDENCE_ROWS_SHOWN` shows its first rows
 and a toggle. Folded is never removed (invariant 6).
 
@@ -125,14 +125,12 @@ The steward's way into shared share counts and cash/burn ([PLATFORM_VALUES](PLAT
   waits (open-flag count, flagged candidate, or newer filing beside the shown value with flags) and wait age.
   Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`).
 
-**The company page** shows each value's state, its versions and decisions, and its candidates with the located
-filing passage. A flag candidate offers a plain-English explanation, a grounded aid that never supplies a value
-(`POST /workbench/facts/explain`, steward only). The decisions (Approve, Fix, Dismiss, Undo, Pin, Unpin; Fix's
-action key is `correct`) follow [PLATFORM_VALUES](PLATFORM_VALUES.md), "The steward": an undo sets the decision aside
-and offers it again (a fix comes back prefilled); a pin shows who and why. Value flags are
-closed or reopened here ([VALUE_FLAGS](VALUE_FLAGS.md), "The steward's side"). Extract now runs background extraction's
-per-company step on a click, recorded as a steward attempt ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)); it is not
-a decision and has no undo. Each value's history lists the recent extraction attempts.
+**The company page** shows each value's state, versions, decisions and candidates with the located filing passage.
+A flag candidate offers a plain-English explanation that never supplies a value (`POST /workbench/facts/explain`).
+The decisions (Approve, Fix as `correct`, Dismiss, Undo, Pin, Unpin) follow [PLATFORM_VALUES](PLATFORM_VALUES.md),
+"The steward"; value flags close or reopen here ([VALUE_FLAGS](VALUE_FLAGS.md), "The steward's side"). Extract now
+runs extraction's per-company step on a click, a steward attempt with no undo
+([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)); each value's history lists recent attempts.
 
 ### Price feed repairs
 
@@ -153,6 +151,13 @@ The stopped-feed inventory's decisions, read live from the repair log; shown onl
 - **Successor CIK** (loud): Adopt CIK re-points `security_master.cik` (409 if another row holds it); Link
   appends a predecessor link. Each takes the recommended CIK (else 409; Link takes a typed one when none is), with
   an exact undo ([DATA_SOURCES](DATA_SOURCES.md), "Successor CIK", "Predecessor CIK").
+
+### Company list conflicts
+
+The weekly refresh's unapplied changes ([DATA_SOURCES](DATA_SOURCES.md), "Company list and identity"). Owed rows
+(a live basket, neither acknowledged nor renamed) are loud; the rest fold quietly, grayed once acted on.
+Acknowledge takes a reason and is a flag (Revoke); Apply rename, offered only where a dead row holds the ticker,
+confirms first (exact Undo).
 
 ### Insider amendments
 
@@ -259,8 +264,7 @@ time when the artifact recorded it.
 ### Run daily now
 
 `POST /admin/run-daily` starts the cron's exact unit of work (`run_daily_pass`: live ingest, the call of record, the
-artifact, the health page) as a background job (202 with a job id to poll). It answers 409 while any process runs a pass (the cross-process run lock is
-probed first) or the job slot is busy, and 503 with the database unreachable. The pass runs in a child process
+artifact, the health page) as a background job (202 with a job id to poll). It answers 409 while any process runs a pass or the job slot is busy, and 503 with the database unreachable. The pass runs in a child process
 bounded by `cron_run_timeout_s`, the sidecar's limit: past it the child is stopped, its artifact reads crashed and one
 crash page goes out. A lost job never spins; the run history is the authority. A run that starts before that night's
 `RUN_AT` does not satisfy the sidecar's catch-up, so the night's own pass still runs ([FEED_LOOP](FEED_LOOP.md),
@@ -282,12 +286,11 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `GET /admin/runs` | Run history | finished passes, newest first |
 | `POST /admin/run-daily`, `GET /admin/run-daily/jobs/{job_id}` | Run daily now | start and poll |
 | `POST /admin/backup`, `GET /admin/backup/jobs/{job_id}`, `GET /admin/backups` | Backups | start, poll, list |
-| `POST /admin/price-feed/{security_id}/adopt` | Price feed repairs | adopt a listed symbol |
-| `POST /admin/price-feed/{security_id}/set-symbol` | Price feed repairs | set a validated symbol |
-| `POST /admin/price-feed/changes/{change_id}/undo` | Price feed repairs | undo a symbol change |
+| `POST /admin/price-feed/{security_id}/adopt`, `/set-symbol`; `POST /admin/price-feed/changes/{change_id}/undo` | Price feed repairs | adopt a listed symbol, set a validated one; undo |
 | `POST /admin/price-feed/{security_id}/acknowledge`, `POST /admin/price-feed/acks/{ack_id}/revoke` | Price feed repairs | keep unpriced; revoke |
 | `POST /admin/price-feed/{security_id}/limited-history`, `POST /admin/price-feed/limitations/{mark_id}/revoke` | Price feed repairs | mark a known limitation; undo |
 | `POST /admin/price-feed/{security_id}/adopt-cik`, `/link-predecessor`; `POST /admin/price-feed/cik-changes/{change_id}/undo`, `/predecessor-links/{link_id}/undo` | Price feed repairs | adopt a successor CIK, link a predecessor; undo |
+| `POST /admin/company-list/conflicts/acknowledge`, `/rename`; `/acks/{ack_id}/revoke`, `/renames/{change_id}/undo` | Company list conflicts | acknowledge, rename; undo |
 | `GET /admin/insider-amendments` | Insider amendments | the buckets |
 | `POST /admin/insider-amendments/{security_id}/{accession}/apply`, `/keep`, `/add`, `/link`, `/undo-pick` | Insider amendments | verdicts, link, undo the system's pick |
 | `POST /admin/insider-amendments/decisions/{decision_id}/revoke` | Insider amendments | undo a decision |

@@ -3154,9 +3154,11 @@ class AdminMasterRefreshOut(BaseModel):
     applied) or failed: the one case worth a louder line.
 
     ``conflicts`` lists those unapplied changes, from the newest FINISHED run (``refreshed_on``); when the newest
-    run failed, ``conflicts_from`` names the finished run they come from. Read-only: nothing here settles one.
-    ``conflicts_error`` says why the live overlay (the current rows, baskets, tapes and the successor scan) could
-    not be read; the rows then carry what the run recorded alone."""
+    run failed, ``conflicts_from`` names the finished run they come from. ``conflicts_error`` says why the live
+    overlay (the current rows, baskets, tapes, the successor scan and the steward's actions) could not be read; the
+    rows then carry what the run recorded alone. ``renames`` lists the steward's standing renames, each with its
+    Undo (it stays after its conflict clears). ``attention`` is true while an OWED conflict stands (touching a live
+    basket, neither acknowledged nor renamed) or when the newest run failed."""
 
     line: str
     ran_at: datetime
@@ -3165,6 +3167,7 @@ class AdminMasterRefreshOut(BaseModel):
     conflicts_from: date | None = None
     conflicts: list[AdminMasterConflictOut] = []
     conflicts_error: str | None = None
+    renames: list[AdminTickerChangeOut] = []
 
 
 ConflictReading = Literal[
@@ -3206,6 +3209,54 @@ class AdminConflictSuccessorOut(BaseModel):
     state: Literal["recommended", "adopted"]
 
 
+class AdminConflictAckOut(BaseModel):
+    """The steward's acknowledgment of one company-list conflict ("seen, keep as is"): a flag, never a fix (it
+    writes nothing to the company list). ``action`` is ``acknowledge`` or, on a revoke's answer, ``revoke``;
+    ``actor`` is the steward's email."""
+
+    id: UUID
+    action: Literal["acknowledge", "revoke"] = "acknowledge"
+    key: str
+    ticker: str
+    reason: str
+    actor: str
+    created_at: datetime
+    revokes: UUID | None = None
+
+
+class AdminTickerChangeOut(BaseModel):
+    """One steward rename of a company-list conflict (``security_ticker_change``): our row moved from
+    ``old_ticker`` to ``new_ticker``, the ticker SEC's file gives its CIK, through the refresh's own writers.
+    ``pinned`` = the rename pinned the price leg to the old ticker (stored bars, no price symbol), as every refresh
+    rename does. ``current_ticker`` is the row now; ``undoable`` = the row still holds the rename's values, so its
+    Undo is exact. On an undo's answer ``action`` is ``undo``."""
+
+    id: UUID
+    security_id: UUID
+    action: Literal["rename", "undo"] = "rename"
+    old_ticker: str
+    new_ticker: str
+    cik: str | None = None
+    pinned: bool = False
+    actor: str
+    created_at: datetime
+    current_ticker: str | None = None
+    undoable: bool = False
+
+
+class AdminConflictAckIn(BaseModel):
+    """Acknowledge one conflict: its ``key`` as the status read gave it, and the steward's reason (required)."""
+
+    key: str = Field(min_length=1, max_length=2000)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class AdminConflictRenameIn(BaseModel):
+    """Apply one conflict's unapplied rename: its ``key`` as the status read gave it (a stale key is a 409)."""
+
+    key: str = Field(min_length=1, max_length=2000)
+
+
 class AdminMasterConflictOut(BaseModel):
     """One change the company-list refresh did NOT apply because another company holds the ticker
     (``securities/master_refresh.py`` rule 4). ``kind``, ``cik``, ``ticker``, ``old_ticker``, ``security_id``,
@@ -3218,10 +3269,16 @@ class AdminMasterConflictOut(BaseModel):
     lists the ticker under a holder's CIK too), ``held_by_basket_row`` (a holder sits in a live basket),
     ``held_by_delisted_row`` (every holder's CIK is out of SEC's file), else ``held``.
 
-    ``touches_basket`` is true when this CIK's rows or a holder sit in a live basket now (the panel's owed rows);
-    ``cards`` counts this CIK's live cards. ``current_ticker`` / ``last_bar`` are the run's row (a rename's) now;
-    ``moved_since`` is true when that row or a holder no longer holds the ticker the run saw (the next refresh
-    re-checks)."""
+    ``touches_basket`` is true when this CIK's rows or a holder sit in a live basket now; ``cards`` counts this
+    CIK's live cards. ``current_ticker`` / ``last_bar`` are the run's row (a rename's) now; ``moved_since`` is true
+    when that row or a holder no longer holds the ticker the run saw (the next refresh re-checks).
+
+    The steward's actions (S28 PR 2): ``key`` names this conflict exactly (``ack_key``: kind, CIK, tickers, our row
+    and every holder), what an acknowledgment or a rename posts back. ``acknowledgment`` is the active one for this
+    key; ``renamed`` the standing steward rename of our row onto this ticker. ``owed`` = touches a live basket and
+    neither is set: the panel's loud rows and the tab's count. ``rename_offer`` = the steward may apply the
+    refresh's own rename here: a rename read ``held_by_delisted_row`` whose rows have not moved, read with the
+    overlay, and whose holders have no live tape of their own (a bar within ``tape_stale_days``)."""
 
     kind: str
     cik: str
@@ -3240,6 +3297,11 @@ class AdminMasterConflictOut(BaseModel):
     last_bar: date | None = None
     moved_since: bool = False
     successor: AdminConflictSuccessorOut | None = None
+    key: str = ""
+    owed: bool = False
+    acknowledgment: AdminConflictAckOut | None = None
+    renamed: AdminTickerChangeOut | None = None
+    rename_offer: bool = False
 
 
 class AdminPlatformExtractionOut(BaseModel):

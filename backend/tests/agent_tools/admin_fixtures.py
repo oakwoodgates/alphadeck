@@ -439,11 +439,52 @@ def split_tape(version_id: str, around: str) -> dict[str, Any]:
     return _dump(AdminSplitTapeOut, body)
 
 
+def _ack(ticker: str) -> dict[str, Any]:
+    """S28 PR 2 — the steward's acknowledgment of one conflict (``AdminConflictAckOut``)."""
+    return {
+        "id": uid(f"ack-{ticker}"),
+        "key": f"rename|0001990001|{ticker}",
+        "ticker": ticker,
+        "reason": "the member's own rename waits",
+        "actor": "steward@example.com",
+        "created_at": "2026-11-02T15:00:00Z",
+    }
+
+
+def _rename(ticker: str, old: str) -> dict[str, Any]:
+    """S28 PR 2 — one standing steward rename (``AdminTickerChangeOut``)."""
+    return {
+        "id": uid(f"rename-{ticker}"),
+        "security_id": uid(f"ours-{ticker}"),
+        "old_ticker": old,
+        "new_ticker": ticker,
+        "cik": "0001990001",
+        "actor": "steward@example.com",
+        "created_at": "2026-11-02T15:05:00Z",
+        "current_ticker": ticker,
+        "undoable": True,
+    }
+
+
 def _conflict(
-    ticker: str, kind: str, reading: str, *, touches: bool = False, old: str | None = None
+    ticker: str,
+    kind: str,
+    reading: str,
+    *,
+    touches: bool = False,
+    old: str | None = None,
+    owed: bool = False,
+    acked: bool = False,
+    renamed: bool = False,
+    offer: bool = False,
 ) -> dict[str, Any]:
     """One ``AdminMasterConflictOut`` row (validated with the status body by ``_dump``)."""
     return {
+        "key": f"{kind}|0001990001|{ticker}",
+        "owed": owed,
+        "acknowledgment": _ack(ticker) if acked else None,
+        "renamed": _rename(ticker, old or "?") if renamed else None,
+        "rename_offer": offer,
         "kind": kind,
         "cik": "0001990001",
         "ticker": ticker,
@@ -619,13 +660,23 @@ def status() -> dict[str, Any]:
             "ran_at": "2026-11-01T14:00:00Z",
             "attention": False,
             "refreshed_on": "2026-11-01",
-            # S28 — the conflicts, basket-touching rows first (the API's order), one of each reading the view counts
+            # S28 — the conflicts, the owed rows first (the API's order), one of each reading the view counts; PR 2:
+            # GXRO touches a basket but the steward acknowledged it, SXPN the steward renamed (its Undo listed)
             "conflicts": [
-                _conflict("XMPL", "new_company", "possible_successor", touches=True),
-                _conflict("GXRO", "rename", "held_by_delisted_row", touches=True, old="GXMNF"),
+                _conflict("XMPL", "new_company", "possible_successor", touches=True, owed=True),
+                _conflict(
+                    "GXRO",
+                    "rename",
+                    "held_by_delisted_row",
+                    touches=True,
+                    old="GXMNF",
+                    acked=True,
+                    offer=True,
+                ),
                 _conflict("SXAT", "new_class", "listed_twice"),
-                _conflict("SXPN", "rename", "held_by_delisted_row", old="IXPH"),
+                _conflict("SXPN", "rename", "held_by_delisted_row", old="IXPH", renamed=True),
             ],
+            "renames": [_rename("SXPN", "IXPH")],
         },
         "data_tenant_theses": 0,
         "oauth_clients": {"static": 2, "dcr": 1},
