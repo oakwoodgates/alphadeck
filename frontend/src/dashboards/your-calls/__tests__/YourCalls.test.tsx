@@ -15,6 +15,20 @@ vi.mock("../../../scoreboard/EpisodeScorecard", () => ({
   EpisodeScorecard: ({ ep }: { ep: { ticker?: string } }) => <div data-testid="scorecard">{ep.ticker}</div>,
 }));
 
+vi.mock("../../CompanyDrawer", () => ({
+  CompanyDrawer: ({
+    selection,
+    onOpenCockpit,
+  }: {
+    selection: { thesisId: string; nameKey: string };
+    onOpenCockpit: (t: string, n?: string | null) => void;
+  }) => (
+    <div data-testid="company-drawer" onClick={() => onOpenCockpit(selection.thesisId, selection.nameKey)}>
+      {selection.thesisId}/{selection.nameKey}
+    </div>
+  ),
+}));
+
 function setup(data = fullRecord(), extra: Record<string, unknown> = {}) {
   h.useYourCalls.mockReturnValue({ data, isLoading: false, error: null, ...extra });
   const onSelectThesis = vi.fn();
@@ -81,6 +95,17 @@ describe("YourCalls", () => {
     expect(screen.getByTestId("scorecard")).toHaveTextContent("SOON");
     await userEvent.click(screen.getByRole("button", { name: /Open in Cockpit/ }));
     expect(onSelectThesis).toHaveBeenCalledWith("t1", "SOON");
+  });
+
+  it("Company view opens the company drawer for an arm, and its Cockpit action navigates", async () => {
+    const { onSelectThesis } = setup();
+    await userEvent.click(within(sec("needs")).getAllByTestId("yc-row")[0]);
+    await userEvent.click(screen.getByRole("button", { name: "Company view" }));
+    expect(screen.queryByTestId("scorecard")).toBeNull();
+    expect(screen.getByTestId("company-drawer")).toHaveTextContent("t1/n2");
+    await userEvent.click(screen.getByTestId("company-drawer"));
+    expect(onSelectThesis).toHaveBeenCalledWith("t1", "n2");
+    expect(screen.queryByTestId("company-drawer")).toBeNull();
   });
 
   it("an off-record span row goes straight to the Cockpit", async () => {

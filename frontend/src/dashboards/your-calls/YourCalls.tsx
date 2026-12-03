@@ -4,6 +4,7 @@ import { Drawer } from "../../components/Drawer";
 import { EpisodeScorecard } from "../../scoreboard/EpisodeScorecard";
 import { fmtReturn } from "../../scoreboard/rows";
 import { fmtDate } from "../../util/format";
+import { CompanyDrawer, type CompanyDrawerSelection } from "../CompanyDrawer";
 import type { DashboardProps } from "../registry";
 import { RecordStartNote } from "../RecordStartNote";
 import { SECTIONS, buildView, type CallRow, type SectionId } from "./callsView";
@@ -157,6 +158,7 @@ export default function YourCalls({ asof, onSelectThesis }: DashboardProps) {
   const { data, isLoading, error } = useYourCalls(asof);
   const view = useMemo(() => (data ? buildView(data) : null), [data]);
   const [openRow, setOpenRow] = useState<CallRow | null>(null);
+  const [companySel, setCompanySel] = useState<CompanyDrawerSelection | null>(null);
 
   if (error && !data) return <div className="dash-note">Could not load the record.</div>;
   if (!view || !data) return <div className="dash-note">{isLoading ? "Loading…" : "No record."}</div>;
@@ -196,17 +198,33 @@ export default function YourCalls({ asof, onSelectThesis }: DashboardProps) {
         title={openRow ? `${openRow.ticker ?? "Name"} · ${openRow.thesisName}` : undefined}
         actions={
           openRow ? (
-            <button
-              type="button"
-              className="yc-cockpit"
-              onClick={() => {
-                const r = openRow;
-                setOpenRow(null);
-                jump(r);
-              }}
-            >
-              Open in Cockpit ↗
-            </button>
+            <>
+              {openRow.episode?.security_id && (
+                <button
+                  type="button"
+                  className="yc-cockpit"
+                  title="Open the full Company View dossier"
+                  onClick={() => {
+                    const ep = openRow.episode!;
+                    setOpenRow(null);
+                    setCompanySel({ thesisId: ep.thesis_id, nameKey: ep.security_id });
+                  }}
+                >
+                  Company view
+                </button>
+              )}
+              <button
+                type="button"
+                className="yc-cockpit"
+                onClick={() => {
+                  const r = openRow;
+                  setOpenRow(null);
+                  jump(r);
+                }}
+              >
+                Open in Cockpit ↗
+              </button>
+            </>
           ) : undefined
         }
       >
@@ -220,6 +238,18 @@ export default function YourCalls({ asof, onSelectThesis }: DashboardProps) {
           />
         )}
       </Drawer>
+      {companySel && (
+        <CompanyDrawer
+          selection={companySel}
+          asof={asof}
+          onClose={() => setCompanySel(null)}
+          onSwitchCard={(thesisId, nameKey) => setCompanySel({ thesisId, nameKey })}
+          onOpenCockpit={(thesisId, nameKey) => {
+            setCompanySel(null);
+            onSelectThesis(thesisId, nameKey ?? undefined);
+          }}
+        />
+      )}
     </div>
   );
 }

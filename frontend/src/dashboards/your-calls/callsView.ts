@@ -23,12 +23,13 @@ export const SECTIONS: readonly { id: SectionId; label: string; fold: boolean }[
 
 export type Phase = "live" | "holding" | "cooling" | "final";
 
-/** The phase rule, exactly: Live = armed at the record edge (even if matured); Holding = a running take,
- *  whatever the episode's status; Cooling = closed and not matured; Final = matured and closed. When an
- *  armed episode also carries a running take, the take names it (Holding). Not scored is a mark, not a phase. */
+/** The phase rule, in the shared precedence: Live = armed at the record edge (even if matured), then Holding =
+ *  a running take on a closed episode, then Cooling = closed and not matured, then Final = matured and closed.
+ *  A live episode the user holds reads "live" here (its row sits in the Holding section anyway). Not scored is
+ *  a mark, not a phase. */
 export function phaseOf(e: ScoreboardEpisodeOut): Phase {
-  if (e.operator?.action === "took" && e.operator.running) return "holding";
   if (e.status === "open") return "live";
+  if (e.operator?.action === "took" && e.operator.running) return "holding";
   return e.matured ? "final" : "cooling";
 }
 

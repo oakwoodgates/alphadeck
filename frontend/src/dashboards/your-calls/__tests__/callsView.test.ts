@@ -89,8 +89,10 @@ describe("the phase rule", () => {
   it("Live is open even if matured", () => {
     expect(phaseOf(ep({ status: "open", matured: true }))).toBe("live");
   });
-  it("Holding is a running take, whatever the status", () => {
+  it("a live episode the user holds still reads live; a closed one with a running take is holding", () => {
+    expect(phaseOf(ep({ status: "open", operator: operator() }))).toBe("live");
     expect(phaseOf(ep({ status: "closed", matured: true, operator: operator() }))).toBe("holding");
+    expect(phaseOf(ep({ status: "closed", matured: false, operator: operator() }))).toBe("holding");
   });
   it("Cooling is closed and not matured; Final is matured and closed", () => {
     expect(phaseOf(ep({ status: "closed", matured: false }))).toBe("cooling");
