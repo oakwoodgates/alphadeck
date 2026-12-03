@@ -1986,6 +1986,35 @@ export function useUndoCikChange() {
   });
 }
 
+// --- Predecessor link (S31): a successor issuer whose earlier filings sit under its predecessor's CIK ---
+export type AdminPredecessorRowOut = components["schemas"]["AdminPredecessorRowOut"];
+export type AdminPredecessorCandidateOut = components["schemas"]["AdminPredecessorCandidateOut"];
+export type AdminPredecessorLinkOut = components["schemas"]["AdminPredecessorLinkOut"];
+
+// LINK the predecessor's CIK (the pass's recommendation, or a typed CIK when it recommended none). Appends a link
+// row; no master column changes. Undo (below) appends its inverse.
+export function useLinkPredecessor() {
+  return useAdminRepair(async (vars: { securityId: string; cik: string }) => {
+    const { data, error } = await api.POST("/admin/price-feed/{security_id}/link-predecessor", {
+      params: { path: { security_id: vars.securityId } },
+      body: { cik: vars.cik },
+    });
+    if (error) throw error;
+    return data;
+  });
+}
+
+// UNDO a predecessor link — appends the undo row; the predecessor's filings leave every reader.
+export function useUndoPredecessorLink() {
+  return useAdminRepair(async (vars: { linkId: string }) => {
+    const { data, error } = await api.POST("/admin/price-feed/predecessor-links/{link_id}/undo", {
+      params: { path: { link_id: vars.linkId } },
+    });
+    if (error) throw error;
+    return data;
+  });
+}
+
 // --- Insider amendments (R8-A): the operator's ratification of the stored Form 4/As ---
 // Its own read (the amendment tables, live — not the run artifact) and its WRITES, each fired ONLY by an
 // explicit click with a visible inverse (Ratify / Keep / Link ⇄ Undo). retry:false — a decision is never

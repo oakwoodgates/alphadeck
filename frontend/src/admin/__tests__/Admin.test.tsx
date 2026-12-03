@@ -343,6 +343,9 @@ vi.mock("../../api/hooks", () => ({
   // T7 — the successor-CIK writes on the same panel
   useAdoptSuccessorCik: () => h.repair,
   useUndoCikChange: () => h.repair,
+  // S31 — the predecessor links on the same panel (their behavior is in PredecessorLinks.test.tsx)
+  useLinkPredecessor: () => h.repair,
+  useUndoPredecessorLink: () => h.repair,
   // 0056 — the known feed limitations on the same panel
   useMarkLimitedHistory: () => h.repair,
   useUndoLimitedHistory: () => h.repair,
@@ -1839,6 +1842,46 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     expect(screen.getByTestId("adm-owed-splits")).toHaveTextContent("could not be read (its tab says why)");
     expect(screen.getByTestId("adm-owed-splits")).not.toHaveTextContent("nothing owed");
     expect(count("prices-splits")).toBeNull();
+  });
+
+  it("S31: a successor issuer owes its predecessor link on the Owed list and the tab, until a link stands", () => {
+    owing();
+    const row = (id: string, linked: Record<string, unknown> | null) => ({
+      security_id: id,
+      ticker: null,
+      theses: [],
+      member_cik: "0002143673",
+      succession_filings: [{ form: "8-K12B", filed: "2026-07-28", accession: "0001493152-26-034947", items: [] }],
+      candidates: [],
+      recommended: null,
+      linked,
+    });
+    const link = {
+      id: "l1",
+      security_id: "p2",
+      action: "link",
+      predecessor_cik: "0001711570",
+      successor_cik: "0002143673",
+      basis: "operator:link-typed",
+      created_at: "2026-12-01T15:00:00+00:00",
+    };
+    const data = h.status.data as Record<string, Record<string, unknown>>;
+    h.status = {
+      ...h.status,
+      data: {
+        ...data,
+        price_repairs: {
+          ...data.price_repairs,
+          predecessor: [row("p1", null), row("p2", link)],
+          predecessor_linked: [link],
+        },
+      },
+    };
+    renderAdmin();
+    expect(screen.getByTestId("adm-owed-price-repairs")).toHaveTextContent(
+      "1 successor issuer(s) owed a predecessor link · 1 renamed name(s) · 1 name(s) never priced",
+    );
+    expect(count("prices-splits")).toHaveTextContent("7"); // the 6 above + the one unlinked successor issuer
   });
 
   it("the Overview's Owed list: one line per queue, loud in the card's words, each a link to its tab", () => {
