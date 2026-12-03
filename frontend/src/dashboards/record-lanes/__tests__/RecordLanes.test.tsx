@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setRecordStart } from "../../__tests__/recordStart";
 import RecordLanes from "../RecordLanes";
-import { ASOF, sample } from "./fixtures";
+import { ASOF, ep, sample, thesis } from "./fixtures";
 
 const h = vi.hoisted(() => ({ hook: vi.fn() }));
 vi.mock("../useRecordLanes", () => ({ useRecordLanes: h.hook }));
@@ -116,6 +116,14 @@ describe("Record Lanes", () => {
     await userEvent.click(within(lane("Cooling")).getAllByTestId("rl-row")[0]);
     await userEvent.click(screen.getByRole("button", { name: /Open in Cockpit/ }));
     expect(onSelectThesis).toHaveBeenCalledWith("t-alpha", "COOL");
+  });
+
+  it("shows a dash, not +0.0%, for an open episode whose only bar is the arm day", () => {
+    setup([thesis("t-alpha", "Alpha Set", [ep({ ticker: "FRSH", security_id: "f1", arm_date: ASOF, exit_date: ASOF, forward_return: 0 } as never)])]);
+    const row = within(lane("Now")).getByTestId("rl-row");
+    expect(row.querySelector(".rl-ret .rl-num")).toHaveTextContent("—");
+    expect(row).not.toHaveTextContent("0.0%");
+    expect(row).toHaveTextContent("awaiting forward bar");
   });
 
   it("says so when nothing is armed, and renders the record-start note on an empty record", () => {
