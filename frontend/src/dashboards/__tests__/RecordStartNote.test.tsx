@@ -67,6 +67,7 @@ const READS_RECORD = [
   "ticker-lookup",
   "trigger-log",
   "what-changed",
+  "your-calls",
   "track-record",
 ];
 
