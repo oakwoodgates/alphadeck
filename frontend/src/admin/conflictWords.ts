@@ -2,7 +2,12 @@
 // what its reading means for the steward. Pure words over the status read's `master_refresh.conflicts`
 // (backend: app/company_list_conflicts.py) — never a different decision, only how it is explained. A reading is a
 // label from exact identifiers, never a verdict.
-import type { AdminConflictHolderOut, AdminMasterConflictOut } from "../api/hooks";
+import type {
+  AdminConflictAckOut,
+  AdminConflictHolderOut,
+  AdminMasterConflictOut,
+  AdminTickerChangeOut,
+} from "../api/hooks";
 
 /** The chip over each row, per reading. */
 export const READING_LABEL: Record<string, string> = {
@@ -60,9 +65,11 @@ export function nextText(c: AdminMasterConflictOut): string {
     case "held_by_basket_row":
       return "a live card holds the other company's row, and the nightly successor scan does not name this CIK for it; nothing on Admin adds the company yet";
     case "held_by_delisted_row":
-      return "the holder's CIK is out of SEC's file and the refresh never touches such a row, so this repeats every week; nothing on Admin settles it yet";
+      return c.rename_offer
+        ? "the holder's CIK is out of SEC's file and the refresh never touches such a row, so this repeats every week: Apply rename gives our row the ticker too (exact Undo), or Acknowledge keeps it as it is"
+        : "the holder's CIK is out of SEC's file and the refresh never touches such a row, so this repeats every week; no rename is offered while a check fails (the holder's tape is live, or a row moved since), so Acknowledge keeps it as it is";
     default:
-      return "kept as it is; nothing on Admin settles it yet";
+      return "kept as it is; Acknowledge marks it seen";
   }
 }
 
@@ -78,4 +85,32 @@ export function holderEvidence(h: AdminConflictHolderOut, ticker: string): strin
   const now =
     h.current_ticker != null ? `row now ${h.current_ticker} on CIK ${h.current_cik ?? "none"}` : "row not found now";
   return `CIK ${h.cik ?? "none"}: ${file} · ${now} · last bar ${h.last_bar ?? "never"}`;
+}
+
+const day = (iso: string) => iso.slice(0, 10);
+
+/** "acknowledged by steward@x on 2026-12-01: “reason” (the company list is unchanged)": a flag, never a write. */
+export function ackText(a: AdminConflictAckOut): string {
+  return `acknowledged by ${a.actor} on ${day(a.created_at)}: “${a.reason}” (the company list is unchanged)`;
+}
+
+/** "IXPH → SXPN on CIK … renamed by steward@x on 2026-12-01 (price feed pinned to IXPH)". */
+export function renamedText(r: AdminTickerChangeOut): string {
+  const pin = r.pinned ? ` (price feed pinned to ${r.old_ticker})` : "";
+  const now = r.current_ticker && r.current_ticker !== r.new_ticker ? `; the row is now ${r.current_ticker}` : "";
+  return `${r.old_ticker} → ${r.new_ticker} on CIK ${r.cik ?? "?"} renamed by ${r.actor} on ${day(r.created_at)}${pin}${now}`;
+}
+
+/** The confirm step's exact words: what the rename writes and what it leaves alone (invariant 10). */
+export function renameConfirmText(c: AdminMasterConflictOut): string {
+  const holders = (c.holders ?? []).map((h) => `CIK ${h.cik ?? "none"}`).join(", ") || "the holder";
+  const pin = c.last_bar
+    ? ` If it has no price symbol, its stored bars stay on ${c.old_ticker}: the price feed is pinned to ${c.old_ticker} until the nightly probe verifies ${c.ticker}.`
+    : ` It has no stored bars, so it prices under ${c.ticker} from the next pass.`;
+  return (
+    `Renames our row for CIK ${c.cik} from ${c.old_ticker} to ${c.ticker}, with the name and exchange from SEC's file.` +
+    ` The row of ${holders} is not touched and keeps ${c.ticker} too; a lookup of ${c.ticker} answers our row.` +
+    pin +
+    " Undo restores every value exactly."
+  );
 }

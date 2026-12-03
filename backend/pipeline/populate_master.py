@@ -96,6 +96,28 @@ def conflict_key(c: dict[str, Any]) -> tuple[str, str, str]:
     return (str(c.get("kind")), str(c.get("cik")), str(c.get("ticker")))
 
 
+def ack_key(c: dict[str, Any]) -> str:
+    """One conflict's FULL identity, what a steward's acknowledgment or rename names (S28 PR 2): its kind, CIK,
+    ticker, old ticker, our row and every holder (CIK and row id, or ``file`` for a listing in SEC's file only),
+    from the run's own record. A changed holder is a new key, so an acknowledgment never carries over to a
+    conflict it did not see. Pure; holders in a stable order."""
+    holders = sorted(
+        f"{h.get('cik') or '-'}/{h.get('security_id') or 'file'}"
+        for h in c.get("holders") or []
+        if isinstance(h, dict)
+    )
+    return "|".join(
+        [
+            str(c.get("kind") or ""),
+            str(c.get("cik") or ""),
+            str(c.get("ticker") or ""),
+            str(c.get("old_ticker") or "-"),
+            str(c.get("security_id") or "-"),
+            ",".join(holders),
+        ]
+    )
+
+
 def run_date(doc: dict[str, Any]) -> date | None:
     """The market date a run artifact started on (``None`` when its stamp is unreadable)."""
     try:

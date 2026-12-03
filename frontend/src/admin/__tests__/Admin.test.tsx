@@ -349,6 +349,11 @@ vi.mock("../../api/hooks", () => ({
   // 0056 — the known feed limitations on the same panel
   useMarkLimitedHistory: () => h.repair,
   useUndoLimitedHistory: () => h.repair,
+  // S28 PR 2 — the Company list conflicts actions (their behavior is in CompanyListConflicts.test.tsx)
+  useAcknowledgeConflict: () => h.repair,
+  useRevokeConflictAck: () => h.repair,
+  useApplyConflictRename: () => h.repair,
+  useUndoConflictRename: () => h.repair,
   // R8-A — the Insider amendments panel (its own behavior is in InsiderAmendments.test.tsx): empty here
   useInsiderAmendments: () => h.amends,
   useApplyAmendment: () => h.repair,
@@ -1815,14 +1820,14 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
           closed: [],
           applied: [],
         },
-        // S28 — one conflict touching a live basket (owed) and one not (quiet, never counted)
+        // S28 — one owed conflict (touching a live basket, not acknowledged) and one not (quiet, never counted)
         master_refresh: {
           line: "Company list · refreshed Nov 28 · 0 new · 0 renames · 2 conflicts",
           ran_at: "2026-11-28T14:05:00Z",
           attention: true,
           conflicts: [
-            { kind: "rename", cik: "0001990001", ticker: "GXRO", touches_basket: true, holders: [] },
-            { kind: "new_class", cik: "0001990033", ticker: "SXAT", touches_basket: false, holders: [] },
+            { kind: "rename", cik: "0001990001", ticker: "GXRO", touches_basket: true, owed: true, holders: [] },
+            { kind: "new_class", cik: "0001990033", ticker: "SXAT", touches_basket: false, owed: false, holders: [] },
           ],
         },
       },
@@ -1931,7 +1936,7 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     expect(line("amendments")).toHaveTextContent("2 Form 4/A amendment(s) owed your decision");
     expect(line("holds")).toHaveTextContent("16 insider row(s) held and owed your decision");
     expect(line("price-repairs")).toHaveTextContent("1 renamed name(s) · 1 name(s) never priced");
-    expect(line("company-list")).toHaveTextContent("1 conflict(s) touch a live basket");
+    expect(line("company-list")).toHaveTextContent("1 conflict(s) owed: touch a live basket, not acknowledged");
     expect(line("splits")).toHaveTextContent(
       "3 split(s) need your review · 1 split-shaped jump(s) with no split listed",
     );

@@ -182,26 +182,29 @@ per-instrument exchange.
 - **The weekly refresh.** `python -m pipeline.populate_master` is a dry run by default; `--live --apply` reads
   SEC's current file, writes the plan in one transaction, caches the file it planned from, refreshes the fund
   file and writes a run artifact under `data/master_runs/`. The cron sidecar runs it weekly and at boot when the
-  newest applied run is over a week old. An apply refuses with exit 75 inside the nightly window, while another
-  refresh holds its lock, or while a pass holds the call-of-record lock. The rules are
+  newest applied run is over a week old. An apply refuses (exit 75) inside the nightly window or while another
+  refresh or a pass holds its lock. The rules are
   `securities/master_refresh.py`'s: a rename updates the company's row in place (the id stays, so every fact
   stays attached) and appends the pair to `security_ticker_history` (migration 0066); new classes are inserted
-  non-primary; at most one primary per CIK; primacy moves only on structural grounds, never on file order alone;
-  a ticker another CIK holds is a conflict, never applied; a CIK SEC no longer lists is left untouched.
+  non-primary; a ticker another CIK holds is a conflict, never applied; a CIK SEC no longer lists is left untouched.
 - **Conflicts are listed, never settled by the refresh.** The run artifact keeps each with its holders, what SEC's
   file said of each holder's CIK that run (`listed_in_file`, `lists_ticker`) and `first_seen` / `refreshes_seen`,
   carried from the previous finished run on kind, CIK and ticker. Each refresh plans from scratch, so a conflict
-  repeats while its cause stands and clears when the state moves: the holder is renamed off the ticker, a
-  successor-CIK Adopt re-points it, it leaves the live baskets, or SEC's file changes. A rename blocked by a CIK
-  SEC no longer lists never clears by itself.
-- **The Admin list** (Prices & splits, `app/company_list_conflicts.py` in `GET /admin/status`, read-only) shows the
-  newest finished run's conflicts (after a failed run, `conflicts_from` names it) with a live overlay: the rows'
-  current ticker and CIK, the live cards holding them (counted, never named), the last bar, the successor-CIK
-  scan's state, and `moved_since`. Its `reading` is a label from exact identifiers, first match wins, never a
+  repeats while its cause stands and clears when the state moves (a rename, a successor-CIK Adopt, SEC's file).
+  A rename blocked by a CIK SEC no longer lists never clears by itself.
+- **The Admin list** (Prices & splits, `app/company_list_conflicts.py` in `GET /admin/status`) shows the newest
+  finished run's conflicts (after a failed run, `conflicts_from` names it) with a live overlay: current ticker and
+  CIK, live cards (counted, never named), last bar, the successor scan's state, `moved_since`. Its `reading` is a label from exact identifiers, first match wins, never a
   verdict: `possible_successor` (the scan names this CIK for a holder; its Adopt on Price feed repairs settles it),
   `holder_renamed_away` (clears next refresh), `listed_twice` (SEC lists the ticker under a holder's CIK too),
-  `held_by_basket_row`, `held_by_delisted_row` (every holder CIK is out of the file), `held`. Rows touching a live
-  basket are loud and owed; the rest sit in a quiet fold. Nothing on Admin settles a non-successor conflict yet.
+  `held_by_basket_row`, `held_by_delisted_row` (every holder CIK is out of the file), `held`. A row touching a
+  live basket is owed and loud until acknowledged or renamed; the rest sit in a quiet fold, grayed once acted on.
+- **The steward's two actions** (`routers/admin_company_list.py`, migration 0227; a stale key is 409).
+  Acknowledge appends a reasoned flag to `company_list_conflict_ack`: the row stops being owed, nothing else
+  changes; Revoke ends it, and a changed holder makes a new key. Apply rename, offered only on a
+  `held_by_delisted_row` rename whose holders keep the ticker and CIK with no bar within `tape_stale_days`, writes
+  the refresh's own rename and pin to our row after a confirm; the holder row is never written, and a lookup
+  answers ours. Undo restores the values `security_ticker_change` kept, refused once the row or its feed moved.
 - **Prices follow a rename only when safe.** A renamed row with stored bars and no price symbol is pinned to its
   old ticker (`system:rename-pin`, undoable on Admin); once the old symbol stops, the rename probe adopts the new
   ticker only on a splice of at least `AUTO_ADOPT_MIN_OVERLAP` shared bars at a ratio of exactly one
@@ -304,6 +307,8 @@ Read with `MASSIVE_API_KEY`; without it nothing is sent. The adapters use the ve
   submissions `filings.recent` window (SEC's newest 1,000 or so filings of every form) and never enumerate the
   older `filings.files[]` pages, so a filing that scrolled out during an outage is lost without a trace
   (`pipeline.backfill_accepted --deep` reads those pages only to date rows already stored).
+- **A dead row keeps pulling its ticker.** With no price symbol, a live-basket row SEC no longer lists appends
+  another company's bars once its ticker is reused (`tests/pipeline/test_dead_row_reused_ticker.py`).
 - **The DOE record date** is not proven never to precede public knowledge: a record can appear on USASpending
   some days after its action date.
 

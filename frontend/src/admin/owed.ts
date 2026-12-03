@@ -128,7 +128,7 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
       label: "Company list conflicts",
       tab: "prices-splits",
       count: nConflicts,
-      words: nConflicts ? `${nConflicts} conflict(s) touch a live basket` : "",
+      words: nConflicts ? `${nConflicts} conflict(s) owed: touch a live basket, not acknowledged` : "",
       loud: (nConflicts ?? 0) > 0,
       failed: failedRead(statusQ),
     },

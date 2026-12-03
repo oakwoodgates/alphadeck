@@ -77,6 +77,8 @@ CONFLICT_KEYS = (
     "old_ticker",
     "reading",
     "touches_basket",
+    "owed",
+    "rename_offer",
     "first_seen",
     "refreshes_seen",
 )
@@ -235,11 +237,14 @@ def _massive(row: Any) -> Any:
 
 
 def _conflict_row(row: Any) -> Any:
-    """S28 — a company-list conflict cut to what the default reply quotes: the change, its reading and each holder's
-    CIK, ticker and name. The section carries every field."""
+    """S28 — a company-list conflict cut to what the default reply quotes: the change, its reading, whether it is
+    owed, whether the steward acknowledged or renamed it (PR 2) and each holder's CIK, ticker and name. The section
+    carries every field."""
     if not isinstance(row, dict):
         return row
     out = _pick(row, CONFLICT_KEYS)
+    out["acknowledged"] = row.get("acknowledgment") is not None
+    out["renamed"] = row.get("renamed") is not None
     out["holders"] = [
         _pick(h, ("cik", "ticker", "name")) for h in row.get("holders") or [] if isinstance(h, dict)
     ]
@@ -247,9 +252,10 @@ def _conflict_row(row: Any) -> Any:
 
 
 def _conflict_counts(panel: dict[str, Any]) -> dict[str, Any]:
-    """S28 — the company-list line's conflicts as counts (total, touching a live basket, by reading) and the first
-    rows, in the API's order (the basket-touching rows first). Read the rest with section=master_refresh.
-    """
+    """S28 — the company-list line's conflicts as counts (total, touching a live basket, owed, acknowledged,
+    renamed by the steward, rename offered, by reading) and the first rows, in the API's order (the owed rows
+    first). ``renames_standing`` counts the steward's standing renames (each with its Undo on the card). Read the
+    rest with section=master_refresh."""
     rows = [r for r in panel.get("conflicts") or [] if isinstance(r, dict)]
     by_reading: dict[str, int] = {}
     for r in rows:
@@ -258,6 +264,11 @@ def _conflict_counts(panel: dict[str, Any]) -> dict[str, Any]:
         "refreshed_on": panel.get("refreshed_on"),
         "conflicts_from": panel.get("conflicts_from"),
         "touching_basket": sum(1 for r in rows if r.get("touches_basket")),
+        "owed": sum(1 for r in rows if r.get("owed")),
+        "acknowledged": sum(1 for r in rows if r.get("acknowledgment") is not None),
+        "renamed": sum(1 for r in rows if r.get("renamed") is not None),
+        "rename_offered": sum(1 for r in rows if r.get("rename_offer")),
+        "renames_standing": len(panel.get("renames") or []),
         "by_reading": by_reading,
     }
     head(out, "conflicts", [_conflict_row(r) for r in rows], CONFLICTS_SHOWN)
@@ -347,7 +358,11 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
                 ),
             )
         )
-        lists = [("conflicts", panel.get("conflicts") or [])]
+        # S28 PR 2 — the steward's standing renames page beside them (each with its Undo on the card)
+        lists = [
+            ("conflicts", panel.get("conflicts") or []),
+            ("renames", panel.get("renames") or []),
+        ]
     elif section == "split_defects":
         reply.update(_scalars(panel, ("asof", "ran_at", "window_days", "newly_flagged", "error")))
         lists = [("defects", panel.get("defects") or []), ("settled", panel.get("settled") or [])]

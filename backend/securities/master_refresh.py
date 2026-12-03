@@ -248,6 +248,9 @@ class Conflict:
     old_ticker: str | None = None
     name: str | None = None
     in_basket: bool = False
+    exchange: str | None = (
+        None  # SEC's venue for the wanted line (a rename's: what the rename would write)
+    )
 
     def describe(self) -> str:
         who = "; ".join(
@@ -273,6 +276,7 @@ class Conflict:
             "old_ticker": self.old_ticker,
             "security_id": str(self.security_id) if self.security_id else None,
             "name": self.name,
+            "exchange": self.exchange,
             "in_basket": self.in_basket,
             "holders": [h.to_json() for h in self.holders],
             "detail": self.describe(),
@@ -718,6 +722,7 @@ def plan_refresh(
                         old_ticker=cur.ticker,
                         name=primary.name or cur.name,
                         in_basket=cur.id in basket,
+                        exchange=primary.exchange,
                     )
                 )
             else:
@@ -916,27 +921,11 @@ def apply_plan(
     inside the same transaction; a violation raises ``RefreshConflict``. A rename whose row no longer holds its
     old ticker (the master moved since the plan) raises ``RefreshConflict`` too. Returns the written counts.
     """
-    from repositories import price_feed_repo  # lazy: the repo imports securities.master
-
     tenant_id = plan.tenant_id
     pinned = 0
+    for r in plan.renames:
+        write_rename(conn, r, tenant_id=tenant_id, source=source)
     with conn.cursor() as cur:
-        for r in plan.renames:
-            cur.execute(
-                "UPDATE security_master SET ticker = %s, name = %s, exchange = %s, is_primary = TRUE, "
-                "recorded_at = now() WHERE tenant_id = %s AND id = %s AND ticker = %s",
-                (r.new_ticker, r.name, r.exchange, tenant_id, r.id, r.old_ticker),
-            )
-            if cur.rowcount != 1:
-                raise RefreshConflict(
-                    f"{r.old_ticker} (security {r.id}) no longer holds that ticker — the master moved since "
-                    "the plan; nothing written, re-run the refresh"
-                )
-            cur.execute(
-                "INSERT INTO security_ticker_history "
-                "(tenant_id, security_id, old_ticker, new_ticker, source) VALUES (%s, %s, %s, %s, %s)",
-                (tenant_id, r.id, r.old_ticker, r.new_ticker, source),
-            )
         if plan.updates:
             cur.executemany(
                 "UPDATE security_master SET name = %s, exchange = %s, is_primary = %s, "
@@ -963,22 +952,7 @@ def apply_plan(
                 ],
             )
     for r in plan.pins:
-        price_feed_repo.apply_change(
-            conn,
-            r.id,
-            action="set",
-            symbol=r.old_ticker,
-            basis=BASIS_RENAME_PIN,
-            detail={
-                "rename": {"old_ticker": r.old_ticker, "new_ticker": r.new_ticker},
-                "stored_bars": r.stored_bars,
-                "source": source,
-                "why": (
-                    "the company list renamed this row in place; its stored tape stays on the old "
-                    "symbol until the nightly rename probe splice-verifies the new one"
-                ),
-            },
-        )
+        pin_rename(conn, r, source=source)
         pinned += 1
     dupes = duplicate_primaries(conn, tenant_id=tenant_id, ciks=plan.file_cik_set)
     if dupes:
@@ -998,6 +972,58 @@ def apply_plan(
         "renamed": len(plan.renames),
         "pinned": pinned,
     }
+
+
+def write_rename(
+    conn: psycopg.Connection, r: Rename, *, tenant_id: UUID, source: str = SOURCE
+) -> None:
+    """Write ONE rename in place (the refresh's rule 1): the row's ticker, name and exchange from SEC's file,
+    ``is_primary`` TRUE, ``recorded_at`` stamped now (the newest row answers a ticker lookup), and the old -> new
+    pair appended to ``security_ticker_history`` under ``source``. ``RefreshConflict`` when the row no longer
+    holds ``r.old_ticker`` (the master moved since the plan): nothing written. The refresh's apply and the
+    steward's rename (``repositories/company_list_repo.apply_rename``) both write through here. The caller owns
+    the transaction and stamps the company (``mark_changed``)."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE security_master SET ticker = %s, name = %s, exchange = %s, is_primary = TRUE, "
+            "recorded_at = now() WHERE tenant_id = %s AND id = %s AND ticker = %s",
+            (r.new_ticker, r.name, r.exchange, tenant_id, r.id, r.old_ticker),
+        )
+        if cur.rowcount != 1:
+            raise RefreshConflict(
+                f"{r.old_ticker} (security {r.id}) no longer holds that ticker — the master moved since "
+                "the plan; nothing written, re-run the refresh"
+            )
+        cur.execute(
+            "INSERT INTO security_ticker_history "
+            "(tenant_id, security_id, old_ticker, new_ticker, source) VALUES (%s, %s, %s, %s, %s)",
+            (tenant_id, r.id, r.old_ticker, r.new_ticker, source),
+        )
+
+
+def pin_rename(conn: psycopg.Connection, r: Rename, *, source: str = SOURCE):
+    """A renamed row's price PIN (``Rename.pin``: stored bars, no price symbol) to its OLD ticker, through the
+    repair log (``price_feed_repo.apply_change``, action ``set``, author ``system:rename-pin``), so the nightly
+    rename probe takes it from there exactly as after any refresh rename. Returns the change row. Call it after
+    ``write_rename``, only for a rename whose ``pin`` is set."""
+    from repositories import price_feed_repo  # lazy: the repo imports securities.master
+
+    return price_feed_repo.apply_change(
+        conn,
+        r.id,
+        action="set",
+        symbol=r.old_ticker,
+        basis=BASIS_RENAME_PIN,
+        detail={
+            "rename": {"old_ticker": r.old_ticker, "new_ticker": r.new_ticker},
+            "stored_bars": r.stored_bars,
+            "source": source,
+            "why": (
+                "the company list renamed this row in place; its stored tape stays on the old "
+                "symbol until the nightly rename probe splice-verifies the new one"
+            ),
+        },
+    )
 
 
 def former_tickers(

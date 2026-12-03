@@ -460,6 +460,58 @@ def restore_cik_identity(
         return _stamped(conn, security_id, cur.rowcount)
 
 
+# The columns a company-list RENAME touches (the refresh's rule 1, ``master_refresh.write_rename``, and its price
+# pin): the steward's rename log (``security_ticker_change``, 0227) records the prior and new value of each, so
+# its undo restores them verbatim (``restore_ticker_identity`` for the first four, the repair log for the pin).
+TICKER_IDENTITY_COLUMNS = ("ticker", "name", "exchange", "is_primary")
+RENAME_COLUMNS = (*TICKER_IDENTITY_COLUMNS, "price_symbol", "price_symbol_basis")
+
+
+def rename_values_of(
+    conn: psycopg.Connection,
+    security_id: UUID,
+    *,
+    tenant_id: UUID = DEFAULT_TENANT_ID,
+    lock: bool = False,
+) -> dict | None:
+    """The master's current values of ``RENAME_COLUMNS`` (plus ``cik``) for one row, as stored; ``None`` for an
+    unknown / foreign id. ``lock=True`` takes the row ``FOR UPDATE`` for the caller's transaction.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT cik, {', '.join(RENAME_COLUMNS)} FROM security_master "  # noqa: S608 — constants
+            f"WHERE tenant_id = %s AND id = %s{' FOR UPDATE' if lock else ''}",
+            (tenant_id, security_id),
+        )
+        row = cur.fetchone()
+    return dict(row) if row else None
+
+
+def restore_ticker_identity(
+    conn: psycopg.Connection,
+    security_id: UUID,
+    values: dict,
+    *,
+    tenant_id: UUID = DEFAULT_TENANT_ID,
+) -> bool:
+    """Put back a PRIOR set of ``TICKER_IDENTITY_COLUMNS`` values VERBATIM — the exact-undo writer for the steward's
+    rename log (``repositories/company_list_repo.undo_rename``, migration 0227). Every column is written as given
+    (``KeyError`` before any write when one is missing): no normalization, because these are the values READ from
+    this very row before the rename being undone. ``recorded_at`` is stamped now, as every rename stamps it (the
+    newest row answers a ticker lookup; bookkeeping is never backdated). Same identity-mutable UPDATE as its
+    siblings. Returns whether a row was updated (fail-closed under a foreign tenant). The caller commits.
+    """
+    params = {c: values[c] for c in TICKER_IDENTITY_COLUMNS}
+    params.update(tenant=tenant_id, sid=security_id)
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE security_master SET ticker = %(ticker)s, name = %(name)s, exchange = %(exchange)s, "
+            "is_primary = %(is_primary)s, recorded_at = now() WHERE tenant_id = %(tenant)s AND id = %(sid)s",
+            params,
+        )
+        return _stamped(conn, security_id, cur.rowcount)
+
+
 def set_business_type(
     conn: psycopg.Connection,
     security_id: UUID,

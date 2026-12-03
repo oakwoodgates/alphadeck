@@ -1,24 +1,76 @@
-import type { AdminMasterConflictOut, AdminMasterRefreshOut } from "../api/hooks";
-import { changeText, holderEvidence, holderText, nextText, readingLabel, seenText } from "./conflictWords";
+import { useState } from "react";
+
+import {
+  useAcknowledgeConflict,
+  useApplyConflictRename,
+  useRevokeConflictAck,
+  useUndoConflictRename,
+  type AdminMasterConflictOut,
+  type AdminMasterRefreshOut,
+  type AdminTickerChangeOut,
+} from "../api/hooks";
+import { errText } from "../workbench/format";
+import {
+  ackText,
+  changeText,
+  holderEvidence,
+  holderText,
+  nextText,
+  readingLabel,
+  renameConfirmText,
+  renamedText,
+  seenText,
+} from "./conflictWords";
 import { Evidence, EvidenceScope, counted, evidenceSummary, useEvidenceAll } from "./fold";
 
 // S28 — the "Company list conflicts" card on Prices & splits (docs/DATA_SOURCES.md, "Company list and identity"): the changes
 // the weekly company-list refresh did NOT apply because another company holds the ticker, from the status read.
-// READ-ONLY: nothing here settles a conflict. A possible successor links to the Successor CIK Adopt on Price feed
-// repairs (above on this tab), which has its own exact Undo. Loud only for the rows touching a live basket (the
-// tab's owed count, #7 / WB#3); the rest sit in a quiet fold, open, never removed (WB#2).
+// A possible successor links to the Successor CIK Adopt on Price feed repairs (above on this tab). PR 2 adds the
+// steward's two actions on the rows, each with its inverse beside it (WB#1): Acknowledge ("seen, keep as is", a flag
+// that changes nothing in the company list) ⇄ Revoke, and Apply rename (the refresh's own rename, only where the
+// holder is a row whose CIK SEC no longer lists; a confirm step first, invariant 10) ⇄ Undo. Loud only for the OWED
+// rows (touching a live basket, neither acknowledged nor renamed: the tab's count, #7 / WB#3); the rest sit in a
+// quiet fold, acted-on rows grayed, never removed (WB#2).
 
-/** The rows touching a live basket: what the card (and the tab) owe. */
+/** The owed rows (touching a live basket, not acknowledged, not renamed): what the card (and the tab) owe. */
 export const conflictsOwed = (refresh: AdminMasterRefreshOut | null | undefined): number =>
-  (refresh?.conflicts ?? []).filter((c) => c.touches_basket).length;
+  (refresh?.conflicts ?? []).filter((c) => c.owed).length;
 
-function ConflictRow({ c }: { c: AdminMasterConflictOut }) {
+type Actions = {
+  busy: boolean;
+  acknowledge: (key: string, reason: string) => void;
+  revoke: (ackId: string) => void;
+  rename: (key: string) => void;
+  undo: (changeId: string) => void;
+};
+
+function RenameUndo({ r, act }: { r: AdminTickerChangeOut; act: Actions }) {
+  return (
+    <>
+      <button
+        type="button"
+        className="adm-minibtn"
+        disabled={act.busy || !r.undoable}
+        onClick={() => act.undo(r.id)}
+        data-testid="adm-conflict-undo-rename"
+      >
+        Undo rename
+      </button>
+      {!r.undoable && <span className="adm-sub"> the row changed since; undo unavailable</span>}
+    </>
+  );
+}
+
+function ConflictRow({ c, act }: { c: AdminMasterConflictOut; act: Actions }) {
+  const [reason, setReason] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const { head, what } = changeText(c);
   const holders = c.holders ?? [];
   const seen = seenText(c);
   const successor = c.reading === "possible_successor" && c.successor?.state === "recommended";
+  const acted = c.acknowledgment != null || c.renamed != null;
   return (
-    <li data-testid="adm-conflict-row">
+    <li data-testid="adm-conflict-row" className={acted ? "adm-grayed" : undefined}>
       <div>
         <span className={`adm-reading${c.reading === "possible_successor" ? " r-successor" : ""}`}>
           {readingLabel(c)}
@@ -40,29 +92,118 @@ function ConflictRow({ c }: { c: AdminMasterConflictOut }) {
         )}
         {c.detail && <div className="adm-sub">the refresh&apos;s record: {c.detail}</div>}
       </Evidence>
+      {c.acknowledgment && (
+        <div className="adm-repair-act" data-testid="adm-conflict-acked">
+          <span className="adm-sub">{ackText(c.acknowledgment)}</span>
+          <button
+            type="button"
+            className="adm-minibtn"
+            disabled={act.busy}
+            onClick={() => act.revoke(c.acknowledgment!.id)}
+          >
+            Revoke
+          </button>
+        </div>
+      )}
+      {c.renamed && (
+        <div className="adm-repair-act" data-testid="adm-conflict-renamed">
+          <span className="adm-sub">{renamedText(c.renamed)}; this conflict clears at the next refresh</span>
+          <RenameUndo r={c.renamed} act={act} />
+        </div>
+      )}
       <div className="adm-repair-act">
         {successor && (
           <a className="adm-link" href="#adm-price-repairs" data-testid="adm-conflict-successor-link">
             Adopt CIK {c.cik} on Price feed repairs › Successor CIK
           </a>
         )}
-        <span className="adm-sub">{nextText(c)}</span>
-        {c.moved_since && (
+        {!acted && <span className="adm-sub">{nextText(c)}</span>}
+        {c.moved_since && !c.renamed && (
           <span className="adm-sub" data-testid="adm-conflict-moved">
             · the company list moved since this refresh; the next refresh checks again
           </span>
         )}
       </div>
+      {c.rename_offer && !confirming && (
+        <div className="adm-repair-act">
+          <button
+            type="button"
+            className="adm-minibtn"
+            disabled={act.busy}
+            onClick={() => setConfirming(true)}
+            data-testid="adm-conflict-rename"
+          >
+            Apply rename {c.old_ticker} → {c.ticker}…
+          </button>
+        </div>
+      )}
+      {c.rename_offer && confirming && (
+        <div className="adm-repair-act" data-testid="adm-conflict-rename-confirm">
+          <span className="adm-sub">{renameConfirmText(c)}</span>
+          <button
+            type="button"
+            className="adm-minibtn"
+            disabled={act.busy}
+            onClick={() => {
+              act.rename(c.key);
+              setConfirming(false);
+            }}
+          >
+            Confirm rename
+          </button>
+          <button type="button" className="adm-minibtn" disabled={act.busy} onClick={() => setConfirming(false)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {c.owed && (
+        <div className="adm-repair-act">
+          <input
+            className="adm-input adm-input-sm"
+            type="text"
+            aria-label={`reason to keep the ${c.ticker} conflict as it is`}
+            placeholder="why keep it as it is (required)"
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            disabled={act.busy}
+          />
+          <button
+            type="button"
+            className="adm-minibtn"
+            disabled={act.busy || !reason.trim()}
+            onClick={() => act.acknowledge(c.key, reason)}
+            data-testid="adm-conflict-ack"
+          >
+            Acknowledge — keep as is
+          </button>
+        </div>
+      )}
     </li>
   );
 }
 
 export function CompanyListConflicts({ refresh }: { refresh: AdminMasterRefreshOut }) {
+  const ack = useAcknowledgeConflict();
+  const revoke = useRevokeConflictAck();
+  const rename = useApplyConflictRename();
+  const undo = useUndoConflictRename();
   const rows = refresh.conflicts ?? [];
+  // a standing rename whose conflict left the list (the next refresh cleared it) keeps its Undo here (WB#1)
+  const onRow = new Set(rows.map((c) => c.renamed?.id).filter(Boolean));
+  const renames = (refresh.renames ?? []).filter((r) => !onRow.has(r.id));
   const evidence = useEvidenceAll(rows.length > 0);
-  if (rows.length === 0) return null;
-  const loud = rows.filter((c) => c.touches_basket);
-  const quiet = rows.filter((c) => !c.touches_basket);
+  if (rows.length === 0 && renames.length === 0) return null;
+  const loud = rows.filter((c) => c.owed);
+  const quiet = rows.filter((c) => !c.owed);
+  const act: Actions = {
+    busy: ack.isPending || revoke.isPending || rename.isPending || undo.isPending,
+    acknowledge: (key, reason) => ack.mutate({ key, reason }),
+    revoke: (ackId) => revoke.mutate({ ackId }),
+    rename: (key) => rename.mutate({ key }),
+    undo: (changeId) => undo.mutate({ changeId }),
+  };
+  const failed = [ack, revoke, rename, undo].find((m) => m.isError);
 
   return (
     <EvidenceScope value={evidence.cmd}>
@@ -71,16 +212,19 @@ export function CompanyListConflicts({ refresh }: { refresh: AdminMasterRefreshO
           Company list conflicts
           {loud.length > 0 ? (
             <span className="adm-loud" data-testid="adm-conflicts-owed-count">
-              {loud.length} touch{loud.length === 1 ? "es" : ""} a live basket
+              {loud.length} owed: touch{loud.length === 1 ? "es" : ""} a live basket
             </span>
           ) : null}
-          {evidence.toggle}
+          {rows.length > 0 && evidence.toggle}
         </div>
-        <div className="adm-line adm-quiet">
-          The refresh of {refresh.refreshed_on ?? "its last finished run"} left <b>{rows.length}</b> change
-          {rows.length === 1 ? "" : "s"} unapplied: SEC&apos;s file gives a ticker to a company while another
-          company&apos;s row already holds it. Nothing here changed the company list.
-        </div>
+        {rows.length > 0 && (
+          <div className="adm-line adm-quiet">
+            The refresh of {refresh.refreshed_on ?? "its last finished run"} left <b>{rows.length}</b> change
+            {rows.length === 1 ? "" : "s"} unapplied: SEC&apos;s file gives a ticker to a company while another
+            company&apos;s row already holds it. An acknowledgment changes nothing in the company list; a rename
+            applies the refresh&apos;s own change, with an exact Undo.
+          </div>
+        )}
         {refresh.conflicts_from && (
           <div className="adm-line adm-loud" data-testid="adm-conflicts-from">
             The newest refresh failed; these are from the last finished one ({refresh.conflicts_from}).
@@ -90,11 +234,11 @@ export function CompanyListConflicts({ refresh }: { refresh: AdminMasterRefreshO
         {loud.length > 0 && (
           <div className="adm-stale" data-testid="adm-conflicts-loud">
             <div className="adm-line">
-              <b>{loud.length}</b> touch{loud.length === 1 ? "es" : ""} a live basket
+              <b>{loud.length}</b> touch{loud.length === 1 ? "es" : ""} a live basket, not acknowledged
             </div>
             <ul className="adm-repairs adm-divided">
               {loud.map((c) => (
-                <ConflictRow key={`${c.kind}-${c.cik}-${c.ticker}`} c={c} />
+                <ConflictRow key={c.key || `${c.kind}-${c.cik}-${c.ticker}`} c={c} act={act} />
               ))}
             </ul>
           </div>
@@ -103,11 +247,26 @@ export function CompanyListConflicts({ refresh }: { refresh: AdminMasterRefreshO
         {quiet.length > 0 && (
           <details className="adm-stale adm-quietlist" data-testid="adm-conflicts-quiet">
             <summary>
-              <b>{quiet.length}</b> touch{quiet.length === 1 ? "es" : ""} no live basket
+              <b>{quiet.length}</b> owed by nobody: touching no live basket, acknowledged or renamed
             </summary>
             <ul className="adm-repairs adm-divided adm-quietrows">
               {quiet.map((c) => (
-                <ConflictRow key={`${c.kind}-${c.cik}-${c.ticker}`} c={c} />
+                <ConflictRow key={c.key || `${c.kind}-${c.cik}-${c.ticker}`} c={c} act={act} />
+              ))}
+            </ul>
+          </details>
+        )}
+
+        {renames.length > 0 && (
+          <details className="adm-quietlist" data-testid="adm-conflict-renames">
+            <summary className="adm-line adm-quiet">
+              {renames.length} steward rename{renames.length === 1 ? "" : "s"} in force (the conflict cleared)
+            </summary>
+            <ul className="adm-problems adm-quietrows">
+              {renames.map((r) => (
+                <li key={r.id}>
+                  {renamedText(r)} <RenameUndo r={r} act={act} />
+                </li>
               ))}
             </ul>
           </details>
@@ -118,10 +277,13 @@ export function CompanyListConflicts({ refresh }: { refresh: AdminMasterRefreshO
             The rows now could not be read ({refresh.conflicts_error}); each row shows what the refresh recorded.
           </div>
         )}
-        <div className="adm-sub">
-          Each row is the refresh&apos;s own record; the cards, tickers and tapes are read now. A row clears when a
-          refresh no longer finds it.
-        </div>
+        {failed && <div className="adm-err">{errText(failed.error)}</div>}
+        {rows.length > 0 && (
+          <div className="adm-sub">
+            Each row is the refresh&apos;s own record; the cards, tickers, tapes and your actions are read now. A
+            row clears when a refresh no longer finds it.
+          </div>
+        )}
       </section>
     </EvidenceScope>
   );

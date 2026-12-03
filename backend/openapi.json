@@ -5019,6 +5019,178 @@
         }
       }
     },
+    "/admin/company-list/conflicts/acknowledge": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Acknowledge Conflict",
+        "description": "ACKNOWLEDGE one company-list conflict: \"seen, keep as is\", with the steward's reason. A flag, never a fix:\nnothing is written to the company list. The conflict stops counting as owed and moves to the card's quiet fold,\nstill listed with Revoke. Idempotent: an active acknowledgment of the key comes back as it is. **409** the newest\nfinished refresh has no conflict with this key (it changed or cleared), or the conflict is not owed (it touches\nno live basket, or the steward renamed it).",
+        "operationId": "acknowledge_conflict_admin_company_list_conflicts_acknowledge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminConflictAckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminConflictAckOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/company-list/conflicts/acks/{ack_id}/revoke": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Revoke Conflict Acknowledgment",
+        "description": "REVOKE an acknowledgment: append the inverse row. The conflict, while it stands and touches a live basket,\nis owed and loud again. **404** no acknowledgment with that id, **409** already revoked.",
+        "operationId": "revoke_conflict_acknowledgment_admin_company_list_conflicts_acks__ack_id__revoke_post",
+        "parameters": [
+          {
+            "name": "ack_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ack Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminConflictAckOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/company-list/conflicts/rename": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Apply Conflict Rename",
+        "description": "APPLY the refresh's own unapplied rename: our row moves from its old ticker to the one SEC's file gives its\nCIK, through the refresh's own writers (the ticker history row, and the price pin to the old ticker when the row\nhas stored bars and no price symbol). Offered only where every holder of the ticker is a row whose CIK SEC's\nfile no longer lists, none sits in a live basket or carries a live tape, and nothing moved since the refresh.\nThe holder row is not written. ``POST .../renames/{id}/undo`` reverses it exactly. **409** the conflict changed\nor cleared, the rename is not offered for it (the reason is the message), a refresh is running, or the rows\nmoved; **404** our row is gone.",
+        "operationId": "apply_conflict_rename_admin_company_list_conflicts_rename_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminConflictRenameIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTickerChangeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/company-list/conflicts/renames/{change_id}/undo": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Undo Conflict Rename",
+        "description": "UNDO a steward rename: the price pin it made is undone through the repair log, the row's prior ticker, name,\nexchange and primary flag come back exactly, and an undo row names the rename. **404** unknown rename, **409**\nalready undone, a later rename or price change stands (undo that first), a refresh is running, or the row\nchanged since.",
+        "operationId": "undo_conflict_rename_admin_company_list_conflicts_renames__change_id__undo_post",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Change Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTickerChangeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/insider-amendments": {
       "get": {
         "tags": [
@@ -11973,6 +12145,91 @@
         "title": "AdminCikChangeOut",
         "description": "One operator successor-CIK re-point (``security_cik_change``, migration 0049): an ``adopt`` or the\n``undo`` of one. ``prior_cik`` / ``new_cik`` and ``prior_name`` / ``new_name`` are the headline values;\nthe row also stores every touched identity column's prior + new value \u2014 what makes the undo exact.\n``basis`` names the author (``operator:adopt-cik`` / ``operator:undo``). ``undoable`` (a standing adopt\nonly) = the master still holds this change's new values; ``current_cik`` is the master's CIK now."
       },
+      "AdminConflictAckIn": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Key"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "reason"
+        ],
+        "title": "AdminConflictAckIn",
+        "description": "Acknowledge one conflict: its ``key`` as the status read gave it, and the steward's reason (required)."
+      },
+      "AdminConflictAckOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "acknowledge",
+              "revoke"
+            ],
+            "title": "Action",
+            "default": "acknowledge"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "revokes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revokes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "key",
+          "ticker",
+          "reason",
+          "actor",
+          "created_at"
+        ],
+        "title": "AdminConflictAckOut",
+        "description": "The steward's acknowledgment of one company-list conflict (\"seen, keep as is\"): a flag, never a fix (it\nwrites nothing to the company list). ``action`` is ``acknowledge`` or, on a revoke's answer, ``revoke``;\n``actor`` is the steward's email."
+      },
       "AdminConflictHolderOut": {
         "properties": {
           "cik": {
@@ -12081,6 +12338,22 @@
         ],
         "title": "AdminConflictHolderOut",
         "description": "One company already holding the ticker a company-list change wanted: a master row of another CIK, or\n(``security_id`` null) another CIK in SEC's own file. ``listed_in_file`` / ``lists_ticker`` are what SEC's\nfile said on that run (is the CIK in it; does it list this ticker under that CIK too), ``null`` for a run\nwritten before they were recorded. ``cards`` (live cards holding the row), ``current_ticker``,\n``current_cik`` and ``last_bar`` are read now."
+      },
+      "AdminConflictRenameIn": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "title": "AdminConflictRenameIn",
+        "description": "Apply one conflict's unapplied rename: its ``key`` as the status read gave it (a stale key is a 409)."
       },
       "AdminConflictSuccessorOut": {
         "properties": {
@@ -14444,6 +14717,41 @@
                 "type": "null"
               }
             ]
+          },
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "default": ""
+          },
+          "owed": {
+            "type": "boolean",
+            "title": "Owed",
+            "default": false
+          },
+          "acknowledgment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminConflictAckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "renamed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminTickerChangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rename_offer": {
+            "type": "boolean",
+            "title": "Rename Offer",
+            "default": false
           }
         },
         "type": "object",
@@ -14453,7 +14761,7 @@
           "ticker"
         ],
         "title": "AdminMasterConflictOut",
-        "description": "One change the company-list refresh did NOT apply because another company holds the ticker\n(``securities/master_refresh.py`` rule 4). ``kind``, ``cik``, ``ticker``, ``old_ticker``, ``security_id``,\n``name``, ``holders`` and ``detail`` are the run's own record; ``first_seen`` / ``refreshes_seen`` count the\nfinished runs it has stood through (``null`` for a run written before they were stamped).\n\n``reading`` is a deterministic label from exact identifiers, for display only (never a verdict), first match\nwins: ``possible_successor`` (the successor scan names this CIK for a holder), ``holder_renamed_away`` (the\nsame run renamed every holder row off the ticker: clears at the next refresh), ``listed_twice`` (SEC's file\nlists the ticker under a holder's CIK too), ``held_by_basket_row`` (a holder sits in a live basket),\n``held_by_delisted_row`` (every holder's CIK is out of SEC's file), else ``held``.\n\n``touches_basket`` is true when this CIK's rows or a holder sit in a live basket now (the panel's owed rows);\n``cards`` counts this CIK's live cards. ``current_ticker`` / ``last_bar`` are the run's row (a rename's) now;\n``moved_since`` is true when that row or a holder no longer holds the ticker the run saw (the next refresh\nre-checks)."
+        "description": "One change the company-list refresh did NOT apply because another company holds the ticker\n(``securities/master_refresh.py`` rule 4). ``kind``, ``cik``, ``ticker``, ``old_ticker``, ``security_id``,\n``name``, ``holders`` and ``detail`` are the run's own record; ``first_seen`` / ``refreshes_seen`` count the\nfinished runs it has stood through (``null`` for a run written before they were stamped).\n\n``reading`` is a deterministic label from exact identifiers, for display only (never a verdict), first match\nwins: ``possible_successor`` (the successor scan names this CIK for a holder), ``holder_renamed_away`` (the\nsame run renamed every holder row off the ticker: clears at the next refresh), ``listed_twice`` (SEC's file\nlists the ticker under a holder's CIK too), ``held_by_basket_row`` (a holder sits in a live basket),\n``held_by_delisted_row`` (every holder's CIK is out of SEC's file), else ``held``.\n\n``touches_basket`` is true when this CIK's rows or a holder sit in a live basket now; ``cards`` counts this\nCIK's live cards. ``current_ticker`` / ``last_bar`` are the run's row (a rename's) now; ``moved_since`` is true\nwhen that row or a holder no longer holds the ticker the run saw (the next refresh re-checks).\n\nThe steward's actions (S28 PR 2): ``key`` names this conflict exactly (``ack_key``: kind, CIK, tickers, our row\nand every holder), what an acknowledgment or a rename posts back. ``acknowledgment`` is the active one for this\nkey; ``renamed`` the standing steward rename of our row onto this ticker. ``owed`` = touches a live basket and\nneither is set: the panel's loud rows and the tab's count. ``rename_offer`` = the steward may apply the\nrefresh's own rename here: a rename read ``held_by_delisted_row`` whose rows have not moved, read with the\noverlay, and whose holders have no live tape of their own (a bar within ``tape_stale_days``)."
       },
       "AdminMasterRefreshOut": {
         "properties": {
@@ -14513,6 +14821,14 @@
               }
             ],
             "title": "Conflicts Error"
+          },
+          "renames": {
+            "items": {
+              "$ref": "#/components/schemas/AdminTickerChangeOut"
+            },
+            "type": "array",
+            "title": "Renames",
+            "default": []
           }
         },
         "type": "object",
@@ -14521,7 +14837,7 @@
           "ran_at"
         ],
         "title": "AdminMasterRefreshOut",
-        "description": "The weekly company-list refresh (``python -m pipeline.populate_master --live --apply``), as ONE\nplain-English line from its newest APPLIED run artifact (``data/master_runs``) \u2014 e.g. \"Company list \u00b7\nrefreshed Oct 25 \u00b7 298 new \u00b7 23 renames \u00b7 0 conflicts\". Backend-authored copy (the FE renders, never\ncomposes). ``attention`` is true only when the run left a CONFLICT (a ticker another company holds \u2014 not\napplied) or failed: the one case worth a louder line.\n\n``conflicts`` lists those unapplied changes, from the newest FINISHED run (``refreshed_on``); when the newest\nrun failed, ``conflicts_from`` names the finished run they come from. Read-only: nothing here settles one.\n``conflicts_error`` says why the live overlay (the current rows, baskets, tapes and the successor scan) could\nnot be read; the rows then carry what the run recorded alone."
+        "description": "The weekly company-list refresh (``python -m pipeline.populate_master --live --apply``), as ONE\nplain-English line from its newest APPLIED run artifact (``data/master_runs``) \u2014 e.g. \"Company list \u00b7\nrefreshed Oct 25 \u00b7 298 new \u00b7 23 renames \u00b7 0 conflicts\". Backend-authored copy (the FE renders, never\ncomposes). ``attention`` is true only when the run left a CONFLICT (a ticker another company holds \u2014 not\napplied) or failed: the one case worth a louder line.\n\n``conflicts`` lists those unapplied changes, from the newest FINISHED run (``refreshed_on``); when the newest\nrun failed, ``conflicts_from`` names the finished run they come from. ``conflicts_error`` says why the live\noverlay (the current rows, baskets, tapes, the successor scan and the steward's actions) could not be read; the\nrows then carry what the run recorded alone. ``renames`` lists the steward's standing renames, each with its\nUndo (it stays after its conflict clears). ``attention`` is true while an OWED conflict stands (touching a live\nbasket, neither acknowledged nor renamed) or when the newest run failed."
       },
       "AdminMissingCloseOut": {
         "properties": {
@@ -18957,6 +19273,89 @@
         ],
         "title": "AdminThesisRefOut",
         "description": "A thesis holding a name (``id`` + ``name``) \u2014 where the operator goes to remove it from the basket."
+      },
+      "AdminTickerChangeOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "rename",
+              "undo"
+            ],
+            "title": "Action",
+            "default": "rename"
+          },
+          "old_ticker": {
+            "type": "string",
+            "title": "Old Ticker"
+          },
+          "new_ticker": {
+            "type": "string",
+            "title": "New Ticker"
+          },
+          "cik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cik"
+          },
+          "pinned": {
+            "type": "boolean",
+            "title": "Pinned",
+            "default": false
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "current_ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Ticker"
+          },
+          "undoable": {
+            "type": "boolean",
+            "title": "Undoable",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "security_id",
+          "old_ticker",
+          "new_ticker",
+          "actor",
+          "created_at"
+        ],
+        "title": "AdminTickerChangeOut",
+        "description": "One steward rename of a company-list conflict (``security_ticker_change``): our row moved from\n``old_ticker`` to ``new_ticker``, the ticker SEC's file gives its CIK, through the refresh's own writers.\n``pinned`` = the rename pinned the price leg to the old ticker (stored bars, no price symbol), as every refresh\nrename does. ``current_ticker`` is the row now; ``undoable`` = the row still holds the rename's values, so its\nUndo is exact. On an undo's answer ``action`` is ``undo``."
       },
       "AdminTotalsOut": {
         "properties": {

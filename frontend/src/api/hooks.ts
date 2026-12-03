@@ -1767,10 +1767,13 @@ export type AdminLateOnlyNightOut = components["schemas"]["AdminLateOnlyNightOut
 export type AdminMissingClosesOut = components["schemas"]["AdminMissingClosesOut"];
 export type AdminMissingCloseOut = components["schemas"]["AdminMissingCloseOut"];
 export type AdminArrivedCloseOut = components["schemas"]["AdminArrivedCloseOut"];
-// S28 — the company-list refresh's line and the conflicts it left unapplied (read-only)
+// S28 — the company-list refresh's line and the conflicts it left unapplied
 export type AdminMasterRefreshOut = components["schemas"]["AdminMasterRefreshOut"];
 export type AdminMasterConflictOut = components["schemas"]["AdminMasterConflictOut"];
 export type AdminConflictHolderOut = components["schemas"]["AdminConflictHolderOut"];
+// S28 PR 2 — the steward's acknowledgment of a conflict and the steward's rename (each with its inverse)
+export type AdminConflictAckOut = components["schemas"]["AdminConflictAckOut"];
+export type AdminTickerChangeOut = components["schemas"]["AdminTickerChangeOut"];
 export type AdminRunsOut = components["schemas"]["AdminRunsOut"];
 export type AdminRunJobRef = components["schemas"]["AdminRunJobRef"];
 export type AdminRunJobStatus = components["schemas"]["AdminRunJobStatus"];
@@ -1928,6 +1931,51 @@ export function useRevokeAcknowledgment() {
   return useAdminRepair(async (vars: { ackId: string }) => {
     const { data, error } = await api.POST("/admin/price-feed/acks/{ack_id}/revoke", {
       params: { path: { ack_id: vars.ackId } },
+    });
+    if (error) throw error;
+    return data;
+  });
+}
+
+// --- Company list conflicts (S28 PR 2): the steward's actions on the card's rows, each by the conflict's key ---
+// ACKNOWLEDGE a conflict ("seen, keep as is", a reason required): a flag, never a fix; Revoke undoes it.
+export function useAcknowledgeConflict() {
+  return useAdminRepair(async (vars: { key: string; reason: string }) => {
+    const { data, error } = await api.POST("/admin/company-list/conflicts/acknowledge", {
+      body: { key: vars.key, reason: vars.reason.trim() },
+    });
+    if (error) throw error;
+    return data;
+  });
+}
+
+// REVOKE a conflict's acknowledgment: it counts as owed again while it touches a live basket.
+export function useRevokeConflictAck() {
+  return useAdminRepair(async (vars: { ackId: string }) => {
+    const { data, error } = await api.POST("/admin/company-list/conflicts/acks/{ack_id}/revoke", {
+      params: { path: { ack_id: vars.ackId } },
+    });
+    if (error) throw error;
+    return data;
+  });
+}
+
+// APPLY the refresh's own unapplied rename (only where the card offers it; the steward confirms first).
+export function useApplyConflictRename() {
+  return useAdminRepair(async (vars: { key: string }) => {
+    const { data, error } = await api.POST("/admin/company-list/conflicts/rename", {
+      body: { key: vars.key },
+    });
+    if (error) throw error;
+    return data;
+  });
+}
+
+// UNDO a steward rename: the row's prior ticker, name, exchange, flag and price symbol come back exactly.
+export function useUndoConflictRename() {
+  return useAdminRepair(async (vars: { changeId: string }) => {
+    const { data, error } = await api.POST("/admin/company-list/conflicts/renames/{change_id}/undo", {
+      params: { path: { change_id: vars.changeId } },
     });
     if (error) throw error;
     return data;
