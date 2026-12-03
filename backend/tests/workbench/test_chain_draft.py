@@ -14,7 +14,9 @@ import pytest
 
 from db.session import DEFAULT_TENANT_ID
 from ingest.edgar.fulltext import Filer
+from securities import master
 from workbench.chain_draft import (
+    _CANDIDATE_LIMIT,
     PlacementStatus,
     ProposedPlacement,
     ProposedSegment,
@@ -24,13 +26,13 @@ from workbench.chain_draft import (
 from workbench.discovery import DiscoveredUniverse
 
 
-def _insert(db, ticker, *, name=None, cik=None) -> uuid.UUID:
+def _insert(db, ticker, *, name=None, cik=None, exchange=None) -> uuid.UUID:
     sid = uuid.uuid4()
     with db.cursor() as cur:
         cur.execute(
-            "INSERT INTO security_master (id, tenant_id, ticker, name, cik, valid_from) "
-            "VALUES (%s, %s, %s, %s, %s, %s)",
-            (sid, DEFAULT_TENANT_ID, ticker, name, cik, date(2026, 1, 1)),
+            "INSERT INTO security_master (id, tenant_id, ticker, name, cik, exchange, valid_from) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (sid, DEFAULT_TENANT_ID, ticker, name, cik, exchange, date(2026, 1, 1)),
         )
     db.commit()
     return sid
@@ -182,6 +184,64 @@ def test_pick_list_exact_rows_then_ranked_net(db):
     assert p.status is PlacementStatus.AMBIGUOUS
     assert [c.ticker for c in p.candidates] == ["LAKE", "LAKEW", "BLKC", "ALKX"]
     assert [c.security_id for c in p.candidates[:2]] == [lake, lakew]
+    # no CIK on the exact rows: not known to be one company, so no label and no note (S32)
+    assert all(c.kind is None for c in p.candidates) and p.pick_note is None
+
+
+def _pre_s32_candidate_ids(db, name: str) -> list[uuid.UUID]:
+    """The pick list's membership as the resolver built it before S32: every exact-name row, then the ranked
+    substring net (cap ``_CANDIDATE_LIMIT``), deduped. S32 may only reorder this list."""
+    exact = master.exact_name_matches(db, name, tenant_id=DEFAULT_TENANT_ID)
+    net = master.search(db, name, tenant_id=DEFAULT_TENANT_ID, limit=_CANDIDATE_LIMIT, ranked=True)
+    ids = {c.id for c in exact}
+    return [c.id for c in exact] + [c.id for c in net if c.id not in ids]
+
+
+def test_one_company_lines_stay_ambiguous_with_the_common_first_and_the_same_candidates(db):
+    """S32: a proposed name with no ticker that matches the common, the preferred and the warrants of ONE company
+    (XHBR, XHBR-PB and XHBR-WS share its exact name). It STAYS AMBIGUOUS with no security_id
+    (#10 / #11: the person still clicks); the common is listed first and every line is labeled; and the candidate
+    set is exactly the pre-S32 one, only reordered (#9: membership and the pick cap are untouched).
+    """
+    name = "Harborline Shipping Inc."
+    cik = "0001990001"
+    pref = _insert(db, "XHBR-PB", name=name, cik=cik, exchange="NYSE")
+    warr = _insert(db, "XHBR-WS", name=name, cik=cik, exchange="NYSE")
+    common = _insert(db, "XHBR", name=name, cik=cik, exchange="NYSE")
+    other_co = _insert(db, "XHBH", name="Harborline Shipping Inc. Holdings", cik="0001990014")
+    before = _pre_s32_candidate_ids(db, name)
+
+    chain = resolve_placements(
+        db, [_seg(ProposedPlacement(name=name))], tenant_id=DEFAULT_TENANT_ID
+    )
+    (p,) = chain.placements
+    assert p.status is PlacementStatus.AMBIGUOUS and p.security_id is None
+    after = [c.security_id for c in p.candidates]
+    assert sorted(after) == sorted(before) and len(after) == len(before)  # same set, same size
+    assert after == [common, pref, warr, other_co]
+    assert [c.kind for c in p.candidates] == ["common", "preferred", "warrant", None]
+    assert p.pick_note is not None and cik in p.pick_note
+
+
+def test_tracking_stocks_stay_ambiguous_and_none_is_called_common(db):
+    """S32: tracking stocks (plain tickers, one CIK, one exact name). Still AMBIGUOUS, the candidate set is
+    unchanged, no line is labeled common, and the order is the plain ticker order (no tracker favored).
+    """
+    name = "Tracker Media Corp"
+    cik = "0001990006"
+    for t in ("TRKA", "TRKB", "TRKC", "TRMA", "TRMK"):
+        _insert(db, t, name=name, cik=cik, exchange="Nasdaq")
+    before = _pre_s32_candidate_ids(db, name)
+
+    chain = resolve_placements(
+        db, [_seg(ProposedPlacement(name=name))], tenant_id=DEFAULT_TENANT_ID
+    )
+    (p,) = chain.placements
+    assert p.status is PlacementStatus.AMBIGUOUS and p.security_id is None
+    assert [c.security_id for c in p.candidates] == before  # nothing moved: no common to lead
+    assert [c.ticker for c in p.candidates] == ["TRKA", "TRKB", "TRKC", "TRMA", "TRMK"]
+    assert {c.kind for c in p.candidates} == {"other"}
+    assert p.pick_note is not None and "none is listed first" in p.pick_note
 
 
 def test_absent_when_no_master_row(db):

@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 from domain.settings import get_settings
 from ingest import CacheMiss
@@ -42,25 +44,62 @@ _DEFAULT_CACHE = Path(__file__).resolve().parents[2] / "data" / "sec_cache"
 #                           liquidity case ever bites, the tiebreaker becomes volume.
 
 _MAJOR_EXCHANGES = {"Nasdaq", "NYSE", "CBOE"}
-_DERIV_SUFFIXES = {"W", "WS", "U", "UN", "R", "RT", "WT"}  # warrants / units / rights
+# the derivative suffixes, and what each one makes the line
+_DERIV_KIND = {
+    "W": "warrant",
+    "WS": "warrant",
+    "WT": "warrant",
+    "U": "unit",
+    "UN": "unit",
+    "R": "right",
+    "RT": "right",
+}
+_DERIV_SUFFIXES = set(_DERIV_KIND)
 _PREFERRED_RE = re.compile(r"-P[A-Z]*$")  # the SEC's preferred-line ticker form (ATH-PA, ICR-PA)
+# the SEC's share-class form: a single class letter after a dash or a dot (XMPL-A, XMPL-B, KLMN-B). P is the
+# preferred form above; W, U and R are left plain here (a derivative only beside its base, never a class)
+_CLASS_RE = re.compile(r"^[A-Z0-9]+[-.][A-OQSTVX-Z]$")
+
+# What a line's ticker FORM says it is: the SEC file's own conventions, nothing else (the file names no type).
+LineForm = Literal["preferred", "warrant", "unit", "right", "class", "plain"]
 
 
 def _strip(ticker: str) -> str:
     return ticker.replace("-", "").replace(".", "")
 
 
-def _class_rank(ticker: str, sibling_tickers: list[str]) -> int:
-    """0 common · 1 preferred · 2 derivative-of-a-sibling (suffix check is SIBLING-RELATIVE, so a plain
-    ticker that merely ends in W is never misread as a warrant unless its base actually exists)."""
+def line_form(ticker: str, sibling_tickers: Iterable[str]) -> LineForm:
+    """What the ticker FORM says a line is, among its CIK's other lines: ``preferred`` (the SEC's ``-P…`` form),
+    ``warrant`` / ``unit`` / ``right`` (a ticker that extends a SIBLING's ticker with a derivative suffix),
+    ``class`` (the SEC's dash-letter share-class form, XMPL-B), else ``plain``. The suffix check is
+    SIBLING-RELATIVE, so a plain ticker that merely ends in W is never read as a warrant unless its base actually
+    exists. ``plain`` is not "common": a Nasdaq-style class, a tracking stock, a foreign ordinary
+    and a plain-ticker preferred or note all read plain. The canonical-primary rank and the chain drafter's
+    pick-list labels (``workbench.pick_list``) read this one function."""
     if _PREFERRED_RE.search(ticker):
-        return 1
+        return "preferred"
     t = _strip(ticker)
     for sib in sibling_tickers:
         base = _strip(sib)
         if t != base and t.startswith(base) and t[len(base) :] in _DERIV_SUFFIXES:
-            return 2
-    return 0
+            return _DERIV_KIND[t[len(base) :]]  # type: ignore[return-value]
+    if _CLASS_RE.match(ticker):
+        return "class"
+    return "plain"
+
+
+def class_base(ticker: str) -> str | None:
+    """The ticker before a share-class letter (``KLMN`` for ``KLMN-B``), or ``None`` when ``ticker`` is not in the
+    class form."""
+    return ticker[:-2] if _CLASS_RE.match(ticker) else None
+
+
+def _class_rank(ticker: str, sibling_tickers: list[str]) -> int:
+    """0 common · 1 preferred · 2 derivative-of-a-sibling (``line_form``; a ``class`` line ranks as common)."""
+    form = line_form(ticker, sibling_tickers)
+    if form == "preferred":
+        return 1
+    return 0 if form in ("plain", "class") else 2
 
 
 def canonical_sort_key(

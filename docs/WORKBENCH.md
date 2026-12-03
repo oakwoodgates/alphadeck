@@ -60,7 +60,7 @@ after the other writes.
 | Placed | PLACED names | already in it (pick mode: from the pile) |
 | Recommended (pick mode) | new PLACED names held back | check to add |
 | To Review | VERIFY and tail-sweep names | check to add; the row moves up to Placed |
-| Couldn't resolve | AMBIGUOUS and ABSENT names | an explicit CIK pick for AMBIGUOUS; ABSENT is never placeable |
+| Couldn't resolve | AMBIGUOUS and ABSENT names | an explicit CIK pick for AMBIGUOUS (lines of one company come labeled, common first: [DISCOVERY](DISCOVERY.md) "The organizer and the reconciler"); ABSENT is never placeable |
 
 There is no "skip": a candidate is added or stays in the queue. A skip that removed the row was a silent loss.
 

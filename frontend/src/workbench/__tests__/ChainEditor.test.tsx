@@ -391,6 +391,52 @@ describe("ChainEditor — draft from narrative (S5 5c)", () => {
     expect(body.basket.find((m) => m.ticker === "LEU")).toMatchObject({ security_id: "s-leu" });
   });
 
+  it("one company's lines are labeled, the drafter's note replaces the redomicile note, and nothing is auto-picked (S32)", async () => {
+    const user = userEvent.setup();
+    const cik = "0001990001";
+    mockDraft(
+      draft(
+        [
+          {
+            name: "Harborline Shipping Inc.",
+            ticker: null,
+            prose: "",
+            segment: "fuel",
+            status: "ambiguous",
+            security_id: null,
+            pick_note:
+              "All 3 exact matches are lines of one company (CIK 0001990001); its common line is listed first. Pick the line the thesis means.",
+            candidates: [
+              { security_id: "s-xhbr", ticker: "XHBR", name: "Harborline Shipping Inc.", cik, kind: "common" },
+              { security_id: "s-xhbrpb", ticker: "XHBR-PB", name: "Harborline Shipping Inc.", cik, kind: "preferred" },
+              { security_id: "s-xhbrws", ticker: "XHBR-WS", name: "Harborline Shipping Inc.", cik, kind: "warrant" },
+            ],
+          },
+        ],
+        [{ label: "fuel", descriptor: null }],
+      ),
+    );
+    render(<ChainEditor asof="2026-06-08" thesis={flatThesis} onDone={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: /Draft from narrative/ }));
+    // still AMBIGUOUS: not placed until the person clicks a line
+    expect(screen.queryByLabelText("include XHBR")).not.toBeInTheDocument();
+    expect(await screen.findByText(/its common line is listed first/)).toBeInTheDocument();
+    expect(screen.queryByText(/redomicile/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /pick CIK for Harborline Shipping/ }));
+    const lines = within(screen.getByRole("list")).getAllByRole("button");
+    expect(lines.map((b) => b.textContent)).toEqual([
+      expect.stringMatching(/^XHBRcommon/),
+      expect.stringMatching(/^XHBR-PBpreferred/),
+      expect.stringMatching(/^XHBR-WSwarrant/),
+    ]);
+
+    await user.click(lines[1]); // the person picks the preferred: that exact line enters, not the common
+    expect(screen.getByLabelText("include XHBR-PB")).toBeInTheDocument();
+    expect(screen.queryByLabelText("include XHBR")).not.toBeInTheDocument();
+  });
+
   it("a VERIFY name is surfaced lower-confidence and enters the basket only by an explicit add", async () => {
     const user = userEvent.setup();
     h.mutate.mockImplementation((_b: unknown, opts?: { onSuccess?: () => void }) =>

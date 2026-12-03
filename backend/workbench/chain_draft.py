@@ -10,7 +10,9 @@ key, never an id. This module runs every proposed name through THIS tenant's sec
   and the exact name resolve to DIFFERENT rows) → the operator PICKS from the candidates (each shown with
   ticker + CIK so a homonym is disambiguated by sight). A lone substring match is **deliberately here, not
   PLACED** — a token overlap is the homonym-trap heuristic ("$48B Oklo Technologies"), and auto-place must
-  never rest on a judgment call.
+  never rest on a judgment call. When every exact-name match is a line of ONE company (its common, preferreds,
+  warrants, classes), the pick list puts the common first and labels each line, and the name STAYS AMBIGUOUS:
+  the operator still clicks (``workbench.pick_list``).
 - **ABSENT** — no master row → surfaced as "suggested, not in your universe", never guessed onto a ticker.
 
 It is **read-only** (it never ingests, never writes) and it sources **no number**: a PLACED name is still
@@ -39,6 +41,7 @@ from securities.business_type import resolve_business_type
 from securities.origin import resolve_origin
 from workbench.discovery import DiscoveredUniverse
 from workbench.enrichment import overlay_identity
+from workbench.pick_list import LineKind, order_one_company
 
 # WARNINGs propagate to uvicorn's root handler — visible in `docker compose logs` (#9: never strip silently).
 _log = logging.getLogger("alphadeck.workbench")
@@ -89,12 +92,19 @@ class PlacementStatus(StrEnum):
 
 
 class SecurityCandidate(DomainModel):
-    """A master row offered for the operator to pick (ticker + CIK shown so a homonym is disambiguated)."""
+    """A master row offered for the operator to pick (ticker + CIK shown so a homonym is disambiguated).
+
+    ``kind`` labels a line when the name's exact matches are all lines of ONE company (``workbench.pick_list``):
+    ``common``, ``share_class``, ``other`` (the data can't tell: a Nasdaq-style class, a tracking stock, a foreign
+    ordinary), ``preferred``, ``unit``, ``warrant`` or ``right``, read from the SEC ticker form. ``None`` = not a
+    one-company pick (no label). Display only: it orders and labels, never picks (INVARIANT #10 / #11).
+    """
 
     security_id: UUID
     ticker: str
     name: str | None = None
     cik: str | None = None
+    kind: LineKind | None = None
 
 
 class ResolvedPlacement(DomainModel):
@@ -143,6 +153,9 @@ class ResolvedPlacement(DomainModel):
     status: PlacementStatus
     security_id: UUID | None = None
     candidates: list[SecurityCandidate] = []
+    # One line when the exact matches are all lines of ONE company: why the first line is first, or why none is
+    # (share classes, or several plain lines the data can't tell apart). ``None`` otherwise. Display only.
+    pick_note: str | None = None
     matched_terms: list[str] = []
     discovery_source: Literal["edgar", "off_universe"] = "edgar"
     sector: str | None = None
@@ -190,8 +203,8 @@ class ResolvedChain(DomainModel):
     placements: list[ResolvedPlacement] = []
 
 
-def _candidate(s: Security) -> SecurityCandidate:
-    return SecurityCandidate(security_id=s.id, ticker=s.ticker, name=s.name, cik=s.cik)
+def _candidate(s: Security, kind: LineKind | None = None) -> SecurityCandidate:
+    return SecurityCandidate(security_id=s.id, ticker=s.ticker, name=s.name, cik=s.cik, kind=kind)
 
 
 def _conflict_candidates(
@@ -312,10 +325,14 @@ def _resolve_one(
 
     # The pick list when nothing resolves uniquely: every exact-name row first, then the RANKED substring net
     # (exact ticker, ticker prefix, name-word prefix, other substring), deduped. It orders, never decides — the
-    # operator picks; only the two exact signals above ever place a name.
+    # operator picks; only the two exact signals above ever place a name. When the exact rows are all lines of
+    # ONE company, ``order_one_company`` puts its common line first and labels each line (S32); it permutes the
+    # list, never adds, drops or cuts a row (#9).
     net = master.search(conn, name, tenant_id=tenant_id, limit=_CANDIDATE_LIMIT, ranked=True)
     exact_ids = {c.id for c in name_exact}
-    candidates = [*name_exact, *(c for c in net if c.id not in exact_ids)]
+    candidates, kinds, pick_note = order_one_company(
+        name_exact, [c for c in net if c.id not in exact_ids]
+    )
 
     # A ticker/name CONTRADICTION (both resolve, to DIFFERENT rows) is not a confident match — choosing one
     # would be a judgment call (we can't know which the model meant) — so it goes to the operator's pick,
@@ -342,7 +359,8 @@ def _resolve_one(
         return ResolvedPlacement(
             **base,
             status=PlacementStatus.AMBIGUOUS,
-            candidates=[_candidate(c) for c in candidates],
+            candidates=[_candidate(c, kinds.get(c.id)) for c in candidates],
+            pick_note=pick_note,
         )
     return ResolvedPlacement(**base, status=PlacementStatus.ABSENT)
 
