@@ -1,0 +1,40 @@
+/* This Week on the Record (docs/dashboards/record-week.md) — its own sheet, scoped under .rkw
+   (docs/DASHBOARDS.md rule 8). Look: trading set. Dense mono rows, a hairline between them, nothing bold but the
+   ticker. The sign tone only on a signed return. The one accent (--warm) marks an entry window closing for a live
+   arm; nothing else on the page wears a color. */
+
+.rkw { display: flex; flex-direction: column; gap: 4px; max-width: 1080px; }
+.rkw-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 4px; }
+.rkw-seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; }
+.rkw-seg button { font: inherit; font-size: 11px; color: var(--txt-3); background: transparent; border: 0; padding: 3px 10px; cursor: pointer; }
+.rkw-seg button + button { border-left: 1px solid var(--line-2); }
+.rkw-seg button:hover { color: var(--txt-2); }
+.rkw-seg button.on { color: var(--txt); background: var(--panel-2); }
+.rkw-work { font-family: var(--mono); font-size: 10.5px; color: var(--txt-3); }
+.rkw-quiet { font-size: 12px; color: var(--txt-3); padding: 4px 0; }
+
+.rkw-band { margin-top: 12px; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--txt-4); }
+.rkw-sec { display: flex; flex-direction: column; margin-top: 4px; }
+.rkw-h { margin: 0 0 2px; font-size: 10px; font-weight: 400; letter-spacing: 0.18em; text-transform: uppercase; color: var(--txt-3); display: flex; align-items: center; gap: 8px; }
+.rkw-h::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.rkw-ct { order: 1; font-family: var(--mono); letter-spacing: 0.02em; color: var(--txt-2); }
+.rkw-h::after { order: 2; }
+
+.rkw-row { display: grid; grid-template-columns: 64px minmax(90px, 180px) 56px minmax(0, 1fr) minmax(150px, auto); align-items: baseline; gap: 10px; width: 100%; text-align: left; font: inherit; font-family: var(--mono); font-size: 11.5px; color: var(--txt-2); background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 4px 2px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.rkw-row:hover { background: var(--panel); }
+.rkw-tk { font-weight: 700; color: var(--txt); }
+.rkw-th { color: var(--txt-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rkw-dt { color: var(--txt-3); }
+.rkw-what { color: var(--txt-2); }
+.rkw-mark { margin-left: 8px; font-size: 10px; color: var(--txt-4); }
+.rkw-ret { text-align: right; white-space: nowrap; }
+.rkw-ret .pos { color: color-mix(in srgb, var(--pos) 60%, var(--txt-3)); }
+.rkw-ret .neg { color: color-mix(in srgb, var(--neg) 60%, var(--txt-3)); }
+.rkw-lbl { margin-left: 8px; font-size: 10px; color: var(--txt-4); }
+.rkw-accent .rkw-dt, .rkw-accent .rkw-what { color: var(--warm); }
+
+@media (max-width: 720px) {
+  .rkw-sec { overflow-x: auto; }
+  .rkw-row { min-width: 640px; }
+  .rkw-tk { position: sticky; left: 0; background: var(--bg); }
+}
