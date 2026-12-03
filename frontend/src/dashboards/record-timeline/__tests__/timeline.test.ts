@@ -4,6 +4,7 @@ import {
   buildAxis,
   buildGroups,
   dayNum,
+  episodeTitle,
   effectiveRange,
   geometry,
   groupCounts,
@@ -208,5 +209,14 @@ describe("the effective range", () => {
     expect(effectiveRange("3", chips, eps, ASOF)).toBe("3");
     expect(effectiveRange("all", chips, eps, ASOF)).toBe("all");
     expect(effectiveRange("6", [], eps, ASOF)).toBe("6");
+  });
+});
+
+describe("the return of a single-bar episode", () => {
+  it("prints a dash, not a degenerate 0.0%, while only the arm-day bar exists", () => {
+    const e = ep({ exit_date: "2026-11-01", forward_return: 0 });
+    expect(episodeTitle(e)).toContain("awaiting forward bar: —");
+    expect(episodeTitle(e)).not.toContain("+0.0%");
+    expect(episodeTitle(ep({ exit_date: "2026-11-20", forward_return: 0.042 }))).toContain("running: +4.2%");
   });
 });

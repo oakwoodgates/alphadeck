@@ -3,6 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Drawer } from "../../components/Drawer";
 import { EpisodeScorecard } from "../../scoreboard/EpisodeScorecard";
 import { fmtReturn } from "../../scoreboard/rows";
+import { noForwardBar } from "../../scoreboard/scorecard";
 import { fmtDate } from "../../util/format";
 import { CompanyDrawer, type CompanyDrawerSelection } from "../CompanyDrawer";
 import { RecordStartNote } from "../RecordStartNote";
@@ -206,7 +207,7 @@ export default function RecordTimeline({ asof, onSelectThesis }: DashboardProps)
                             {fmtDate(e.arm_date)}
                             {e.censored_start && " · start unknown"}
                             {e.ingest_flagged && " · ingest flag"}
-                            {!notScored(e) && e.forward_return != null && !e.insufficient_prices && ` · ${fmtReturn(e.forward_return).text}`}
+                            {!notScored(e) && e.forward_return != null && !noForwardBar(e) && ` · ${fmtReturn(e.forward_return).text}`}
                           </span>
                         </button>
                         <div className="rtl-track" style={{ width: axis.width }}>

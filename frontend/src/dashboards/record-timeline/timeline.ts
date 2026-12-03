@@ -1,4 +1,5 @@
 import { closeReasonLine, fmtReturn, returnLabel } from "../../scoreboard/rows";
+import { noForwardBar } from "../../scoreboard/scorecard";
 import { fmtDay } from "../../components/valueWords";
 import type { TimelineEpisode, TimelineThesis } from "./useRecordTimeline";
 
@@ -226,7 +227,7 @@ export function episodeTitle(e: TimelineEpisode): string {
   lines.push(`armed ${fmtDay(e.arm_date)} → ${e.dearm_date ? fmtDay(e.dearm_date) : "still armed"}`);
   if (e.exit_by) lines.push(`scored window to ${fmtDay(e.exit_by)}`);
   if (e.arm_until) lines.push(`entry window to ${fmtDay(e.arm_until)}`);
-  const r = fmtReturn(e.insufficient_prices ? null : e.forward_return);
+  const r = fmtReturn(noForwardBar(e) ? null : e.forward_return);
   lines.push(`${returnLabel(e)}: ${r.text}`);
   lines.push(e.status === "open" ? "still armed at the record edge" : closeReasonLine(e.close_reason, e.dearm_detail));
   lines.push(`phase: ${phaseOf(e)}${isHolding(e) ? " · you took it, position running" : ""}`);
