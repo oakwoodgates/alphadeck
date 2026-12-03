@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">
+<path fill="none" stroke="#1e232c" d="M62 35L304 35M62 63L304 63M62 91L304 91M62 119L304 119M62 147L304 147"/>
+<path fill="none" stroke="#5a6470" stroke-width="3.5" stroke-linecap="round" d="M17.8 35h30.5M17.8 63h25.5M17.8 91h20.5M17.8 119h30.5M17.8 147h25.5"/>
+<path fill="#3c4450" d="M70 30h50v10h-50zM96 58h40v10h-40z"/>
+<path fill="#5a6470" d="M150 86h56v10h-56zM176 114h40v10h-40z"/>
+<path fill="#ff5733" d="M218 30h50v10h-50zM236 58h32v10h-32zM226 142h42v10h-42z"/>
+<path fill="#3c4450" d="M120 34h40v2h-40zM136 62h60v2h-60zM206 90h50v2h-50z"/>
+<path fill="none" stroke="#3c4450" stroke-width="2" stroke-dasharray="4 3" d="M268 35h30M268 63h30M268 147h30M216 119h40"/>
+<path fill="#9aa3b0" d="M170 26h1.5v18h-1.5zM244 54h1.5v18h-1.5zM190 82h1.5v18h-1.5zM256 138h1.5v18h-1.5z"/>
+<path fill="none" stroke="#9aa3b0" d="M268.5 18L268.5 168"/>
+<path fill="none" stroke="#2a313c" d="M62 176L304 176"/>
+<path fill="none" stroke="#3c4450" d="M62 176v4M102 176v4M142 176v4M182 176v4M222 176v4M262 176v4M302 176v4"/>
+</svg>

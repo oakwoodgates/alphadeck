@@ -64,6 +64,7 @@ const READS_RECORD = [
   "insider-tracker",
   "narrative-index",
   "record-lanes",
+  "record-timeline",
   "theme-leaderboard",
   "ticker-lookup",
   "trigger-log",
