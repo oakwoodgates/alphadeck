@@ -87,9 +87,9 @@ from domain.scopes import DATA_TENANT_ID, WORKSPACE_ANY
 from domain.security import Security
 from domain.settings import get_settings
 from ingest import CacheMiss
-from ingest.edgar.acceptance import cached_listings
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.extract import REVENUE_CONCEPTS, companyfacts_url
+from ingest.edgar.lineage_facts import lineage_listings, merge_companyfacts
 from ingest.fundamentals import (
     REVENUE_METRIC,
     PlannedVersion,
@@ -105,7 +105,7 @@ from ingest.fundamentals import (
 )
 from pipeline.run_lock import EXIT_ALREADY_RUNNING, PassAlreadyRunning, acquire_repair_lock
 from repositories import data_repair_repo, thesis_repo
-from securities import master
+from securities import cik_lineage, master
 
 _log = logging.getLogger("alphadeck.reingest_fundamentals")
 
@@ -241,6 +241,29 @@ def load_companyfacts(
         return None, FAILED, f"{type(e).__name__}: {e}"
 
 
+# One loaded document per CIK: ``load_companyfacts``'s ``(document, source, error)``.
+Loaded = tuple[dict[str, Any] | None, str, str | None]
+
+
+def lineage_document(cik: str, predecessors: Sequence[str], docs: dict[str, Loaded]) -> Loaded:
+    """S31 PR 2 — the document the nightly parses for a successor issuer: its own companyfacts merged with each
+    confirmed predecessor's (``ingest.edgar.lineage_facts.merge_companyfacts``, the nightly's own merge), from the
+    documents already loaded into ``docs``. A predecessor with a cached 404 adds nothing (the nightly's rule); one
+    not cached or failed makes the COMPANY unloadable here (``(None, source, error)``), because a plan from part
+    of the lineage could choose another revenue label than the nightly. With no predecessor: ``docs[cik]``.
+    """
+    doc, source, err = docs[cik]
+    if doc is None or not predecessors:
+        return doc, source, err
+    joined: list[tuple[str, dict[str, Any] | None]] = []
+    for p in predecessors:
+        pdoc, psource, perr = docs[p]
+        if pdoc is None and psource != KNOWN_404:
+            return None, psource, f"predecessor CIK {p}: {perr or psource}"
+        joined.append((p, pdoc))
+    return merge_companyfacts(doc, joined).doc, source, err
+
+
 def plan_company(
     sec: Security,
     doc: dict[str, Any],
@@ -306,12 +329,15 @@ def reingest_fundamentals(
     # cache-first whatever the age (an infinite TTL): this CLI never refreshes a cached document
     client = client or EdgarClient(allow_live=fetch, cache_ttl_s=math.inf)
     secs = active_securities(conn, thesis_id=thesis_id, tickers=tickers)
+    # S31 PR 2 — each successor issuer's confirmed predecessors: their documents join its own (the nightly's merge)
+    preds = cik_lineage.predecessor_ciks(conn, [s.id for s in secs if s.cik])
     conn.rollback()  # no transaction stays open across the document loads
 
-    docs: dict[str, tuple[dict[str, Any] | None, str, str | None]] = {}
+    docs: dict[str, Loaded] = {}
     for sec in secs:
-        if sec.cik and sec.cik not in docs:
-            docs[sec.cik] = load_companyfacts(client, sec.cik, fetch=fetch)
+        for c in (sec.cik, *preds.get(sec.id, ())) if sec.cik else ():
+            if c not in docs:
+                docs[c] = load_companyfacts(client, c, fetch=fetch)
 
     try:
         result.rows_before = _count_rows(conn)
@@ -321,7 +347,8 @@ def reingest_fundamentals(
                     CompanyPlan(sec.ticker, sec.id, sec.tenant_id, None, NO_CIK)
                 )
                 continue
-            doc, source, err = docs[sec.cik]
+            lineage = preds.get(sec.id, ())
+            doc, source, err = lineage_document(sec.cik, lineage, docs)
             if doc is None:
                 result.companies.append(
                     CompanyPlan(sec.ticker, sec.id, sec.tenant_id, sec.cik, source, error=err)
@@ -334,7 +361,7 @@ def reingest_fundamentals(
                     doc,
                     held,
                     source=source,
-                    listings=cached_listings(client.cache_dir, sec.cik),
+                    listings=lineage_listings(client.cache_dir, (sec.cik, *lineage)),
                     stored=stored_acceptance(conn, sec.id, sec.tenant_id),
                     cache_dir=client.cache_dir,
                 )

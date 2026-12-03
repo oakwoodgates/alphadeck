@@ -32,6 +32,10 @@ kinds (and the one quiet marker) from the monitors that already exist — it add
   insider_history_data_flag_repo.standing_for``, migration 0226): insider rows dated before its cutoff may hold
   other securities' trades. It describes OUR store, not the market, so every view reads it (a past as-of is where
   it matters most); it never feeds a call.
+- ``predecessor_share_basis`` — ``pipeline.predecessor_basis.read_bases`` over the EDGAR cache on disk (the
+  current CIK's and each confirmed predecessor's cached companyfacts; no request), on the LIVE view only: the same
+  pure judge the fundamentals ingest applies (``ingest.edgar.lineage_facts.share_basis``), so the flag says exactly
+  which predecessor's share counts the stored history held out.
 - the ``short_price_history`` marker — ``domain.data_flags.short_history_note`` over the view's tape.
 
 Nothing here writes, and nothing on the call path imports it (``tests/domain/test_data_flags.py``).
@@ -65,6 +69,7 @@ from domain.data_flags import (
     MARKET_CAP,
     MIXED_SCALE,
     MKTCAP_SHARES,
+    PREDECESSOR_SHARE_BASIS,
     PRICE,
     SPLIT_HOLD,
     SPLIT_REVIEW,
@@ -108,8 +113,10 @@ from domain.splits import (
     listed_from_row,
     session_distance,
 )
+from ingest.edgar.lineage_facts import DIFFERS, ShareBasis
 from ingest.prices.split_normalize import VENDOR_NOISE
 from pipeline.fundamentals_lag import FundamentalsLag, read_lag
+from pipeline.predecessor_basis import read_bases
 from pipeline.split_basis import (
     CLIFF,
     FLAP,
@@ -845,6 +852,51 @@ def insider_history_data_flag(flag: InsiderHistoryFlag | None, *, asof: date) ->
     )
 
 
+def _cik_url(cik: str | int) -> str:
+    return f"https://data.sec.gov/api/xbrl/companyfacts/CIK{int(cik):010d}.json"
+
+
+def share_basis_flag(
+    held: Sequence[ShareBasis], *, current_cik: str | int | None = None
+) -> DataFlag | None:
+    """S31 PR 2 — a successor issuer's predecessors whose share counts the share history holds out
+    (``ingest.edgar.lineage_facts.share_basis``: ``differs`` or ``unproven``). In doubt, reaching no Cockpit cell
+    (no column reads the fundamentals share series): the NamePanel and Admin's quiet list say it. ``None`` when
+    every predecessor's basis is shown 1:1 (or there is none)."""
+    if not held:
+        return None
+    parts: list[str] = []
+    evidence: list[Evidence] = []
+    for b in held:
+        cik = int(b.predecessor_cik)
+        if b.status == DIFFERS and b.pair is not None:
+            parts.append(
+                f"the predecessor (CIK {cik}) reported {b.pair.predecessor_value:,.0f} shares on "
+                f"{b.pair.end}; this company's filing {b.pair.current_accession} reports "
+                f"{b.pair.current_value:,.0f} for the same date"
+            )
+        else:
+            parts.append(
+                f"no filing of this company restates a share count of the predecessor (CIK {cik}) yet"
+            )
+        evidence.append(Evidence(label=f"Predecessor's SEC data (CIK {cik})", url=_cik_url(cik)))
+    if current_cik:
+        evidence.append(Evidence(label="This company's SEC data", url=_cik_url(current_cik)))
+    return DataFlag(
+        kind=PREDECESSOR_SHARE_BASIS,
+        level=IN_DOUBT,
+        reason=(
+            "Share history starts at the succession: the predecessor's share counts are left out because "
+            "SEC's data does not show one new share for one old (" + "; ".join(parts) + ")."
+        ),
+        clears=(
+            "Clears when one of this company's filings restates a predecessor share count at the same number "
+            "(read from the cached copy the nightly refreshes; no request). The predecessor's counts then join."
+        ),
+        evidence=tuple(evidence),
+    )
+
+
 def split_labels(
     security_id: UUID,
     split_rows: Sequence[Mapping[str, Any]],
@@ -932,6 +984,8 @@ def member_flags(
     owed_holds: Sequence[Mapping[str, Any]] = (),
     issuer_cik: str | None = None,
     insider_history_flag: InsiderHistoryFlag | None = None,
+    held_bases: Sequence[ShareBasis] = (),
+    current_cik: str | None = None,
 ) -> MemberFlags:
     """Every flag and quiet marker on ONE security as of ``asof`` — pure over the view's reads.
 
@@ -944,7 +998,9 @@ def member_flags(
     ``fundamentals_lag`` = SEC's data behind a filed report (``pipeline.fundamentals_lag``, today's view only).
     ``owed_holds`` = the held insider rows the view's insider read leaves out, owed a steward decision
     (``owed_holds`` below); ``issuer_cik`` names their filings' EDGAR folder. ``insider_history_flag`` = the
-    steward's standing insider history flag on this security (``None`` = none).
+    steward's standing insider history flag on this security (``None`` = none). ``held_bases`` = the predecessors
+    whose share counts the share history holds out (``pipeline.predecessor_basis``, today's view only), and
+    ``current_cik`` the company's CIK its evidence links.
     """
     bar_dates = _bar_dates(bars)
     flags: list[DataFlag] = []
@@ -1025,6 +1081,11 @@ def member_flags(
     if mixed_history is not None:
         flags.append(mixed_history)
 
+    # 9. a successor issuer's predecessor share counts held out of the share history (panel + Admin only)
+    basis = share_basis_flag(held_bases, current_cik=current_cik)
+    if basis is not None:
+        flags.append(basis)
+
     # the quiet marker: information, not a defect (never a row mark)
     note = short_history_note(bar_dates, asof)
 
@@ -1087,8 +1148,8 @@ def read_flags(
     the fundamentals reading needs (``fundamentals_lags``, over the EDGAR cache on disk). SELECTs only.
 
     ``price_only`` is for a caller that keeps only the flags reaching a price cell (``dashboards.baskets``): it
-    skips the four reads that feed flags reaching none (the fundamentals lag, the owed insider holds, the steward's
-    insider history flag, the share count behind the market-cap flag), so those flags are absent from the answer. Every price-reaching input
+    skips the five reads that feed flags reaching none (the fundamentals lag, the owed insider holds, the steward's
+    insider history flag, the share count behind the market-cap flag, the predecessor share basis), so those flags are absent from the answer. Every price-reaching input
     (bars, splits, versions, settle check, corrections, stopped-feed reading) is read exactly as before.
     """
     from signals.base import (
@@ -1132,6 +1193,9 @@ def read_flags(
         if live and not price_only
         else {}
     )
+    bases = (
+        predecessor_bases(conn, ids, cache_dir=edgar_cache_dir) if live and not price_only else {}
+    )
     owed: dict[UUID, list[Mapping[str, Any]]] = {}
     ciks: dict[UUID, str | None] = {}
     mixed: dict[UUID, InsiderHistoryFlag] = {}
@@ -1168,6 +1232,8 @@ def read_flags(
             owed_holds=owed.get(sid, ()),
             issuer_cik=ciks.get(sid),
             insider_history_flag=mixed.get(sid),
+            held_bases=bases[sid][0] if sid in bases else (),
+            current_cik=bases[sid][1] if sid in bases else None,
         )
     on_pit = _ON_PIT.get()
     if on_pit is not None:
@@ -1269,6 +1335,30 @@ def fundamentals_lags(
             continue
         if lag is not None:
             out[r["id"]] = lag
+    return out
+
+
+def predecessor_bases(
+    conn: Any, ids: Sequence[UUID], *, cache_dir: Path | None = None
+) -> dict[UUID, tuple[tuple[ShareBasis, ...], str]]:
+    """S31 PR 2 — ``security_id -> (the predecessors whose share counts are held out, its current CIK)`` for every
+    security with a confirmed predecessor (``securities.cik_lineage.ciks_for``: two SELECTs), judged from the
+    EDGAR cache on disk (``pipeline.predecessor_basis.read_bases``) — never a request. Absent when nothing is held
+    out. Fail-open per company: an unreadable file is no flag."""
+    from securities.cik_lineage import ciks_for  # lazy: the read path's only lineage read
+
+    if not ids:
+        return {}
+    out: dict[UUID, tuple[tuple[ShareBasis, ...], str]] = {}
+    for sid, lineage in ciks_for(conn, ids).items():
+        if len(lineage) < 2:
+            continue
+        try:
+            held = read_bases(lineage[0], lineage[1:], cache_dir=cache_dir)
+        except Exception:  # noqa: BLE001 — a bad file is no flag, never a failed read of every flag
+            continue
+        if held:
+            out[sid] = (held, lineage[0])
     return out
 
 

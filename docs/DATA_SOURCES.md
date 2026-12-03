@@ -226,7 +226,14 @@ per-instrument exchange.
   map lists no symbol for that CIK (exact identifiers only, never a name). Otherwise it reads "predecessor
   unknown" and the steward types the CIK. Nothing links until the steward confirms on Admin, and Undo appends
   the inverse. `pipeline.backfill_predecessor_filings` stores a linked predecessor's filings before the next
-  pass. Extraction, annual share counts, runway, converts and companyfacts still read the current CIK only.
+  pass.
+- **Numbers over the lineage.** Fundamentals (the nightly, `reingest_fundamentals`, `set_aside_fundamentals`)
+  parse every lineage CIK's companyfacts as one document (`ingest/edgar/lineage_facts.py`): the current CIK first,
+  a shared filing once, each row at its own filing date. A predecessor's share rows join only when a current-CIK
+  filing restates a predecessor share instant at the same count; else the `predecessor_share_basis` data flag says
+  why. Extraction reads the current CIK once it lists a 10-Q, 10-K, 20-F or 40-F, else the newest predecessor's,
+  always as FLAG (`predecessor-filing`); the attempt's inputs key spans the lineage. One-CIK repair CLIs and the
+  verify kit skip predecessor rows.
 
 ## USASpending (DOE awards)
 

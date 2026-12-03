@@ -93,7 +93,7 @@ from domain.thesis import (
     with_silent_links,
 )
 from ingest.edgar.client import EdgarClient
-from ingest.edgar.extract import extract_purity_for_security
+from ingest.edgar.extract import extract_purity_for_security, from_predecessor, lineage_filer
 from llm.blueprint import DraftCatalyst, LinkRole, SuggestedEtf, WebResearchStatus
 from llm.client import LLMClient
 from llm.purity_estimate import propose_purity
@@ -113,7 +113,7 @@ from repositories.candidate_repo import (
     CandidateUpsert,
     ThesisCandidate,
 )
-from securities import master
+from securities import cik_lineage, master
 from signals.base import PointInTimeData
 from workbench import discovery_v2, draft_run_log, run_loader
 from workbench.blueprint import (
@@ -2646,11 +2646,19 @@ def extract_candidate_purity(
     cik = master.ciks_for(conn, {cand.security_id}, tenant_id=DATA_TENANT_ID).get(cand.security_id)
     if not cik:
         raise HTTPException(status_code=404, detail="no CIK for this security")
+    # S31 PR 2: a successor issuer's lineage; its predecessor's annual or periodic text is read only while it has no
+    # periodic filing of its own (``ingest.edgar.extract.lineage_filer``)
+    lineage = cik_lineage.lineage(
+        cik, cik_lineage.predecessor_ciks(conn, [cand.security_id]).get(cand.security_id, ())
+    )
 
     # End the read transaction before outbound SEC / LLM network requests.
     conn.rollback()
     try:
-        extraction = extract_purity_for_security(edgar, cik, include_annual=True)
+        filer = lineage_filer(edgar, lineage)
+        extraction = from_predecessor(
+            extract_purity_for_security(edgar, filer, include_annual=True), filer, int(cik)
+        )
     except Exception as exc:  # noqa: BLE001 — fail loudly with error contract
         raise errors.fail(502, SEC_FILINGS_UNREADABLE, exc, user=user) from exc
 

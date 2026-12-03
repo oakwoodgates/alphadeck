@@ -77,10 +77,17 @@ from ingest.fundamentals import (
     _label_series,
     _stampable_usd_duration_rows,
 )
-from pipeline.reingest_fundamentals import CACHED, NO_CIK, active_securities, load_companyfacts
+from pipeline.reingest_fundamentals import (
+    CACHED,
+    NO_CIK,
+    active_securities,
+    lineage_document,
+    load_companyfacts,
+)
 from pipeline.run_lock import repair_lock_or_exit
 from repositories import data_repair_repo
 from repositories import fundamentals_set_aside_repo as repo
+from securities import cik_lineage
 
 _log = logging.getLogger("alphadeck.set_aside_fundamentals")
 
@@ -371,7 +378,11 @@ def scan(
         judged[s.fact_id] = s  # oldest first: the newest judgment of a version wins
     active_ids = {s.id for s in repo.active(conn, family=RULE_FAMILY)}
     docs: dict[str, tuple[dict[str, Any] | None, str, str | None]] = {}
-    for co in stored_companies(conn, tickers):
+    companies = stored_companies(conn, tickers)
+    # S31 PR 2 — a successor issuer is judged on the document the nightly parses (its lineage merged): the screen
+    # reads neighboring rows, so judging its own CIK alone could refuse a row the nightly keeps
+    preds = cik_lineage.predecessor_ciks(conn, [co["security_id"] for co in companies])
+    for co in companies:
         scanned = CompanyScan(
             ticker=co["ticker"],
             security_id=co["security_id"],
@@ -385,9 +396,11 @@ def scan(
         scanned.stored = len(stored)
         if not co["cik"]:
             continue
-        if co["cik"] not in docs:
-            docs[co["cik"]] = load_companyfacts(client, co["cik"], fetch=False)
-        doc, source, err = docs[co["cik"]]
+        lineage = preds.get(co["security_id"], ())
+        for c in (co["cik"], *lineage):
+            if c not in docs:
+                docs[c] = load_companyfacts(client, c, fetch=False)
+        doc, source, err = lineage_document(co["cik"], lineage, docs)
         scanned.source, scanned.error = source, err
         if doc is None:
             continue

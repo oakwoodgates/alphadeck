@@ -86,7 +86,7 @@ mixes concepts inside one computation (issued vs outstanding differ by treasury 
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -99,9 +99,11 @@ from db.bitemporal import append_fact
 from db.clock import db_now
 from db.session import DEFAULT_TENANT_ID
 from domain.security import Security
-from ingest.edgar.acceptance import cached_listings, public_date, resolve_listed_filing
+from ingest.edgar.acceptance import public_date, resolve_listed_filing
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.extract import REVENUE_CONCEPTS, companyfacts_url
+from ingest.edgar.lineage_facts import ShareBasis, lineage_listings, merge_companyfacts
+from securities import cik_lineage
 
 # The metric_key the revenue series is stored under (the detector filters on the same literal — see
 # ``signals.revenue_acceleration._REVENUE_METRIC``; kept a plain string so the pure detector needs no ingest
@@ -200,6 +202,9 @@ class FundamentalsResult:
     appended: int
     skipped: int
     screened: tuple[ScreenedRow, ...] = ()
+    # S31 PR 2 — the predecessors whose share-denominated rows were HELD OUT of this read (their share basis not
+    # shown 1:1, ``ingest.edgar.lineage_facts.share_basis``): counted on the nightly line, flagged on read
+    held_out: tuple[ShareBasis, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -847,11 +852,15 @@ def dated_points(
     *,
     cache_dir: Path | None,
     tenant_id: UUID = DEFAULT_TENANT_ID,
+    predecessors: Sequence[str] = (),
 ) -> list[QuarterPoint]:
     """``date_revenue_points`` from the CACHED submissions index, then ``carry_stored_acceptance`` — the dating
     every fundamentals writer applies before it plans (the nightly ingest, ``pipeline.reingest_fundamentals``).
+    S31 PR 2: ``predecessors`` adds each predecessor CIK's cached index (``lineage_listings``; the current CIK's
+    listing wins an accession both list), so a predecessor's filing is dated by its own acceptance.
     """
-    dated = date_revenue_points(points, cached_listings(cache_dir, cik), cache_dir)
+    listings = lineage_listings(cache_dir, [c for c in (cik, *predecessors) if c])
+    dated = date_revenue_points(points, listings, cache_dir)
     return carry_stored_acceptance(dated, stored_acceptance(conn, security_id, tenant_id))
 
 
@@ -873,37 +882,67 @@ def store_quarters(
     )
 
 
+def _companyfacts_or_none(client: EdgarClient, cik: str) -> dict[str, Any] | None:
+    """A PREDECESSOR's companyfacts, tolerating only the genuinely-absent case (an old registrant with no XBRL:
+    data.sec.gov's 404, or a recurring client's ``CachedNotFound`` for it). Anything else stays fail-visible: a
+    transient fault must not read as "the predecessor has no history" (the name fails this pass and is retried).
+    """
+    try:
+        return client.get_json(companyfacts_url(cik), f"companyfacts/CIK{int(cik):010d}.json")
+    except Exception as exc:
+        if getattr(getattr(exc, "response", None), "status_code", None) == 404:
+            return None
+        raise
+
+
 def ingest_fundamentals_for_security(
     conn: psycopg.Connection,
     sec: Security,
     *,
     client: EdgarClient,
     tenant_id: UUID = DEFAULT_TENANT_ID,
+    predecessor_clients: Mapping[str, EdgarClient] | None = None,
 ) -> FundamentalsResult:
     """Fetch this security's companyfacts (cache-first via the injected client), extract the quarterly
     revenue series AND the S4 shares-outstanding series (both ride the SAME single pull — zero extra SEC
     traffic), and store them. A CIK-less security contributes nothing (like the Form-4 leg's no-CIK
     mirror). The multi-year backfill is intrinsic: companyfacts returns the full history in one pull, so a
-    single call reconstructs every historical quarter at its own ``filed`` date."""
+    single call reconstructs every historical quarter at its own ``filed`` date.
+
+    S31 PR 2 — THE CIK LINEAGE (``securities/cik_lineage.py``): a successor issuer's confirmed predecessors' companyfacts
+    are read too (one pull each, through ``predecessor_clients[cik]`` when given, else ``client``) and merged before
+    the parse (``ingest.edgar.lineage_facts.merge_companyfacts``: the current CIK first, one copy per filing; a
+    predecessor's share rows only when its share basis is shown 1:1). Each row keeps its own filing date and
+    accession, so a predecessor quarter counts from its own filing. A predecessor with no companyfacts (404) adds
+    nothing; any other fetch failure fails the name (fail-visible, retried next pass). With no predecessor it reads
+    exactly as before."""
     if not sec.cik:
         return FundamentalsResult(0, 0)
     cf = client.get_json(
         companyfacts_url(sec.cik),
         f"companyfacts/CIK{int(sec.cik):010d}.json",
     )
-    sel = select_revenue(cf)
+    preds = cik_lineage.predecessor_ciks(conn, [sec.id]).get(sec.id, ())
+    readers = predecessor_clients or {}
+    merged = merge_companyfacts(
+        cf, [(p, _companyfacts_or_none(readers.get(p, client), p)) for p in preds]
+    )
+    sel = select_revenue(merged.doc)
     # F7: a revenue filing is dated by its trusted acceptance (the CACHED submissions index — the nightly re-pulled
     # it this pass, ahead of this step; no request here); a stored filing keeps its stored dating
     points = dated_points(
         conn,
         sec.id,
         sec.cik,
-        sel.points + extract_share_points(cf),
+        sel.points + extract_share_points(merged.doc),
         cache_dir=getattr(client, "cache_dir", None),
         tenant_id=tenant_id,
+        predecessors=preds,
     )
     res = store_quarters(conn, sec.id, points, tenant_id=tenant_id)
-    return FundamentalsResult(res.appended, res.skipped, screened=tuple(sel.screened))
+    return FundamentalsResult(
+        res.appended, res.skipped, screened=tuple(sel.screened), held_out=merged.held_out
+    )
 
 
 __all__ = [

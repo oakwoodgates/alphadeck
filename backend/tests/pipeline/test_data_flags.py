@@ -453,7 +453,7 @@ def test_read_flags_price_only_skips_the_fundamentals_the_owed_holds_and_the_sha
 
     v = view("BTOC", "2026-10-22")
     sid = v["sid"]
-    seen: dict[str, int] = {"lags": 0, "owed": 0, "shares": 0}
+    seen: dict[str, int] = {"lags": 0, "owed": 0, "shares": 0, "bases": 0}
 
     class FakePit:
         def __init__(self, *_a, **_kw):
@@ -494,9 +494,14 @@ def test_read_flags_price_only_skips_the_fundamentals_the_owed_holds_and_the_sha
         seen["owed"] += 1
         return {}, {}
 
+    def predecessor_bases(*_a, **_kw):
+        seen["bases"] += 1
+        return {}
+
     monkeypatch.setattr(signals.base, "PointInTimeData", FakePit)
     monkeypatch.setattr(df, "fundamentals_lags", fundamentals_lags)
     monkeypatch.setattr(df, "owed_holds", owed_holds)
+    monkeypatch.setattr(df, "predecessor_bases", predecessor_bases)
     monkeypatch.setattr(df, "_settled_flap_names", lambda *_a, **_kw: set())
 
     def read(**kw):
@@ -513,11 +518,12 @@ def test_read_flags_price_only_skips_the_fundamentals_the_owed_holds_and_the_sha
         )
 
     full = read()
-    assert seen == {"lags": 1, "owed": 1, "shares": 1}  # the default read still makes all three
+    # the default read still makes all four
+    assert seen == {"lags": 1, "owed": 1, "shares": 1, "bases": 1}
 
-    seen.update(lags=0, owed=0, shares=0)
+    seen.update(lags=0, owed=0, shares=0, bases=0)
     fast = read(price_only=True)
-    assert seen == {"lags": 0, "owed": 0, "shares": 0}
+    assert seen == {"lags": 0, "owed": 0, "shares": 0, "bases": 0}
     assert [f for f in fast[sid].flags if _reaches_price(f)] == [
         f for f in full[sid].flags if _reaches_price(f)
     ]

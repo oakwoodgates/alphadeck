@@ -57,6 +57,12 @@ THE KINDS (``KINDS``):
   tracking stocks). In doubt; it reaches the insider cells whose window ``(asof - N, asof]`` holds a day before the
   cutoff, else none (the panel still lists it). ``until`` = the cutoff. The only kind a person sets, not a monitor
   (``domain/insider_history_flag.py``); it describes OUR store, so it reads on every view.
+- ``predecessor_share_basis`` (S31 PR 2) — a successor issuer's confirmed predecessor reported share counts the
+  stored share history leaves out, because SEC's data does not show one new share for one old: a filing of the
+  company restates a predecessor count differently (``differs``), or none restates one yet (``unproven``)
+  (``ingest.edgar.lineage_facts.share_basis``, read from the cache by ``pipeline/predecessor_basis.py``). In doubt,
+  and it reaches no Cockpit cell (no column reads the fundamentals share series): the NamePanel and Admin's quiet
+  list say it. Today's view only, like ``fundamentals_not_current``.
 
 A QUIET MARKER (``DataNote``) sits one step below a flag: INFORMATION about a name, not a defect in its data. It
 never marks a row, never grays a cell, and is listed apart from the flags. One kind at launch:
@@ -90,6 +96,7 @@ MKTCAP_SHARES = "market_cap_share_count"
 FUNDAMENTALS_LAG = "fundamentals_not_current"
 INSIDER_HOLD_OWED = "insider_row_held"
 INSIDER_HISTORY_MIXED = _INSIDER_HISTORY_KIND  # "insider_history_mixed"
+PREDECESSOR_SHARE_BASIS = "predecessor_share_basis"
 KINDS = (
     SPLIT_HOLD,
     SPLIT_REVIEW,
@@ -99,6 +106,7 @@ KINDS = (
     FUNDAMENTALS_LAG,
     INSIDER_HOLD_OWED,
     INSIDER_HISTORY_MIXED,
+    PREDECESSOR_SHARE_BASIS,
 )
 
 KIND_LABEL = {
@@ -110,6 +118,7 @@ KIND_LABEL = {
     FUNDAMENTALS_LAG: "fundamentals not current",
     INSIDER_HOLD_OWED: "insider row held for review",
     INSIDER_HISTORY_MIXED: _INSIDER_HISTORY_LABEL,
+    PREDECESSOR_SHARE_BASIS: "predecessor share counts held out",
 }
 
 # --- quiet markers (information, not a defect — never a row mark) -----------------------------------------

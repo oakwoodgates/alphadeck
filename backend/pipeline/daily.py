@@ -384,7 +384,16 @@ def _print_fundamentals(results: list[ThesisRunResult], asof: date | None = None
         if screened
         else ""
     )
-    print(f"fundamentals refresh: +{quarters} quarters, {len(fund)} names{absent}{scr}")
+    # S31 PR 2 — a successor issuer whose predecessor's share counts were held out (share basis not shown 1:1):
+    # counted with the names, never silent; the data flag ``predecessor_share_basis`` says why on read
+    held = sorted({f.ticker or str(f.security_id) for f in fund if getattr(f, "held_out", ())})
+    hold = (
+        f", predecessor share counts held out for {len(held)} name(s) ({', '.join(held)}): "
+        "share basis not shown 1:1"
+        if held
+        else ""
+    )
+    print(f"fundamentals refresh: +{quarters} quarters, {len(fund)} names{absent}{scr}{hold}")
     if asof is not None:
         cutoff = asof - timedelta(days=_SCREEN_NEW_DAYS)
         for name, x in screened:

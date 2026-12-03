@@ -164,6 +164,8 @@ class ExtractedFact(DomainModel):
     #             row but NOT counted: the cash row is not on the balance-sheet statement, or the row is a
     #             component/total/summary line, reads other column headers, or its current cell is blank
     #             beside a note reference; the row is quoted in the note)
+    # any value read from a successor issuer's PREDECESSOR (S31 PR 2, ``ingest.edgar.extract.from_predecessor``):
+    # "predecessor-filing" (the company has no periodic filing of its own yet; never AUTO, the steward decides)
     flags: list[str] = Field(default_factory=list)
     located_passages: list[LocatedPassage] = Field(default_factory=list)
     # How an UNVERIFIED value estimate was produced, when one is present (SURFACE 1b): "llm_proposed" (the
