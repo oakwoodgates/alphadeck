@@ -8,6 +8,7 @@ from uuid import UUID
 from domain.config import DEFAULT_CONFIG, CallConfig
 from domain.enums import Grade, Kind, Role
 from domain.insider_holds import filing_night_clause, held_detail, is_filing_night
+from domain.insider_instrument import is_other_security, other_security_label
 from domain.insider_internal_transfers import is_internal_transfer, screened_label
 from domain.insider_joint_reports import (
     JOINT_ACCESSIONS,
@@ -85,6 +86,38 @@ def _is_open_market_buy(
         if float(price) * scale < low * (1.0 - cfg.insider_offmarket_below_low_frac):
             return False
     return True
+
+
+def _is_above_day_high(
+    txn: dict[str, Any],
+    day_highs: dict[date, float],
+    cfg: CallConfig,
+    price_scale: Callable[[date], float] | None = None,
+) -> bool:
+    """Priced ABOVE the security's own EOD high that day by more than ``insider_offmarket_above_high_frac`` (the
+    mirror of the below-low screen in ``_is_open_market_buy``; rule ``2026-12-insider-non-common-and-above-high``).
+
+    A code-P buy at $1,000 a share against a ~$5 tape did not transact on this line's open market: it is another
+    instrument's placement or a mis-keyed price. The as-traded price goes onto the tape's split scale first
+    (``price_scale``, S2), exactly like the below-low test; see the dial's comment for the split-list dependence.
+    Recall-safe (#9): no price, no bar or no high -> False (KEEP); a held row counted from its FILING NIGHT sits on
+    a day that is not its trade day, so it is not judged (False). The row stays stored; only the call skips it.
+    """
+    price = txn.get("price")
+    high = day_highs.get(txn.get("valid_from"))
+    if price is None or high is None or is_filing_night(txn):
+        return False
+    scale = price_scale(txn["valid_from"]) if price_scale is not None else 1.0
+    return float(price) * scale > high * (1.0 + cfg.insider_offmarket_above_high_frac)
+
+
+def _above_high_label(rows: Sequence[dict[str, Any]]) -> str | None:
+    """``"1 above-day's-high txn ($16,700,000) set aside"`` for the above-high rows, else ``None`` (#6)."""
+    if not rows:
+        return None
+    usd = sum(float(r.get("usd") or 0.0) for r in rows)
+    n = len(rows)
+    return f"{n} above-day's-high txn{'s' if n != 1 else ''} (${usd:,.0f}) set aside"
 
 
 def _norm_entity(name: str | None) -> str:
@@ -315,6 +348,7 @@ def score(
     day_lows: dict[date, float] | None = None,
     issuer_name: str | None = None,
     price_scale: Callable[[date], float] | None = None,
+    day_highs: dict[date, float] | None = None,
 ) -> SignalEvent | None:
     """Pure: score an open-market insider cluster into a Key-1 SignalEvent (or None).
 
@@ -337,8 +371,16 @@ def score(
       purchase: left out, and the ones inside the chosen cluster's window are named in the label
       ("; 1 internal-transfer txn ($18,999,995) screened"). A private purchase between unrelated people is NOT
       tagged and still counts (the operator's decision 3).
+    - the row's own ``security_title`` -> a trade in a NON-COMMON security of the issuer (preferred, notes,
+      warrants, rights, SPAC units; ``domain.insider_instrument``) is not a buy of the common line: left out and
+      named in the label when inside the chosen cluster's window ("; 1 non-common-security txn ($16,700,000)
+      screened"). A NULL title is kept.
+    - ``day_highs`` maps a trade date to the day's EOD high -> a buy priced above it by more than
+      ``insider_offmarket_above_high_frac`` is set aside (``_is_above_day_high``) and named likewise
+      ("; 1 above-day's-high txn ($X) set aside").
 
-    Absent/``None`` ``day_lows``/``issuer_name`` only disables that one screen (nothing over-excluded).
+    Absent/``None`` ``day_lows``/``day_highs``/``issuer_name`` only disables that one screen (nothing
+    over-excluded).
 
     **Anchor selection (the walk).** A cluster is one EPISODE of buying: an anchor date plus the kept
     buys inside ``[anchor - insider_cluster_window_days, anchor]``. Every distinct kept-buy date is a
@@ -371,6 +413,7 @@ def score(
     Grade rule (§3, config-driven): core if a senior officer + >= N distinct insiders + >= $ threshold.
     """
     lows = day_lows or {}
+    highs = day_highs or {}
     # DORMANT 10b5-1 planned-buy weight (Band 03 S2c, `insider_10b5_1_buy_weight`): scales a KEPT
     # planned buy's $ contribution; a planned buy is PRESENT (distinct / senior / anchor) iff w > 0
     # (w == 0.0 is a FULL screen — the buy leaves the survivor set here, so the anchor moves). At the
@@ -388,13 +431,22 @@ def score(
         and t["valid_from"] <= asof
         and is_internal_transfer(t)
     ]
-    p_buys = [
+    in_scope = [
         t
         for t in txns
         if t.get("txn_code") in TXN_CODES
         and t.get("valid_from") is not None
         and t["valid_from"] <= asof
         and not is_internal_transfer(t)
+    ]
+    # a trade in a NON-COMMON security of the issuer (by its own title, domain.insider_instrument): kept on the
+    # read, left out here, NAMED in the label below (#6)
+    other_security = [t for t in in_scope if is_other_security(t)]
+    # the rows every earlier screen keeps (unchanged by this rule)
+    passed = [
+        t
+        for t in in_scope
+        if not is_other_security(t)
         and _is_open_market_buy(t, lows, cfg, price_scale)
         and not _is_issuer_self(t, issuer_name)
         and not _is_foreign_ordinary(
@@ -402,6 +454,9 @@ def score(
         )  # S2c: a home-market ordinary row mis-filed on the ADR's tape
         and not (w == 0.0 and t.get("aff_10b5_1") is True)
     ]
+    # priced above the day's own high by more than the dial: set aside, NAMED in the label below (#6)
+    above_high = [t for t in passed if _is_above_day_high(t, highs, cfg, price_scale)]
+    p_buys = [t for t in passed if not _is_above_day_high(t, highs, cfg, price_scale)]
     if not p_buys:
         return None
     # THE ANCHOR WALK (see the docstring): every distinct kept-buy date is a candidate anchor, newest
@@ -450,6 +505,15 @@ def score(
     screened = screened_label([t for t in transfers if floor <= t["valid_from"] <= best.anchor])
     if screened:
         label += f"; {screened}"
+    # the non-common-security and above-high rows inside THIS cluster's window, named only when present (no churn)
+    other = other_security_label(
+        [t for t in other_security if floor <= t["valid_from"] <= best.anchor]
+    )
+    if other:
+        label += f"; {other}"
+    above = _above_high_label([t for t in above_high if floor <= t["valid_from"] <= best.anchor])
+    if above:
+        label += f"; {above}"
     joint = joint_labels(best.buys)  # trades several persons reported, counted once (named, #6)
     if joint:
         label += f"; counted once: {'; '.join(joint)}"
@@ -480,15 +544,15 @@ def detect(
 ) -> SignalEvent | None:
     """Key 1 — insider conviction (warms). Reads open-market purchases via the point-in-time view.
 
-    From the SAME as-of view (no lookahead) it also builds the two screens for the open-market total: the
-    per-day low map (``price_history``) that drops primary-market/off-market code-P rows
-    (``_is_open_market_buy``), and the security's name (identity, not a bitemporal fact) that drops a
+    From the SAME as-of view (no lookahead) it also builds the screens for the open-market total: the
+    per-day low and high maps (``price_history``) that drop primary-market/off-market code-P rows
+    (``_is_open_market_buy``, ``_is_above_day_high``), and the security's name (identity, not a bitemporal fact) that drops a
     self-filing — the issuer filing a Form 4 on its own stock (``_is_issuer_self``; rows carrying the
     issuer/owner CIKs match canonically without the name). A buy older than the earliest bar has no low → kept (#9).
     """
-    day_lows = {
-        b["d"]: float(b["low"]) for b in pit.price_history(security_id) if b.get("low") is not None
-    }
+    bars = pit.price_history(security_id)
+    day_lows = {b["d"]: float(b["low"]) for b in bars if b.get("low") is not None}
+    day_highs = {b["d"]: float(b["high"]) for b in bars if b.get("high") is not None}
     return score(
         pit.insider_txns(security_id),
         security_id,
@@ -497,6 +561,7 @@ def detect(
         day_lows=day_lows,
         issuer_name=pit.security_name(security_id),
         price_scale=tape_scale(pit.split_events(security_id), through=view_day(pit.known_at)),
+        day_highs=day_highs,
     )
 
 

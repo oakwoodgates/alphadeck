@@ -87,6 +87,16 @@ def _filer_text(monkeypatch, tmp_path):
     return m, argv, [*argv, "--apply"], ("repair_insider_filer_text", 2)
 
 
+def _trading_symbol(monkeypatch, tmp_path):
+    from pipeline import repair_insider_trading_symbol as m
+
+    res = SimpleNamespace(rows_versioned=5, symbols_filled=5, titles_filled=1, as_json=lambda: {})
+    monkeypatch.setattr(m, "run_repair", lambda conn, **k: res)
+    _quiet(monkeypatch, m, "report")
+    argv = ["--cache-dir", str(tmp_path)]
+    return m, argv, [*argv, "--apply"], ("repair_insider_trading_symbol", 5)
+
+
 def _relink(monkeypatch, tmp_path):
     from pipeline import relink_amendments as m
 
@@ -275,6 +285,7 @@ TOOLS = {
     "dedup_identical_versions": _dedup,
     "repair_insider_ownership": _insider_ownership,
     "repair_insider_filer_text": _filer_text,
+    "repair_insider_trading_symbol": _trading_symbol,
     "relink_amendments": _relink,
     "rederive_amendment_matches": _rederive,
     "set_aside_fundamentals": _set_aside,

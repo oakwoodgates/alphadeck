@@ -217,6 +217,19 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "remains live through its window instead of being silenced."
         ),
     ),
+    RuleEntry(
+        id="2026-12-insider-non-common-and-above-high",
+        date=date(2026, 12, 2),
+        label="insider trades in preferred, notes or warrants, or priced above double the day's high, no "
+        "longer count",
+        description=(
+            "An insider buy or sale whose own filing title names a non-common security of the issuer "
+            "(preferred stock, notes, debentures, bonds, warrants, rights or warrant-bearing units) no longer "
+            "counts toward the insider buy or sell cluster, and an insider buy priced more than double the "
+            "day's own high (the insider_offmarket_above_high_frac dial, split-scaled) is set aside like a buy "
+            "below the day's low; both stay stored, are named on the card and shown grayed on the chart."
+        ),
+    ),
 )
 
 

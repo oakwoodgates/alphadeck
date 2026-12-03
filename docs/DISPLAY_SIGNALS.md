@@ -84,12 +84,21 @@ stay quiet: no headline, no Board column.
 
 **Insider flow agrees with the call.** The block is labeled open-market, so it applies the call's screens to each
 code-P buy and gives it exactly one character (`_screen`; `BUY_SCREEN_CHARACTERS`): `open_market`, `self_filing`,
-`primary_market` (below the day's low), `implausible`, or `internal_transfer` (a buy matched to a sale between
-linked filers, `domain.insider_internal_transfers`). Only `open_market` buys count; the others are shown grayed
-and labeled, never hidden. A filing-night row skips the below-the-day's-low test. The same characters label the
-Scoreboard's per-buy chips (`InsiderBuyOut.character`); `tests/signals/display/test_insider_flow.py` pins the set
-against the wire literal. A name with nothing ingested returns no block; an ingested name with no activity in
-the window reads zero.
+`foreign_ordinary` (a home-market ordinary line on a US ADR's tape), `other_security` (the row's own title names
+a non-common security: preferred, notes, warrants, rights; `domain.insider_instrument`), `primary_market` (below
+the day's low), `above_high` (more than `OFFMARKET_ABOVE_HIGH_FRAC` above the day's high), `implausible`, or
+`internal_transfer` (a buy matched to a sale between linked filers, `domain.insider_internal_transfers`). The flow
+counts `open_market`, `self_filing` and `foreign_ordinary` buys (the call screens the last two: a known
+disagreement, deferred); the others are shown grayed and labeled, never hidden. A filing-night row skips both
+price tests. The same characters label the Scoreboard's per-buy chips (`InsiderBuyOut.character`);
+`tests/signals/display/test_insider_flow.py` pins the set against the wire literal, and
+`tests/signals/test_insider_non_common_screens.py` pins each mirrored constant to its `CallConfig` dial.
+
+**Sells are screened by title too** (rule `2026-12-insider-non-common-and-above-high`). Until this rule the
+block's sells were the raw code-S tape apart from internal transfers. A sale whose own title names a non-common
+security now leaves the sell total as well, as the sell detector leaves it out, so the Ins figures and the call
+read the same rows; the basis note names the set-aside count and dollars. A name with nothing ingested returns
+no block; an ingested name with no activity in the window reads zero.
 
 **Card-level readings** ride the same `DisplaySignal` shape:
 

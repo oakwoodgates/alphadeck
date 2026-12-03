@@ -154,10 +154,21 @@ class CallConfig(DomainModel):
     # tape; only the CALL skips it). Recall-safe by construction (#9): no price bar for the day → KEEP
     # (never silently drop); a genuine open-market print is within the day's [low, high], so this cannot
     # exclude one: a split since the buy restates the bar (a reverse split UP), and ``price_scale`` puts the
-    # as-traded price on the tape's scale first (``domain.splits.tape_scale``). Directional on purpose: the
-    # ABOVE-high side is NOT guarded here because a FORWARD split (common) restates the bar DOWN and would
-    # false-reject a real pre-split buy — physically-impossible HIGH prices are caught by the ceiling below.
+    # as-traded price on the tape's scale first (``domain.splits.tape_scale``).
     insider_offmarket_below_low_frac: float = 0.10
+    # The ABOVE-high mirror (rule ``2026-12-insider-non-common-and-above-high``): a code-P buy whose as-traded
+    # price, put on the tape's scale (``price_scale``), exceeds the day's own EOD high by more than this fraction
+    # did not transact on the open market for this line (a placement of another instrument at $1,000 a share
+    # against a ~$5 common; a mis-keyed price) → it does not feed conviction (it stays stored and on the tape).
+    # Set aside only when the scaled price is MORE than (1 + frac) x the high: 1.0 = more than double the high.
+    # Recall-safe (#9): no price, no bar or no high for the day → KEEP; a filing-night row is not judged.
+    # SPLIT-LIST DEPENDENCE: a split the bars were adjusted for is undone only when the split list carries it
+    # (S2, ``domain.splits.tape_scale``). A FORWARD split missing from the list leaves the pre-split bars
+    # restated DOWN against an unscaled as-traded price, so a genuine buy before it reads as k x the high: a 2:1
+    # split sits exactly at the 1.0 boundary (kept, the test is strictly greater), a 3:1 or larger would be set
+    # aside. That residual is why the fraction is wide; the stale-split monitors own the list's completeness.
+    # Display mirror: ``signals.display.insider_flow.OFFMARKET_ABOVE_HIGH_FRAC`` (pinned equal by a test).
+    insider_offmarket_above_high_frac: float = 1.0
     # A single insider "purchase" above this $ is not a personal open-market conviction buy: it is bad
     # source data (CNBX: a $100,000/share price → a $2 TRILLION row) or a strategic/primary block — either
     # way a physically-implausible number must never reach the call (#3). Set FAR above any real single

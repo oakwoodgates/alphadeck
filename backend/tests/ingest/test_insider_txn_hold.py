@@ -71,16 +71,28 @@ _LSCC = (
     date(2024, 2, 20),
 )
 _DROP = {"id", "recorded_at", "supersedes", "tenant_id", "security_id"}
+# columns added AFTER the golden was dumped: not in it, so left out of the compare and checked on their own below
+# (0224's filing symbol is the filing's <issuerTradingSymbol>, stamped on every row)
+_ADDED_SINCE = {"issuer_trading_symbol"}
 
 
 def _facts(db) -> list[dict]:
-    """Every stored fact row, as the golden holds them (every column but the ids and our own stamp)."""
+    """Every stored fact row, as the golden holds them (every column but the ids, our own stamp and the columns
+    added since the golden was dumped)."""
     with db.cursor() as cur:
         cur.execute(
             "SELECT * FROM fact_insider_txn ORDER BY accession, txn_seq, valid_from, insider_name"
         )
-        rows = [{k: v for k, v in r.items() if k not in _DROP} for r in cur.fetchall()]
+        rows = [
+            {k: v for k, v in r.items() if k not in _DROP | _ADDED_SINCE} for r in cur.fetchall()
+        ]
     return json.loads(json.dumps(rows, default=str, sort_keys=True))
+
+
+def _added_since(db) -> set[tuple]:
+    with db.cursor() as cur:
+        cur.execute("SELECT issuer_trading_symbol FROM fact_insider_txn")
+        return {(r["issuer_trading_symbol"],) for r in cur.fetchall()}
 
 
 def _holds(db) -> list[dict]:
@@ -170,6 +182,7 @@ def test_a_real_filing_stores_its_good_rows_as_before_and_holds_the_bad_one(
     # the stored facts are what the commit before this change stored (COUNT + every value)
     assert _counts(db) == (good, 1)
     assert _facts(db) == _GOLDEN[accession]
+    assert _added_since(db) == {(r["issuer_trading_symbol"],) for r in parse_form4(xml)}
     # the bad row is held, with the rule's code and the filing's own words
     (h,) = _holds(db)
     assert (h["accession"], h["txn_seq"], h["form"], h["reason"]) == (
