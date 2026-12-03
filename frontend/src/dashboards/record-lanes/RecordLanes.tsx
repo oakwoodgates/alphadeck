@@ -5,6 +5,7 @@ import { Drawer } from "../../components/Drawer";
 import { dashboardPath } from "../../nav";
 import { EpisodeScorecard } from "../../scoreboard/EpisodeScorecard";
 import { episodeBadges, fmtReturn, operatorLine, returnLabel } from "../../scoreboard/rows";
+import { noForwardBar } from "../../scoreboard/scorecard";
 import { CompanyDrawer, type CompanyDrawerSelection } from "../CompanyDrawer";
 import type { DashboardProps } from "../registry";
 import { RecordStartNote } from "../RecordStartNote";
@@ -57,8 +58,7 @@ function Track({ row, asof }: { row: LaneRow; asof: string }) {
 function Row({ row, asof, muted, onOpen }: { row: LaneRow; asof: string; muted: boolean; onOpen: (r: LaneRow) => void }) {
   const e = row.ep;
   const phase = phaseOf(e, asof);
-  const noReturn = e.insufficient_prices;
-  const ret = fmtReturn(noReturn ? null : e.forward_return);
+  const ret = fmtReturn(noForwardBar(e) ? null : e.forward_return);
   const dec = operatorLine(e);
   const badges = episodeBadges(e).filter((b) => KEPT_BADGES.has(b.label));
   const open = () => onOpen(row);
