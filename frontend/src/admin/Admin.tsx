@@ -19,7 +19,7 @@ import {
   useDailyRunJob,
   useStartDailyRun,
 } from "../api/hooks";
-import { ASOF, adminTabPath, scoreboardPath, validAsof } from "../nav";
+import { ASOF, COMPANY, adminTabPath, scoreboardPath, validAsof } from "../nav";
 import { hoursLate } from "../scoreboard/late";
 import { errText } from "../workbench/format";
 import { InsiderAmendments } from "./InsiderAmendments";
@@ -31,6 +31,7 @@ import { useAdminOwed, type OwedQueue } from "./owed";
 import { PriceFeedRepairs, repairHandledIds } from "./PriceFeedRepairs";
 import { DataFlagList } from "./DataFlagList";
 import { FactCoverage } from "./FactCoverage";
+import { FactsPanel } from "./FactsPanel";
 import { useShowAll } from "./fold";
 import { QueueDecisions } from "./QueueDecisions";
 import { SharedFacts } from "./SharedFacts";
@@ -507,6 +508,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
   const active: AdminTab = isAdminTab(tab) ? tab : ADMIN_DEFAULT_TAB;
   const [sp] = useSearchParams();
   const asof = validAsof(sp.get(ASOF));
+  const factsPanelOpen = active === "facts-flags" && Boolean(sp.get(COMPANY));
   const owed = useAdminOwed();
   const statusQ = useAdminStatus();
   const runsQ = useAdminRuns(20);
@@ -649,7 +651,10 @@ export function Admin({ header, tab, onSelectTab }: Props) {
         )}
 
         {status && !usersTab && (
-          <div className="adm-body" data-testid={`adm-panel-${active}`}>
+          <div
+            className={`adm-body${factsPanelOpen ? " with-panel" : ""}`}
+            data-testid={`adm-panel-${active}`}
+          >
             {/* 1 — freshness / the dead-man's switch: loud ONLY when stale (the edge) or gappy (a hole) */}
             {active === "overview" && (
               <section
@@ -1192,6 +1197,11 @@ export function Admin({ header, tab, onSelectTab }: Props) {
             )}
           </div>
         )}
+
+        {/* THE COMPANY PANEL, on Facts & flags: the company editor beside the lists (?company=, FactsPanel.tsx).
+            A sibling overlay, so opening, switching and closing never remount the lists; on a wide screen the
+            lists narrow beside it (.with-panel), on a narrow one it covers them. */}
+        {active === "facts-flags" && <FactsPanel asof={asof} />}
       </div>
     </div>
   );

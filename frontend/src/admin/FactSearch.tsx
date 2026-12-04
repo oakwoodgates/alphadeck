@@ -4,7 +4,8 @@ import { useNavigate } from "react-router";
 import { useResolveSecurities } from "../api/hooks";
 import { companyFactsPath } from "../nav";
 
-// The company search box (V2 W4b): type a ticker or name, pick a match, land on that company's page. It reads the
+// The company search box (V2 W4b): type a ticker or name, pick a match, land on that company's page (on the Admin
+// tab, its side panel). It reads the
 // whole company list the Workbench's add-a-name box reads (a former ticker matches too) and writes nothing. An empty
 // box asks for nothing; a typing pause of 180 ms is waited out before the server is asked.
 
@@ -22,10 +23,13 @@ function useSettled(value: string, ms: number): string {
 export function FactSearch({
   asof,
   back = null,
+  onPick,
 }: {
   asof: string | null;
   /** the Admin view the company page returns to ("Back to Admin"), carried along */
   back?: string | null;
+  /** when given, a pick calls this instead of going to the company page (the Admin tab opens its side panel) */
+  onPick?: (securityId: string) => void;
 }) {
   const [text, setText] = useState("");
   const navigate = useNavigate();
@@ -52,7 +56,9 @@ export function FactSearch({
               <button
                 type="button"
                 className="adm-minibtn"
-                onClick={() => navigate(companyFactsPath(m.security_id, asof, back))}
+                onClick={() =>
+                  onPick ? onPick(m.security_id) : navigate(companyFactsPath(m.security_id, asof, back))
+                }
               >
                 <b>{m.ticker}</b> {m.name ?? ""}
                 {m.instrument_kind === "etf" && <span className="cf-fund"> fund</span>}

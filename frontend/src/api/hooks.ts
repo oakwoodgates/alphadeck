@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   type QueryClient,
   useMutation,
+  useMutationState,
   useQueries,
   useQuery,
   useQueryClient,
@@ -2491,12 +2492,35 @@ export function usePlatformCoverage(
   });
 }
 
+// Every steward write on a company (the six decisions, Extract now, a flag's close or reopen) carries this mutation
+// key, so the Admin queue can tell a row it saw leave because the steward acted on that company ("decided just
+// now") from one that only moved off the page (useRecentCompanyWrites, admin/heldRows.ts).
+const STEWARD_WRITE_KEY = ["admin-platform-write"] as const;
+
+/** The steward's writes on a company still in the mutation cache, in flight or done (a failed one is left out):
+ *  which company and when each was submitted (epoch ms). A read of the mutation cache only; it asks the server
+ *  nothing. */
+export function useRecentCompanyWrites(): { securityId: string; at: number }[] {
+  const writes = useMutationState({
+    filters: { mutationKey: STEWARD_WRITE_KEY },
+    select: (m) => ({
+      securityId: (m.state.variables as { securityId?: unknown } | undefined)?.securityId,
+      at: m.state.submittedAt,
+      status: m.state.status,
+    }),
+  });
+  return writes
+    .filter((w) => typeof w.securityId === "string" && (w.status === "pending" || w.status === "success"))
+    .map((w) => ({ securityId: w.securityId as string, at: w.at }));
+}
+
 function usePlatformAction<TVars extends { securityId: string }, TOut = CompanyValuesOut>(
   fn: (vars: TVars) => Promise<TOut | undefined>,
   companyOf: (out: TOut) => CompanyValuesOut = (out) => out as unknown as CompanyValuesOut,
 ) {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: STEWARD_WRITE_KEY,
     retry: false,
     mutationFn: fn,
     onSuccess: (data, vars) => {
@@ -2626,6 +2650,7 @@ export type PlatformUserFlagsOut = components["schemas"]["PlatformUserFlagsOut"]
 function useFlagAction<TVars extends { securityId: string }>(fn: (vars: TVars) => Promise<CompanyValuesOut | undefined>) {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: STEWARD_WRITE_KEY,
     retry: false,
     mutationFn: fn,
     onSuccess: (data, vars) => {

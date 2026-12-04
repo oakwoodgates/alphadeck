@@ -326,6 +326,9 @@ const h = vi.hoisted(() => ({
   users: {} as Record<string, unknown>,
 }));
 
+// the company panel's body (its behavior is in CompanyFacts.test.tsx and FactsPanel.test.tsx), stubbed here
+vi.mock("../CompanyFacts", () => ({ CompanyFacts: () => <div data-testid="cf-panel-body" /> }));
+
 vi.mock("../../api/hooks", () => ({
   useAdminStatus: () => h.status,
   useAdminRuns: () => h.runs,
@@ -394,6 +397,9 @@ vi.mock("../../api/hooks", () => ({
   // Fact Coverage and the decisions card have their own test files: closed and unread here
   PLATFORM_COVERAGE_PAGE: 50,
   usePlatformCoverage: () => ({ data: undefined, isError: false, error: null }),
+  // the Facts & flags side panel and its held rows (their behavior is in FactsPanel.test.tsx): closed here
+  useRecentCompanyWrites: () => [],
+  useCompanyValues: () => ({ data: undefined, isLoading: false, isError: false, error: null }),
   useQueueDecisions: () => ({ data: undefined, isError: false, error: null }),
   useResolveSecurities: () => ({ data: undefined, isFetching: false, isError: false, error: null }),
   // the Users tab (its own behavior is in Users.test.tsx): its read, the signed-in account and the four writes
@@ -481,13 +487,32 @@ beforeEach(() => {
 });
 
 /** The Admin page on one tab (absent = the Overview, the default), inside a router: the tabs' links are real links. */
-function renderAdmin(tab?: string) {
+function renderAdmin(tab?: string, entry?: string) {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={entry ? [entry] : undefined}>
       <Admin tab={tab} />
     </MemoryRouter>,
   );
 }
+
+describe("Admin — the Facts & flags company panel", () => {
+  const SID = "00000000-0000-4000-8000-000000000007";
+
+  it("opens on ?company= on Facts & flags, and the lists make room for it", () => {
+    renderAdmin("facts-flags", `/admin/facts-flags?company=${SID}&from=sc`);
+    expect(screen.getByRole("complementary")).toBeInTheDocument();
+    expect(screen.getByTestId("adm-panel-facts-flags").className).toContain("with-panel");
+  });
+
+  it("is absent without ?company= and on every other tab", () => {
+    const { unmount } = renderAdmin("facts-flags", "/admin/facts-flags");
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(screen.getByTestId("adm-panel-facts-flags").className).not.toContain("with-panel");
+    unmount();
+    renderAdmin("insiders", `/admin/insiders?company=${SID}`);
+    expect(screen.queryByRole("complementary")).toBeNull();
+  });
+});
 
 describe("Admin — loading + guards", () => {
   it("shows the loading note while the status loads", () => {

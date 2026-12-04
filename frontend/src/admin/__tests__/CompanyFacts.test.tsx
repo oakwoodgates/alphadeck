@@ -184,6 +184,20 @@ describe("CompanyFacts: header and loading", () => {
     expect(h.explainRefetch).not.toHaveBeenCalled();
   });
 
+  it("the panel variant is the body only: no way back, no title and no search (the side panel's header names it)", () => {
+    render(
+      <MemoryRouter>
+        <CompanyFacts securityId={SEC} asof={null} variant="panel" />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("cf-panel-body")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Back to Admin/ })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+    expect(screen.queryByLabelText("Find a company (ticker or name)")).toBeNull();
+    expect(sharesBlock()).toBeInTheDocument();
+    expect(cashBlock()).toBeInTheDocument();
+  });
+
   it("Back to Admin returns to the exact view it was opened from, and only to an Admin path", () => {
     const view = "/admin/facts-flags?sc.sort=ticker&sc.page=3";
     const { unmount } = renderPage(view);

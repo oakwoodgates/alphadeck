@@ -14,7 +14,9 @@ import {
 import { ASOF, companyFactsPath, validAsof } from "../nav";
 import { errText } from "../workbench/format";
 import { FACT_TITLE, day, flagCountWords, fmtInt, statusWords, whoWords } from "./factWords";
+import { leftWords, useHeldRows, type LeftReason } from "./heldRows";
 import { Pager } from "./Pager";
+import { panelLinkClick, useRowNav, type RowNavProps } from "./panelRows";
 import {
   coverageViewEntries,
   lastPage,
@@ -140,17 +142,43 @@ function SortHeader({
   );
 }
 
-function Row({ item, asof, back }: { item: PlatformCoverageItemOut; asof: string | null; back: string }) {
+function Row({
+  item,
+  asof,
+  back,
+  left,
+  selected,
+  nav,
+}: {
+  item: PlatformCoverageItemOut;
+  asof: string | null;
+  back: string;
+  /** why the row is no longer on the server's page (held, grayed: heldRows.ts); null while it is */
+  left: LeftReason | null;
+  selected: boolean;
+  nav: RowNavProps;
+}) {
+  // a plain click opens the side panel (the row's click); a modified click opens the full page in a new tab
   const href = companyFactsPath(item.security_id, asof, back);
   return (
-    <tr className={`sf-row${item.pen_only ? " sf-pen" : ""}`} data-testid="fc-row">
+    <tr
+      {...nav}
+      className={`sf-row${item.pen_only ? " sf-pen" : ""}${left ? " sf-left" : ""}${selected ? " sel" : ""}`}
+      data-testid="fc-row"
+      data-left={left ?? undefined}
+    >
       <td className="sf-col-ticker">
-        <Link to={href} className="sf-ticker-link">
+        <Link to={href} className="sf-ticker-link" onClick={panelLinkClick}>
           {item.ticker ?? "—"}
         </Link>
+        {left ? (
+          <div className="adm-sub" data-testid="fc-left">
+            {leftWords(left)}
+          </div>
+        ) : null}
       </td>
       <td className="sf-col-company">
-        <Link to={href} className="sf-company-link">
+        <Link to={href} className="sf-company-link" onClick={panelLinkClick}>
           {item.name ?? ""}
         </Link>
       </td>
@@ -186,9 +214,20 @@ function CoverageBody({ asof }: { asof: string | null }) {
   );
   const total = q.data?.total ?? 0;
   const items = q.data?.items ?? [];
+  // rows are held until the view changes, so a decision that takes a company out of a filtered view grays its row
+  // instead of shifting the list (heldRows.ts); a row opens the side panel and ↑ / ↓ step (panelRows.ts)
+  const viewKey = JSON.stringify(view);
+  const { rows, seeded } = useHeldRows(viewKey, q.data?.items, Boolean(q.data && !q.isPlaceholderData));
+  const nav = useRowNav({
+    card: "fc",
+    ids: rows.map((r) => r.item.security_id),
+    viewKey,
+    seeded,
+    page: { offset, size: view.size, total, onOffset: (o) => onView({ ...view, page: pageAt(o, view.size) }) },
+  });
 
   // a view that arrives with no rows on a page past the first steps back to the last page that has rows
-  const arrivedEmpty = Boolean(q.data && !q.isPlaceholderData && items.length === 0 && offset > 0);
+  const arrivedEmpty = seeded && rows.length === 0 && offset > 0;
   useEffect(() => {
     if (!arrivedEmpty) return;
     const last = lastPage(total, view.size);
@@ -234,7 +273,7 @@ function CoverageBody({ asof }: { asof: string | null }) {
             </div>
           )}
           <div className="adm-tblscroll">
-            <table className="sf-table" data-testid="fc-table">
+            <table ref={nav.tableRef} className="sf-table" data-testid="fc-table">
               <thead>
                 <tr>
                   <SortHeader col="ticker" label="Ticker" sort={sort} order={order} onSort={onSort} />
@@ -251,8 +290,16 @@ function CoverageBody({ asof }: { asof: string | null }) {
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => (
-                  <Row key={item.security_id} item={item} asof={asof} back={back} />
+                {rows.map(({ item, left }) => (
+                  <Row
+                    key={item.security_id}
+                    item={item}
+                    asof={asof}
+                    back={back}
+                    left={left}
+                    selected={nav.isSelected(item.security_id)}
+                    nav={nav.rowProps(item.security_id)}
+                  />
                 ))}
               </tbody>
             </table>

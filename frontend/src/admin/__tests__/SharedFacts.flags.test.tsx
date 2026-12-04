@@ -73,6 +73,7 @@ vi.mock("../../api/hooks", () => ({
     };
   },
   useResolveSecurities: () => ({ data: undefined, isFetching: false, isError: false, error: null }),
+  useRecentCompanyWrites: () => [],
 }));
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -92,7 +93,7 @@ const row = (n: number, over: Partial<MockRow> = {}): MockRow => ({
 
 function Where() {
   const loc = useLocation();
-  return <span data-testid="where">{loc.pathname}</span>;
+  return <span data-testid="where">{loc.pathname + loc.search}</span>;
 }
 
 beforeEach(() => {
@@ -105,7 +106,7 @@ afterEach(() => vi.useRealTimers());
 
 function renderCard() {
   render(
-    <MemoryRouter initialEntries={["/admin"]}>
+    <MemoryRouter initialEntries={["/admin/facts-flags"]}>
       <SharedFacts />
       <Where />
     </MemoryRouter>,
@@ -187,7 +188,7 @@ describe("the queue cards: User flags card", () => {
     expect(within(screen.getByTestId("sf-section-shares")).getByTestId("sf-row")).not.toHaveTextContent(/flag/i);
   });
 
-  it("renders a flag-only company (both values null) in User flags card as a link to its company page", async () => {
+  it("renders a flag-only company (both values null) in User flags card; a click opens it in the side panel", async () => {
     h.items = [row(7, { open_flags: 2 })];
     renderCard();
     const ufCard = screen.getByTestId("sf-section-user-flags");
@@ -197,7 +198,7 @@ describe("the queue cards: User flags card", () => {
     expect(r).toHaveTextContent("2 open flags");
     expect(within(ufCard).getByTestId("sf-section-user-flags-count")).toHaveTextContent("1 owed");
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(r).getByRole("link", { name: "T7" }));
-    expect(screen.getByTestId("where")).toHaveTextContent(`/admin/facts/${ID(7)}`);
+    expect(screen.getByTestId("where")).toHaveTextContent(`company=${ID(7)}&from=uf`);
   });
 
   it("keeps '1 flag from a user' / '2 flags from users' inside the mixed Discovered-pen-only card", async () => {

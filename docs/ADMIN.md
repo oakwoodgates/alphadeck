@@ -112,7 +112,8 @@ The first card, from `GET /admin/status`.
 ### Shared facts
 
 The queue of shared share counts and cash/burn awaiting the steward, Fact coverage and the company page have their
-own doc: [ADMIN_FACTS](ADMIN_FACTS.md).
+own doc: [ADMIN_FACTS](ADMIN_FACTS.md). A row opens its company in a side panel beside the lists ("The side panel"),
+and switching rows with the Fix form open drops its unsaved draft ("Known limits").
 
 ### Price feed repairs
 

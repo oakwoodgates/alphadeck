@@ -2540,6 +2540,16 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 .sf-what { font-size: 11.5px; color: var(--txt-2); }
 .sf-pen td, .sf-pen .sf-ticker-link, .sf-pen .sf-company-link, .sf-pen .sf-what { color: var(--txt-3); }
 .sf-pager { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* the Facts & flags rows open the company side panel (FactsPanel.tsx): the open row is marked, a row that left the
+   page is held in place, grayed and still clickable (heldRows.ts); both quiet */
+.sf-table tbody tr.sf-row[data-sid] { cursor: pointer; }
+.sf-table tbody tr.sf-row:focus-visible { outline: 2px solid var(--leader); outline-offset: -2px; }
+.sf-table tbody tr.sf-row.sel td { background: color-mix(in srgb, var(--leader) 9%, transparent); }
+.sf-table tbody tr.sf-row.sel td:first-child { box-shadow: inset 2px 0 0 var(--leader); }
+.sf-row.sf-left td, .sf-row.sf-left .sf-ticker-link, .sf-row.sf-left .sf-company-link, .sf-row.sf-left .sf-what { color: var(--txt-4); }
+/* a wide screen narrows the lists beside the panel; a narrow one lets the panel cover them */
+@media (min-width: 1280px) { .adm-body.with-panel { margin-right: 600px; } }
+.cf-in-panel { max-width: none; padding: 12px 0 40px; }
 .sf-size { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .sf-size select { font: inherit; font-size: 11px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; color: var(--txt); padding: 2px 6px; }
 .sf-pen-block { display: flex; flex-direction: column; gap: 4px; }

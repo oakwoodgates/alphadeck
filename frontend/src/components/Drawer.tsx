@@ -18,15 +18,33 @@ interface Props {
    *  (used by the Cockpit so basket rows remain clickable and arrow-key stepping keeps working).
    *  Expanding to full width switches to a modal dialog automatically. */
   nonModal?: boolean;
+  /** When true, Escape pressed while focus is in a field INSIDE the panel (an input, textarea, select or editable
+   *  text) only leaves that field (blurs it) and keeps the panel open; a second Escape closes. For a panel that holds
+   *  a form (the steward's company editor), so a habitual Escape does not throw away a half-typed value. Opt-in:
+   *  every other drawer closes on the first Escape, as before. */
+  escapeLeavesFields?: boolean;
   children: ReactNode;
 }
 
-export function Drawer({ open, onClose, title, actions, nonModal = false, children }: Props) {
+const isField = (el: Element | null): el is HTMLElement =>
+  el instanceof HTMLElement &&
+  (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+
+export function Drawer({
+  open,
+  onClose,
+  title,
+  actions,
+  nonModal = false,
+  escapeLeavesFields = false,
+  children,
+}: Props) {
   // Expand-to-full-width is LOCAL to the drawer and resets each time it opens (no browser storage,
   // no leak across episodes). Default ≈ the Cockpit panel width; expanded near-full for a chart.
   const [expanded, setExpanded] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const titleId = useId();
   const isModal = !nonModal || expanded;
 
@@ -49,12 +67,17 @@ export function Drawer({ open, onClose, title, actions, nonModal = false, childr
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
+        const active = document.activeElement;
+        if (escapeLeavesFields && isField(active) && panelRef.current?.contains(active)) {
+          active.blur();
+          return;
+        }
         onClose();
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, onClose]);
+  }, [open, onClose, escapeLeavesFields]);
 
   if (!open) return null;
 
@@ -63,6 +86,7 @@ export function Drawer({ open, onClose, title, actions, nonModal = false, childr
       {/* the backdrop dims the page behind and closes on click (never destroys — reversible) */}
       {isModal && <div className="drawer-backdrop" aria-hidden="true" onClick={onClose} />}
       <aside
+        ref={panelRef}
         className={`drawer-panel${expanded ? " expanded" : ""}`}
         role={isModal ? "dialog" : "complementary"}
         aria-modal={isModal ? "true" : undefined}

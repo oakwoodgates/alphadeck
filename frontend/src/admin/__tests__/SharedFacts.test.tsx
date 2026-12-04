@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigationType } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,6 +36,7 @@ const h = vi.hoisted(() => ({
     limit: number,
   ) => Record<string, unknown>,
   writes: vi.fn(),
+  recent: [] as { securityId: string; at: number }[],
 }));
 
 vi.mock("../../api/hooks", () => ({
@@ -55,6 +56,7 @@ vi.mock("../../api/hooks", () => ({
       : { data: undefined, isLoading: false, isError: false, error: null };
   },
   useResolveSecurities: () => ({ data: undefined, isFetching: false, isError: false, error: null }),
+  useRecentCompanyWrites: () => h.recent,
   useApproveCandidate: h.writes,
   useCorrectCompanyValue: h.writes,
   useDismissCandidate: h.writes,
@@ -170,6 +172,7 @@ function renderCard(entry = "/admin/facts-flags") {
 beforeEach(() => {
   h.calls = [];
   h.writes.mockReset();
+  h.recent = [];
   h.pages = () => EMPTY_PEN;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-15T12:00:00Z"));
@@ -418,16 +421,32 @@ describe("SharedFacts: separate section cards, 5-column table, and cleaned-up co
     expect(unread).not.toHaveTextContent("of which");
   });
 
-  it("both Ticker and Company links open the company page", async () => {
+  it("a click on a row or its links opens the company in the side panel; the links still point at the full page", async () => {
     renderCard();
     const user = userEvent.setup();
     const sharesRow = within(screen.getByTestId("sf-section-shares")).getAllByTestId("sf-row")[0];
-    await user.click(within(sharesRow).getByRole("link", { name: "T2" }));
-    expect(screen.getByTestId("where")).toHaveTextContent(`/admin/facts/${ID(2)}`);
+    const link = within(sharesRow).getByRole("link", { name: "T2" });
+    // a modified click (a new tab) still goes to the full page, carrying this view as the way back
+    expect(link.getAttribute("href")).toMatch(new RegExp(`^/admin/facts/${ID(2)}\\?back=`));
+    await user.click(link);
+    expect(search().get("company")).toBe(ID(2));
+    expect(search().get("from")).toBe("sc");
+    expect(screen.getByTestId("where").textContent).toMatch(/^\/admin\/facts-flags\?/);
+    expect(sharesRow).toHaveAttribute("aria-selected", "true");
+    expect(sharesRow.className).toContain("sel");
+    expect(screen.getByTestId("where")).toHaveAttribute("data-nav", "REPLACE");
 
+    // the same company in another card is not marked; a click there moves the panel to that card
     const cashRowEl = within(screen.getByTestId("sf-section-cash-burn")).getByTestId("sf-row");
     await user.click(within(cashRowEl).getByRole("link", { name: "Company 1" }));
-    expect(screen.getByTestId("where")).toHaveTextContent(`/admin/facts/${ID(1)}`);
+    expect(search().get("company")).toBe(ID(1));
+    expect(search().get("from")).toBe("cb");
+    expect(sharesRow).toHaveAttribute("aria-selected", "false");
+
+    // a second click on the open row closes the panel (WB#1)
+    await user.click(cashRowEl);
+    expect(search().get("company")).toBeNull();
+    expect(search().get("from")).toBeNull();
   });
 
   it("carries the company search box and writes nothing", () => {
@@ -860,5 +879,166 @@ describe("SharedFacts: a share count shown past the age limit (steward W3)", () 
     );
     expect(agedWords(aged)).toMatch(/^share count: 10,000,000 shares/);
     expect(flagPillLabel("past-age-limit")).toBe("past the age limit");
+  });
+});
+
+describe("SharedFacts: decided rows stay, grayed, until the view changes (WB#2)", () => {
+  // the server's page: rows `ids` of the Share count section, its count `n`
+  let shares: { ids: number[]; n: number };
+  beforeEach(() => {
+    shares = { ids: [1, 2, 3], n: 3 };
+    h.pages = (_o, pen, section) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      const sc = { shares_outstanding: shares.n };
+      const items = shares.ids.map((n) => row(n));
+      return section === "shares_outstanding" ? page(items, shares.n, 0, sc) : page([], shares.n, 0, sc);
+    };
+  });
+
+  const card = () => screen.getByTestId("sf-section-shares");
+  const rows = () => within(card()).getAllByTestId("sf-row");
+  const tickers = () => rows().map((r) => within(r).getAllByRole("cell")[0].textContent);
+
+  it("a company decided in the panel keeps its row, quiet, and ↓ lands on the next row; others slide in below", async () => {
+    renderCard();
+    const user = userEvent.setup();
+    await user.click(rows()[1]); // open T2 in the panel
+    expect(search().get("company")).toBe(ID(2));
+
+    // the steward decides T2: the write is recorded and the queue re-reads without it; T4 slides up from page 2
+    h.recent = [{ securityId: ID(2), at: Date.now() }];
+    shares = { ids: [1, 3, 4], n: 3 };
+    rows()[1].focus();
+    fireEvent.keyDown(rows()[1], { key: "ArrowDown" });
+
+    expect(tickers()).toEqual(["T1", "T2", "T3", "T4"]);
+    const decided = rows()[1];
+    expect(decided).toHaveAttribute("data-left", "decided");
+    expect(decided.className).toContain("sf-left");
+    expect(within(decided).getByTestId("sf-left")).toHaveTextContent("decided just now");
+    // quiet: no loud class anywhere on the row
+    expect(decided.querySelector(".adm-loud")).toBeNull();
+    // ↓ landed on the row below the decided one, and the panel followed
+    expect(search().get("company")).toBe(ID(3));
+    expect(rows()[2]).toHaveAttribute("aria-selected", "true");
+    // the header keeps the server's count
+    expect(within(card()).getByTestId("sf-section-shares-count")).toHaveTextContent("3 owed");
+
+    // the decided row is still clickable
+    await user.click(decided);
+    expect(search().get("company")).toBe(ID(2));
+  });
+
+  it("a row that left with no write on it says it moved off this page", async () => {
+    renderCard();
+    const user = userEvent.setup();
+    shares = { ids: [2, 3], n: 2 };
+    await user.click(rows()[2]); // any re-render
+    expect(tickers()).toEqual(["T1", "T2", "T3"]);
+    expect(within(rows()[0]).getByTestId("sf-left")).toHaveTextContent("moved off this page");
+  });
+
+  it("a view change (sort, page, filter or size) lets go of the held rows", async () => {
+    renderCard();
+    const user = userEvent.setup();
+    h.recent = [{ securityId: ID(2), at: Date.now() }];
+    shares = { ids: [1, 3], n: 2 };
+    await user.click(rows()[0]);
+    expect(tickers()).toEqual(["T1", "T2", "T3"]);
+    await user.click(within(card()).getByRole("button", { name: /Ticker/ }));
+    expect(tickers()).toEqual(["T1", "T3"]);
+    expect(within(card()).queryByTestId("sf-left")).toBeNull();
+  });
+
+  it("a card the steward emptied stays for its grayed rows, its count quiet", async () => {
+    shares = { ids: [5], n: 1 };
+    renderCard();
+    const user = userEvent.setup();
+    await user.click(rows()[0]);
+    h.recent = [{ securityId: ID(5), at: Date.now() }];
+    shares = { ids: [], n: 0 };
+    await user.click(rows()[0]); // closes the panel: a re-render
+    expect(card()).toBeInTheDocument();
+    expect(within(card()).getByTestId("sf-section-shares-count")).toHaveTextContent("nothing owed now");
+    expect(within(card()).getByTestId("sf-section-shares-count").className).not.toMatch(/loud/);
+    expect(within(rows()[0]).getByTestId("sf-left")).toHaveTextContent("decided just now");
+  });
+});
+
+describe("SharedFacts: the side panel's keyboard (↑ / ↓ through one card)", () => {
+  const manyShares = (from: number, n: number) => Array.from({ length: n }, (_, i) => row(from + i));
+  beforeEach(() => {
+    const sc = { shares_outstanding: 60, cash_burn: 1 };
+    h.pages = (offset, pen, section, _flag, _sort, _order, limit) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      if (section === "shares_outstanding") {
+        return page(manyShares(offset + 1, Math.min(limit, Math.max(0, 60 - offset))), 60, 0, sc);
+      }
+      if (section === "cash_burn") return page([cashRow(100)], 1, 0, sc);
+      return page([], 61, 0, sc);
+    };
+  });
+
+  const card = () => screen.getByTestId("sf-section-shares");
+  const rowsOf = () => within(card()).getAllByTestId("sf-row");
+
+  it("Enter opens the focused row, ↓ / ↑ move the focus and the panel within the card, Enter again closes", () => {
+    renderCard();
+    const first = rowsOf()[0];
+    first.focus();
+    fireEvent.keyDown(first, { key: "Enter" });
+    expect(search().get("company")).toBe(ID(1));
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rowsOf()[1]);
+    expect(search().get("company")).toBe(ID(2));
+    fireEvent.keyDown(rowsOf()[1], { key: "ArrowUp" });
+    expect(search().get("company")).toBe(ID(1));
+    // the first row of the first page: nothing further up
+    fireEvent.keyDown(rowsOf()[0], { key: "ArrowUp" });
+    expect(search().get("company")).toBe(ID(1));
+    fireEvent.keyDown(rowsOf()[0], { key: "Enter" });
+    expect(search().get("company")).toBeNull();
+  });
+
+  it("with the panel closed, ↓ only moves the focus", () => {
+    renderCard();
+    rowsOf()[0].focus();
+    fireEvent.keyDown(rowsOf()[0], { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rowsOf()[1]);
+    expect(search().get("company")).toBeNull();
+  });
+
+  it("↓ on a page's last row steps onto the next page's first row, and ↑ back onto the last row", () => {
+    renderCard(`/admin/facts-flags?company=${ID(25)}&from=sc`);
+    const last = rowsOf()[24];
+    expect(last).toHaveAttribute("aria-selected", "true");
+    last.focus();
+    fireEvent.keyDown(last, { key: "ArrowDown" });
+    expect(search().get("sc.page")).toBe("2");
+    expect(search().get("company")).toBe(ID(26));
+    expect(document.activeElement).toBe(rowsOf()[0]);
+    fireEvent.keyDown(rowsOf()[0], { key: "ArrowUp" });
+    expect(search().get("sc.page")).toBeNull();
+    expect(search().get("company")).toBe(ID(25));
+    expect(document.activeElement).toBe(rowsOf()[24]);
+  });
+
+  it("the last row of the whole list goes nowhere", () => {
+    renderCard(`/admin/facts-flags?sc.page=3&company=${ID(60)}&from=sc`);
+    const rows = rowsOf();
+    expect(rows).toHaveLength(10);
+    rows[9].focus();
+    fireEvent.keyDown(rows[9], { key: "ArrowDown" });
+    expect(search().get("sc.page")).toBe("3");
+    expect(search().get("company")).toBe(ID(60));
+  });
+
+  it("a panel opened from another card does not step this one", () => {
+    renderCard(`/admin/facts-flags?company=${ID(1)}&from=cb`);
+    expect(rowsOf()[0]).toHaveAttribute("aria-selected", "false");
+    rowsOf()[0].focus();
+    fireEvent.keyDown(rowsOf()[0], { key: "ArrowDown" });
+    expect(search().get("company")).toBe(ID(1));
+    expect(search().get("from")).toBe("cb");
   });
 });

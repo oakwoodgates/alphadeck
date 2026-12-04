@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigationType } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,10 +24,12 @@ interface Call {
 const h = vi.hoisted(() => ({
   calls: [] as Call[],
   page: (() => ({ data: undefined, isError: false, error: null })) as (c: Call) => Record<string, unknown>,
+  recent: [] as { securityId: string; at: number }[],
 }));
 
 vi.mock("../../api/hooks", () => ({
   PLATFORM_COVERAGE_PAGE: 50,
+  useRecentCompanyWrites: () => h.recent,
   usePlatformCoverage: (
     offset: number,
     state: string | null = null,
@@ -124,6 +126,7 @@ const search = () => new URLSearchParams(screen.getByTestId("where").textContent
 describe("FactCoverage (the card under Shared facts)", () => {
   beforeEach(() => {
     h.calls = [];
+    h.recent = [];
     h.page = () => ({ data: readout(), isError: false, error: null });
   });
 
@@ -274,5 +277,45 @@ describe("FactCoverage (the card under Shared facts)", () => {
     await u.click(screen.getByTestId("fc-toggle"));
     expect(screen.getByTestId("fc-rests-on")).toHaveTextContent("Rests on 0 companies on at least one live card.");
     expect(screen.queryByTestId("fc-table")).toBeNull();
+  });
+});
+
+describe("FactCoverage: the side panel and held rows", () => {
+  const A = "00000000-0000-0000-0000-000000000001";
+  const B = "00000000-0000-0000-0000-000000000002";
+
+  beforeEach(() => {
+    h.calls = [];
+    h.recent = [];
+    h.page = () => ({ data: readout(), isError: false, error: null });
+  });
+
+  it("a row click opens the company in the panel from Fact coverage, and ↓ steps the panel to the next row", async () => {
+    const u = userEvent.setup();
+    mount("/admin/facts-flags?fc.open=1");
+    const rows = screen.getAllByTestId("fc-row");
+    await u.click(rows[0]);
+    expect(search().get("company")).toBe(A);
+    expect(search().get("from")).toBe("fc");
+    expect(rows[0]).toHaveAttribute("aria-selected", "true");
+    rows[0].focus();
+    fireEvent.keyDown(rows[0], { key: "ArrowDown" });
+    expect(search().get("company")).toBe(B);
+  });
+
+  it("a company a decision takes out of a filtered view stays, grayed, until the view changes", async () => {
+    const u = userEvent.setup();
+    mount("/admin/facts-flags?fc.open=1&fc.value=shares_outstanding&fc.state=awaiting_steward");
+    await u.click(screen.getAllByTestId("fc-row")[0]);
+    h.recent = [{ securityId: A, at: Date.now() }];
+    const second = readout().items[1];
+    h.page = () => ({ data: readout({ items: [second], total: 1 }), isError: false, error: null });
+    await u.click(screen.getAllByTestId("fc-row")[1]); // a re-render
+    const rows = screen.getAllByTestId("fc-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveAttribute("data-left", "decided");
+    expect(within(rows[0]).getByTestId("fc-left")).toHaveTextContent("decided just now");
+    await u.click(screen.getByRole("button", { name: /Ticker/ }));
+    expect(screen.getAllByTestId("fc-row")).toHaveLength(1);
   });
 });
