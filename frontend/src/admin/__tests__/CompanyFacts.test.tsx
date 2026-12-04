@@ -145,10 +145,10 @@ function serve(data: Record<string, any>) {
   h.q = { data, isLoading: false, isError: false, error: null };
 }
 
-function renderPage() {
+function renderPage(back: string | null = null) {
   return render(
     <MemoryRouter>
-      <CompanyFacts securityId={SEC} asof={null} />
+      <CompanyFacts securityId={SEC} asof={null} back={back} />
     </MemoryRouter>,
   );
 }
@@ -182,6 +182,18 @@ describe("CompanyFacts: header and loading", () => {
       expect(mutate(x)).not.toHaveBeenCalled();
     }
     expect(h.explainRefetch).not.toHaveBeenCalled();
+  });
+
+  it("Back to Admin returns to the exact view it was opened from, and only to an Admin path", () => {
+    const view = "/admin/facts-flags?sc.sort=ticker&sc.page=3";
+    const { unmount } = renderPage(view);
+    expect(screen.getByRole("link", { name: /Back to Admin/ })).toHaveAttribute("href", view);
+    unmount();
+    for (const bad of ["https://example.com/admin/x", "//example.com/admin/", "/settings/profile", "/admin\\x"]) {
+      const r = renderPage(bad);
+      expect(screen.getByRole("link", { name: /Back to Admin/ })).toHaveAttribute("href", "/admin/facts-flags");
+      r.unmount();
+    }
   });
 
   it("says it is loading, and says plainly when the read failed", () => {

@@ -19,7 +19,14 @@ function useSettled(value: string, ms: number): string {
   return v;
 }
 
-export function FactSearch({ asof }: { asof: string | null }) {
+export function FactSearch({
+  asof,
+  back = null,
+}: {
+  asof: string | null;
+  /** the Admin view the company page returns to ("Back to Admin"), carried along */
+  back?: string | null;
+}) {
   const [text, setText] = useState("");
   const navigate = useNavigate();
   const typed = text.trim();
@@ -45,7 +52,7 @@ export function FactSearch({ asof }: { asof: string | null }) {
               <button
                 type="button"
                 className="adm-minibtn"
-                onClick={() => navigate(companyFactsPath(m.security_id, asof))}
+                onClick={() => navigate(companyFactsPath(m.security_id, asof, back))}
               >
                 <b>{m.ticker}</b> {m.name ?? ""}
                 {m.instrument_kind === "etf" && <span className="cf-fund"> fund</span>}

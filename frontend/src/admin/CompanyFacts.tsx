@@ -27,7 +27,7 @@ import { refusalText } from "../api/refusals";
 import { ExternalLink, safeHttpUrl } from "../components/ExternalLink";
 import { labelCurrency, storedCurrency } from "../components/currency";
 import { LocatedPassages, MISSING_FLAGS } from "../components/LocatedPassages";
-import { adminTabPath } from "../nav";
+import { adminTabPath, safeAdminBack } from "../nav";
 import { CorrectForm, blankInit, initFromCandidate, initFromValue, type CorrectInit } from "./CorrectForm";
 import { FactSearch } from "./FactSearch";
 import { ClosedFlags, OpenFlags } from "./FlagsFromUsers";
@@ -655,11 +655,15 @@ export function CompanyFacts({
   securityId,
   asof,
   header,
+  back = null,
 }: {
   securityId: string;
   asof: string | null;
   header?: ReactNode;
+  /** the ?back= the page was opened with: "Back to Admin" returns there when it is an Admin path */
+  back?: string | null;
 }) {
+  const backTo = safeAdminBack(back) ?? adminTabPath("facts-flags", asof);
   const q = useCompanyValues(securityId);
   const m: Mutations = {
     approve: useApproveCandidate(),
@@ -706,7 +710,7 @@ export function CompanyFacts({
       {header}
       <div className="cf-wrap">
         <div className="cf-head">
-          <Link className="adm-linkbtn" to={adminTabPath("facts-flags", asof)}>
+          <Link className="adm-linkbtn" to={backTo}>
             ← Back to Admin
           </Link>
           <h1 className="cf-title">
@@ -719,7 +723,7 @@ export function CompanyFacts({
               "Shared facts"
             )}
           </h1>
-          <FactSearch asof={asof} />
+          <FactSearch asof={asof} back={safeAdminBack(back)} />
         </div>
         {q.isLoading && <div className="cf-quiet">Loading…</div>}
         {q.isError && (

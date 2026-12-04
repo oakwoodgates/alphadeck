@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation, useNavigationType } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PlatformCoverageItemOut, PlatformCoverageOut, PlatformCoverageValueOut } from "../../api/hooks";
@@ -18,6 +18,7 @@ interface Call {
   value: string;
   sort: string;
   order: string | null;
+  limit: number;
 }
 
 const h = vi.hoisted(() => ({
@@ -33,8 +34,10 @@ vi.mock("../../api/hooks", () => ({
     value = "any",
     sort = "cards",
     order: string | null = null,
+    _enabled = true,
+    limit = 50,
   ) => {
-    const c = { offset, state, value, sort, order };
+    const c = { offset, state, value, sort, order, limit };
     h.calls.push(c);
     return h.page(c);
   },
@@ -98,12 +101,25 @@ const readout = (over: Partial<PlatformCoverageOut> = {}): PlatformCoverageOut =
   ...over,
 });
 
-const mount = () =>
+function Where() {
+  const loc = useLocation();
+  const nav = useNavigationType();
+  return (
+    <span data-testid="where" data-nav={nav}>
+      {loc.pathname + loc.search}
+    </span>
+  );
+}
+
+const mount = (entry = "/admin/facts-flags") =>
   render(
-    <MemoryRouter initialEntries={["/admin/facts-flags"]}>
+    <MemoryRouter initialEntries={[entry]}>
       <FactCoverage />
+      <Where />
     </MemoryRouter>,
   );
+
+const search = () => new URLSearchParams(screen.getByTestId("where").textContent?.split("?")[1] ?? "");
 
 describe("FactCoverage (the card under Shared facts)", () => {
   beforeEach(() => {
@@ -118,7 +134,10 @@ describe("FactCoverage (the card under Shared facts)", () => {
     expect(h.calls).toHaveLength(0);
     expect(screen.queryByTestId("fc-table")).toBeNull();
     await u.click(screen.getByTestId("fc-toggle"));
-    expect(h.calls[0]).toEqual({ offset: 0, state: null, value: "any", sort: "cards", order: "desc" });
+    expect(h.calls[0]).toEqual({ offset: 0, state: null, value: "any", sort: "cards", order: "desc", limit: 25 });
+    // the open state rides the URL, replacing the entry (a view dial, not a navigation)
+    expect(search().get("fc.open")).toBe("1");
+    expect(screen.getByTestId("where")).toHaveAttribute("data-nav", "REPLACE");
     expect(screen.getByTestId("fc-table")).toBeInTheDocument();
     await u.click(screen.getByTestId("fc-toggle"));
     expect(screen.queryByTestId("fc-table")).toBeNull();
@@ -154,11 +173,10 @@ describe("FactCoverage (the card under Shared facts)", () => {
     expect(second).toHaveTextContent("a newer filing waits");
     expect(second).toHaveTextContent("2");
     expect(rows[1]).toHaveTextContent("pen only");
-    // every row links to the company page, where the decisions are made
-    expect(within(rows[0]).getByRole("link", { name: "AAA" })).toHaveAttribute(
-      "href",
-      "/admin/facts/00000000-0000-0000-0000-000000000001",
-    );
+    // every row links to the company page, where the decisions are made, carrying this view to come back to
+    const href = within(rows[0]).getByRole("link", { name: "AAA" }).getAttribute("href") ?? "";
+    expect(href.split("?")[0]).toBe("/admin/facts/00000000-0000-0000-0000-000000000001");
+    expect(new URLSearchParams(href.split("?")[1]).get("back")).toBe("/admin/facts-flags?fc.open=1");
   });
 
   it("a state pill filters on the server and a second click takes the filter off (WB#1)", async () => {
@@ -185,16 +203,58 @@ describe("FactCoverage (the card under Shared facts)", () => {
     expect(h.calls.at(-1)).toMatchObject({ sort: "ticker", order: "desc" });
   });
 
-  it("pages fifty at a time with Previous and Next", async () => {
+  it("pages with the shared pager: 25 to a page by default, a size picker, and the page in the URL", async () => {
     h.page = () => ({ data: readout({ total: 120 }), isError: false, error: null });
     const u = userEvent.setup();
     mount();
     await u.click(screen.getByTestId("fc-toggle"));
-    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-    await u.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+    await u.click(screen.getByRole("button", { name: "Next page" }));
+    expect(h.calls.at(-1)).toMatchObject({ offset: 25, limit: 25 });
+    expect(search().get("fc.page")).toBe("2");
+    await u.click(screen.getByRole("button", { name: "Next page" }));
     expect(h.calls.at(-1)).toMatchObject({ offset: 50 });
-    await u.click(screen.getByRole("button", { name: "Previous" }));
-    expect(h.calls.at(-1)).toMatchObject({ offset: 0 });
+    // a bigger page keeps the first row shown on screen: offset 50 at 50 a page is page 2
+    await u.selectOptions(screen.getByTestId("fc-size"), "50");
+    expect(h.calls.at(-1)).toMatchObject({ offset: 50, limit: 50 });
+    expect(search().get("fc.page")).toBe("2");
+    expect(search().get("fc.size")).toBe("50");
+    await u.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(h.calls.at(-1)).toMatchObject({ offset: 0, limit: 50 });
+    expect(search().get("fc.page")).toBeNull();
+  });
+
+  it("a link restores the exact view: open, filter, sort, page and size", () => {
+    h.page = () => ({ data: readout({ total: 120 }), isError: false, error: null });
+    mount(
+      "/admin/facts-flags?fc.open=1&fc.value=cash_burn&fc.state=no_value&fc.sort=ticker&fc.order=desc&fc.page=2&fc.size=50",
+    );
+    expect(h.calls.at(-1)).toEqual({
+      offset: 50,
+      state: "no_value",
+      value: "cash_burn",
+      sort: "ticker",
+      order: "desc",
+      limit: 50,
+    });
+    expect(screen.getByTestId("fc-pill-cash_burn-no_value")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("columnheader", { name: /Ticker/ })).toHaveAttribute("aria-sort", "descending");
+  });
+
+  it("malformed view params read as the defaults", () => {
+    mount("/admin/facts-flags?fc.open=1&fc.value=cash_burn&fc.state=bogus&fc.sort=x&fc.page=-3&fc.size=7");
+    expect(h.calls.at(-1)).toEqual({ offset: 0, state: null, value: "any", sort: "cards", order: "desc", limit: 25 });
+  });
+
+  it("a page that arrives empty steps back to the last page with rows", () => {
+    h.page = (c) => ({
+      data: readout(c.offset >= 50 ? { items: [], total: 40 } : { total: 40 }),
+      isError: false,
+      error: null,
+    });
+    mount("/admin/facts-flags?fc.open=1&fc.page=5");
+    expect(h.calls.at(-1)).toMatchObject({ offset: 25 });
+    expect(search().get("fc.page")).toBe("2");
   });
 
   it("shows the server's sentence when the read fails, and a calm line when no company is on a live card", async () => {

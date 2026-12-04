@@ -2400,7 +2400,7 @@ export type PlatformQueuePen = "after" | "only" | "exclude";
 export type PlatformQueueSection = "all" | "user_flags" | "cash_burn" | "shares_outstanding";
 export type PlatformQueueSort = "cards" | "ticker" | "name" | "waiting";
 export type PlatformQueueOrder = "asc" | "desc";
-const PLATFORM_QUEUE_PAGE = 50;
+export const PLATFORM_QUEUE_PAGE = 50;
 
 // The steward's queue (the Shared facts card on Admin): the companies with a share count, cash/burn or user flag
 // awaiting a decision, in the server's order, fifty to a page. A READ only, steward-only (the card is mounted for a
@@ -2408,7 +2408,9 @@ const PLATFORM_QUEUE_PAGE = 50;
 // "only" those, "after" all with the pen-only ones last. `section` slices into one queue card ("all", "user_flags",
 // "cash_burn", "shares_outstanding"), `flag` filters a value section by an extractor flag slug (or "newer-filing"),
 // and `sort`/`order` select server-side column sorting. `enabled` lets the quiet pen-only list wait until it is
-// opened. The company page's writes invalidate ["admin-platform-queue"], so every slice refreshes together.
+// opened. `limit` is the card's page size (the server takes up to 200); it is the LAST argument and part of the key,
+// and the head read and useAdminOwed both leave it at the default, so they keep sharing one cache entry (one
+// request). The company page's writes invalidate ["admin-platform-queue"], so every slice refreshes together.
 export function usePlatformQueue(
   offset: number,
   pen: PlatformQueuePen,
@@ -2417,16 +2419,17 @@ export function usePlatformQueue(
   flag: string | null = null,
   sort: PlatformQueueSort = "cards",
   order: PlatformQueueOrder | null = null,
+  limit: number = PLATFORM_QUEUE_PAGE,
 ) {
   return useQuery({
-    queryKey: ["admin-platform-queue", offset, pen, section, flag ?? null, sort, order ?? null] as const,
+    queryKey: ["admin-platform-queue", offset, pen, section, flag ?? null, sort, order ?? null, limit] as const,
     enabled,
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data, error } = await api.GET("/admin/platform-values/queue", {
         params: {
           query: {
-            limit: PLATFORM_QUEUE_PAGE,
+            limit,
             offset,
             pen,
             section,
@@ -2456,7 +2459,7 @@ export const PLATFORM_COVERAGE_PAGE = 50;
 // steward-only. `state` keeps the companies with a value in that state ("pending" = a newer candidate waits beside
 // the value shown) and `value` says which value the filter reads. The company page's writes invalidate
 // ["admin-platform-coverage"] with the queue, so a decision shows here too. `enabled` lets the card wait until it
-// is opened.
+// is opened. `limit` is the card's page size (up to 200), last and part of the key.
 export function usePlatformCoverage(
   offset: number,
   state: PlatformCoverageState | null = null,
@@ -2464,16 +2467,17 @@ export function usePlatformCoverage(
   sort: PlatformCoverageSort = "cards",
   order: PlatformQueueOrder | null = null,
   enabled = true,
+  limit: number = PLATFORM_COVERAGE_PAGE,
 ) {
   return useQuery({
-    queryKey: ["admin-platform-coverage", offset, state ?? null, value, sort, order ?? null] as const,
+    queryKey: ["admin-platform-coverage", offset, state ?? null, value, sort, order ?? null, limit] as const,
     enabled,
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data, error } = await api.GET("/admin/platform-values/coverage", {
         params: {
           query: {
-            limit: PLATFORM_COVERAGE_PAGE,
+            limit,
             offset,
             ...(state ? { state, value } : {}),
             sort,
