@@ -30,6 +30,7 @@ import { DashboardsIndex } from "./dashboards/DashboardsIndex";
 import { DASHBOARDS, HOME_DASHBOARD } from "./dashboards/registry";
 import {
   ASOF,
+  BACK,
   EDITION,
   NAME,
   RAIL,
@@ -209,7 +210,8 @@ function AdminRoute() {
 }
 
 /** /admin/facts/:securityId — the steward's company page (V2 W4b): a company's share count and cash/burn and the six
- *  actions. A "now" ops surface like Admin (no as-of dial; ?asof= rides along). Steward-only: the API answers 403 to a
+ *  actions. A "now" ops surface like Admin (no as-of dial; ?asof= rides along; ?back= is the Admin view it was opened
+ *  from, which "Back to Admin" returns to when it is an Admin path). Steward-only: the API answers 403 to a
  *  plain user, who sees one line and fires no request (the page never mounts). */
 function CompanyFactsRoute() {
   const { securityId } = useParams();
@@ -221,6 +223,7 @@ function CompanyFactsRoute() {
       key={securityId}
       securityId={securityId ?? ""}
       asof={validAsof(searchParams.get(ASOF))}
+      back={searchParams.get(BACK)}
       header={<AppHeader current="admin" />}
     />
   );

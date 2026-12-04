@@ -67,6 +67,35 @@ describe("FactSearch", () => {
     expect(screen.getByTestId("where")).toHaveTextContent(`/admin/facts/${ACME.security_id}?asof=2026-11-13`);
   });
 
+  it("on the Admin tab a pick goes to onPick (the side panel) instead of the company page", async () => {
+    const onPick = vi.fn();
+    render(
+      <MemoryRouter initialEntries={["/admin/facts-flags"]}>
+        <FactSearch asof={null} onPick={onPick} />
+        <Where />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Find a company (ticker or name)"), "ac");
+    await user.click(await screen.findByRole("button", { name: /ACME/ }));
+    expect(onPick).toHaveBeenCalledWith(ACME.security_id);
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/admin\/facts-flags$/);
+  });
+
+  it("carries the Admin view it was given to the company page as the way back", async () => {
+    render(
+      <MemoryRouter>
+        <FactSearch asof={null} back="/admin/facts-flags?sc.page=2" />
+        <Where />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Find a company (ticker or name)"), "ac");
+    await user.click(await screen.findByRole("button", { name: /ACME/ }));
+    const where = screen.getByTestId("where").textContent ?? "";
+    expect(new URLSearchParams(where.split("?")[1]).get("back")).toBe("/admin/facts-flags?sc.page=2");
+  });
+
   it("says when nothing matches", async () => {
     h.data = [];
     renderBox();

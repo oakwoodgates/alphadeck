@@ -1,6 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter, useLocation, useNavigationType } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SharedFacts, agedWords, flagPillLabel } from "../SharedFacts";
@@ -21,6 +21,7 @@ interface QueueCall {
   flag: string | null;
   sort: string;
   order: string | null;
+  limit: number;
 }
 
 const h = vi.hoisted(() => ({
@@ -32,8 +33,10 @@ const h = vi.hoisted(() => ({
     flag: string | null,
     sort: string,
     order: string | null,
+    limit: number,
   ) => Record<string, unknown>,
   writes: vi.fn(),
+  recent: [] as { securityId: string; at: number }[],
 }));
 
 vi.mock("../../api/hooks", () => ({
@@ -45,13 +48,15 @@ vi.mock("../../api/hooks", () => ({
     flag: string | null = null,
     sort = "cards",
     order: string | null = null,
+    limit = 50,
   ) => {
-    h.calls.push({ offset, pen, enabled, section, flag, sort, order });
+    h.calls.push({ offset, pen, enabled, section, flag, sort, order, limit });
     return enabled
-      ? h.pages(offset, pen, section, flag, sort, order)
+      ? h.pages(offset, pen, section, flag, sort, order, limit)
       : { data: undefined, isLoading: false, isError: false, error: null };
   },
   useResolveSecurities: () => ({ data: undefined, isFetching: false, isError: false, error: null }),
+  useRecentCompanyWrites: () => h.recent,
   useApproveCandidate: h.writes,
   useCorrectCompanyValue: h.writes,
   useDismissCandidate: h.writes,
@@ -145,12 +150,19 @@ const EMPTY_PEN = page([], 0, 0);
 
 function Where() {
   const loc = useLocation();
-  return <span data-testid="where">{loc.pathname + loc.search}</span>;
+  const nav = useNavigationType();
+  return (
+    <span data-testid="where" data-nav={nav}>
+      {loc.pathname + loc.search}
+    </span>
+  );
 }
 
-function renderCard() {
+const search = () => new URLSearchParams(screen.getByTestId("where").textContent?.split("?")[1] ?? "");
+
+function renderCard(entry = "/admin/facts-flags") {
   render(
-    <MemoryRouter initialEntries={["/admin"]}>
+    <MemoryRouter initialEntries={[entry]}>
       <SharedFacts />
       <Where />
     </MemoryRouter>,
@@ -160,6 +172,7 @@ function renderCard() {
 beforeEach(() => {
   h.calls = [];
   h.writes.mockReset();
+  h.recent = [];
   h.pages = () => EMPTY_PEN;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-15T12:00:00Z"));
@@ -408,16 +421,32 @@ describe("SharedFacts: separate section cards, 5-column table, and cleaned-up co
     expect(unread).not.toHaveTextContent("of which");
   });
 
-  it("both Ticker and Company links open the company page", async () => {
+  it("a click on a row or its links opens the company in the side panel; the links still point at the full page", async () => {
     renderCard();
     const user = userEvent.setup();
     const sharesRow = within(screen.getByTestId("sf-section-shares")).getAllByTestId("sf-row")[0];
-    await user.click(within(sharesRow).getByRole("link", { name: "T2" }));
-    expect(screen.getByTestId("where")).toHaveTextContent(`/admin/facts/${ID(2)}`);
+    const link = within(sharesRow).getByRole("link", { name: "T2" });
+    // a modified click (a new tab) still goes to the full page, carrying this view as the way back
+    expect(link.getAttribute("href")).toMatch(new RegExp(`^/admin/facts/${ID(2)}\\?back=`));
+    await user.click(link);
+    expect(search().get("company")).toBe(ID(2));
+    expect(search().get("from")).toBe("sc");
+    expect(screen.getByTestId("where").textContent).toMatch(/^\/admin\/facts-flags\?/);
+    expect(sharesRow).toHaveAttribute("aria-selected", "true");
+    expect(sharesRow.className).toContain("sel");
+    expect(screen.getByTestId("where")).toHaveAttribute("data-nav", "REPLACE");
 
+    // the same company in another card is not marked; a click there moves the panel to that card
     const cashRowEl = within(screen.getByTestId("sf-section-cash-burn")).getByTestId("sf-row");
     await user.click(within(cashRowEl).getByRole("link", { name: "Company 1" }));
-    expect(screen.getByTestId("where")).toHaveTextContent(`/admin/facts/${ID(1)}`);
+    expect(search().get("company")).toBe(ID(1));
+    expect(search().get("from")).toBe("cb");
+    expect(sharesRow).toHaveAttribute("aria-selected", "false");
+
+    // a second click on the open row closes the panel (WB#1)
+    await user.click(cashRowEl);
+    expect(search().get("company")).toBeNull();
+    expect(search().get("from")).toBeNull();
   });
 
   it("carries the company search box and writes nothing", () => {
@@ -432,10 +461,10 @@ describe("SharedFacts: sortable columns (server-side sort + order)", () => {
 
   beforeEach(() => {
     const sc = { shares_outstanding: 70, cash_burn: 2 };
-    h.pages = (offset, pen, section) => {
+    h.pages = (offset, pen, section, _flag, _sort, _order, limit) => {
       if (pen !== "exclude") return EMPTY_PEN;
       if (section === "shares_outstanding") {
-        return page(manyShares(offset + 1, Math.min(50, Math.max(0, 70 - offset))), 70, 0, sc);
+        return page(manyShares(offset + 1, Math.min(limit, Math.max(0, 70 - offset))), 70, 0, sc);
       }
       if (section === "cash_burn") {
         return page([cashRow(1), cashRow(2)], 2, 0, sc);
@@ -463,16 +492,20 @@ describe("SharedFacts: sortable columns (server-side sort + order)", () => {
       h.calls.some((c) => c.section === "shares_outstanding" && c.sort === "cards" && c.order === "desc"),
     ).toBe(true);
 
-    // Move to page 2 first so we can verify changing sort resets offset back to 0 and limit to 25
-    await user.click(within(sharesCard).getByRole("button", { name: "show 25 more" }));
-    await user.click(within(sharesCard).getByRole("button", { name: "Next" }));
+    // Move to page 3 first so we can verify changing sort resets the page (the size stays)
+    await user.click(within(sharesCard).getByRole("button", { name: "Next page" }));
+    await user.click(within(sharesCard).getByRole("button", { name: "Next page" }));
     expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("51–70 of 70");
 
-    // Click Ticker -> activates asc, resets offset to 0 and limit to 25
+    // Click Ticker -> activates asc, back to page 1; the sort rides the URL, replacing the entry
     await user.click(within(sharesCard).getByRole("button", { name: /Ticker/ }));
     expect(thOf(sharesCard, "Ticker")).toHaveAttribute("aria-sort", "ascending");
     expect(thOf(sharesCard, "Cards")).toHaveAttribute("aria-sort", "none");
     expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("1–25 of 70");
+    expect(search().get("sc.sort")).toBe("ticker");
+    expect(search().get("sc.order")).toBeNull(); // the natural order of the column is the default
+    expect(search().get("sc.page")).toBeNull();
+    expect(screen.getByTestId("where")).toHaveAttribute("data-nav", "REPLACE");
     expect(
       h.calls.some((c) => c.section === "shares_outstanding" && c.sort === "ticker" && c.order === "asc" && c.offset === 0),
     ).toBe(true);
@@ -670,6 +703,7 @@ describe("SharedFacts: Discovered-pen-only companies", () => {
     const user = userEvent.setup();
     await user.click(screen.getByTestId("sf-pen-toggle"));
     expect(h.calls.some((c) => c.pen === "only" && c.section === "all" && c.enabled)).toBe(true);
+    expect(search().get("pen.open")).toBe("1");
     const penList = screen.getByTestId("sf-pen-list");
     const penRows = within(penList).getAllByTestId("sf-row");
     expect(penRows).toHaveLength(2);
@@ -682,6 +716,7 @@ describe("SharedFacts: Discovered-pen-only companies", () => {
     expect(screen.getByTestId("sf-pen-toggle")).toHaveTextContent("hide");
     await user.click(screen.getByTestId("sf-pen-toggle"));
     expect(screen.queryByTestId("sf-pen-list")).toBeNull();
+    expect(search().get("pen.open")).toBeNull();
     expect(screen.getAllByTestId("sf-row")).toHaveLength(1);
   });
 
@@ -696,7 +731,7 @@ describe("SharedFacts: Discovered-pen-only companies", () => {
   });
 });
 
-describe("SharedFacts: independent paging by fifty per section card", () => {
+describe("SharedFacts: independent paging per section card, in the URL", () => {
   const manyShares = (from: number, n: number) => Array.from({ length: n }, (_, i) => row(from + i));
   const manyCash = (from: number, n: number) => Array.from({ length: n }, (_, i) => cashRow(from + i));
 
@@ -706,20 +741,20 @@ describe("SharedFacts: independent paging by fifty per section card", () => {
       cash_burn: [{ flag: "ytd-raw", count: 60 }],
       shares_outstanding: [{ flag: "stale-cover", count: 120 }],
     };
-    h.pages = (offset, pen, section, flag) => {
+    h.pages = (offset, pen, section, flag, _sort, _order, limit) => {
       if (pen !== "exclude") return EMPTY_PEN;
       if (section === "cash_burn") {
         const total = flag === "ytd-raw" ? 60 : 70;
-        return page(manyCash(1000 + offset + 1, Math.min(50, Math.max(0, total - offset))), total, 0, sc, fc);
+        return page(manyCash(1000 + offset + 1, Math.min(limit, Math.max(0, total - offset))), total, 0, sc, fc);
       }
       if (section === "shares_outstanding") {
-        return page(manyShares(offset + 1, Math.min(50, Math.max(0, 120 - offset))), 120, 0, sc, fc);
+        return page(manyShares(offset + 1, Math.min(limit, Math.max(0, 120 - offset))), 120, 0, sc, fc);
       }
       return page([], 150, 0, sc, fc);
     };
   });
 
-  it("pages Share count and Cash and burn independently, and resets offset/limit when switching flag", async () => {
+  it("pages Share count and Cash and burn independently, and a flag change goes back to page 1", async () => {
     renderCard();
     const user = userEvent.setup();
     const cashCard = screen.getByTestId("sf-section-cash-burn");
@@ -727,72 +762,90 @@ describe("SharedFacts: independent paging by fifty per section card", () => {
 
     expect(within(cashCard).getByTestId("sf-range")).toHaveTextContent("1–25 of 70");
     expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("1–25 of 120");
-    expect(within(sharesCard).getByRole("button", { name: "Previous" })).toBeDisabled();
-    expect(within(sharesCard).queryByRole("button", { name: "Next" })).toBeNull();
+    expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(25);
+    expect(within(sharesCard).getByRole("button", { name: "Previous page" })).toBeDisabled();
 
-    // Advance Share count to page 2 (offset 50)
-    await user.click(within(sharesCard).getByRole("button", { name: "show 25 more" }));
-    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("1–50 of 120");
-    await user.click(within(sharesCard).getByRole("button", { name: "Next" }));
-    expect(h.calls.some((c) => c.section === "shares_outstanding" && c.offset === 50 && c.pen === "exclude")).toBe(true);
-    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("51–75 of 120");
-
-    // Cash and burn stayed untouched at 1-25 of 70
+    await user.click(within(sharesCard).getByRole("button", { name: "Next page" }));
+    expect(
+      h.calls.some((c) => c.section === "shares_outstanding" && c.offset === 25 && c.limit === 25 && c.pen === "exclude"),
+    ).toBe(true);
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("26–50 of 120");
+    expect(search().get("sc.page")).toBe("2");
+    // Cash and burn stayed untouched
     expect(within(cashCard).getByTestId("sf-range")).toHaveTextContent("1–25 of 70");
+    expect(search().get("cb.page")).toBeNull();
 
-    // Advance Cash and burn to page 2, then filter by ytd-raw -> resets Cash and burn offset to 0 & limit to 25
-    await user.click(within(cashCard).getByRole("button", { name: "show 25 more" }));
-    await user.click(within(cashCard).getByRole("button", { name: "Next" }));
+    await user.click(within(cashCard).getByRole("button", { name: "Next page" }));
+    await user.click(within(cashCard).getByRole("button", { name: "Next page" }));
     expect(within(cashCard).getByTestId("sf-range")).toHaveTextContent("51–70 of 70");
+    expect(within(cashCard).getByRole("button", { name: "Next page" })).toBeDisabled();
     await user.click(within(cashCard).getByTestId("sf-pill-ytd-raw"));
     expect(within(cashCard).getByTestId("sf-range")).toHaveTextContent("1–25 of 60");
-    await user.click(within(cashCard).getByRole("button", { name: "show 25 more" }));
-    await user.click(within(cashCard).getByRole("button", { name: "Next" }));
-    expect(h.calls.some((c) => c.section === "cash_burn" && c.flag === "ytd-raw" && c.offset === 50)).toBe(true);
-    expect(within(cashCard).getByTestId("sf-range")).toHaveTextContent("51–60 of 60");
+    expect(search().get("cb.flag")).toBe("ytd-raw");
+    expect(search().get("cb.page")).toBeNull();
 
-    // Share count stayed on 51-75 of 120 throughout
-    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("51–75 of 120");
+    // Share count stayed on its own page throughout
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("26–50 of 120");
   });
 
-  it("shows a page's first 25 rows, 25 more on request, and fewer again", async () => {
+  it("the page size picker asks the server for 25, 50 or 100 rows and keeps the first row shown", async () => {
     renderCard();
     const user = userEvent.setup();
     const sharesCard = screen.getByTestId("sf-section-shares");
-    expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(25);
-    const firstCells = within(within(sharesCard).getAllByTestId("sf-row")[0]).getAllByRole("cell");
-    expect(firstCells[0]).toHaveTextContent("T1");
-    expect(firstCells[1]).toHaveTextContent("Company 1");
-    await user.click(within(sharesCard).getByTestId("sf-more"));
+    await user.click(within(sharesCard).getByRole("button", { name: "Next page" }));
+    await user.click(within(sharesCard).getByRole("button", { name: "Next page" }));
+    await user.click(within(sharesCard).getByRole("button", { name: "Next page" }));
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("76–100 of 120");
+    await user.selectOptions(within(sharesCard).getByTestId("sf-size"), "50");
+    // offset 75 at 50 a page is page 2 (51–100), which still holds row 76
+    expect(h.calls.some((c) => c.section === "shares_outstanding" && c.offset === 50 && c.limit === 50)).toBe(true);
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("51–100 of 120");
     expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(50);
-    expect(within(sharesCard).queryByTestId("sf-more")).toBeNull();
-    await user.click(within(sharesCard).getByTestId("sf-fewer"));
-    expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(25);
-    expect(within(sharesCard).queryByTestId("sf-fewer")).toBeNull();
+    expect(search().get("sc.size")).toBe("50");
+    await user.selectOptions(within(sharesCard).getByTestId("sf-size"), "100");
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("1–100 of 120");
+    await user.selectOptions(within(sharesCard).getByTestId("sf-size"), "25");
+    expect(search().get("sc.size")).toBeNull(); // the default is written by deleting the param
   });
 
-  it("one page of 40: the first 25, then 'show 15 more', and no Previous or Next", async () => {
-    const sc = { shares_outstanding: 40 };
-    h.pages = (_o, pen, section) =>
-      pen === "exclude" ? page(section === "shares_outstanding" ? manyShares(1, 40) : [], 40, 0, sc) : EMPTY_PEN;
-    renderCard();
+  it("a link restores each card's exact view (sort, order, flag, page, size)", () => {
+    renderCard("/admin/facts-flags?sc.sort=name&sc.order=desc&sc.page=3&sc.size=50&cb.flag=ytd-raw&cb.page=2");
     const sharesCard = screen.getByTestId("sf-section-shares");
-    expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(25);
-    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("1–25 of 40");
-    expect(within(sharesCard).queryByRole("button", { name: "Next" })).toBeNull();
-    expect(within(sharesCard).queryByRole("button", { name: "Previous" })).toBeNull();
-    await userEvent.setup().click(within(sharesCard).getByRole("button", { name: "show 15 more" }));
-    expect(within(sharesCard).getAllByTestId("sf-row")).toHaveLength(40);
-    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("1–40 of 40");
+    const cashCard = screen.getByTestId("sf-section-cash-burn");
+    expect(h.calls.at(-1)).toBeDefined();
+    expect(
+      h.calls.some(
+        (c) =>
+          c.section === "shares_outstanding" && c.sort === "name" && c.order === "desc" && c.offset === 100 && c.limit === 50,
+      ),
+    ).toBe(true);
+    expect(within(sharesCard).getByTestId("sf-range")).toHaveTextContent("101–120 of 120");
+    expect(within(sharesCard).getByRole("columnheader", { name: /^Company/ })).toHaveAttribute("aria-sort", "descending");
+    expect(h.calls.some((c) => c.section === "cash_burn" && c.flag === "ytd-raw" && c.offset === 25)).toBe(true);
+    expect(within(cashCard).getByTestId("sf-pill-ytd-raw")).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("no pager when one page holds 25 or fewer rows", () => {
+  it("a page that arrives empty steps back to the last page with rows", () => {
+    renderCard("/admin/facts-flags?sc.page=9");
+    expect(search().get("sc.page")).toBe("5");
+    expect(within(screen.getByTestId("sf-section-shares")).getByTestId("sf-range")).toHaveTextContent("101–120 of 120");
+  });
+
+  it("no pager when the whole list fits in the smallest page", () => {
     const sc = { shares_outstanding: 1 };
     h.pages = (_o, pen, section) =>
       pen === "exclude" ? page(section === "shares_outstanding" ? [row(1)] : [], 1, 0, sc) : EMPTY_PEN;
     renderCard();
-    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
     expect(screen.queryByTestId("sf-range")).toBeNull();
+    expect(screen.queryByTestId("sf-more")).toBeNull();
+  });
+
+  it("the head read keeps the default page size, so it shares its cache entry with the tab's owed counts", () => {
+    renderCard("/admin/facts-flags?sc.size=100");
+    const head = h.calls.filter((c) => c.offset === 0 && c.pen === "exclude" && c.section === "all");
+    expect(head.length).toBeGreaterThan(0);
+    expect(head.every((c) => c.limit === 50 && c.flag === null && c.sort === "cards" && c.order === null)).toBe(true);
   });
 });
 
@@ -826,5 +879,166 @@ describe("SharedFacts: a share count shown past the age limit (steward W3)", () 
     );
     expect(agedWords(aged)).toMatch(/^share count: 10,000,000 shares/);
     expect(flagPillLabel("past-age-limit")).toBe("past the age limit");
+  });
+});
+
+describe("SharedFacts: decided rows stay, grayed, until the view changes (WB#2)", () => {
+  // the server's page: rows `ids` of the Share count section, its count `n`
+  let shares: { ids: number[]; n: number };
+  beforeEach(() => {
+    shares = { ids: [1, 2, 3], n: 3 };
+    h.pages = (_o, pen, section) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      const sc = { shares_outstanding: shares.n };
+      const items = shares.ids.map((n) => row(n));
+      return section === "shares_outstanding" ? page(items, shares.n, 0, sc) : page([], shares.n, 0, sc);
+    };
+  });
+
+  const card = () => screen.getByTestId("sf-section-shares");
+  const rows = () => within(card()).getAllByTestId("sf-row");
+  const tickers = () => rows().map((r) => within(r).getAllByRole("cell")[0].textContent);
+
+  it("a company decided in the panel keeps its row, quiet, and ↓ lands on the next row; others slide in below", async () => {
+    renderCard();
+    const user = userEvent.setup();
+    await user.click(rows()[1]); // open T2 in the panel
+    expect(search().get("company")).toBe(ID(2));
+
+    // the steward decides T2: the write is recorded and the queue re-reads without it; T4 slides up from page 2
+    h.recent = [{ securityId: ID(2), at: Date.now() }];
+    shares = { ids: [1, 3, 4], n: 3 };
+    rows()[1].focus();
+    fireEvent.keyDown(rows()[1], { key: "ArrowDown" });
+
+    expect(tickers()).toEqual(["T1", "T2", "T3", "T4"]);
+    const decided = rows()[1];
+    expect(decided).toHaveAttribute("data-left", "decided");
+    expect(decided.className).toContain("sf-left");
+    expect(within(decided).getByTestId("sf-left")).toHaveTextContent("decided just now");
+    // quiet: no loud class anywhere on the row
+    expect(decided.querySelector(".adm-loud")).toBeNull();
+    // ↓ landed on the row below the decided one, and the panel followed
+    expect(search().get("company")).toBe(ID(3));
+    expect(rows()[2]).toHaveAttribute("aria-selected", "true");
+    // the header keeps the server's count
+    expect(within(card()).getByTestId("sf-section-shares-count")).toHaveTextContent("3 owed");
+
+    // the decided row is still clickable
+    await user.click(decided);
+    expect(search().get("company")).toBe(ID(2));
+  });
+
+  it("a row that left with no write on it says it moved off this page", async () => {
+    renderCard();
+    const user = userEvent.setup();
+    shares = { ids: [2, 3], n: 2 };
+    await user.click(rows()[2]); // any re-render
+    expect(tickers()).toEqual(["T1", "T2", "T3"]);
+    expect(within(rows()[0]).getByTestId("sf-left")).toHaveTextContent("moved off this page");
+  });
+
+  it("a view change (sort, page, filter or size) lets go of the held rows", async () => {
+    renderCard();
+    const user = userEvent.setup();
+    h.recent = [{ securityId: ID(2), at: Date.now() }];
+    shares = { ids: [1, 3], n: 2 };
+    await user.click(rows()[0]);
+    expect(tickers()).toEqual(["T1", "T2", "T3"]);
+    await user.click(within(card()).getByRole("button", { name: /Ticker/ }));
+    expect(tickers()).toEqual(["T1", "T3"]);
+    expect(within(card()).queryByTestId("sf-left")).toBeNull();
+  });
+
+  it("a card the steward emptied stays for its grayed rows, its count quiet", async () => {
+    shares = { ids: [5], n: 1 };
+    renderCard();
+    const user = userEvent.setup();
+    await user.click(rows()[0]);
+    h.recent = [{ securityId: ID(5), at: Date.now() }];
+    shares = { ids: [], n: 0 };
+    await user.click(rows()[0]); // closes the panel: a re-render
+    expect(card()).toBeInTheDocument();
+    expect(within(card()).getByTestId("sf-section-shares-count")).toHaveTextContent("nothing owed now");
+    expect(within(card()).getByTestId("sf-section-shares-count").className).not.toMatch(/loud/);
+    expect(within(rows()[0]).getByTestId("sf-left")).toHaveTextContent("decided just now");
+  });
+});
+
+describe("SharedFacts: the side panel's keyboard (↑ / ↓ through one card)", () => {
+  const manyShares = (from: number, n: number) => Array.from({ length: n }, (_, i) => row(from + i));
+  beforeEach(() => {
+    const sc = { shares_outstanding: 60, cash_burn: 1 };
+    h.pages = (offset, pen, section, _flag, _sort, _order, limit) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      if (section === "shares_outstanding") {
+        return page(manyShares(offset + 1, Math.min(limit, Math.max(0, 60 - offset))), 60, 0, sc);
+      }
+      if (section === "cash_burn") return page([cashRow(100)], 1, 0, sc);
+      return page([], 61, 0, sc);
+    };
+  });
+
+  const card = () => screen.getByTestId("sf-section-shares");
+  const rowsOf = () => within(card()).getAllByTestId("sf-row");
+
+  it("Enter opens the focused row, ↓ / ↑ move the focus and the panel within the card, Enter again closes", () => {
+    renderCard();
+    const first = rowsOf()[0];
+    first.focus();
+    fireEvent.keyDown(first, { key: "Enter" });
+    expect(search().get("company")).toBe(ID(1));
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rowsOf()[1]);
+    expect(search().get("company")).toBe(ID(2));
+    fireEvent.keyDown(rowsOf()[1], { key: "ArrowUp" });
+    expect(search().get("company")).toBe(ID(1));
+    // the first row of the first page: nothing further up
+    fireEvent.keyDown(rowsOf()[0], { key: "ArrowUp" });
+    expect(search().get("company")).toBe(ID(1));
+    fireEvent.keyDown(rowsOf()[0], { key: "Enter" });
+    expect(search().get("company")).toBeNull();
+  });
+
+  it("with the panel closed, ↓ only moves the focus", () => {
+    renderCard();
+    rowsOf()[0].focus();
+    fireEvent.keyDown(rowsOf()[0], { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rowsOf()[1]);
+    expect(search().get("company")).toBeNull();
+  });
+
+  it("↓ on a page's last row steps onto the next page's first row, and ↑ back onto the last row", () => {
+    renderCard(`/admin/facts-flags?company=${ID(25)}&from=sc`);
+    const last = rowsOf()[24];
+    expect(last).toHaveAttribute("aria-selected", "true");
+    last.focus();
+    fireEvent.keyDown(last, { key: "ArrowDown" });
+    expect(search().get("sc.page")).toBe("2");
+    expect(search().get("company")).toBe(ID(26));
+    expect(document.activeElement).toBe(rowsOf()[0]);
+    fireEvent.keyDown(rowsOf()[0], { key: "ArrowUp" });
+    expect(search().get("sc.page")).toBeNull();
+    expect(search().get("company")).toBe(ID(25));
+    expect(document.activeElement).toBe(rowsOf()[24]);
+  });
+
+  it("the last row of the whole list goes nowhere", () => {
+    renderCard(`/admin/facts-flags?sc.page=3&company=${ID(60)}&from=sc`);
+    const rows = rowsOf();
+    expect(rows).toHaveLength(10);
+    rows[9].focus();
+    fireEvent.keyDown(rows[9], { key: "ArrowDown" });
+    expect(search().get("sc.page")).toBe("3");
+    expect(search().get("company")).toBe(ID(60));
+  });
+
+  it("a panel opened from another card does not step this one", () => {
+    renderCard(`/admin/facts-flags?company=${ID(1)}&from=cb`);
+    expect(rowsOf()[0]).toHaveAttribute("aria-selected", "false");
+    rowsOf()[0].focus();
+    fireEvent.keyDown(rowsOf()[0], { key: "ArrowDown" });
+    expect(search().get("company")).toBe(ID(1));
+    expect(search().get("from")).toBe("cb");
   });
 });

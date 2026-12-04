@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useCallback, useEffect } from "react";
+import { Link, useLocation } from "react-router";
 
 import {
-  PLATFORM_COVERAGE_PAGE,
   usePlatformCoverage,
   type PlatformCoverageItemOut,
   type PlatformCoverageSort,
@@ -15,6 +14,22 @@ import {
 import { ASOF, companyFactsPath, validAsof } from "../nav";
 import { errText } from "../workbench/format";
 import { FACT_TITLE, day, flagCountWords, fmtInt, statusWords, whoWords } from "./factWords";
+import { leftWords, useHeldRows, type LeftReason } from "./heldRows";
+import { Pager } from "./Pager";
+import { panelLinkClick, useRowNav, type RowNavProps } from "./panelRows";
+import {
+  coverageViewEntries,
+  lastPage,
+  offsetOf,
+  openEntries,
+  pageAt,
+  readCoverageView,
+  readOpen,
+  sortedCoverageView,
+  useAdminParams,
+  type CoverageFilter,
+  type CoverageView,
+} from "./queueView";
 
 // Fact Coverage, the card under Shared facts on Admin /admin/facts-flags (docs/PLATFORM_VALUES.md, "Fact Coverage"):
 // where the shared facts stand. One row per company on at least one live card in any workspace, with the state of
@@ -22,9 +37,9 @@ import { FACT_TITLE, day, flagCountWords, fmtInt, statusWords, whoWords } from "
 // links to the company page, where the decisions are made. QUIET throughout (invariant 7, WB#3): nothing here is
 // owed (what is owed is the queue above), so no state is loud and the tab carries no badge for it. Closed until
 // opened, so the read over every company is asked for only when wanted; the filter pills and the sort are reversible
-// in one click (WB#1). Rows keep the server's order (no client re-sort).
+// in one click (WB#1). Rows keep the server's order (no client re-sort). The open state, the filter, the sort, the
+// page and the page size live in the URL (queueView.ts, card `fc`), so Back, a reload and a shared link restore them.
 
-const PAGE = PLATFORM_COVERAGE_PAGE;
 const TYPES: PlatformFactType[] = ["shares_outstanding", "cash_burn"];
 
 /** The filter pills, in reading order, with the words the steward's pages already use for each state. */
@@ -35,16 +50,6 @@ const STATES: { state: PlatformCoverageState; label: string }[] = [
   { state: "no_value", label: "no value" },
   { state: "pending", label: "newer filing waiting" },
 ];
-
-/** Natural first order when an inactive column header is clicked. */
-const DEFAULT_ORDER: Record<PlatformCoverageSort, PlatformQueueOrder> = {
-  cards: "desc",
-  ticker: "asc",
-  name: "asc",
-  shares_age: "desc",
-  cash_burn_age: "desc",
-  open_flags: "desc",
-};
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -69,7 +74,7 @@ export function restsOnWords(companies: number, penOnly: number): string {
   return penOnly > 0 ? `${base}, ${fmtInt(penOnly)} of them only in a Discovered pen` : base;
 }
 
-type Filter = { value: PlatformFactType; state: PlatformCoverageState } | null;
+type Filter = CoverageFilter;
 
 function StatePills({
   factType,
@@ -137,17 +142,43 @@ function SortHeader({
   );
 }
 
-function Row({ item, asof }: { item: PlatformCoverageItemOut; asof: string | null }) {
-  const href = companyFactsPath(item.security_id, asof);
+function Row({
+  item,
+  asof,
+  back,
+  left,
+  selected,
+  nav,
+}: {
+  item: PlatformCoverageItemOut;
+  asof: string | null;
+  back: string;
+  /** why the row is no longer on the server's page (held, grayed: heldRows.ts); null while it is */
+  left: LeftReason | null;
+  selected: boolean;
+  nav: RowNavProps;
+}) {
+  // a plain click opens the side panel (the row's click); a modified click opens the full page in a new tab
+  const href = companyFactsPath(item.security_id, asof, back);
   return (
-    <tr className={`sf-row${item.pen_only ? " sf-pen" : ""}`} data-testid="fc-row">
+    <tr
+      {...nav}
+      className={`sf-row${item.pen_only ? " sf-pen" : ""}${left ? " sf-left" : ""}${selected ? " sel" : ""}`}
+      data-testid="fc-row"
+      data-left={left ?? undefined}
+    >
       <td className="sf-col-ticker">
-        <Link to={href} className="sf-ticker-link">
+        <Link to={href} className="sf-ticker-link" onClick={panelLinkClick}>
           {item.ticker ?? "—"}
         </Link>
+        {left ? (
+          <div className="adm-sub" data-testid="fc-left">
+            {leftWords(left)}
+          </div>
+        ) : null}
       </td>
       <td className="sf-col-company">
-        <Link to={href} className="sf-company-link">
+        <Link to={href} className="sf-company-link" onClick={panelLinkClick}>
           {item.name ?? ""}
         </Link>
       </td>
@@ -165,17 +196,43 @@ function Row({ item, asof }: { item: PlatformCoverageItemOut; asof: string | nul
 }
 
 function CoverageBody({ asof }: { asof: string | null }) {
-  const [filter, setFilter] = useState<Filter>(null);
-  const [sort, setSort] = useState<PlatformCoverageSort>("cards");
-  const [order, setOrder] = useState<PlatformQueueOrder>("desc");
-  const [offset, setOffset] = useState(0);
-  const q = usePlatformCoverage(offset, filter?.state ?? null, filter?.value ?? "any", sort, order);
+  const [sp, write] = useAdminParams();
+  const view = readCoverageView(sp);
+  const onView = useCallback((v: CoverageView) => write(coverageViewEntries(v)), [write]);
+  const loc = useLocation();
+  const back = loc.pathname + loc.search;
+  const offset = offsetOf(view);
+  const filter = view.filter;
+  const q = usePlatformCoverage(
+    offset,
+    filter?.state ?? null,
+    filter?.value ?? "any",
+    view.sort,
+    view.order,
+    true,
+    view.size,
+  );
   const total = q.data?.total ?? 0;
+  const items = q.data?.items ?? [];
+  // rows are held until the view changes, so a decision that takes a company out of a filtered view grays its row
+  // instead of shifting the list (heldRows.ts); a row opens the side panel and ↑ / ↓ step (panelRows.ts)
+  const viewKey = JSON.stringify(view);
+  const { rows, seeded } = useHeldRows(viewKey, q.data?.items, Boolean(q.data && !q.isPlaceholderData));
+  const nav = useRowNav({
+    card: "fc",
+    ids: rows.map((r) => r.item.security_id),
+    viewKey,
+    seeded,
+    page: { offset, size: view.size, total, onOffset: (o) => onView({ ...view, page: pageAt(o, view.size) }) },
+  });
 
-  // a page the data moved out from under steps back rather than showing nothing
+  // a view that arrives with no rows on a page past the first steps back to the last page that has rows
+  const arrivedEmpty = seeded && rows.length === 0 && offset > 0;
   useEffect(() => {
-    if (q.data && offset > 0 && offset >= q.data.total) setOffset(Math.max(0, offset - PAGE));
-  }, [q.data, offset]);
+    if (!arrivedEmpty) return;
+    const last = lastPage(total, view.size);
+    onView({ ...view, page: last < view.page ? last : Math.max(1, view.page - 1) });
+  }, [arrivedEmpty, total, view, onView]);
 
   if (q.isError) {
     return (
@@ -187,21 +244,10 @@ function CoverageBody({ asof }: { asof: string | null }) {
   if (!q.data) return <div className="adm-sub">Reading the coverage…</div>;
 
   const d = q.data;
-  const items = d.items ?? [];
   const companies = d.totals?.companies ?? 0;
-  const pick = (f: Filter) => {
-    setFilter(f);
-    setOffset(0);
-  };
-  const onSort = (col: PlatformCoverageSort) => {
-    if (col === sort) setOrder(order === "asc" ? "desc" : "asc");
-    else {
-      setSort(col);
-      setOrder(DEFAULT_ORDER[col]);
-    }
-    setOffset(0);
-  };
-  const last = Math.min(offset + items.length, total);
+  const pick = (f: Filter) => onView({ ...view, filter: f, page: 1 });
+  const onSort = (col: PlatformCoverageSort) => onView(sortedCoverageView(view, col));
+  const { sort, order } = view;
 
   return (
     <>
@@ -227,7 +273,7 @@ function CoverageBody({ asof }: { asof: string | null }) {
             </div>
           )}
           <div className="adm-tblscroll">
-            <table className="sf-table" data-testid="fc-table">
+            <table ref={nav.tableRef} className="sf-table" data-testid="fc-table">
               <thead>
                 <tr>
                   <SortHeader col="ticker" label="Ticker" sort={sort} order={order} onSort={onSort} />
@@ -244,35 +290,29 @@ function CoverageBody({ asof }: { asof: string | null }) {
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => (
-                  <Row key={item.security_id} item={item} asof={asof} />
+                {rows.map(({ item, left }) => (
+                  <Row
+                    key={item.security_id}
+                    item={item}
+                    asof={asof}
+                    back={back}
+                    left={left}
+                    selected={nav.isSelected(item.security_id)}
+                    nav={nav.rowProps(item.security_id)}
+                  />
                 ))}
               </tbody>
             </table>
           </div>
-          {total > PAGE && (
-            <div className="sf-pager">
-              <button
-                type="button"
-                className="adm-minibtn"
-                disabled={offset <= 0}
-                onClick={() => setOffset(Math.max(0, offset - PAGE))}
-              >
-                Previous
-              </button>
-              <span className="adm-sub" data-testid="fc-range">
-                {offset + 1}–{last} of {total}
-              </span>
-              <button
-                type="button"
-                className="adm-minibtn"
-                disabled={last >= total}
-                onClick={() => setOffset(offset + PAGE)}
-              >
-                Next
-              </button>
-            </div>
-          )}
+          <Pager
+            offset={offset}
+            size={view.size}
+            total={total}
+            shown={items.length}
+            onPage={(o) => onView({ ...view, page: pageAt(o, view.size) })}
+            onSize={(size) => onView({ ...view, size, page: pageAt(offset, size) })}
+            testId="fc"
+          />
         </>
       )}
     </>
@@ -280,9 +320,9 @@ function CoverageBody({ asof }: { asof: string | null }) {
 }
 
 export function FactCoverage() {
-  const [sp] = useSearchParams();
+  const [sp, write] = useAdminParams();
   const asof = validAsof(sp.get(ASOF));
-  const [open, setOpen] = useState(false);
+  const open = readOpen(sp, "fc");
   return (
     <section className="adm-card" data-testid="adm-fact-coverage">
       <div className="adm-h">
@@ -292,7 +332,7 @@ export function FactCoverage() {
           className="adm-linkbtn adm-h-tool"
           aria-expanded={open}
           data-testid="fc-toggle"
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => write(openEntries("fc", !open))}
         >
           {open ? "hide" : "show"}
         </button>

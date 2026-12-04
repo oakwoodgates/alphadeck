@@ -13,9 +13,8 @@ in [FEED_MONITORS](FEED_MONITORS.md).
 | Piece | Module |
 |---|---|
 | The page: the tabs, record freshness, cron health, the Owed list, Run daily now, backups, run history | `frontend/src/admin/Admin.tsx` |
-| The tab list, the owed count per queue and per tab, the folds and caps | `frontend/src/admin/tabs.ts`, `owed.ts`, `fold.tsx` |
-| Panels | `SharedFacts.tsx`, `PriceFeedRepairs.tsx`, `CompanyListConflicts.tsx`, `InsiderAmendments.tsx`, `InsiderHolds.tsx`, `InsiderHistoryFlags.tsx`, `SplitList.tsx`, `DataFlagList.tsx`, `Onboarding.tsx`, `Users.tsx`, `FactCoverage.tsx`, `QueueDecisions.tsx` (all in `frontend/src/admin/`) |
-| The company page | `CompanyFacts.tsx`, `CorrectForm.tsx`, `FlagsFromUsers.tsx`, `FactSearch.tsx` |
+| The tab list, the owed count per queue and per tab, the folds and caps | `frontend/src/admin/tabs.ts`, `owed.ts`, `fold.tsx` || Panels | `SharedFacts.tsx`, `PriceFeedRepairs.tsx`, `CompanyListConflicts.tsx`, `InsiderAmendments.tsx`, `InsiderHolds.tsx`, `InsiderHistoryFlags.tsx`, `SplitList.tsx`, `DataFlagList.tsx`, `Onboarding.tsx`, `Users.tsx`, `FactCoverage.tsx`, `QueueDecisions.tsx` (all in `frontend/src/admin/`) |
+| The company page, the Facts & flags list views and pager | [ADMIN_FACTS](ADMIN_FACTS.md), "Code" |
 | Routers | `app/routers/admin.py`, `admin_price_feed.py`, `admin_company_list.py`, `admin_insider_amendments.py`, `admin_insider_holds.py`, `admin_insider_history.py`, `admin_splits.py`, `admin_onboarding.py`, `admin_platform_values.py`, `admin_users.py`, `admin_queues.py` |
 | Schedule and coverage | `pipeline/schedule.py` (the session calendar from `domain/trading_days.py`), `pipeline/night_coverage.py`, `scoreboard/late.py` |
 | Run daily now | `pipeline/daily_job.py`, `pipeline/bounded_pass.py` |
@@ -72,8 +71,8 @@ card's header opens or closes every fold, and a row list in a fold past `EVIDENC
 and a toggle. Folded is never removed (invariant 6).
 
 Backups and Run history show the newest `LIST_SHOWN` (`Admin.tsx`), and a history health note longer than a line
-opens on a click. Shared facts shows `SHOWN_STEP` rows of a page at a time per section and offers Next only once all
-are shown, so paging never skips a row. Every toggle is local state.
+opens on a click. Those toggles are local state. The Facts & flags lists keep their sort, filter, page and page size
+in the URL ([ADMIN_FACTS](ADMIN_FACTS.md), "Views in the URL").
 
 ### Record freshness
 
@@ -112,25 +111,9 @@ The first card, from `GET /admin/status`.
 
 ### Shared facts
 
-The steward's way into shared share counts and cash/burn ([PLATFORM_VALUES](PLATFORM_VALUES.md)), from
-`GET /admin/platform-values/queue`.
-
-- A company search above up to three separate queue cards in order — Share count, User flags, Cash and burn — each
-  rendered only when non-empty (invariant 7), carrying its loud owed count in the card title and paged independently.
-  Multi-kind companies appear in each matching card. When nothing awaits, one quiet card holds the calm line and
-  search.
-- Share count and Cash and burn offer reversible flag filter pills with live counts (`All`, flag slugs, `newer filing`,
-  `held by your pin`, `past the age limit`: shown, over 18 months old) via `section` and `flag`.
-- Rows sit in a sortable table (Ticker, Company, Cards, Details, Waiting; `sort` and `order` on the server) naming what
-  waits (open-flag count, flagged candidate, or newer filing beside the shown value with flags) and wait age.
-  Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`).
-
-**The company page** shows each value's state, versions, decisions and candidates with the located filing passage.
-A flag candidate offers a plain-English explanation that never supplies a value (`POST /workbench/facts/explain`).
-The decisions (Approve, Fix as `correct`, Dismiss, Undo, Pin, Unpin) follow [PLATFORM_VALUES](PLATFORM_VALUES.md),
-"The steward"; value flags close or reopen here ([VALUE_FLAGS](VALUE_FLAGS.md), "The steward's side"). Extract now
-runs extraction's per-company step on a click, a steward attempt with no undo
-([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)); each value's history lists recent attempts.
+The queue of shared share counts and cash/burn awaiting the steward, Fact coverage and the company page have their
+own doc: [ADMIN_FACTS](ADMIN_FACTS.md). A row opens its company in a side panel beside the lists ("The side panel"),
+and switching rows with the Fix form open drops its unsaved draft ("Known limits").
 
 ### Price feed repairs
 
@@ -303,16 +286,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `POST /admin/splits/{version_id}/confirm-values`, `POST /admin/splits` | Splits | confirm or add with cited values; revoke undoes |
 | `POST /admin/splits/jumps/{security_id}/{step_date}/dismiss`, `/unplaced/{security_id}/{accession}/dismiss`, `/jumps/dismissals/{dismissal_id}/undo`, `/unplaced/dismissals/{dismissal_id}/undo` | Splits | dismiss; undo |
 | `GET /admin/onboarding`, `POST /admin/onboarding/{security_id}/retry` | Onboarding | the queue; retry a failed name |
-| `GET /admin/platform-values/queue` | Shared facts | the queue |
-| `GET /admin/platform-values/coverage` | Fact coverage | each live-card company's value states |
-| `GET /admin/platform-values/awaiting` | none (API only) | flagged candidates waiting, newest first |
-| `GET /admin/platform-values/{security_id}` | Company page | a company's values |
-| `POST /admin/platform-values/candidates/{candidate_id}/approve`, `/dismiss` | Company page | decide a candidate |
-| `POST /admin/platform-values/{security_id}/correct` | Company page | a steward value |
-| `POST /admin/platform-values/decisions/{decision_id}/undo` | Company page | undo a decision |
-| `POST /admin/platform-values/{security_id}/pin`, `/unpin` | Company page | pin or unpin the shown value |
-| `POST /admin/platform-values/flags/{flag_id}/close`, `/reopen` | Company page | close or reopen a user's flag |
-| `POST /admin/platform-values/{security_id}/extract` | Company page | Extract now |
+| `/admin/platform-values/*` | Shared facts, Fact coverage, company page | ten routes: [ADMIN_FACTS](ADMIN_FACTS.md), "Contracts" |
 | `GET /admin/queue-decisions` | Steward decisions per week | per queue, decisions made and undone per week, twelve weeks, from the decision rows; an uncountable queue says why (`admin_queues.py`) |
 | `/admin/users`, `/admin/workspaces/{workspace_id}/caps` | Users | six routes: [AUTH](AUTH.md), "The routes" |
 

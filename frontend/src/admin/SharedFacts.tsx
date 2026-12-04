@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router";
 
 import {
   usePlatformQueue,
@@ -16,32 +16,41 @@ import { labelCurrency } from "../components/currency";
 import { ASOF, companyFactsPath, validAsof } from "../nav";
 import { errText } from "../workbench/format";
 import { FactSearch } from "./FactSearch";
+import { leftWords, useHeldRows, type LeftReason } from "./heldRows";
 import { FACT_TITLE, PINNED_FLAG, day, flagCountWords, valueWords } from "./factWords";
+import { Pager } from "./Pager";
+import { panelLinkClick, usePanel, useRowNav, type RowNavProps } from "./panelRows";
+import {
+  lastPage,
+  offsetOf,
+  openEntries,
+  pageAt,
+  queueViewEntries,
+  readOpen,
+  readQueueView,
+  sortedQueueView,
+  useAdminParams,
+  type CardKey,
+  type QueueView,
+} from "./queueView";
 
 // The Shared facts section on Admin /admin/facts-flags (V2 W4c): which companies' share count, user flags or cash/burn
 // await the steward, rendered as separate `.adm-card` queue cards in order (Share count, User flags, Cash and burn)
 // with sortable 5-column tables, independent paging, and server-side flag filter pills, plus a company search bar above
 // the cards. A READ only: it writes nothing (the writes live on the company page, and they refresh every queue slice).
-// Honest loudness (#7 / WB#3): nothing waiting is one calm card and no list; each non-empty section card carries a
-// single loud count in its `.adm-h` header (`N owed`, matching every other Admin queue card); empty sections do not
-// render; companies held only in a Discovered pen sit in a quiet folded card below, reversible in one click (WB#1),
-// and are not asked for until opened. Rows keep the server's order (no client re-sort).
+// Each card's sort, order, flag, page and page size live in the URL (queueView.ts), so Back, a reload and a shared
+// link restore the exact view. Honest loudness (#7 / WB#3): nothing waiting is one calm card and no list; each
+// non-empty section card carries a single loud count in its `.adm-h` header (`N owed`, matching every other Admin
+// queue card); empty sections do not render; companies held only in a Discovered pen sit in a quiet folded card
+// below, reversible in one click (WB#1), and are not asked for until opened. Rows keep the server's order (no client
+// re-sort).
 
-const PAGE = 50; // the page size usePlatformQueue asks for
 const DAY_MS = 86_400_000;
 
 /** Synthetic flag slug the server accepts for a newer filing waiting beside a shown value. */
 export const NEWER_FILING_FLAG = "newer-filing";
 /** Synthetic flag slug for a share count shown past the age limit (18 months): it stays shown and waits for review. */
 export const PAST_AGE_LIMIT_FLAG = "past-age-limit";
-
-/** Natural initial sort order when clicking an inactive column header. */
-const DEFAULT_ORDER: Record<PlatformQueueSort, PlatformQueueOrder> = {
-  ticker: "asc",
-  name: "asc",
-  cards: "desc",
-  waiting: "desc",
-};
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -122,28 +131,41 @@ function Row({
   item,
   section,
   asof,
+  back,
   now,
+  left,
+  selected,
+  nav,
 }: {
   item: PlatformQueueItemOut;
   section: PlatformQueueSection;
   asof: string | null;
+  /** this Admin view, so the company page's "Back to Admin" returns to it */
+  back: string;
   now: number;
+  /** why the row is no longer on the server's page (held, grayed); null while it is */
+  left: LeftReason | null;
+  selected: boolean;
+  nav: RowNavProps;
 }) {
   const waits = rowWaits(item, section);
-  const href = companyFactsPath(item.security_id, asof);
+  // a plain click opens the side panel (the row's click); a modified click opens the full page in a new tab
+  const href = companyFactsPath(item.security_id, asof, back);
   return (
     <tr
-      className={`sf-row${item.pen_only ? " sf-pen" : ""}`}
+      {...nav}
+      className={`sf-row${item.pen_only ? " sf-pen" : ""}${left ? " sf-left" : ""}${selected ? " sel" : ""}`}
       data-testid="sf-row"
       data-pen={item.pen_only ? "true" : undefined}
+      data-left={left ?? undefined}
     >
       <td className="sf-col-ticker">
-        <Link to={href} className="sf-ticker-link">
+        <Link to={href} className="sf-ticker-link" onClick={panelLinkClick}>
           {item.ticker ?? "—"}
         </Link>
       </td>
       <td className="sf-col-company">
-        <Link to={href} className="sf-company-link">
+        <Link to={href} className="sf-company-link" onClick={panelLinkClick}>
           {item.name ?? ""}
         </Link>
       </td>
@@ -154,7 +176,8 @@ function Row({
         <span className="sf-what">{waits.join(" · ")}</span>
       </td>
       <td className="sf-col-wait" title={`since ${day(item.waiting_since)}`}>
-        {waitedWords(item.waiting_since, now)}
+        {/* quiet, like the row: the gray says it left; the words say why (WB#2, WB#3) */}
+        {left ? <span data-testid="sf-left">{leftWords(left)}</span> : waitedWords(item.waiting_since, now)}
       </td>
     </tr>
   );
@@ -191,107 +214,68 @@ function SortHeader({
   );
 }
 
-/** The rows of a page shown at once, and how many more each "show more" adds (docs/ADMIN.md, "Layout"). */
-const SHOWN_STEP = 25;
 
-/** Under a page's rows: the span shown ("1–25 of 120"); "show 25 more" while the page holds rows not shown, and only
- *  then Next, so stepping on never skips a row that was not seen; "show fewer" once more are shown; Previous whenever
- *  there is more than one page. Absent when everything fits at once. */
-function Pager({
-  offset,
-  total,
-  shown,
-  onPage,
-  onMore,
-  onFewer,
-}: {
-  offset: number;
-  total: number;
-  /** the rows of this page: how many are shown, and how many it holds */
-  shown: { n: number; of: number };
-  onPage: (o: number) => void;
-  onMore: () => void;
-  onFewer: () => void;
-}) {
-  if (total <= SHOWN_STEP || shown.n === 0) return null;
-  const paged = total > PAGE;
-  const hidden = shown.of - shown.n;
-  const last = Math.min(offset + PAGE, total);
-  return (
-    <div className="sf-pager">
-      {paged && (
-        <button
-          type="button"
-          className="adm-minibtn"
-          disabled={offset <= 0}
-          onClick={() => onPage(Math.max(0, offset - PAGE))}
-        >
-          Previous
-        </button>
-      )}
-      <span className="adm-sub" data-testid="sf-range">
-        {offset + 1}–{offset + shown.n} of {total}
-      </span>
-      {hidden > 0 ? (
-        <button type="button" className="adm-linkbtn" data-testid="sf-more" onClick={onMore}>
-          show {Math.min(SHOWN_STEP, hidden)} more
-        </button>
-      ) : (
-        paged && (
-          <button type="button" className="adm-minibtn" disabled={last >= total} onClick={() => onPage(offset + PAGE)}>
-            Next
-          </button>
-        )
-      )}
-      {shown.n > SHOWN_STEP && (
-        <button type="button" className="adm-linkbtn" data-testid="sf-fewer" onClick={onFewer}>
-          show fewer
-        </button>
-      )}
-    </div>
-  );
+/** This Admin view as a path (path and search): the return address a company link carries. */
+function useHere(): string {
+  const loc = useLocation();
+  return loc.pathname + loc.search;
 }
 
-/** One paged, sortable table slice of the queue under one (pen, section, flag, sort, order) filter. A page the data
- *  moved out from under (the last row was just decided) steps back one page rather than showing nothing. */
+/** One paged, sortable table slice of the queue under one card's view (pen, section, flag, sort, order, page, size).
+ *  Its rows are HELD until the view changes (heldRows.ts): a row a decision took off the page stays, grayed. A view
+ *  that arrives with no rows on a page past the first (a stale link, a reload, a page the data moved out from under)
+ *  steps back to the last page that has rows rather than showing nothing. A row opens the company in the side panel;
+ *  ↑ / ↓ step through this card's rows (panelRows.ts). */
 function QueuePageTable({
+  card,
   pen,
   section,
-  flag,
-  sort,
-  order,
+  view,
+  onView,
   fallbackTotal,
-  offset,
-  limit,
-  onOffset,
-  onLimit,
-  onSort,
   onClearFlag,
-  enabled,
   asof,
 }: {
+  card: CardKey;
   pen: PlatformQueuePen;
   section: PlatformQueueSection;
-  flag: string | null;
-  sort: PlatformQueueSort;
-  order: PlatformQueueOrder;
+  view: QueueView;
+  onView: (v: QueueView) => void;
   fallbackTotal: number;
-  offset: number;
-  limit: number;
-  onOffset: (o: number) => void;
-  onLimit: (fn: (n: number) => number) => void;
-  onSort: (col: PlatformQueueSort) => void;
   onClearFlag?: () => void;
-  enabled: boolean;
   asof: string | null;
 }) {
-  const q = usePlatformQueue(offset, pen, enabled, section, flag, sort, order);
+  const offset = offsetOf(view);
+  const q = usePlatformQueue(offset, pen, true, section, view.flag, view.sort, view.order, view.size);
+  const here = useHere();
   const items = q.data?.items ?? [];
+  const listTotal = !q.data
+    ? fallbackTotal
+    : pen === "only"
+      ? (q.data.pen_only_total ?? fallbackTotal)
+      : Math.max(0, (q.data.total ?? 0) - (q.data.pen_only_total ?? 0));
+  const viewKey = JSON.stringify([pen, section, view]);
+  const { rows, seeded } = useHeldRows(viewKey, q.data?.items, Boolean(q.data && !q.isPlaceholderData));
+  const ids = rows.map((r) => r.item.security_id);
+  const nav = useRowNav({
+    card,
+    ids,
+    viewKey,
+    seeded,
+    page: {
+      offset,
+      size: view.size,
+      total: listTotal,
+      onOffset: (o) => onView({ ...view, page: pageAt(o, view.size) }),
+    },
+  });
+
+  const arrivedEmpty = seeded && rows.length === 0 && offset > 0;
   useEffect(() => {
-    if (q.data && !q.isPlaceholderData && items.length === 0 && offset > 0) {
-      onOffset(Math.max(0, offset - PAGE));
-    }
-  }, [q.data, q.isPlaceholderData, items.length, offset, onOffset]);
+    if (!arrivedEmpty) return;
+    const last = lastPage(listTotal, view.size);
+    onView({ ...view, page: last < view.page ? last : Math.max(1, view.page - 1) });
+  }, [arrivedEmpty, listTotal, view, onView]);
 
   if (q.isError) {
     return (
@@ -302,65 +286,78 @@ function QueuePageTable({
   }
   if (!q.data) return q.isLoading ? <div className="adm-sub">Reading the queue…</div> : null;
 
-  const listTotal =
-    pen === "only"
-      ? (q.data.pen_only_total ?? fallbackTotal)
-      : Math.max(0, (q.data.total ?? 0) - (q.data.pen_only_total ?? 0));
-
-  if (items.length === 0 && offset === 0 && flag && onClearFlag) {
-    return (
+  if (rows.length === 0 && offset === 0) {
+    return view.flag && onClearFlag ? (
       <div className="adm-sub">
         No companies match this flag.{" "}
         <button type="button" className="adm-linkbtn" onClick={onClearFlag}>
           Show all
         </button>
       </div>
+    ) : (
+      <div className="adm-sub">Nothing waits here now.</div>
     );
   }
 
   const now = Date.now();
-  const shown = items.slice(0, limit);
-  const toPage = (o: number) => {
-    onOffset(o);
-    onLimit(() => SHOWN_STEP);
-  };
+  const onSort = (col: PlatformQueueSort) => onView(sortedQueueView(view, col));
   return (
     <>
       <div className="adm-tblscroll">
-        <table className="sf-table" data-testid={pen === "only" ? "sf-pen-list" : "sf-queue"}>
+        <table ref={nav.tableRef} className="sf-table" data-testid={pen === "only" ? "sf-pen-list" : "sf-queue"}>
           <thead>
             <tr>
-              <SortHeader col="ticker" label="Ticker" className="sf-col-ticker" sort={sort} order={order} onSort={onSort} />
-              <SortHeader col="name" label="Company" className="sf-col-company" sort={sort} order={order} onSort={onSort} />
-              <SortHeader col="cards" label="Cards" className="sf-col-cards" sort={sort} order={order} onSort={onSort} />
+              <SortHeader col="ticker" label="Ticker" className="sf-col-ticker" sort={view.sort} order={view.order} onSort={onSort} />
+              <SortHeader col="name" label="Company" className="sf-col-company" sort={view.sort} order={view.order} onSort={onSort} />
+              <SortHeader col="cards" label="Cards" className="sf-col-cards" sort={view.sort} order={view.order} onSort={onSort} />
               <th scope="col" className="sf-col-details">
                 Details
               </th>
-              <SortHeader col="waiting" label="Waiting" className="sf-col-wait" sort={sort} order={order} onSort={onSort} />
+              <SortHeader col="waiting" label="Waiting" className="sf-col-wait" sort={view.sort} order={view.order} onSort={onSort} />
             </tr>
           </thead>
           <tbody>
-            {shown.map((it) => (
-              <Row key={it.security_id} item={it} section={section} asof={asof} now={now} />
+            {rows.map(({ item, left }) => (
+              <Row
+                key={item.security_id}
+                item={item}
+                section={section}
+                asof={asof}
+                back={here}
+                now={now}
+                left={left}
+                selected={nav.isSelected(item.security_id)}
+                nav={nav.rowProps(item.security_id)}
+              />
             ))}
           </tbody>
         </table>
       </div>
       <Pager
         offset={offset}
+        size={view.size}
         total={listTotal}
-        shown={{ n: shown.length, of: items.length }}
-        onPage={toPage}
-        onMore={() => onLimit((n) => n + SHOWN_STEP)}
-        onFewer={() => onLimit(() => SHOWN_STEP)}
+        shown={items.length}
+        onPage={(o) => onView({ ...view, page: pageAt(o, view.size) })}
+        onSize={(size) => onView({ ...view, size, page: pageAt(offset, size) })}
+        testId="sf"
       />
     </>
   );
 }
 
+/** One queue card's view, read from and written to the URL. */
+function useQueueView(card: CardKey, withFlag: boolean): [QueueView, (v: QueueView) => void] {
+  const [sp, write] = useAdminParams();
+  const view = readQueueView(sp, card, withFlag);
+  const onView = useCallback((v: QueueView) => write(queueViewEntries(card, v)), [write, card]);
+  return [view, onView];
+}
+
 /** One queue section as its own `.adm-card` (Share count, User flags, or Cash and burn), carrying one loud count in
  *  its `.adm-h` header, optional reversible flag filter pills, sortable columns, and an independent pager. */
 function QueueSectionCard({
+  card,
   section,
   title,
   testId,
@@ -368,6 +365,7 @@ function QueueSectionCard({
   flagCounts,
   asof,
 }: {
+  card: CardKey;
   section: Exclude<PlatformQueueSection, "all">;
   title: string;
   testId: string;
@@ -375,41 +373,29 @@ function QueueSectionCard({
   flagCounts?: PlatformQueueFlagCountOut[];
   asof: string | null;
 }) {
-  const [activeFlag, setActiveFlag] = useState<string | null>(null);
-  const [sort, setSort] = useState<PlatformQueueSort>("cards");
-  const [order, setOrder] = useState<PlatformQueueOrder>("desc");
-  const [offset, setOffset] = useState(0);
-  const [limit, setLimit] = useState(SHOWN_STEP);
-
+  const [view, onView] = useQueueView(card, section !== "user_flags");
   const visibleFlags = (flagCounts ?? []).filter((f) => f.count > 0);
-  const selectFlag = (f: string | null) => {
-    setActiveFlag(f);
-    setOffset(0);
-    setLimit(SHOWN_STEP);
-  };
-  const toggleSort = (col: PlatformQueueSort) => {
-    if (sort === col) {
-      setOrder((o) => (o === "asc" ? "desc" : "asc"));
-    } else {
-      setSort(col);
-      setOrder(DEFAULT_ORDER[col]);
-    }
-    setOffset(0);
-    setLimit(SHOWN_STEP);
-  };
+  const selectFlag = (f: string | null) => onView({ ...view, flag: f, page: 1 });
 
   return (
     <section className="adm-card" data-testid={testId}>
-      {/* one loud count per queue card in the title only (docs/ADMIN.md, invariant #7) */}
+      {/* one loud count per queue card in the title only (docs/ADMIN.md, invariant #7); a card the steward emptied
+          this visit stays for its grayed rows, its count quiet */}
       <div className="adm-h">
         {title}
-        <span
-          className="adm-loud"
-          data-testid={`${testId}-count`}
-          title={`${sectionTotal} ${plural(sectionTotal, "company awaits", "companies await")} you`}
-        >
-          {sectionTotal} owed
-        </span>
+        {sectionTotal > 0 ? (
+          <span
+            className="adm-loud"
+            data-testid={`${testId}-count`}
+            title={`${sectionTotal} ${plural(sectionTotal, "company awaits", "companies await")} you`}
+          >
+            {sectionTotal} owed
+          </span>
+        ) : (
+          <span className="adm-sub" data-testid={`${testId}-count`}>
+            nothing owed now
+          </span>
+        )}
       </div>
       {visibleFlags.length > 0 && (
         <div
@@ -420,15 +406,15 @@ function QueueSectionCard({
         >
           <button
             type="button"
-            className={`sf-pill${activeFlag === null ? " on" : ""}`}
-            aria-pressed={activeFlag === null}
+            className={`sf-pill${view.flag === null ? " on" : ""}`}
+            aria-pressed={view.flag === null}
             data-testid="sf-pill-all"
             onClick={() => selectFlag(null)}
           >
             All <span className="sf-pill-n">{sectionTotal}</span>
           </button>
           {visibleFlags.map((fc) => {
-            const on = activeFlag === fc.flag;
+            const on = view.flag === fc.flag;
             return (
               <button
                 key={fc.flag}
@@ -445,55 +431,30 @@ function QueueSectionCard({
         </div>
       )}
       <QueuePageTable
+        card={card}
         pen="exclude"
         section={section}
-        flag={activeFlag}
-        sort={sort}
-        order={order}
+        view={view}
+        onView={onView}
         fallbackTotal={sectionTotal}
-        offset={offset}
-        limit={limit}
-        onOffset={setOffset}
-        onLimit={setLimit}
-        onSort={toggleSort}
         onClearFlag={() => selectFlag(null)}
-        enabled
         asof={asof}
       />
     </section>
   );
 }
 
-/** Folded Discovered-pen-only table: lazy-loaded only when opened, keeping mixed type prefixes (section="all"). */
+/** Folded Discovered-pen-only table: asked for only when opened, keeping mixed type prefixes (section="all"). */
 function PenQueueTable({ total, asof }: { total: number; asof: string | null }) {
-  const [sort, setSort] = useState<PlatformQueueSort>("cards");
-  const [order, setOrder] = useState<PlatformQueueOrder>("desc");
-  const [offset, setOffset] = useState(0);
-  const [limit, setLimit] = useState(SHOWN_STEP);
-  const toggleSort = (col: PlatformQueueSort) => {
-    if (sort === col) {
-      setOrder((o) => (o === "asc" ? "desc" : "asc"));
-    } else {
-      setSort(col);
-      setOrder(DEFAULT_ORDER[col]);
-    }
-    setOffset(0);
-    setLimit(SHOWN_STEP);
-  };
+  const [view, onView] = useQueueView("pen", false);
   return (
     <QueuePageTable
+      card="pen"
       pen="only"
       section="all"
-      flag={null}
-      sort={sort}
-      order={order}
+      view={view}
+      onView={onView}
       fallbackTotal={total}
-      offset={offset}
-      limit={limit}
-      onOffset={setOffset}
-      onLimit={setLimit}
-      onSort={toggleSort}
-      enabled
       asof={asof}
     />
   );
@@ -501,11 +462,13 @@ function PenQueueTable({ total, asof }: { total: number; asof: string | null }) 
 
 export function SharedFacts() {
   const [sp] = useSearchParams();
+  const [, write] = useAdminParams();
   const asof = validAsof(sp.get(ASOF));
-  const [showPen, setShowPen] = useState(false);
-  // The head read excludes Discovered-pen-only companies and shares its TanStack Query cache entry with useAdminOwed.
-  // `total` less `pen_only_total` is the unique count of companies awaiting the steward; `section_counts` and
-  // `flag_counts` always cover all non-pen-only waiting companies across the queue.
+  const panel = usePanel();
+  const showPen = readOpen(sp, "pen");
+  // The head read excludes Discovered-pen-only companies and shares its TanStack Query cache entry with useAdminOwed
+  // (both leave the page size at its default). `total` less `pen_only_total` is the unique count of companies
+  // awaiting the steward; `section_counts` and `flag_counts` always cover all non-pen-only waiting companies.
   const head = usePlatformQueue(0, "exclude");
   const total = head.data?.total ?? 0;
   const penTotal = head.data?.pen_only_total ?? 0;
@@ -516,17 +479,30 @@ export function SharedFacts() {
   const userFlagsCount = sc?.user_flags ?? 0;
   const cashBurnCount = sc?.cash_burn ?? 0;
   const hasSections = sharesCount > 0 || userFlagsCount > 0 || cashBurnCount > 0;
-  const showSectionCards = Boolean(head.data && waiting > 0 && hasSections);
+  // A card shown this visit stays until the page is left, even when its count reaches 0, so the rows the steward
+  // just decided stay on screen, grayed (heldRows.ts); its count turns quiet. A fresh visit shows only non-empty ones.
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
+  const nonEmpty = [
+    sharesCount > 0 && "shares_outstanding",
+    userFlagsCount > 0 && "user_flags",
+    cashBurnCount > 0 && "cash_burn",
+  ].filter((s): s is string => Boolean(s));
+  if (nonEmpty.some((s) => !seen.has(s))) setSeen(new Set([...seen, ...nonEmpty]));
+  const shows = (section: string, count: number) => count > 0 || seen.has(section);
+  const showSectionCards = Boolean(head.data && ((waiting > 0 && hasSections) || seen.size > 0));
+  // the search opens the company in the side panel, from no list (nothing to step through)
+  const search = <FactSearch asof={asof} onPick={(id) => panel.open(null, id)} />;
 
   return (
     <div className="sf-stack" data-testid="adm-shared-facts">
       {showSectionCards ? (
         <>
           <div className="sf-search">
-            <FactSearch asof={asof} />
+            {search}
           </div>
-          {sharesCount > 0 && (
+          {shows("shares_outstanding", sharesCount) && (
             <QueueSectionCard
+              card="sc"
               section="shares_outstanding"
               title="Share count"
               testId="sf-section-shares"
@@ -535,8 +511,9 @@ export function SharedFacts() {
               asof={asof}
             />
           )}
-          {userFlagsCount > 0 && (
+          {shows("user_flags", userFlagsCount) && (
             <QueueSectionCard
+              card="uf"
               section="user_flags"
               title="User flags"
               testId="sf-section-user-flags"
@@ -544,8 +521,9 @@ export function SharedFacts() {
               asof={asof}
             />
           )}
-          {cashBurnCount > 0 && (
+          {shows("cash_burn", cashBurnCount) && (
             <QueueSectionCard
+              card="cb"
               section="cash_burn"
               title="Cash and burn"
               testId="sf-section-cash-burn"
@@ -578,7 +556,7 @@ export function SharedFacts() {
           ) : waiting > 0 ? null : (
             <div className="adm-line adm-quiet">Nothing awaits you</div>
           )}
-          <FactSearch asof={asof} />
+          {search}
         </section>
       )}
 
@@ -590,7 +568,7 @@ export function SharedFacts() {
               className="adm-linkbtn"
               data-testid="sf-pen-toggle"
               aria-expanded={showPen}
-              onClick={() => setShowPen((v) => !v)}
+              onClick={() => write(openEntries("pen", !showPen))}
             >
               {penTotal} more {plural(penTotal, "is", "are")} only in a Discovered pen: {showPen ? "hide" : "show"}
             </button>

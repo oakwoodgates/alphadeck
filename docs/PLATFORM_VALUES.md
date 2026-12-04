@@ -19,7 +19,7 @@ cap, the runway meter and the Peer Table; neither is a call input. Read this bef
 | The cross-workspace card count | `platform_values/cards.py` |
 | Store; routes | `repositories/platform_value_repo.py`; `app/routers/admin_platform_values.py` (steward), `app/routers/platform_values.py` (user) |
 | Currency label; year-to-date pace | `domain/cash_currency.py` (frontend twin `components/currency.ts`); `domain/burn_pace.py` |
-| Screens | steward: `frontend/src/admin/SharedFacts.tsx`, `CompanyFacts.tsx` ([ADMIN](ADMIN.md)); user: `frontend/src/workbench/SharedValues.tsx` |
+| Screens | steward: `frontend/src/admin/SharedFacts.tsx`, `CompanyFacts.tsx` ([ADMIN_FACTS](ADMIN_FACTS.md)); user: `frontend/src/workbench/SharedValues.tsx` |
 
 ## Storage
 

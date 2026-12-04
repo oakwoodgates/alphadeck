@@ -27,7 +27,7 @@ import { refusalText } from "../api/refusals";
 import { ExternalLink, safeHttpUrl } from "../components/ExternalLink";
 import { labelCurrency, storedCurrency } from "../components/currency";
 import { LocatedPassages, MISSING_FLAGS } from "../components/LocatedPassages";
-import { adminTabPath } from "../nav";
+import { adminTabPath, safeAdminBack } from "../nav";
 import { CorrectForm, blankInit, initFromCandidate, initFromValue, type CorrectInit } from "./CorrectForm";
 import { FactSearch } from "./FactSearch";
 import { ClosedFlags, OpenFlags } from "./FlagsFromUsers";
@@ -655,11 +655,19 @@ export function CompanyFacts({
   securityId,
   asof,
   header,
+  back = null,
+  variant = "page",
 }: {
   securityId: string;
   asof: string | null;
   header?: ReactNode;
+  /** the ?back= the page was opened with: "Back to Admin" returns there when it is an Admin path */
+  back?: string | null;
+  /** "panel": the body only, inside the Admin side panel (its header names the company; no way back, no title, no
+   *  search, since the list stays beside it) */
+  variant?: "page" | "panel";
 }) {
+  const backTo = safeAdminBack(back) ?? adminTabPath("facts-flags", asof);
   const q = useCompanyValues(securityId);
   const m: Mutations = {
     approve: useApproveCandidate(),
@@ -701,12 +709,51 @@ export function CompanyFacts({
     },
     onOlder: () => setExtraPages((n) => n + 1),
   });
+  const body = (
+    <>
+      {q.isLoading && <div className="cf-quiet">Loading…</div>}
+      {q.isError && (
+        <div className="adm-err" role="alert">
+          {apiErrorText(q.error) ?? "Couldn't load this company."}
+        </div>
+      )}
+      {d && (
+        <>
+          <ExtractNow securityId={securityId} extract={extract} busy={busy} />
+          <ValueBlock
+            securityId={securityId}
+            v={d.shares}
+            m={m}
+            busy={busy}
+            attempts={attempts}
+            fl={flagsFor(d.shares.fact_type)}
+          />
+          <ValueBlock
+            securityId={securityId}
+            v={d.cash_burn}
+            m={m}
+            busy={busy}
+            attempts={attempts}
+            fl={flagsFor(d.cash_burn.fact_type)}
+          />
+        </>
+      )}
+    </>
+  );
+
+  if (variant === "panel") {
+    return (
+      <div className="cf-wrap cf-in-panel" data-testid="cf-panel-body">
+        {body}
+      </div>
+    );
+  }
   return (
     <div className="cf-page">
       {header}
       <div className="cf-wrap">
         <div className="cf-head">
-          <Link className="adm-linkbtn" to={adminTabPath("facts-flags", asof)}>
+          <Link className="adm-linkbtn" to={backTo}>
             ← Back to Admin
           </Link>
           <h1 className="cf-title">
@@ -719,35 +766,9 @@ export function CompanyFacts({
               "Shared facts"
             )}
           </h1>
-          <FactSearch asof={asof} />
+          <FactSearch asof={asof} back={safeAdminBack(back)} />
         </div>
-        {q.isLoading && <div className="cf-quiet">Loading…</div>}
-        {q.isError && (
-          <div className="adm-err" role="alert">
-            {apiErrorText(q.error) ?? "Couldn't load this company."}
-          </div>
-        )}
-        {d && (
-          <>
-            <ExtractNow securityId={securityId} extract={extract} busy={busy} />
-            <ValueBlock
-              securityId={securityId}
-              v={d.shares}
-              m={m}
-              busy={busy}
-              attempts={attempts}
-              fl={flagsFor(d.shares.fact_type)}
-            />
-            <ValueBlock
-              securityId={securityId}
-              v={d.cash_burn}
-              m={m}
-              busy={busy}
-              attempts={attempts}
-              fl={flagsFor(d.cash_burn.fact_type)}
-            />
-          </>
-        )}
+        {body}
       </div>
     </div>
   );

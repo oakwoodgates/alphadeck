@@ -9,7 +9,8 @@
 //   /admin/:tab          the Operator Admin, one tab per admin/tabs.ts entry (/admin/overview, /admin/insiders,
 //                        /admin/prices-splits, /admin/facts-flags, /admin/onboarding, /admin/runs-backups);
 //                        /admin and an unknown tab go to /admin/overview
-//   /admin/facts/:securityId  the steward's company page: its share count and cash/burn, evidence, actions
+//   /admin/facts/:securityId  the steward's company page: its share count and cash/burn, evidence, actions;
+//                        ?back=<path> is the Admin view it was opened from (an /admin/ path only, safeAdminBack)
 //   /radar               the SPAC Radar (the blank-check transition tape)
 //   /dashboards          the Dashboards index (cross-card views, the Board first; docs/DASHBOARDS.md)
 //   /dashboards/:slug    one dashboard (its dashboards/<slug>/entry.ts, collected by dashboards/registry.ts);
@@ -27,6 +28,12 @@
 //   ?thesis=<id>         Cockpit dashboard (/dashboards/cockpit); the selected thesis id
 //   ?edition=N           Scoreboard only; the edition shown (0 = the original record; absent = the server's
 //                        default: the newest published edition)
+//   ?company=<id>&from=<card>  /admin/facts-flags only; the company editor open in the side panel, and the card it
+//                        was opened from (sc, uf, cb, pen, fc; absent = opened from the search, no row stepping)
+//   ?<card>.sort .order .flag .page .size  /admin/facts-flags only; one card's view (card = sc Share count, uf User
+//                        flags, cb Cash and burn, pen the Discovered pen, fc Fact coverage), plus pen.open=1,
+//                        fc.open=1, fc.value and fc.state. Parsed in admin/queueView.ts: a default is written by
+//                        deleting the param, and a malformed value reads as the default
 //
 // App.tsx owns the router wiring; everything here is plain string-building so a router swap (or a
 // test) never touches the scheme itself.
@@ -37,6 +44,9 @@ export const RAIL = "rail";
 export const TAB = "tab";
 export const THESIS = "thesis";
 export const PLAYBOOK = "playbook";
+export const COMPANY = "company";
+export const FROM = "from";
+export const BACK = "back";
 
 export type ThesisTab = "build" | "monitor";
 
@@ -114,9 +124,18 @@ export const adminTabPath = (tab: string, asof: string | null) =>
   withParams(`/admin/${encodeURIComponent(tab)}`, { [ASOF]: asof });
 
 // The steward's company page (a company's two platform values and the six actions): its own address, so a company
-// can be bookmarked and Back works. Steward-only like Admin; the param rides along like Admin's.
-export const companyFactsPath = (securityId: string, asof: string | null) =>
-  withParams(`/admin/facts/${encodeURIComponent(securityId)}`, { [ASOF]: asof });
+// can be bookmarked and Back works. Steward-only like Admin; the param rides along like Admin's. `back` is the Admin
+// view the page was opened from (its path and search), so "Back to Admin" returns to that exact view.
+export const companyFactsPath = (securityId: string, asof: string | null, back?: string | null) =>
+  withParams(`/admin/facts/${encodeURIComponent(securityId)}`, { [ASOF]: asof, [BACK]: back ?? null });
+
+/** A ?back= value if it is an Admin path ("/admin/..."), else null: never another origin ("//host", a scheme, a
+ *  backslash a browser may read as a slash) and never a path outside Admin, so a crafted link cannot send the
+ *  steward elsewhere. */
+export function safeAdminBack(raw: string | null): string | null {
+  if (!raw || !raw.startsWith("/admin/") || raw.includes("\\")) return null;
+  return raw;
+}
 
 // The SPAC Radar — a "now" watch surface like Admin (no as-of dial; the param rides along).
 export const radarPath = (asof: string | null) => withParams("/radar", { [ASOF]: asof });
