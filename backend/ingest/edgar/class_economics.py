@@ -15,7 +15,11 @@ filing's own words are the evidence, so a weight is never assumed:
   same, or equal) dividend, liquidation or economic rights (GOOGL, META, STDN, FHI); or the filing's per-class basic
   EPS is the same for every counted class (``eps_per_share``, the caller's reading: every class has its own fact,
   equal as reported). A sentence that defers its exceptions ("except as described below", BCCQ) reads equal only when
-  the exception it names is not about economics.
+  the exception it names is not about economics. A sentence that negates the phrase ("do not have equal rights to
+  dividends", "are not identical"), carves it out ("until", "unless", "in excess of", "for so long as") or excepts an
+  economic right ("identical, except that Class B ... receives no dividends", "other than dividend rights") leaves the
+  classes it names undecided, whatever another sentence says (a voting-only exception, VIK's "other than voting
+  rights", and a proviso for the affected class's own vote, TEM's, keep them equal).
 - **a ratio**: "N% of the economic rights of" (fraction), "N times greater than ... dividend" (multiple), or
   "convertible into / exchangeable for N <class>" and "on a N:1 basis" (as converted, one for one included: a weight
   of 1 that rests only on a conversion is ``ratio``, GPUS). A conversion sentence about units, an LLC or a partnership
@@ -434,6 +438,35 @@ _EQUAL_RE = re.compile(
     r"|\b(?:substantially )?(?:similar|equal|equivalent) (?:dividend and other )?economic rights\b",
     re.I,
 )
+# a negation governing the equal phrase ("do not have equal rights to dividends", "are not identical", "does not share
+# equally"): a negative at most three words before it, in the same clause
+_EQUAL_NEG_RE = re.compile(
+    r"(?:\b(?:not|never|nor|no longer|without)|n[’']t)\s+(?:[\w-]+\s+){0,3}$", re.I
+)
+# a carve-out in an equal sentence: the classes are equal only for a time, in a case or up to an amount ("share
+# equally ... unless", "until the fifth anniversary", "in excess of"), like a denial's carve-outs (``_DENIAL_VETO_RE``).
+# "except" and "other than" are read by ``_economic_exception`` (VIK's "substantially identical, other than voting
+# rights" keeps its classes equal). "unless" a different treatment is approved by the affected class's own vote (TEM's
+# liquidation sentence) is the charter's protective provision, not a carve-out.
+_EQUAL_CARVE_RE = re.compile(
+    r"\b(?:unless(?![^.;]{0,80}\b(?:approv|consent)\w*[^.;]{0,80}\b(?:vote|holders)\b)|until|in excess of"
+    r"|for so long as|provided,? however|only upon|solely)\b",
+    re.I,
+)
+
+
+def _equal_undecided(sent: str, q: re.Match[str]) -> bool:
+    """An equal statement that does not say the classes are equal: negated ("do not have equal rights to dividends"),
+    carved out, or excepting an economic right ("identical, except that Class B common stock receives no
+    dividends")."""
+    clause = max(sent.rfind(";", 0, q.start()), sent.rfind(",", 0, q.start())) + 1
+    if _EQUAL_NEG_RE.search(sent[clause : q.start()]):
+        return True
+    if _EQUAL_CARVE_RE.search(sent):
+        return True
+    return _economic_exception(sent)
+
+
 # an equal sentence must be about economics (or carve out what differs: "except with respect to voting")
 _ECON_RE = re.compile(
     r"dividend|econom|liquidat|distribut|earnings|\bexcept\b|differing only", re.I
@@ -585,12 +618,16 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
     dict[int, list[Evidence]],
     dict[int, list[Evidence]],
     set[int],
+    dict[int, list[Evidence]],
 ]:
     """Every zero statement (by class), every relation between two classes the text states, the classes whose
     terms a sentence states without a weight read from it (``stated``: "entitled to receive dividends ... on an
     as-converted basis", a conversion into a number of shares the sentence does not give), and every zero read from a
-    dividend-and-liquidation denial (``denied``, ``_DENIAL_ZERO_RE``)."""
+    dividend-and-liquidation denial (``denied``, ``_DENIAL_ZERO_RE``), and the classes an equal statement names
+    without saying they are equal (``undecided``: negated, carved out or excepting an economic right).
+    """
     zero: dict[int, list[Evidence]] = {}
+    undecided: dict[int, list[Evidence]] = {}
     denied: dict[int, list[Evidence]] = {}
     carved: set[int] = set()
     stated: dict[int, list[Evidence]] = {}
@@ -677,7 +714,13 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
                     idx = sorted(named)
                 if idx is not None and len(idx) >= 2:
                     ev = _ev(text, s, e, s + q.start(), s + q.end(), q.group(0))
-                    edges.extend(_Edge(a, idx[0], 1.0, "equal", ev) for a in idx[1:])
+                    if _equal_undecided(sent, q):
+                        # negated, carved out or excepting an economic right: the classes it names are not read
+                        # as equal, and no other sentence makes them so (``weigh``)
+                        for i in idx:
+                            undecided.setdefault(i, []).append(ev)
+                    else:
+                        edges.extend(_Edge(a, idx[0], 1.0, "equal", ev) for a in idx[1:])
                     break
                 # else the sentence's next equal phrase may name its classes ("has the same rights, powers ... and
                 # ranks equally in all matters with the Class A Common Stock", LEU)
@@ -717,7 +760,7 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
                         for one in _members(ms, subj)
                         if one.target != _FOREIGN
                     )
-    return zero, [x for x in edges if x.a != x.b], stated, denied, carved
+    return zero, [x for x in edges if x.a != x.b], stated, denied, carved, undecided
 
 
 # "except as described below, are identical to the Class A ordinary shares" (BCCQ, a SPAC whose founder shares waive
@@ -733,6 +776,23 @@ _NAMED_EXCEPT_RE = re.compile(
 _EXCEPT_ECON_RE = re.compile(
     r"dividend|distribut|liquidat|econom|earnings|redemption|redeem|trust|assets", re.I
 )
+
+
+_EQUAL_EXCEPT_RE = re.compile(
+    r"\b(?:except\s+(?:that|for|with respect to|as to|in respect of)|other than)\b(?P<what>.*)",
+    re.I | re.S,
+)
+
+
+def _economic_exception(sent: str) -> bool:
+    """Whether an equal statement names an exception about economics in its own words ("except that Class B ...
+    receives no dividends"); a voting-only exception ("except with respect to voting") keeps the classes equal. The
+    exception reaches to the end of its clause (a semicolon or the sentence's end)."""
+    named = _EQUAL_EXCEPT_RE.search(sent)
+    if named is None:
+        return False
+    what = re.split(r"[;,]|\.\s", named.group("what"), maxsplit=1)[0]
+    return bool(_EXCEPT_ECON_RE.search(what))
 
 
 def _deferred_exception(sent: str) -> bool:
@@ -910,7 +970,7 @@ def weigh(
     count of their own (a class stated outside earnings that has one is a conflict)."""
     cl = tuple(classes)
     n = len(cl)
-    zero, edges, stated, denied, carved = _read(text, cl)
+    zero, edges, stated, denied, carved, undecided = _read(text, cl)
     # a denial carved out anywhere (a carve-out sentence about the class) leaves every denial of it unread
     denied = {i: evs for i, evs in denied.items() if i not in carved}
     # a zero only a dividend-and-liquidation denial states: weighted 0, never AUTO (``zero_by_denial``)
@@ -967,6 +1027,12 @@ def weigh(
             weights.update(w)
             for i in bad:
                 how[i] = "conflict"
+    for i, evs in undecided.items():
+        # a class an equal-looking sentence leaves undecided keeps no weight from equality (the one class not stated
+        # outside earnings, ``only``, is not read from equality and stands)
+        if i in weights and how.get(i) is None:
+            how[i] = "unread"
+            evid[i].extend(evs)
     out: list[ClassWeight] = []
     figure_wo_tokens = sum(cl[i].value * w for i, w in weights.items())
     base = figure_wo_tokens or sum(c.value for c in cl)

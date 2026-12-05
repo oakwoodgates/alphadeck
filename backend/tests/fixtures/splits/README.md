@@ -255,3 +255,14 @@ document and its `EX-99.x` exhibits, each kept whole and byte-exact (graphics, X
 | 0001213900-24-090976 | NA | 6-K/A | AGM "held at 10 A.M. on October 23, 2024, Beijing time (10 P.M., October 22, 2024, U.S. Eastern time)"; "a share consolidation of every ten shares ... into one share"; market effective date 2024-11-04 (read: no ratio; now 10 -> 1, trading 2024-11-04) |
 | 0001185185-25-001456 | BHIC | 8-K (5.03, 5.07, 9.01) | "4 (four) such shares of common stock shall become 1 (one) share. The Reverse Split became effective on September 10, 2025" (read: no ratio; now 4 -> 1, legal 2025-09-10) |
 | 0001641172-25-003246 | GRFX | 6-K | a rights issue, "Three Rights Shares For Every One Consolidated Share" beside the share consolidation's own "every five (5) ... into one (1)" (read: 3 -> 1; now 5 -> 1, legal 2025-03-26) |
+
+The follow-up that narrowed three of those rules (2026-12-05) added two full submissions, copied read-only from the
+dev container's EDGAR cache and trimmed to the SGML header plus the 6-K and its `EX-99.x` exhibits, each kept whole
+and byte-exact (graphics dropped; every reading, bare, catch-all, screened and `wide`, CHECKED identical to the full
+submission's on the pre-#767, the #767 and the fixed reader). The harness replay found each as a reading #767 moved
+unintentionally:
+
+| accession | filer | form | what it states / why it is here |
+|---|---|---|---|
+| 0001213900-25-116950 | NA | 6-K | an AGM notice: "will be held at 10 A.M. on December 30, 2025, Beijing time (9 P.M. on December 29, 2025, U.S. Eastern time)", then a consolidation "with effect from a date to be determined by the board" (pre-#767: 10 -> 1, no date; #767: legal 2025-12-29, the meeting's U.S. date; now no date again) |
+| 0001493152-24-044291 | SMX | 6-K | warrant terms: "the date of the reverse stock split shall be deemed to occur on the next trading day" beside the warrants' issue date, September 12, 2024 (abstains, four ratios; pre-#767: trading 2024-09-12; #767: legal; now trading again) |

@@ -324,7 +324,9 @@ _OCF_SPLIT_LABEL_RE = re.compile(
 # ``investments-unconfirmed``, never added: whether it is as good as cash is the steward's call.
 _STI_LABEL_RE = re.compile(
     r"short[-\s]?term\s+(?:bank\s+|time\s+|term\s+|fixed\s+)?(?:deposits?|investments?)\b"
-    r"|\b(?:bank|time|term|fixed)\s+deposits?\b"
+    # never inside "Long-term deposits" / "Long term deposits" (a long-term line, PR #767 review: Silynxcom's 20-F
+    # added its non-current "Long-term deposits 101" to cash as "term deposits")
+    r"|(?<![-\w])(?<!long\s)\b(?:bank|time|term|fixed)\s+deposits?\b"
     r"|(?P<securities>\bmarketable\s+securities\b)",
     re.IGNORECASE,
 )
@@ -352,6 +354,16 @@ _OTHER_INV_VETO_RE = re.compile(
 )
 _ASSET_SECTION_RE = re.compile(
     r"(?:non[-\s]?current|long[-\s]?term|current)\s+assets", re.IGNORECASE
+)
+# PR #767 review: a balance-sheet SECTION heading between a deposits row and the cash row ("Non-current assets",
+# "Total non-current assets", a bare "Non-Current" heading, "Current assets" before an IFRS current section): the row
+# may sit in another section. A row label is not a heading: "Other current assets", "Prepaid expenses and other
+# current assets" and "Non-current assets held for sale" (a current line) never match.
+_DEPOSIT_SECTION_RE = re.compile(
+    r"(?<!other\s)(?<![-\w])(?:non[-\s]?current|long[-\s]?term)\s+assets\b(?!\s+held\s+for)"
+    r"|(?<!other\s)(?<![-\w])(?<!non\s)current\s+assets\b"
+    r"|(?<![-\w])non[-\s]?current\b(?!\s+assets)",
+    re.IGNORECASE,
 )
 _STI_PRE_VETO_RE = re.compile(
     r"(?:restricted|pledged|long[-\s]?term|non[-\s]?current"
@@ -831,8 +843,8 @@ def _read_row(
 
 
 def _dash_in_report_cell(row: _Row, report_year: int) -> _Row:
-    """S37 fourth review: a cash row whose REPORT-YEAR cell is a dash ("Cash and cash equivalents 10,000 —")
-    has no report-year value: never the prior-year figure. Its cells (dashes kept as empty columns) are
+    """S37 fourth review: a cash row (and, since the PR #767 review, an operating-total row) whose REPORT-YEAR cell
+    is a dash ("Cash and cash equivalents 10,000 —") has no report-year value: never the prior-year figure. Its cells (dashes kept as empty columns) are
     placed on the header years; a leading note reference is dropped first. Unread, not guessed."""
     cells = list(row.cells)
     years = row.years
@@ -1648,6 +1660,17 @@ def _sti_judgement(text: str, cash: _Row, row: _Row, report_year: int) -> _StiJu
             "balance-sheet statement, so a deposits or investments row beside it may be a component "
             "already inside cash, a total or another year",
         )
+    a, b = sorted((row.start, cash.start))
+    section = _DEPOSIT_SECTION_RE.search(text, a, b)
+    if section is not None:
+        # PR #767 review: a deposits row with an assets heading, a non-current or a long-term line between it and the
+        # cash row may sit in another section (an IFRS balance sheet lists non-current first); never added
+        between = re.sub(r"\s+", " ", section.group(0))
+        return _StiJudgement(
+            None,
+            f"“{between}” sits between it and the cash row, so whether it is a current "
+            "asset in the cash row's own section cannot be told (a long-term or non-current deposit is never cash)",
+        )
     own = re.sub(r"\s+", " ", _own_row(text, row.start)).strip()
     if _STI_COMPONENT_RE.search(own):
         return _StiJudgement(
@@ -1702,7 +1725,7 @@ def _sti_judgement(text: str, cash: _Row, row: _Row, report_year: int) -> _StiJu
     # the two years, so the US$ 54,225 was counted as CNY). When the cash row prints more figures than
     # year headers (a convenience-translation column), a row that prints fewer than the cash row cannot be
     # placed on that grid: never counted.
-    if len(cash_cells) > len(years) >= 1 and len(cells) < len(cash_cells):
+    if len(cash_cells) > len(years) >= 1 and len(cells) != len(cash_cells):
         return _StiJudgement(
             None,
             f"it prints {len(cells)} figure(s) where the cash row prints {len(cash_cells)} (the "
@@ -1710,6 +1733,23 @@ def _sti_judgement(text: str, cash: _Row, row: _Row, report_year: int) -> _StiJu
             f"is the {report_year} column in the cash row's currency cannot be told; a convenience "
             "translation is never counted",
         )
+    if len(cash_cells) > len(years) >= 1:
+        # PR #767 review: on a convenience grid the row is read in the cash value's OWN column, never by its
+        # first or last figure ("Time deposits — 667,736 95,500": a dash-first row's last figure is the US$
+        # translation, once added to RMB cash). A dash there is an empty cell; a cash value that sits in two
+        # columns cannot place it.
+        if cash.raw is None or cash_cells.count(cash.raw) != 1:
+            return _StiJudgement(
+                None,
+                "the cash row prints a convenience-translation column and its own value cannot be placed in "
+                "one column, so the row's figure in the cash row's currency cannot be told",
+            )
+        cell = cells[cash_cells.index(cash.raw)]
+        if cell is None:
+            return _StiJudgement(None, None, dash=True)
+        if cell >= 0:
+            return _StiJudgement(cell, None)
+        return _StiJudgement(None, "its current value could not be read")
     if years.count(report_year) == 1 and len(cells) == len(years):
         cell = cells[years.index(report_year)]
         if cell is None:
@@ -1768,9 +1808,19 @@ def _note_discontinued(
             seen.append(
                 f"the statement prints {kind} operations {_fmt(val)} (“{_row_quote(text, row)} …”)"
             )
-    for r in _cf_rows(
+    # companyfacts' rows are compared only in the statement's own currency and scale (PR #767 review): with either
+    # unread, every unit was compared with a figure as printed and differed, a spurious ``discontinued-operations``
+    split_rows = _cf_rows(
         companyfacts, _CF_OCF_SPLIT_CONCEPTS, duration=True, end=report_date, unit=currency
-    ):
+    )
+    if currency is None or scale is None:
+        if split_rows:
+            notes.append(
+                "companyfacts tags continuing- or discontinued-operations operating cash flows, not compared: the "
+                "statement's currency or unit scale is unread"
+            )
+        split_rows = []
+    for r in split_rows:
         if r.start is None or abs(_inclusive_days(r.start, r.end) - doc_span) > 31:
             continue
         if abs(r.val - doc_ocf) > 0.5 * (scale or 1.0):
@@ -1867,7 +1917,11 @@ def extract_annual_runway(
         _dash_in_report_cell(_read_row(text, s, e, r, report_year, k), report_year)
         for s, e, r, k in all_cash_sites
     ]
-    ocf_rows = [_read_row(text, s, e, r, report_year) for s, e, r in _ocf_sites(text)]
+    # a dash in the operating total's report-year cell is no value, never the prior year (PR #767 review), as for cash
+    ocf_rows = [
+        _dash_in_report_cell(_read_row(text, s, e, r, report_year), report_year)
+        for s, e, r in _ocf_sites(text)
+    ]
     ocf_starts = [r.start for r in ocf_rows]
     cash, cash_how, cash_valued = _choose_cash(cash_rows, cf_cash_rows, ocf_starts)
     # a closing balance sits AFTER its own statement's operating total: the statement set starts at its
