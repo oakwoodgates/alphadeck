@@ -244,3 +244,14 @@ the pre-change reader it reproduced the reading prod's split list met (the same 
 | accession | filer | form | what it states / why it is here |
 |---|---|---|---|
 | 0001213900-26-122096 | AIRI | 8-K (8.01, 9.01) | "announced that it would not be effecting the reverse stock split … at a ratio of 1-for-5" (8-K and EX-99.1), the day before the listed 1-for-5's first session (read: 5 -> 1, no date; now a call-off: abstains, `called off: decision (5->1 stated)`) |
+
+The wording fixes (2026-12-05, split-reader wording) added four full submissions, copied read-only from the dev
+container's EDGAR cache (`/data/edgar_cache/forms/<accession>/`) and trimmed to the SGML header plus the form's own
+document and its `EX-99.x` exhibits, each kept whole and byte-exact (graphics, XBRL and charter exhibits dropped):
+
+| accession | filer | form | what it states / why it is here |
+|---|---|---|---|
+| 0001213900-24-081071 | NA | 6-K | a 10 -> 1 consolidation "effective at 5 P.M. on October 29, 2024"; shares trade "when markets open on the next business trading day" (read: trading 2024-10-29; now legal 2024-10-29, no trading date) |
+| 0001213900-24-090976 | NA | 6-K/A | AGM "held at 10 A.M. on October 23, 2024, Beijing time (10 P.M., October 22, 2024, U.S. Eastern time)"; "a share consolidation of every ten shares ... into one share"; market effective date 2024-11-04 (read: no ratio; now 10 -> 1, trading 2024-11-04) |
+| 0001185185-25-001456 | BHIC | 8-K (5.03, 5.07, 9.01) | "4 (four) such shares of common stock shall become 1 (one) share. The Reverse Split became effective on September 10, 2025" (read: no ratio; now 4 -> 1, legal 2025-09-10) |
+| 0001641172-25-003246 | GRFX | 6-K | a rights issue, "Three Rights Shares For Every One Consolidated Share" beside the share consolidation's own "every five (5) ... into one (1)" (read: 3 -> 1; now 5 -> 1, legal 2025-03-26) |

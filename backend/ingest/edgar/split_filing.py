@@ -426,6 +426,18 @@ _EVERY_INTO = re.compile(
     rf"(?:and\s+(?:\w+\s+)?become\s+)?{_num('b')}(?![\w]|[.,]\d)",
     re.I,
 )
+# "a share consolidation of every ten shares ... into one share" (Nano Labs' AGM results): the combining verb sits in
+# the NOUN before "every", not between "every" and "into"
+_CONSOLIDATION_OF = re.compile(r"\bconsolidation\s+of\s+$", re.I)
+# "on the basis that 4 (four) such shares of common stock shall become 1 (one) share" (BHIC's 8-K of 2025-10-16), read
+# only in a sentence carrying a reverse-split cue: OLD shares first, then NEW
+_SUCH_SHARES = re.compile(
+    rf"(?<![\w$.,]){_num('a')}(?![\w]|[.,]\d)(?:\s*\([A-Za-z][A-Za-z\s-]*\))?\s+such\s+shares?\b[^;.]{{0,100}}?"
+    rf"\b(?:shall\s+|will\s+)?(?:become|be\s+converted\s+into)\s+{_num('b')}(?![\w]|[.,]\d)",
+    re.I,
+)
+# a rights offering is no split: "Three Rights Shares For Every One Consolidated Share Held on the Record Date" (GRFX)
+_RIGHTS_SHARES = re.compile(r"\brights?\s+(?:issue\s+)?shares?\b|\bnil[\s-]paid\b", re.I)
 _COMBINE_VERB = re.compile(r"combin|consolidat|reclassif|convert|chang|exchang|become", re.I)
 # "every two (2) TO two hundred and fifty (250) … into one (1)": the "every" number opens a RANGE
 _EVERY_RANGE = re.compile(rf"\s*(?:to|through|-)\s+(?:{_DIGNUM}|{_WORD})", re.I)
@@ -527,6 +539,8 @@ _LAST_SESSION = re.compile(
 # "the first date when the Company's ordinary shares will begin trading … after implementation of the reverse
 # split will be Monday, October 5, 2026" (CMND, PLRZ) — a start-of-trading phrase, only in a sentence about a split
 _TRADING_START = re.compile(r"\b(?:begin|commence|start)s?\s+(?:to\s+)?trad(?:e|ing)\b", re.I)
+# "... when markets open on the next business trading day": the first session is the day after the date stated
+_NEXT_DAY = re.compile(r"\b(?:next|following)\s+(?:(?:business|trading|market)\s+)+day\b", re.I)
 # "effective as of 5:00 p.m. … on …", "will take effect on …", "Effective June 12, 2025, … filed …" (ERNA),
 # "… be consolidated into one (1) class A ordinary share …, with effect from 27 July 2026 (the “Effective Date”)"
 # (ZNB's 6-K of 2026-08-25 — the British phrasing; without it the first date after "Effective Date" was read, a
@@ -546,8 +560,9 @@ _LEGAL_CUE = re.compile(
 # between "meeting" and the date never name the split's own event (an effect, trading, the split itself): "at the
 # meeting, … the reverse split, which will become effective on March 2" keeps March 2.
 _MEETING_BEFORE = re.compile(
-    r"\b(?:meeting|EGM|AGM)\b(?:(?!\b(?:effect\w*|trad\w*|split\w*|consolidat\w*)\b)[^.;]){0,80}?"
-    r"\b(?:held\s+|convened\s+)?on\s+(?:the\s+)?$",
+    r"\b(?:meeting|EGM|AGM)\b(?:(?!\b(?:effect\w*|trad\w*|split\w*|consolidat\w*)\b)"
+    r"(?:\d{1,2}(?::\d\d)?\s*[ap]\.m\.|[^.;])){0,80}?"
+    r"(?:\b(?:held\s+|convened\s+)?on\s+(?:the\s+)?|\(\s*\d{1,2}(?::\d\d)?\s*[ap]\.m\.,?\s*)$",
     re.I,
 )
 _MEETING_LOOKBACK = 120
@@ -1323,7 +1338,9 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                 found.append((m.start(), m.end(), Decimal(1), a + 1, kind, m.group(0)))  # type: ignore[operator]
             scan = sent if about else ""  # a sentence with no split word states only that form
             for m in _EVERY_INTO.finditer(scan):
-                if not _COMBINE_VERB.search(m.group("fill")):
+                if not _COMBINE_VERB.search(m.group("fill")) and not _CONSOLIDATION_OF.search(
+                    scan[max(0, m.start() - 20) : m.start()]
+                ):
                     continue
                 (a, ca), (b, cb) = _side(m, "a"), _side(m, "b")
                 if not (_plausible(a, no_year=False) and _plausible(b, no_year=False)):
@@ -1334,7 +1351,15 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                     # one (1)" (MTEK's proxy 6-K) — the low end of an authorized range, not the ratio set
                     kind = "range"
                 found.append((m.start(), m.end(), a, b, kind, m.group(0)))
+            for m in _SUCH_SHARES.finditer(scan if _REVERSE_CUE.search(scan) else ""):
+                (a, ca), (b, cb) = _side(m, "a"), _side(m, "b")
+                if not (_plausible(a, no_year=False) and _plausible(b, no_year=False)):
+                    continue
+                kind = "conflict" if ca or cb else "explicit"
+                found.append((m.start(), m.end(), a, b, kind, m.group(0)))
             for m in _FOR_EVERY.finditer(scan):
+                if _RIGHTS_SHARES.search(m.group(0)):
+                    continue  # a rights offering's "Rights Shares for every ... Share", not a split
                 (a, ca), (b, cb) = _side(m, "a"), _side(m, "b")
                 if not (_plausible(a, no_year=False) and _plausible(b, no_year=False)):
                     continue
@@ -1451,6 +1476,26 @@ def _cued_dates(
             if after:
                 out.append((after[0][1], di, (s, e), s + after[0][0]))
     return out
+
+
+_Cued = tuple[date, int, tuple[int, int], int]
+
+
+def _next_day_to_legal(
+    docs: list[_Doc], legal: list[_Cued], trading: list[_Cued]
+) -> tuple[list[_Cued], list[_Cued]]:
+    """Move a trading sentence's date to the legal ones when the sentence puts the first session on the "next" or
+    "following" business / trading day AFTER it (``_NEXT_DAY``): the date it states is the day before.
+    """
+    keep = []
+    for c in trading:
+        s, e = c[2]
+        nxt = _NEXT_DAY.search(docs[c[1]].match[s:e])
+        if nxt is not None and c[3] - s < nxt.start():
+            legal = [*legal, c]
+        else:
+            keep.append(c)
+    return legal, keep
 
 
 def _past(d: date, filed: date) -> bool:
@@ -1815,6 +1860,10 @@ def _read(
     # post-split basis" (SKYA's charter 8-K: a Sunday) dates the split's legal effect, and is read with those
     legal = legal + [c for c in trading if not is_scheduled_day(c[0])]
     trading = [c for c in trading if is_scheduled_day(c[0])]
+    # "... effective at 5 P.M. on October 29, 2024 ... begin trading ... when markets open on the next business trading
+    # day" (Nano Labs' 6-K): the one date the sentence states is the LEGAL date; the first session is the day after
+    # it, which the sentence does not name
+    legal, trading = _next_day_to_legal(docs, legal, trading)
     cued_by_sentence: dict[tuple[int, tuple[int, int]], list[date]] = {}
     for c in trading + legal:
         cued_by_sentence.setdefault((c[1], c[2]), []).append(c[0])
