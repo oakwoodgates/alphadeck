@@ -40,9 +40,9 @@ releases (the release stamps again). Before V2 the route checked "on file?" befo
 so two clicks at once could both append; under the lock the second re-reads and writes nothing. A fault rolls the
 whole transaction back (neither type is half-written) and re-raises.
 
-Callers: the Workbench get-data auto-confirm (``POST /workbench/facts/auto-confirm``, D2 (a)) with
-``Settings.ingest_lock_request_wait_s``; background extraction (``platform_values.extraction``) calls it with the
-same request wait, so one busy company cannot spend a run's budget.
+Caller: background extraction only (``platform_values.extraction.run_extraction``, which the nightly leg, onboarding
+and the ``pipeline.extract_values`` backfill run), with ``Settings.ingest_lock_request_wait_s``, so one busy company
+cannot spend a run's budget. No route calls it directly.
 """
 
 from __future__ import annotations
