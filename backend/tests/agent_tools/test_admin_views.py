@@ -1823,3 +1823,24 @@ def test_a_candidate_with_no_value_offered_says_so_in_the_admin_pages_words():
     assert "no_value_offered" not in sf._queue_candidate(
         {**cash, "quarterly_burn_usd": 1.0}, "cash_burn"
     )
+
+
+def test_a_share_figure_carries_the_0229_basis_and_read_day_only_when_stated():
+    """0229: the count's share basis and the day its ADS ratio was read ride beside the count when the row states
+    them (they decide whether the cap is withheld), and are left out when unset."""
+    from agent_tools.views.admin import shared_facts as sf
+
+    row = {
+        "shares": 1_795_943.0,
+        "ads_ratio_status": None,
+        "count_basis_date": "2026-02-17",
+        "ads_ratio_read_on": None,
+    }
+    assert sf._figures(row, "shares") == {"shares": 1_795_943.0, "count_basis_date": "2026-02-17"}
+    known = {
+        "shares": 5.0,
+        "ads_ratio": 20,
+        "ads_ratio_status": "known",
+        "ads_ratio_read_on": "2026-04-30",
+    }
+    assert sf._figures(known, "shares")["ads_ratio_read_on"] == "2026-04-30"
