@@ -1077,7 +1077,7 @@ def test_a_basis_on_the_legal_date_before_the_listed_session_is_refused(
     with pytest.raises(PlatformValueInvalid) as exc:
         _fix(db, sid, tmp_path, 5_000_000, date(2026, 6, 30), count_basis_date=legal)
     assert exc.value.kind == "bad_values"
-    assert legal.isoformat() in str(exc.value) and f"Set the basis to {listed.isoformat()}" in str(
+    assert legal.isoformat() in str(exc.value) and f"Choose one: {listed.isoformat()}" in str(
         exc.value
     )
     assert _counts(db) == before

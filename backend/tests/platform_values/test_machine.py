@@ -1244,3 +1244,37 @@ def test_an_applied_40f_count_stores_its_filing_and_listed_acceptance(db, tmp_pa
         c.accession,
         c.accepted_at,
     )
+
+
+def test_a_count_already_on_file_raises_no_new_basis_candidate(db):
+    """Round 2: the basis hold runs only where the count would be written. A count applied before a split was listed,
+    read again after it (no filing on file dates it, no basis): it is already on file, so nothing new is raised.
+    """
+    sid = _company(db, "BASA")
+    assert _record(db, sid, ExtractionResult(facts=[_shares()]), today=date(2026, 11, 27))[
+        "shares_outstanding"
+    ].applied
+    _list_split(db, sid, date(2026, 8, 20))
+    before = _counts(db, sid)
+    out = _record(db, sid, ExtractionResult(facts=[_shares()]), today=date(2026, 11, 27))[
+        "shares_outstanding"
+    ]
+    assert (out.applied, out.reason) == (False, "already_on_file")
+    assert _counts(db, sid) == before
+
+
+def test_a_basis_on_an_announced_split_after_today_is_never_stored(db):
+    """Round 2: the listed first session is after today (an announced split): a basis never lies after today, so none
+    is stored and the count waits for the steward."""
+    sid = _company(db, "BASB")
+    _list_split(db, sid, date(2026, 12, 1), status="announced")
+    out = _record(
+        db,
+        sid,
+        ExtractionResult(facts=[_annual_post_split(date(2026, 11, 25))]),
+        today=date(2026, 11, 27),
+    )["shares_outstanding"]
+    assert (out.applied, out.reason) == (False, "flagged")
+    (cand,) = _candidates(db, sid, "shares_outstanding")
+    assert cand["count_basis_date"] is None and "count-basis-unread" in cand["flags"]
+    assert "after today" in cand["note"]
