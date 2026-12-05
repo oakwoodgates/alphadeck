@@ -322,14 +322,26 @@ _OCF_SPLIT_LABEL_RE = re.compile(
 # alone). Every OTHER current investment line (``_OTHER_INV_RE``: "Other financial assets", "Other
 # investments", a financial product) is quoted with its amount and share of cash under
 # ``investments-unconfirmed``, never added: whether it is as good as cash is the steward's call.
+# a hyphen, a dash or a minus sign, with or without spaces around it ("Long–term", "Long- term", "Fixed-term")
+_DASHES = "-‐‑‒–—−"
+_JOIN = r"\s*[" + _DASHES + r"]?\s*"
 _STI_LABEL_RE = re.compile(
-    r"short[-\s]?term\s+(?:bank\s+|time\s+|term\s+|fixed\s+)?(?:deposits?|investments?)\b"
+    r"short" + _JOIN + r"term\s+(?:bank\s+|time\s+|term\s+|fixed" + _JOIN + r"term\s+|fixed\s+)?"
+    r"(?:deposits?|investments?)\b"
     # never inside "Long-term deposits" / "Long term deposits" (a long-term line, PR #767 review: Silynxcom's 20-F
-    # added its non-current "Long-term deposits 101" to cash as "term deposits")
-    r"|(?<![-\w])(?<!long\s)\b(?:bank|time|term|fixed)\s+deposits?\b"
+    # added its non-current "Long-term deposits 101" to cash as "term deposits"); every other spelling of "long-term"
+    # before the label is caught by ``_LONG_BEFORE_RE``. "Fixed-term deposits" is a deposits label (PR #769 review)
+    r"|(?<!["
+    + _DASHES
+    + r"\w])(?<!long\s)\b(?:fixed"
+    + _JOIN
+    + r"term|bank|time|term|fixed)\s+deposits?\b"
     r"|(?P<securities>\bmarketable\s+securities\b)",
     re.IGNORECASE,
 )
+# "long-term" in any spelling right before a deposits label ("Long–term", "Long- term", "Long  term", "Long-term
+# fixed"): a long-term line, never cash (PR #769 review: these escaped the label's own look-behind)
+_LONG_BEFORE_RE = re.compile(r"\blong" + _JOIN + r"(?:term\s+)?$", re.IGNORECASE)
 # Every other current investment line: short-term investments, marketable securities, financial investments,
 # financial assets at fair value or amortized cost, bank financial products, other investments. The label
 # runs from the keyword to its first figure, through a parenthetical that holds words ("(note 6)", INMD's
@@ -360,9 +372,16 @@ _ASSET_SECTION_RE = re.compile(
 # may sit in another section. A row label is not a heading: "Other current assets", "Prepaid expenses and other
 # current assets" and "Non-current assets held for sale" (a current line) never match.
 _DEPOSIT_SECTION_RE = re.compile(
-    r"(?<!other\s)(?<![-\w])(?:non[-\s]?current|long[-\s]?term)\s+assets\b(?!\s+held\s+for)"
-    r"|(?<!other\s)(?<![-\w])(?<!non\s)current\s+assets\b"
-    r"|(?<![-\w])non[-\s]?current\b(?!\s+assets)",
+    r"(?<!other\s)(?<!["
+    + _DASHES
+    + r"\w])(?:non"
+    + _JOIN
+    + r"current|long"
+    + _JOIN
+    + r"term)\s+assets\b"
+    r"(?!\s+held\s+for)"
+    r"|(?<!other\s)(?<![" + _DASHES + r"\w])(?<!non\s)current\s+assets\b"
+    r"|(?<![" + _DASHES + r"\w])non" + _JOIN + r"current\b(?!\s+assets)",
     re.IGNORECASE,
 )
 _STI_PRE_VETO_RE = re.compile(
@@ -773,6 +792,8 @@ class _Row:
     statement: bool = False
     note_col: bool = False
     cells: tuple[float | None, ...] = ()
+    # the report-year cell is a printed dash (``_dash_in_report_cell``): no value and no sign for that year
+    dashed: bool = False
 
 
 def _is_statement_heading(text: str, region: int) -> bool:
@@ -844,8 +865,10 @@ def _read_row(
 
 def _dash_in_report_cell(row: _Row, report_year: int) -> _Row:
     """S37 fourth review: a cash row (and, since the PR #767 review, an operating-total row) whose REPORT-YEAR cell
-    is a dash ("Cash and cash equivalents 10,000 —") has no report-year value: never the prior-year figure. Its cells (dashes kept as empty columns) are
-    placed on the header years; a leading note reference is dropped first. Unread, not guessed."""
+    is a dash ("Cash and cash equivalents 10,000 —") has no report-year value: never the prior-year figure. Its cells
+    (dashes kept as empty columns) are placed on the header years; a leading note reference is dropped first. Unread,
+    not guessed: no value, and no sign either (the PR #769 review: a burning or cash-generative state is never read
+    from a year the burn was not read from)."""
     cells = list(row.cells)
     years = row.years
     if len(cells) == len(years) + 1 and cells[0] is not None and 0 < cells[0] < 100:
@@ -856,7 +879,7 @@ def _dash_in_report_cell(row: _Row, report_year: int) -> _Row:
         and years.count(report_year) == 1
         and cells[years.index(report_year)] is None
     ):
-        return replace(row, raw=None, col_flag=None)
+        return replace(row, raw=None, col_flag=None, vals=[], dashed=True)
     return row
 
 
@@ -1579,6 +1602,8 @@ def _sti_rows(text: str, cash: _Row, report_year: int) -> list[_Row]:
             continue
         if _STI_PRE_VETO_RE.search(text[max(0, m.start() - 40) : m.start()]):
             continue
+        if _LONG_BEFORE_RE.search(text[max(0, m.start() - 20) : m.start()]):
+            continue
         # S37 (INMD: "Marketable securities (amortized cost of $ 83,542 and $ 268,129 , as of ...) 83,632"):
         # a parenthetical that holds words belongs to the label, never to the figures
         paren = _LABEL_PAREN_RE.match(text, m.end())
@@ -1884,10 +1909,20 @@ def extract_annual_runway(
         burning: bool | None = None
         if ocf_site is not None:
             s_start, s_end, s_region = ocf_site
-            burning = _sign_of(
-                _read_row_values(
-                    _value_window(text, s_end), _column_years(text, s_region, s_start), report_year
-                )[2]
+            dashed = _dash_in_report_cell(
+                _read_row(text, s_start, s_end, s_region, report_year), report_year
+            ).dashed
+            # a dash in the report-year cell: no sign from the other years (companyfacts may still give one)
+            burning = (
+                None
+                if dashed
+                else _sign_of(
+                    _read_row_values(
+                        _value_window(text, s_end),
+                        _column_years(text, s_region, s_start),
+                        report_year,
+                    )[2]
+                )
             )
         if burning is None:
             unit = _cf_unit_for(companyfacts, _OCF_CONCEPT, None)
@@ -2208,8 +2243,20 @@ def extract_annual_runway(
             flag,
             notes,
         )
-    if ocf_value is None and doc_ocf_raw is None and uniform_sign is None and not rivals:
-        # a located row whose value AND sign are unreadable — unread, not empty
+    if ocf.dashed and ocf_value is None:
+        notes.append(
+            f"OPERATING TOTAL UNREAD: its {report_year} cell is a dash, so no burn is offered and no burning or "
+            "cash-generative state is read from another year; author it from the passages"
+        )
+    if (
+        ocf_value is None
+        and doc_ocf_raw is None
+        and uniform_sign is None
+        and not rivals
+        and not ocf.dashed
+    ):
+        # a located row whose value AND sign are unreadable — unread, not empty (a dash in the report-year cell is
+        # read: the cash is still offered, with no burn and no state)
         return [], "statements-not-located"
 
     # ---- the cash side: the cash row plus short-term deposits and investments (D1) -----------------

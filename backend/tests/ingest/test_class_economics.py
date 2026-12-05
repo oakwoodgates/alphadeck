@@ -978,3 +978,114 @@ def test_a_negated_equal_sentence_beside_a_zero_keeps_the_zero_and_the_only_clas
         "stock " + _DENIED
     )
     assert [c.how for c in _w(text, A, BIG_B).classes] == ["only", "none"]
+
+
+# --- the equal guard's gaps and its over-breadth (PR #769 review) ----------------------------------------------------
+#
+# CONTRACT (direct inputs, stated; no real instance found in the dev cache: the guard over every equal-rights sentence
+# that names a class in the cached annual texts is in the report).
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # a comma inside the exception
+        "Class A common stock and Class B common stock are identical, except that, with respect to dividends, Class B "
+        "common stock receives none.",
+        # a second exception after a voting-only one
+        "Class A common stock and Class B common stock are identical except with respect to voting, and except that "
+        "Class B common stock receives no dividends.",
+        # an aside between the negation and the equal phrase
+        "Class A common stock and Class B common stock do not, in any respect, have equal rights to dividends.",
+        "Class A common stock and Class B common stock are not, however, identical in their dividend rights.",
+    ],
+)
+def test_an_exception_or_negation_split_by_commas_still_leaves_the_classes_undecided(sentence):
+    """Each read equal before (both classes weight 1), so a 10-Q could AUTO the summed count when the EPS base agreed."""
+    w = _w(sentence, A, BIG_B)
+    assert [c.how for c in w.classes] == ["unread", "unread"] and w.figure is None
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # a "not" that governs something else in the sentence
+        "Class A common stock and Class B common stock not subject to vesting share equally in dividends and "
+        "distributions.",
+        "Class A common stock and Class B common stock, whether or not listed, share equally in dividends.",
+        # a carve-out word in a clause about conversion or voting, not about the equal rights
+        "Class A common stock and Class B common stock share equally in dividends and distributions, and each share of "
+        "Class B common stock is convertible at the holder's option until the tenth anniversary of the offering.",
+        "Class A common stock and Class B common stock share ratably in dividends, and Class B common stock carries ten "
+        "votes per share unless the sunset provision applies.",
+    ],
+)
+def test_an_unrelated_negation_or_carve_out_word_keeps_the_classes_equal(sentence):
+    """The guard's over-breadth (fail-closed, but a real equal pair went unread): a negation counts only when it governs
+    the equal phrase, and a carve-out only in a clause that is not solely about conversion or voting.
+    """
+    assert [c.how for c in _w(sentence, A, BIG_B).classes] == ["equal", "equal"]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Unlike the Class A common stock, the Class B common stock has no economic rights.",
+        "In addition to the Class A common stock, Class B common stock has no economic rights.",
+    ],
+)
+def test_a_class_named_only_beside_a_zero_is_never_its_subject(sentence):
+    """``_zero_subject`` read two classes joined by a bare comma as one run, so a class the sentence contrasts with the
+    zero ("Unlike Class A, ...") was weighted 0 too: beside a third class read as the unit (``only``) the figure was
+    Class C's 2,000,000 alone, Class A's 39 million dropped. A bare comma between two classes is not a list: the
+    statement is not read (no value), never a guess."""
+    c = ce.ShareClass("Class C", 2_000_000, letter="C")
+    w = _w(sentence, A, BIG_B, c)
+    assert w.classes[0].how != "none" and w.figure is None
+    # a real list is still each class's subject (ARES's joined run)
+    listed = "Class B common stock, Class C common stock and Class D common stock have no economic rights."
+    d = ce.ShareClass("Class D", 10, letter="D")
+    assert [x.how for x in _w(listed, A, BIG_B, c, d).classes][1:] == ["none", "none", "none"]
+
+
+@pytest.mark.parametrize(
+    "accession,sentence",
+    [
+        (
+            "0001213900-26-119954",
+            "Except for such voting rights, dividend rights and other economic rights as described above, the Class A "
+            "Ordinary Shares and the Class B Ordinary Shares rank pari passu with one another and have the same rights, "
+            "preferences, privileges and restrictions.",
+        ),
+        (
+            "0001493152-26-033093",
+            "Holders of Class A Ordinary Shares and Class B Ordinary Shares have the same rights except for voting, "
+            "transfer and dividends and distribution rights.",
+        ),
+    ],
+)
+def test_real_exceptions_with_a_comma_before_the_economic_right_leave_the_classes_undecided(
+    accession, sentence
+):
+    """Two real filings in the dev cache (``accession``, the sentence verbatim): each excepts dividend rights after a
+    comma, and the exception cut at the first comma read only "voting", so both classes were weighted equal.
+    """
+    oa = ce.ShareClass("Class A Ordinary Shares", 20_000_000, letter="A")
+    ob = ce.ShareClass("Class B Ordinary Shares", 5_000_000, letter="B")
+    w = _w(sentence, oa, ob)
+    assert [c.how for c in w.classes] == ["unread", "unread"] and w.figure is None, accession
+
+
+def test_a_table_headings_except_never_reaches_the_equal_sentence():
+    """0001628280-26-017747 (real wording, the table cut short): the EPS table's "(Amounts in thousands, except for share
+    and per share amounts)" runs into the sentence that says the classes are equal. The exception ends at its closing
+    parenthesis, so the three classes stay equal."""
+    text = (
+        "Net Loss Per Share The computation of net loss per share and weighted average shares of the Company's common "
+        "stock outstanding during the periods presented is as follows: Year Ended December 31, (Amounts in thousands, "
+        "except for share and per share amounts) 2025 2024 Basic and diluted net loss per share: Net loss $ ( 165,872 ) "
+        "$ ( 206,290 ) Basic and diluted loss per share are the same for each class of common stock (i.e., Class A, "
+        "Class B and Class C) because they are entitled to the same dividend rights."
+    )
+    c = ce.ShareClass("Class C", 2_000_000, letter="C")
+    assert [x.how for x in _w(text, A, BIG_B, c).classes] == ["equal", "equal", "equal"]
