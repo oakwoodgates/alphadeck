@@ -762,17 +762,21 @@ def test_correct_sets_the_basis_including_the_counts_own_date(db):
     assert _stored_0229(db, own.fact_id) == (D2, None)
 
 
+# stands for "the day after today's market date", resolved inside the test
+_TOMORROW = object()
+
+
 @pytest.mark.parametrize(
     ("values", "kind"),
     [
         ({"count_basis_date": date(2026, 3, 30)}, "bad_values"),  # a basis before the count's date
         # a basis after today would skip every split before it
-        ({"count_basis_date": market_today() + timedelta(days=1)}, "bad_values"),
+        ({"count_basis_date": _TOMORROW}, "bad_values"),
         (  # a read day after today, even with a known ratio
             {
                 "ads_ratio": 2,
                 "ads_ratio_status": "known",
-                "ads_ratio_read_on": market_today() + timedelta(days=1),
+                "ads_ratio_read_on": _TOMORROW,
             },
             "bad_values",
         ),
@@ -784,6 +788,9 @@ def test_correct_sets_the_basis_including_the_counts_own_date(db):
     ],
 )
 def test_correct_refuses_a_bad_basis_or_read_day(db, values, kind):
+    # the clock is read here, inside the test, never at import (tests/test_no_import_clock)
+    tomorrow = market_today() + timedelta(days=1)
+    values = {k: (tomorrow if v is _TOMORROW else v) for k, v in values.items()}
     sid = _company(db)
     before = _counts(db)
     with pytest.raises(PlatformValueInvalid) as exc:
