@@ -141,6 +141,17 @@ def test_a_terminated_programme_counts_one_to_one_from_its_day_only():
     ).withheld  # no date: never 1:1
 
 
+def test_a_terminated_programme_reads_the_splits_after_the_counts_basis_only():
+    """0229: a count stated on the basis of a day after the post-termination split already holds it, so the split
+    no longer withholds the row; a split after that basis still does."""
+    s = split(date(2026, 2, 2), 2, 1)
+    row = {**fact("terminated", changes_on=date(2026, 2, 2)), "count_basis_date": date(2026, 2, 10)}
+    assert ads.ads_divisor(row, [s], date(2026, 11, 27)).divisor == 1
+    later = split(date(2026, 3, 2), 2, 1)
+    after = ads.ads_divisor(row, [s, later], date(2026, 11, 27))
+    assert after.withheld and after.kind == "split_after_termination"
+
+
 # --- 0229: the share basis a count is stated on, and the day its ratio was read ----------------------------------
 #
 # SMX (20-F 0001493152-26-011985): "On December 31, 2025, the issuer had 1,795,943 Ordinary Shares … (post-4.8828125:1

@@ -228,10 +228,10 @@ the cited filing's own inline cover (its figure, a tagged total or one class's c
 listed in the company's cached submissions index and not filed before the cover's date). The earlier of the two
 wins. The acceptance is the listed time when trusted, else the filing's cached header, else the end of its filing
 date in ET. The machine writer stores it on AUTO values and FLAG candidates alike. Approve keeps the candidate's,
-else looks one up. Fix inherits it only when it keeps the candidate's count and date, else looks one up
-from the cited Filing URL. A derived count (weighted, fractional, net of treasury) matches no filing and counts from
-the save: late, never early. The Admin page shows the filing beside the Fix form's as-of date and each share
-version's "counts from" in its history. `pipeline.share_publication_report` lists, read-only, the steward-set
+else looks one up. Fix inherits it only when it keeps the candidate's count, date, ADS and basis fields, else
+looks one up from the cited Filing URL. Changing only the ADS or basis fields of a count on file takes none; a
+derived count (weighted, net of treasury) matches none: both count from the save, late, never early. Admin shows
+each version's "counts from". `pipeline.share_publication_report` lists, read-only, the steward-set
 counts saved before this that a filing on file now dates (tests: `tests/ingest/test_share_publication.py`,
 `tests/platform_values/test_share_publication.py`).
 

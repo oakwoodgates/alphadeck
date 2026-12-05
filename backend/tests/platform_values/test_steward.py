@@ -766,6 +766,16 @@ def test_correct_sets_the_basis_including_the_counts_own_date(db):
     ("values", "kind"),
     [
         ({"count_basis_date": date(2026, 3, 30)}, "bad_values"),  # a basis before the count's date
+        # a basis after today would skip every split before it
+        ({"count_basis_date": market_today() + timedelta(days=1)}, "bad_values"),
+        (  # a read day after today, even with a known ratio
+            {
+                "ads_ratio": 2,
+                "ads_ratio_status": "known",
+                "ads_ratio_read_on": market_today() + timedelta(days=1),
+            },
+            "bad_values",
+        ),
         ({"ads_ratio_read_on": D1}, "bad_ads"),  # a read day with no known ratio
         (
             {"ads_ratio_status": "unread", "ads_ratio_read_on": D1},
@@ -787,4 +797,15 @@ def test_correct_refuses_a_bad_basis_or_read_day(db, values, kind):
             by=STEWARD,
         )
     assert exc.value.kind == kind
+    assert _counts(db) == before
+
+
+def test_approve_refuses_a_candidate_whose_basis_is_after_today(db):
+    """The same check on approve: a candidate holding a basis after today writes nothing."""
+    sid = _company(db)
+    cid = _flag(db, sid, D1, shares=1_000_000, count_basis_date=market_today() + timedelta(days=1))
+    before = _counts(db)
+    with pytest.raises(PlatformValueInvalid) as exc:
+        steward.approve(db, cid, by=STEWARD)
+    assert exc.value.kind == "bad_values"
     assert _counts(db) == before

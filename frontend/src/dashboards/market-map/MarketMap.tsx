@@ -84,6 +84,7 @@ const GAP_WORDS: Record<string, string> = {
   no_price: "awaiting price",
   no_shares: NO_SHARED_SHARES,
   ads_unread: "the ADS ratio is not read",
+  basis_unsettled: "a split falls between this count's date and its filing; which basis the count is on has not been settled",
   no_cap: "the share count or the close is not positive",
   flagged: "a flagged price history",
 };

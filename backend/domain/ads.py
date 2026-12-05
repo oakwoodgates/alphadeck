@@ -231,7 +231,10 @@ def ads_divisor(
         if changes_on is None or close_date < changes_on:
             d = changes_on.isoformat() if changes_on else "an unstated day"
             return AdsDivisor(None, "before_termination", WITHHELD_BEFORE_TERMINATION.format(d=d))
-        if counted is not None and scale_after(splits, counted, through=close_date) != 1:
+        # 0229: a count stated on a later day's share basis already holds the splits up to that day, so only the
+        # splits after its basis can fall after the termination (the same basis rule as ``count_scale``)
+        since = _day(fact.get("count_basis_date")) or counted
+        if since is not None and scale_after(splits, since, through=close_date) != 1:
             return AdsDivisor(
                 None,
                 "split_after_termination",

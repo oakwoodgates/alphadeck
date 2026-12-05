@@ -40,6 +40,9 @@ Gap = Literal[
     "no_reading",  # the display member gave no value (too few bars, no volume); ``note`` says why
     "no_shares",  # a price but no shares fact
     "ads_unread",  # an ADR whose ordinary-shares-per-ADS ratio could not be read: the cap is withheld
+    # a split falls between the count's date and its filing, and which share basis the count is stated on is not
+    # settled (0229, ``domain.ads.count_scale``): the cap is withheld, the reason in ``note``. Any company, ADR or not
+    "basis_unsettled",
     "no_cap",  # a share count or close that is not positive
     "no_revenue",  # no revenue facts
     "no_prior_year",  # a revenue print but no row for the same period a year earlier in the read
@@ -129,7 +132,7 @@ def cap_cell(reads: CompanyReads) -> CapCell:
     the ordinary count by the ratio (a fraction allowed); a terminated programme and NULL count 1:1. A split in force
     with a first session after the count's basis day (``domain.ads.count_scale``: ``count_basis_date``, else the
     count's date) and on or before the close's puts the count on the close's scale; a basis not yet settled for a
-    filing made after such a split withholds the cap (the reason in ``note``).
+    filing made after such a split withholds the cap (``basis_unsettled``, the reason in ``note``).
     """
     if reads.flag is not None:
         return CapCell(gap="flagged", note=reads.flag)
@@ -149,7 +152,7 @@ def cap_cell(reads: CompanyReads) -> CapCell:
         return CapCell(gap="ads_unread", note=note, **base)
     scale = ads.count_scale(sh, list(reads.splits), close_date)  # THE one basis rule (0229)
     if scale.withheld:
-        return CapCell(gap="ads_unread", note=scale.reason, **base)
+        return CapCell(gap="basis_unsettled", note=scale.reason, **base)
     k = scale.k if shares_date else 1
     cap = count / float(read.divisor) / float(k) * close  # type: ignore[arg-type]
     if cap <= 0:

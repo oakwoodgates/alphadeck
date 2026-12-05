@@ -36945,6 +36945,7 @@
                   "no_reading",
                   "no_shares",
                   "ads_unread",
+                  "basis_unsettled",
                   "no_cap",
                   "no_revenue",
                   "no_prior_year",
@@ -39167,7 +39168,7 @@
           "note"
         ],
         "title": "InsiderTrackerCapOut",
-        "description": "The approximate market cap at the as-of (the Peer Table's rule) and its tier (``nano`` | ``micro`` | ``small`` |\n``mid`` | ``large``, a filter dimension only). ``gap`` says why it is blank (``flagged`` | ``no_price`` |\n``no_shares`` | ``ads_unread`` | ``no_cap``)."
+        "description": "The approximate market cap at the as-of (the Peer Table's rule) and its tier (``nano`` | ``micro`` | ``small`` |\n``mid`` | ``large``, a filter dimension only). ``gap`` says why it is blank (``flagged`` | ``no_price`` |\n``no_shares`` | ``ads_unread`` | ``basis_unsettled`` | ``no_cap``)."
       },
       "InsiderTrackerCardOut": {
         "properties": {
@@ -45517,6 +45518,7 @@
               "no_reading",
               "no_shares",
               "ads_unread",
+              "basis_unsettled",
               "no_cap",
               "no_revenue",
               "no_prior_year",
@@ -45575,6 +45577,7 @@
                   "no_reading",
                   "no_shares",
                   "ads_unread",
+                  "basis_unsettled",
                   "no_cap",
                   "no_revenue",
                   "no_prior_year",
@@ -45798,6 +45801,7 @@
                   "no_reading",
                   "no_shares",
                   "ads_unread",
+                  "basis_unsettled",
                   "no_cap",
                   "no_revenue",
                   "no_prior_year",
@@ -45835,7 +45839,7 @@
           "note"
         ],
         "title": "PeerCellOut",
-        "description": "A number cell: ``value`` is stated, or ``gap`` says why it is blank (``flagged`` | ``no_price`` |\n``no_reading`` | ``no_shares`` | ``ads_unread`` | ``no_cap`` | ``no_revenue`` | ``no_prior_year`` | ``no_burn`` |\n``no_convert`` | ``no_mix`` | ``no_form4`` | ``no_spy`` | ``ends_differ``) and ``note`` is the reader's own\nwords (a display member's \"n/a: 120/200 bars\", the flags' labels). Blank is never zero. The unit is the\ncolumn's: 52-week-high and the two averages in percent, RVOL as a ratio, dollar volume in USD, overhang in\npercent of shares."
+        "description": "A number cell: ``value`` is stated, or ``gap`` says why it is blank (``flagged`` | ``no_price`` |\n``no_reading`` | ``no_shares`` | ``ads_unread`` | ``basis_unsettled`` | ``no_cap`` | ``no_revenue`` |\n``no_prior_year`` | ``no_burn`` | ``no_convert`` | ``no_mix`` | ``no_form4`` | ``no_spy`` | ``ends_differ``)\nand ``note`` is the reader's own words (a display member's \"n/a: 120/200 bars\", the flags' labels). Blank is never zero. The unit is the\ncolumn's: 52-week-high and the two averages in percent, RVOL as a ratio, dollar volume in USD, overhang in\npercent of shares."
       },
       "PeerCompanyOut": {
         "properties": {
@@ -46209,6 +46213,7 @@
                   "no_reading",
                   "no_shares",
                   "ads_unread",
+                  "basis_unsettled",
                   "no_cap",
                   "no_revenue",
                   "no_prior_year",
@@ -46329,6 +46334,7 @@
                   "no_reading",
                   "no_shares",
                   "ads_unread",
+                  "basis_unsettled",
                   "no_cap",
                   "no_revenue",
                   "no_prior_year",
@@ -46392,6 +46398,7 @@
                   "no_reading",
                   "no_shares",
                   "ads_unread",
+                  "basis_unsettled",
                   "no_cap",
                   "no_revenue",
                   "no_prior_year",
@@ -46481,6 +46488,7 @@
                   "no_reading",
                   "no_shares",
                   "ads_unread",
+                  "basis_unsettled",
                   "no_cap",
                   "no_revenue",
                   "no_prior_year",
@@ -46771,6 +46779,7 @@
                   "no_reading",
                   "no_shares",
                   "ads_unread",
+                  "basis_unsettled",
                   "no_cap",
                   "no_revenue",
                   "no_prior_year",
@@ -47118,6 +47127,7 @@
                   "no_reading",
                   "no_shares",
                   "ads_unread",
+                  "basis_unsettled",
                   "no_cap",
                   "no_revenue",
                   "no_prior_year",
@@ -59491,6 +59501,7 @@
                   "no_reading",
                   "no_shares",
                   "ads_unread",
+                  "basis_unsettled",
                   "no_cap",
                   "no_revenue",
                   "no_prior_year",
