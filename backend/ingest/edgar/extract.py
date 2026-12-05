@@ -232,6 +232,8 @@ CLASS_ECONOMICS_UNREAD = (
 )
 CLASS_ECONOMICS_CONFLICT = "class-economics-conflict"  # two readings of one class disagree
 CLASS_WEIGHTED = "class-weighted"  # a fraction or a conversion ratio was applied: never AUTO in W1
+# a class weighted 0 only by a sentence denying it dividends and a liquidation share (2026-12-05): never AUTO
+CLASS_ZERO_BY_DENIAL = "class-zero-by-denial"
 EPS_BASE_DISAGREES = (
     "eps-base-disagrees"  # the weighted count is outside the tolerance of the EPS share base
 )
@@ -293,7 +295,10 @@ def _economics_flags(w: class_economics.Weighting) -> list[str]:
         return [CLASS_ECONOMICS_CONFLICT]
     if w.unresolved:
         return [CLASS_ECONOMICS_UNREAD]
-    return [CLASS_WEIGHTED] if w.ratio else []
+    return [
+        *([CLASS_WEIGHTED] if w.ratio else []),
+        *([CLASS_ZERO_BY_DENIAL] if w.zero_by_denial else []),
+    ]
 
 
 # THE COVER DATE'S BOUND (2026-10-29). The cover "as of" date is the filer's own XBRL context, taken verbatim, and

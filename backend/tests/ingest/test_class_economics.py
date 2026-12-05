@@ -129,7 +129,12 @@ def _shares(t: str) -> ExtractedFact:
         ("CHTR", Tier.FLAG, 114_454_222, ["dual-class", "eps-base-disagrees"]),
         # class C special stock "not entitled to receive dividends or to participate in the distribution of the
         # Company's assets upon liquidation": x0, though it is exchangeable one for one (its 10,864 was counted)
-        ("ANIP", Tier.FLAG, 22_718_931, ["dual-class", "eps-base-disagrees"]),
+        (
+            "ANIP",
+            Tier.FLAG,
+            22_718_931,
+            ["dual-class", "class-zero-by-denial", "eps-base-disagrees"],
+        ),
         # "The Class B common stock and Class C common stock are non-economic": both x0; the non-voting stock "has the
         # same economic rights as the Class A common stock". No EPS share base is tagged: never AUTO
         ("ARES", Tier.FLAG, 227_627_941, ["dual-class"]),
@@ -415,9 +420,29 @@ def test_no_dividend_and_no_liquidation_share_in_one_sentence_is_zero(sentence):
         "up the holders of Class B and Class A common stock receive identical distributions per share.",
         "The Class B common stock is not entitled to dividends, and in a liquidation the Class B common stock "
         "participates with the Class A common stock on a share-for-share basis.",
+        # a carve-out after the denial (the third review): the class keeps some economics
+        "Holders of Class B common stock are not entitled to dividends or distributions other than upon "
+        "liquidation.",
+        "Holders of Class B common stock are not entitled to dividends or distributions except upon liquidation.",
+        "Holders of Class B common stock are not entitled to dividends or distributions prior to a liquidation.",
+        "Holders of Class B common stock are not entitled to receive dividends or any distributions unless and "
+        "until a liquidation event occurs.",
+        "Holders of Class B common stock are not entitled to dividends or distributions other than their pro rata "
+        "share of assets upon dissolution.",
+        "Holders of Class B common stock are not entitled to dividends or distributions and upon liquidation share "
+        "ratably with holders of Class A common stock.",
+        "Holders of Class B common stock are not entitled to dividends or distributions, provided that upon "
+        "liquidation they receive the same amount per share as Class A common stock.",
+        # no preference on liquidation is not no share in it
+        "Holders of Class B common stock are not entitled to dividends or liquidation preferences.",
+        "Holders of Class B common stock have no right to dividends and no right to participate in any liquidation "
+        "other than pro rata with the Class A common stock.",
+        "Holders of Class B common stock shall not (a) receive any dividend in excess of that paid on Class A; and "
+        "(b) receive any amount on liquidation in excess of that paid on Class A common stock.",
     ],
 )
 def test_a_dividend_denial_without_liquidation_is_never_zero(sentence):
+    """Undecided: neither 0 nor 1 (a dividend denial is never read as equal either)."""
     assert [c.how for c in _w(sentence, A, BIG_B).classes] == ["unread", "unread"]
 
 
@@ -620,7 +645,14 @@ def test_agmh_class_b_is_left_out_by_its_item_10_words_and_not_flagged_off_the_c
         raw=raw,
     )
     assert f.value == 2_547_191
-    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", "statements-agree"]
+    # its 0 rests on a dividend-and-liquidation denial: offered with the sentence, never applied by the machine
+    assert f.flags == [
+        "annual-cover",
+        "stale-cover",
+        "multi-value-cover",
+        "class-zero-by-denial",
+        "statements-agree",
+    ]
     assert "class B ordinary shares 1,200,000 x0" in f.note
     assert "shall not (a) receive the right to any dividend paid by the Company" in f.note
     assert (
@@ -742,3 +774,57 @@ def test_zero_basic_eps_across_classes_is_not_equal_weight_evidence():
     )
     eps = ix.EpsBase(date(2026, 7, 1), date(2026, 9, 30), 15_000_000)
     assert ex._eps_equal(cover, eps, raw, ix.read_contexts(raw)) is None
+
+
+def _anip_shaped(sentence: str) -> ExtractedFact:
+    """Direct inputs: a two-class cover (20,000,000 Class A, 5,000,000 Class C) whose EPS share base (20,100,000)
+    agrees with Class A alone and with no other choice of classes, weighed by ``sentence``."""
+    cover = ix.CoverReading(
+        asof=date(2026, 10, 30),
+        counted=(
+            ix.CoverCount("us-gaap:CommonClassAMember", 20_000_000, "20,000,000", 0),
+            ix.CoverCount("us-gaap:CommonClassCMember", 5_000_000, "5,000,000", 10),
+        ),
+        figure=25_000_000,
+        instants=(date(2026, 10, 30),),
+    )
+    eps = ix.EpsBase(date(2026, 7, 1), date(2026, 9, 30), 20_100_000)
+    fact = ExtractedFact(
+        fact_type="shares_outstanding",
+        tier=Tier.FLAG,
+        source="10-q-cover",
+        source_ref="https://example.invalid/10q",
+        event_date=date(2026, 9, 30),
+    )
+    return ex._multi_class(
+        fact,
+        cover,
+        eps,
+        "",
+        sentence,
+        "https://example.invalid/10q",
+        date(2026, 9, 30),
+        date(2026, 11, 5),
+        DEFAULT_EXTRACTOR_CONFIG,
+        [],
+        "companyfacts has no cover-shares row",
+        {},
+    )
+
+
+def test_a_zero_resting_on_a_dividend_denial_never_reaches_auto():
+    """The same cover and an agreeing EPS base: a Class C weighted 0 by "no economic rights" is applied; one weighted
+    0 by ANIP's dividend-and-liquidation denial is offered with ``class-zero-by-denial`` and its sentence quoted.
+    """
+    plain = _anip_shaped("Class C common stock has no economic rights.")
+    assert (plain.tier, plain.value, plain.flags) == (Tier.AUTO, 20_000_000, [])
+    denial = _anip_shaped(
+        "Holders of class C common stock are not entitled to receive dividends or to participate in the "
+        "distribution of the Company's assets upon liquidation, dissolution, or winding-up the Company."
+    )
+    assert (denial.tier, denial.value, denial.flags) == (
+        Tier.FLAG,
+        20_000_000,
+        ["dual-class", "class-zero-by-denial"],
+    )
+    assert "not entitled to receive dividends or to participate in the distribution" in denial.note
