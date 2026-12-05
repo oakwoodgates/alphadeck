@@ -60,7 +60,10 @@ and a flag true of every name carries no information).
 CASH MEANS CASH PLUS SHORT-TERM DEPOSITS AND INVESTMENTS (operator decision D1): a short-term
 deposits/investments row of the same balance sheet is added to the cash row, each part named in the
 note and carried on ``investments_usd``, and so is an own-line current "Marketable securities" row
-(D6, ZENA); the generic long-term investments line is never cash (D2).
+(D6, ZENA); the generic long-term investments line is never cash (D2). S37 (2026-12-04) adds the plain
+deposit labels ("Bank", "Term", "Time", "Fixed" deposits) and a dash-first cell. Every OTHER current
+investment line ("Other financial assets", "Other investments", a bank financial product) is quoted with its
+amount and share of cash under ``investments-unconfirmed`` and never added.
 THE ADDITION IS ONLY EVER FROM THE SAME STATEMENT (the 2026-11-16 re-audit's guard): the cash row must be
 a balance-sheet STATEMENT row (a title heading, no breakdown cue — never a note, MD&A table or summary),
 and the deposits row its own line in the same year column with a value in it (a dash is an empty cell;
@@ -90,7 +93,7 @@ the winning document.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -143,7 +146,10 @@ _CF_HEADING_RE = re.compile(
 _CASH_LABEL_RE = re.compile(
     r"cash\s+and\s+cash\s+equivalents\b(?![\s,]*(?:at|as|end|beginning|held))", re.IGNORECASE
 )
-_CASH_BARE_LABEL_RE = re.compile(r"(?<![A-Za-z\d])Cash(?=[\s:]{1,4}(?:\(?\s?Note\s*\d|\d))")
+# A leading currency symbol before the figure is part of the row (S37, FMST: "Cash $ 6,342,205").
+_CASH_BARE_LABEL_RE = re.compile(
+    r"(?<![A-Za-z\d])Cash(?=[\s:]{1,4}(?:[$€£¥₹]\s?)?(?:\(?\s?Note\s*\d|\d))"
+)
 _CASH_PRECEDING_VETO_RE = re.compile(
     r"(?:increase|decrease|movement|change)\s+in\s*$", re.IGNORECASE
 )
@@ -177,14 +183,22 @@ _OCF_LABEL_RE = re.compile(
 # between the label and the values) may sit between the label and its first digit. Any other letter
 # (the section heading's "Net loss", a reconcile phrase's "(a)" marker) rejects the site.
 _VALUE_GATE_RE = re.compile(
-    r"^[\s:$€£₹]{0,6}(?:\(\s*Note\s*\d{1,3}\s*\)\s*)?[\s$€£₹(]{0,6}-?\d", re.IGNORECASE
+    r"^[\s:$€£¥₹]{0,6}(?:\(\s*Note\s*\d{1,3}\s*\)\s*)?[\s$€£¥₹(]{0,6}-?\d", re.IGNORECASE
+)
+# ...a deposits row may open with an empty (dash) cell before its figure (S37, GDS: "Time deposits — 667,736":
+# nothing for 2024, 667,736 for 2025); ``_cells`` keeps the dash as an empty column.
+_STI_VALUE_GATE_RE = re.compile(
+    r"^[\s:$€£¥₹]{0,6}(?:\(\s*Note\s*\d{1,3}\s*\)\s*)?(?:[-–—]\s+)?[\s$€£¥₹(]{0,6}-?\d",
+    re.IGNORECASE,
 )
 
 # Value tokens. Comma-grouped is the dominant convention; plain short integers are accepted so small
 # real values ("76" thousand) parse — a leading 1-2 digit NOTE REFERENCE is dropped by the
 # count-vs-columns rule in _map_columns, never by guessing. Bare 4-digit year-range tokens are inert.
 _COMMA_TOKEN_RE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,6}(?:\.\d+)?")
-_SPACE_GROUPED_RE = re.compile(r"\b\d{1,3}(?: \d{3})+\b")  # the European convention (measured: NVS)
+# the European convention (measured: NVS); never the decimals of a note reference and the next figure (S37,
+# EMBJ: "5.2 676.1" is note 5.2 and 676.1, never 2 676)
+_SPACE_GROUPED_RE = re.compile(r"(?<![\d.,])\d{1,3}(?: \d{3})+(?![\d.,])")
 _YEAR_RE = re.compile(r"\b(?:19\d{2}|20\d{2})\b")
 # the cut: the next row's label starts at the first >=3-letter word (currency markers are shorter or
 # allow-listed), so a value window never swallows the following row's numbers
@@ -280,14 +294,51 @@ _CUE_AFTER = 400  # ...and after it (the title, units and column headers)
 # these sits within 60 characters before it.
 _OCF_NOTE_GUARD_RE = re.compile(r"included\s+in|paid\s+for|operating\s+leases?", re.IGNORECASE)
 _OCF_NOTE_GUARD_CHARS = 60
+# S37: a statement row splitting the operating cash flow by continuing and discontinued operations (NBIS:
+# "Net cash provided by / (used in) operating activities — continuing operations"; EVGN: "Net cash used in
+# continuing operating activities", "... operating activities of discontinued operations")
+_OCF_SPLIT_LABEL_RE = re.compile(
+    r"operating\s+activities[\s,:\-–—]*(?:(?:of|from|in|for)\s+)?(?P<a>continuing|discontinued)\s+operations"
+    r"|(?P<b>continuing|discontinued)\s+operating\s+activities",
+    re.IGNORECASE,
+)
 
-# Short-term deposits and investments on the SAME balance sheet as the cash row (D1: cash means cash
-# plus short-term investments), and an own-line "Marketable securities" row (D6: ZENA's current
-# 9,093,887), never a long-term line (D2). A marketable-securities row is current only by its section:
-# no assets heading may sit between it and the cash row (an IFRS balance sheet lists non-current first).
+# Short-term deposits and investments on the SAME balance sheet as the cash row (D1: cash means cash plus
+# short-term investments), and an own-line "Marketable securities" row (D6: ZENA's current 9,093,887), never a
+# long-term line (D2). A marketable-securities row is current only by its section: no assets heading may sit
+# between it and the cash row (an IFRS balance sheet lists non-current first).
+#
+# S37 (2026-12-04) widened the deposit labels: "Bank deposits", "Term deposits", "Fixed deposits" and
+# "Short-term time/term/fixed deposits" count like "Time deposits" (INVZ, GDS, TIGR were left out by wording
+# alone). Every OTHER current investment line (``_OTHER_INV_RE``: "Other financial assets", "Other
+# investments", a financial product) is quoted with its amount and share of cash under
+# ``investments-unconfirmed``, never added: whether it is as good as cash is the steward's call.
 _STI_LABEL_RE = re.compile(
-    r"short[-\s]?term\s+(?:bank\s+)?(?:deposits?|investments?)|\btime\s+deposits?"
+    r"short[-\s]?term\s+(?:bank\s+|time\s+|term\s+|fixed\s+)?(?:deposits?|investments?)\b"
+    r"|\b(?:bank|time|term|fixed)\s+deposits?\b"
     r"|(?P<securities>\bmarketable\s+securities\b)",
+    re.IGNORECASE,
+)
+# Every other current investment line: short-term investments, marketable securities, financial investments,
+# financial assets at fair value or amortized cost, bank financial products, other investments. The label
+# runs from the keyword to its first figure, through a parenthetical that holds words ("(note 6)", INMD's
+# "(amortized cost of $ 83,542 and $ 268,129 , as of ...)").
+_OTHER_INV_RE = re.compile(
+    r"(?<![-\w])(?:investments?|marketable\s+securities|financial\s+assets|financial\s+products"
+    r"|treasury\s+bills|money\s+market\s+funds?)"
+    r"[A-Za-z\-–—,'’/&\s]{0,70}?(?:\s*\((?=[^()]*[A-Za-z]{3})[^()]{0,220}\))?"
+    r"(?=[\s:$€£¥₹]{0,6}(?:\d|\(\s*\d|[-–—]\s))",
+    re.IGNORECASE,
+)
+# a section change between the line and the cash row: a non-current or long-term heading or line ("Non-Current
+# Inventories", DNN's unlabeled subtotal leaves no "Total current assets"), or a current-assets heading
+_INV_SECTION_RE = re.compile(r"non[-\s]?current|long[-\s]?term|current\s+assets", re.IGNORECASE)
+# a line whose own row names one of these is not a current investment of the company's own cash: a stake,
+# a restricted or long-term holding, a cash-flow movement, or a line that already includes cash
+_OTHER_INV_VETO_RE = re.compile(
+    r"restricted|pledged|long[-\s]?term|non[-\s]?current|associates?|joint\s+ventures?|subsidiar"
+    r"|equity[-\s]accounted|equity\s+method|derivative|purchases?|proceeds|withdrawals?|placements?"
+    r"|\bcash\b|\btotal\b",
     re.IGNORECASE,
 )
 _ASSET_SECTION_RE = re.compile(
@@ -319,6 +370,7 @@ _STI_OWN_ROW_CHARS = (
 _PROSE_BEFORE_HEADING_RE = re.compile(
     r"(?:\b(?:our|the|in|on|see|to|within|of|its|their|and|from)\s+(?:[Cc]onsolidated\s+|[Cc]ombined\s+)?|-)$"
 )
+_CONSOLIDATED_TITLE_RE = re.compile(r"\bConsolidated\s+$")
 _SUMMARY_AFTER_HEADING_RE = re.compile(r"\s*(?:data|information|highlights)\b", re.IGNORECASE)
 # The data that ends a table's column header: the first comma-grouped figure after the first year token.
 _DATA_TOKEN_RE = re.compile(r"\d{1,3}(?:,\d{3})+")
@@ -371,8 +423,13 @@ _PAREN_NOTE_REF_PREFIX_RE = re.compile(r"^[\s:]{0,4}\(\s*\d{1,2}(?:\s*[,&]\s*\d{
 # grouped figure never has a space after its comma, so the list is the row's note references, stripped like
 # "(Note N)"; the count rule in ``_map_columns`` drops only ONE leading note number and read ASND's 18 as its
 # cash.
+#
+# S37: the list may print with NO space after its commas (CNCK: "Cash and cash equivalents 4,11,25 ¥ 8,584
+# ¥ 9,458" cites notes 4, 11 and 25; read as figures it gave ¥25M). A one- or two-digit element followed by
+# a non-digit is never a comma group (a group is three digits), so the list still never eats a figure.
 _NOTE_REF_LIST_PREFIX_RE = re.compile(
-    r"^[\s:]{0,4}\d{1,2}(?:(?:\s*,\s+|\s*&\s*|\s+and\s+)\d{1,2})+(?=\s+[-–—($€£₹]?\s?\d)"
+    r"^[\s:]{0,4}\d{1,2}(?!\d)(?:(?:\s*,\s*|\s*&\s*|\s+and\s+)\d{1,2}(?![\d.]))+"
+    r"(?=\s+[-–—($€£¥₹]?\s?\d)"
 )
 
 
@@ -525,14 +582,22 @@ def _map_columns(
         return None, None
     if len(values) > len(years) >= 1 and 0 < values[0] < 100 and float(values[0]).is_integer():
         values = values[1:]  # the leading small integer is the row's note reference
+    at: int | None = None
     if len(years) >= len(values):
         window = years[-len(values) :]
         if window.count(report_year) == 1:
-            return values[window.index(report_year)], None
+            at = window.index(report_year)
+    elif years.count(report_year) == 1 and years.index(report_year) < len(values):
+        at = years.index(report_year)
+    if at is None:
         return None, "column-ambiguous"
-    if years.count(report_year) == 1 and years.index(report_year) < len(values):
-        return values[years.index(report_year)], None
-    return None, "column-ambiguous"
+    picked = values[at]
+    # S37 (CNCK): a bare one- or two-digit pick beside thousands-sized figures is a note reference that
+    # slipped through, never the value: no value, ``column-ambiguous``
+    others = [v for i, v in enumerate(values) if i != at]
+    if abs(picked) < 100 and float(picked).is_integer() and any(abs(v) >= 1_000 for v in others):
+        return None, "column-ambiguous"
+    return picked, None
 
 
 def _nearest_scale(text: str, region_start: int, row_start: int) -> tuple[float | None, str | None]:
@@ -698,9 +763,17 @@ def _is_statement_heading(text: str, region: int) -> bool:
     m = _BS_HEADING_RE.match(text, region)
     if m is None:
         return False
+    pre = text[max(0, region - 30) : region]
     if any(w[0].islower() for w in re.findall(r"[A-Za-z]+", m.group(0)) if len(w) > 2):
-        return False
-    if _PROSE_BEFORE_HEADING_RE.search(text[max(0, region - 30) : region]):
+        # S37 (AERO, BVN): a sentence-case title ("Consolidated statements of financial position") is a
+        # title when a capitalized "Consolidated" opens it; prose writes "our consolidated ...", lowercase
+        consolidated = _CONSOLIDATED_TITLE_RE.search(pre)
+        if consolidated is None:
+            return False
+        pre = pre[: consolidated.start()]
+        if _PROSE_BEFORE_HEADING_RE.search(pre):
+            return False
+    elif _PROSE_BEFORE_HEADING_RE.search(pre):
         return False
     return _SUMMARY_AFTER_HEADING_RE.match(text, m.end()) is None
 
@@ -847,20 +920,42 @@ def _ocf_sites(text: str) -> list[tuple[int, int, int]]:
     """
     by_start: dict[int, tuple[int, int, int]] = {}
     for h in _CF_HEADING_RE.finditer(text):
-        lo, hi = h.start(), h.start() + _REGION_SPAN
-        sites: list[tuple[bool, int, int]] = []
-        for m in _OCF_LABEL_RE.finditer(text, lo, hi):
-            if not _VALUE_GATE_RE.search(text[m.end() : m.end() + 14]):
-                continue
-            if _is_notes_line(text, m.start()):
-                continue
-            sites.append((bool(m.group("net")), m.start(), m.end()))
+        lo = h.start()
+        sites = _region_ocf_sites(text, lo)
         if not sites:
             continue
         netted = [s for s in sites if s[0]] or sites
         _, start, end = netted[0]
         by_start[start] = (start, end, lo)
     return [by_start[k] for k in sorted(by_start)]
+
+
+def _region_ocf_sites(text: str, lo: int) -> list[tuple[bool, int, int]]:
+    """(net-prefixed, start, end) of every operating-activities total label in the cash-flow region opening at
+    ``lo``: value-gated, notes lines excluded, in document order."""
+    sites: list[tuple[bool, int, int]] = []
+    for m in _OCF_LABEL_RE.finditer(text, lo, lo + _REGION_SPAN):
+        if not _VALUE_GATE_RE.search(text[m.end() : m.end() + 14]):
+            continue
+        if _is_notes_line(text, m.start()):
+            continue
+        sites.append((bool(m.group("net")), m.start(), m.end()))
+    return sites
+
+
+def _ocf_rivals(text: str, row: _Row, report_year: int) -> list[_Row]:
+    """S37 (ELVA: "Cash provided by operating activities 8,839" is the subtotal before working capital and
+    "Cash from operating activities 1,717" the total): the OTHER un-prefixed operating-activities rows of the
+    chosen row's region when no ``Net``-prefixed row exists there. Which one is the total cannot be told from
+    the label; a rival reading a different figure withholds the burn."""
+    sites = _region_ocf_sites(text, row.region)
+    if any(net for net, _, _ in sites):
+        return []
+    return [
+        _read_row(text, s, e, row.region, report_year)
+        for net, s, e in sites
+        if s != row.start and s < row.region + _REGION_SPAN
+    ]
 
 
 def _locate_ocf_row(text: str) -> tuple[int, int, int] | None:
@@ -930,6 +1025,19 @@ _CF_OCF_PRIMARY = (
 )
 _CF_OCF_CONCEPTS = _CF_OCF_PRIMARY + (
     ("us-gaap", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"),
+    # S37 (PHG): confirm-only, like the us-gaap continuing-operations figure above — it may agree with a
+    # statement figure, never supply one (it is not in ``_CF_OCF_PRIMARY``)
+    ("ifrs-full", "CashFlowsFromUsedInOperatingActivitiesContinuingOperations"),
+)
+# S37 (EVGN, DCX, NBIS, PHG): the continuing- and discontinued-operations operating cash flows. When either is
+# on file for the statement's period and differs from the total, the total is kept as read, flagged
+# ``discontinued-operations`` and both figures named: whether the burn should be the continuing part is the
+# steward's call (an unruled policy question; the measure does not change).
+_CF_OCF_SPLIT_CONCEPTS = (
+    ("us-gaap", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"),
+    ("ifrs-full", "CashFlowsFromUsedInOperatingActivitiesContinuingOperations"),
+    ("us-gaap", "CashProvidedByUsedInOperatingActivitiesDiscontinuedOperations"),
+    ("ifrs-full", "CashFlowsFromUsedInOperatingActivitiesDiscontinuedOperations"),
 )
 # A DEPOSITS row is compared only with deposit and generic short-term-investment concepts, never with a
 # securities concept (E, the 2026-11-16 guard: a mismatch counts only within the same concept family).
@@ -1198,6 +1306,11 @@ _CHOSEN_BECAUSE = {
     "companyfacts": "companyfacts reproduces its figure",
     "heading": "the first with no parent-only, subsidiary or segment cue in its heading",
     "unverified": "every candidate table looks like a breakdown: TABLE UNVERIFIED",
+    "orphan": (
+        "no readable cash row is followed by an operating cash flow total in the same statement set, so "
+        "the figure may come from another table (a note, an associate's statements): TABLE UNVERIFIED, "
+        "not valued"
+    ),
 }
 
 
@@ -1211,14 +1324,33 @@ def _on_statement(row: _Row) -> bool:
     return row.kind == "balance" and row.statement and row.cue is None
 
 
-def _choose_cash(rows: list[_Row], cf_rows: list[_CfRow]) -> tuple[_Row, str]:
-    """The cash row: (1) among the rows whose current-column figure companyfacts reproduces on the
-    statement's date (any concept, taxonomy or unit), a balance-sheet STATEMENT row first, then any
-    balance row, then a closing balance; else (2) among the tables whose heading window carries no
-    breakdown cue, a readable balance-sheet statement row, then any readable balance row, then a
-    readable closing balance (the cash-flow statement's end-of-period line), then the first located
-    site (unreadable: ``cash-unread``); else (3) the first site at all, which the caller flags
-    ``table-unverified``. A flow line is never valued (the 2026-11-16 guard)."""
+def _in_statement_set(row: _Row, rows: list[_Row], ocf_starts: list[int]) -> bool:
+    """S37: a cash row belongs to a statement set when an operating-cash-flow total FOLLOWS it in the same
+    set: the next total after it, with no other balance-sheet cash row in between (another balance sheet:
+    AERO's rounded summary table is followed first by the audited balance sheet; BVN's associate statements
+    at F-111, GRFS's investees note and FMST's Note 7 roll-forward are followed by no total at all). A
+    closing balance belongs to its own cash-flow statement, whose total precedes it in the same region.
+    """
+    if row.kind == "closing":
+        return any(row.region <= s < row.start for s in ocf_starts)
+    after = [s for s in ocf_starts if s > row.start]
+    if not after:
+        return False
+    nxt = min(after)
+    return not any(r.kind == "balance" and row.start < r.start < nxt for r in rows)
+
+
+def _choose_cash(
+    rows: list[_Row], cf_rows: list[_CfRow], ocf_starts: list[int]
+) -> tuple[_Row, str, bool]:
+    """The cash row and whether it may be VALUED: (1) among the rows whose current-column figure companyfacts
+    reproduces on the statement's date (any concept, taxonomy or unit), a balance-sheet STATEMENT row first,
+    then any balance row, then a closing balance; else (2) among the tables whose heading window carries no
+    breakdown cue, a readable balance-sheet statement row, then any readable balance row, then a readable
+    closing balance (the cash-flow statement's end-of-period line) — each only when an operating cash flow
+    total follows it in the same statement set (S37, ``_in_statement_set``); else the first located site,
+    unvalued (``cash-unread``); else (3) the first site at all, which the caller flags ``table-unverified``.
+    A flow line is never valued (the 2026-11-16 guard)."""
     matched = [
         r
         for r in rows
@@ -1229,16 +1361,22 @@ def _choose_cash(rows: list[_Row], cf_rows: list[_CfRow]) -> tuple[_Row, str]:
         for want in (_on_statement, lambda r: r.kind == "balance", lambda r: True):
             hit = next((r for r in matched if want(r)), None)
             if hit is not None:
-                return hit, "companyfacts"
+                return hit, "companyfacts", True
     clean = [r for r in rows if r.cue is None]
     if clean:
-        readable = [r for r in clean if _readable_cash(r)]
+        readable = [
+            r for r in clean if _readable_cash(r) and _in_statement_set(r, rows, ocf_starts)
+        ]
         for want in (_on_statement, lambda r: r.kind == "balance", lambda r: r.kind == "closing"):
             hit = next((r for r in readable if want(r)), None)
             if hit is not None:
-                return hit, "heading"
-        return next((r for r in clean if r.kind != "closing"), clean[0]), "heading"
-    return next((r for r in rows if r.kind != "closing"), rows[0]), "unverified"
+                return hit, "heading", True
+        first = next((r for r in clean if r.kind != "closing"), clean[0])
+        # a readable row outside every statement set is a figure from the wrong table: never valued
+        orphan = any(_readable_cash(r) for r in clean)
+        return first, ("orphan" if orphan else "heading"), False
+    first = next((r for r in rows if r.kind != "closing"), rows[0])
+    return first, "unverified", _in_statement_set(first, rows, ocf_starts)
 
 
 def _choose_ocf(rows: list[_Row], cf_rows: list[_CfRow], *, after: int) -> tuple[_Row, str]:
@@ -1267,9 +1405,10 @@ def _choose_ocf(rows: list[_Row], cf_rows: list[_CfRow], *, after: int) -> tuple
 def _sti_rows(text: str, cash: _Row, report_year: int) -> list[_Row]:
     """Short-term deposits / investments rows NEAR the chosen cash row (D1): within ``_STI_SPAN`` of it,
     in its region, with no "Total current assets" / statement boundary between them, not restricted,
-    long-term or a combined "cash ... and short-term ..." line, and immediately followed by a value. A
-    marketable-securities row (D6) also needs no assets heading between it and the cash row.
-    Whether such a row may be COUNTED is ``_sti_judgement``'s call (the 2026-11-16 guard)."""
+    long-term or a combined "cash ... and short-term ..." line, and immediately followed by a value (S37:
+    or a dash cell, then a value). A marketable-securities row (D6) also needs no assets heading between it
+    and the cash row. Whether such a row may be COUNTED is ``_sti_judgement``'s call (the 2026-11-16 guard).
+    """
     lo = max(cash.region, cash.start - _STI_SPAN)
     hi = min(cash.region + _REGION_SPAN, cash.start + _STI_SPAN)
     out: list[_Row] = []
@@ -1277,14 +1416,63 @@ def _sti_rows(text: str, cash: _Row, report_year: int) -> list[_Row]:
         a, b = sorted((m.start(), cash.start))
         if _STI_BOUNDARY_RE.search(text, a, b):
             continue
-        if m.group("securities") and _ASSET_SECTION_RE.search(text, a, b):
-            continue  # D6: marketable securities count only from the cash row's own (current) section
+        if m.group("securities") and (
+            _ASSET_SECTION_RE.search(text, a, b) or _INV_SECTION_RE.search(text, a, b)
+        ):
+            # D6: marketable securities count only from the cash row's own (current) section; S37 (FMST): a
+            # bare "Non-Current" heading is a section change too
+            continue
         if _STI_PRE_VETO_RE.search(text[max(0, m.start() - 40) : m.start()]):
             continue
-        if not _VALUE_GATE_RE.search(text[m.end() : m.end() + 18]):
+        # S37 (INMD: "Marketable securities (amortized cost of $ 83,542 and $ 268,129 , as of ...) 83,632"):
+        # a parenthetical that holds words belongs to the label, never to the figures
+        paren = _LABEL_PAREN_RE.match(text, m.end())
+        end = paren.end() if paren else m.end()
+        if not _STI_VALUE_GATE_RE.search(text[end : end + 18]):
             continue
-        out.append(_read_row(text, m.start(), m.end(), cash.region, report_year))
+        out.append(_read_row(text, m.start(), end, cash.region, report_year))
     return out
+
+
+_LABEL_PAREN_RE = re.compile(r"\s*\((?=[^()]*[A-Za-z]{3})[^()]{0,220}\)")
+
+
+def _other_investment_rows(
+    text: str, cash: _Row, report_year: int, taken: list[_Row]
+) -> list[tuple[_Row, str]]:
+    """S37: every OTHER current investment line near the cash row (``_OTHER_INV_RE``): same span and
+    boundary as the deposits rows, and in the cash row's own section (no assets heading between them: an
+    IFRS balance sheet lists non-current first), and not a line ``_sti_rows`` already read (``taken``).
+    (row, its full label from its own row) — quoted, never counted."""
+    lo = max(cash.region, cash.start - _STI_SPAN)
+    hi = min(cash.region + _REGION_SPAN, cash.start + _STI_SPAN)
+    out: list[tuple[_Row, str]] = []
+    for m in _OTHER_INV_RE.finditer(text, lo, hi):
+        head = _own_row(text, m.start())
+        own = re.sub(r"\s+", " ", head + m.group(0)).strip()
+        own_start = m.start() - len(head)
+        if any(r.start < m.end() and r.label_end > own_start for r in taken):
+            continue  # a deposits, short-term investments or marketable securities line: ``_sti_rows``
+        a, b = sorted((m.start(), cash.start))
+        if _STI_BOUNDARY_RE.search(text, a, b) or _INV_SECTION_RE.search(text, a, b):
+            continue
+        if _OTHER_INV_VETO_RE.search(own):
+            continue
+        out.append((_read_row(text, m.start(), m.end(), cash.region, report_year), own))
+    return out
+
+
+def _cell_in_cash_column(cash: _Row, row: _Row) -> float | None:
+    """The row's cell in the cash value's own column, when the row prints exactly as many cells as the cash
+    row and the cash value sits in one of them; None otherwise (or for a dash or a negative cell).
+    """
+    cash_cells, cells = list(cash.cells), list(row.cells)
+    if not cells or len(cells) != len(cash_cells) or cash.raw is None:
+        return None
+    if cash_cells.count(cash.raw) != 1:
+        return None
+    cell = cells[cash_cells.index(cash.raw)]
+    return cell if cell is not None and cell >= 0 else None
 
 
 @dataclass(frozen=True)
@@ -1407,6 +1595,64 @@ def _passage(text: str, kind: str, source_ref: str, row_start: int, label: str) 
     )
 
 
+def _note_discontinued(
+    text: str,
+    ocf: _Row,
+    doc_ocf: float,
+    doc_span: int,
+    scale: float | None,
+    companyfacts: dict[str, Any] | None,
+    currency: str | None,
+    report_date: date,
+    report_year: int,
+    flag: Callable[[str], None],
+    notes: list[str],
+) -> None:
+    """S37 (EVGN, DCX, NBIS, PHG), an honest default for an unruled policy question: when the statement or
+    companyfacts shows a continuing- or discontinued-operations operating cash flow for the same period that
+    differs from the figure read, the figure is KEPT as read, flagged ``discontinued-operations``, and every
+    figure is named. Whether the burn should be the continuing part is the steward's call."""
+    seen: list[str] = []
+    for m in _OCF_SPLIT_LABEL_RE.finditer(text, ocf.region, ocf.region + _REGION_SPAN):
+        if not _VALUE_GATE_RE.search(text[m.end() : m.end() + 14]):
+            continue
+        row = _read_row(text, m.start(), m.end(), ocf.region, report_year)
+        if row.raw is None:
+            continue
+        val = row.raw * (scale or 1.0)
+        if abs(val - doc_ocf) > 0.5 * (scale or 1.0):
+            kind = (m.group("a") or m.group("b")).lower()
+            seen.append(
+                f"the statement prints {kind} operations {_fmt(val)} (“{_row_quote(text, row)} …”)"
+            )
+    for r in _cf_rows(
+        companyfacts, _CF_OCF_SPLIT_CONCEPTS, duration=True, end=report_date, unit=currency
+    ):
+        if r.start is None or abs(_inclusive_days(r.start, r.end) - doc_span) > 31:
+            continue
+        if abs(r.val - doc_ocf) > 0.5 * (scale or 1.0):
+            kind = "discontinued" if "Discontinued" in r.concept else "continuing"
+            seen.append(f"companyfacts tags {kind} operations {_fmt(r.val)} ({r.where})")
+    if seen:
+        flag("discontinued-operations")
+        notes.append(
+            f"DISCONTINUED OPERATIONS: the operating cash flow read is {_fmt(doc_ocf)} and was kept as read; "
+            f"for the same period {'; '.join(dict.fromkeys(seen))}. Whether the burn should be the "
+            "continuing part is the steward's call"
+        )
+
+
+def _inclusive_days(start: date, end: date) -> int:
+    """A companyfacts period's length in days, both ends counted (S37: 2025-01-01 to 2025-12-31 is 365 days,
+    the same year the period phrase and the fiscal-year column read; ``end - start`` gave 364)."""
+    return max((end - start).days + 1, 1)
+
+
+def _row_quote(text: str, row: _Row, chars: int = 30) -> str:
+    """The row as printed: its label and the first figures after it, whitespace collapsed."""
+    return re.sub(r"\s+", " ", text[row.start : row.label_end + chars]).strip()
+
+
 def _fmt(v: float) -> str:
     return f"{v:,.0f}" if float(v).is_integer() else f"{v:,.1f}"
 
@@ -1476,13 +1722,13 @@ def extract_annual_runway(
     cf_ocf_rows = _cf_rows(companyfacts, _CF_OCF_CONCEPTS, duration=True, end=report_date)
     cash_rows = [_read_row(text, s, e, r, report_year, k) for s, e, r, k in all_cash_sites]
     ocf_rows = [_read_row(text, s, e, r, report_year) for s, e, r in _ocf_sites(text)]
-    cash, cash_how = _choose_cash(cash_rows, cf_cash_rows)
+    cash, cash_how, cash_valued = _choose_cash(cash_rows, cf_cash_rows, [r.start for r in ocf_rows])
     # a closing balance sits AFTER its own statement's operating total: the statement set starts at its
     # heading
     ocf, ocf_how = _choose_ocf(
         ocf_rows, cf_ocf_rows, after=cash.start if cash.kind != "closing" else cash.region - 1
     )
-    if "unverified" in (cash_how, ocf_how):
+    if "unverified" in (cash_how, ocf_how) or cash_how == "orphan":
         flag("table-unverified")
     passed_over = [r for r in cash_rows + ocf_rows if r.cue and r is not cash and r is not ocf]
     table_note = (
@@ -1516,6 +1762,26 @@ def extract_annual_runway(
     uniform_sign = _sign_of(vals)  # True = every column negative (burning), False = positive
     if ocf.col_flag:
         flag(ocf.col_flag)
+    # S37 (ELVA): two un-prefixed operating totals reading different figures in one region — one is a
+    # subtotal (before working capital), and the label cannot say which: no burn value, both rows quoted.
+    # The state survives when both share a sign.
+    rivals = [
+        r for r in _ocf_rivals(text, ocf, report_year) if r.raw is not None and r.raw != ocf.raw
+    ]
+    if doc_ocf_raw is not None and rivals:
+        flag("operating-total-ambiguous")
+        quoted = "; ".join(
+            f"“{_row_quote(text, r)} …”" for r in sorted([ocf, *rivals], key=lambda r: r.start)
+        )
+        notes.append(
+            f"OPERATING TOTAL AMBIGUOUS: the cash-flow statement prints {len(rivals) + 1} operating-"
+            f"activities rows with different {report_year} figures ({quoted}); one is a subtotal and the "
+            "label cannot say which, so no burn is offered — author it from the passages"
+        )
+        for r in rivals:
+            passages.append(_passage(text, "cash-flow", annual_ref, r.start, r.label))
+        uniform_sign = _sign_of([doc_ocf_raw, *(r.raw for r in rivals if r.raw is not None)])
+        doc_ocf_raw = None
 
     doc_ocf: float | None = None
     if doc_ocf_raw is not None:
@@ -1530,7 +1796,7 @@ def extract_annual_runway(
     passages.append(_passage(text, "balance-sheet", annual_ref, cash.start, cash.label))
     if cash.col_flag:
         flag(cash.col_flag)
-    c_raw = cash.raw if _readable_cash(cash) else None
+    c_raw = cash.raw if _readable_cash(cash) and cash_valued else None
     cash_component: float | None = None
     if c_raw is not None:
         if c_scale is None:
@@ -1637,7 +1903,7 @@ def extract_annual_runway(
         if spans:
             best = max(spans, key=lambda r: (r.end - (r.start or r.end)).days)
             assert best.start is not None
-            doc_span = max((best.end - best.start).days, 1)
+            doc_span = _inclusive_days(best.start, best.end)
             span_basis = f"companyfacts-matched period {best.start} → {best.end}"
         else:
             phrase = _period_span_days(text, ocf.region, ocf.start)
@@ -1662,11 +1928,9 @@ def extract_annual_runway(
     ocf_row: _CfRow | None = None  # the companyfacts row behind the offered burn, if any
     if doc_ocf is not None and doc_span is not None:
         ocf_value, ocf_span, ocf_asof, ocf_src = doc_ocf, doc_span, report_date, "statement"
-    if (
-        cf_ocf is not None
-        and cf_ocf.start is not None
-        and (ocf_asof is None or cf_ocf.end > ocf_asof)
-    ):
+    # S37 (NXE): companyfacts is FRESHER only when its period ends after the report date; an older row
+    # never stands in for a statement figure that could not be read
+    if cf_ocf is not None and cf_ocf.start is not None and cf_ocf.end > report_date:
         ocf_row = cf_ocf
         derived = _derived_quarter(companyfacts, cf_ocf, cfg)
         if derived is not None:
@@ -1680,7 +1944,7 @@ def extract_annual_runway(
         else:
             ocf_value, ocf_span, ocf_asof = (
                 cf_ocf.val,
-                max((cf_ocf.end - cf_ocf.start).days, 1),
+                _inclusive_days(cf_ocf.start, cf_ocf.end),
                 cf_ocf.end,
             )
             ocf_src = (
@@ -1704,11 +1968,33 @@ def extract_annual_runway(
             f"{cf_ocf_any.unit}, ending {cf_ocf_any.end}) but the statement's currency is unread, so "
             "it was not used"
         )
-    if ocf_value is None and doc_ocf_raw is None and uniform_sign is None:
+    if ocf_src == "statement" and doc_ocf is not None and doc_span is not None:
+        _note_discontinued(
+            text,
+            ocf,
+            doc_ocf,
+            doc_span,
+            scale,
+            companyfacts,
+            currency,
+            report_date,
+            report_year,
+            flag,
+            notes,
+        )
+    if ocf_value is None and doc_ocf_raw is None and uniform_sign is None and not rivals:
         # a located row whose value AND sign are unreadable — unread, not empty
         return [], "statements-not-located"
 
     # ---- the cash side: the cash row plus short-term deposits and investments (D1) -----------------
+    cf_cash = (
+        _latest_instant(_cf_rows(companyfacts, _CF_CASH_PRIMARY, duration=False, unit=currency))
+        if currency is not None
+        else None
+    )
+    # S37 (NXE): only a row ending AFTER the report date is fresher; an older one (a concept the filer stopped
+    # using) never stands in for an unread statement figure
+    cf_wins = cf_cash is not None and cf_cash.end > report_date
     cash_value: float | None = None
     cash_asof: date | None = None
     cash_src = ""
@@ -1732,8 +2018,11 @@ def extract_annual_runway(
         counted: list[tuple[_Row, str, float, float]] = (
             []
         )  # (row, label, printed value, scaled part)
-        for row in _sti_rows(text, cash, report_year):
-            label = re.sub(r"\s+", " ", row.label)
+        sti_rows = _sti_rows(text, cash, report_year)
+        for row in sti_rows:
+            # the label as named: a worded parenthetical (INMD's amortized-cost note) is not repeated
+            label = re.sub(r"\s+", " ", row.label).strip()
+            label = re.sub(r"\s*\((?=[^()]*[A-Za-z]{3})[^()]{0,220}\)$", "", label)
             verdict = _sti_judgement(text, cash, row, report_year)
             if verdict.dash:
                 notes.append(
@@ -1756,13 +2045,27 @@ def extract_annual_runway(
             )
             sti_passages.append(_passage(text, "balance-sheet", annual_ref, row.start, row.label))
             counted.append((row, label, verdict.value, part))
+        # S37: every OTHER current investment line beside a balance-sheet statement cash row
+        others = [
+            (row, own, _sti_judgement(text, cash, row, report_year))
+            for row, own in (
+                _other_investment_rows(text, cash, report_year, sti_rows)
+                if _on_statement(cash)
+                else []
+            )
+        ]
+        # the lines on the same statement whose figures a companyfacts concept may reproduce: the counted
+        # deposits rows and the quoted investment lines
+        owners = [(r, lbl, p) for r, lbl, p, _ in counted] + [
+            (r, own, v.value) for r, own, v in others if v.value is not None
+        ]
         for row, label, printed, part in counted:
             # E (the 2026-11-16 guard): compare within the row's concept family, and never with a concept
-            # that reproduces ANOTHER counted row of the same statement (NTES: its "Short-term
-            # investments" row owns ShortTermInvestments; the time deposits are not that line)
+            # that reproduces ANOTHER row of the same statement (NTES: its "Short-term investments" row
+            # owns ShortTermInvestments; the time deposits are not that line)
             claimed: dict[tuple[str, str], str] = {
                 (r.taxonomy, r.concept): o_label
-                for other, o_label, o_printed, _ in counted
+                for other, o_label, o_printed in owners
                 if other is not row
                 for r in _matching_rows(o_printed, other.decimals, [c_scale or 1.0], cf_sti_rows)
             }
@@ -1785,26 +2088,56 @@ def extract_annual_runway(
         if parts_sti:
             investments = sum(parts_sti)
             cash_value = cash_component + investments
-        elif cf_sti_rows:
-            seen = "; ".join(dict.fromkeys(f"{_fmt(r.val)} ({r.where})" for r in cf_sti_rows[:3]))
-            where = (
-                "the balance-sheet row quoted above was not counted"
-                if quoted_sti
-                else "no balance-sheet row for them was located"
-            )
+        # S37 (LKFT, ZIM, BNTX, CPA, DLO, EMBJ, HIMX, API, CGEN, CNCK, DNN): each other current investment line
+        # is quoted with its amount and share of cash, NEVER added — cash stays as read and the steward decides
+        # whether the line is as good as cash
+        # (when fresher companyfacts wins the cash, the older statement's lines are not quoted)
+        for row, own, verdict in [] if cf_wins else others:
+            if verdict.dash:
+                continue  # an empty current-year cell: nothing left out
+            quoted_sti = True
+            flag("investments-unconfirmed")
+            # the amount is only QUOTED, so a cell in the cash value's own column may stand in when the
+            # deposits rule cannot place it (its blank-cell test misreads "15 99,089 129,319" under a
+            # header of repeated years, DLO; CNCK's "62 430" beside "¥ 8,584 ¥ 9,458")
+            figure = verdict.value
+            if figure is None:
+                figure = _cell_in_cash_column(cash, row)
+            if figure is not None:
+                part = figure * (c_scale or 1.0)
+                share = f", {part / cash_value:.0%} of the cash read" if cash_value else ""
+                amount = f" of {_fmt(part)} in the {report_year} column{share}"
+            else:
+                why = f": {verdict.reason}" if verdict.reason else ""
+                amount = f" (its {report_year} figure could not be placed on the cash row's columns{why})"
+            printed = re.sub(r"\s+", " ", text[row.label_end : row.label_end + 40]).strip()
             notes.append(
-                f"companyfacts carries short-term deposits or investments on {report_date} ({seen}) "
-                f"but {where}; they are NOT counted — check the balance sheet"
+                f"INVESTMENTS UNCONFIRMED: a current “{own}” line{amount} (“{own} {printed} …”) was NOT "
+                "added to cash: only a deposits, short-term investments or marketable securities line "
+                "counts; author it from the filing if it is as good as cash"
             )
-    cf_cash = (
-        _latest_instant(_cf_rows(companyfacts, _CF_CASH_PRIMARY, duration=False, unit=currency))
-        if currency is not None
-        else None
-    )
+        if not parts_sti and cf_sti_rows:
+            seen = "; ".join(
+                dict.fromkeys(
+                    f"a line named {r.concept} of {_fmt(r.val)} ({r.taxonomy}, {r.unit})"
+                    for r in cf_sti_rows[:3]
+                )
+            )
+            where = (
+                "beside the balance-sheet line quoted above"
+                if quoted_sti
+                else "with no balance-sheet line for it located beside the cash row"
+            )
+            # S37 (SIMO, NBIS, DNN, GNS): what was seen, stated neutrally — the tagged amount is often already
+            # inside cash and equivalents (time deposits, prepaids), so it is never called missing
+            notes.append(
+                f"companyfacts on {report_date}: {seen} was not added to cash ({where}); the filing may "
+                "already count it inside cash and equivalents"
+            )
     # companyfacts may WIN the cash because the statement row IS located (the passage the value rides
     # with — the shares CMND precedent); the note states the losing side.
     cash_row: _CfRow | None = None  # the companyfacts row behind the offered cash, if any
-    if cf_cash is not None and (cash_asof is None or cf_cash.end > cash_asof):
+    if cf_cash is not None and cf_wins:
         cash_row = cf_cash
         if cash_value is not None:
             notes.append(
@@ -1824,13 +2157,20 @@ def extract_annual_runway(
             composition = [f"short-term investments {_fmt(biggest.val)} ({biggest.where})"]
     if cash_src == "statement":
         passages.extend(sti_passages)  # each counted deposits row rides as its own passage
-    if cash_value is None and not cash.col_flag:
+    if cash_value is None and (not cash.col_flag or cash_how == "orphan"):
         flag("cash-unread")
         if cash.kind == "flow":
             flow_row = re.sub(r"\s+", " ", _own_row(text, cash.start, 60) + cash.label).strip()
             notes.append(
                 f"CASH UNREAD: the only cash row located is a flow line (“{flow_row}”), never a "
                 "balance; author the cash from the balance sheet"
+            )
+        elif cash_how == "orphan":
+            notes.append(
+                "CASH UNREAD: no readable cash row is followed by an operating cash flow total in the same "
+                "statement set, so a readable figure may come from another table (a note, a roll-forward, an "
+                f"associate's statements); first cash row located: “{_row_quote(text, cash)} …”; author the "
+                "cash from the balance sheet"
             )
         else:
             notes.append(

@@ -69,8 +69,9 @@ def _run(
     return f
 
 
-def _ocf(f, span: int = 364) -> float:
-    """The operating cash flow the quarterly burn was normalized from."""
+def _ocf(f, span: int = 365) -> float:
+    """The operating cash flow the quarterly burn was normalized from (a companyfacts-matched year counts both
+    ends: 365 days, S37)."""
     return -f.quarterly_burn_usd / _Q * span
 
 

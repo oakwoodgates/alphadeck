@@ -1,0 +1,321 @@
+ial statements included elsewhere in this annual report are presented in U.S. dollars, which is our presentation currency. For certain purposes, includin
+
+[… trimmed …]
+
+n prepared in accordance with IFRS Accounting Standards and presented in U.S. dollars, while, for local purposes, our consolidated financial statements are also prepared under IFRS Accounting Standards but are presented in reais . For certain purposes, including providing reports to our shareholders lo
+
+[… trimmed …]
+
+the Accounting Pronouncement Committee and approved by CVM, presented in reais . A. Operating Results The following discussion is based largely upon our 
+
+[… trimmed …]
+
+ated in reais. The value of these assets and liabilities as expressed in U.S. dollars declines when the real devalues against the U.S. dollar and increas
+
+[… trimmed …]
+
+r Loss 2025 2024 2023 ( in US$ millions, except percentages presented in absolute values ) Revenue 7,577.5 100.0 % 6,394.7 100.0 % 5,268.5 100.0 % Cost o
+
+[… trimmed …]
+
+represented the first year in which this operation has been presented in the segment. Cost of Sales and Services Our cost of sales and services increased US$
+
+[… trimmed …]
+
+ition, results of operations, and cash flows of the periods presented in accordance with IFRS Accounting Standards. B. Management’s Annual Report on Inte
+
+[… trimmed …]
+
+uation professionals with specialized skills and knowledge, who assisted in the evaluation of the Company´s revenue growth rates and gross margins, by considering industry data and other information available from external sources. /s/ KPMG Auditores Independentes Ltda. We have served as the Company’s auditor since 2022. São José dos Campos, SP, Brazil March 27, 2026 F-4 Embraer S.A. Consolidated Statement of Financial Position as of December 31, 2025 and 2024 (In millions of U.S. dollar) ASSETS Note 12.31.2025 12.31.2024 Current Cash and cash equivalents 5.1 1,949.8 1,563.0 Financial investments 5.2 676.1 639.7 Trade accounts receivable 6 289.4 320.8 Derivative financial instruments 7 8.7 13.2 Customer financing 8 0.4 12.2 Contract assets 29.3 510.1 622.7 Inventories 9 3,267.1 2,936.1 Income tax and social contribution 78.8 142.0 Other assets 10 369.7 262.7 Total current 7,150.1 6,512.4 Non-Current Financial investments 5.2 288.8 348.3 Trade accounts receivable 6 1.7 2.0 Customer financing 8 7.6 20.2 Contract assets 29.3 51.9 1.4 Deferred income tax and social contribution 22.1 118.1 174.0 Other assets 10 313.3 173.4 Investments 11 30.3 43.7 Property, plant and equipment 13 2,130.9 1,941.3 Intangible assets 14 2,721.3 2,502.9 Right of use 106.2 104.7 Total non-current 5,770.1 5,311.9 Total Assets 12,920.2 11,824.3 The notes are an integral part of these consolidated financial statements. F-5 Embraer S.A. Consolidated Statement of Financial Position as of December 31, 2025 and 2024 (In millions of U.S. dollar) LIABILITIES Note 12.31.2025 12.31.2024 Current Trade accounts payable 16 1,116.8 966.3 Trade accounts payable - Supplier finance arrangements 17 62.9 43.3 Lease liability 19.1 20.7 19.2 Loans and financing 18 105.3 113.8 Other payables 20 610.3 359.8 Contract liabilities 29.3 2,563.4 2,563.4 Derivative financial instruments 7 38.4 71.9 Taxes and payroll charges payable 21 63.3 45.8 Income tax and social contribution 23.3 124.7 Unearned income 29.7 17.9 Provisions 23 127.6 90.2 Total current 4,761.7 4,416.3 Non-Current Lease liability 19.1 97.4 92.6 Loans and financing 18 2,488.5 2,377.3 Other payables 20 348.1 161.2 Contract liabilities 29.3 871.7 721.2 Derivative financial instruments 7 26.4 31.9 Taxes and payroll charges payable 21 12.1 9.2 Income tax and social contribution 22.4 3.8 3.2 Deferred income tax and social contribution 22.1 273.1 450.3 Unearned income 8.2 12.8 Provisions 23 217.2 203.7 Total non-current 4,346.5 4,063.4 Total Liabilities 9,108.2 8,479.7 Shareholder's Equity 27 Share capital 1,551.
+
+[… trimmed …]
+
+ of Profit or Loss for the years ended 2025, 2024 and 2023 (In millions of U.S. dollar, except per share data) Note 12.31.2025 12.31.2024 12.31.2023 Revenu
+
+[… trimmed …]
+
+mprehensive Income for the years ended 2025, 2024 and 2023 (In millions of U.S. dollar) Note 12.31.2025 12.31.2024 12.31.2023 Net profit for the year 359.0
+
+[… trimmed …]
+
+ Changes in Equity for the years ended 2025, 2024 and 2023 (In millions of U.S. dollar) Note Capital Treasury shares Capital reserves Revenue reserves Reta
+
+[… trimmed …]
+
+erim and proposed dividends 27.7 — — — — ( 16.1 ) — ( 16.1 ) — ( 16.1 ) Interest on equity 27.7 — — — — ( 80.9 ) — ( 80.9 ) — ( 80.9 ) Reserve for investments and working capital — — — 237.3 ( 237.3 ) — — — — At December 31, 2025 1,551.6 ( 215.0 ) 327.9 1,879.2 — ( 99.0 ) 3,444.7 367.3 3,812.0 The notes are an integral part of these consolidated financial statements. F-9 Embraer S.A. Consolidated Statement of Cash Flows for the years ended 2025, 2024 and 2023 (In millions of U.S. dollar) Note 12.31.2025 12.31.2024 12.31.2023 Operating activities Net profit for the year 359.0 354.6 164.3 Adjustment to net profit for items not affecting cash Depreciation and amortization expenses 259.5 243.6 241.7 Realization of contribution from suppliers 14 ( 27.5 ) ( 30.2 ) ( 29.8 ) Losses (reversal) of impairment losses of inventories 3.6 7.0 ( 4.8 ) Adjustment to fair value - Financial investments 11.8 19.3 ( 0.4 ) Expect credit losses (reversal) 11.8 21.1 ( 10.2 ) (Gain) loss on disposal of fixed assets and investments (1) 7.4 6.2 ( 29.3 ) Income tax and social contribution 22.3 ( 91.4 ) 202.4 ( 43.6 ) Accrued interest 111.3 174.6 189.7 Interest on marketable securities, net ( 18.3 ) ( 18.1 ) ( 7.0 ) Share of (profit) loss of investments accounted for under the equity method 11.1 6.9 4.3 ( 10.2 ) Foreign exchange, net 33 36.7 8.7 7.1 Other provisions 25.5 55.4 ( 7.3 ) Others 6.7 5.2 10.9 Changes in assets Financial investments 86.6 ( 117.7 ) 22.9 Derivative financial instruments ( 19.3 ) ( 41.5 ) 21.2 Accounts receivable 25.9 ( 159.3 ) ( 4.6 ) Contract assets 60.5 ( 114.1 ) ( 4.6 ) Customer financing 22.1 25.1 6.6 Inventories ( 382.2 ) ( 370.2 ) ( 287.1 ) Other assets ( 66.2 ) ( 49.4 ) ( 112.4 ) Changes in liabilities Trade accounts payable and Trade accounts payable - Supplier finance arrangements 174.3 204.8 50.2 Other payables 406.3 24.1 69.1 Contract liabilities 150.7 748.1 576.8 Taxes and payroll charges payable ( 67.2 ) ( 58.2 ) 98.6 Unearned income 7.0 2.9 2.8 Net cash generated in operating activities 1,101.5 1,148.7 910.6 Income taxes paid ( 73.6 ) ( 101.2 ) ( 120.8 ) Interest paid 19.1 ( 157.9 ) ( 176.3 ) ( 172.8 ) Net cash provided by operating activities 870.0 871.2 617.0 Investing activities Acquisition of property, plant and equipment 13 ( 187.2 ) ( 200.4 ) ( 238.7 ) Proceeds from sale of property, plant and equipment 17.1 12.2 19.3 Additions to intangible assets 14 ( 296.7 ) ( 265.8 ) ( 192.1 ) Additions to investments in subsidiaries and affiliates, net of cash acquired 11.1 ( 12.3 ) ( 18.3 ) ( 24.0 ) Proceeds from sale of financial investments 384.5 49.5 41.2 Investment sale — — 60.2 Acquisition of financial investments ( 423.6 ) ( 238.0 ) ( 58.8 ) Loans (granted to) collected from customers ( 93.5 ) 60.5 ( 60.5 ) Dividends received 11.1 — 0.6 5.8 Net cash used in investing activities ( 611.7 ) ( 599.7 ) ( 447.6 ) Financing activities Proceeds from loans and financing 19.1 2,957.2 775.2 2,000.7 Repayment of loans and financing 19.1 ( 2,814.4 ) ( 1,155.3 ) ( 2,331.9 ) Capital increase — — 9.5 Dividends and interest on own capital ( 23.6 ) — ( 13.4 ) Proceeds from the sale of receivables 20(ii) 40.0 — — Receipt in the offering of subsidiary shares 2.3.1 210.0 65.6 — Costs in the offering of subsidiary shares ( 12.5 ) ( 2.4 ) — Repurchases of common shares 27.3 ( 186.8 ) — — Lease payments 19.1 ( 23.8 ) ( 18.8 ) ( 13.6 ) Net cash generated (used) by financing activities 146.1 ( 335.7 ) ( 348.7 ) Increase (decrease) in cash and cash equivalents 404.5 ( 64.2 ) ( 179.3 ) Effects of exchange rate changes on cash and cash equivalents ( 17.7 ) 0.9 ( 10.0 ) Cash and cash equivalents at the beginning of the year 5.1 1,563.0 1,626.3 1,815.6 Cash and cash equivalents at the end of the year 5.1 1,949.8 1,563.0 1,626.3 (1) Fixed assets comprise property, plant and equipment, intangible, right of use. The notes are an integral part of these consolidated financial statements. F-10 Table of Contents Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 1. OPERATIONS Embraer S.A. (“Embraer”) is a publicly traded company listed in the Novo Mercado segment of the Brazilian Stock Exchange (B3 S.A. - Brasil, Bolsa, Balcão), under the symbol EMBJ3 (formerly, EMBR3). Additionally, Embraer has issued American Depositary Shares, represented by American Depositary Receipts (“ADRs”) which are registered with the Securities and Exchange Commission (“SEC”) and listed on the New York Stock Exchange (“NYSE”) under the symbol EMBJ (formerly, ERJ). Embraer is domiciled in São José dos Campos, State of São Paulo, Brazil, and, along with its subsidiaries (together referred to as “the Company”), engages in the following main activities: ✈ To design, build and market aircraft and aerospace materials and related accessories, components and equipment; ✈ To perform and carry out technical activities related to the manufacturing and maintenance of aerospace materials; ✈ To contribute training technical personnel as necessary for the aerospace industry; ✈ To engage in and provide services for other technological, industrial, commercial, and service activities related to the aerospace industry; ✈ To design, build and market equipment, materials, systems, software, accessories, and components for the defense, security, and energy industries, as well as promote and carry out technical activities related to the manufacturing and servicing thereof; ✈ To conduct other technological, industrial, commercial and services activities related to the defense, security, and energy industries. The Company has strategic divisions, which are its reportable segments (see Note 35 ): Commercial Aviation, Executive Aviation, Defense & Security,
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated Imposto sobre Bens e Serviços (“IBS”)—on th
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 2.2 Functional and presentation currency These consolidated financial statements are presented in U.S. dollar (“US$” or “Dollar”), which is the Company’s functional currency. Fun
+
+[… trimmed …]
+
+unting policies described below consistently to all periods presented in these consolidated financial statements, except if mentioned otherwise. The material accounting policies adopted by the Company in the preparation of these financial statements are presented in the respective notes to the financial statements. The following amendments to standa
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated Fundo de Investimento em Participações Embr
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated EZS Informática S.A. 100 % 100 % Brazil Ret
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated transactions with investees recognized under the equity method are eliminated against the investment to the extent of the Company’s interest in the investee. Unrealized losses are eliminated in the same way as unrealized gains, but only to the extent that there is no evidence of impairment. 2.3.2 Foreign currency Foreign currency transactions Transactions in foreign currencies are translated into the functional currency at the exchange rates at the dates of the transactions. Assets and liabilities for each statement of financial position presented are translated at the closing rate at the reporting date. Foreign exchange gains and losses resulting from this translation are recognized in profit or loss as foreign exchange gain (loss), net. Customer advances and advances to suppliers for goods or services in foreign currencies are translated to the Company’s functional currency on the transaction date and no subsequent translation is recognized. Foreign operations The assets and liabilities of foreign operations, including goodwill and fair value adjustments arising on acquisition, are translated into US$ at the exchange rate at the reporting date. The income and expenses of foreign operations, as well as their cash flows, are translated into US$ at monthly average exchange rates. Foreign currency differences are recognized in other comprehensive income. When a foreign operation is sold or liquidated, the cumulative amount of exchange rate variations related to that foreign operation, recognized in other comprehensive income, is reclassified to profit or loss as part of the gain or loss on disposal. 3. SIGNIFICANT ACCOUNTING ESTIMATES AND JUDGEMENTS In preparing these consolidated financial statements, Management has made estimates about the future that affect the application of the Company’s accounting policies and the reported amounts of assets, liabilities, income and expenses. Therefore, variables and assumptions derived from historical experience and other factors deemed relevant were used. Actual results may differ from these estimates. Estimates and underlying assumptions are reviewed on an ongoing basis. Revisions to estimates are recognized prospectively. 3.1 Revenue from long-term contracts As per Note 29 , a significant portion of revenue in the Defense & Security segment arises from long-term contracts. These revenues are recognized over time and measured according to PoC (percentage of conclusion) method, which relies on the total estimated costs as the principal input. Therefore, for the determination of the performance obligations, significant estimates are used to estimate the total contract costs and the remaining costs to completion. During the execution of the contract, the Company evaluates the costs incurred and, if necessary, the total estimated costs for completion are adjusted to reflect variations, mainly those arising from significant changes in circumstances and new events, such as contractual modifications. A contract modification may involve changes in scope, price, or both. In long-term contracts of the Defense & Security segment, such modifications may include changes in price due to escalation, rebalance of price due to changes in cost structure, scope increases or decreases, or revision of delivery schedules. The existence of a contract modification requires a review of the revenue recognition assumptions over time (including revenue and estimated costs at completion) by Management. Revenue resulting from a contract modification is recognized only when the subject of modification is approved by the contract parties, which usually occurs upon the signing of a contract amendment in the Defense & Security segment. A contract modification may also exist even if the parties to the contract are in dispute over the scope or price of the modification if the changes in rights and obligations of the parties as a result of modification are enforceable under the terms of the original contract and the applicable law. F-16 Table of Contents Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated Any adjustments to revenues and estimated costs to completion are recognized cumulatively in profit or loss when the circumstances leading to the revision are identified by Management. In a hypothetical scenario of a 10 % increase or decrease over Management’s projection of estimated costs at completion of long-term contracts in progress as of December 31, 2025, the Company’s revenue and gross profit in the year would be lower by US$ 154.9 or would increase by US$ 146.7 , respectively. 3.2 Impairment of non-financial assets The assumptions used by the Company when calculating impairment are shown below: ✈ Gross expected cash flow: projection of cash inflows and outflows based on past performance considering its business strategy and market development expectations. These projections also consider the efficiency gains planned for the product cycle. ✈ Growth rates: the growth rates are reflected in the revenue flow and the gross margin budgeted by the Company, consistent with the forecasts included in industry reports. ✈ Discount rates: a rate that reflects investors’ expected return at the time the calculation is made. This rate is also compared with the market to validate its consistency. ✈ Foreign exchange rate US$/Brazilian Reais (“R$”): the future cash flows of CGUs that have revenues predominantly in dollars (such as Commercial Aviation and Executive Aviation units) are sensitive to oscillations and structural changes in the level of the US$/R$ exchange rate, given that certain production costs and general expenses are carried out in R$ (e.g. payroll expenses). The devaluation of the R$ against the US$ can generate positive impacts on future cash flows, while the appreciation of the R$ can generate a reduction in the future cash flows of these units and possible impairment losses. The Company uses derivative financial instruments to protect short-term fluctuations, as described in Note 7 . For additional information on the impairment test, see Note 15 . 4. ACCOUNTING STANDARDS ISSUED BUT NOT YET EFFECTIVE A number of new accounting standards and amendments are effective for annual reporting periods beginning after January 1, 2025 and earlier application is permitted. However, the Company has not early adopted the following new or amended accounting standards in preparing these consolidated financial statements. 4.1 IFRS 18 - Presentation and Disclosure of Financial Statements IFRS 18 will replace IAS 1 - Presentation of Financial Statements and applies for annual reporting periods beginning on or after January 1, 2027. The new accounting standard introduces the following key new requirements: ✈ Entities are required to classify all income and expenses into five categories in the statement of profit or loss, namely the operating, investing, financing, discontinued operations and income tax categories. Entities are also required to present a newly-defined operating profit subtotal. Entities’ net profit will not change. ✈ Management‑defined performance measures are disclosed in a single note to in the financial statements. ✈ Enhanced guidance is provided on how to group information in the financial statements. ✈ Entities are required to use the operating profit subtotal as the starting point for the statement of cash flows when presenting operating cash flows under the indirect method. The Company is still in the process of assessing the impact of the new standard on the primary financial statements and the notes. The initial expected impacts include: ✈ Operating profit will be affected by foreign exchange differences arising from items of an operating nature, such as trade receivables, suppliers and trade payables, as well as by the results of derivative instruments entered into to mitigate risks that affect operating profit. ✈ Operating profit will no longer include the results of investments accounted for using the equity method. F-17 Table of Contents Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated ✈ Interest received and interest paid will be classified within investing activities and financing activities, respectively, in the statement of cash flows. Management concluded that the Company does not have, as its main business activity, the investment in certain types of assets, nor the provision of financing to customers. Additionally, based on the analyses performed, Management determined that classifying and presenting operating expenses predominantly according to their function within the Company will provide a more useful and structured summary of the information. 4.2 Other accounting standards The following new and amended accounting standards are not expected to have a significant impact on the Company’s consolidated financial statements: Applicable to annual reporting periods beginning on or after January 1, 2026. ✈ Contracts referencing nature-dependent electricity (amendments to IFRS 7 and IFRS 9). ✈ Classification and measurement of financial instruments (amendments to IFRS 7 and IFRS 9). ✈ Annual improvements to IFRS Accounting Standards - volume 11. Applicable to annual reporting periods beginning on or after January 1, 2027. ✈ Subsidiaries without public accountability: disclosures (IFRS 19). ✈ Translation of a hyperinflationary presentation currency (amendments to IAS 21). 5. CASH AND CASH EQUIVALENTS AND FINANCIAL INVESTMENTS Accounting policy Cash and cash equivalents Cash and cash equivalents include cash on hand, cash in transit, bank deposits, highly liquid short-term investments maturing within 90 days of the investment date, readily convertible into a known amount of cash and subject to an insignificant risk of change in value. For the purposes of the statements of cash flow, overdraft bank balances are included as a component of cash and cash equivalents since these guaranteed accounts are settled in a short period of time and are an integral part of the Company’s cash management. Financial investments The resources invested that do not meet the definition of cash and cash equivalents are presented as financial investments. Restricted cash Resources that are legally restricted from use or withdrawal by the Company (restricted cash) are presented within other assets. 5.1 Cash and Cash equivalents 12.31.2025 12.31.2024 Cash and banks 682.6 494.0 Private securities (i) 187.1 87.7 Fixed deposits (ii) 1,080.1 981.3 1,949.8 1,563.0 (i) Applications in Bank Deposit Certificates (CDBs), Private Securities Repurchase Agreements issued by financial institutions in Brazil. (ii) Fixed term deposits in dollars issued by financial institutions. F-18 Table of Contents Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 5.2 Financial Investments 12.31.2025 12.31.2024 Fixed-term deposit (i) 381.6 468.2 Structured notes (ii) 243.4 133.2 Investment funds (iii) 120.8 125.2 Private securities (iv) 76.4 99.9 Public securities (v) 66.4 66.5 Others (vi) 76.3 95.0 964.9 988.0 Current 676.1 639.7 Non-current 288.8 348.3 (i) Fixed-term deposits in US$ issued by financial institutions. (ii) Structured notes subject to the credit risk of the financial institution and of the Brazilian government, in the amount of US$ 243.4 (2024: US$ 133.2 , including the credit risk of a financial institution and the Brazilian government, as well as the concurrent credit risk of two financial institutions). (iii) Embraer Multi-Strategy Equity Investment Fund in the amount of US$ 12.4 (2024: 22.0 ), and a managed portfolio held with a U.S. bank, in the amount of US$ 108.4 (2024: US$ 103.2 ). (iv) Corporate bonds issued by private financial institutions and non‑financial institutions. (v) Debt securities issued in US$ by the Brazilian government with maturity in 2030. (vi) This mainly refers to the investment in shares of Republic Airways Holdings. In November 2025, Mesa Air Group, Inc. ( “Mesa” ) completed the merger of Republic Airways Holdings, Inc., in which the Company previously held 106,152 shares measured at fair value through profit or loss using a market comparison technique. Following the transaction, the Company came to hold 4,139,215 shares of Mesa, whose name was changed to Republic Airways Holdings, Inc., and its symbol to RJET (
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 6. TRADE ACCOUNTS RECEIVABLE See accounting
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated contracted with the same counterparty to ma
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated Purpose Risk Instrument Notional Settlement
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated will expire on the date that occurs first: 
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 8. CUSTOMER FINANCING See accounting policy
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 12.31.2025 12.31.2024 Gross book value Writ
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 10. OTHER ASSETS Note 12.31.2025 12.31.2024
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 11. INVESTMENTS Accounting policy Investmen
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 11.1 Investments movement 12.31.2024 Gain (
+
+[… trimmed …]
+
+ns in subsidiaries and associates, net of cash acquired, as presented in the statement of cash flows, relates to payments made in the third quarter of 2025 i
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated ✈ Credit risk: potential losses that may oc
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 12. RELATED PARTIES 12.1 Related party tran
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated The balances and results with related parti
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 12.31.2025 12.31.2024 12.31.2023 Operating 
+
+[… trimmed …]
+
+ows from fluctuations in Embraer's share price. The amounts presented in this Note do not include the results obtained with such derivative instruments. 
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 12.31.2025 Estimated useful life At Decembe
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 14. INTANGIBLE ASSETS Accounting policy Goo
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated Internally developed Acquired from third pa
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated cash flow projection for the CGU considers 
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 12.31.2025 12.31.2024 Suppliers subject to 
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated Others US$ 10.50 % 2028 10.0 10.0 2,593.8 2
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 18.2 Covenants Certain loans and financing 
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 19. 2 Transactions not affecting cash and c
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 21. TAXES AND PAYROLL CHARGES PAYABLE 12.31
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated Uncertainty over tax income treatments Mana
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated The changes in deferred income taxes were a
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 22.3 Reconciliation of income tax expense 1
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 22.5 Global Model Anti-Tax Base Erosion Rul
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated Product warranties An estimate for aircraft
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 23.1.1 Labor, tax and civil provisions 12.3
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 23.2 Contingent liabilities 23.2.1 Tax proc
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 23.2.5 Civil Inquiry - Federal Public Prose
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 24.1.1 Post-employment medical benefits in 
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 24.2 Defined contribution plan Embraer and 
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 25.1 Cash-settled share-based payment trans
+
+[… trimmed …]
+
+ctors sets the respective values. (ii) The number of shares presented in this column will be recognized over the vesting period. Accordingly, it differs 
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 25.2 Equity-settled share-based payment tra
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated All financial assets not classified as meas
+
+[… trimmed …]
+
+al obligations are withdrawn, canceled or expired. The difference between the carrying amount of a financial liability extinguished and the consideration paid (including transferred assets or assumed liabilities) is recognized in profit or loss. See Note 7 for financial liabilities in hedge accounting. Offsetting Financial assets or liabilities are offset, and their net amount is presented in the statement of financial position when, and only when, the Company currently has a legally enforceable right to offset the amounts and intends to settle them on a net basis or to realize the asset and settle the liability simultaneously. F-56 Table of Contents Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 26.1 Accounting classification and fair value of financial instruments Fair value is the price that would be received to sell an asset or paid to transfer a liability in an orderly transaction between market participants at the measurement date in the principal or, in its absence, the most advantageous market to which the Company has access at that date. The fair value of the Company’s financial assets and liabilities was determined using available market information and appropriate valuation methodologies. However, considerable judgment is required in interpreting market data to generate estimates of fair values. Consequently, the estimates presented below are not necessarily indicative of the amounts that might be realized in the current market exchange. The use of different assumptions and/or methodologies could have a material effect on the estimated realizable values. The methods below were used to estimate the financial instruments fair value: Cash and cash equivalents: market value. Financial investments: discounted cash flow, market value and market multiple. Derivative financial instruments and warrants: see Note 7 . Customer financing: discounted cash flow. Loans and financing: The fair value of bonds is the unit price on the last trading day at the end of the reporting period multiplied by the quantity issued. For other loans and financing, fair value is based on the amount of contractual cash flows and the discount rate used is based on the rate for contracting a new transaction in similar conditions or in the lack thereof, on the future curve for the flow of each obligation. When measuring the fair value of a financial instrument, the Company uses observable market data as much as possible. Fair values are classified into different levels in a hierarchy based on the inputs used in valuation techniques, being: Level 1 : quoted prices (unadjusted) in active markets for identical assets and liabilities that the Company may have access to on the measurement date. Level 2: information, other than quoted prices included in Level 1, that is observable by the market for the asset or liability directly (prices) or indirectly (derived from prices). Level 3: inputs, for the asset or liability, that are not based on market observable data. There were no transfers between levels in 2025 and 2024. The following tables show the carrying amount and fair values of financial instruments, including their levels in the fair value hierarchy. It does not include fair value information for financial instruments not measured at fair value if the carrying amount is a reasonable approximation of fair value: F-57 Table of Contents Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 12.31.2025 Financial Instruments at amortized cost Note Amortized Cost Fair value (i) FVPL FVOCI Total Level 1 Level 2 Level 3 Total fair value Assets Cash and cash equivalents 5.1 1,948.7 — — 1.1 1,949.8 — 1.1 — 1.1 Financial investments 5.2 Public securities 66.4 — — — 66.4 — — — — Private securities 71.1 — 5.3 — 76.4 — 5.3 — 5.3 Structured Notes — — 243.4 — 243.4 — 243.4 — 243.4 Investment funds — — 12.4 108.4 120.8 — 120.8 — 120.8 Fixed-term deposit 381.6 — — — 381.6 — — — — Others — — 76.3 — 76.3 76.3 — — 76.3 Trade accounts receivable 6 291.1 — — — 291.1 — — — — Derivative financial instruments 7 — — 0.8 7.9 8.7 — 8.7 — 8.7 Customer financing 8 8.0 7.1 — — 8.0 — — 7.1 7.1 Other assets Loans granted (ii) 10(i) 87.0 45.0 — — 87.0 — — 45.0 45.0 Others 203.1 — — — 203.1 — — — — 3,057.0 52.1 338.2 117.4 3,512.6 76.3 379.3 52.1 507.7 Liabilities Derivative financial instruments 7 — — 62.2 2.6 64.8 5.7 59.1 — 64.8 Trade accounts payable 16 1,116.8 — — — 1,116.8 — — — — Trade accounts payable-Supplier finance arrangements 17 62.9 — — — 62.9 — — — — Loans and financing 18 2,593.8 2,769.2 — — 2,593.8 1,989.3 779.9 — 2,769.2 Other payables 20 231.6 — — — 231.6 — — — — 4,005.1 2,769.2 62.2 2.6 4,069.9 1,995.0 839.0 — 2,834.0 F-58 Table of Contents Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 12.31.2024 Financial Instruments at amortized cost Note Amortized Cost Fair value (i) FVPL FVOCI Total Level 1 Level 2 Level 3 Total fair value Assets Cash and cash equivalents 5.1 1,561.9 — — 1.1 1,563.0 — 1.1 — 1.1 Financial investments 5.2 Public securities 66.5 — — — 66.5 — — — — Private securities 76.5 — 23.4 — 99.9 — 23.4 — 23.4 Structured notes — — 133.2 — 133.2 — 133.2 — 133.2 Investment funds — — 21.9 103.3 125.2 — 125.2 — 125.2 Fixed-term deposit 468.2 — — — 468.2 — — — — Others — — 95.0 — 95.0 — — 95.0 95.0 Trade accounts receivable 6 322.8 — — — 322.8 — — — — Derivative financial instruments 7 — — 13.2 — 13.2 — 13.2 — 13.2 Other assets 109.9 — — — 109.9 — — — — Customer financing 8 32.3 — 0.1 — 32.4 — — 0.1 0.1 2,638.1 — 286.8 104.4 3,029.3 — 296.1 95.1 391.2 Liabilities Derivative financial instruments 7 — — 86.2 17.6 103.8 4.0 99.8 — 103.8 Trade accounts payable 16 966.3 — — — 966.3 — — — — Trade accounts payable-Supplier finance arrangements 17 43.3 — — — 43.3 — — — — Loans and financing 18 2,491.1 2,566.1 — — 2,491.1 1,835.5 730.6 — 2,566.1 Other payables 20 125.3 — — — 125.3 — — — — 3,626.0 2,566.1 86.2 17.6 3,729.8 1,839.5 830.4 — 2,669.9 (i) Fair value is disclosed for information purposes only, as the carrying amount does not represent a reasonable approximation of fair value. (ii) Out of the total amount measured at amortized cost, US$ 51.7 (carrying amount) has a corresponding fair value of US$ 45.0 . The following table shows a reconciliation from the opening balances to the closing balances for Level 3 fair values: Assets Liabilities At 12.31.2023 109.6 15.1 Reversal — ( 16.8 ) Exchange variation — ( 3.3 ) Fair value adjustment ( 14.5 ) 5.0 At 12.31.2024 95.1 — Reversal (i) ( 100.8 ) — Fair value adjustment 5.7 — At 12.31.2025 — — (i) It mainly refers to the derecognized financial investment. For further information, see Note 5 .2(vi). F-59 Table of Contents Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated The significant unobservable input used in measuring the fair value of loans granted and customer financing is the discount rate, derived from the ri
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated ( Fitch, Moody’s and Standard and Poor’s ).
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated The following table provides information ab
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 26.1.4 Liquidity risk This is the risk of t
+
+[… trimmed …]
+
+ of this credit facility had been disbursed. This amount is presented in loans and financing (Note 18 ). In May 2025, the Company entered into a financin
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 26.1.5 Market risk Market risk is the risk 
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated The Company, in certain market conditions, 
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated Transactions subject to fixed interest rate
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated The capital may be increased up to 1,000,00
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 27.5 Capital reserves Share-based payment R
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 27.7 Dividends In accordance with the Embra
+
+[… trimmed …]
+
+ome for the year attributed to owners of Embraer determined in millions of R$ 1,953.0 1,918.9 Accumulated losses absorption — ( 1,593.1 ) Allocation to the
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 29. REVENUE FROM CONTRACTS WITH CUSTOMERS A
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated There are no significant financing componen
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 29.2 Performance Obligations The Company ha
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 30. EXPENSES BY NATURE 12.31.2025 12.31.202
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 31. OTHER INCOME AND OTHER EXPENSES 12.31.2
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 32. FINANCIAL INCOME AND FINANCIAL EXPENSES
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 34. RESPONSIBILITIES AND COMMITMENTS Backst
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated The main services offered are field support
+
+[… trimmed …]
+
+onsist of businesses with no material impact on the results presented in these consolidated financial statements: ✈ Supply of structural parts and hydrau
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 12.31.2023 Commercial Aviation Defense & Se
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated Revenue by category and operating segment 1
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated Assets by operating segment 12.31.2025 Comm
+
+[… trimmed …]
+
+Embraer S.A. Notes to the Consolidated Financial Statements In millions of U.S. dollar, unless otherwise stated 36.3 Repurchase of shares and unwinding of 

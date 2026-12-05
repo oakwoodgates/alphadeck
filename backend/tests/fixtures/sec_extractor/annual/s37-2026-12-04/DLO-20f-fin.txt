@@ -1,0 +1,229 @@
+ess otherwise noted, the consolidated financial information presented in this annual report as of December 31, 2025, and 2024 and for the years ended Dec
+
+[… trimmed …]
+
+l report. Our Audited Consolidated Financial Statements are presented in U.S. dollars which is the functional currency of DLocal Limited. Our fiscal year
+
+[… trimmed …]
+
+ IFRS metric. For the Year Ended December 31 2025 2024 2023 In thousands of US$ (except percentages) Net cash (used in) / generated from operating activitie
+
+[… trimmed …]
+
+d make strategic decisions: For the Year Ended December 31, In thousands of US$ 2025 2024 2023 TPV(1) 40,816,394 25,574,926 17,677,388 Revenues 1,093,587 74
+
+[… trimmed …]
+
+imited 79 Table of Contents For the Year Ended December 31, In thousands of US$ 2025 2024 2023 Profit for the year (1) 196,902 120,469 149,086 Income tax ex
+
+[… trimmed …]
+
+ended December 31, 2025 December 31, 2024 December 31, 2023 In thousands of US$ Existing Merchants 1,080,850 732,894 628,479 New Merchants 12,737 13,080 21,
+
+[… trimmed …]
+
+riods indicated. For the Year Ended December 31, 2025 2024 (in thousands of US$) Revenues 1,093,587 745,974 Cost of services (690,831) (451,301) Gross profi
+
+[… trimmed …]
+
+ indicated: For the Year Ended December 31, 2025 2024 2023 (in thousands of US$) Cash Flow Data Net cash (used in) / generated from operating activities 415
+
+[… trimmed …]
+
+nd 2024 are detailed below: For the Year Ended December 31 (in thousands of US$) 2025 2024 Audit fees (i) 2,100 1,925 Audit related fees 300 — Tax fees 21 1
+
+[… trimmed …]
+
+f the SEC, this indemnification is against public policy as expressed in the Securities Act and is therefore unenforceable. Directors’ Fiduciary Duties As a 
+
+[… trimmed …]
+
+e Years ended December 31, 2025, 2024 and 2023 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Notes For the Year End
+
+[… trimmed …]
+
+0,416 148,964 Non-controlling interest 101 53 122 Profit for the year 196,902 120,469 149,086 Earnings per share Basic Earnings per share 13 0.68 0.42 0.51 Diluted Earnings per share 13 0.65 0.39 0.49 Total comprehensive income for the year 201,918 109,281 141,373 The accompanying notes are an integral part of these consolidated financial statements. DLocal Limited F-3 DLocal Limited Consolidated Statements of Financial Position At December 31, 2025 and 2024 (All amounts in thousands of U.S. Dollars) Notes December 31, 2025 December 31, 2024 ASSETS Current Assets Cash and cash equivalents 14 719,897 425,172 Financial assets at fair value through profit or loss 15 99,089 129,319 Trade and other receivables 16 572,024 496,713 Derivative financial instruments 24 140 2,874 Other assets 17 29,607 18,805 Total Current Assets 1,420,757 1,072,883 Non-Current Assets Trade and other receivables 16 25,982 18,044 Deferred tax assets 12 7,666 5,367 Property, plant and equipment 18 3,985 3,377 Right-of-use assets 19 2,995 3,645 Intangible assets 20 73,965 63,318 Other assets 17 5,614 4,695 Total Non-Current Assets 120,207 98,446 TOTAL ASSETS 1,540,964 1,171,329 LIABILITIES Current Liabilities Trade and other payables 21 854,436 597,787 Lease liabilities 19 1,076 1,137 Tax liabilities 23 21,500 21,515 Derivative financial instruments 24 1,567 6,227 Financial liabilities 22 86,898 50,455 Provisions 25 433 500 Total Current Liabilities 965,910 677,621 Non-Current Liabilities Deferred tax liabilities 12 3,316 1,858 Lease liabilities 19 2,309 2,863 Total Non-Current Liabilities 5,625 4,721 TOTAL LIABILITIES 971,535 682,342 EQUITY Share Capital 13 590 570 Share Premium 13 7,097 186,769 Treasury Shares 13 — ( 200,980 ) Capital Reserve 13 42,641 33,438 Other Reserves 13 ( 15,885 ) ( 20,934 ) Retained earnings 13 534,818 490,024 Total Equity Attributable to owners of the Group 569,261 488,887 Non-controlling interest 168 100 TOTAL EQUITY 569,429 488,987 TOTAL EQUITY AND LIABILITIES 1,540,964 1,171,329 The accompanying notes are an integral part of these consolidated financial statements. DLocal Limited F-4 DLocal Limited Consolidated Statements of Changes in Equity Years ended December 31, 2025, 2024 and 2023 (All amounts in thousands of U.S. Dollars) Notes Share Capital Share Premium Treasury Shares Capital Reserve Other Reserves Retained Earnings Total Non-controlling interest Total equity Balance as of January 1st, 2025 570 186,769 ( 200,980 ) 33,438 ( 20,934 ) 490,024 488,887 100 488,987 Comprehensive Income for the year Profit for the year — — — — — 196,801 196,801 1
+
+[… trimmed …]
+
+4 ) — ( 97,915 ) — — — ( 97,929 ) — ( 97,929 ) Transactions with Group owners in their capacity as owners ( 1 ) 6,673 ( 97,915 ) 5,390 — — ( 85,853 ) — ( 85,853 ) Balance as of December 31st, 2023 591 173,001 ( 99,936 ) 21,575 ( 9,808 ) 369,608 455,031 109 455,140 The accompanying notes are an integral part of these consolidated financial statements. DLocal Limited F-5 DLocal Limited Consolidated Statements of Cash Flows Years ended December 31, 2025, 2024 and 2023 (All amounts in thousands of U.S. Dollars) Notes 2025 2024 2023 Cash flows from operating activities Profit before income tax 228,654 151,019 178,514 Adjustments: Interest income from financial instruments 11 ( 26,253 ) ( 28,266 ) ( 49,588 ) Interest charges for lease liabilities 11 254 501 578 Other interests charges 1,971 3,758 5,623 Finance expense related to derivative financial instruments 6,924 19,462 28,013 Amortization of Intangible assets 10 23,857 15,511 10,816 Depreciation and disposals of Property, plant and equipment and right-of-use 10 2,403 1,884 1,409 Share-based payment expense, net of forfeitures 9 24,136 23,780 11,922 Net exchange differences 18,592 24,787 82,620 Fair value loss/(gain) on financial assets at FVPL 11 ( 14,545 ) ( 37,416 ) ( 78,640 ) Other operating loss 4,715 4,736 — Net Impairment loss/(gain) on financial assets 16 2,189 440 318 Inflation adjustment and other financial results 6,490 ( 17,063 ) 9,041 279,387 163,133 200,626 Changes in working capital Increase in Trade and other receivables 16 ( 90,153 ) ( 162,645 ) ( 123,246 ) Decrease in other assets 17 2,250 5,427 45,007 Increase / (Decrease) in Trade and Other payables 21 256,649 ( 6,957 ) 194,619 Decrease in Tax Liabilities 23 ( 5,573 ) ( 3,184 ) ( 10,967 ) Increase / (Decrease) in Provisions 25 ( 67 ) 138 ( 1,111 ) Cash (used in) / generated from operating activities 442,493 ( 4,088 ) 304,928 Income tax paid ( 27,036 ) ( 28,696 ) ( 11,475 ) Net cash (used in) / generated from operating activities 415,457 ( 32,784 ) 293,453 Cash flows from investing activities Acquisitions of Property, plant and equipment 18 ( 2,282 ) ( 1,705 ) ( 965 ) Additions of Intangible assets 20 ( 34,503 ) ( 20,942 ) ( 17,260 ) Acquisitions of financial assets ( 283,536 ) ( 121,468 ) ( 117,517 ) Collections of financial assets 311,881 108,097 1,487 Interest collected from financial instruments 26,253 28,266 49,588 Payments for investments in other assets at FVPL 17 ( 12,501 ) ( 10,000 ) — Net cash (used in) / generated from investing activities 5,312 ( 17,752 ) ( 84,667 ) Cash flows from financing activities Repurchase of shares 13 — ( 101,067 ) ( 97,929 ) Dividends paid ( 149,982 ) — — Share-options exercise paid 13 4,371 1,853 153 Net proceeds from financial liabilities 22 51,796 50,428 — Interest payments on financial liabilities ( 15,864 ) ( 2,281 ) — Interest payments on lease liability ( 254 ) ( 501 ) ( 578 ) Principal payments on lease liability ( 601 ) ( 552 ) ( 1,103 ) Finance expense paid related to derivative financial instruments ( 8,849 ) ( 15,017 ) ( 28,443 ) Other finance expense paid ( 1,690 ) ( 1,450 ) ( 5,971 ) Net cash used in financing activities ( 121,073 ) ( 68,587 ) ( 133,871 ) Net increase in cash flow 299,695 ( 119,123 ) 74,915 Cash and cash equivalents at the beginning of the year 425,172 536,160 468,092 Effects of exchange rate changes on inflation and cash and cash equivalents ( 4,970 ) 8,135 ( 6,847 ) Cash and cash equivalents at the end of the year 719,897 425,172 536,160 The accompanying notes are an integral part of these consolidated financial statements. DLocal Limited F-6 DLocal Limited Notes to the Consolidated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) 1. General information and Significant Events of the year 1.1. General information DLocal Limited (“dLocal” or the “Company”) was established on October 5, 2016, as a limited liability holding company in Malta (together with its subsidiaries as the “Group”.) On April 14, 2021, the Group was reorganized under dLocal and domiciled and incorporated in the Cayman Islands. The Company holds a controlling financial interest in the Group. The Group processes payment transactions, enabling merchants generally located in developed economies (mainly United States, Europe and China) to receive payments (“pay-ins”) from customers in emerging markets and to facilitate payments (“pay-outs”) to customers in emerging markets. As of the date these Consolidated Financial Statements were issued, the Group continued to focus on its geographic expansion, increasing the total number of in-network countries. The Group processes local payments in emerging markets through its network of acquirers and payments processors. Through its partnership with financial institutions, the Group expatriates/repatriates funds to/from developed economies where the merchant customers elect settlement in their preferred currency (mainly U.S. Dollar and Euro). These consolidated financial statements include dLocal’s subsidiaries and details of the structure are included under Note 4 . The Group is licensed and regulated in the EU as an Electronic Money Issuer, or EMI, and Payment Institution, or PI, and registered as a Money Service Business with the Financial Crimes Enforcement Network of the U.S. Department of the Treasury, or FinCEN, and operates and may be licensed, as applicable, in many countries in emergi
+
+[… trimmed …]
+
+s Board (“IASB”). The Consolidated Financial Statements are presented in thousands of U.S. Dollars, except for share data or as otherwise indicated, which is the func
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Subsidiaries The Group
+
+[… trimmed …]
+
+ional currency’). The Consolidated Financial Statements are presented in U.S. Dollar, which is dLocal’s functional and presentation currency. ii) Transac
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) This approach ensures 
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) The Group’s business m
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Guarantees over transf
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Derecognition A financ
+
+[… trimmed …]
+
+n the fair value of the spot element of such derivatives is presented in the Costs of services line item. The change in the fair value of the forward element of such derivatives is presented in the Finance costs line item. For information about derivative financial instruments 
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) The Group presents tra
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Residual values and us
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) An assessment is made 
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) The total amount to be
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) When the Group is the 
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) • derives the incremen
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) The Group applies the 
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) • Installment and adva
+
+[… trimmed …]
+
+nds received and finance costs paid are required to each be presented in a single category. The group currently presents an operating profit subtotal. Th
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) The group currently re
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) 4. Consolidation of su
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Ownership interest hel
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Ownership interest hel
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) The Group reconciles its Adjusted EBITDA and Adjusted EBITDA Margin to profit for the year as presented in the Consolidated Statement of Comprehensive Income as follows: Note December 31, 202
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) 2025 2024 2023 LatAm 8
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) (c) Cost of services C
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) (ii) Represents expens
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) (ii) Represents the ra
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Movements: Tax losses 
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) The Group’s effective 
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Authorized shares, as 
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) (f) Earnings per share
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Financial assets at Am
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Loss allowance and imp
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) 18. Property, Plant an
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) (b) Amounts recognized
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) 22. Financial Liabilit
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Transaction Type Contr
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Transaction Type Contr
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) (c) Other legal matter
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) 26. Other contingent a
+
+[… trimmed …]
+
+n the Consolidated Statement of Financial Position. Amounts presented in the Consolidated Statement of Financial Position are offset when the Group currently has a legally enforceable right to offset the recognized amounts, and the Group intends to settle the asset and liability on a net basis or has the ability to realize the asset and settle the liability simultaneously. The following table presents the recognized financial instruments that are offset as at December 31, 2025 and 2024: Effects of offsetting on the Consolidated Statements of Financial Position 2025 Gross amounts Gross amounts set off Net amounts presented Financial assets US$ US$ US$ Cash and cash equivalents 719,897 — 719,897 Financial assets at FVPL 99,089 — 99,089 Trade and other receivables 558,154 13,870 572,024 Derivative financial instruments 140 — 140 Other assets 29,607 — 29,607 Total 1,406,887 13,870 1,420,757 Financial liabilities Trade and other payables 868,306 ( 13,870 ) 854,436 Lease Liabilities 3,385 — 3,385 Derivative financial instruments 1,567 — 1,567 Financial liabilities 86,898 — 86,898 Total 960,156 ( 13,870 ) 946,286 2024 Gross amounts Gross amounts set off Net amounts presented Financial assets US$ US$ US$ Cash and cash equivalents 425,172 — 425,172 Financial assets at FVPL 129,319 — 129,319 Trade and other receivables 504,529 ( 7,816 ) 496,713 Derivative financial instruments 2,874 — 2,874 Other assets 18,805 — 18,805 Total 1,080,699 ( 7,816 ) 1,072,883 Financial liabilities Trade and other payables 614,762 ( 16,975 ) 597,787 Lease Liabilities 4,000 — 4,000 Derivative financial instruments 6,227 — 6,227 Financial liabilities 50,455 — 50,455 Total 624,989 ( 16,975 ) 608,014 DLocal Limited F-42 DLocal Limited Notes to the Consolidated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) The gross amount of assets and liabilities that have been offset and presented above primarily relate to trade receivables resulting from fees earned from merchants that are offset against liabilities to merchants and trade payables resulting from fees charged by processors that are offset against receivables from processors. The Group determined these balances meet the IFRS 7 offsetting requirements since an enforceable legal right to offset the balances exists, and the Group intends to settle such transactions on a net basis. No arrangements with merchants that provide the Group with the right to offset exist where the offsetting criteria have not been met. 28. Related parties (a) Related Party Transactions In June 2023, Dlocal Argentina S.A. entered into a loan agreement with Dlocal Group for a total amount of US$ 100,000 , which matured in August 2025. In August 2024, Dlocal Argentina S.A. partially repaid the intra-group loan by transferring approximately US$ 69,100 worth of Argentine government bonds and note 16 , to the subsidiary in Malta. In October 2024, Dlocal Argentina S.A. made an additional repayment of US$ 5,000 and in May 2025 an additional repayment of US$ 23,266 , reducing the outstanding loan balance. In September 2025, DLocal Group made a final repayment of US$ 11,639 , thereby fully settling the outstanding balance. Since both subsidiaries are fully consolidated, the outstanding balances have been eliminated. The primary impact on the consolidated financial statements relates to foreign exchange losses incurred by Dlocal Argentina S.A. For further detail refer to Note 11. Other results . (b) Key Management compensation The Group’s Executive Team and Director compensation was as follows: 2025 2024 2023 Short-term employee benefits – Salaries and wages 5,438 3,529 2,177 Long-term employee benefits – Share-based payment 17,101 16,222 6,822 22,539 19,751 8,999 (c) Transactions with other related parties The following transactions occurred with related parties: 2025 2024 2023 Transactions with merchants – Revenues 821 271 1,494 Transactions with collection entities – Costs ( 27,873 ) ( 911 ) ( 53 ) Transactions with other related parties – Financial expenses (item (a)) (1) ( 5,007 ) ( 22,602 ) ( 81,024 ) (1) Foreign exchange losses not eliminated on the consolidated financial statements, refer to N ote 11 . (d) Outstanding balances arising from transactions with related parties The following balances are outstanding at the end of the reporting year in relation to transactions with related parties: 2025 2024 Balances with merchants – trade payables ( 1,738 ) — Balances with collection entities – Trade payables ( 65 ) ( 429 ) Balances with collection entities – Trade receivables 12,012 6,853 Balances with collection entities – Advances and other receivables 12,081 — All transactions with related parties were made on normal commercial terms and conditions and at market rates. Outstanding balances are unsecured and are repayable in cash. DLocal Limited F-43 DLocal Limited Notes to the Consolidated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) 29. Share-based payment Set out below are summaries of RSUs, PSUs and stock option for 2025 and 2024: 2025 2024 Average exercise price (U.S. Dollars) Number of options and RSUs and PSUs Average exercise price (U.S. Dollars) Number of options and RSUs and PSUs At the beginning of the year 5.32 7,507,841 6.86 6,962,302 Granted during the year 0.002 1,905,684 1.76 2,446,559 Exercised during the year 6.89 ( 1,299,314 ) 0.50 ( 1,067,176 ) Cancelled during the year — — — ( 4,158 ) Forfeited during the year 13.18 ( 473,050 ) 13.96 ( 829,686 ) At the end of the year 3.73 7,641,161 5.32 7,507,841 Vested and exercisable at the end of the year 7.84 1,652,474 8.73 1,167,552 No options expired during the periods covered in the above table. As of December 31, 2025, the Group has 180,000 PSUs (2024 - 180,000 ), 5,609,299 RSUs (2024 - 5,609,299 ) and 1,851,862 Stock Options (2024 - 2,781,770 ) outstanding. As of December 31, 2025, total compensation expense of the plans was US$ 24,136 (2024 - US$ 23,780 ). Fair value of shares granted dLocal estimates share-based payment transactions and warrant agreements using the most appropriate valuation model and underlying assumptions, which depend on the terms and conditions of the grant and the information available at the grant date. The Group uses certain methodologies to estimate fair value of the options and warrants granted which include the following: • Estimation of fair value based on equity transactions with third parties close to the grant date. • Other valuation techniques including option pricing models such as Black-Scholes. • Expected exercise: Represents the period in which the compensation related to the Option Plan should remain outstanding and was based on the average of the earliest date at which an option could be exercised which is the end of the vesting period and the date of the contractual life. • Expected volatility: Expected volatility between 60 % and 55 % using historical and implied stock price volatility from guideline companies, adjusted for size and leverage. These estimates also require determination of the most appropriate inputs to the valuation models including assumptions regarding the expected life of a share option and warrants and expected volatility of the price of the Group’s shares. The expected price volatility is based on the historic volatility (based on the remaining life of the options), adjusted for any expected changes to future volatility based on publicly available information. 30. Financial risk management (a) Risk Management Framework The Group’s activities may expose it to a variety of financial risks, including credit risk, market risk (including foreign exchange risk, cash flow or fair value interest rate risk, and equity price risk), liquidity risk and fraud risk. The Group’s overall risk management program focuses on the unpredictability of financial markets and seeks to minimize potential adverse effects on the Group’s financial performance. The Board of Directors (the “Board”) has overall responsibility for the establishment and oversight of the Group’s risk management objectives and policies. DLocal Limited F-44 DLocal Limited Notes to the Consolidated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) The Group’s risk management policies are established to identify and analyze the risks faced by the Group, to set appropriate risk limits and controls, and to monitor risks and adherence to limits. Risk management policies and systems are reviewed regularly to reflect changes in market conditions and the Group’s activities. The overall objective of the Board is to set policies that seek to reduce risk as much as possible without unduly affecting the Group’s competitiveness and flexibility. Further details of these policies are set out below. (b) Credit Risk Credit risk is the risk that a merchant or a counterparty will not meet its obligations under a financial instrument or customer contract, leading to a financial loss. Credit risk arises from the group’s exposures to third parties, including cash and cash equivalents and financial instruments and from its operating activities, primarily related to trade and other receivables. The carrying amount of financial assets represents the Group’s maximum credit exposure: 2025 2024 Cash and Cash Equivalents 719,897 425,172 Financial Assets 99,089 129,319 Trade and Other Receivables 572,024 496,713 Derivative Financial Instrument 140 2,874 Other Assets 29,607 18,805 1,420,757 1,072,883 The table below discloses the external credit risk ratings for the Group’s current Trade and Other Receivables, based on the geographical regions in which the Trade and Other Receivables are held: 2025 2024 Risk rating Expected loss rate Amounts Expected loss rate Amounts A 1.00 % 44,385 0.02 % 24,896 AA 0.00 % 97,726 0.01 % 935 AAA 0.00 % 156 — % 14,846 B 7.00 % 10,441 0.05 % 32,167 BB 5.00 % 225,659 0.04 % 182,475 BBB 3.00 % 80,864 0.03 % 161,433 C 15.00 % — 0.08 % 2,072 CC 12.00 % — 0.07 % 64,920 CCC 9.00 % 112,793 0.06 % 12,969 572,024 496,713 Financial Assets at Fair Value through profit or loss and cash and cash equivalents Credit risk from balances with financial institutions and other third parties are managed in accordance with the Group’s policy. Financial assets consist of debt securities and other financial instruments with financial institutions that expose the Group to an acceptable level of credit risk. DLocal Limited F-45 DLocal Limited Notes to the Consolidated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Trade and Other Receivables The Company serves high-quality merchant processors, thereby mitigating credit risk. The Group is not exposed to significant concentrations of credit risk based on customers, industries, sectors and/or geographic regions. The Group applies the IFRS 9’s simplified approach to measuring expected credit losses, which uses a lifetime expected loss allowance model for all trade and other receivables. To measure expected credit losses, trade and other receivables were grouped based on shared credit risk characteristics and tenor. Historical loss experience was also considered and has been adjusted to reflect information about current conditions and reasonable and be
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) 2025 (Gain)/loss Accou
+
+[… trimmed …]
+
+4 - 10 % ( 2,394 ) Total 96,967 ( 9,696 ) 9,696 Exposure is presented in thousands of U.S. Dollars. As discussed in Note 24. Derivative financial instruments , the Co
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) Contractual maturities
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) • Level 3: Techniques 
+
+[… trimmed …]
+
+ated Financial Statements At December 31, 2025 (All amounts in thousands of U.S. Dollars except share data or as otherwise indicated) 32. Subsequent events 
