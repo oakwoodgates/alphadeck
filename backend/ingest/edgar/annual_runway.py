@@ -877,13 +877,21 @@ def _cash_sites(text: str) -> list[tuple[int, int, int, str]]:
                     continue
                 if _CASH_PRECEDING_VETO_RE.search(text[max(0, m.start() - 16) : m.start()]):
                     continue
-                if not _VALUE_GATE_RE.search(text[m.end() : m.end() + 18]):
-                    continue
-                own = _own_row(text, m.start(), 60)
-                if _CASH_RESTRICTED_RE.search(own):
+                end = m.end()
+                if not _VALUE_GATE_RE.search(text[end : end + 18]):
+                    # S37 review: "Cash and cash equivalents (including restricted cash of $1,200) 12,345"
+                    # — a worded parenthetical before the figures belongs to the label
+                    paren = _LABEL_PAREN_RE.match(text, end)
+                    if paren is None or not _VALUE_GATE_RE.search(
+                        text[paren.end() : paren.end() + 18]
+                    ):
+                        continue
+                    end = paren.end()
+                if _label_restricted(text, m.start(), m.end()):
                     continue  # restricted cash is never the company's cash, nor a rival row
+                own = _own_row(text, m.start(), 60)
                 kind = "flow" if _CASH_FLOW_ROW_RE.search(own) else "balance"
-                sites.append((m.start(), m.end(), region, kind))
+                sites.append((m.start(), end, region, kind))
             if sites:
                 break
     any_headings = sorted(headings + [m.start() for m in _CF_HEADING_RE.finditer(text)])
@@ -893,11 +901,35 @@ def _cash_sites(text: str) -> list[tuple[int, int, int, str]]:
         )
         if region is None or not _VALUE_GATE_RE.search(text[m.end() : m.end() + 18]):
             continue
-        own = _own_row(text, m.start(), 60)
-        if _CASH_FLOW_ROW_RE.search(own) or _CASH_RESTRICTED_RE.search(own):
+        if _CASH_FLOW_ROW_RE.search(_own_row(text, m.start(), 60)):
+            continue
+        if _label_restricted(text, m.start(), m.end()):
             continue
         sites.append((m.start(), m.end(), region, "closing"))
     return sorted(sites)
+
+
+# The end of the previous row: its last figure or its last empty (dash) cell. A hyphen inside a word
+# ("Short-term") is not a cell.
+_PREV_ROW_END_RE = re.compile(r"\d|[—–]|(?<![A-Za-z])-(?![A-Za-z])")
+
+
+def _label_restricted(text: str, start: int, end: int) -> bool:
+    """S37 review: True when the cash row's OWN label names restricted cash: the words of its own row before
+    the label match (after the previous row's last figure OR last dash cell: "Restricted cash — — Cash and
+    cash equivalents 10,000 12,345" is two rows, and the second is the cash) and the words after the match up
+    to its first value ("Cash and cash equivalents, restricted 500"). A disclosure parenthetical ("(including
+    restricted cash of $1,200)") does not make the line restricted: it is the company's cash line.
+    """
+    head = _PREV_ROW_END_RE.split(text[max(0, start - 60) : start])[-1]
+    post = text[end : end + 300]
+    paren = _LABEL_PAREN_RE.match(post)
+    tail = post[paren.end() :] if paren else post
+    cell = _PREV_ROW_END_RE.search(tail)
+    words = head + (tail[: cell.start()] if cell else tail)
+    if paren and not re.match(r"\s*\(\s*(?:including|includes|of\s+which)\b", post, re.IGNORECASE):
+        words += paren.group(0)
+    return _CASH_RESTRICTED_RE.search(words) is not None
 
 
 def _locate_cash_row(text: str) -> tuple[int, int, int] | None:

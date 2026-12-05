@@ -423,3 +423,65 @@ def test_a_same_date_companyfacts_figure_stands_in_for_an_unread_statement_figur
     assert f.quarterly_burn_usd == pytest.approx(1_825_000 / 365 * _Q)
     assert "the statement's own figure could not be read" in f.note
     assert "cash-unread" not in f.flags
+
+
+@pytest.mark.parametrize("dash", ["— —", "- -"])
+def test_a_restricted_row_with_dash_cells_above_never_hides_the_cash_row(dash):
+    """The second review's input: "Restricted cash — — Cash and cash equivalents 10,000 12,345" (and the
+    hyphen form). The restricted row's empty cells end ITS row; the cash row's own label says nothing
+    restricted, so it is the cash (main read 12,345,000; the first fix-up returned no candidate at all).
+    """
+    f = _run_text(
+        _usd_statements(f"Restricted cash {dash} Cash and cash equivalents 10,000 12,345"),
+        _NO_FACTS,
+    )
+    assert f.cash_usd == 12_345_000.0
+    assert f.quarterly_burn_usd == pytest.approx(2_000_000 / 365 * _Q)  # the burn is still read
+
+
+def test_a_label_restricted_after_the_match_is_never_the_cash():
+    """ "Cash and cash equivalents, restricted" is restricted cash by its own label: the unrestricted row
+    above it is the cash."""
+    f = _run_text(
+        _usd_statements(
+            "Cash and cash equivalents 10,000 12,345 Cash and cash equivalents, restricted 1,400 1,500"
+        ),
+        _NO_FACTS,
+    )
+    assert f.cash_usd == 12_345_000.0
+    assert "cash-row-ambiguous" not in f.flags
+
+
+def test_us_gaap_including_restricted_disclosure_is_the_cash_line():
+    """ "Cash and cash equivalents (including restricted cash of $1,200) 10,000 12,345" is the company's
+    cash line; the parenthetical is a disclosure. Before: the parenthetical kept the figures out of reach
+    (no cash site). After: the line is the cash, its "$1,200" never a figure."""
+    f = _run_text(
+        _usd_statements(
+            "Cash and cash equivalents (including restricted cash of $1,200) 10,000 12,345"
+        ),
+        _NO_FACTS,
+    )
+    assert f.cash_usd == 12_345_000.0
+    assert "cash-unread" not in f.flags
+
+
+def test_us_gaap_combined_closing_line_is_never_the_cash():
+    """The cash-flow statement's combined closing line "Cash, cash equivalents and restricted cash, end of
+    period" is not a cash site (it carries restricted cash): with a balance-sheet row the balance sheet is the
+    cash; alone, no cash row is located at all, so there is no candidate (``financials-in-exhibit``, as on
+    main), never the combined figure."""
+    closing = " Cash, cash equivalents and restricted cash, end of period 11,745 13,845"
+    with_bs = _run_text(
+        _usd_statements("Cash and cash equivalents 10,000 12,345") + closing, _NO_FACTS
+    )
+    assert with_bs.cash_usd == 12_345_000.0
+    facts, reason = extract_annual_runway(
+        _NO_FACTS,
+        _usd_statements("Accounts receivable 10,000 12,345") + closing,
+        annual_ref="https://sec.gov/SYN",
+        annual_form="20-F",
+        report_date=_FY2025,
+        today=_TODAY,
+    )
+    assert facts == [] and reason == "financials-in-exhibit"
