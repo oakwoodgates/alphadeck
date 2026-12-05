@@ -124,6 +124,29 @@ def test_MATCH_has_no_tolerance_and_reads_the_ADS_divisor():
     assert got["class"] == v.MATCH
 
 
+def test_MATCH_reads_the_share_basis_and_a_recorded_read_day():
+    """0229: the steward's answer's ``count_basis_date`` moves the cap as much as the divisor, so a reading on another
+    basis DIFFERS; its ``ads_ratio_read_on`` decides a withheld ratio, so a recorded one must match too (an answer
+    saved before 0229 records none and is not judged on it)."""
+    based = answer(100, ads=(10, "known"))
+    based.values.update(count_basis_date="2026-08-20", ads_ratio_read_on="2026-09-30")
+    key = KeyEntry([based])
+
+    def read(**cols):
+        row = shares("auto", 100, ads=(10, "known"))
+        row["fact"].update(cols)
+        return ent(row)
+
+    a = ent(shares("auto", 100))
+    same = read(count_basis_date="2026-08-20", ads_ratio_read_on="2026-09-30")
+    assert cls(a, same, key)["class"] == v.MATCH
+    assert cls(a, read(ads_ratio_read_on="2026-09-30"), key)["class"] == v.DIFFERS_AUTO
+    other_day = read(count_basis_date="2026-08-20", ads_ratio_read_on="2026-04-30")
+    assert cls(a, other_day, key)["class"] == v.DIFFERS_AUTO
+    old = KeyEntry([answer(100, ads=(10, "known"))])  # no read day recorded
+    assert cls(a, read(ads_ratio_read_on="2026-04-30"), old)["class"] == v.MATCH
+
+
 def test_a_reading_with_no_accession_matches_by_event_date():
     b = shares("auto", 100)
     b["fact"]["source_ref"] = "https://example.test/not-an-archive-url"

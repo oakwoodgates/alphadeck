@@ -280,6 +280,28 @@ def test_the_cover_count_stands_in_for_a_quarterly_filer_and_is_labeled():
     assert cap.cell.value == 250_000_000.0 and cap.source == "cover"
 
 
+def test_a_cover_count_dated_before_a_split_and_filed_after_it_is_withheld():
+    """The cover fallback reads the same basis rule as a Workbench fact: the row carries its public instant, so a
+    count dated before a split whose filing came after it is withheld, never scaled by that split again. A cover filed
+    before the split is scaled as before. Test dates and a test 1-for-10 (a direct-input contract).
+    """
+    from domain import ads
+
+    split = ListedSplit(
+        key_date=date(2026, 5, 7),
+        effective_date=date(2026, 5, 7),
+        ratio_from=Decimal(10),
+        ratio_to=Decimal(1),
+        status="confirmed",
+    )
+    after = cover_shares([cover_row(50_000_000, date(2026, 5, 5), date(2026, 5, 10))], ASOF).shares
+    assert after is not None and after["filing_accepted"] is not None
+    s = ads.count_scale(after, [split], ASOF)
+    assert s.withheld and s.kind == "basis_unsettled"
+    before = cover_shares([cover_row(50_000_000, date(2026, 5, 5), date(2026, 5, 6))], ASOF).shares
+    assert ads.count_scale(before, [split], ASOF).k == 10
+
+
 def test_a_company_with_only_annual_cover_counts_is_not_stood_in_for():
     rows = [cover_row(30_000_000, date(2026, 2, 20), date(2026, 3, 1), "FY")]
     assert cover_shares(rows, ASOF) == CoverPick(
@@ -314,10 +336,12 @@ def test_the_latest_cover_row_is_by_filing_date_then_period_end():
 
 
 def test_the_cover_count_is_scaled_by_the_split_list_from_the_covers_own_date():
-    """100M shares on the cover dated 2026-03-01, filed 2026-04-15; a 1-for-10 reverse split took effect
-    2026-04-01 (after the cover's date, before the filing): the count is put on today's scale, $5 x 10M = $50M.
-    Dated from the filing (04-15) the split would be missed and the cap would read $500M."""
-    rows = [cover_row(100_000_000, date(2026, 3, 1), date(2026, 4, 15), "Q1")]
+    """100M shares on the cover dated 2026-03-01, filed 2026-03-20; a 1-for-10 reverse split took effect
+    2026-04-01 (after the filing): the count is put on today's scale, $5 x 10M = $50M. Dated from the filing the
+    split would still apply; dated from a later day it would be missed and the cap would read $500M. The same cover
+    filed 2026-04-15, AFTER the split, may already be on the split's basis: withheld (``basis_unsettled``), the
+    Workbench fact's rule (0229), never scaled by the split again."""
+    rows = [cover_row(100_000_000, date(2026, 3, 1), date(2026, 3, 20), "Q1")]
     shares, source, _ = pick_shares([], rows, ASOF)
     cap = company_cap(CLOSE, shares, source, [split(date(2026, 4, 1), 10, 1)])
     assert cap.cell.value == 50_000_000.0 and cap.cell.split_factor == pytest.approx(0.1)
@@ -325,6 +349,10 @@ def test_the_cover_count_is_scaled_by_the_split_list_from_the_covers_own_date():
     # a split that is not in force (needs review) changes nothing
     unsettled = company_cap(CLOSE, shares, source, [split(date(2026, 4, 1), 10, 1, "needs_review")])
     assert unsettled.cell.value == 500_000_000.0
+    late = [cover_row(100_000_000, date(2026, 3, 1), date(2026, 4, 15), "Q1")]
+    shares, source, _ = pick_shares([], late, ASOF)
+    held = company_cap(CLOSE, shares, source, [split(date(2026, 4, 1), 10, 1)])
+    assert held.cell.value is None and held.cell.gap == "basis_unsettled"
 
 
 def test_a_cover_date_later_than_its_filing_is_clamped_to_the_filing():
