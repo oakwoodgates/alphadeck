@@ -78,7 +78,7 @@ Rules for the user-facing editor, separate from the invariants: invariants prote
 |---|---|---|
 | conviction | signal conviction, the deterministic keys in `calls/` | `BasketMember.conviction`, a user's stored 1 to 5 weight; wiring it into a call breaks invariant 4 |
 | role | `SignalEvent.role` (`entry_trigger`, `risk_signal`) | `BasketMember.role` (prose), `context_role` (a company's part on one card), a user's role |
-| flag | a value flag: a user's report on a platform value | the extractor's FLAG tier, a candidate's `outcome='flag'`, a data flag |
+| flag | a value flag: a user's report on a platform value | the extractor's FLAG tier, a candidate's `outcome='flag'`, a data flag, an audit finding (`value_flag.origin='audit'`) |
 | gate | the call card's advisory gate | the sign-in gate, the n >= 5 gate, the fact-writer gate |
 | watch | `CallCard.watch_members`, the confirmation-only members | a silent link (Context, ETFs, Bench) or a meta index card |
 | workspace | a user's private tenant | a basket's `segment`, a value-chain link |
