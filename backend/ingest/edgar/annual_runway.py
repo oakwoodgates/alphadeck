@@ -160,6 +160,10 @@ _CASH_PRECEDING_VETO_RE = re.compile(
 _CASH_FLOW_ROW_RE = re.compile(
     r"increase|decrease|movement|change|effect|beginning|opening", re.IGNORECASE
 )
+# S37 review: a RESTRICTED cash row ("Restricted cash and cash equivalents 1,400 1,500", "Restricted cash") is
+# never the company's cash: its own row naming it drops the site, so it is neither chosen nor a rival that
+# disqualifies the unrestricted row above it from its statement set.
+_CASH_RESTRICTED_RE = re.compile(r"\brestricted\b", re.IGNORECASE)
 # The cash-flow statement's CLOSING balance ("Cash and cash equivalents at end of period") is a balance: a
 # fallback cash site when no balance-sheet cash row is readable (ARQQ's real shape).
 _CASH_CLOSING_RE = re.compile(
@@ -876,6 +880,8 @@ def _cash_sites(text: str) -> list[tuple[int, int, int, str]]:
                 if not _VALUE_GATE_RE.search(text[m.end() : m.end() + 18]):
                     continue
                 own = _own_row(text, m.start(), 60)
+                if _CASH_RESTRICTED_RE.search(own):
+                    continue  # restricted cash is never the company's cash, nor a rival row
                 kind = "flow" if _CASH_FLOW_ROW_RE.search(own) else "balance"
                 sites.append((m.start(), m.end(), region, kind))
             if sites:
@@ -887,7 +893,8 @@ def _cash_sites(text: str) -> list[tuple[int, int, int, str]]:
         )
         if region is None or not _VALUE_GATE_RE.search(text[m.end() : m.end() + 18]):
             continue
-        if _CASH_FLOW_ROW_RE.search(_own_row(text, m.start(), 60)):
+        own = _own_row(text, m.start(), 60)
+        if _CASH_FLOW_ROW_RE.search(own) or _CASH_RESTRICTED_RE.search(own):
             continue
         sites.append((m.start(), m.end(), region, "closing"))
     return sorted(sites)
@@ -1311,6 +1318,7 @@ _CHOSEN_BECAUSE = {
         "the figure may come from another table (a note, an associate's statements): TABLE UNVERIFIED, "
         "not valued"
     ),
+    "ambiguous": "two unrestricted cash rows in one statement read different figures: CASH ROW AMBIGUOUS",
 }
 
 
@@ -1338,6 +1346,28 @@ def _in_statement_set(row: _Row, rows: list[_Row], ocf_starts: list[int]) -> boo
         return False
     nxt = min(after)
     return not any(r.kind == "balance" and row.start < r.start < nxt for r in rows)
+
+
+def _cash_rivals(hit: _Row, rows: list[_Row], ocf_starts: list[int]) -> list[_Row]:
+    """S37 review: the OTHER readable balance cash rows of the chosen row's own table (same region, no
+    breakdown cue), before the operating total that follows the chosen row, reading a different figure. Two
+    such rows in one statement cannot be told apart by position: the cash is withheld, both quoted.
+    """
+    if hit.kind != "balance":
+        return []
+    after = [s for s in ocf_starts if s > hit.start]
+    stop = min(after) if after else hit.region + _REGION_SPAN
+    return [
+        r
+        for r in rows
+        if r is not hit
+        and r.kind == "balance"
+        and r.cue is None
+        and r.region == hit.region
+        and r.start < stop
+        and _readable_cash(r)
+        and r.raw != hit.raw
+    ]
 
 
 def _choose_cash(
@@ -1370,6 +1400,8 @@ def _choose_cash(
         for want in (_on_statement, lambda r: r.kind == "balance", lambda r: r.kind == "closing"):
             hit = next((r for r in readable if want(r)), None)
             if hit is not None:
+                if _cash_rivals(hit, rows, ocf_starts):
+                    return hit, "ambiguous", False
                 return hit, "heading", True
         first = next((r for r in clean if r.kind != "closing"), clean[0])
         # a readable row outside every statement set is a figure from the wrong table: never valued
@@ -1722,7 +1754,8 @@ def extract_annual_runway(
     cf_ocf_rows = _cf_rows(companyfacts, _CF_OCF_CONCEPTS, duration=True, end=report_date)
     cash_rows = [_read_row(text, s, e, r, report_year, k) for s, e, r, k in all_cash_sites]
     ocf_rows = [_read_row(text, s, e, r, report_year) for s, e, r in _ocf_sites(text)]
-    cash, cash_how, cash_valued = _choose_cash(cash_rows, cf_cash_rows, [r.start for r in ocf_rows])
+    ocf_starts = [r.start for r in ocf_rows]
+    cash, cash_how, cash_valued = _choose_cash(cash_rows, cf_cash_rows, ocf_starts)
     # a closing balance sits AFTER its own statement's operating total: the statement set starts at its
     # heading
     ocf, ocf_how = _choose_ocf(
@@ -1730,6 +1763,16 @@ def extract_annual_runway(
     )
     if "unverified" in (cash_how, ocf_how) or cash_how == "orphan":
         flag("table-unverified")
+    if cash_how == "ambiguous":
+        flag("cash-row-ambiguous")
+        quoted = "; ".join(
+            f"“{_row_quote(text, r)} …”" for r in [*_cash_rivals(cash, cash_rows, ocf_starts), cash]
+        )
+        notes.append(
+            "CASH ROW AMBIGUOUS: the balance sheet prints more than one unrestricted cash row with different "
+            f"figures and companyfacts reproduces none of them, so no cash is offered: {quoted}; author the "
+            "cash from the filing"
+        )
     passed_over = [r for r in cash_rows + ocf_rows if r.cue and r is not cash and r is not ocf]
     table_note = (
         f"Table: cash from “{_heading_snippet(text, cash.region)}” ({_CHOSEN_BECAUSE[cash_how]}); "
@@ -1928,10 +1971,27 @@ def extract_annual_runway(
     ocf_row: _CfRow | None = None  # the companyfacts row behind the offered burn, if any
     if doc_ocf is not None and doc_span is not None:
         ocf_value, ocf_span, ocf_asof, ocf_src = doc_ocf, doc_span, report_date, "statement"
-    # S37 (NXE): companyfacts is FRESHER only when its period ends after the report date; an older row
-    # never stands in for a statement figure that could not be read
-    if cf_ocf is not None and cf_ocf.start is not None and cf_ocf.end > report_date:
+    # S37 (NXE): companyfacts is FRESHER only when its period ends after the report date; an OLDER row
+    # never stands in for a statement figure that could not be read. A row dated the report date itself
+    # stands in only when the statement figure is unread (main's behavior), never over two rival totals.
+    if (
+        cf_ocf is not None
+        and cf_ocf.start is not None
+        and (
+            cf_ocf.end > report_date
+            or (
+                ocf_asof is None
+                and "operating-total-ambiguous" not in flags
+                and cf_ocf.end == report_date
+            )
+        )
+    ):
         ocf_row = cf_ocf
+        why = (
+            "fresher than the statement"
+            if cf_ocf.end > report_date
+            else "the statement's own figure could not be read"
+        )
         derived = _derived_quarter(companyfacts, cf_ocf, cfg)
         if derived is not None:
             prior, quarter, days = derived
@@ -1939,7 +1999,7 @@ def extract_annual_runway(
             ocf_src = (
                 f"companyfacts ({cf_ocf.unit}, a quarter derived from its year-to-date rows: "
                 f"{_fmt(cf_ocf.val)} - {_fmt(prior.val)} ({cf_ocf.start} → {cf_ocf.end} less "
-                f"{prior.start} → {prior.end}, from {_filed_as(prior)}) — fresher than the statement)"
+                f"{prior.start} → {prior.end}, from {_filed_as(prior)}) — {why})"
             )
         else:
             ocf_value, ocf_span, ocf_asof = (
@@ -1947,10 +2007,7 @@ def extract_annual_runway(
                 _inclusive_days(cf_ocf.start, cf_ocf.end),
                 cf_ocf.end,
             )
-            ocf_src = (
-                f"companyfacts ({cf_ocf.unit}, {cf_ocf.start} → {cf_ocf.end} — fresher than the "
-                "statement)"
-            )
+            ocf_src = f"companyfacts ({cf_ocf.unit}, {cf_ocf.start} → {cf_ocf.end} — {why})"
         if doc_ocf is not None:
             notes.append(
                 f"the statement's own figure {_fmt(doc_ocf)} (as of {report_date}) is OLDER and was "
@@ -1993,7 +2050,7 @@ def extract_annual_runway(
         else None
     )
     # S37 (NXE): only a row ending AFTER the report date is fresher; an older one (a concept the filer stopped
-    # using) never stands in for an unread statement figure
+    # using) never stands in for an unread statement figure (a same-date one may: ``cf_stands_in``)
     cf_wins = cf_cash is not None and cf_cash.end > report_date
     cash_value: float | None = None
     cash_asof: date | None = None
@@ -2137,14 +2194,28 @@ def extract_annual_runway(
     # companyfacts may WIN the cash because the statement row IS located (the passage the value rides
     # with — the shares CMND precedent); the note states the losing side.
     cash_row: _CfRow | None = None  # the companyfacts row behind the offered cash, if any
-    if cf_cash is not None and cf_wins:
+    # a row dated the report date itself stands in only for an unread statement cash (main's behavior),
+    # never over two rival cash rows (``cash-row-ambiguous``)
+    cf_stands_in = (
+        cf_cash is not None
+        and not cf_wins
+        and cash_value is None
+        and cash_how != "ambiguous"
+        and cf_cash.end == report_date
+    )
+    if cf_cash is not None and (cf_wins or cf_stands_in):
         cash_row = cf_cash
         if cash_value is not None:
             notes.append(
                 f"cash: the statement's {_fmt(cash_value)} (as of {cash_asof}) is OLDER and was not used"
             )
         cash_value, cash_asof = cf_cash.val, cf_cash.end
-        cash_src = f"companyfacts ({cf_cash.unit} — fresher than the statement)"
+        why = (
+            "fresher than the statement"
+            if cf_wins
+            else "the statement's own figure could not be read"
+        )
+        cash_src = f"companyfacts ({cf_cash.unit} — {why})"
         investments, composition = None, []
         sti_at = _cf_rows(
             companyfacts, _CF_STI_CONCEPTS, duration=False, end=cf_cash.end, unit=currency
@@ -2157,7 +2228,11 @@ def extract_annual_runway(
             composition = [f"short-term investments {_fmt(biggest.val)} ({biggest.where})"]
     if cash_src == "statement":
         passages.extend(sti_passages)  # each counted deposits row rides as its own passage
-    if cash_value is None and (not cash.col_flag or cash_how == "orphan"):
+    if (
+        cash_value is None
+        and cash_how != "ambiguous"
+        and (not cash.col_flag or cash_how == "orphan")
+    ):
         flag("cash-unread")
         if cash.kind == "flow":
             flow_row = re.sub(r"\s+", " ", _own_row(text, cash.start, 60) + cash.label).strip()
