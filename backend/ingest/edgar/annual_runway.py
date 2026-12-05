@@ -887,12 +887,15 @@ def _cash_sites(text: str) -> list[tuple[int, int, int, str]]:
                     ):
                         continue
                     end = paren.end()
-                if _label_restricted(text, m.start(), m.end()):
+                restricted = _label_restricted(text, m.start(), m.end(), end)
+                if restricted == "restricted":
                     continue  # restricted cash is never the company's cash, nor a rival row
                 own = _own_row(text, m.start(), 60)
                 kind = "flow" if _CASH_FLOW_ROW_RE.search(own) else "balance"
+                if restricted == "unsure" and kind == "balance":
+                    kind = "unsure"  # never valued; its table's cash is ``cash-row-ambiguous``
                 sites.append((m.start(), end, region, kind))
-            if sites:
+            if any(s[3] != "unsure" for s in sites):
                 break
     any_headings = sorted(headings + [m.start() for m in _CF_HEADING_RE.finditer(text)])
     for m in _CASH_CLOSING_RE.finditer(text):
@@ -903,33 +906,58 @@ def _cash_sites(text: str) -> list[tuple[int, int, int, str]]:
             continue
         if _CASH_FLOW_ROW_RE.search(_own_row(text, m.start(), 60)):
             continue
-        if _label_restricted(text, m.start(), m.end()):
-            continue
+        if _label_restricted(text, m.start(), m.end(), m.end()) != "clean":
+            continue  # a closing balance is only a fallback: an unsure one is simply not offered
         sites.append((m.start(), m.end(), region, "closing"))
     return sorted(sites)
 
 
-# The end of the previous row: its last figure or its last empty (dash) cell. A hyphen inside a word
-# ("Short-term") is not a cell.
-_PREV_ROW_END_RE = re.compile(r"\d|[—–]|(?<![A-Za-z])-(?![A-Za-z])")
+# A dash CELL: a dash standing alone between spaces (an empty cell, or label punctuation: the grid decides)
+_DASH_RUN_RE = re.compile(r"(?:(?<!\S)[—–-](?!\S)\s*)+")
+# a value cell on the candidate row: a figure (a leading currency symbol or parenthesis allowed) or a dash
+_ROW_CELL_RE = re.compile(r"\d[\d,.]*|(?<!\S)[—–-](?!\S)")
 
 
-def _label_restricted(text: str, start: int, end: int) -> bool:
-    """S37 review: True when the cash row's OWN label names restricted cash: the words of its own row before
-    the label match (after the previous row's last figure OR last dash cell: "Restricted cash — — Cash and
-    cash equivalents 10,000 12,345" is two rows, and the second is the cash) and the words after the match up
-    to its first value ("Cash and cash equivalents, restricted 500"). A disclosure parenthetical ("(including
-    restricted cash of $1,200)") does not make the line restricted: it is the company's cash line.
-    """
-    head = _PREV_ROW_END_RE.split(text[max(0, start - 60) : start])[-1]
-    post = text[end : end + 300]
+def _label_restricted(text: str, start: int, match_end: int, values_at: int) -> str:
+    """S37 review: whether the cash row's OWN label names restricted cash — ``clean``, ``restricted`` or
+    ``unsure``. The label runs from the previous row's end to the candidate's first value, and the words
+    after the match count too ("Cash and cash equivalents, restricted 500"); a disclosure parenthetical
+    ("(including restricted cash of $1,200)") does not make the line restricted.
+
+    The previous row ends at its last FIGURE (the wide reading). A run of dash cells after that figure ends
+    the previous row too only when it fits the grid: as many dashes as the candidate row has value cells
+    ("Restricted cash — — Cash and cash equivalents 10,000 12,345": two and two, so the cash row is clean).
+    A lone dash beside a two-column row is label punctuation ("Restricted cash – cash and cash equivalents
+    1,400 1,500" is one restricted label). One dash and one value column ("Restricted cash — Cash and cash
+    equivalents 12,345") cannot be told apart: ``unsure``, never a guess."""
+    wide = re.split(r"\d", text[max(0, start - 60) : start])[-1]
+    post = text[match_end : match_end + 300]
     paren = _LABEL_PAREN_RE.match(post)
     tail = post[paren.end() :] if paren else post
-    cell = _PREV_ROW_END_RE.search(tail)
-    words = head + (tail[: cell.start()] if cell else tail)
+    digit = re.search(r"\d", tail)
+    after = tail[: digit.start()] if digit else tail
     if paren and not re.match(r"\s*\(\s*(?:including|includes|of\s+which)\b", post, re.IGNORECASE):
-        words += paren.group(0)
-    return _CASH_RESTRICTED_RE.search(words) is not None
+        after = paren.group(0) + after
+    if _CASH_RESTRICTED_RE.search(after):
+        return "restricted"
+    if not _CASH_RESTRICTED_RE.search(wide):
+        return "clean"
+    runs = list(_DASH_RUN_RE.finditer(wide))
+    if not runs or _CASH_RESTRICTED_RE.search(wide[runs[-1].end() :]):
+        return "restricted"  # the restricted word sits in the candidate's own label
+    dashes = len(re.findall(r"[—–-]", runs[-1].group(0)))
+    cells = _ROW_CELL_RE.findall(
+        re.match(r"[^A-Za-z]*", text[values_at : values_at + 200]).group(0)
+    )
+    if len(cells) > dashes and re.fullmatch(r"\d{1,2}", cells[0]):
+        cells = cells[1:]  # the row's leading note reference
+    if dashes == len(cells) >= 2:
+        return "clean"  # the dashes are the previous row's empty cells
+    if dashes == len(cells) == 1:
+        return "unsure"
+    if dashes == 1:
+        return "restricted"  # one dash beside a wider grid: punctuation inside one label
+    return "unsure"
 
 
 def _locate_cash_row(text: str) -> tuple[int, int, int] | None:
@@ -1350,13 +1378,17 @@ _CHOSEN_BECAUSE = {
         "the figure may come from another table (a note, an associate's statements): TABLE UNVERIFIED, "
         "not valued"
     ),
-    "ambiguous": "two unrestricted cash rows in one statement read different figures: CASH ROW AMBIGUOUS",
+    "ambiguous": (
+        "the cash row cannot be told apart from another cash row or from restricted cash: CASH ROW "
+        "AMBIGUOUS"
+    ),
 }
 
 
 def _readable_cash(row: _Row) -> bool:
     # a negative "cash" is a note's subtraction line; a flow line is never a balance
-    return row.kind != "flow" and row.raw is not None and row.raw >= 0
+    # (S37 review: an ``unsure`` row, maybe restricted cash, is never valued either)
+    return row.kind not in ("flow", "unsure") and row.raw is not None and row.raw >= 0
 
 
 def _on_statement(row: _Row) -> bool:
@@ -1383,8 +1415,12 @@ def _in_statement_set(row: _Row, rows: list[_Row], ocf_starts: list[int]) -> boo
 def _cash_rivals(hit: _Row, rows: list[_Row], ocf_starts: list[int]) -> list[_Row]:
     """S37 review: the OTHER readable balance cash rows of the chosen row's own table (same region, no
     breakdown cue), before the operating total that follows the chosen row, reading a different figure. Two
-    such rows in one statement cannot be told apart by position: the cash is withheld, both quoted.
-    """
+    such rows in one statement cannot be told apart by position: the cash is withheld, both quoted. An
+    ``unsure`` row (a label that may be restricted cash, ``_label_restricted``) of that table is a rival too;
+    beside a closing balance, any ``unsure`` row is."""
+    unsure = [r for r in rows if r.kind == "unsure" and r.cue is None and r is not hit]
+    if hit.kind == "closing":
+        return unsure
     if hit.kind != "balance":
         return []
     after = [s for s in ocf_starts if s > hit.start]
@@ -1393,12 +1429,10 @@ def _cash_rivals(hit: _Row, rows: list[_Row], ocf_starts: list[int]) -> list[_Ro
         r
         for r in rows
         if r is not hit
-        and r.kind == "balance"
         and r.cue is None
         and r.region == hit.region
         and r.start < stop
-        and _readable_cash(r)
-        and r.raw != hit.raw
+        and (r in unsure or (r.kind == "balance" and _readable_cash(r) and r.raw != hit.raw))
     ]
 
 
@@ -1435,6 +1469,9 @@ def _choose_cash(
                 if _cash_rivals(hit, rows, ocf_starts):
                     return hit, "ambiguous", False
                 return hit, "heading", True
+        unsure = next((r for r in clean if r.kind == "unsure"), None)
+        if unsure is not None:
+            return unsure, "ambiguous", False  # maybe restricted, maybe the cash: never a guess
         first = next((r for r in clean if r.kind != "closing"), clean[0])
         # a readable row outside every statement set is a figure from the wrong table: never valued
         orphan = any(_readable_cash(r) for r in clean)
@@ -1801,9 +1838,10 @@ def extract_annual_runway(
             f"“{_row_quote(text, r)} …”" for r in [*_cash_rivals(cash, cash_rows, ocf_starts), cash]
         )
         notes.append(
-            "CASH ROW AMBIGUOUS: the balance sheet prints more than one unrestricted cash row with different "
-            f"figures and companyfacts reproduces none of them, so no cash is offered: {quoted}; author the "
-            "cash from the filing"
+            "CASH ROW AMBIGUOUS: the balance sheet prints more than one possible cash row (two with "
+            "different figures, or a row that may be restricted cash: one dash cell before a one-column "
+            f"row cannot be placed) and companyfacts reproduces none of them, so no cash is offered: "
+            f"{quoted}; author the cash from the filing"
         )
     passed_over = [r for r in cash_rows + ocf_rows if r.cue and r is not cash and r is not ocf]
     table_note = (
