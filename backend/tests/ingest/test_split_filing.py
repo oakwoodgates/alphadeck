@@ -3093,3 +3093,32 @@ def test_c_such_shares_reads_only_a_reverse_basis():
     text = "To effect the reverse split on the basis that 1 (one) such share shall become 4 (four) shares of stock."
     x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
     assert not x.has_ratio
+
+
+# The harness replay of 2026-12-05 (the pre-#767 reader against #767's over the dev EDGAR cache) found two REAL filings
+# whose readings #767 moved unintentionally. Each is a full submission cut to the SGML header plus its 6-K and EX-99.x
+# documents (README); the fix reads each as the pre-#767 reader did.
+
+
+def test_b_both_time_zones_of_a_meeting_held_at_a_time_date_the_meeting():
+    """Nano Labs' 6-K of 2025-12-02 (an AGM notice; its 2026 notice, 0001213900-26-109018, reads the same): the AGM
+    "will be held at 10 A.M. on December 30, 2025, Beijing time (9 P.M. on December 29, 2025, U.S. Eastern time) ...
+    Proposal 1: Share Consolidation By ordinary resolution that (i) with effect from a date to be determined by the
+    board". PR #767 dropped only the Beijing date, so the U.S. one became the consolidation's LEGAL date; the
+    notice states none."""
+    x = _read_both("0001213900-25-116950.txt")
+    assert (x.ratio_from, x.ratio_to) == (Decimal(10), Decimal(1))
+    assert x.effective_date is None
+
+
+def test_a_next_trading_day_in_a_warrant_term_moves_no_date():
+    """A 6-K of 2024-11-08 (EX-99.1): "With respect to the Series A Pipe Common Warrant ... issued on September 12,
+    2024 ... provided, however, if the reverse stock split is effective after close of trading on the Nasdaq Capital
+    Market, then the date of the reverse stock split shall be deemed to occur on the next trading day". The phrase
+    is a warrant term, not the object of a trading verb: PR #767 moved the trading date to the legal ones (the
+    filing abstains either way: four ratios). The reading is the pre-#767 one again."""
+    x = _read_both("0001493152-24-044291.txt")
+    assert x.abstain_reason is not None and x.abstain_reason.startswith(
+        "more than one ratio stated"
+    )
+    assert (x.effective_date, x.date_kind) == (date(2024, 9, 12), "trading")
