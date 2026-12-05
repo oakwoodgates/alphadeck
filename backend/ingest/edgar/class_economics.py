@@ -356,18 +356,25 @@ _ZERO_RE = re.compile(
     r"(?:economic|distributions?|dividends?)\b"
     r"|\b(?:do(?:es)?|will) not have any right to receive (?:any )?dividends\b"
     r"|\bnot entitled to (?:receive )?(?:any )?dividends\b(?=[^.]{0,80}\bnot convertible\b)"
-    # no dividend AND no share of the assets on a liquidation, in one sentence (ANIP's class C special stock: "not
-    # entitled to receive dividends or to participate in the distribution of the Company's assets upon liquidation";
-    # AGMH's Class B: "shall not (a) receive the right to any dividend ...; and (b) ... the surplus assets"). A denial
-    # of dividends alone, or one with a condition ("unless", "except") or a turn ("but"), is not a zero. The liquidation
-    # words must stay under the same negative: an affirmative verb between ("and participate equally", "are entitled
-    # to share ratably", "rank pari passu") grants the class economics, so the sentence is no zero.
-    r"|\b(?:not entitled to|shall not)\s+(?:\([a-z]\)\s+)?(?:receive\s+)?(?:the right to\s+)?(?:any\s+)?dividends?\b"
-    r"(?![^.]{0,40}?\b(?:unless|until|except|other than|in excess|prior to|before)\b)"
-    r"(?=(?:(?!\b(?:but|however|whereas|while|although|ratabl\w*|pro rata|pari passu|equally|entitled|"
-    r"shares?|shared|ranks?|ranking|are|is|will|shall|ha(?:s|ve)|do(?:es)?|may)\b"
-    r"|\band\s+(?:participate|receive|share|rank)s?\b)[^.]){0,250}?"
-    r"\b(?:liquidat\w*|winding[- ]up|surplus assets)\b)",
+    # No dividend AND no share on a liquidation, the liquidation right grammatically inside the same denial, in one of
+    # three shapes only. Any other sentence that denies dividends and mentions liquidation leaves the class undecided
+    # (a grant may follow: "; upon liquidation, holders of Class B ... receive the same per share amount").
+    # (a) one negative over a coordinated list (ANIP: "not entitled to receive dividends or to participate in the
+    #     distribution of the Company's assets upon liquidation"; "... dividends or liquidation proceeds")
+    r"|\bnot entitled to\s+(?:receive\s+)?(?:any\s+)?dividends?(?:\s+from\s+the\s+\w+)?,?\s+(?:or|nor)\s+(?:to\s+)?"
+    r"(?:(?:participate|share)\s+in\s+|receive\s+)?(?:the\s+|any\s+)?"
+    r"(?:(?:distributions?|assets|proceeds)\b(?:(?!;|,\s*and\b|\b(?:but|however|whereas|while|although)\b)[^.])"
+    r"{0,120}?\b(?:liquidat\w*|winding[- ]up|dissolution)|liquidat\w*)"
+    # (b) enumerated under one "shall not" (AGMH: "shall not (a) receive the right to any dividend paid by the Company;
+    #     and (b) receive the right to any distribution of the surplus assets")
+    r"|\bshall not\s+\(a\)\s+receive[^.;]{0,80}?\bdividends?\b[^.;]{0,80};\s*(?:and|or)\s+\(b\)\s+receive"
+    r"[^.;]{0,80}?\b(?:surplus assets|liquidat\w*|winding[- ]up)"
+    # (c) a second negative on the liquidation right ("no right to dividends and no right to participate in any
+    #     liquidation", "not entitled to dividends and not entitled to any distribution upon liquidation")
+    r"|\b(?:not entitled to|no right to)\s+(?:receive\s+)?(?:any\s+)?dividends?\b[^.;]{0,40}?\band\s+(?:are\s+|is\s+)?"
+    r"(?:not entitled to|no right to)\s+(?:receive\s+|participate in\s+|share in\s+)?(?:any\s+|the\s+)?"
+    r"(?:(?:distributions?|assets|proceeds)\s+(?:upon|on|in)\s+(?:any\s+|a\s+|the\s+)?)?"
+    r"(?:liquidat\w*|winding[- ]up|dissolution)",
     re.I,
 )
 _DIVIDEND_DENIAL_RE = re.compile(
