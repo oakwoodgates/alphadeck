@@ -805,3 +805,148 @@ def test_the_annual_candidate_on_the_own_held_covers(name, asof, value, flags):
     f = _candidate(name, asof)
     assert f.value == value
     assert f.flags == ["annual-cover", *flags]
+
+
+# --- held shares beside a summed or lettered cover, and beside a companyfacts row (PR #769 review) --------------------
+#
+# CONTRACT (direct inputs, stated): no real instance of these shapes was found in the dev cache (the scan is in the
+# report). Each figure is a statement count with a passage of its own; the shapes are the reviewer's.
+
+_ASOF = date(2025, 12, 31)
+_OUT = "CommonStockSharesOutstanding"
+_ISS = "CommonStockSharesIssued"
+_TSY = "TreasuryStockCommonShares"
+
+
+def _sc(key: str, concept: str, value: float, decimals: int | None = None) -> cs.StatementCount:
+    member = f"us-gaap:CommonClass{key}Member" if key else None
+    shown = f"{value:,.0f}"
+    passage = cs.LocatedPassage(
+        kind="balance-sheet",
+        source_ref="https://example.invalid/contract",
+        anchor=concept,
+        excerpt=f"{concept} {key or 'total'} {shown}",
+    )
+    return cs.StatementCount(key, member, concept, value, shown, decimals, passage)
+
+
+def _counts(out: dict, iss: dict | None = None, held: tuple = ()) -> cs.StatementCounts:
+    return cs.StatementCounts(
+        _ASOF,
+        {k: _sc(k, _OUT, v) for k, v in out.items()},
+        {k: _sc(k, _ISS, v) for k, v in (iss or {}).items()},
+        held=tuple(_sc(k, _TSY, v) for k, v in held),
+    )
+
+
+_ONE = (cs.CoverClass("", "common stock", 100_000_000),)
+_AB = (cs.CoverClass("A", "Class A", 90_000_000), cs.CoverClass("B", "Class B", 10_000_000))
+_WITHHELD = (cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD)
+
+
+@pytest.mark.parametrize(
+    "cover,iss",
+    [
+        (
+            _ONE,
+            None,
+        ),  # the reviewer's shape: one count = A 90M + B 10M, 5M treasury on A, no issued count
+        (_ONE, {"A": 97_000_000, "B": 10_000_000}),  # an issued count that does not show the net
+        (_AB, None),  # the same held count beside a lettered cover
+        (_AB, {"A": 97_000_000, "B": 10_000_000}),
+    ],
+    ids=["summed-no-issued", "summed-issued-off", "lettered-no-issued", "lettered-issued-off"],
+)
+def test_held_shares_on_a_class_inside_the_cover_withhold_the_agreement(cover, iss):
+    """Treasury tagged on Class A, a class the cover's count is made of: the agreeing outstanding figure may include
+    it, and nothing printed shows it does not, so the cover is not confirmed (no value, nothing netted).
+    """
+    counts = _counts({"A": 90_000_000, "B": 10_000_000}, iss, held=(("A", 5_000_000),))
+    check = cs.cross_check(cover, counts)
+    verdict = cs.decide(check, ())
+    assert check.outcome == "unconfirmed"
+    assert verdict.flags == _WITHHELD and verdict.offer is None
+    assert "5,000,000" in verdict.note and "95,000,000" not in verdict.note
+    assert any("5,000,000" in p.excerpt for p in verdict.passages)
+
+
+@pytest.mark.parametrize("cover", [_ONE, _AB], ids=["summed", "lettered"])
+def test_an_issued_count_that_shows_the_net_keeps_the_agreement(cover):
+    """Issued A 95M is outstanding A 90M plus its 5M treasury: the filing itself shows the outstanding figure is net of
+    the held shares, so the agreement stands."""
+    counts = _counts(
+        {"A": 90_000_000, "B": 10_000_000},
+        {"A": 95_000_000, "B": 10_000_000},
+        held=(("A", 5_000_000),),
+    )
+    check = cs.cross_check(cover, counts)
+    assert check.outcome == "agree"
+    assert cs.decide(check, ()).flags == (cs.STATEMENTS_AGREE,)
+
+
+def test_undimensioned_treasury_beside_a_lettered_cover_withholds_the_agreement():
+    """Treasury tagged with no class beside a lettered cover whose classes agree: which class holds it is not said, and
+    nothing shows the agreeing figures are net of it."""
+    counts = _counts({"A": 90_000_000, "B": 10_000_000}, held=(("", 5_000_000),))
+    check = cs.cross_check(_AB, counts)
+    verdict = cs.decide(check, ())
+    assert check.outcome == "unconfirmed" and verdict.flags == _WITHHELD and verdict.offer is None
+    assert "5,000,000" in verdict.note
+
+
+@pytest.mark.parametrize(
+    "iss",
+    [
+        {
+            "A": 90_000_000,
+            "B": 10_000_000,
+        },  # TIGR's shape: each class's issued count equals its outstanding one
+        {
+            "A": 95_000_000,
+            "B": 10_000_000,
+        },  # the issued total is the outstanding total plus the held count
+    ],
+    ids=["issued-equals-outstanding", "issued-shows-net"],
+)
+def test_undimensioned_treasury_keeps_the_agreement_where_the_statements_show_it_outside(iss):
+    """The exemption TIGR's and SRAD's filings rest on, kept only where the statements show it: every class's issued
+    count equals its outstanding count (the held shares are in neither), or the issued total is the outstanding total
+    plus the held shares exactly."""
+    counts = _counts({"A": 90_000_000, "B": 10_000_000}, iss, held=(("", 5_000_000),))
+    check = cs.cross_check(_AB, counts)
+    assert check.outcome == "agree"
+    assert cs.decide(check, ()).flags == (cs.STATEMENTS_AGREE,)
+
+
+def test_tigr_and_srad_keep_their_readings():
+    """The real filings behind the exemption: TIGR's lettered cover beside its undimensioned 10,429,305 treasury stays a
+    disagreement (its cover is above the statements), and SRAD (no held count) still agrees, its wording withholding
+    the value."""
+    assert _run("TIGR")[2].outcome == "disagree"
+    _cover, counts, check, _wording, verdict = _run("SRAD")
+    assert counts.held == () and check.outcome == "agree"
+    assert verdict.flags == (cs.STATEMENTS_AGREE, cs.COVER_INCLUDES_NONOUTSTANDING)
+
+
+@pytest.mark.parametrize("cover_value", [100_000_000, 99_996_203], ids=["exact", "rounded"])
+def test_held_shares_stop_a_companyfacts_agreement(cover_value):
+    """The document tags no outstanding count, only 5M treasury shares; companyfacts' row from the same filing equals
+    the cover (exactly, or as rounded). Before, the row confirmed the cover and dropped the held evidence: the same
+    wrong outcome by another route. Now it is ``own-shares-held``: no value, the row and the held count quoted.
+    """
+    cover = (cs.CoverClass("", "common stock", cover_value),)
+    blind = cs.cross_check(cover, _counts({}, held=(("", 5_000_000),)))
+    assert blind.outcome == "unconfirmed" and blind.evidence
+    row = cs.CompanyfactsRow(
+        "us-gaap:CommonStockSharesOutstanding", 100_000_000, "0000000000-26-000001"
+    )
+    # without the held count the row confirms the cover (exactly, or as rounded)
+    assert cs.by_companyfacts(cs.cross_check(cover, _counts({})), row).outcome == "agree"
+    checked = cs.by_companyfacts(blind, row)
+    verdict = cs.decide(checked, ())
+    assert checked.outcome == "unconfirmed" and checked.companyfacts == row
+    assert verdict.flags == _WITHHELD and verdict.offer is None
+    assert "0000000000-26-000001" in verdict.note and "5,000,000" in verdict.note
+    # a contradicting row still disagrees
+    off = cs.CompanyfactsRow(row.concept, 120_000_000, row.accession)
+    assert cs.by_companyfacts(blind, off).outcome == "disagree"
