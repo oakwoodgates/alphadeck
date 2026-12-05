@@ -49,7 +49,13 @@ def _user(db: psycopg.Connection) -> uuid.UUID:
 
 
 def _flag(db: psycopg.Connection, uid, sid, **over) -> uuid.UUID:
-    row = {"origin": "user", "user_id": uid, "security_id": sid, "value_type": "shares_outstanding", **over}
+    row = {
+        "origin": "user",
+        "user_id": uid,
+        "security_id": sid,
+        "value_type": "shares_outstanding",
+        **over,
+    }
     cols = ", ".join(row)
     marks = ", ".join(["%s"] * len(row))
     with db.cursor() as cur:

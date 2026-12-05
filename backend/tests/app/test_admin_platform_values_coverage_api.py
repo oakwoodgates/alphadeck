@@ -287,6 +287,35 @@ def test_one_row_per_company_on_a_live_card_with_each_state(world, db):
     assert (by["VER"]["cards"], by["PEND"]["cards"], by["NOV"]["cards"]) == (2, 2, 1)
 
 
+def test_an_audit_finding_counts_apart_from_the_users_flags(world, db):
+    """``open_findings`` (0228) counts the share-count audit's open findings per value; ``open_flags`` stays the
+    users' own."""
+    _scene(world, db)
+    by = {i["ticker"]: i for i in _body(world)["items"]}
+    fil = uuid.UUID(by["FIL"]["security_id"])
+    user_flags.raise_audit_finding(
+        db,
+        steward_user_id=world["users"]["s"],
+        security_id=fil,
+        value_type="shares_outstanding",
+        note="Audit: [key ab] stale-18m: old",
+    )
+    db.commit()
+    got = _body(world)
+    by = {i["ticker"]: i for i in got["items"]}
+    assert (by["FIL"]["shares"]["open_flags"], by["FIL"]["shares"]["open_findings"]) == (2, 1)
+    assert by["FIL"]["cash_burn"]["open_findings"] == 0
+    assert got["totals"]["shares_outstanding"]["open_findings"] == 1
+    assert got["totals"]["shares_outstanding"]["open_flags"] == 1
+    assert "Audit:" not in _body_text(world)
+
+
+def _body_text(world) -> str:
+    r = world["s"].get(COVERAGE)
+    assert r.status_code == 200, r.text
+    return r.text
+
+
 def test_the_header_totals_count_every_company_whatever_the_filter_and_page(world, db):
     _scene(world, db)
     want = {
@@ -299,6 +328,7 @@ def test_the_header_totals_count_every_company_whatever_the_filter_and_page(worl
             "verified": 1,
             "pending": 1,
             "open_flags": 1,
+            "open_findings": 0,
         },
         "cash_burn": {
             "no_value": 6,
@@ -307,6 +337,7 @@ def test_the_header_totals_count_every_company_whatever_the_filter_and_page(worl
             "verified": 0,
             "pending": 0,
             "open_flags": 1,
+            "open_findings": 0,
         },
     }
     assert _body(world)["totals"] == want

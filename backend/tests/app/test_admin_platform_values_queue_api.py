@@ -468,7 +468,12 @@ def test_a_closed_or_withdrawn_flag_waits_for_nothing(world, db):
         "items": [],
         "total": 0,
         "pen_only_total": 0,
-        "section_counts": {"user_flags": 0, "cash_burn": 0, "shares_outstanding": 0},
+        "section_counts": {
+            "user_flags": 0,
+            "audit_findings": 0,
+            "cash_burn": 0,
+            "shares_outstanding": 0,
+        },
         "flag_counts": {"cash_burn": [], "shares_outstanding": []},
     }
 
@@ -505,7 +510,7 @@ def test_the_statement_count_is_the_same_with_0_and_25_flags(world, db, monkeypa
 
 # --- sections and flags (the split Shared facts card) -------------------------------------------------------------
 
-SECTIONS = ("all", "user_flags", "cash_burn", "shares_outstanding")
+SECTIONS = ("all", "user_flags", "audit_findings", "cash_burn", "shares_outstanding")
 
 
 def _tickers(world, **params) -> list[str]:
@@ -524,7 +529,12 @@ def test_the_scene_counts_sections_and_flags_without_the_pen(world, db):
     _scene(world, db)
     got = _body(world)
     # PEN (shares) is pen-only: not counted. Shares waits: OLD1, BOTH, BIG, NEW1, ZERO; cash waits: BOTH
-    assert got["section_counts"] == {"user_flags": 0, "cash_burn": 1, "shares_outstanding": 5}
+    assert got["section_counts"] == {
+        "user_flags": 0,
+        "audit_findings": 0,
+        "cash_burn": 1,
+        "shares_outstanding": 5,
+    }
     assert got["flag_counts"] == {
         "cash_burn": [{"flag": "dual-class", "count": 1}, {"flag": "newer-filing", "count": 1}],
         "shares_outstanding": [{"flag": "dual-class", "count": 5}],
@@ -638,7 +648,12 @@ def _flag_scene(world, db) -> None:
 def test_flag_counts_count_each_flag_and_newer_filing(world, db):
     _flag_scene(world, db)
     got = _body(world)
-    assert got["section_counts"] == {"user_flags": 2, "cash_burn": 2, "shares_outstanding": 3}
+    assert got["section_counts"] == {
+        "user_flags": 2,
+        "audit_findings": 0,
+        "cash_burn": 2,
+        "shares_outstanding": 3,
+    }
     assert got["flag_counts"] == {
         "cash_burn": [{"flag": "ytd-raw", "count": 2}, {"flag": "newer-filing", "count": 1}],
         # PENCO's annual-cover is left out (pen-only); ties by count are sorted by flag
@@ -691,7 +706,12 @@ def test_a_flag_narrows_items_total_and_pen_total(world, db, params, want, total
     assert [i["ticker"] for i in got["items"]] == want
     assert (got["total"], got["pen_only_total"]) == (total, pen_only_total)
     # whatever was asked, the counts are those of the whole queue
-    assert got["section_counts"] == {"user_flags": 2, "cash_burn": 2, "shares_outstanding": 3}
+    assert got["section_counts"] == {
+        "user_flags": 2,
+        "audit_findings": 0,
+        "cash_burn": 2,
+        "shares_outstanding": 3,
+    }
 
 
 def test_a_flag_never_matches_user_flags_only_companies(world, db):
@@ -703,6 +723,60 @@ def test_a_flag_never_matches_user_flags_only_companies(world, db):
     assert "ONLYFLAG" in _tickers(world, section="user_flags")
     assert "ONLYFLAG" not in _tickers(world, flag="annual-cover")
     assert _body(world)["section_counts"]["user_flags"] == 3
+
+
+def _audit_finding(db, sid, note: str = "Audit: [key ab] stale-18m: old"):
+    """An audit finding (``origin='audit'``, 0228) raised under the steward, as ``--apply`` raises it."""
+    row = user_flags.raise_audit_finding(
+        db,
+        steward_user_id=_user_id(db, "s"),
+        security_id=sid,
+        value_type="shares_outstanding",
+        note=note,
+    ).flag
+    db.commit()
+    return row
+
+
+def test_an_audit_finding_waits_in_its_own_section_never_in_user_flags(world, db):
+    ids = _scene(world, db)
+    only = _company(db, "ONLYAUDIT")
+    _card(world, db, "a", [(only, "Fuel")])
+    finding = _audit_finding(db, only)
+    _audit_finding(db, ids["BIG"])  # beside a waiting candidate
+    _user_flag(db, "b", ids["BIG"])
+    got = _body(world)
+    assert (
+        got["total"] == 7
+    )  # the company with only a finding waits: the Admin tab's owed count includes it
+    by = {i["ticker"]: i for i in got["items"]}
+    row = by["ONLYAUDIT"]
+    assert (row["open_flags"], row["open_findings"], row["shares"], row["cash_burn"]) == (
+        0,
+        1,
+        None,
+        None,
+    )
+    assert datetime.fromisoformat(row["waiting_since"]) == finding["opened_at"]
+    assert (by["BIG"]["open_flags"], by["BIG"]["open_findings"]) == (1, 1)
+    assert got["section_counts"]["user_flags"] == 1
+    assert got["section_counts"]["audit_findings"] == 2
+    assert _tickers(world, section="user_flags") == ["BIG"]
+    audit = _body(world, section="audit_findings")
+    assert sorted(i["ticker"] for i in audit["items"]) == ["BIG", "ONLYAUDIT"]
+    assert audit["total"] == 2
+    only_row = next(i for i in audit["items"] if i["ticker"] == "ONLYAUDIT")
+    assert datetime.fromisoformat(only_row["waiting_since"]) == finding["opened_at"]
+    text = world["s"].get(QUEUE).text
+    for word in ("Audit:", "s@q.test", str(finding["id"])):
+        assert word not in text, word  # a number only, never whose or what note
+
+
+def test_flag_with_the_audit_findings_section_is_a_clean_422(world, db):
+    r = world["s"].get(QUEUE, params={"section": "audit_findings", "flag": "annual-cover"})
+    assert r.status_code == 422, r.text
+    assert [d["loc"] for d in r.json()["detail"]] == [["query", "flag"]]
+    assert world["s"].get(QUEUE, params={"section": "audit_findings"}).status_code == 200
 
 
 def test_flag_with_the_user_flags_section_is_a_clean_422(world, db):
@@ -748,6 +822,7 @@ def test_the_statement_count_does_not_depend_on_section_or_flag(world, db, monke
     assert base > 0
     for params in (
         {"section": "user_flags"},
+        {"section": "audit_findings"},
         {"section": "cash_burn"},
         {"section": "shares_outstanding", "flag": "annual-cover"},
         {"section": "all", "flag": "newer-filing", "pen": "only", "limit": 1, "offset": 1},

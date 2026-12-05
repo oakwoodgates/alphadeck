@@ -6877,7 +6877,7 @@
           "admin"
         ],
         "summary": "List Queue",
-        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``), with an open user flag (``open_flags``, a number only; W5c), or with a\nshare count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays\nshown; it waits for a newer count), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always\nlast; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;\nomitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait\nfirst, ``ticker`` / ``name`` asc with blanks last). ``pen``: ``after`` (default) lists the pen-only companies\nafter the rest, ``only`` lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every\ncompany, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on\ntwo sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.\n``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a\nnewer filing waits beside the value shown; ``past-age-limit`` = the share count shown is past the age limit);\nnot with ``user_flags``. ``offset`` / ``limit`` cut the page\n(``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and\nflag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a\npen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.\nRead-only.",
+        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``), with an open flag from a user (``open_flags``, a number only; W5c), with\nan open share-count audit finding (``open_findings``, a number only; 0228), or with a\nshare count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays\nshown; it waits for a newer count), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always\nlast; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;\nomitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait\nfirst, ``ticker`` / ``name`` asc with blanks last). ``pen``: ``after`` (default) lists the pen-only companies\nafter the rest, ``only`` lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every\ncompany, or only those waiting on ``user_flags``, ``audit_findings``, ``cash_burn`` or ``shares_outstanding``; a\ncompany waiting on\ntwo sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.\n``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a\nnewer filing waits beside the value shown; ``past-age-limit`` = the share count shown is past the age limit);\nnot with ``user_flags`` or ``audit_findings``. ``offset`` / ``limit`` cut the page\n(``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and\nflag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a\npen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags`` or\n``section=audit_findings``. Read-only.",
         "operationId": "list_queue_admin_platform_values_queue_get",
         "parameters": [
           {
@@ -6927,6 +6927,7 @@
               "enum": [
                 "all",
                 "user_flags",
+                "audit_findings",
                 "cash_burn",
                 "shares_outstanding"
               ],
@@ -7155,7 +7156,7 @@
           "admin"
         ],
         "summary": "Close Flag",
-        "description": "CLOSE a user's open flag, stamped with your email. ``fixed``: name the approve or correct that fixed it\n(``decision_id``: this company's, this value's, not undone; checked under the company write lock, so an undo\ncannot slip in between); ``kept``: the value stands, and ``note`` (required) tells the user why. The user reads\nthe outcome and the note on their own flag; no Slack message. Undo with ``POST .../flags/{id}/reopen``.\nAnswers the company's new state. **404** unknown flag; **409** already closed (or withdrawn), a decision that\nis not a standing approve or correct of this company's value, or the company is busy; **422** ``kept`` with a\nblank note or a decision, ``fixed`` with no decision, a note over 2,000 characters.",
+        "description": "CLOSE an open flag from a user, or an open audit finding, stamped with your email. ``fixed``: name the\napprove or correct that fixed it (``decision_id``: this company's, this value's, not undone; checked under the\ncompany write lock, so an undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says\nwhy. On a user's flag the user reads the outcome and the note; on an audit finding the note is for the record,\nand the next audit lists it with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``.\nAnswers the company's new state. **404** unknown flag; **409** already closed (or withdrawn), a decision that\nis not a standing approve or correct of this company's value, or the company is busy; **422** ``kept`` with a\nblank note or a decision, ``fixed`` with no decision, a note over 2,000 characters.",
         "operationId": "close_flag_admin_platform_values_flags__flag_id__close_post",
         "parameters": [
           {
@@ -7209,7 +7210,7 @@
           "admin"
         ],
         "summary": "Reopen Flag",
-        "description": "REOPEN a flag you closed (the close's inverse, decision B3 (a)): a NEW open flag naming it, with the same\nuser, value, note and what was current, stamped with your email; the closed one stays in the history as it\nwas. No body. No Slack message; the user's allowance is untouched. Answers the company's new state. **404**\nunknown flag; **409** the flag is open, already reopened, withdrawn by its user, or the user has a newer open\nflag on the value.",
+        "description": "REOPEN a flag or an audit finding you closed (the close's inverse, decision B3 (a)): a NEW open row naming\nit, with the same raiser, origin, value, note and what was current, stamped with your email; the closed one stays\nin the history as it was. No body. No Slack message; the user's allowance is untouched. Answers the company's\nnew state. **404** unknown flag; **409** the flag is open, already reopened, withdrawn by its user, or a newer\nopen flag (or finding) of the same raiser is on the value.",
         "operationId": "reopen_flag_admin_platform_values_flags__flag_id__reopen_post",
         "parameters": [
           {
@@ -7253,7 +7254,7 @@
           "admin"
         ],
         "summary": "Get Company Values",
-        "description": "The company's share count and cash/burn: each value's state, every stored version (with ``set_aside``),\nthe newest candidates and decisions, the pin, and its users' flags (``flags``: every open one, and the page of\nclosed ones that ``flags_offset`` (0-100,000) / ``flags_limit`` (1-100, default 20) cut, newest closed first).\n**404** unknown company; **422** a parameter out of bounds. Read-only.",
+        "description": "The company's share count and cash/burn: each value's state, every stored version (with ``set_aside``),\nthe newest candidates and decisions, the pin, its users' flags (``flags``: every open one, and the page of\nclosed ones that ``flags_offset`` (0-100,000) / ``flags_limit`` (1-100, default 20) cut, newest closed first)\nand its share-count audit findings (``findings``, paged the same way by ``findings_offset`` /\n``findings_limit``). **404** unknown company; **422** a parameter out of bounds. Read-only.",
         "operationId": "get_company_values_admin_platform_values__security_id__get",
         "parameters": [
           {
@@ -7288,6 +7289,30 @@
               "minimum": 1,
               "default": 20,
               "title": "Flags Limit"
+            }
+          },
+          {
+            "name": "findings_offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Findings Offset"
+            }
+          },
+          {
+            "name": "findings_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Findings Limit"
             }
           }
         ],
@@ -26220,6 +26245,9 @@
           },
           "flags": {
             "$ref": "#/components/schemas/PlatformUserFlagsOut"
+          },
+          "findings": {
+            "$ref": "#/components/schemas/PlatformUserFlagsOut"
           }
         },
         "type": "object",
@@ -26229,7 +26257,7 @@
           "cash_burn"
         ],
         "title": "CompanyValuesOut",
-        "description": "A company's two platform values (the steward's company page). ``attempts``: the company's newest\nbackground-extraction attempts (at most 10, newest first; W4d), whoever ran them. ``flags``: its users' flags\n(W5c)."
+        "description": "A company's two platform values (the steward's company page). ``attempts``: the company's newest\nbackground-extraction attempts (at most 10, newest first; W4d), whoever ran them. ``flags``: its users' flags\n(W5c). ``findings``: its share-count audit findings (0228), each paged on its own."
       },
       "ConnectionListOut": {
         "properties": {
@@ -47982,11 +48010,16 @@
             "type": "integer",
             "title": "Open Flags",
             "default": 0
+          },
+          "open_findings": {
+            "type": "integer",
+            "title": "Open Findings",
+            "default": 0
           }
         },
         "type": "object",
         "title": "PlatformCoverageStateCountsOut",
-        "description": "Companies per state for one value type. The four states add up to the companies counted; ``pending`` (a\nnewer candidate beside the value shown) and ``open_flags`` (at least one open user flag on the value) each\ncount companies already counted in a state."
+        "description": "Companies per state for one value type. The four states add up to the companies counted; ``pending`` (a\nnewer candidate beside the value shown), ``open_flags`` (at least one open flag from a user on the value) and\n``open_findings`` (at least one open audit finding on it) each count companies already counted in a state."
       },
       "PlatformCoverageTotalsOut": {
         "properties": {
@@ -48087,6 +48120,11 @@
             "type": "integer",
             "title": "Open Flags",
             "default": 0
+          },
+          "open_findings": {
+            "type": "integer",
+            "title": "Open Findings",
+            "default": 0
           }
         },
         "type": "object",
@@ -48094,7 +48132,7 @@
           "state"
         ],
         "title": "PlatformCoverageValueOut",
-        "description": "One value of a Fact Coverage row. ``state`` is the ``ValueState`` (``no_value`` with its ``reason``,\n``from_filing``, ``awaiting_steward``, ``verified``); ``pending`` a newer candidate waits beside the value\nshown; ``pinned`` the steward reviews every future filing value by hand. With a value shown: ``ratifier``\n(``machine`` / ``carried`` / ``steward``), ``ratified_by`` who set it (``auto``, ``operator`` or the steward's\nemail), ``valid_from`` its date and ``age_days`` its age on the read's market date. ``open_flags`` counts the\nopen user flags on this value (a number only, never whose or what note)."
+        "description": "One value of a Fact Coverage row. ``state`` is the ``ValueState`` (``no_value`` with its ``reason``,\n``from_filing``, ``awaiting_steward``, ``verified``); ``pending`` a newer candidate waits beside the value\nshown; ``pinned`` the steward reviews every future filing value by hand. With a value shown: ``ratifier``\n(``machine`` / ``carried`` / ``steward``), ``ratified_by`` who set it (``auto``, ``operator`` or the steward's\nemail), ``valid_from`` its date and ``age_days`` its age on the read's market date. ``open_flags`` counts the\nopen flags from users on this value and ``open_findings`` its open audit findings (numbers only, never whose or\nwhat note)."
       },
       "PlatformDecisionOut": {
         "properties": {
@@ -48681,6 +48719,11 @@
             "title": "Open Flags",
             "default": 0
           },
+          "open_findings": {
+            "type": "integer",
+            "title": "Open Findings",
+            "default": 0
+          },
           "aged_shares": {
             "anyOf": [
               {
@@ -48698,7 +48741,7 @@
           "waiting_since"
         ],
         "title": "PlatformQueueItemOut",
-        "description": "One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every\nworkspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``\nthe oldest of its waiting candidates, its open user flags and its aged share count; ``shares`` / ``cash_burn`` the\ncandidate that waits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number\nonly, never whose or what note); ``aged_shares`` its share count shown past the age limit (steward W3, flag\n``past-age-limit``), None otherwise. A company with only open user flags or only an aged share count has both\nvalues None."
+        "description": "One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every\nworkspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``\nthe oldest of its waiting candidates, its open flags from users, its open audit findings and its aged share\ncount; ``shares`` / ``cash_burn`` the candidate that waits (None = none for that value); ``open_flags`` how many\nopen flags from users it has (W5c; a number only, never whose or what note); ``open_findings`` how many open\nshare-count audit findings (0228; a number only); ``aged_shares`` its share count shown past the age limit\n(steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged\nshare count, has both values None."
       },
       "PlatformQueueOut": {
         "properties": {
@@ -48737,6 +48780,11 @@
             "title": "User Flags",
             "default": 0
           },
+          "audit_findings": {
+            "type": "integer",
+            "title": "Audit Findings",
+            "default": 0
+          },
           "cash_burn": {
             "type": "integer",
             "title": "Cash Burn",
@@ -48750,7 +48798,7 @@
         },
         "type": "object",
         "title": "PlatformQueueSectionCountsOut",
-        "description": "Companies waiting per section (a company waiting on two sections counts in both)."
+        "description": "Companies waiting per section (a company waiting on two sections counts in both): ``user_flags`` with an\nopen flag from a user, ``audit_findings`` with an open audit finding."
       },
       "PlatformQueueValueOut": {
         "properties": {
@@ -48805,6 +48853,15 @@
             "type": "string",
             "format": "uuid",
             "title": "Id"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "user",
+              "audit"
+            ],
+            "title": "Origin",
+            "default": "user"
           },
           "value_type": {
             "type": "string",
@@ -48986,7 +49043,7 @@
           "current_when_flagged"
         ],
         "title": "PlatformUserFlagOut",
-        "description": "One user's flag on a value of this company, as the steward reads it (W5c). Steward routes only: it names\nthe user (``user_email``, decision B4 (a)).\n\n- ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, plain text as stored;\n  ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).\n- ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,\n  the stored version, ``set_aside`` if an undo has since set it aside), ``awaiting`` (``seen_candidate``, the\n  candidate that was awaiting the steward) or ``none`` (no value yet). None of the two when the row is gone.\n- ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);\n  ``reopened_as`` the row that later reopened THIS one.\n- Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),\n  ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note to the user, plain\n  text). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that\n  decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer\n  stands).\n- ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can)."
+        "description": "One flag on a value of this company, as the steward reads it (W5c): a user's flag or an audit finding\n(``origin``, 0228). Steward routes only: it names the raiser (``user_email``, decision B4 (a); on an audit\nfinding, the steward who ran the audit).\n\n- ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user\n  reads).\n- ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,\n  plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).\n- ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,\n  the stored version, ``set_aside`` if an undo has since set it aside), ``awaiting`` (``seen_candidate``, the\n  candidate that was awaiting the steward) or ``none`` (no value yet). None of the two when the row is gone.\n- ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);\n  ``reopened_as`` the row that later reopened THIS one.\n- Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),\n  ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note, plain text: to the\n  user on a user's flag, for the record on an audit finding). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that\n  decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer\n  stands).\n- ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can)."
       },
       "PlatformUserFlagsOut": {
         "properties": {
@@ -49022,7 +49079,7 @@
         },
         "type": "object",
         "title": "PlatformUserFlagsOut",
-        "description": "The company's users' flags: every ``open`` one (oldest first) and one page of ``closed`` ones (newest closed\nfirst, ``closed_offset`` / ``closed_limit``); ``closed_total`` counts every closed one, so an old closed flag\n(and its Reopen) stays reachable by paging."
+        "description": "The company's flags of one origin (its users' flags, or its audit findings): every ``open`` one (oldest\nfirst) and one page of ``closed`` ones (newest closed first, ``closed_offset`` / ``closed_limit``);\n``closed_total`` counts every closed one of that origin, so an old closed flag (and its Reopen) stays reachable\nby paging."
       },
       "PlatformValueOut": {
         "properties": {
