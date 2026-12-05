@@ -44,7 +44,7 @@ import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, TypeVar
 from uuid import UUID
@@ -385,18 +385,16 @@ def _cited_accession(source_ref: str) -> str | None:
 
 def _on_or_before_filing(d: date, accepted: datetime) -> bool:
     """Is ``d`` on or before the filing's own day? The filing's day is the ET date of its acceptance, or, for an
-    acceptance after 17:30 ET or on a weekend, the next SEC business day (Regulation S-T 13(a)(2): such a filing is
-    deemed filed then, and a reader stamps that date; one federal holiday between is allowed,
-    ``ingest.edgar.acceptance._rolls_to``)."""
-    from ingest.edgar.acceptance import EDGAR_TZ, FILING_DATE_ROLL, _rolls_to
+    acceptance between 17:30 and 22:00 ET (EDGAR's close), the next SEC business day (Regulation S-T 13(a)(2): such
+    a filing is deemed filed then, and a reader stamps that date; one federal holiday between is allowed,
+    ``ingest.edgar.acceptance._rolls_to``). An instant after 22:00 ET is no real acceptance but the end-of-day bound
+    stored when only the filing date is known (``filing_date_bound``): its ET date IS the filing date.
+    """
+    from ingest.edgar.acceptance import EDGAR_CLOSES, EDGAR_TZ, FILING_DATE_ROLL, _rolls_to
 
     et = accepted.astimezone(EDGAR_TZ)
-    day, rolled = et.date(), et.time() >= FILING_DATE_ROLL
-    while (
-        day.weekday() >= 5
-    ):  # a weekend acceptance is the Friday evening's: it rolls to the next weekday
-        day, rolled = day - timedelta(days=1), True
-    return d <= day or (rolled and _rolls_to(day, d))
+    rolled = FILING_DATE_ROLL <= et.time() <= EDGAR_CLOSES
+    return d <= et.date() or (rolled and _rolls_to(et.date(), d))
 
 
 def _read_by(
