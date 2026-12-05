@@ -35,10 +35,13 @@ and who writes it: [PLATFORM_VALUES](PLATFORM_VALUES.md). How the cover is read:
   wrong is the worst outcome, and a default weight of 1 was how voting-only stock got summed.
 - **AUTO needs two readings to agree**: every class weighted 0 or 1 by the words, the weighted count within
   `cover_eps_tolerance` of the company's own EPS share base, and that base telling the weighting apart from every
-  other choice of whole classes. A fraction or any conversion always waits for the steward.
+  other choice of whole classes. A fraction or any conversion always waits for the steward. A zero that rests on a
+  denial of dividends or liquidation rights alone is offered with its sentence, never applied by the machine; only a
+  statement that the class has no economic rights applies, and a carve-out anywhere in the denial's sentence leaves
+  the class undecided.
 - **The flags**, beside `dual-class` or `multi-value-cover`: `class-economics-unread` (a class no sentence decides) and
   `class-economics-conflict` (two readings disagree), both with no value; `class-weighted` (a fraction or ratio
-  applied); `class-zero-by-denial` (a class weighted 0 only because a sentence denies it both dividends and
+  applied); `class-zero-by-denial` (a class weighted 0 only because a sentence denies it dividends or
   liquidation rights: offered with the sentence quoted, never applied by the machine).
 - **A class tagged at zero is dropped** from an inline cover, on either class axis (`inline_xbrl.read_cover`: the
   us-gaap `StatementClassOfStockAxis` or IFRS's `ClassesOfShareCapitalAxis`; SLMT's 0 Class A beside its Class B).
