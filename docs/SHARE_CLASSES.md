@@ -4,8 +4,7 @@ A company's share count is the classes that share in the listed company's earnin
 and float. The machine applies this rule when it reads a multi-class cover; the steward enters the count when the
 filing's words leave a class undecided; a plain user sees the result as the share count on any company. Read this
 before you change how a class is weighted, `ingest/edgar/class_economics.py` or its flags. Where the count is stored
-and who writes it: [PLATFORM_VALUES](PLATFORM_VALUES.md). How the cover is read: [EXTRACTOR](EXTRACTOR.md) "Share
-classes".
+and who writes it: [PLATFORM_VALUES](PLATFORM_VALUES.md). How the cover is read: [EXTRACTOR](EXTRACTOR.md) "Shares on the periodic path".
 
 ## Code
 

@@ -2,7 +2,7 @@
 
 The rule for every fix: a reading the code cannot be sure of becomes NO VALUE with a flag and the candidate
 rows quoted, never a picked number; every figure keeps its located passage
-(docs/EXTRACTOR.md, "The annual-statements runway path").
+(docs/EXTRACTOR_ANNUAL.md, "The annual-statements runway path").
 
 - Note references printed with no space after the comma (CNCK "4,11,25") are references, never a figure.
 - companyfacts is FRESHER only when its period ends after the report date (NXE's 2023 tag).

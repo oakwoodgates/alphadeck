@@ -4,7 +4,7 @@ A 20-F or 40-F cover often states ISSUED shares, treasury included, under the wo
 issued capital (the equity note's "Movement in outstanding shares" nets 3,778,222 A and 3,201,374 B of treasury), BULL's
 Class A cover is its issued count (the balance sheet nets 1,124,485 treasury), TOYO's includes 1,046,957 unvested
 restricted shares. The financial statements are the second source rule zero asks for: a cover count is confirmed only
-when they agree (``docs/EXTRACTOR.md``, "The annual-cover path").
+when they agree (``docs/EXTRACTOR_ANNUAL.md``, "The annual-cover path").
 
 WHERE THE STATEMENT FIGURES COME FROM: the annual document's own inline XBRL, already fetched for the cover. The
 statements tag the outstanding and issued counts at the period end (``us-gaap:CommonStockSharesOutstanding``,
