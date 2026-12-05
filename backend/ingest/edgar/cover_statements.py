@@ -54,7 +54,8 @@ which MATH, MOLN and HCM tag under outstanding-looking concepts). They never con
 
 ``by_companyfacts`` gives companyfacts' row the printed-precision allowance a document figure gets, read from the
 row's trailing zeros (TECK's 488,500,000); a rounded match flags ``statements-agree-rounded``, never the
-confirmation.
+confirmation, and only within ``CF_ROUNDED_MAX_GAP`` (0.1%) of the cover: an exact round row (500,000,000) is not
+rounding at the hundred million, and a wider gap is a disagreement.
 
 THE COVER'S OWN WORDS (``cover_wording``): "inclusive of ... treasury" (SRAD), "including ... held by the registrant
 and its consolidated subsidiaries" (ASND), "including ... unvested restricted shares" (TOYO), "includes ... held in
@@ -776,7 +777,13 @@ def by_companyfacts(check: CrossCheck, row: CompanyfactsRow | None) -> CrossChec
         return check
     figure = sum(p.cover.value for p in check.pairs)
     unit = companyfacts_precision(row.value)
-    rounded = unit if figure != row.value and _rounds_to(figure, row.value, unit) else None
+    rounded = (
+        unit
+        if figure != row.value
+        and _rounds_to(figure, row.value, unit)
+        and abs(figure - row.value) <= CF_ROUNDED_MAX_GAP * row.value
+        else None
+    )
     outcome: Outcome = "agree" if figure == row.value or rounded else "disagree"
     return CrossCheck(
         outcome,
@@ -787,6 +794,14 @@ def by_companyfacts(check: CrossCheck, row: CompanyfactsRow | None) -> CrossChec
         extra=check.extra,
         rounded=rounded,
     )
+
+
+# A rounded companyfacts match is also bounded in size (PR #767 review): the trailing zeros of an EXACT round figure
+# (500,000,000) read as rounding at the hundred million, which let a cover 9% away "agree, rounded". A row rounded
+# to the thousand, the hundred thousand or the million (TECK's 488,500,000 is 0.005% from its cover; a million on any
+# count of 500 million or more is within it) sits within 0.1% of the true count; a gap wider than that is a
+# disagreement whatever the zeros suggest. Proposed for the operator's sign-off (docs/EXTRACTOR_ANNUAL.md).
+CF_ROUNDED_MAX_GAP = 0.001
 
 
 def companyfacts_precision(value: float) -> float:

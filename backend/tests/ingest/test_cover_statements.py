@@ -762,6 +762,23 @@ def test_a_rounded_companyfacts_row_agrees_only_as_rounded():
     assert cs.companyfacts_precision(488_476_203) == 1
 
 
+@pytest.mark.parametrize("value", [500_000_000, 490_000_000, 489_000_000])
+def test_a_round_companyfacts_row_far_from_the_cover_is_a_disagreement(value):
+    """CONTRACT (direct inputs, stated: TECK's real cover beside invented companyfacts rows): the trailing zeros of an
+    exact round row read as its precision, so 500,000,000 looked rounded at the hundred million and TECK's 488,476,203
+    (2.4% below it) "agreed, rounded". A rounded match is now also within 0.1% of the cover
+    (``CF_ROUNDED_MAX_GAP``): these rows disagree, and no value is offered; TECK's real row still agrees as rounded.
+    """
+    _cover, _counts, check, _verdict = _own("TECK")
+    row = cs.CompanyfactsRow("ifrs-full:NumberOfSharesOutstanding", value, "0000886986-26-000004")
+    checked = cs.by_companyfacts(check, row)
+    assert checked.outcome == "disagree" and checked.rounded is None
+    verdict = cs.decide(checked, ())
+    assert verdict.flags == (cs.STATEMENTS_DISAGREE,) and verdict.offer is None
+    real = cs.CompanyfactsRow(row.concept, 488_500_000, row.accession)
+    assert cs.by_companyfacts(check, real).rounded == 100_000
+
+
 @pytest.mark.parametrize(
     "name,asof,value,flags",
     [
