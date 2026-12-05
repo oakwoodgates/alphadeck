@@ -212,6 +212,87 @@ def test_a_fix_changing_the_ads_reading_never_inherits_the_candidates_filing(db,
     assert (v["filing_accession"], v["filing_accepted"]) == (None, None)
 
 
+def _basis_rows(db, sid: UUID, known_at) -> list:
+    return [r["count_basis_date"] for r in _public(db, sid, known_at)]
+
+
+def test_a_basis_only_fix_on_a_count_on_file_counts_from_its_own_save(db, tmp_path):
+    """Invariant #1, 0229: the approved count counts from its filing. A later Fix that keeps the count and date and
+    sets only the share basis states something that filing never did: even with the filing in the cache (whose
+    cover still matches the count and date), it takes no acceptance and counts from its own save. A view before
+    that save still reads the approved version, basis unset; at it, the Fix."""
+    cache = fx.build(tmp_path, "CEG")
+    sid = _company(db)
+    cid = _extract(db, sid, cache)
+    steward.approve(db, cid, by=STEWARD, cache_dir=cache)
+    steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": SHARES, "count_basis_date": AS_OF},
+        source_ref=CEG.url,
+        event_date=AS_OF,
+        by=STEWARD,
+        cache_dir=cache,
+    )
+    first, fix = _versions(db, sid)
+    assert (first["filing_accession"], first["filing_accepted"]) == (CEG.accession, ACCEPTED)
+    assert (fix["filing_accession"], fix["filing_accepted"]) == (None, None)
+    assert fix["count_basis_date"] == AS_OF
+    assert _basis_rows(db, sid, ACCEPTED) == [None]
+    assert _basis_rows(db, sid, fix["recorded_at"] - timedelta(seconds=1)) == [None]
+    assert _basis_rows(db, sid, fix["recorded_at"]) == [AS_OF]
+
+
+def test_a_ratio_only_fix_on_a_count_on_file_counts_from_its_own_save(db, tmp_path):
+    """The same rule for the ADS fields (the hole predates 0229): the cache's filing matches the count and date,
+    but not the new ratio, so the Fix counts from its save."""
+    cache = fx.build(tmp_path, "CEG")
+    sid = _company(db)
+    cid = _extract(db, sid, cache)
+    steward.approve(db, cid, by=STEWARD, cache_dir=cache)
+    steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {
+            "shares": SHARES,
+            "ads_ratio": 2,
+            "ads_ratio_status": "known",
+            "ads_ratio_read_on": date(2026, 11, 9),
+        },
+        source_ref=CEG.url,
+        event_date=AS_OF,
+        by=STEWARD,
+        cache_dir=cache,
+    )
+    _first, fix = _versions(db, sid)
+    assert (fix["filing_accession"], fix["filing_accepted"]) == (None, None)
+    rows = _public(db, sid, fix["recorded_at"] - timedelta(seconds=1))
+    assert [r["ads_ratio"] for r in rows] == [None]
+    assert [r["ads_ratio"] for r in _public(db, sid, fix["recorded_at"])] == [2]
+
+
+def test_a_first_write_with_a_basis_keeps_the_filings_acceptance(db, tmp_path):
+    """No version of this count and date is on file: the Fix is the first statement of it, and the cited filing's
+    cover states the count on the date, so it counts from that filing as before."""
+    cache = fx.build(tmp_path, "CEG")
+    sid = _company(db)
+    steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": SHARES, "count_basis_date": AS_OF},
+        source_ref=CEG.url,
+        event_date=AS_OF,
+        by=STEWARD,
+        cache_dir=cache,
+    )
+    (v,) = _versions(db, sid)
+    assert (v["filing_accession"], v["filing_accepted"]) == (CEG.accession, ACCEPTED)
+    _visible_from(db, sid, ACCEPTED)
+
+
 def test_a_fix_with_another_count_counts_from_the_save(db, tmp_path):
     """A derived count no filing states (here the cover less 8,504 shares) never inherits the candidate's filing and
     finds none on file: it counts from when it was saved, never earlier."""

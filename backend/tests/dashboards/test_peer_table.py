@@ -267,6 +267,29 @@ def test_a_split_between_the_count_and_the_close_puts_the_count_on_the_closes_sc
     )
 
 
+def test_a_filing_after_a_split_with_its_basis_unsettled_is_its_own_gap():
+    """0229: a domestic count (no ADS fields) dated before the split, filed after it, with no basis set: which
+    basis it is on is not settled, so the cap is withheld under ``basis_unsettled`` (never ``ads_unread``, whose
+    words name an ADR), the reason in the note. Setting the basis prices it."""
+    reverse = ListedSplit(date(2026, 2, 20), date(2026, 3, 1), 16, 1, "confirmed")
+    fact = {
+        **shares_fact(160_000_000, valid_from=date(2026, 1, 10)),
+        "filing_accepted": datetime(2026, 3, 20, 21, 0, tzinfo=timezone.utc),  # a test instant
+    }
+    close = (date(2026, 10, 28), 20.0)
+    c = cap_cell(CompanyReads(close=close, shares=fact, splits=(reverse,)))
+    assert (c.value, c.gap) == (None, "basis_unsettled")
+    assert c.note is not None and "basis" in c.note
+    settled = {
+        **fact,
+        "count_basis_date": date(2026, 1, 10),
+    }  # stated on its own (pre-split) day's basis
+    assert (
+        cap_cell(CompanyReads(close=close, shares=settled, splits=(reverse,))).value
+        == 200_000_000.0
+    )
+
+
 def test_a_zero_count_or_close_is_not_a_cap():
     c = cap_cell(CompanyReads(close=CLOSE, shares=shares_fact(0)))
     assert (c.gap, c.value, c.tier) == ("no_cap", None, None) and c.note

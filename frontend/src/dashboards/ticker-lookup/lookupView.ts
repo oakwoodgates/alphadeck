@@ -107,6 +107,7 @@ export const CAP_GAP_WORDS: Record<string, string> = {
   no_price: "awaiting price",
   no_shares: NO_SHARED_SHARES,
   ads_unread: "ADS ratio not read",
+  basis_unsettled: "share basis not settled",
   no_cap: "share count or close not positive",
 };
 

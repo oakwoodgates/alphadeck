@@ -364,8 +364,9 @@ def event_cap(
     is put back to the price AS TRADED that session (divided by ``scale_after`` from that session through the view's
     day) before ``cap_cell`` puts the share count on the same footing with the splits between the count's own date
     and the close's: both sides on one basis, never an adjusted price times a pre-split count. ``gap`` names why a
-    cap cannot be pinned (``no_price`` | ``no_shares`` | ``ads_unread`` | ``no_cap``); ``source`` is kept only when a
-    cap came out, and a refused filing-cover count's reason only when none did."""
+    cap cannot be pinned (``no_price`` | ``no_shares`` | ``ads_unread`` | ``basis_unsettled`` | ``no_cap``); ``source``
+    is kept only when a cap came out, and a refused filing-cover count's reason only when none did.
+    """
     i = (
         bisect_left(bars, arm_date, key=lambda b: b.d) - 1
     )  # the last bar strictly before the arm date

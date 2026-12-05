@@ -503,6 +503,7 @@ export function capWords(r: TrackRowOut): { text: string; title: string } {
       no_price: "no close before the arm date",
       no_shares: "no share count public before the arm date",
       ads_unread: "an ADR whose ordinary-shares-per-ADS ratio is unread",
+      basis_unsettled: "a split falls between this count's date and its filing; which basis the count is on has not been settled",
       no_cap: "a share count or close that is not positive",
     };
     const refused = cap.gap === "no_shares" && cap.note ? ` ${sentence(cap.note)}` : "";

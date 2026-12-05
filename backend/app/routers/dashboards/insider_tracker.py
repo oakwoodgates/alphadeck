@@ -138,7 +138,7 @@ class InsiderTrackerSinceOut(_Wire):
 class InsiderTrackerCapOut(_Wire):
     """The approximate market cap at the as-of (the Peer Table's rule) and its tier (``nano`` | ``micro`` | ``small`` |
     ``mid`` | ``large``, a filter dimension only). ``gap`` says why it is blank (``flagged`` | ``no_price`` |
-    ``no_shares`` | ``ads_unread`` | ``no_cap``)."""
+    ``no_shares`` | ``ads_unread`` | ``basis_unsettled`` | ``no_cap``)."""
 
     value: float | None
     tier: str | None
