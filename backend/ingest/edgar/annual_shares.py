@@ -3,7 +3,7 @@
 A basket name with NO 10-K/10-Q (a foreign private issuer) gets an honest, current shares-outstanding
 count — and therefore a market cap — from the cover of its latest annual foreign filing (20-F or 40-F),
 at tier FLAG, carrying its located cover passage and its age. Roughly a fifth of a real basket was dark
-this way. The rules below are canon in ``docs/EXTRACTOR.md`` ("The annual-cover path"); the
+this way. The rules below are canon in ``docs/EXTRACTOR_ANNUAL.md`` ("The annual-cover path"); the
 dated measurement that established them is PR #221, and the values are pinned in
 ``tests/ingest/test_annual_shares.py`` + its fixtures — the tests are the oracle, not a prose doc.
 
@@ -53,6 +53,7 @@ from ingest.edgar.extract import (
     CLASS_ECONOMICS_CONFLICT,
     CLASS_ECONOMICS_UNREAD,
     CLASS_WEIGHTED,
+    CLASS_ZERO_BY_DENIAL,
     COVER_AFTER_FILING,
     _doc_url,
     companyfacts_url,
@@ -178,6 +179,53 @@ def ads_reading_at(
     if m is None:
         return None
     return _detect_ads_ratio(annual_text, m.start(), has_f6_filing, cfg, at)
+
+
+def ads_reading_in(
+    text: str, at: date, *, cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG
+) -> AdsReading:
+    """The ADS reading a document states in its OWN text for a count dated ``at``, with no cover block and no F-6
+    evidence (``_detect_ads_ratio`` over the whole text): a 6-K's statement of its ratio ("each ADS represents 600
+    ordinary shares"). Status ``None`` when the text states no ratio."""
+    return _detect_ads_ratio(text, 0, False, cfg, at)
+
+
+# --- the share basis a cover count is stated on (migration 0229, ``domain.ads.count_scale``) ----------------------
+#
+# A filing made after a split often states a count DATED before the split already on the post-split basis (SMX's
+# 20-F cover: "On December 31, 2025, the issuer had 1,795,943 Ordinary Shares … (post-4.8828125:1 reverse stock
+# split effective February 17, 2026)"). The extractor sets ``count_basis_date`` only when the count's own located
+# cover passage says post-split AND names the split's date; post-split wording with no readable date is flagged
+# ``count-basis-unread`` and sets nothing (the cap then stays withheld until the steward settles it).
+COUNT_BASIS_UNREAD = "count-basis-unread"
+_POST_SPLIT_RE = re.compile(
+    r"\bpost[-\s]+(?:[\d.,]+\s*(?::|-?\s*for\s*-?|to)\s*[\d.,]+\s+)?(?:(?:reverse|forward)\s+)?"
+    r"(?:(?:stock|share)\s+)?split\b",
+    re.I,
+)
+# how far past the post-split words the split's date may sit, cut at the parenthesis or the sentence's end
+_BASIS_DATE_SPAN = 120
+_BASIS_STOP_RE = re.compile(r"\)|\.\s+[A-Z]")
+
+
+def count_basis(passage: str, count_date: date, filed: date) -> tuple[date | None, str | None]:
+    """(``count_basis_date``, flag) from a count's own cover passage: the split date the post-split words name, when
+    it is after ``count_date`` and on or before ``filed``; ``(None, COUNT_BASIS_UNREAD)`` for post-split words with
+    no such date; ``(None, None)`` for no post-split words, or a split on or before the count's date (the count is
+    already on its own date's basis). Pure."""
+    m = _POST_SPLIT_RE.search(passage)
+    if m is None:
+        return None, None
+    tail = passage[m.end() : m.end() + _BASIS_DATE_SPAN]
+    stop = _BASIS_STOP_RE.search(tail)
+    if stop is not None:
+        tail = tail[: stop.start()]
+    d = cd.first_date(tail)
+    if d is None or d > filed:
+        return None, COUNT_BASIS_UNREAD
+    if d <= count_date:
+        return None, None
+    return d, None
 
 
 def _unread(why: str, hits, evidence=None) -> AdsReading:
@@ -540,7 +588,10 @@ def _economics(
         return w, [CLASS_ECONOMICS_CONFLICT]
     if w.unresolved:
         return w, [CLASS_ECONOMICS_UNREAD]
-    return w, [CLASS_WEIGHTED] if w.ratio else []
+    return w, [
+        *([CLASS_WEIGHTED] if w.ratio else []),
+        *([CLASS_ZERO_BY_DENIAL] if w.zero_by_denial else []),
+    ]
 
 
 @dataclass(frozen=True)
@@ -656,10 +707,13 @@ def _statements_check(
         if raw is not None
         else cs.StatementCounts(at, {}, {})
     )
-    check = cs.by_companyfacts(
-        cs.cross_check(cover, counts),
-        cs.companyfacts_outstanding(companyfacts, at, accession),
-    )
+    crossed = cs.cross_check(cover, counts)
+    if left_out:
+        # a class the weighing leaves out is still the cover's: the statements counting it is not a class missing
+        # from the cover (AGMH's Class B, weighted 0 by its Item 10 words)
+        kept = {c.key for c in left_out}
+        crossed = replace(crossed, extra=tuple(s for s in crossed.extra if s.key not in kept))
+    check = cs.by_companyfacts(crossed, cs.companyfacts_outstanding(companyfacts, at, accession))
     end = _COVER_END_RE.search(segment)
     verdict = cs.decide(check, cs.cover_wording(segment[: end.start()] if end else segment))
     if at != report_date:
@@ -1038,6 +1092,29 @@ def extract_annual_shares(
         note += " No ADS/ADR evidence on the cover — the count prices 1:1 against the listed line."
     ads_int, ads_exact = ads.storage(reading.ratio)
     ads_exact_f = None if ads_exact is None else float(ads_exact)
+    # 0229: the ratio was read from THIS filing, on its filing date (``domain.ads.ads_divisor``: a live split after it
+    # and on or before a later count's date withholds the ratio on that count)
+    ads_read_on = filed if ads_status == "known" else None
+
+    # 0229: the share basis the COVER's own count is stated on — only when the cover's count is the one offered
+    basis: date | None = None
+    if winner == "cover" and (statements is None or statements.verdict.offer == "cover"):
+        own = segment[
+            (newest.start if newest is not None else 0) : nums[-1].end() + _EXCERPT_TAIL_CHARS
+        ]
+        basis, basis_flag = count_basis(own, asof, filed or today)
+        if basis_flag is not None:
+            flags.append(basis_flag)
+            note += (
+                " The cover says the count is stated after a split but names no readable split date, so the "
+                "share basis it is on is UNREAD: while a split falls between the count's date and the filing, "
+                "the market cap is withheld until the steward sets it."
+            )
+        elif basis is not None:
+            note += (
+                f" The cover states this count on the post-split basis of {basis.isoformat()} (after the count's "
+                "date): the market cap scales it from that day, never applying that split twice."
+            )
 
     # the located passage — REQUIRED evidence (no passage -> no fact, enforced by the fail-closed
     # returns above): a bit before the instruction, through the LAST matched count + a tail, so the
@@ -1102,6 +1179,8 @@ def extract_annual_shares(
             ads_ratio_status=ads_status,
             ads_shares_per_ads=ads_exact_f,
             ads_ratio_changes_on=reading.changes_on,
+            ads_ratio_read_on=ads_read_on,
+            count_basis_date=basis,
         )
     ]
 
@@ -1236,8 +1315,16 @@ def with_interim(
             ads_at = ads_reading_at(
                 annual_text, reading.period_end, has_f6_filing=has_f6_filing, cfg=cfg
             )
+            # 0229: the ratio the 6-K's own text states, if any; one that differs from the 20-F's makes it unread
+            ads_own = ads_reading_in(reading.text, reading.period_end, cfg=cfg)
             newer = i6.interim_fact(
-                annual, reading, annual_text=annual_text, today=today, cfg=cfg, ads_at=ads_at
+                annual,
+                reading,
+                annual_text=annual_text,
+                today=today,
+                cfg=cfg,
+                ads_at=ads_at,
+                ads_own=ads_own,
             )
     except (
         Exception
@@ -1255,4 +1342,12 @@ def _interim_failure(exc: BaseException) -> str:
     return f"read failed ({type(exc).__name__})"
 
 
-__all__ = ["ads_reading_at", "extract_annual_shares", "annual_shares_for_security", "with_interim"]
+__all__ = [
+    "COUNT_BASIS_UNREAD",
+    "ads_reading_at",
+    "ads_reading_in",
+    "annual_shares_for_security",
+    "count_basis",
+    "extract_annual_shares",
+    "with_interim",
+]

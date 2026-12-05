@@ -8,7 +8,7 @@ candidates recorded (``fixtures/sec_extractor/annual/audit-2026-11-16/README.md`
 recorded and what is filler). Every fixture reproduces, under the extractor before this change, the exact stored
 candidate; the docstrings name it.
 
-The rules (docs/EXTRACTOR.md, "The annual-statements runway path"): a deposits or investments row is
+The rules (docs/EXTRACTOR_ANNUAL.md, "The annual-statements runway path"): a deposits or investments row is
 added ONLY from the balance-sheet statement the cash row is on, in the same year column, as its own line; anything
 else is seen, quoted and NOT counted (``investments-unconfirmed``). Cash is a closing balance, never a flow line.
 The year column comes from the table's own header. An explicit presentation-currency statement settles the
@@ -69,8 +69,9 @@ def _run(
     return f
 
 
-def _ocf(f, span: int = 364) -> float:
-    """The operating cash flow the quarterly burn was normalized from."""
+def _ocf(f, span: int = 365) -> float:
+    """The operating cash flow the quarterly burn was normalized from (a companyfacts-matched year counts both
+    ends: 365 days, S37)."""
     return -f.quarterly_burn_usd / _Q * span
 
 

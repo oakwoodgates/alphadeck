@@ -160,9 +160,67 @@ def cited_publication(
     return accession, at if at is not None else filing_date_bound(filed)
 
 
-# The two bases ``publication_bases`` names: a companyfacts cover row, the cited filing's own inline cover
+def cited_text_publication(
+    cache_dir: Path | None,
+    cik: str | int | None,
+    source_ref: str | None,
+    shares: float,
+    as_of: date,
+) -> tuple[str | None, datetime | None]:
+    """S40's third basis: ``(accession, acceptance)`` of the CITED annual filing when its own printed cover states this
+    count on this date, else ``(None, None)``. For the 20-F and 40-F covers no inline XBRL dates (BTQ, BMM and AEC's
+    40-Fs carry none; DRUG's cover context is undefined). Read from the EDGAR cache ON DISK only, never a request.
+
+    The cited document (``forms/<accession>/<document>``) is cleaned and its cover segment cut exactly as the annual
+    reader cuts it (``annual_shares``: after the SEC cover instruction, ``annual_cover_segment_chars`` long). The
+    segment must print exactly ``shares`` as one count, and ``cover_dates.date_cover`` must pair that count with
+    exactly ``as_of`` (a printed date, or "the date of this report" resolved to the filing date). An undated count, an
+    ambiguous sentence or a sum of printed counts matches nothing: the save time stands (late, never early). The
+    citation, the listing and the acceptance follow ``cited_publication``: the company's own filing (its CIK, when
+    known), listed in its cached submissions index with a filing date the cover is not dated after, accepted at the
+    trusted listed time or the cached header (``resolve_listed_filing``), else the END of the filing date in ET.
+    """
+    from domain.config import DEFAULT_EXTRACTOR_CONFIG  # local: as ``cited_publication``'s imports
+    from ingest.edgar import annual_shares as ann
+    from ingest.edgar import cover_dates
+    from ingest.edgar.acceptance import parse_filing_date
+    from ingest.edgar.converts import clean_filing_text
+    from ingest.edgar.extract import cover_after_filing
+
+    cited = cited_filing(source_ref)
+    if cache_dir is None or cited is None:
+        return None, None
+    ref_cik, accession, document = cited
+    if cik and int(cik) != ref_cik:
+        return None, None  # another company's filing never dates this company's count
+    listings = cached_listings(cache_dir, ref_cik)
+    listing = listings.get(accession)
+    filed = parse_filing_date(listing[0]) if listing is not None else None
+    if filed is None or cover_after_filing(as_of, filed):
+        return None, None
+    try:
+        raw = (Path(cache_dir) / "forms" / accession / document).read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except OSError:
+        return None, None
+    text = clean_filing_text(raw)
+    m = ann._COVER_INSTRUCTION_RE.search(text) or ann._COVER_INSTRUCTION_ALT_RE.search(text)
+    if m is None:
+        return None, None
+    segment = text[m.end() : m.end() + DEFAULT_EXTRACTOR_CONFIG.annual_cover_segment_chars]
+    dating = cover_dates.date_cover(segment, filed)
+    if not any(r.asof == as_of and float(shares) in r.values for r in dating.readings):
+        return None, None
+    at = resolve_listed_filing(listings, accession, filed, cache_dir).at
+    return accession, at if at is not None else filing_date_bound(filed)
+
+
+# The three bases ``publication_bases`` names: a companyfacts cover row, the cited filing's own inline cover, the
+# cited annual filing's own printed cover
 BASIS_COMPANYFACTS = "companyfacts"
 BASIS_CITED_COVER = "cited-cover"
+BASIS_CITED_TEXT = "cited-text"
 
 
 def publication_bases(
@@ -193,6 +251,9 @@ def publication_bases(
     accn, at = cited_publication(cache_dir, cik, cited, shares, as_of)
     if accn is not None and at is not None:
         found.append((at, accn, BASIS_CITED_COVER))
+    accn, at = cited_text_publication(cache_dir, cik, cited, shares, as_of)
+    if accn is not None and at is not None:
+        found.append((at, accn, BASIS_CITED_TEXT))
     return found
 
 
@@ -204,14 +265,16 @@ def shares_publication(
     cited: str | None = None,
 ) -> tuple[str | None, datetime | None]:
     """When a share count became public, from the EDGAR cache ON DISK (never a request — the Workbench's get-data
-    and background extraction just warmed it): the EARLIER of two bases, each a filing that states exactly this
-    count on this date (so each is never early, and so is the earlier):
+    and background extraction just warmed it): the EARLIEST of three bases, each a filing that states exactly this
+    count on this date (so each is never early, and so is the earliest):
 
     - **A** — ``count_publication``: the earliest filing whose companyfacts cover row carries it;
     - **B** — ``cited_publication``: the cited filing (``cited``, the value's ``source_ref``), when its own
-      inline cover states it.
+      inline cover states it;
+    - **C** — ``cited_text_publication``: the cited annual filing, when its own printed cover prints it beside
+      exactly this date (a 20-F or 40-F with no usable inline cover, S40).
 
-    ``(None, None)`` when neither holds (nothing cached, a derived count, another date): the version then counts
+    ``(None, None)`` when none holds (nothing cached, a derived count, another date): the version then counts
     from when it was written (``db.public_clock``, late and never early)."""
     found = publication_bases(cache_dir, cik, shares, as_of, cited)
     if not found:
@@ -235,6 +298,8 @@ def ingest_shares_outstanding(
     ads_ratio_status: str | None = None,
     ads_shares_per_ads: Decimal | float | None = None,
     ads_ratio_changes_on: date | None = None,
+    ads_ratio_read_on: date | None = None,
+    count_basis_date: date | None = None,
     tenant_id: UUID = DEFAULT_TENANT_ID,
     recorded_at=None,
     filing_accession: str | None = None,
@@ -259,6 +324,10 @@ def ingest_shares_outstanding(
     in 0025's integer ``ads_ratio`` too (``domain.ads.storage``). A caller passes it either way: ``ads_ratio`` (any
     number, a fraction allowed) or ``ads_shares_per_ads``; both given must agree. ``ads_ratio_changes_on`` = the
     date of a stated ratio change after the count's date, or of the ADR termination (``domain.ads``).
+
+    Migration 0229: ``ads_ratio_read_on`` = the filing date of the filing that stated the ratio, and
+    ``count_basis_date`` = the day whose share basis the count is stated on (``domain.ads.count_scale``). None/None
+    keeps every reader's rule as before.
     """
     # platform data (V2, domain.scopes): the data tenant only, refused before any write
     require_write_tenant("fact_shares_outstanding", tenant_id)
@@ -285,6 +354,8 @@ def ingest_shares_outstanding(
         "ads_ratio_status": ads_ratio_status,
         "ads_shares_per_ads": exact,
         "ads_ratio_changes_on": ads_ratio_changes_on,
+        "ads_ratio_read_on": ads_ratio_read_on,
+        "count_basis_date": count_basis_date,
         "valid_from": event_date,
         "filing_accession": filing_accession,
         "filing_accepted": filing_accepted,

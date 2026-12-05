@@ -1,0 +1,177 @@
+eshold. A summary of the significant radiometric results is presented in Table 3. The strongest intercept of the program was returned from hole TF-26-30,
+
+[… trimmed …]
+
+nd at depth. A complete list of significant gold results is presented in Table 3. The 2025 drill program also produced positive lithium results from the 
+
+[… trimmed …]
+
+he International Accounting Standards Board. 74 Amounts are expressed in Canadian dollars unless otherwise stated. This MD&A contains forward-looking sta
+
+[… trimmed …]
+
+March 31, 2026, unless otherwise indicated. All figures are expressed in Canadian dollars, unless otherwise noted. During the year ended March 31, 2026 (
+
+[… trimmed …]
+
+tements in this Annual Report, unless otherwise stated, are presented in accordance with IFRS. ITEM 19. EXHIBITS Exhibit No. Description Registrant ’ s F
+
+[… trimmed …]
+
+REMOST CLEAN ENERGY LTD. Consolidated Financial Statements (Expressed in Canadian Dollars) For the years ended March 31, 2026, 2025 and 2024 Corporate Head Office 250 – 750 West Pender Street Vancouver, BC V6C 2T7 F-1 FOREMOST CLEAN ENERGY LTD. Expressed in Canadian Dollars) March 31, 2026, 2025 and 2024 INDEX Page Reports of independen
+
+[… trimmed …]
+
+lidated financial statements. We believe that our audit provides a reasonable basis for our opinion. /s/ MNP LLP Chartered Professional Accountants We served as the Company’s auditor from 2023 to 2024. Vancouver, Canada June 28, 2024 MNP LLP 1.877.688.8408 T: 604.685.8408 F: 604.685.8594 Suite 2400 – 609 Granville Street, PO Box 10203 LCD Pacific Centre F-5 FOREMOST CLEAN ENERGY LTD. Consolidated Statements of Financial Position As at March 31, (Expressed in Canadian Dollars) 2026 2025 ASSETS Current Cash $ 6,342,205 $ 5,005,346 Receivables 526,765 231,857 Prepaid expenses 225,425 123,337 7,094,395 5,360,540 Non-Current Prepaid expenses and mineral deposits 54,994 151,981 Promissory notes receivable (Note 6) 276,304 520,000 Marketable securities (Note 5) 1,262,376 - Investment in associate (Note 4) - 383,733 Exploration and evaluation assets (Note 7) 30,653,428 21,324,785 Total Assets $ 39,341,497 $ 27,741,039 LIABILITIES AND SHAREHOLDERS' EQUITY Current Accounts payable and accrued liabilities (Notes 8 and 11) $ 1,180,515 $ 306,118 Term loans payable (Note 9) - 521,368 Flow-through premium liability (Notes 10 and 16) 1,605,690 1,791,526 Deferred gain on spin-out transaction (Note 17) - 477,000 Derivative liability (Note 10) 1,052,094 152,765 Total Liabilities 3,838,299 3,248,777 Shareholders' Equity Capital stock (Note 10) 62,825,096 45,666,733 Reserves (Note 10) 3,294,831 3,280,933 Deficit ( 30,616,729 ) ( 24,455,404 ) Total Shareholders ’ Equity 35,503,198 24,492,262 Total Liabilities and Shareholders ’ Equity $ 39,341,497 $ 27,741,039 Nature of operations and going concern (Note 1) Subsequent events (Note 19) Approved and authorized on behalf of the Board on June 29, 2026: (Signed) “ Jason Barnard ” (Signed) “ Andrew Lyons ” Jason Barnard, Director Andrew Lyons, Director The accompanying notes are an integral part of these consolidated financial statements. F-6 FOREMOST CLEAN ENERGY LTD. Consolidated Statements of Loss and Comprehensive Loss For the years ended March 31, (Expressed in Canadian Dollars, except for share amounts) 2026 2025 2024 EXPENSES Consulting (Note 11) $ 241,875 $ 160,341 $ 120,801 Investor relations and marketing 4,162,507 1,440,910 851,614 Management and director fees (Note 11) 1,172,760 808,550 754,542 Office, insurance and miscellaneous 336,423 306,323 267,690 Professional fees 1,389,328 1,926,012 1,178,691 Share-based payments (Notes 10 and 11) 1,237,739 872,879 910,700 Transfer agent, listing and filing fees 296,746 276,316 344,226 Trav
+
+[… trimmed …]
+
+Consolidated Statements of Changes in Shareholders’ Equity (Expressed in Canadian Dollars) Number of Shares Capital Stock Subscriptions received in advan
+
+[… trimmed …]
+
+ - - Share-based payments - - - 1,237,739 - 1,237,739 Transfer of cancelled/forfeited options - - - ( 736,783 ) 736,783 - Loss for the year - - - - ( 6,898,108 ) ( 6,898,108 ) Balance, March 31, 2026 16,280,580 62,825,096 $ - $ 3,294,831 $ ( 30,616,729 ) $ 35,503,198 The accompanying notes are an integral part of these consolidated financial statements. F-8 FOREMOST CLEAN ENERGY LTD. Consolidated Statements of Cash Flows March 31, (Expressed in Canadian Dollars) 2026 2025 2024 CASH FLOWS FROM OPERATING ACTIVITIES Loss and comprehensive loss for the year $ ( 6,898,108 ) $ ( 3,615,375 ) $ ( 4,472,170 ) Item not affecting cash: Share-based payments 1,237,739 872,879 910,700 Interest expense 14,993 96,768 128,033 Other income ( 28,536 ) - - Change in fair value of derivatives 899,329 ( 498,534 ) ( 166,651 ) Recovery of flow-through premium liability ( 1,791,526 ) ( 120,902 ) ( 8,477 ) Finance income on sublease - - ( 1,314 ) Gain on forgiveness of debt - ( 106,624 ) ( 10,000 ) Equity loss on investment in associate 26,690 105,760 - Gain on long-term investment - - ( 671 ) Gain on spin-out transaction ( 477,000 ) ( 1,914,814 ) - Gain on investment in associate ( 905,333 ) - - Gain on option settlement ( 8,159 ) - - Impairment of exploration and evaluation assets 127,153 - - Changes in non-cash working capital items: Receivables ( 294,908 ) ( 85,648 ) ( 13,694 ) Prepaid expenses and deposits ( 96,015 ) 223,478 ( 278,859 ) Accounts payable and accrued liabilities 600,467 1,262,618 148,339 Loan repayments - - ( 30,000 ) Net cash used in operating activities ( 7,593,214 ) ( 3,780,394 ) ( 3,794,764 ) CASH FLOWS FROM INVESTING ACTIVITIES Exploration and evaluation acquisition costs ( 225,000 ) ( 249,957 ) ( 198,829 ) Exploration and evaluation expenditures ( 8,560,291 ) ( 1,967,017 ) ( 2,382,193 ) Exploration and evaluation recoveries - 200,000 200,000 Promissory note interest received 27,085 - - Cash held by spun out subsidiary - ( 656,450 ) - Receipt of sublease payments - - 32,851 Sale proceeds from investment - - 3,571 Net cash used in investing activities ( 8,758,206 ) ( 2,673,424 ) ( 2,344,600 ) CASH FLOWS FROM FINANCING ACTIVITIES Shares issued for cash financings 13,343,071 11,850,379 7,047,668 Share issue costs ( 1,021,189 ) ( 675,557 ) ( 480,415 ) Exercise of options 308,108 - 131,400 Exercise of warrants 5,589,650 - - Short-term loan repaid ( 509,931 ) ( 600,000 ) ( 102,711 ) Short-term loan interest repaid ( 21,430 ) ( 113,920 ) ( 102,090 ) Subscription received in advance - - 105,000 Repayment of lease obligations - - ( 35,813 ) Net cash provided by financing activities 17,688,279 10,460,902 6,563,039 Change in cash for the year 1,336,859 4,007,084 423,675 Cash, beginning of year 5,005,346 998,262 574,587 Cash, end of year $ 6,342,205 $ 5,005,346 $ 998,262 Cash paid for interest and taxes $ 21,430 $ 113,920 $ 102,090 SUPPLEMENTAL DISCLOSURES WITH RESPECT TO CASH FLOWS (Note 15) The accompanying notes are an integral part of these consolidated financial statements. F-9 FOREMOST CLEAN ENERGY LTD. Notes to the Consolidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 1. NATURE OF OPERATIONS AND GOING CONCERN Foremost Clean Energ
+
+[… trimmed …]
+
+Board (“IASB”). These consolidated financial statements are presented in Canadian dollars, which is also the Company’s functional currency. b) Basis of m
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 2. BASIS OF PRESENTATION (Continued) c) Principles of consolid
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 3. MATERIAL ACCOUNTING POLICY INFORMATION (Continued) Use of e
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 3. MATERIAL ACCOUNTING POLICY INFORMATION (Continued) Use of e
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 3. MATERIAL ACCOUNTING POLICY INFORMATION (Continued) Financia
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 3. MATERIAL ACCOUNTING POLICY INFORMATION (Continued) Governme
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 3. MATERIAL ACCOUNTING POLICY INFORMATION (Continued) Provisio
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 3. MATERIAL ACCOUNTING POLICY INFORMATION (Continued) Income t
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 3. MATERIAL ACCOUNTING POLICY INFORMATION (Continued) Valuatio
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 4. INVESTMENT IN ASSOCIATE On January 31, 2025, as a result of the spin-out (Note 17 ) the Company received 5,152,557 shares of Rio Grande, a publicly traded company, representing a 19.95 % interest in Rio Grande, at a fair value of $ 489,493 . At March 31, 2025, 5,152,557 shares represented a 19.95 % interest in Rio Grande. As a result of the share ownership in conjunction with other factors (including a common CEO and director) it was determined that the Company exercised significant influence over Rio Grande and accounted for its investment in Rio Grande using the equity method. Summary statement of financial position of Rio Grande as at March 31, 2025: As at March 31, 2025 Cash $ 531,375 Other current assets 14,935 Long-term exploration assets 3,189,002 Short-term accounts payable and accrued liabilities ( 717,444 ) Royalty payable ( 367,784 ) Long-term tax penalty payable ( 207,350 ) Long-term notes payable ( 1,197,450 ) Long term derivative liability ( 5,647 ) Net assets $ 1,239,637 Summary statement of loss and comprehensive loss of Rio Grande for: For the period from April 1, 2025 to June 17, 2025 For the period from February 1, 2025 to March 31, 2025 Loss from operations $ ( 220,302 ) $ ( 530,140 ) Net loss and comprehensive loss $ ( 220,302 ) $ ( 530,140 ) At June 17, 2025, the Company owned 5,152,557 shares representing a 12.12 % interest ( March 31, 2025 – 19.95 % interest) in Rio Grande. As a result of a dilution, the share ownership in conjunction with other factors, it was determined that the Company no longer exercises significant influence over Rio Grande and derecognized the investment in associate resulting in a gain on investment in marketable securities of $ 1,497,878 , calculated as the difference between the fair market value of the shares held at the time of derecognition, based on the quoted market price of $ 1,854,921 , and the total of the carrying value of the investment in associate immediately prior to derecognition of ($ 357,043 ). Investment in associate Balance as at March 31, 2024 $ - Value of shares received on spinout (Note 17) 489,493 Equity share of loss ( 105,760 ) Balance as at March 31, 2025 383,733 Equity share of loss through June 17, 2025 ( 26,690 ) Derecognition of investment to profit and loss due to loss of significant influence ( 357,043 ) Balance as at March 31, 2026 $ - F- 19 FOREMOST CLEAN ENERGY LTD. Notes to the Consolidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 5. MARKETABLE SECURITIES On March 31, 2026, Rio Grande had 44,899,037 outstanding shares, of which 5,152,557 shares were held by the Company, represented a 11.48 % interest ( March 31, 2025 – 19.95 % interest). Due to the reduction in share ownership and resulting significant influence, the shares were revalued and reclassified as marketable securities. Common shares Total Rio Grande Resources Ltd As of March 31, 2024 and 2025 - $ - Reclassification – June 17, 2025 5,152,557 1,854,921* Change in fair value of marketable securities - ( 592,545 ) As of March 31, 2026 5,152,557 $ 1,262,376* * determined based on the quoted market price. As at March 31, 2026, the Company presented its investments in Rio Grande as non-current assets as it is management’s intention to hold these securities for at least 12 months. 6. PROMISSORY NOTES RECEIVABLE On November 5, 2024, as a condition of the completion of the Rio Grande Arrangement (Note 17 ), a $ 520,000 promissory note was issued by Rio Grande to the Company, which is due for repayment by Rio Grande on or before November 5, 2027 ( “Rio Grande Promissiory Note”). The promissory note is a related party receivable as a result of having a common director and bears interest of 8.95 % per annum, starting four months from January 31, 2025. The full amount of the Rio Grande Promissory Note must be settled by Rio Grande using 15 % of its funds from its first and, as necessary, subsequent financing(s) following completion of the Arrangement. The promissory note is unsecured. In accordance with the arrangement, $ 240,000 from Rio Grande’s completed financing was applied to the outstanding amount during the year ended March 31, 2026. During the year ended March 31, 2026, the Company accrued interest income of $ 23,389 and collected principal payments of $ 42,150 and interest payments of $ 27,085 . As at March 31, 2026, the outstanding balance is $ 276,304 . F- 20 FOREMOST CLEAN ENERGY LTD. Notes to the Consolidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 7. EXPLORATION AND EVALUATION ASSETS During the year ended March 31, 2026, the following expenditures were incurred on the exploration and evaluation properties of the Company: Manitoba Lithium-Gold Properties Quebec Lithium Property Athabasca Properties Total Acquisition costs Balance, March 31, 2025 $ 2,917,160 $ 127,153 $ 6,716,449 $ 9,760,762 Cash 225,000 - - 225,000 Shares 225,000 - - 225,000 Others 615 - - 615 Impairment - ( 127,153 ) - ( 127,153 ) Balance, March 31, 2026 3,367,775 - 6,716,449 10,084,224 Exploration costs Balance, March 31, 2025 11,168,336 - 395,687 11,564,023 Assay 307,061 - 147,598 454,659 Drilling 683,459 - 1,751,055 2,434,514 Field work 559,443 - 2,390,854 2,950,297 Geological, consulting, and other 324,700 - 892,029 1,216,729 Survey - - 1,948,982 1,948,982 Balance, March 31, 2026 13,042,999 - 7,526,205 20,569,204 Total Balance – March 31, 2026 $ 16,410,774 $ - $ 14,242,654 $ 30,653,428 F- 21 FOREMOST CLEAN ENERGY LTD. Notes to the Consolidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 7. EXPLORATION AND EVALUATION ASSETS (Continued) During the year ended March 31, 2025, the following expenditures were incurred on the exploration and evaluation properties of the Company: New Mexico Gold Property Manitoba Lithium-Gold Properties Quebec Lithium Property Athabasca Properties Total Acquisition costs Balance, March 31, 2024 $ 1,338,793 $ 2,616,392 $ 127,153 $ - $ 4,082,338 Cash 99,189 150,768 - - 249,957 Shares - 150,000 - 6,716,449 6,866,449 Spin-out ( 1,437,982 ) - - - ( 1,437,982 ) Balance, March 31, 2025 - 2,917,160 127,153 6,716,449 9,760,762 Exploration costs Balance, March 31, 2024 419,233 10,592,842 - - 11,012,075 Assay - 55,945 - - 55,945 Drilling - 42,950 - 97,308 140,258 Geological, consulting, and other 28,940 676,599 - 298,379 1,003,918 Exploration cost recovery - ( 200,000 ) - - ( 200,000 ) Spin-out ( 448,173 ) - - - ( 448,173 ) Balance, March 31, 2025 - 11,168,336 - 395,687 11,564,023 Total Balance – March 31, 2025 $ - $ 14,085,496 $ 127,153 $ 7,112,136 $ 21,324,785 New Mexico Gold Winston Property The Winston Property ceased to be an asset of the Company on January 31, 2025 as it was included in the Spin-Out (Note 17 ). F- 22 FOREMOST CLEAN ENERGY LTD. Notes to the Consolidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 7. EXPLORATION AND EVALUATION ASSETS (Continued) Manitoba Lithium & Gold Zoro Property The Company announced on January 4, 2024 that a $ 300,000 grant shall be received from the Manitoba Government for the Zoro Lithium Property to fund further exploration and development. During the year ended March 31, 2024, the Company received $ 100,000 of the $ 300,000 grant. The remaining $ 200,000 grant was received during the year ended March 31, 2025. Jean Lake Lithium/Gold Property The Company earned a 100 % interest in the Jean Lake property by paying $ 250,000 in cash and by issuing $ 250,000 in shares ( 47,299 shares issued) and incurring $ 500,000 in exploration expenditures. The property agreement is subject to a 2 % net smelter return royalty (the “NSR”). The Company can acquire an undivided 50% interest in the NSR, being one -half of the NSR or a 1 % NSR, by making a $ 1,000,000 cash payment to the NSR holder, together with all accrued but unpaid NSR’s at the time, prior to the commencement of commercial production on the property. Grass River Property During the year 
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 7. EXPLORATION AND EVALUATION ASSETS (Continued) Peg North Pro
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 7. EXPLORATION AND EVALUATION ASSETS (Continued) Athabasca Pro
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 9. TERM LOANS PAYABLE March 31, 2026 March 31, 2025 Non-relate
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) iv) issued 129,087 
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) d) issued 1,795,492
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) b) closed Tranche 1
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) Stock options: The 
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) Stock options (Cont
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) Stock options (Cont
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) Stock options (Cont
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) Stock options (Cont
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) Restricted Share Un
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) Restricted Share Un
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) Warrants (Continued
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) Warrants (Continued
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) Warrants (Continued
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) Agent Warrants (con
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 10. CAPITAL STOCK AND RESERVES (Continued) Agent Warrants (con
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 11. RELATED PARTY TRANSACTIONS (Continued) Additionally, pleas
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 13. FINANCIAL RISK MANAGEMENT (Continued) Fair value (Continue
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 13. FINANCIAL RISK MANAGEMENT ( Continued) Price risk The Comp
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 14. INCOME TAXES (Continued) The significant components of the
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 16. COMMITMENTS Flow-through expenditures The Company has issu
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 17. SPIN-OUT TRANSACTION (Continued) Pursuant to the terms of 
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 17. SPIN-OUT TRANSACTION (Continued) Additionally, Foremost an
+
+[… trimmed …]
+
+lidated Financial Statements March 31, 2026, 2025 and 2024 (Expressed in Canadian Dollars) 19. SUBSEQUENT EVENTS Subsequent to year ended March 31, 2026 

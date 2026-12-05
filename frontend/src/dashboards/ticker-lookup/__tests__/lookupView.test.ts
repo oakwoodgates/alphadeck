@@ -19,6 +19,8 @@ import {
   placeWords,
   ratifiedWords,
   roleTag,
+  SHARE_COUNT_OLD_DAYS,
+  shareCountAgeLine,
   sourceLabel,
   sparkPaths,
   stateWords,
@@ -262,5 +264,20 @@ describe("the work lines", () => {
     expect(LIMITS.length).toBeGreaterThanOrEqual(4);
     expect(LIMITS.join(" ")).toMatch(/One company at a time/);
     expect(LIMITS.join(" ")).toMatch(/approximate/);
+  });
+});
+
+describe("shareCountAgeLine", () => {
+  it("names the count's date and age once it is more than 183 days before the as-of", () => {
+    expect(SHARE_COUNT_OLD_DAYS).toBe(183);
+    expect(shareCountAgeLine("2026-03-31", "2026-12-07")).toBe("Share count as of 2026-03-31 (251 days old)");
+    expect(shareCountAgeLine("2026-06-06", "2026-12-07")).toBe("Share count as of 2026-06-06 (184 days old)");
+  });
+
+  it("says nothing for a count 183 days old or newer, or with no date", () => {
+    expect(shareCountAgeLine("2026-06-07", "2026-12-07")).toBeNull(); // exactly 183 days
+    expect(shareCountAgeLine("2026-11-01", "2026-12-07")).toBeNull();
+    expect(shareCountAgeLine(null, "2026-12-07")).toBeNull();
+    expect(shareCountAgeLine(undefined, "2026-12-07")).toBeNull();
   });
 });

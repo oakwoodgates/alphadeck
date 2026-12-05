@@ -12,7 +12,8 @@ WHAT IT READS. The data tenant's ``fact_shares_outstanding`` versions whose ``ra
 whose ``filing_accepted`` is NULL, not set aside (an undone approve or fix), with the decision that wrote each
 (``approve`` / ``correct``, the Admin page's Fix). For each, the EDGAR cache ON DISK only, never a request, through
 the writer's own function (``ingest.shares.publication_bases``): ``companyfacts`` (a companyfacts cover row with the
-same count and date) or ``cited-cover`` (the cited filing's own inline cover states it), the earlier when both. A
+same count and date), ``cited-cover`` (the cited filing's own inline cover states it) or ``cited-text`` (the cited
+annual filing's printed cover prints it beside exactly that date), the earliest when more than one. A
 version with neither is listed as ``none`` (a derived count, or nothing cached), and stays at its click.
 
 Its connection is READ ONLY. ``DATABASE_URL`` names the database (``db/session.py`` defaults to prod: name dev).
@@ -53,7 +54,7 @@ class Row:
         str | None
     )  # the decision that wrote it: approve / correct (Fix); None = a V1-path confirm
     saved_at: datetime
-    basis: str  # ingest.shares' BASIS_COMPANYFACTS / BASIS_CITED_COVER, or none
+    basis: str  # ingest.shares' BASIS_COMPANYFACTS / BASIS_CITED_COVER / BASIS_CITED_TEXT, or none
     accession: str | None = None
     accepted: datetime | None = None
     days_earlier: int | None = None

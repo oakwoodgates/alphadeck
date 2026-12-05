@@ -107,6 +107,7 @@ export const CAP_GAP_WORDS: Record<string, string> = {
   no_price: "awaiting price",
   no_shares: NO_SHARED_SHARES,
   ads_unread: "ADS ratio not read",
+  basis_unsettled: "share basis not settled",
   no_cap: "share count or close not positive",
 };
 
@@ -126,6 +127,21 @@ export function capTitle(cap: LookupCap): string {
   if (cap.split_factor != null) parts.push(`split scale ×${cap.split_factor}`);
   if (cap.note) parts.push(cap.note);
   return parts.join(" · ");
+}
+
+/** A share count dated more than this many days before the as-of gets its age line (about six months). */
+export const SHARE_COUNT_OLD_DAYS = 183;
+
+/** How old the shared share count is, when it is old: "Share count as of 2026-03-31 (251 days old)", else null.
+ *  Context, not an alarm (WB#3): the count's own date and the as-of, nothing about who holds the company. */
+export function shareCountAgeLine(validFrom: string | null | undefined, asof: string): string | null {
+  if (!validFrom) return null;
+  const from = Date.parse(`${validFrom.slice(0, 10)}T00:00:00Z`);
+  const to = Date.parse(`${asof.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(from) || Number.isNaN(to)) return null;
+  const days = Math.round((to - from) / 86_400_000);
+  if (days <= SHARE_COUNT_OLD_DAYS) return null;
+  return `Share count as of ${validFrom.slice(0, 10)} (${plural(days, "day", "days")} old)`;
 }
 
 // --- the cards ---------------------------------------------------------------------------------------------------

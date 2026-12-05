@@ -123,6 +123,7 @@ export function capCell(r: HotRowOut): Cell {
       no_price: "awaiting price",
       no_shares: NO_SHARED_SHARES,
       ads_unread: "the ADS ratio could not be read",
+      basis_unsettled: "a split falls between this count's date and its filing; which basis the count is on has not been settled",
       no_cap: c.note ?? "the share count or the close is not positive",
     };
     return { text: BLANK, title: `Approximate cap: ${why[c.gap ?? ""] ?? c.note ?? "not pinned down"}`, gray: true };

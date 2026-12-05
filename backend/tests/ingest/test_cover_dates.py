@@ -73,9 +73,18 @@ def test_the_2034_date_is_the_filers_own_xbrl_context():
 
 
 def test_the_old_reader_takes_the_2034_row():
-    """The bug, replayed: the candidate over the UNSCREENED rows is the auto-applied 2034 count."""
+    """The bug, replayed: over the UNSCREENED rows the newest is the 10-K/A's 2034 count, which was auto-applied. That
+    row is not the cited 10-Q's, and the 10-Q's own row is in the rows, so the source check (S41) reads the 10-Q's own
+    count at its own date, FLAG ``newer-count-other-filing`` with the 10-K/A's different count named.
+    """
     f = ex._shares_candidate(_cover_rows(), _tenq(), _REF, _PERIOD)
-    assert (f.tier, f.value, f.event_date) == (Tier.AUTO, 52_990_947, date(2034, 3, 5))
+    assert (f.tier, f.value, f.event_date, f.flags) == (
+        Tier.FLAG,
+        47_726_763,
+        date(2026, 8, 3),
+        [ex.NEWER_COUNT_OTHER_FILING],
+    )
+    assert "52,990,947 as of 2034-03-05 (0001558370-24-004010)" in f.note
 
 
 def test_the_rule_bounds_the_cover_by_its_filing_date():
@@ -180,3 +189,26 @@ def test_contract_every_row_refused_says_so():
     assert f.value is None and f.flags == ["no-companyfacts", ex.COVER_AFTER_FILING]
     assert "has no cover-shares concept" not in f.note
     assert "dated after their own filing" in f.note
+
+
+# A later amendment's cover row beside the cited 10-Q's own (ASLE's 10-Q row; the 10-Q/A rows are contract inputs)
+_OWN = {"end": "2026-08-03", "val": 47726763, "accn": "0001104659-26-092710", "filed": "2026-08-06"}
+
+
+def test_an_amendment_that_only_re_dates_the_same_count_stays_auto():
+    rows = [_OWN, {"end": "2026-08-20", "val": 47726763, "accn": "0001104659-26-099999"}]
+    f = ex._shares_candidate(rows, _tenq(), _REF, _PERIOD)
+    assert (f.tier, f.value, f.event_date, f.flags) == (Tier.AUTO, 47_726_763, date(2026, 8, 3), [])
+
+
+def test_a_newer_different_count_of_another_filing_is_a_flag_naming_both():
+    rows = [_OWN, {"end": "2026-08-20", "val": 52990947, "accn": "0001104659-26-099999"}]
+    f = ex._shares_candidate(rows, _tenq(), _REF, _PERIOD)
+    assert (f.tier, f.value, f.event_date, f.flags) == (
+        Tier.FLAG,
+        47_726_763,
+        date(2026, 8, 3),
+        [ex.NEWER_COUNT_OTHER_FILING],
+    )
+    assert "47,726,763" in f.note
+    assert "52,990,947 as of 2026-08-20 (0001104659-26-099999)" in f.note

@@ -7,14 +7,14 @@ post-change ratio 1 and the 2026-03-03 ADS change listed as a split read 755,116
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from fractions import Fraction
 
 import pytest
 
 from domain import ads
-from domain.splits import STATUS_CONFIRMED, STATUS_NEEDS_REVIEW, ListedSplit
+from domain.splits import STATUS_CONFIRMED, STATUS_NEEDS_REVIEW, ListedSplit, scale_after
 
 COUNTED = date(2025, 12, 31)
 
@@ -139,3 +139,189 @@ def test_a_terminated_programme_counts_one_to_one_from_its_day_only():
     assert ads.ads_divisor(
         fact("terminated"), [], date(2026, 11, 27)
     ).withheld  # no date: never 1:1
+
+
+def test_a_terminated_programme_reads_the_splits_after_the_counts_basis_only():
+    """0229: a count stated on the basis of a day after the post-termination split already holds it, so the split
+    no longer withholds the row; a split after that basis still does."""
+    s = split(date(2026, 2, 2), 2, 1)
+    row = {**fact("terminated", changes_on=date(2026, 2, 2)), "count_basis_date": date(2026, 2, 10)}
+    assert ads.ads_divisor(row, [s], date(2026, 11, 27)).divisor == 1
+    later = split(date(2026, 3, 2), 2, 1)
+    after = ads.ads_divisor(row, [s, later], date(2026, 11, 27))
+    assert after.withheld and after.kind == "split_after_termination"
+
+
+# --- 0229: the share basis a count is stated on, and the day its ratio was read ----------------------------------
+#
+# SMX (20-F 0001493152-26-011985): "On December 31, 2025, the issuer had 1,795,943 Ordinary Shares … (post-4.8828125:1
+# reverse stock split effective February 17, 2026)", then three more reverse splits of 20, 2.285 and 2.8. The later
+# three splits' days, the filing's acceptance and the TRIB 20-F's filing day below are TEST days (the rule reads only
+# their order); the counts, ratios and split factors are the filings'.
+
+SMX_COUNT = 1_795_943
+SMX_CLOSE = date(2026, 11, 27)
+SMX_ACCEPTED = datetime(2026, 3, 31, 20, 0, tzinfo=timezone.utc)  # a test instant after 2026-02-17
+
+
+def reverse(first: date, old: str, status: str = STATUS_CONFIRMED) -> ListedSplit:
+    """A 1-for-``old`` reverse split (k = old, exact)."""
+    return ListedSplit(
+        key_date=first,
+        effective_date=first,
+        ratio_from=Decimal(old),
+        ratio_to=Decimal(1),
+        status=status,
+    )
+
+
+# 4.8828125 x 20 x 2.285 x 2.8 = 624.8046875 exactly ("/ 624.8", rounded); the last three alone, 127.96 exactly
+SMX_ALL = Fraction("624.8046875")
+SMX_SPLITS = [
+    reverse(date(2026, 2, 17), "4.8828125"),
+    reverse(date(2026, 5, 4), "20"),
+    reverse(date(2026, 7, 27), "2.285"),
+    reverse(date(2026, 10, 5), "2.8"),
+]
+
+
+def smx(**cols):
+    return {"shares": SMX_COUNT, "valid_from": COUNTED, **cols}
+
+
+def test_smx_with_no_filing_on_file_scales_from_the_counts_date_as_before():
+    """NULL ``filing_accepted`` and NULL basis: today's rule, all four splits (about 624.8)."""
+    s = ads.count_scale(smx(), SMX_SPLITS, SMX_CLOSE)
+    assert not s.withheld and s.k == SMX_ALL and s.basis == COUNTED
+    assert s.k == scale_after(SMX_SPLITS, COUNTED, through=SMX_CLOSE)
+
+
+def test_smx_filed_after_the_split_with_no_basis_is_withheld():
+    s = ads.count_scale(smx(filing_accepted=SMX_ACCEPTED), SMX_SPLITS, SMX_CLOSE)
+    assert s.withheld and s.kind == "basis_unsettled"
+    assert "2026-02-17" in s.reason and "has not been settled" in s.reason
+
+
+def test_smx_on_the_post_split_basis_applies_only_the_three_later_splits():
+    """With ``count_basis_date`` 2026-02-17 the first split is already in the count: 20 x 2.285 x 2.8 = 127.96."""
+    s = ads.count_scale(
+        smx(filing_accepted=SMX_ACCEPTED, count_basis_date=date(2026, 2, 17)), SMX_SPLITS, SMX_CLOSE
+    )
+    assert not s.withheld and s.k == Fraction("127.96") and s.basis == date(2026, 2, 17)
+    assert SMX_COUNT / float(s.k) == pytest.approx(SMX_COUNT / 127.96)
+
+
+def test_a_basis_on_the_counts_own_date_says_pre_split_and_settles_the_withhold():
+    """The steward's Fix with ``count_basis_date`` = ``valid_from``: the count is on its own date's basis, all four
+    splits apply, nothing is withheld."""
+    s = ads.count_scale(
+        smx(filing_accepted=SMX_ACCEPTED, count_basis_date=COUNTED), SMX_SPLITS, SMX_CLOSE
+    )
+    assert not s.withheld and s.k == SMX_ALL
+
+
+def test_a_filing_before_the_split_or_a_split_after_the_close_keeps_todays_rule():
+    early = datetime(
+        2026, 2, 10, 21, 0, tzinfo=timezone.utc
+    )  # filed before the first split's session
+    s = ads.count_scale(smx(filing_accepted=early), SMX_SPLITS, SMX_CLOSE)
+    assert not s.withheld and s.k == SMX_ALL
+    # a close before the first split: nothing applies, nothing to settle
+    assert ads.count_scale(smx(filing_accepted=SMX_ACCEPTED), SMX_SPLITS, date(2026, 2, 13)).k == 1
+    # a split in review is not applied, so it settles nothing either
+    held = [reverse(date(2026, 2, 17), "4.8828125", STATUS_NEEDS_REVIEW)]
+    assert ads.count_scale(smx(filing_accepted=SMX_ACCEPTED), held, SMX_CLOSE).k == 1
+
+
+def test_the_filing_day_is_the_market_day_of_its_acceptance():
+    """Accepted 2026-02-17 00:30 UTC is 2026-02-16 19:30 in New York: the market day before the split's session."""
+    late_evening = datetime(2026, 2, 17, 0, 30, tzinfo=timezone.utc)
+    assert not ads.count_scale(smx(filing_accepted=late_evening), SMX_SPLITS, SMX_CLOSE).withheld
+    same_day = datetime(2026, 2, 17, 15, 0, tzinfo=timezone.utc)
+    assert ads.count_scale(smx(filing_accepted=same_day), SMX_SPLITS, SMX_CLOSE).withheld
+
+
+def test_bway_its_own_stated_ratio_change_settles_nothing_and_is_priced():
+    """BWAY: the 2025-12-31 count 39,165,806 at ratio 2, the 2-for-1 ADS split of 2026-03-03 its stated change; the
+    20-F (test acceptance 2026-04-15) came after it. The change is the ADS's split, not the count's basis: priced,
+    39,165,806 / 2 / (1/2) x 9.61 = about $376.4M."""
+    row = {
+        **fact("known", ratio=2, exact=Decimal(2), changes_on=date(2026, 3, 3)),
+        "filing_accepted": datetime(2026, 4, 15, 20, 0, tzinfo=timezone.utc),
+    }
+    listed = [split(date(2026, 3, 3), 1, 2)]
+    close = date(2026, 11, 27)
+    div, s = ads.ads_divisor(row, listed, close), ads.count_scale(row, listed, close)
+    assert not div.withheld and not s.withheld and s.k == Fraction(1, 2)
+    cap = row["shares"] / float(div.divisor) / float(s.k) * 9.61
+    assert cap == pytest.approx(376_383_395.66, abs=1)
+    # an unstated ADS split filed before is still a basis question
+    other = {**row, "ads_ratio_changes_on": None}
+    assert ads.count_scale(other, listed, close).withheld
+
+
+def test_null_0229_columns_give_exactly_todays_result():
+    """A row with NULL basis and no filing (every row before 0229) scales and divides exactly as before."""
+    for row in (
+        fact(),
+        fact("known", ratio=5, exact=Decimal(5)),
+        fact("known", ratio=2, exact=Decimal(2), changes_on=date(2026, 3, 3)),
+        smx(),
+    ):
+        for listed in ([], [split(date(2026, 3, 3), 1, 2)], SMX_SPLITS):
+            s = ads.count_scale(row, listed, SMX_CLOSE)
+            assert s.k == scale_after(listed, row["valid_from"], through=SMX_CLOSE)
+            assert ads.ads_divisor({**row, "ads_ratio_read_on": None}, listed, SMX_CLOSE) == (
+                ads.ads_divisor(row, listed, SMX_CLOSE)
+            )
+    # and a filing with no split between the count's date and it changes nothing
+    plain = {**fact(), "filing_accepted": datetime(2026, 2, 20, 21, 0, tzinfo=timezone.utc)}
+    assert ads.count_scale(plain, [split(date(2026, 3, 3), 1, 2)], SMX_CLOSE).k == Fraction(1, 2)
+
+
+# TRIB: 20 ordinary shares per ADS on its 20-F, then 600 from 2026-07-24, listed as a 1-for-30 split of the ADS. Its
+# 6-K 0001554855-26-001851 states 487,879,340 ordinary shares as of 2026-08-13.
+TRIB_COUNT = 487_879_340
+TRIB_SPLIT = reverse(date(2026, 7, 24), "30")
+TRIB_20F_FILED = date(2026, 4, 30)  # a test day before the change
+
+
+def trib(valid_from: date, read_on: date | None = TRIB_20F_FILED):
+    return {
+        "shares": TRIB_COUNT,
+        "valid_from": valid_from,
+        "ads_ratio": 20,
+        "ads_shares_per_ads": Decimal(20),
+        "ads_ratio_status": "known",
+        "ads_ratio_read_on": read_on,
+    }
+
+
+def test_trib_a_count_after_a_listed_ratio_change_with_the_20fs_ratio_is_withheld():
+    d = ads.ads_divisor(trib(date(2026, 8, 13)), [TRIB_SPLIT], date(2026, 11, 27))
+    assert d.withheld and d.kind == "ratio_stale"
+    assert "2026-04-30" in d.reason and "2026-07-24" in d.reason
+    # NULL read day: today's rule (priced at 20, 30x too high: what 0229 stops for rows that carry the day)
+    assert (
+        ads.ads_divisor(trib(date(2026, 8, 13), None), [TRIB_SPLIT], date(2026, 11, 27)).divisor
+        == 20
+    )
+
+
+def test_trib_a_count_before_the_change_keeps_its_ratio_and_the_list_scales_it():
+    """A count dated 2026-06-30 had 20 per ADS on its date; the 1-for-30 split puts it on the ADS's new scale: 600."""
+    row = trib(date(2026, 6, 30))
+    d = ads.ads_divisor(row, [TRIB_SPLIT], date(2026, 11, 27))
+    s = ads.count_scale(row, [TRIB_SPLIT], date(2026, 11, 27))
+    assert d.divisor == 20 and s.k == 30 and d.divisor * s.k == 600
+
+
+def test_trib_a_ratio_read_after_the_change_is_in_force():
+    """The 6-K states 600 itself (read on its own filing day): nothing withheld."""
+    row = {**trib(date(2026, 8, 13), date(2026, 8, 14)), "ads_ratio": 600}
+    row["ads_shares_per_ads"] = Decimal(600)
+    assert ads.ads_divisor(row, [TRIB_SPLIT], date(2026, 11, 27)).divisor == 600
+
+
+def test_share_keys_carry_the_0229_columns():
+    assert {"count_basis_date", "ads_ratio_read_on", "filing_accepted"} <= set(ads.SHARE_KEYS)

@@ -47,18 +47,20 @@ FILINGS: dict[str, tuple[int, str, str, str, str]] = {
 
 # Each company's waiting candidate on 2026-11-25 (the steward queue): value, event date, flags. The text-only path
 # still produces exactly these.
+# A text-only caller passes no filing date, so cover-text classes cannot be dated by their printed sentence, and DELL's
+# and KNSA's companyfacts carry no cover row of the cited filing to date them: the period end, ``count-undated`` (S41)
 TODAY: dict[str, tuple[float | None, date, list[str]]] = {
     "GOOGL": (None, date(2026, 9, 30), ["no-companyfacts"]),
     "HOOD": (None, date(2026, 9, 30), ["no-companyfacts"]),
     "GEMI": (None, date(2026, 9, 30), ["no-companyfacts"]),
     "META": (None, date(2026, 9, 30), ["no-companyfacts"]),
-    "DELL": (635_812_750, date(2026, 7, 31), ["dual-class"]),
+    "DELL": (635_812_750, date(2026, 7, 31), ["dual-class", "count-undated"]),
     "CEG": (354_307_379, date(2026, 7, 31), ["stale-cover"]),
     "EXC": (1_023_208_142, date(2026, 3, 31), ["stale-cover"]),
     "ENHA": (None, date(2026, 9, 30), ["no-companyfacts"]),
     "GLXY": (None, date(2026, 9, 30), ["no-companyfacts"]),
     "ZLAB": (88_592_343, date(2021, 2, 26), ["stale-cover"]),
-    "KNSA": (49_732_123, date(2026, 9, 30), ["dual-class"]),
+    "KNSA": (49_732_123, date(2026, 9, 30), ["dual-class", "count-undated"]),
 }
 
 

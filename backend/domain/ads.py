@@ -22,24 +22,40 @@ the list does not carry would leave the cap off by the change's factor, silently
 **A terminated program** prices 1:1 against the ordinary line for a close on or after its date, and only when no
 listed split sits between the count's date and the close (a split listed on the termination day is the steward's
 to settle on Splits: until then the cap is withheld). Before its date the cap is withheld.
+
+**Which day the ratio was read on** (migration 0229): ``ads_ratio_read_on`` is the filing date of the filing that
+stated the ratio. A 6-K count carries the annual report's ratio, so a live split after that day and on or before the
+count's date (the list carries a ratio change as the ADS's own split: TRIB, 20 to 600 ordinary shares per ADS on
+2026-07-24) WITHHOLDS a ``known`` row: the ratio on file may not be the one in force on the count's date. NULL keeps
+the rule above.
+
+**Which share basis the count is on** (``count_scale``, 0229): ``count_basis_date`` says the count is stated on the
+share basis of that day, so the splits are applied from it, not from ``valid_from``. A filing made after a split
+often states a count dated before it already on the post-split basis (SMX's 20-F cover). NULL scales from
+``valid_from``, and WITHHOLDS the cap when a live split it would apply falls after ``valid_from`` and on or before
+the market day of ``filing_accepted``: which basis the count is on has not been settled. The row's own stated ADS
+ratio change (``ads_ratio_changes_on``, BWAY's) is exempt: it changes the ratio, not the ordinary count. NULL
+``filing_accepted`` keeps today's rule.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
+from domain.market_time import market_date_of
 from domain.splits import SESSION_TOLERANCE, ListedSplit, applicable, scale_after, session_distance
 
 STATUS_KNOWN = "known"
 STATUS_UNREAD = "unread"
 STATUS_TERMINATED = "terminated"
 STATUSES = (STATUS_KNOWN, STATUS_UNREAD, STATUS_TERMINATED)
-# the keys a cap reader takes off a shares row (the count, its date, and every ADS column ``ads_divisor`` reads)
+# the keys a cap reader takes off a shares row (the count, its date, every ADS column ``ads_divisor`` reads, and
+# the basis columns ``count_scale`` reads)
 SHARE_KEYS = (
     "shares",
     "valid_from",
@@ -47,6 +63,9 @@ SHARE_KEYS = (
     "ads_ratio_status",
     "ads_shares_per_ads",
     "ads_ratio_changes_on",
+    "ads_ratio_read_on",
+    "count_basis_date",
+    "filing_accepted",
 )
 
 # Why a cap is withheld (``AdsDivisor.reason``), in the words the cell and the provenance show.
@@ -66,6 +85,14 @@ WITHHELD_SPLIT_AFTER_TERMINATION = (
     "settle it on Splits before the count is priced 1:1"
 )
 WITHHELD_UNKNOWN = "the ADS ratio status {s!r} is not one this platform reads"
+WITHHELD_RATIO_STALE = (
+    "the ADS ratio was read from a filing made on {read_on}, and the split list has a live split on {d}, before "
+    "the count's date, so the ratio in force on the count's date is not on file"
+)
+WITHHELD_BASIS_UNSETTLED = (
+    "the filing was made after a split dated after the count ({d}); which basis the count is on has not been "
+    "settled"
+)
 
 
 def _fraction(v: Any) -> Fraction | None:
@@ -136,7 +163,8 @@ def storage(ratio: Fraction | Decimal | float | int | None) -> tuple[int | None,
 class AdsDivisor:
     """``ads_divisor``'s answer: the divisor to put the ordinary count on the listed line's price (1 for no ADR or a
     terminated program), or ``None`` with the ``reason`` the cap is withheld and its short ``kind`` (``unread`` ·
-    ``change_unlisted`` · ``before_termination`` · ``split_after_termination`` · ``unknown_status``).
+    ``change_unlisted`` · ``before_termination`` · ``split_after_termination`` · ``unknown_status`` ·
+    ``ratio_stale``).
     """
 
     divisor: Fraction | None
@@ -169,6 +197,21 @@ def ads_divisor(
         r = ratio_of(fact)
         if r is None or r <= 0:
             return AdsDivisor(None, "unread", WITHHELD_UNREAD)
+        read_on = _day(fact.get("ads_ratio_read_on"))
+        if read_on is not None and counted is not None:
+            stale = [
+                s
+                for s in applicable(splits, on=close_date)
+                if read_on < s.effective_date <= counted
+            ]
+            if stale:
+                return AdsDivisor(
+                    None,
+                    "ratio_stale",
+                    WITHHELD_RATIO_STALE.format(
+                        read_on=read_on.isoformat(), d=stale[-1].effective_date.isoformat()
+                    ),
+                )
         if changes_on is not None and changes_on <= close_date:
             live = [
                 s
@@ -188,7 +231,10 @@ def ads_divisor(
         if changes_on is None or close_date < changes_on:
             d = changes_on.isoformat() if changes_on else "an unstated day"
             return AdsDivisor(None, "before_termination", WITHHELD_BEFORE_TERMINATION.format(d=d))
-        if counted is not None and scale_after(splits, counted, through=close_date) != 1:
+        # 0229: a count stated on a later day's share basis already holds the splits up to that day, so only the
+        # splits after its basis can fall after the termination (the same basis rule as ``count_scale``)
+        since = _day(fact.get("count_basis_date")) or counted
+        if since is not None and scale_after(splits, since, through=close_date) != 1:
             return AdsDivisor(
                 None,
                 "split_after_termination",
@@ -196,3 +242,88 @@ def ads_divisor(
             )
         return AdsDivisor(Fraction(1))
     return AdsDivisor(None, "unknown_status", WITHHELD_UNKNOWN.format(s=status))
+
+
+@dataclass(frozen=True)
+class CountScale:
+    """``count_scale``'s answer: ``k``, the split factor the count is divided by to put it on the close's scale
+    (1 when none), and ``basis`` the day it was scaled from; or ``k`` ``None`` with the ``reason`` the cap is
+    withheld (``kind`` ``basis_unsettled``)."""
+
+    k: Fraction | None
+    basis: date | None = None
+    kind: str | None = None
+    reason: str | None = None
+
+    @property
+    def withheld(self) -> bool:
+        return self.k is None
+
+
+def _accepted_day(v: Any) -> date | None:
+    """The market day of a ``filing_accepted`` instant (aware from Postgres; a naive one is UTC, as stored)."""
+    if v is None:
+        return None
+    if isinstance(v, str):
+        v = datetime.fromisoformat(v)
+    if not isinstance(v, datetime):
+        return None
+    if v.tzinfo is None:
+        v = v.replace(tzinfo=timezone.utc)
+    return market_date_of(v)
+
+
+def basis_splits(
+    fact: Mapping[str, Any], splits: Sequence[ListedSplit], *, through: date, on: date
+) -> list[ListedSplit]:
+    """The splits that leave a count's share basis open: in force on ``on`` (``applicable``) with a first session
+    after the count's date (``valid_from``) and on or before ``through``. The row's own stated ADS ratio change
+    (``ads_ratio_changes_on``, a ``known`` row, within ``SESSION_TOLERANCE``) is listed as the ADS's split and
+    changes the ratio, never the ordinary count's basis (BWAY): it settles nothing and is exempt. ``count_scale``
+    reads it through the filing's day; the steward's writer through today (a count it would store unfiled).
+    """
+    counted = _day(fact.get("valid_from"))
+    if counted is None:
+        return []
+    changes_on = (
+        _day(fact.get("ads_ratio_changes_on"))
+        if fact.get("ads_ratio_status") == STATUS_KNOWN
+        else None
+    )
+    return [
+        s
+        for s in applicable(splits, on=on)
+        if counted < s.effective_date <= through
+        and not (
+            changes_on is not None
+            and abs(session_distance(s.effective_date, changes_on)) <= SESSION_TOLERANCE
+        )
+    ]
+
+
+def count_scale(
+    fact: Mapping[str, Any], splits: Sequence[ListedSplit], close_date: date
+) -> CountScale:
+    """THE rule (module docstring, "Which share basis") for the split factor between one shares row and a close on
+    ``close_date``: ``scale_after`` from ``count_basis_date`` when set, else from ``valid_from``; with no basis set,
+    WITHHELD when a split it would apply has its first session on or before the market day of the row's
+    ``filing_accepted`` (the filing came after the split, so the count may already be on its basis). The row's own
+    stated ADS ratio change is exempt (it is the ADS's split, not the ordinary count's). A row with no date scales by
+    1, as every reader did before."""
+    counted = _day(fact.get("valid_from"))
+    basis = _day(fact.get("count_basis_date"))
+    if basis is not None:
+        return CountScale(scale_after(splits, basis, through=close_date), basis)
+    if counted is None:
+        return CountScale(Fraction(1))
+    filed = _accepted_day(fact.get("filing_accepted"))
+    if filed is not None:
+        between = basis_splits(fact, splits, through=min(filed, close_date), on=close_date)
+        if between:
+            return CountScale(
+                None,
+                counted,
+                "basis_unsettled",
+                WITHHELD_BASIS_UNSETTLED.format(d=between[0].effective_date.isoformat()),
+            )
+    return CountScale(scale_after(splits, counted, through=close_date), counted)

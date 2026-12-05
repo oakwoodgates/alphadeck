@@ -665,6 +665,8 @@ describe("TickerLookup — dossier upgrades (Price & events, Fundamentals, Catal
     expect(within(sec).getByText("8.5% overhang")).toBeInTheDocument();
     expect(within(sec).getByText("Shares")).toBeInTheDocument();
     expect(within(sec).getByText("Cash & burn")).toBeInTheDocument();
+    // a count 57 days old carries no age line (only one more than 183 days old does)
+    expect(within(sec).queryByTestId("tl-share-age")).toBeNull();
   });
 
   it("shows relative countdowns on upcoming card catalysts and a live badge on live catalyst facts", () => {

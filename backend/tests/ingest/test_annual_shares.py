@@ -3,7 +3,7 @@
 THIS MODULE IS THE ORACLE. Its expected values were hand-verified against the filings themselves (not
 against companyfacts — checking a source against itself proves nothing) on 2026-07-23; the dated
 measurement that produced them is PR #221 and the rules they encode are canon in
-``docs/EXTRACTOR.md`` ("The annual-cover path"). The fixtures under
+``docs/EXTRACTOR_ANNUAL.md`` ("The annual-cover path"). The fixtures under
 ``fixtures/sec_extractor/annual/`` are REAL filing text, trimmed with the trims verified to reproduce the
 full-document result before commit. Both sides are pinned — frozen input, frozen expectation — so these
 assertions stay true regardless of what the issuers file next. OFFLINE — no network, no DB.
@@ -19,7 +19,12 @@ from datetime import date
 from pathlib import Path
 
 from domain.extraction import Tier
-from ingest.edgar.annual_shares import annual_shares_for_security, extract_annual_shares
+from ingest.edgar.annual_shares import (
+    COUNT_BASIS_UNREAD,
+    annual_shares_for_security,
+    count_basis,
+    extract_annual_shares,
+)
 from ingest.edgar.converts import clean_filing_text
 
 _FX = Path(__file__).resolve().parent.parent / "fixtures" / "sec_extractor" / "annual"
@@ -669,6 +674,9 @@ def test_kep_single_inline_count_is_unchanged():
         report_date=date(2025, 12, 31),
         today=_SR_TODAY,
         has_f6_filing=True,
+        filed=date(
+            2026, 2, 4
+        ),  # the wrapper's filing date (``_sr_client``): the ratio's read day since 0229
     )
     assert f.value == 641_964_077
     assert [f.model_dump()] == [x.model_dump() for x in without_raw]
@@ -687,3 +695,75 @@ def test_nvo_without_its_raw_document_keeps_the_first_number():
         today=_SR_TODAY,
     )
     assert f.value == 1_074_872_000 and "multi-value-cover" in f.flags
+
+
+# --- 0229: the share basis a cover count is stated on (``count_basis``), and the ratio's read day -----------------
+#
+# Real cover: fixtures/sec_extractor/annual/steward-2026-12-05/ (README there).
+
+_FX_0229 = _FX / "steward-2026-12-05"
+
+
+def test_smx_post_split_cover_sets_the_count_basis():
+    """SMX's 20-F cover dates its count 2025-12-31 and states it "(post-4.8828125:1 reverse stock split effective
+    February 17, 2026)": the candidate carries ``count_basis_date`` 2026-02-17, so the cap applies only the later
+    splits. No ADS: no ratio and no read day."""
+    text = (_FX_0229 / "SMX-20f-cover.txt").read_text(encoding="utf-8")
+    [f] = extract_annual_shares(
+        None,
+        text,
+        annual_ref="https://example.invalid/smx-0001493152-26-011985",
+        annual_form="20-F",
+        report_date=date(2025, 12, 31),
+        today=date(2026, 12, 5),
+        filed=date(2026, 4, 1),
+    )
+    assert f.value == 1_795_943 and f.event_date == date(2025, 12, 31)
+    assert f.count_basis_date == date(2026, 2, 17)
+    assert "count-basis-unread" not in f.flags
+    assert "post-split basis of 2026-02-17" in f.note
+    assert "post-4.8828125:1 reverse stock split effective February 17, 2026" in (
+        f.located_passages[0].excerpt
+    )
+    assert f.ads_ratio_status is None and f.ads_ratio_read_on is None
+
+
+_SMX_PASSAGE = (
+    "On December 31, 2025, the issuer had 1,795,943 Ordinary Shares, with a par value of $0.00000000012219451015625 "
+    "per share (post-4.8828125:1 reverse stock split effective February 17, 2026). Indicate by check mark"
+)
+
+
+def test_count_basis_reads_the_named_split_date_only():
+    counted, filed = date(2025, 12, 31), date(2026, 4, 1)
+    assert count_basis(_SMX_PASSAGE, counted, filed) == (date(2026, 2, 17), None)
+    # post-split words with no date: flagged, no basis
+    undated = _SMX_PASSAGE.replace(" effective February 17, 2026", "")
+    assert count_basis(undated, counted, filed) == (None, COUNT_BASIS_UNREAD)
+    # a named date after the filing cannot be the basis the filing states
+    assert count_basis(_SMX_PASSAGE, counted, date(2026, 2, 1)) == (None, COUNT_BASIS_UNREAD)
+    # a split on or before the count's date: the count is already on its own date's basis
+    assert count_basis(_SMX_PASSAGE, date(2026, 3, 31), filed) == (None, None)
+    # no post-split words at all
+    plain = "On December 31, 2025, the issuer had 1,795,943 Ordinary Shares. Indicate by check mark"
+    assert count_basis(plain, counted, filed) == (None, None)
+    # direct input (no filing): the plain form "on a post-split basis" with its date
+    words = "1,795,943 Ordinary Shares on a post-split basis, giving effect to the split on February 17, 2026."
+    assert count_basis(words, counted, filed) == (date(2026, 2, 17), None)
+
+
+def test_a_known_ratio_is_read_on_the_20fs_filing_day():
+    """BWAY's 20-F (known, 2 per ADS): ``ads_ratio_read_on`` is the filing date given, so a later count that carries
+    this ratio across a listed ratio change is withheld (``domain.ads.ads_divisor``)."""
+    [f] = extract_annual_shares(
+        None,
+        _text("BWAY-20f.txt"),
+        annual_ref="https://example.invalid/bway",
+        annual_form="20-F",
+        report_date=date(2025, 12, 31),
+        today=_TODAY,
+        filed=date(2026, 4, 15),
+    )
+    assert f.ads_ratio_status == "known"
+    assert f.ads_ratio_read_on == date(2026, 4, 15)
+    assert f.count_basis_date is None

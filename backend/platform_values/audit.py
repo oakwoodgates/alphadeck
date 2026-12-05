@@ -18,12 +18,21 @@ Each check is a ``Finding`` with a severity (``high``, ``normal``, ``info``). Th
   (``us-gaap:CommonStockSharesOutstanding``, ``ifrs-full:NumberOfSharesOutstanding``) dated the same day, or one
   that disagrees beyond its rounding (``statement_precision``: the row's ``decimals``, else the place a figure
   ending in three or more zeros is rounded at).
-- ``value-not-in-passage``: an annual count companyfacts supplied "CHOSEN over the cover", or one the cover does not
-  print; never on a value a standing steward correction wrote (a correction differs from the cover by design).
+- ``statements-recheck-disagrees`` / ``own-shares-held``: an ``annual-cover`` count that is its cover's own tagged
+  count, run through today's statements check again (``recheck_annual_cover``): the statements disagree unexplained,
+  or the filing tags shares the company holds itself beside a cover equal to its issued count. Findings only.
+- ``value-not-in-passage``: an annual count companyfacts supplied "CHOSEN over the cover", unless the cited cover
+  itself prints the count (or the classes that sum to it) at the stored date (``cover_prints``: BLRX, PLSM, HLN,
+  RVSN), or one the cover does not print; never on a value a standing steward correction wrote (a correction differs
+  from the cover by design).
 - ``stale-18m``: dated more than ``STALE_DAYS`` before today.
 - ``carried-v1``: a V1 value (``operator``) with no steward decision and no candidate of its filing behind it.
 - ``single-source-auto`` (``info``): a periodic AUTO value read from the companyfacts cover tag alone. Counted in
   the header and listed in the CSV, never in the LOUD table.
+- ``source-ref-other-filing`` (``info``, S41): the filing the value cites (``source_ref``) is not the filing that dates
+  its publication (``filing_accession``; GFUZ, VTGN). An amended report does this legitimately (ALP, ZENA cite the
+  original and are dated by the 20-F/A), so it is listed like ``single-source-auto``, never LOUD and never a
+  refusal.
 
 THE STEWARD CHECK (``steward-check``; rule zero: a steward-set value is not proven by having been set). Every
 STEWARD-set count is read again by today's extractor, exactly as the snapshot reads it
@@ -88,8 +97,9 @@ from domain import ads
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.platform_values import ANNUAL_COVER_SOURCE, QUARTERLY_COVER_SOURCE, ratifier_kind
 from ingest import CacheMiss
-from ingest.edgar import ads_ratio
+from ingest.edgar import ads_ratio, cover_dates
 from ingest.edgar import annual_shares as ann
+from ingest.edgar import cover_statements as cs
 from ingest.edgar.client import CachedNotFound, InvalidBody
 from ingest.edgar.converts import clean_filing_text
 from platform_values import machine
@@ -178,6 +188,7 @@ _SINGLE_SOURCE_NOTE = (
     "Cover-page shares outstanding as of"  # the periodic AUTO from the dei cover tag alone
 )
 _CF_CHOSEN_NOTE = "CHOSEN over the"  # the annual path's companyfacts winner ("companyfacts count ... CHOSEN over the")
+SOURCE_REF_OTHER_FILING = "source-ref-other-filing"
 
 
 @dataclass(frozen=True)
@@ -202,6 +213,8 @@ class AuditRow:
     ads_ratio: Any
     ads_ratio_status: str | None
     findings: list[Finding] = field(default_factory=list)
+    # the filing that dates the value's publication (S13), else None
+    filing_accession: str | None = None
     unaudited: list[str] = field(default_factory=list)
     # the steward check (steward-set values only): its class, today's extractor reading (``reading_summary``) and the
     # part of the material key the reading gives
@@ -371,6 +384,46 @@ def cover_counts(text: str, cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG) -> 
     return [float(re.sub(r"[,\s]", "", n.group(0))) for n in ann._COUNT_RE.finditer(segment)]
 
 
+def cover_prints(
+    text: str, value: float, on: date, today: date, cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG
+) -> bool:
+    """Does the cited annual cover print ``value`` for the date ``on``? One count of a reading the cover dates to
+    ``on``, or the classes of that reading summed; a sentence that states no date counts as the cover's own date (the
+    period of report). BLRX: "as of March 8, 2026: 2,610,814,390" for a value stored at 2026-03-08. ``text`` is the
+    cleaned filing; ``today`` bounds the dates read (``cover_dates.date_cover``'s filing date)."""
+    m = ann._COVER_INSTRUCTION_RE.search(text) or ann._COVER_INSTRUCTION_ALT_RE.search(text)
+    if m is None:
+        return False
+    segment = text[m.end() : m.end() + cfg.annual_cover_segment_chars]
+    dating = cover_dates.date_cover(segment, today)
+    groups = [r.values for r in dating.readings if r.asof == on]
+    groups.append(tuple(c.value for c in dating.undated))
+    return any(g and (value in g or sum(g) == value) for g in groups)
+
+
+def recheck_annual_cover(raw: str, value: float, on: date, source_ref: str) -> list[Finding]:
+    """The statements check (``cover_statements``) run again over a STORED annual cover count, so the audit's dry run
+    lists covers stored before the check existed, or before it read own-held shares (S38, S42, S43). PURE; it changes
+    no value, it only finds. Run only when the stored value is the cover's own tagged count at its stored date:
+
+    - ``statements-recheck-disagrees``: the statements' outstanding count differs and nothing in the filing explains
+      the gap (``statements-disagree``);
+    - ``own-shares-held``: the filing tags shares the company holds itself beside a cover equal to its issued count.
+
+    Each finding quotes the check's note (both figures, the gap, the held counts)."""
+    cover = cs.read_cover_classes(raw, on)
+    if cover is None or sum(c.value for c in cover) != value:
+        return []
+    verdict = cs.decide(cs.cross_check(cover, cs.read_statement_counts(raw, on, source_ref)), ())
+    note = verdict.note if len(verdict.note) <= 600 else verdict.note[:599] + "…"
+    out: list[Finding] = []
+    if cs.STATEMENTS_DISAGREE in verdict.flags:
+        out.append(Finding("statements-recheck-disagrees", NORMAL, note))
+    if cs.OWN_SHARES_HELD in verdict.flags:
+        out.append(Finding(cs.OWN_SHARES_HELD, NORMAL, note))
+    return out
+
+
 def statement_rows(
     companyfacts: Mapping[str, Any] | None, on: date
 ) -> list[tuple[str, float, float]]:
@@ -434,12 +487,15 @@ def audit_value(
     has_candidate: bool,
     today: date,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
+    raw: str | None = None,
 ) -> list[Finding]:
     """Every check over one standing value. PURE: the caller reads the cache and the database. ``text`` is the
-    CLEANED filing (None: not cached); ``companyfacts_known``: companyfacts was read (a document or a cached 404;
+    CLEANED filing (None: not cached); ``raw`` the same document uncleaned, for the statements recheck
+    (``recheck_annual_cover``); ``companyfacts_known``: companyfacts was read (a document or a cached 404;
     False: not cached); ``annual``: the cited filing is a 20-F or 40-F; ``decision``: the action of the standing
     steward decision that wrote this value (``approve`` / ``correct``), else None. A steward's correction differs
-    from the cover by design, so ``value-not-in-passage`` is never raised on one."""
+    from the cover by design, so ``value-not-in-passage`` is never raised on one, nor on a companyfacts winner the
+    cited cover itself prints at the stored date (``cover_prints``)."""
     out: list[Finding] = []
     value = float(row.value)
     if row.ads_ratio_status == "known" and row.ads_ratio is not None and float(row.ads_ratio) == 1:
@@ -505,10 +561,18 @@ def audit_value(
                         f"{tag} {v:,.0f}{at} vs the value {value:,.0f} (gap {value - v:+,.0f})",
                     )
                 )
+    if annual and raw is not None and row.source == ANNUAL_COVER_SOURCE:
+        out.extend(recheck_annual_cover(raw, value, row.valid_from, row.source_ref or ""))
     corrected = decision == "correct"
     if corrected:
         pass  # a correction is the steward's own figure: the cover not printing it is the point
-    elif annual and note and "companyfacts count" in note and _CF_CHOSEN_NOTE in note:
+    elif (
+        annual
+        and note
+        and "companyfacts count" in note
+        and _CF_CHOSEN_NOTE in note
+        and not (text is not None and cover_prints(text, value, row.valid_from, today, cfg))
+    ):
         out.append(
             Finding(
                 "value-not-in-passage",
@@ -532,6 +596,16 @@ def audit_value(
                 "value-not-in-passage",
                 NORMAL,
                 "the cover instruction is not found in the cited filing",
+            )
+        )
+    cited = accession_of(row.source_ref)
+    if cited is not None and row.filing_accession and row.filing_accession != cited:
+        out.append(
+            Finding(
+                SOURCE_REF_OTHER_FILING,
+                INFO,
+                f"the value cites filing {cited} (its source link) while its publication is dated by filing "
+                f"{row.filing_accession}; an amendment does this legitimately (ALP, ZENA): read both",
             )
         )
     age = (today - row.valid_from).days
@@ -758,16 +832,18 @@ def audit(
             ratified_by=v.get("ratified_by"),
             ads_ratio=ads.ratio_float(v),
             ads_ratio_status=v.get("ads_ratio_status"),
+            filing_accession=v.get("filing_accession"),
         )
         cik = m.get("cik")
         cik_n = int(cik) if cik and str(cik).strip().isdigit() else None
-        text = None
+        text = raw = None
         key = doc_cache_key(row.source_ref)
         if key is None:
             row.unaudited.append("the value cites no EDGAR filing document")
         else:
             try:
-                text = clean_filing_text(client.get_text(row.source_ref or "", key))
+                raw = client.get_text(row.source_ref or "", key)
+                text = clean_filing_text(raw)
             except (CacheMiss, InvalidBody):
                 row.unaudited.append(f"{key} not cached")
         subs = cf = None
@@ -804,6 +880,7 @@ def audit(
             has_candidate=has_candidate,
             today=today,
             cfg=cfg,
+            raw=raw,
         )
         rows.append(row)
     conn.rollback()
@@ -966,6 +1043,7 @@ def render_markdown(rep: AuditReport) -> str:
         f"{c.get('extract_ms', 0) / 1000:,.1f} s: "
         + ", ".join(f"{cls} {c.get(f'steward:{cls}', 0):,}" for cls in STEWARD_CLASSES),
         f"- single-source-auto (not loud; in the CSV): {c.get('single-source-auto', 0):,}",
+        f"- {SOURCE_REF_OTHER_FILING} (not loud; in the CSV): {c.get(SOURCE_REF_OTHER_FILING, 0):,}",
         f"- live SEC fetches: {c.get('live_fetches', 0)}",
         "- findings: " + (", ".join(f"{k} {c[k]:,}" for k in checks) or "none"),
     ]

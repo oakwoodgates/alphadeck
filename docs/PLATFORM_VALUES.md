@@ -51,6 +51,10 @@ there is no backfill. Every write path sets them on a new version's insert only.
 note's segment on an older row). A correction that states no pace stores none and drops the machine's pace from
 the note (`drop_pace`). The pace caveat is computed on read and never changes a tier.
 
+**Share basis and ratio read day** (0229; rules: `domain/ads.py`). `count_basis_date`: the count's share basis;
+unset, a split between the count and its filing withholds the cap until the steward sets it. `ads_ratio_read_on`:
+the ratio's filing date; a later split by the count's date withholds the ratio.
+
 ## The one pick
 
 The as-of read returns one row per filing (`source_ref`; the newest version, set-aside versions skipped).
@@ -150,10 +154,12 @@ and its note says it was applied as an annual figure. Share counts only: annual 
 steward. Tests: `tests/domain/test_platform_values.py`, `tests/platform_values/test_machine.py`.
 
 **Two sources, never the cover alone** (operator 2026-11-30): a 20-F cover's "outstanding" is often its issued count,
-treasury included. The extractor checks the cover against the same filing's statements ([EXTRACTOR](EXTRACTOR.md)
-"The statements check"); a cover with no statement figure behind it (`cover-unconfirmed`) or a later companyfacts
-cover count is offered but never applied. A cover the statements show to be issued offers their outstanding count;
-a gap they do not explain, or cover wording that includes shares not outstanding, offers no value.
+treasury included. The extractor checks it against the same filing's statements
+([EXTRACTOR_ANNUAL](EXTRACTOR_ANNUAL.md) "The annual-cover path"); an
+unconfirmed cover (`cover-unconfirmed`), a rounded match (`statements-agree-rounded`) or a later companyfacts count is
+offered, never applied. Statements showing the cover is issued offer their outstanding count; an unexplained gap, own
+shares held (`own-shares-held`) or inclusive wording offers no value. The audit's dry run rechecks stored annual
+covers (`audit.recheck_annual_cover`): findings only.
 
 **The age limit** (operator default 2026-11-30): a share count more than
 `ExtractorConfig.shares_max_age_days` (548, about 18 months) old is never offered (the extractor's
@@ -169,36 +175,8 @@ and acceptance, so nothing becomes public earlier (invariant 1).
 
 ### Which share classes count
 
-A company's share count is the classes that share in the listed company's earnings: the count behind market cap
-and float. The extractor applies it (`ingest/edgar/class_economics.py`, called by the periodic and annual cover
-readers; [EXTRACTOR](EXTRACTOR.md) "Share classes").
-
-| A class | Counts |
-|---|---|
-| shares earnings equally with the others (identical dividend and liquidation rights, "share equally", "pari passu") | at 1 |
-| voting only, or Up-C voting stock paired with partnership units ("no economic rights", "not participating securities") | never |
-| a stated fraction of the economics (a B-share with 40% of an A-share's) | at that fraction |
-| convertible at a ratio (a multiple voting share exchangeable for 100 subordinate voting shares) | as converted |
-| a token class (at most `ExtractorConfig.token_class_max_shares` and under `token_class_max_fraction` of the total) whose economics the filing does not state | left out and named in the note |
-
-- **The evidence is the filing's own words**: the EPS note, the share-capital note, the cover. The company's own
-  per-class basic EPS counts as evidence of equal weights when every class has its own figure, equal as reported.
-  A 10-Q that leaves a class undecided is read beside the company's newest 10-K, which usually states the class
-  rights a 10-Q does not repeat: one more document (cache-first, kept forever), only then; a weight from it quotes the
-  10-K's sentence at the 10-K's link, and the note names its accession (`extract_for_security`).
-- **A class the words do not decide gets no weight, and the candidate no value.** The note lists each class, its count
-  and the raw sum, marked not offered; the steward enters the count with Fix. Why: a value marked correct that is
-  wrong is the worst outcome, and a default weight of 1 was how voting-only stock got summed.
-- **AUTO needs two readings to agree**: every class weighted 0 or 1 by the words, the weighted count within
-  `cover_eps_tolerance` of the company's own EPS share base, and that base telling the weighting apart from every
-  other choice of whole classes. A fraction or a conversion ratio always waits for the steward.
-- **The flags** (`ingest/edgar/extract.py`, beside `dual-class` or `multi-value-cover`): `class-economics-unread` (a class
-  no sentence decides) and `class-economics-conflict` (two readings disagree), both with no value; `class-weighted` (a
-  fraction or ratio applied). The wording read, and how a statement finds its class, are in the
-  `class_economics` module docstring; the tests are `tests/ingest/test_class_economics.py`.
-- A candidate with no value cannot be approved: the approve route refuses it (`no_value`,
-  `tests/app/test_admin_platform_values_api.py`), the Admin page shows no Approve button, and the agent view carries
-  `no_value_offered` (`agent_tools/views/admin/shared_facts.py`).
+Only the classes that share in the listed company's earnings, each weighted by the filing's own words; a class the
+words leave undecided leaves no value: [SHARE_CLASSES](SHARE_CLASSES.md).
 
 ## The steward
 
@@ -217,18 +195,21 @@ the new row is not it (`not_shown`).
 
 **When a share count counts from** (invariant 1). History views count a share-count version from its filing's
 SEC acceptance (`filing_accession` and `filing_accepted`, `db/public_clock.py`), else from when it was written.
-Versions share an acceptance only on equal count, date and ADS ratio fields. Writers find the filing with
-`ingest.shares.shares_publication`, from the EDGAR cache only. A filing qualifies only when it states exactly this count on this date: a companyfacts cover row, or
-the cited filing's own inline cover (its figure, a tagged total or one class's count, dated the same, in a filing
-listed in the company's cached submissions index and not filed before the cover's date). The earlier of the two
-wins. The acceptance is the listed time when trusted, else the filing's cached header, else the end of its filing
+Versions share an acceptance only when they make one statement (`_SAME_STATEMENT`). Writers find the filing with
+`ingest.shares.shares_publication`, from the EDGAR cache only. A filing qualifies only when it states exactly this
+count on this date: a companyfacts cover row; the cited filing's own inline cover (its figure, a tagged total or one
+class's count, dated the same, on either class axis); or the cited 20-F or 40-F's printed cover (`cited_text_publication`: one printed
+count that `cover_dates` pairs with exactly this date, for the covers no inline XBRL dates; an undated count gets
+nothing). The cited filing must be listed in the company's cached submissions index and not filed before the
+cover's date. The earliest wins. The acceptance is the listed time when trusted, else the filing's cached header, else the end of its filing
 date in ET. The machine writer stores it on AUTO values and FLAG candidates alike. Approve keeps the candidate's,
-else looks one up. Fix inherits it only when it keeps the candidate's count and date, else looks one up
-from the cited Filing URL. A derived count (weighted, fractional, net of treasury) matches no filing and counts from
-the save: late, never early. The Admin page shows the filing beside the Fix form's as-of date and each share
-version's "counts from" in its history. `pipeline.share_publication_report` lists, read-only, the steward-set
+else looks one up. Fix inherits it only when it keeps the candidate's count, date, ADS and basis fields, else
+looks one up from the cited Filing URL. Changing only the ADS or basis fields of a count on file takes none; a
+derived count (weighted, fractional, net of treasury) matches none: both count from the save, late, never early. The Admin
+page shows the filing beside the Fix form's as-of date and each share version's "counts from" in its history. `pipeline.share_publication_report` lists, read-only, the steward-set
 counts saved before this that a filing on file now dates (tests: `tests/ingest/test_share_publication.py`,
-`tests/platform_values/test_share_publication.py`).
+`tests/platform_values/test_share_publication.py`). The audit lists, never loud, a value whose `source_ref` names
+another filing than its `filing_accession` (`source-ref-other-filing`): an amendment does so legitimately.
 
 **Undo** sets aside the fact version an approve or correct wrote (`db/set_aside.py`), so every read (both clocks,
 the basket prefetch, the replay mirror) falls back to the version it replaced. Nothing is deleted. An undone
@@ -289,8 +270,8 @@ current, with no as-of: a dated view must not use it to explain an old meter.
   link, date and passages, never a candidate figure, flag name or note.
 - **No email reaches a user.** No plain user's response and no agent tool names who set a value by email; the scored
   read, the Filing Stream, Ticker Lookup and the Evidence Ledger say a kind (`machine`, `steward`, `carried`, or
-  `you` for the user's own purity; `tests/app/test_no_steward_email_for_users.py`). The steward's routes still
-  show emails.
+  `you` for the user's own purity; `tests/app/test_no_steward_email_for_users.py`). The steward's routes still show
+  emails.
 - **The words** live in `platform_values/words.py`, outside `domain/`, so a wording change does not move the
   editions fingerprint (`tests/platform_values/test_words.py`).
 

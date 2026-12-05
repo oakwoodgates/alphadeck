@@ -25,6 +25,8 @@ from fractions import Fraction
 from pathlib import Path
 from uuid import UUID, uuid4
 
+import pytest
+
 from domain.market_time import market_today
 from domain.platform_values import ratifier_kind
 from domain.scopes import DATA_TENANT_ID
@@ -213,6 +215,30 @@ def test_class_sum_stale_carried_otc_shape_and_single_source():
     )
     single.findings = got
     assert [f.check for f in got] == ["single-source-auto"] and not single.loud
+
+
+def test_a_source_link_to_another_filing_than_the_publication_is_listed_never_loud():
+    """S41: VTGN cites its 10-Q (0001628280-26-007718) while the count and its ``filing_accession`` are the 10-K's
+    (0001628280-26-043271). ALP and ZENA cite an original 20-F and are dated by the 20-F/A, legitimately: an INFO
+    finding, so never LOUD and never a flag."""
+    ref = "https://www.sec.gov/Archives/edgar/data/1411685/000162828026007718/vtgn-20251231.htm"
+    row = _row(41_032_453, source="10-q-cover", source_ref=ref)
+    row.filing_accession = "0001628280-26-043271"
+    got = _checks(row)
+    f = got[au.SOURCE_REF_OTHER_FILING]
+    assert f.severity == au.INFO
+    assert "0001628280-26-007718" in f.detail and "0001628280-26-043271" in f.detail
+    row.findings = list(got.values())
+    assert not row.loud and au.SOURCE_REF_OTHER_FILING not in row.note()
+    # the same filing, no stored filing, or a link that names no filing: nothing
+    for acc, link in (
+        ("0001628280-26-007718", ref),
+        (None, ref),
+        ("0001628280-26-043271", "a free-text reference"),
+    ):
+        other = _row(1, source="10-q-cover", source_ref=link)
+        other.filing_accession = acc
+        assert au.SOURCE_REF_OTHER_FILING not in _checks(other)
 
 
 # --- on the database ---------------------------------------------------------------------------------------------
@@ -474,6 +500,70 @@ def test_value_not_in_passage_is_never_raised_on_a_steward_correction():
     assert "value-not-in-passage" not in got
     got = _checks(steward, text=crlbf, annual=True, decision="approve")
     assert "value-not-in-passage" in got
+
+
+_W2 = _FX / "steward-w2"
+_CHOSEN = "companyfacts count 8,952,353,648 as of 2026-03-13 — CHOSEN over the 20-F cover count 8,952,353,648"
+
+
+def test_a_companyfacts_winner_the_cover_prints_at_its_date_is_not_value_not_in_passage():
+    """S43: HLN's cover prints "8,952,353,648 ordinary shares ... as of 13 March, 2026" (the real 20-F's cover, cut to
+    its text), and the stored value is that count at that date. The note's "CHOSEN over the" words alone no longer
+    raise the finding; the same count stored at another date, or another count, still does."""
+    hln = (_W2 / "HLN-20f-cover.txt").read_text(encoding="utf-8")
+    on = date(2026, 3, 13)
+    assert au.cover_prints(hln, 8_952_353_648, on, date(2026, 12, 4))
+    got = _checks(_row(8_952_353_648, valid_from=on), text=hln, annual=True, note=_CHOSEN)
+    assert "value-not-in-passage" not in got
+    got = _checks(
+        _row(8_952_353_648, valid_from=date(2025, 12, 31)), text=hln, annual=True, note=_CHOSEN
+    )
+    assert "value-not-in-passage" in got
+    got = _checks(_row(8_952_000_000, valid_from=on), text=hln, annual=True, note=_CHOSEN)
+    assert "value-not-in-passage" in got
+    # a cover that is not cached: nothing to read, the finding stands
+    assert "value-not-in-passage" in _checks(
+        _row(8_952_353_648, valid_from=on), annual=True, note=_CHOSEN
+    )
+
+
+def test_cover_prints_reads_classes_that_sum_to_the_value():
+    cover = COVER.replace(
+        "64,000,000 ordinary shares.",
+        "As of March 8, 2026: 40,000,000 Class A ordinary shares and 24,000,000 Class B ordinary shares.",
+    )
+    assert au.cover_prints(cover, 64_000_000, date(2026, 3, 8), date(2026, 12, 4))
+    assert au.cover_prints(cover, 40_000_000, date(2026, 3, 8), date(2026, 12, 4))
+    assert not au.cover_prints(cover, 64_000_000, date(2025, 12, 31), date(2026, 12, 4))
+
+
+@pytest.mark.parametrize(
+    "name,on,value,checks",
+    [
+        ("MOLN", date(2025, 12, 31), 40_374_641, ["own-shares-held"]),
+        ("GSK", date(2025, 12, 31), 4_315_445_026, ["own-shares-held"]),
+        ("RDY", date(2026, 3, 31), 834_656_970, ["statements-recheck-disagrees"]),
+        (
+            "PHG",
+            date(2025, 12, 31),
+            962_920_132,
+            [],
+        ),  # reconciled: the steward's queue offers the net
+        ("MOLN", date(2025, 12, 31), 40_000_000, []),  # not the cover's own count: not rechecked
+        ("MOLN", date(2025, 6, 30), 40_374_641, []),  # no cover tagged at that date
+    ],
+)
+def test_the_recheck_of_a_stored_annual_cover_only_finds(name, on, value, checks):
+    """S38: a stored annual cover is run through today's statements check again (real 20-F cuts). It produces
+    findings only, never a value."""
+    raw = (_W2 / f"{name}-20f-shares.htm").read_text(encoding="utf-8")
+    got = au.recheck_annual_cover(raw, value, on, f"https://example.invalid/{name}")
+    assert [f.check for f in got] == checks
+    assert all(f.severity == au.NORMAL for f in got)
+    # wired into the audit: an annual-cover value with its raw document carries the same findings
+    row = _row(value, valid_from=on)
+    found = _checks(row, raw=raw, annual=True, today=date(2026, 12, 4))
+    assert all(c in found for c in checks)
 
 
 def test_a_steward_value_with_only_structural_findings_is_quiet_only_when_the_extractor_confirms_it():

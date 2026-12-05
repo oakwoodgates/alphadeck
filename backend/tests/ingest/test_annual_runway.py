@@ -2,7 +2,7 @@
 
 THIS MODULE IS THE ORACLE. Expected values were verified against the filings themselves (and
 cross-checked against companyfacts where the two share a date) on 2026-07-23; the rules they encode
-are canon in ``docs/EXTRACTOR.md`` ("The annual-statements runway path"). The fixtures
+are canon in ``docs/EXTRACTOR_ANNUAL.md`` ("The annual-statements runway path"). The fixtures
 under ``fixtures/sec_extractor/annual/`` are REAL filing text, trimmed with every trim VERIFIED to
 reproduce the full-document extraction result (values, flags, note, passages) before commit; the
 ``cf-runway-*.json`` fixtures are the real companyfacts ifrs-full rows as served on the measurement
@@ -85,8 +85,12 @@ def test_ghrs_runway_full_year():
     f, reason = _one("GHRS-20f-fin.txt", cf=_cf("GHRS"), report_date=date(2025, 12, 31))
     assert reason is None and f is not None
     assert f.tier is Tier.FLAG and f.source == "annual-statements"
-    assert f.cash_usd == 246_251_000.0  # 246,251 × 1,000 — the scale header applied
-    assert 66.0 < _months(f) < 69.0  # ≈ 67.6 months ≈ 5.6y
+    # 246,251 × 1,000 — the scale header applied. MOVED (S37, 2026-12-04): the sentence-case "statement of
+    # financial position" heading is now a statement title, so its own current "Marketable securities 10
+    # 34,457 29,146" row is added under D6 (on main it was quoted, the heading read as a note): 280,708,000
+    assert f.cash_usd - f.investments_usd == 246_251_000.0
+    assert f.investments_usd == 34_457_000.0 and f.cash_usd == 280_708_000.0  # was 246,251,000
+    assert 76.5 < _months(f) < 78.0  # ≈ 77.3 months (was ≈ 67.6)
     kinds = {p.kind for p in f.located_passages}
     assert kinds == {"cash-flow", "balance-sheet"}  # BOTH rows — the passage contract
     assert "$’000" in f.note  # the scale marker rides the note
@@ -105,7 +109,8 @@ def test_ghrs_net_total_beats_the_pre_finance_subtotal():
     text = _text("GHRS-20f-fin.txt")
     assert "( 54,973 )" in text  # the trap is really in the fixture
     f, _ = _one("GHRS-20f-fin.txt", cf=_cf("GHRS"), report_date=date(2025, 12, 31))
-    assert f.quarterly_burn_usd == pytest.approx(43_552_000 / 364 * (365.25 / 4))
+    # the companyfacts-matched year counts both ends: 365 days (364 before S37)
+    assert f.quarterly_burn_usd == pytest.approx(43_552_000 / 365 * (365.25 / 4))
     assert "54,973" not in f.note
 
 
@@ -113,7 +118,9 @@ def test_thousands_unit_scale_applied():
     """F4 — a `$'000` statement value is ×1,000: GHRS's printed 246,251 emerges as $246,251,000, and
     the burn side scales identically (a mixed-scale ratio would corrupt the runway silently)."""
     f, _ = _one("GHRS-20f-fin.txt", cf=_cf("GHRS"), report_date=date(2025, 12, 31))
-    assert f.cash_usd == 246_251_000.0
+    assert (
+        f.cash_usd - f.investments_usd == 246_251_000.0
+    )  # the cash row (S37: + marketable securities)
     assert (
         f.quarterly_burn_usd is not None and f.quarterly_burn_usd > 10_000_000
     )  # K-scaled, not raw
@@ -599,7 +606,8 @@ def test_a_half_year_with_no_prior_on_file_stays_span_normalized():
         report_date=date(2026, 3, 31),
         today=_SR_TODAY,
     )
-    assert facts[0].quarterly_burn_usd == pytest.approx(-1_109_000_000 / 182 * (365.25 / 4))
+    # 2026-04-01 → 2026-09-30, both ends counted: 183 days (182 before S37)
+    assert facts[0].quarterly_burn_usd == pytest.approx(-1_109_000_000 / 183 * (365.25 / 4))
     assert "derived" not in facts[0].note
 
 
@@ -612,7 +620,8 @@ def test_zena_marketable_securities_row_counts_like_short_term_investments():
     assert f.cash_usd == 15_074_253.0  # was 5,980,366
     assert f.investments_usd == 9_093_887.0
     assert f.statement_currency == "CAD"
-    assert f.quarterly_burn_usd == pytest.approx(35_461_668 / 364 * (365.25 / 4))  # unchanged
+    # the companyfacts-matched year counts both ends: 365 days (364 before S37)
+    assert f.quarterly_burn_usd == pytest.approx(35_461_668 / 365 * (365.25 / 4))
     assert "marketable securities 9,093,887" in f.note
 
 

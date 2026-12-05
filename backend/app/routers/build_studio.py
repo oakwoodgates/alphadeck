@@ -64,7 +64,7 @@ from domain.market_time import market_today, serve_view
 from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
-from domain.splits import ListedSplit, listed_from_row, scale_after
+from domain.splits import ListedSplit, listed_from_row
 from domain.text_types import (
     CATALYSTS_MAX,
     KILL_CRITERIA_MAX,
@@ -700,8 +700,8 @@ def fallback_market_cap(
     splits: Sequence[ListedSplit],
 ) -> float | None:
     """A candidate row's market cap when the Workbench score gave none: the share count over its ADS ratio by THE
-    one rule (W4, ``domain.ads.ads_divisor``), put on the close's split scale, times the close. ``None`` whenever the
-    ratio withholds it — a "known" row with a missing or bad ratio was priced 1:1 here before W4 (fail-open); no
+    one rule (W4, ``domain.ads.ads_divisor``), put on the close's split scale (``domain.ads.count_scale``), times the
+    close. ``None`` whenever the ratio or the count's basis withholds it — a "known" row with a missing or bad ratio was priced 1:1 here before W4 (fail-open); no
     close date means only a row with no ADS status is priced."""
     if latest_price_date is not None:
         read = ads.ads_divisor(sh_row, splits, latest_price_date)
@@ -711,11 +711,12 @@ def fallback_market_cap(
         read = ads.AdsDivisor(None, "unread", ads.WITHHELD_UNREAD)
     if read.withheld:
         return None
-    k = (
-        float(scale_after(splits, sh_row["valid_from"], through=latest_price_date))
-        if (latest_price_date is not None and splits)
-        else 1.0
-    )
+    k = 1.0
+    if latest_price_date is not None and splits:
+        scale = ads.count_scale(sh_row, splits, latest_price_date)  # THE one basis rule (0229)
+        if scale.withheld:
+            return None
+        k = float(scale.k)  # type: ignore[arg-type]
     return round((float(sh_row["shares"]) / float(read.divisor) / k) * latest_price, 2)  # type: ignore[arg-type]
 
 

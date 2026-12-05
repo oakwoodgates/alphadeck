@@ -25,7 +25,7 @@ THE RULE (rule zero): a count is dated only by a date in its own sentence or tab
 - A reading dated after its filing is refused (``after_filing``): a count is never public before its filing.
 
 Sentences split at "." or ";" followed by a capital letter, a digit or "(", never after an abbreviation ("No.",
-"Inc.", "U.S."). The segment is cut before "Indicate by check mark", and the SEC instruction's own tail ("... covered by
+"Inc.", "U.S.") nor after a month's abbreviation before its day (TAC's "At Dec. 31, 2025"). The segment is cut before "Indicate by check mark", and the SEC instruction's own tail ("... covered by
 the annual report:") is dropped so its "as of the close of the period" is never read as a date. Pure and deterministic:
 regular expressions only, no model (invariant 3), every reading with its text span (invariant 6).
 """
@@ -114,6 +114,13 @@ _ABBREVIATIONS = frozenset(
         "approx",
     }
 )
+# A month's abbreviation ("Dec.", "Sept."): a period after one is no sentence end when a digit follows (the day)
+_MONTH_ABBREVIATIONS = frozenset(
+    {"jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"}
+)
+# a day of the month after the abbreviation: one or two digits, not part of a longer or comma-grouped number ("Dec. 31,
+# 2025" joins; "ended Jun. 12,345,678 shares" does not)
+_DAY_AFTER_RE = re.compile(r"\d{1,2}(?!\d|,\d)")
 _DOTTED_ABBR_RE = re.compile(r"(?:[A-Za-z]\.)+[A-Za-z]$")
 _INVISIBLE_RE = re.compile("[\u200b-\u200d\u2060\ufeff]")
 _RESPECTIVELY_RE = re.compile(r"\brespectively\b", re.I)
@@ -211,7 +218,7 @@ def cover_body(segment: str) -> tuple[str, int]:
 
 def sentences(text: str) -> list[tuple[int, int]]:
     """(start, end) of each sentence: split at "." or ";" followed by a capital, a digit or "(", never after an
-    abbreviation."""
+    abbreviation, nor after a month's abbreviation followed by a day of the month ("Dec. 31")."""
     spans: list[tuple[int, int]] = []
     start = 0
     for m in _BOUNDARY_RE.finditer(text):
@@ -221,6 +228,12 @@ def sentences(text: str) -> list[tuple[int, int]]:
             token.lower().rstrip(".") in _ABBREVIATIONS or _DOTTED_ABBR_RE.fullmatch(token)
         ):
             continue
+        if (
+            text[m.start()] == "."
+            and token.lower().rstrip(".") in _MONTH_ABBREVIATIONS
+            and _DAY_AFTER_RE.match(text, m.end())
+        ):
+            continue  # "At Dec. 31, 2025" (TAC): a month's abbreviation before its day
         spans.append((start, m.start() + 1))
         start = m.end()
     if start < len(text):
@@ -236,6 +249,15 @@ def _day(m: re.Match[str]) -> date | None:
         return date(int(year), _MONTHS[month.lower().rstrip(".")], int(day))
     except (KeyError, ValueError):
         return None
+
+
+def first_date(text: str) -> date | None:
+    """The first full calendar date ``text`` prints ("February 17, 2026", "17 February 2026"), or None."""
+    for m in _DATE_RE.finditer(text):
+        d = _day(m)
+        if d is not None:
+            return d
+    return None
 
 
 def _dates_in(sentence: str, base: int, filed: date) -> list[CoverDate]:

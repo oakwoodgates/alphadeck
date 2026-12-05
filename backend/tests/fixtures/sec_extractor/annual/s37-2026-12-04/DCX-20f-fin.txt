@@ -1,0 +1,137 @@
+yond our control. Although we believe that our expectations expressed in these forward-looking statements are reasonable, our expectations may later be f
+
+[… trimmed …]
+
+ financial results of the disposed business for the periods presented in this annual report will be classified as discontinued operations in our future f
+
+[… trimmed …]
+
+pect, if ever, and even if these markets meet the estimates presented in this annual report, this should not be taken as indicative of our future growth 
+
+[… trimmed …]
+
+ financial results of the disposed business for the periods presented in this annual report have been classified as discontinued operations in our consol
+
+[… trimmed …]
+
+d extent of benefits from these initiatives are subject to market conditions and execution risks. Cash flows The following table sets forth a summary of our cash flows for the years indicated. Years Ended December 31, (US$’000) 2025 2024 2023 Summary of Consolidated Cash Flow Data: Net cash used in continuing operating activities (8,629 ) (2,681 ) (209 ) Net cash used in discontinued operating activities (45,960 ) (22,783 ) (39,808 ) Net cash used in continuing investing activities (15,901 ) - - Net cash provided by (used in) discontinued investing activities 17,321 (1,058 ) (1,762 ) Net cash provided by continuing financing activities 30,849 2,820 350 Net cash provided by (used in) discontinued financing activities (8,384 ) 10,818 4,875 Effects of currency translation on cash, cash equivalents, and restricted cash 31,813 4,546 (1,360 ) Net decrease in cash, cash equivalents and restricted cash (30,704 ) (12,884 ) (36,554 ) 87 Operating activities For the year ended December 31, 2025, net cash used in continuing operating activities was US$8.63 million. This cash outflow was primarily the result of reconciling our net income from continuing operations to cash flow. Our net income from continuing operations of US$70.66 million included a significant non-cash gain of US$83.33 million from the fair value change of cryptocurrencies. After adjusting for this large non-cash gain, a non-cash realized loss on the exchange of cryptocurrencies of US$4.27 million, and net changes in operating assets and liabilities, the result was a net cash usage from continuing operations. For the year ended December 31, 2024, net cash used in continuing operating activities was US$2.68 million. The net cash used in continuing operating activities primarily resulted from a net loss from continuing operations of US$2.43 million. For the year ended December 31, 2023, net cash used in continuing operating activities was US$0.2 million. The net cash used in continuing operating activities primarily resulted from a net loss from continuing operations of US$3.59 million. The net cash used in continuing operating activities was mainly offset by share-based compensation expenses of US$3.17 million. Investing Activities For the year ended December 31, 2025, net cash used in continuing investing activities was US$15.90 million, primarily attributable to the purchase of cryptocurrencies. For the year ended December 31, 20
+
+[… trimmed …]
+
+used and significant estimates made by management, as well as evaluating the overall presentation of the financial statements. We believe that our audits provide a reasonable basis for our opinion. /s/ Assentsure PAC Assentsure PAC We have served as the Company’s auditor since 2024 Singapore April 30, 2026 PCAOB ID number: 6783 F- 2 DIGITAL CURRENCY X TECHNOLOGY INC. AND SUBSIDIARIES CONSOLIDATED BALANCE SHEETS (Amounts in thousands of US$, except for number of shares and per share data) December 31, December 31, 2025 2024 US$’000 US$’000 ASSETS Current Assets Cash and cash equivalents $ 3,942 $ 1,682 Cryptocurrencies 401,963 - Current assets of discontinued operations 460,779 468,899 Total c urrent assets 866,684 470,581 Non-Current Assets Other assets - 204 Total non-current assets - 204 Total Assets 866,684 470,785 LIABILITIES AND SHAREHOLDERS’ EQUITY Current Liabilities Accruals and other current liabilities 14 1,333 Accruals and other current liabilities, related parties 82 1,788 Accruals and other current liabilities 82 1,788 Current liabilities of discontinued operations 709,102 613,150 Total c urrent liabilities 709,198 616,271 Non-current liabilities Total non-current liability - - Total Liabilities 709,198 616,271 Commitments and Contingencies - - Shareholders’ Equity Ordinary Shares (US$ 3.6 per share, 833,333,333 shares authorized; 4,560 shares issued, 4,558 shares outstanding as of December 31, 2024) * - 16 Class A Ordinary Shares (US$ 3.6 per share, 831,833,333 shares authorized; 19,560,823 shares issued, 19,560,821 shares outstanding as of December 31, 2025) * 70,419 - Class B Ordinary Shares (US$ 3.6 per share, 1,500,000 shares authorized; 1,334 shares issued and outstanding as of December 31, 2025) * 5 - Ordinary shares, value 5 - Treasury Shares ( 2 ordinary shares as of December 31, 2025 and 2024） ( 500 ) ( 500 ) Additional paid-in capital 445,411 169,129 Statutory reserve 6,656 6,656 Accumulated deficits ( 370,995 ) ( 361,130 ) Accumulated other comprehensive (loss) income ( 30 ) 6,562 Total Digital Currency X Technology Inc. Shareholders’ Equity (Deficit) 150,966 ( 179,267 ) Non-controlling interests 6,520 33,781 Total Equity (Deficit) 157,486 ( 145,486 ) Total Liabilities and Shareholders’ Equity $ 866,684 $ 470,785 * Retrospectively restated for the effect of share consolidation F- 3 DIGITAL CURRENCY X TECHNOLOGY INC. AND SUBSIDIARIES CONSOLIDATED STATEMENTS OF OPERATIONS AND COMPREHENSIVE LOSS (Amounts in thousands of US$, except for number of shares and per share data) 2025 2024 2023 For the Years Ended December 31, 2025 
+
+[… trimmed …]
+
+MENTS OF CHANGES IN SHAREHOLDERS’ EQUITY (DEFICIT) (Amounts in thousands of US$, except for number of shares and per share data) Shares* Amount * Shares* Am
+
+[… trimmed …]
+
+4 ) Balance, December 31, 2025 - $ - 19,560,823 $ 70,419 1,334 $ 5 ( 2 ) $ ( 500 ) $ 445,411 $ 6,656 $ ( 370,995 ) $ ( 30 ) $ 6,520 $ 157,486 Balance - $ - 19,560,823 $ 70,419 1,334 $ 5 ( 2 ) $ ( 500 ) $ 445,411 $ 6,656 $ ( 370,995 ) $ ( 30 ) $ 6,520 $ 157,486 * Retrospectively restated for the effect of the Reverse Share Split F- 5 DIGITAL CURRENCY X TECHNOLOGY INC. AND SUBSIDIARIES CONSOLIDATED STATEMENTS OF CASH FLOWS (Expressed in U.S. dollar, except for the number of shares) 2025 2024 2023 For the Years Ended December 31, 2025 2024 2023 US$’000 US$’000 US$’000 Cash Flows from Operating Activities: Net loss $ ( 30,074 ) $ ( 69,005 ) $ ( 98,501 ) Net loss from discontinued operations ( 100,737 ) ( 66,580 ) ( 94,908 ) Net income (loss) from continuing operations 70,663 ( 2,425 ) ( 3,593 ) Adjustments to reconcile net loss to net cash used in by operating activities: Share-based compensation expenses - 92 3,171 Loss on disposal of cryptocurrencies 4,268 - - Gain on fair value changes of cryptocurrencies ( 83,330 ) - - Interest (income) expenses ( 14 ) 5 - Changes in operating assets and liabilities: Other current assets from related parties - 60 ( 60 ) Other current assets - 60 ( 60 ) Other assets 204 - - Accruals and other current liabilities 1,286 ( 136 ) 140 Accruals and other current liabilities to related parties ( 1,706 ) 38 50 Accruals and other current liabilities ( 1,706 ) 38 50 Other liabilities - ( 315 ) 83 Net cash used in continuing operating activities ( 8,629 ) ( 2,681 ) ( 209 ) Net cash used in discontinued operating activities ( 45,960 ) ( 22,783 ) ( 39,808 ) Net cash used in operating activities ( 54,589 ) ( 25,464 ) ( 40,017 ) Cash Flows from Investing Activities: Purchases of cryptocurrencies ( 15,901 ) - - Net cash used in continuing investing activities ( 15,901 ) - - Net cash provided by (used in) discontinued investing activities 17,321 ( 1,058 ) ( 1,762 ) Net cash provided by (used in) investing activities 1,420 ( 1,058 ) ( 1,762 ) Cash Flows from Financing Activities: Proceeds from exercise of warrants - - 600 Proceeds from private placement 30,849 1,120 - Proceeds from private placement-related parties - 1,700 - Payments for reverse recapitalization and ordinary shares issuance costs - - ( 250 ) Net cash provided by continuing financing activities 30,849 2,820 350 Net cash (used in) provided by discontinued financing activities ( 8,384 ) 10,818 4,875 Net cash provided by financing activities 22,465 13,638 5,225 Net change in cash, cash equivalents, and restricted cash ( 30,704 ) ( 12,884 ) ( 36,554 ) Effects of currency translation on cash, cash equivalents, and restricted cash 31,813 4,546 ( 1,360 ) Cash, cash equivalents, and restricted cash, beginning of year 3,771 12,109 50,023 Cash, cash equivalents, and restricted cash, end of year 4,880 3,771 12,109 Less: Cash, cash equivalents and restricted cash of discontinued operations at end of year ( 938 ) ( 2,089 ) ( 12,059 ) Total cash, cash equivalents and restricted cash of continuing operations at end of year $ 3,942 $ 1,682 $ 50 Non-cash investing and financing activities: Issuance of Class A ordinary shares to offset other current liabilities to related parties $ 2,590 $ - $ - Issuance of Class A ordi
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) 1. ORGANIZATION (a) Princip
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) Unless otherwise indicated, all share and share-related information presented in these financial statements, including all shares, treasury stock, warrants, per 
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) Upon the consummation of th
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) As of December 31, 2025, th
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) (f) Liquidity and going con
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) Further, Section 102(b)(1) 
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) Recoverability of receivabl
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) (d) Functional currency and
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) Level III — Valuation techn
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) Cash flows from the purchas
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) In performing this assessme
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) (m) Comprehensive income (l
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) Next, the Company determine
+
+[… trimmed …]
+
+xpenses, and general and administrative expenses, which are presented in the consolidated statements of operations. The measure of segment assets is total consolidated assets as presented in the consolidated balance sheets. The Company generates revenues from a global custom
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) 3. RECENT ACCOUNTING PRONOU
+
+[… trimmed …]
+
+applied the amendments retrospectively to all prior periods presented in these consolidated financial statements. As the Company did not hold crypto asse
+
+[… trimmed …]
+
+this ASU or (2) retrospectively to any or all prior periods presented in the financial statements. The Company does not expect that adoption of ASU 2024-03 w
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) 4. CONCENTRATION OF RISK (a
+
+[… trimmed …]
+
+ December 31, 2025, management concluded that the Disposed Group met the criteria for classification as held for sale and discontinued operations. Accordingly, in accordance with ASC 205-20, the Disposed Group has been classified as discontinued operations. The assets and liabilities of the Disposed Group have been presented as assets and liabilities of discontinued operations in the consolidated balance sheets as of December 31, 2025 and 2024, and the results of operations have been reported separately in the consolidated statements of operations for all periods presented. Measurement Uncertainty Management also exercised judgment in measuring the Disposed Group at the lower of carrying amount and fair value less costs to sell. As of December 31, 2025: ● the determination of fair value less costs to sell involves estimation uncertainty; ● certain assets are subject to distressed market conditions; and ● the measurement of liabilities involves judgment, particularly in light of ongoing enforcement and settlement processes. Management believes that the amounts recognized represent its best estimate based on information available at the reporting date. The Company expects to recognize a significant loss upon disposal in 2026, representing the difference between the carrying amount of the Disposed Group and the nominal consideration received of US$ 1 . Sensitivity to Judgment If management had concluded that the held-for-sale criteria were not met as of December 31, 2025: ● the business would have been presented as continuing operations; and ● the timing and measurement of impairment and disposal-related impacts may have differed. Given the significance of the Disposed Group, changes in these judgments could have a material impact on the Company’s financial position and results of operations. The results of discontinued operations for the years ended December 31, 2025, 2024 and 2023 consisted of: SCHEDULE OF DISCONTINUED OPERATIONS OF INCOME STATEMENT 2025 2024 2023 For the years ended December 31, 2025 2024 2023 Revenues $ 1,445 $ 6,915 $ 9,483 Less: Cost of revenues ( 13,988 ) ( 31,741 ) ( 42,246 ) Gross loss ( 12,543 ) ( 24,826 ) ( 32,763 ) Total operating expenses 108,762 30,029 52,369 Loss from discontinued operations ( 121,305 ) ( 54,855 ) ( 85,132 ) Total other income, net 20,568 ( 11,725 ) ( 9,776 ) Loss from discontinued operation before income taxes ( 100,737 ) ( 66,580 ) ( 94,908 ) Income tax expenses from operations - - - Net loss from discontinued operations $ ( 100,737 ) $ ( 66,580 ) $ ( 94,908 ) F- 21 DIGITAL CURRENCY X TECHNOLOGY INC. AND SUBSIDIARIES NOTES TO CONSOLIDATED FINANCIAL STATEMENTS FOR THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) Assets and liabilities of discontinued operations as of December 31, 2025 and 2024 consisted of: SCHEDULE OF ASSETS AND LIABILITIES OF DISCONTINUED OPERATIONS December 31, 2025 December 31, 2024 US$’000 US$’000 Cash and cash equivalents $ 799 $ 2,025 Restricted cash 139 64 Accounts and notes receivable, net 584 157 Accounts and notes receivable from related parties, net 92 114 Inventory, net 4,713 11,145 Amounts due from related parties 32,087 38,665 Other current assets 49,511 7,337 Other current assets from related parties 34 764 Current assets held for sale 34,821 466 Property, plant and equipment, net 120,843 155,818 Intangible assets, net 129,323 123,903 Land-use-right, net 78,365 119,636 Long-term investments 3,483 3,248 Goodwill 2,736 2,621 Other assets 3,249 2,936 Total assets of discontinued operations 460,779 468,899 Accounts and notes payable 18,661 14,382 Accounts and notes payable to related parties 45,304 45,410 Loans attributable to related parties 277,302 268,425 Contract liabilities 2,473 2,804 Contract liabilities to related parties 922 961 Long-term payables, current 99,326 95,160 Accruals and other current liabilities 83,835 50,196 Accruals and other current liabilities to related parties 113,081 92,298 Current liabilities held for sale - 552 Accrued post-employment and termination benefits 64,366 37,434 Other liabilities 3,832 5,528 Total liabilities of discontinued operations 709,102 613,150 Total net assets $ ( 248,323 ) $ ( 144,251 ) Net cash flows attributable to discontinued operations were as follows: SCHEDULE OF CASH FLOW ATTRIBUTABLE TO DISCONTINUED OPERATIONS 2025 2024 2023 For the years ended December 31, 2025 2024 2023 US$’000 US$’000 US$’000 Net cash used in operating activities $ ( 45,960 ) $ ( 22,783 ) $ ( 39,808 ) Net cash provided by (used in) investing activities 17,321 ( 1,058 ) ( 1,762 ) Net cash (used in) provided by financing activities ( 8,384 ) 10,818 4,875 Net decrease in cash and cash equivalents $ ( 37,023 ) $ ( 13,023 ) $ ( 36,695 ) 6. Cryptocurrencies The following table presents the Company’s significant digital assets holdings as of December 31, 2025: SCHEDULE OF SIGNIFICANT DIGITAL ASSETS HOLDINGS Quantity Cost Basis Fair Value US$’000 US$’000 ED
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) On March 15, 2025, the Comp
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) (b) Outstanding Warrants Th
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) Because the Company’s PRC s
+
+[… trimmed …]
+
+omputation of basic and diluted net loss per share (Amounts in thousands of US$, except for number of shares and per share data): SCHEDULE OF COMPUTATION OF
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) Valuation Allowance for Uni
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) (b) The following tables in
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) The Company appointed four 
+
+[… trimmed …]
+
+R THE YEARS ENDED DECEMBER 31, 2025, 2024 and 2023 (Amounts in thousands of US$, except for number of shares and per share data) Contingencies Legal proceed

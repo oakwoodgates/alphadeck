@@ -72,12 +72,19 @@ _CASES = [
         "net",
     ),
     ("TIGR", None, "disagree", (cs.STATEMENTS_DISAGREE,), None),
-    ("XP", None, "disagree", (cs.STATEMENTS_DISAGREE,), None),
+    # the cover is the statements' count less the treasury shares the filing tags, exactly: no disagreement
+    ("XP", None, "unconfirmed", (cs.COVER_UNCONFIRMED,), "cover"),
     ("TM", _TM_ASOF, "disagree", (cs.STATEMENTS_DISAGREE,), None),
     ("VIK", None, "agree", (cs.STATEMENTS_AGREE,), "cover"),
     ("ZEPP", None, "agree", (cs.STATEMENTS_AGREE,), "cover"),
     ("SRAD", None, "agree", (cs.STATEMENTS_AGREE, cs.COVER_INCLUDES_NONOUTSTANDING), None),
-    ("ASND", None, "unconfirmed", (cs.COVER_UNCONFIRMED, cs.COVER_INCLUDES_NONOUTSTANDING), None),
+    (
+        "ASND",
+        None,
+        "unconfirmed",
+        (cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD, cs.COVER_INCLUDES_NONOUTSTANDING),
+        None,
+    ),
     ("LZM", None, "unconfirmed", (cs.COVER_UNCONFIRMED, cs.COVER_INCLUDES_NONOUTSTANDING), None),
     ("ETOR", None, "unconfirmed", (cs.COVER_UNCONFIRMED,), "cover"),
     ("PRE", None, "unconfirmed", (cs.COVER_UNCONFIRMED,), "cover"),
@@ -175,16 +182,34 @@ def test_pre_mistagged_balance_sheet_is_never_offered():
     assert verdict.offer != "net"
 
 
-def test_xp_statements_above_the_cover_are_not_a_net_figure():
+def test_xp_cover_ties_out_to_its_statements_less_its_treasury_shares():
     """XP's statements tag its issued capital (415,456,973 A, 104,432,034 B) as outstanding and its 'issued' as the
-    designated 2,000,000,000 and 1,000,000,000: above the cover, explained by nothing, so no value.
+    designated 2,000,000,000 and 1,000,000,000. The cover is above neither: each class is the statements' count less
+    the treasury shares the filing tags for it (88,650 A, 1,056,308 B), exactly. Not a disagreement: the cover stays
+    unconfirmed, the arithmetic in the note, and no computed net is ever a figure (``check.net`` None).
     """
     _cover, _counts, check, _wording, verdict = _run("XP")
     by = {p.cover.key: p for p in check.pairs}
     assert (by["A"].cover.value, by["A"].outstanding.value) == (415_368_323, 415_456_973)
     assert (by["B"].cover.value, by["B"].outstanding.value) == (103_375_726, 104_432_034)
     assert "gap 88,650 (the statements are higher)" in verdict.note
-    assert verdict.offer is None
+    assert {(t.pair.cover.key, t.held.value) for t in check.tie_outs} == {
+        ("A", 88_650),
+        ("B", 1_056_308),
+    }
+    assert (
+        "cover 415,368,323 = NumberOfSharesOutstanding 415,456,973 less NumberOfSharesHeldInTreasury 88,650"
+        in verdict.note
+    )
+    assert (
+        "cover 103,375,726 = NumberOfSharesOutstanding 104,432,034 less "
+        "SharesInEntityHeldByEntityOrByItsSubsidiariesOrAssociates 1,056,308" in verdict.note
+    )
+    assert check.net is None and verdict.offer == "cover"
+    assert verdict.flags == (cs.COVER_UNCONFIRMED,)
+    # both held passages are shown
+    assert any("88,650" in p.excerpt for p in verdict.passages)
+    assert any("1,056,308" in p.excerpt for p in verdict.passages)
 
 
 def test_classes_pair_by_letter_across_member_names():
@@ -320,7 +345,8 @@ def _candidate(name: str, asof: date = date(2025, 12, 31), cf: dict | None = Non
     "name,asof,value,flags",
     [
         ("GRFS", None, 680_575_312, [cs.STATEMENT_NET_OFFERED]),
-        ("BULL", None, 523_450_709, [cs.STATEMENT_NET_OFFERED]),
+        # its classes at 1 only by "Each Webull Class B Ordinary Share is convertible into one ... Class A": as converted
+        ("BULL", None, 523_450_709, ["class-weighted", cs.STATEMENT_NET_OFFERED]),
         ("TOYO", None, 36_712_040, [cs.STATEMENT_NET_OFFERED, cs.COVER_INCLUDES_NONOUTSTANDING]),
         ("VIK", None, 445_678_425, [cs.STATEMENTS_AGREE]),
         # W4: ZEPP's ratio (16) is read from its dated 2024-09-16 change, so it carries ``ads-ratio-changed``
@@ -333,13 +359,18 @@ def _candidate(name: str, asof: date = date(2025, 12, 31), cf: dict | None = Non
             ["class-weighted", cs.STATEMENTS_AGREE, cs.COVER_INCLUDES_NONOUTSTANDING],
         ),
         ("TIGR", None, None, [cs.STATEMENTS_DISAGREE]),
-        ("XP", None, None, [cs.STATEMENTS_DISAGREE]),
+        ("XP", None, 518_744_049, [cs.COVER_UNCONFIRMED]),
         ("TM", _TM_ASOF, None, [cs.STATEMENTS_DISAGREE]),
-        ("ASND", None, None, [cs.COVER_UNCONFIRMED, cs.COVER_INCLUDES_NONOUTSTANDING]),
+        (
+            "ASND",
+            None,
+            None,
+            [cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD, cs.COVER_INCLUDES_NONOUTSTANDING],
+        ),
         ("LZM", None, None, [cs.COVER_UNCONFIRMED, cs.COVER_INCLUDES_NONOUTSTANDING]),
         ("PRE", None, 16_874_089, [cs.COVER_UNCONFIRMED]),
         # the dev compare's statements-disagree review (2026-11-30)
-        ("FUTU", None, None, [cs.STATEMENTS_DISAGREE]),
+        ("FUTU", None, 1_121_341_021, [cs.COVER_UNCONFIRMED]),
         ("VNET", None, None, [cs.STATEMENTS_DISAGREE]),
         ("DCX", None, 19_560_821, [cs.STATEMENT_NET_OFFERED, cs.STATEMENT_CLASS_NOT_ON_COVER]),
         ("WSHP", None, 10_963_783, [cs.STATEMENTS_AGREE]),
@@ -391,13 +422,23 @@ def test_pre_offers_its_printed_total_and_never_the_mistagged_statement():
 def test_futu_cover_is_net_and_its_balance_sheet_is_not_a_real_disagreement():
     """FUTU's cover: "765,788,970 Class A ordinary shares (excluding treasury shares and Class A ordinary shares issued
     to the depositary bank ...)". Its balance sheet tags 910,287,362 Class A "issued and outstanding" and prints
-    "Treasury stock (144,498,392 ... shares ...)" separately: 910,287,362 - 144,498,392 = 765,788,970. The tags
-    disagree with the cover for a real reason; "excluding" is the net form, so no wording flag, and no value.
+    "Treasury stock (144,498,392 ... shares ...)" separately: 910,287,362 - 144,498,392 = 765,788,970. The tie-out is
+    exact, so it is not a disagreement: the cover is offered unconfirmed, the arithmetic in the note, and the
+    difference is never a figure; "excluding" is the net form, so no wording flag.
     """
     f = _candidate("FUTU")
     assert "Common Class A: cover 765,788,970, statements outstanding 910,287,362" in f.note
     assert "gap 144,498,392 (the statements are higher)" in f.note
-    assert cs.COVER_INCLUDES_NONOUTSTANDING not in f.flags and f.value is None
+    assert (
+        "Common Class A: cover 765,788,970 = CommonStockSharesOutstanding 910,287,362 less "
+        "TreasuryStockCommonShares 144,498,392" in f.note
+    )
+    assert cs.COVER_INCLUDES_NONOUTSTANDING not in f.flags
+    assert cs.STATEMENTS_DISAGREE not in f.flags and cs.COVER_UNCONFIRMED in f.flags
+    assert (
+        f.value == 765_788_970 + 355_552_051
+    )  # the cover's own classes, never 910,287,362 less anything
+    assert any("144,498,392" in p.excerpt for p in f.located_passages)
 
 
 def test_a_class_tagged_only_in_the_hidden_header_has_no_figure():
@@ -503,3 +544,209 @@ def test_companyfacts_confirms_or_contradicts_only_an_unread_cover():
         annual_accession="0001213900-26-037921",
     )
     assert f.value == 36_712_040
+
+
+# --- own-held shares, the sole class figure and the tie-out (S38, S42, S43) -----------------------------------------
+
+
+@cache
+def _own(name: str, asof: date = date(2025, 12, 31)):
+    """The statements check on a real cut (``steward-w2/README.md``), without the cover's wording: what these tests pin
+    is the statements' side."""
+    raw = _raw(name)
+    cover = cs.read_cover_classes(raw, asof)
+    assert cover is not None, name
+    counts = cs.read_statement_counts(raw, asof, f"https://example.invalid/{name}")
+    check = cs.cross_check(cover, counts)
+    return cover, counts, check, cs.decide(check, ())
+
+
+_FY26 = date(2026, 3, 31)
+
+# (name, as of, outcome, flags, offer); the expected values are the filings' own figures, read by hand
+_OWN_CASES = [
+    ("PHG", None, "reconciled", (cs.STATEMENT_NET_OFFERED,), "net"),
+    ("ELVR", date(2026, 6, 30), "reconciled", (cs.STATEMENT_NET_OFFERED,), "net"),
+    ("MOLN", None, "unconfirmed", (cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD), None),
+    ("STVN", None, "unconfirmed", (cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD), None),
+    ("BTI", None, "unconfirmed", (cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD), None),
+    ("GSK", None, "unconfirmed", (cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD), None),
+    ("MNSO", None, "unconfirmed", (cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD), None),
+    ("RDY", _FY26, "disagree", (cs.STATEMENTS_DISAGREE,), None),
+    ("MATH", _FY26, "unconfirmed", (cs.COVER_UNCONFIRMED,), "cover"),
+    ("ASX", None, "unconfirmed", (cs.COVER_UNCONFIRMED,), "cover"),
+    ("HCM", None, "unconfirmed", (cs.COVER_UNCONFIRMED,), "cover"),
+    ("NVO", None, "unconfirmed", (cs.COVER_UNCONFIRMED,), "cover"),
+]
+
+
+@pytest.mark.parametrize(
+    "name,asof,outcome,flags,offer", _OWN_CASES, ids=[c[0] for c in _OWN_CASES]
+)
+def test_own_held_shares_and_the_sole_class_figure_on_real_covers(
+    name, asof, outcome, flags, offer
+):
+    _cover, _counts, check, verdict = _own(name, asof or date(2025, 12, 31))
+    assert check.outcome == outcome
+    assert verdict.flags == flags
+    assert verdict.offer == offer
+    assert (check.net is not None) == (offer == "net")
+    # every figure the note leans on is shown by a passage
+    shown = [*check.held, *([check.issued_seen] if check.issued_seen else []), *check.evidence]
+    assert all(any(s.shown in p.excerpt for p in verdict.passages) for s in shown)
+
+
+@pytest.mark.parametrize(
+    "name,asof,net,issued",
+    [
+        ("PHG", date(2025, 12, 31), 951_288_934, 962_920_132),
+        ("ELVR", date(2026, 6, 30), 193_020_849, 194_016_029),
+    ],
+)
+def test_a_one_count_cover_pairs_with_the_sole_class_member(name, asof, net, issued):
+    """PHG and ELVR tag ``NumberOfSharesOutstanding`` on ``OrdinarySharesMember`` alone, and their cover is the issued
+    count: the statements' outstanding figure is offered, never issued less anything."""
+    _cover, _counts, check, _verdict = _own(name, asof)
+    (p,) = check.pairs
+    assert (p.cover.value, p.issued.value, p.outstanding.value) == (issued, issued, net)
+    assert [c.value for c in check.net] == [net]
+    assert f"{net:,.0f}" in p.outstanding.passage.excerpt
+
+
+def test_phg_equity_issued_count_explains_the_gap_only_with_a_tagged_held_count():
+    """PHG tags its issued 962,920,132 only on the equity statement's ordinary-shares column. That column alone never
+    explains a gap (RDY); here the filing also tags 11,631,198 own shares held for its share plans, the gap exactly.
+    """
+    _cover, _counts, check, verdict = _own("PHG")
+    (p,) = check.pairs
+    assert p.explained and p.gap_held is not None and p.gap_held.value == 11_631_198
+    assert (
+        "the gap is the tagged SharesInEntityHeldByEntityOrByItsSubsidiariesOrAssociates"
+        in verdict.note
+    )
+    assert any("11,631,198" in ps.excerpt for ps in verdict.passages)
+
+
+def test_rdy_opening_figure_stays_a_disagreement():
+    """RDY's undimensioned outstanding tag is the opening-of-year 832,003,105 at the year-end date; its equity
+    statement's issued 834,656,970 equals the cover, but no held count equals the gap, so nothing is reconciled.
+    """
+    _cover, counts, check, verdict = _own("RDY", _FY26)
+    assert counts.outstanding[""].value == 832_003_105
+    assert counts.equity_issued is not None and counts.equity_issued.value == 834_656_970
+    assert check.net is None and verdict.offer is None
+    assert "gap 2,653,865 (the cover is higher)" in verdict.note
+
+
+def test_moln_outstanding_tag_that_is_its_issued_count_does_not_confirm():
+    """MOLN's undimensioned ``NumberOfSharesOutstanding`` 40,374,641 equals its cover and read as ``statements-agree``
+    before; the equity statement shows it is the issued count, with 2,962,973 treasury shares beside it.
+    """
+    _cover, _counts, check, verdict = _own("MOLN")
+    assert cs.STATEMENTS_AGREE not in verdict.flags
+    assert [h.value for h in check.held] == [2_962_973]
+    assert check.issued_seen.value == 40_374_641
+    assert "(TreasurySharesMember) 2,962,973" in verdict.note
+    assert "no net figure is computed" in verdict.note
+
+
+@pytest.mark.parametrize(
+    "name,held",
+    [
+        ("STVN", {29_838_842}),  # stvn:NumberOfTreasuryShares
+        ("BTI", {132_988_352, 6_132_171}),  # bti: treasury, and treasury held in trust
+        ("GSK", {240_019_489}),  # the equity statement's treasury column
+        ("MNSO", {18_428_520}),
+    ],
+)
+def test_own_held_counts_are_quoted_and_never_netted(name, held):
+    cover, _counts, check, verdict = _own(name)
+    assert {h.value for h in check.held} == held
+    assert check.net is None and verdict.offer is None
+    for v in held:
+        assert f"{v:,.0f}" in verdict.note
+        # no computed figure anywhere: the cover less a held count is never written
+        assert f"{cover[0].value - v:,.0f}" not in verdict.note
+
+
+def test_math_money_tagged_as_treasury_shares_is_never_used():
+    """MATH tags 454,283 as ``ifrs-full:TreasuryShares`` in dollars, and as a NEGATIVE share count on the equity
+    statement's treasury column: neither is read as held shares."""
+    _cover, counts, check, verdict = _own("MATH", _FY26)
+    assert counts.held == ()
+    assert "454,283" not in verdict.note
+    assert check.outcome == "unconfirmed"
+
+
+def test_asx_adr_member_is_set_aside_and_its_issued_and_held_figures_are_quoted():
+    """ASX tags ``AmericanDepositorySharesMember`` (the "depository" spelling) beside ``OrdinarySharesMember``; the ADR
+    line is set aside, and the lone ordinary member (314,328,000, the ADSs' underlying shares) is never the class
+    figure. The cover equals neither the issued count nor issued less held: unconfirmed, both quoted.
+    """
+    assert ix.set_aside_reason("asx:AmericanDepositorySharesMember") == ix.set_aside_reason(
+        "us-gaap:AmericanDepositarySharesMember"
+    )
+    _cover, counts, check, verdict = _own("ASX")
+    assert counts.adr_line
+    assert check.pairs[0].outstanding is None
+    assert "4,447,977,000" in verdict.note and "72,941,000" in verdict.note
+    assert "no figure is computed" in verdict.note
+
+
+def test_hcm_and_nvo_stay_unconfirmed():
+    """HCM's outstanding count is on the equity statement only (never a confirmation) and its trustee-held shares are
+    not tagged; NVO tags no statement share count: both covers are offered unconfirmed, for the steward.
+    """
+    for name in ("HCM", "NVO"):
+        _cover, _counts, check, verdict = _own(name)
+        assert check.held == () and verdict.flags == (cs.COVER_UNCONFIRMED,), name
+
+
+def test_a_rounded_companyfacts_row_agrees_only_as_rounded():
+    """TECK's 40-F document tags no outstanding count; companyfacts' row from the same filing is 488,500,000 against
+    the cover's 488,476,203 (7,599,532 A + 480,876,671 B). Equal at the hundred thousand the row looks rounded at: the
+    cover is offered, flagged ``statements-agree-rounded``, never ``statements-agree``."""
+    cf = json.loads((_FX / "cf-TECK.json").read_text(encoding="utf-8"))
+    _cover, _counts, check, _verdict = _own("TECK")
+    row = cs.companyfacts_outstanding(cf, date(2025, 12, 31), "0000886986-26-000004")
+    assert row is not None and row.value == 488_500_000
+    checked = cs.by_companyfacts(check, row)
+    assert checked.outcome == "agree" and checked.rounded == 100_000
+    verdict = cs.decide(checked, ())
+    assert verdict.flags == (cs.STATEMENTS_AGREE_ROUNDED,) and verdict.offer == "cover"
+    assert "looks rounded at 100,000" in verdict.note
+    # an exact row is still exact; a row off at its own precision still disagrees
+    exact = cs.CompanyfactsRow(row.concept, 488_476_203, row.accession)
+    assert cs.decide(cs.by_companyfacts(check, exact), ()).flags == (cs.STATEMENTS_AGREE,)
+    off = cs.CompanyfactsRow(row.concept, 488_600_000, row.accession)
+    assert cs.by_companyfacts(check, off).outcome == "disagree"
+    assert cs.companyfacts_precision(488_500_000) == 100_000
+    assert cs.companyfacts_precision(488_476_203) == 1
+
+
+@pytest.mark.parametrize(
+    "name,asof,value,flags",
+    [
+        ("PHG", date(2025, 12, 31), 951_288_934, ["stale-cover", cs.STATEMENT_NET_OFFERED]),
+        ("ELVR", date(2026, 6, 30), 193_020_849, [cs.STATEMENT_NET_OFFERED]),
+        (
+            "MOLN",
+            date(2025, 12, 31),
+            None,
+            ["stale-cover", cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD],
+        ),
+        (
+            "MNSO",
+            date(2025, 12, 31),
+            None,
+            ["stale-cover", cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD],
+        ),
+        ("MATH", _FY26, 47_113_236, ["stale-cover", cs.COVER_UNCONFIRMED]),
+    ],
+    ids=lambda v: v if isinstance(v, str) else "",
+)
+def test_the_annual_candidate_on_the_own_held_covers(name, asof, value, flags):
+    """The whole annual candidate (each of these cuts gives the same candidate as its full document)."""
+    f = _candidate(name, asof)
+    assert f.value == value
+    assert f.flags == ["annual-cover", *flags]

@@ -261,6 +261,8 @@ describe("the cells' words", () => {
     expect(capCell(capBlank("no_shares")).text).toBe("no shared share count yet");
     expect(capCell(capBlank("no_price")).text).toBe("awaiting price");
     expect(capCell(capBlank("ads_unread")).text).toBe("ADS ratio unread");
+    expect(capCell(capBlank("basis_unsettled")).text).toBe("share basis unsettled");
+    expect(GAP_WORDS.basis_unsettled).not.toContain("ADS");
     const flagged = capCell(capBlank("flagged", MIXED));
     expect(flagged.text).toBe("flagged");
     expect(flagged.gray).toBe(true);

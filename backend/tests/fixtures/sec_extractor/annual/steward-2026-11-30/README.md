@@ -1,8 +1,7 @@
 # Real annual covers with share-class terms (the steward review of 2026-11-30)
 
 These back the annual tests in `backend/tests/ingest/test_class_economics.py`: each cover names two or more classes,
-weighted by the filing's own words ([PLATFORM_VALUES](../../../../../../docs/PLATFORM_VALUES.md) "Which share classes
-count"). Each file is the cleaned text (`ingest.edgar.converts.clean_filing_text`) of the cached primary document the
+weighted by the filing's own words ([SHARE_CLASSES](../../../../../../docs/SHARE_CLASSES.md)). Each file is the cleaned text (`ingest.edgar.converts.clean_filing_text`) of the cached primary document the
 steward read, cut, every kept part verbatim:
 
 - the cover: 60 characters before the form instruction through the extractor's cover segment

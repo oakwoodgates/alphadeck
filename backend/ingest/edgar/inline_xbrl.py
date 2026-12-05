@@ -27,7 +27,9 @@ from itertools import combinations
 
 COVER_CONCEPT = "EntityCommonStockSharesOutstanding"
 EPS_CONCEPT = "WeightedAverageNumberOfSharesOutstandingBasic"
-_CLASS_AXIS = "StatementClassOfStockAxis"
+# The class axes: us-gaap's, and the IFRS one a 20-F tags its cover on (SLMT's Class A and Class B ordinary shares,
+# ``ifrs-full:ClassesOfShareCapitalAxis``), as ``cover_statements`` and ``annual_shares`` read them
+_CLASS_AXES = frozenset({"StatementClassOfStockAxis", "ClassesOfShareCapitalAxis"})
 _ENTITY_AXIS = "LegalEntityAxis"
 
 _CONTEXT_RE = re.compile(
@@ -60,7 +62,11 @@ _TABLE_RE = re.compile(r"<(/?)table\b[^>]*>", re.I)
 # (ordinary shares held as ADSs, a subset of the ordinary count), a preferred class, warrants (pre-funded or not), a
 # fully diluted figure, exchangeable units (an Up-C's LP units). Matched on the member's local name, lower-cased.
 _SET_ASIDE = (
-    (("adr", "americandepositary", "depositary"), "an ADR line, a subset of the ordinary shares"),
+    # both spellings: ASX tags ``AmericanDepositorySharesMember``
+    (
+        ("adr", "americandepositary", "depositary", "depository"),
+        "an ADR line, a subset of the ordinary shares",
+    ),
     (("preferred", "preference"), "a preferred class"),
     (("warrant",), "warrants"),
     (("fullydiluted", "diluted"), "a fully diluted figure"),
@@ -348,12 +354,13 @@ def document_period_end(raw: str, contexts: dict[str, Context] | None = None) ->
 
 
 def _class_member(c: Context) -> tuple[bool, str | None]:
-    """(usable, member): a context with no dimension (member None) or with the class axis alone is usable."""
+    """(usable, member): a context with no dimension (member None) or with one class axis alone (``_CLASS_AXES``) is
+    usable."""
     if c.other_axis:
         return False, None
     if not c.members:
         return True, None
-    if len(c.members) == 1 and c.members[0][0] == _CLASS_AXIS:
+    if len(c.members) == 1 and c.members[0][0] in _CLASS_AXES:
         return True, c.members[0][1]
     return False, None
 
@@ -361,7 +368,8 @@ def _class_member(c: Context) -> tuple[bool, str | None]:
 def read_cover(raw: str, contexts: dict[str, Context] | None = None) -> CoverReading | None:
     """The cover's share counts at its latest as-of instant, or None when the document tags none it can use.
 
-    Usable: an undimensioned count, or one per member of ``StatementClassOfStockAxis``. Never a member of
+    Usable: an undimensioned count, or one per member of a class axis (``StatementClassOfStockAxis``, or IFRS's
+    ``ClassesOfShareCapitalAxis``). Never a member of
     ``dei:LegalEntityAxis`` (another registrant of a combined filing: EXC's subsidiaries) or of any other axis, and
     never a set-aside class (``set_aside_reason``). Zero counts are dropped. A count equal to the sum of all the
     others is their total: the figure, not added again. None (fail closed) when a usable count is not a number, or

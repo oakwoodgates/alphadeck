@@ -23,7 +23,13 @@ from decimal import Decimal
 from psycopg import sql
 
 from db.bitemporal import append_fact, as_of
-from db.public_clock import _SAME_STATEMENT, PUBLIC_COL, public_params, public_versions_sql
+from db.public_clock import (
+    _SAME_STATEMENT,
+    PUBLIC_COL,
+    PUBLIC_TIME,
+    public_params,
+    public_versions_sql,
+)
 from db.session import DEFAULT_TENANT_ID
 from domain import ads
 from domain.market_time import market_tz
@@ -470,9 +476,39 @@ def test_an_integer_ratio_and_its_exact_restatement_are_one_statement(db, securi
 
 def test_the_statement_key_covers_every_ads_column_a_cap_reads():
     """Every column the cap reader takes off a share row (``domain.ads.SHARE_KEYS``) is in the statement key, so a
-    new ADS column cannot be left out of it silently. Pure: no database."""
+    new ADS column cannot be left out of it silently. ``filing_accepted`` is the publication itself (0229 put it
+    in ``SHARE_KEYS`` for ``ads.count_scale``), never part of the key. Pure: no database."""
     keyed = {c for cols in _SAME_STATEMENT[SHARES] for c in cols}
-    assert set(ads.SHARE_KEYS) <= keyed
+    assert set(ads.SHARE_KEYS) - {PUBLIC_TIME[SHARES].column} <= keyed
+    assert PUBLIC_TIME[SHARES].column not in keyed
+    assert {"count_basis_date", "ads_ratio_read_on"} <= keyed
+
+
+def test_a_basis_only_version_never_borrows_the_old_filings_acceptance(db, security_id):
+    """SMX-shaped (0229): the count and its date unchanged, a later version that only sets ``count_basis_date``
+    (the steward's Fix: the count is on the post-split basis of 2026-02-17) with no filing of its own counts from
+    when it was written, and the version before it keeps its own filing's instant."""
+    _ads_version(db, security_id, recorded_at=RATIFIED, accepted=FILED_AT)
+    _ads_version(db, security_id, recorded_at=RATIO_FIXED, count_basis_date=date(2026, 8, 10))
+    assert _count(db, security_id) == 2
+    (mid,) = _read(db, SHARES, security_id, date(2026, 9, 15), datetime(2026, 9, 15, tzinfo=UTC))
+    assert mid["count_basis_date"] is None and mid["recorded_at"] == FILED_AT
+    (late,) = _read(db, SHARES, security_id, date(2026, 10, 1), FAR)
+    assert late["count_basis_date"] == date(2026, 8, 10) and late["recorded_at"] == RATIO_FIXED
+    assert _instants(db, security_id) == [FILED_AT, RATIO_FIXED]
+    assert _count(db, security_id) == 2
+
+
+def test_a_ratio_read_day_only_version_is_its_own_statement(db, security_id):
+    """A version that only adds the day its ADS ratio was read (0229) counts from its own write, never the older
+    filing's acceptance."""
+    common = {"ads_ratio": 20, "ads_shares_per_ads": Decimal(20), "ads_ratio_status": "known"}
+    _ads_version(db, security_id, recorded_at=RATIFIED, accepted=FILED_AT, **common)
+    _ads_version(
+        db, security_id, recorded_at=RATIO_FIXED, ads_ratio_read_on=date(2026, 4, 30), **common
+    )
+    assert _instants(db, security_id) == [FILED_AT, RATIO_FIXED]
+    assert _count(db, security_id) == 2
 
 
 def test_the_freeze_ceiling_reads_a_ratio_only_version_as_it_stood_at_the_cut(db, security_id):

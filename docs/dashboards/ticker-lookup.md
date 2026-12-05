@@ -4,12 +4,12 @@
 
 ## What it shows
 
-What the platform holds about one company at the as-of, on one screen. Each section is a reading another page
-already makes, scoped to one `security_id`; nothing is new data or ranked. Core page (`status: "core"`), also
-linked from the `CompanyDrawer`. Sections, each with its n: identity (the approximate cap and tier, the data flags
-on its price); price and events chart (`PriceSparkline`: `3M` to `ALL` spans, a filterable `EventLedger`, a
-`vs IWM` toggle); tape; fundamentals and dilution (Workbench meters; shared values with provenance); cards (one row per
-card holding it, with the name's place on the call in effect); the record's triggers on it; filings; catalysts
+What the platform holds about one company at the as-of. Each section is a reading another page makes, scoped to
+one `security_id`; nothing is new or ranked. Also linked from the `CompanyDrawer`. Sections, each with its n:
+identity (the approximate cap and tier, the data flags on its price); price and events chart (`PriceSparkline`:
+`3M` to `ALL` spans, a filterable `EventLedger`, a `vs IWM` toggle); tape; fundamentals and dilution (Workbench
+meters; shared values with provenance; a quiet age line on a share count over 183 days old); cards (one row per card
+holding it, with the name's place on the call in effect); the record's triggers on it; filings; catalysts
 (countdowns, `live` markers); the user's logged decisions. The ticker rides the URL as `?t=`; Enter resolves an
 exact ticker first.
 
@@ -19,8 +19,8 @@ editable within the catalog with "Reset to defaults"; nothing is stored.
 
 ## Who counts
 
-- Cards are the counted cards at the as-of (`baskets.cards_as_of`); a company in two links is one row. Context and
-  Bench show tagged and read "not counted". Folds list archived cards that held it and counted cards that exclude
+- Cards are the counted cards at the as-of (`baskets.cards_as_of`); two links are one row. Context and Bench
+  show tagged and read "not counted". Folds list archived cards that held it and counted cards that exclude
   it. A company on no counted card shows identity, tape and filings only.
 - A flagged price history keeps the page: price figures gray, the cap withheld, a quiet line names the flag.
 - Decisions come from the caller's own workspace cards only.

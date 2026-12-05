@@ -19,7 +19,9 @@ import { FILING_NOT_ON_FILE_WORDS, filingWords } from "./factWords";
 //
 // A share count's ADS ratio is the ordinary shares per ADS ON THE COUNT'S DATE, a fraction allowed (0.1 = an ADS
 // of one-tenth of a share); its date is a ratio change after the count (with "known") or the day the ADR
-// program ended ("terminated", required).
+// program ended ("terminated", required). Migration 0229: the day the ratio was read (the filing date of the filing
+// that stated it, "known" only), and the share basis the count is stated on (a filing made after a split often states
+// a count dated before it on the post-split basis; the count's own date says pre-split). Blank = not stated.
 
 export interface CorrectInit {
   shares: string;
@@ -27,6 +29,10 @@ export interface CorrectInit {
   adsRatio: string;
   /** A ratio change after the count's date (known) or the ADR termination (terminated); blank = none. */
   adsChangesOn?: string;
+  /** The filing date of the filing that stated the ratio (known); blank = not stated. */
+  adsReadOn?: string;
+  /** The day whose share basis the count is stated on; blank = the count's own date. */
+  countBasis?: string;
   cash: string;
   burn: string;
   sourceRef: string;
@@ -54,6 +60,8 @@ export const blankInit: CorrectInit = {
   adsStatus: "",
   adsRatio: "",
   adsChangesOn: "",
+  adsReadOn: "",
+  countBasis: "",
   cash: "",
   burn: "",
   sourceRef: "",
@@ -68,6 +76,8 @@ export function initFromCandidate(c: PlatformCandidateOut): CorrectInit {
     adsStatus: adsStatusOf(c.ads_ratio_status),
     adsRatio: str(c.ads_ratio),
     adsChangesOn: c.ads_ratio_changes_on ?? "",
+    adsReadOn: c.ads_ratio_read_on ?? "",
+    countBasis: c.count_basis_date ?? "",
     cash: str(c.cash_usd),
     burn: str(c.quarterly_burn_usd),
     sourceRef: c.source_ref ?? "",
@@ -88,6 +98,8 @@ export function initFromValue(v: {
   ads_ratio?: number | null;
   ads_ratio_status?: string | null;
   ads_ratio_changes_on?: string | null;
+  ads_ratio_read_on?: string | null;
+  count_basis_date?: string | null;
   cash_usd?: number | null;
   quarterly_burn_usd?: number | null;
   currency?: string | null;
@@ -103,6 +115,8 @@ export function initFromValue(v: {
     adsStatus: adsStatusOf(v.ads_ratio_status),
     adsRatio: str(v.ads_ratio),
     adsChangesOn: v.ads_ratio_changes_on ?? "",
+    adsReadOn: v.ads_ratio_read_on ?? "",
+    countBasis: v.count_basis_date ?? "",
     cash: str(v.cash_usd),
     burn: str(v.quarterly_burn_usd),
     sourceRef: v.source_ref ?? "",
@@ -137,6 +151,10 @@ export function correctBody(factType: PlatformFactType, f: CorrectInit): Platfor
     if (f.adsStatus === "known" && !(isNum(f.adsRatio) && Number(f.adsRatio) > 0)) return null;
     const changesOn = (f.adsChangesOn ?? "").trim();
     if (f.adsStatus === "terminated" && !changesOn) return null;
+    const readOn = (f.adsReadOn ?? "").trim();
+    const basis = (f.countBasis ?? "").trim();
+    // the server refuses a basis before the count's date (ISO dates compare as text)
+    if (basis && basis < f.eventDate) return null;
     return {
       fact_type: "shares_outstanding",
       shares: Number(f.shares),
@@ -146,6 +164,8 @@ export function correctBody(factType: PlatformFactType, f: CorrectInit): Platfor
       ...((f.adsStatus === "known" || f.adsStatus === "terminated") && changesOn
         ? { ads_ratio_changes_on: changesOn }
         : {}),
+      ...(f.adsStatus === "known" && readOn ? { ads_ratio_read_on: readOn } : {}),
+      ...(basis ? { count_basis_date: basis } : {}),
       ...common,
     };
   }
@@ -224,6 +244,18 @@ export function CorrectForm({
               <input type="date" value={f.adsChangesOn ?? ""} onChange={(e) => set("adsChangesOn", e.target.value)} />
             </label>
           )}
+          {f.adsStatus === "known" && (
+            <label className="cf-field">
+              Ratio read on (the filing date of the filing that states it)
+              <input type="date" value={f.adsReadOn ?? ""} onChange={(e) => set("adsReadOn", e.target.value)} />
+            </label>
+          )}
+          <label className="cf-field">
+            Share basis of (blank = the count&apos;s own date; required when a split falls after the count&apos;s date
+            and no filing on file dates the count: the count&apos;s own date if pre-split, the split&apos;s date or later
+            if post-split)
+            <input type="date" value={f.countBasis ?? ""} onChange={(e) => set("countBasis", e.target.value)} />
+          </label>
         </>
       ) : (
         <>
@@ -274,7 +306,9 @@ export function CorrectForm({
           f.eventDate === init.eventDate &&
           f.adsStatus === init.adsStatus &&
           f.adsRatio === init.adsRatio &&
-          (f.adsChangesOn ?? "") === (init.adsChangesOn ?? "")
+          (f.adsChangesOn ?? "") === (init.adsChangesOn ?? "") &&
+          (f.adsReadOn ?? "") === (init.adsReadOn ?? "") &&
+          (f.countBasis ?? "") === (init.countBasis ?? "")
             ? filingWords(init.filingAccession, init.filingAccepted)
             : null) ?? FILING_NOT_ON_FILE_WORDS}
         </div>

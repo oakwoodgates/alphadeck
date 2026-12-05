@@ -54,6 +54,8 @@ CANDIDATE_COLUMNS: tuple[str, ...] = (
     "ads_ratio_status",
     "ads_shares_per_ads",
     "ads_ratio_changes_on",
+    "ads_ratio_read_on",
+    "count_basis_date",
     "filing_accession",
     "filing_accepted",
     "note",

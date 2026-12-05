@@ -1021,3 +1021,78 @@ def test_a_same_day_annual_cover_never_replaces_a_verified_quarterly_value(db, b
     assert _candidates(db, sid, "shares_outstanding") == []
     st = state.read_state(db, sid, "shares_outstanding", asof=today)
     assert (st.state, st.value["id"]) == (ValueState.VERIFIED, old)
+
+
+def test_a_candidate_carries_the_0229_basis_and_read_day_and_a_repeat_writes_nothing(db):
+    """0229: the extractor's ``count_basis_date`` and ``ads_ratio_read_on`` ride onto the candidate; the same result
+    again writes no second candidate (the TABLE's rows, not the read), and a changed basis is a new candidate.
+    """
+    sid = _company(db, "BAS1")
+    fact = _shares(
+        tier=Tier.FLAG,
+        flags=["annual-cover"],
+        ads_ratio=20,
+        ads_ratio_status="known",
+        ads_ratio_read_on=date(2026, 4, 30),
+        count_basis_date=date(2026, 5, 4),
+    )
+    first = _record(db, sid, ExtractionResult(facts=[fact]))["shares_outstanding"]
+    assert first.written is True
+    (cand,) = _candidates(db, sid, "shares_outstanding")
+    assert (cand["count_basis_date"], cand["ads_ratio_read_on"]) == (
+        date(2026, 5, 4),
+        date(2026, 4, 30),
+    )
+    before = _counts(db, sid)
+    again = _record(db, sid, ExtractionResult(facts=[fact]))["shares_outstanding"]
+    assert (again.written, again.candidate_id) == (False, first.candidate_id)
+    assert _counts(db, sid) == before
+    moved = fact.model_copy(update={"count_basis_date": None})
+    assert _record(db, sid, ExtractionResult(facts=[moved]))["shares_outstanding"].written is True
+    assert len(_candidates(db, sid, "shares_outstanding")) == 2
+
+
+def test_an_applied_value_carries_the_0229_fields(db):
+    sid = _company(db, "BAS2")
+    fact = _shares(count_basis_date=date(2026, 7, 6))
+    _record(db, sid, ExtractionResult(facts=[fact]))
+    (row,) = _facts(db, "fact_shares_outstanding", sid)
+    assert row["count_basis_date"] == date(2026, 7, 6) and row["ads_ratio_read_on"] is None
+
+
+# --- S40: a 40-F's own printed cover dates the applied count -----------------------------------------------------
+
+
+def test_an_applied_40f_count_stores_its_filing_and_listed_acceptance(db, tmp_path):
+    """BMM's 40-F carries no inline XBRL and its count has no companyfacts row: before S40 the applied count stored
+    no filing and counted from its save. Its own cover prints 80,867,521 as of December 31, 2025, so the filing and
+    SEC's listed acceptance are stored (``ingest.shares.cited_text_publication``)."""
+    from tests import share_provenance_cache as pv
+
+    c = pv.COVERS["BMM"]
+    cache = pv.build(tmp_path, "BMM")
+    today = date(2026, 5, 1)
+    (fact,) = extract_annual_shares(
+        None,
+        c.fixture.read_text(encoding="utf-8"),
+        annual_ref=c.url,
+        annual_form="40-F",
+        report_date=date(2025, 12, 31),
+        today=today,
+        filed=date(2026, 4, 24),
+    )
+    assert (fact.value, fact.event_date) == (c.shares, c.as_of)
+    assert (
+        "cover-unconfirmed" in fact.flags
+    )  # cover text alone: as if its statements agreed (see above)
+    flags = [f if f != "cover-unconfirmed" else "statements-agree" for f in fact.flags]
+    fact = fact.model_copy(update={"flags": flags})
+    sid = _company(db, "BMMA")
+    out = _record(db, sid, ExtractionResult(facts=[fact]), today=today, cache_dir=cache)
+    assert out["shares_outstanding"].applied
+    (row,) = _facts(db, "fact_shares_outstanding", sid)
+    assert (row["source_ref"], row["filing_accession"], row["filing_accepted"]) == (
+        c.url,
+        c.accession,
+        c.accepted_at,
+    )
