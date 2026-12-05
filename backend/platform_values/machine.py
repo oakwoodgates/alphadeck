@@ -244,6 +244,8 @@ def _candidate_columns(p: _Planned, outcome: str, extra_flags: tuple[str, ...] =
             ads_ratio_status=f.ads_ratio_status,
             ads_shares_per_ads=exact,
             ads_ratio_changes_on=f.ads_ratio_changes_on,
+            ads_ratio_read_on=f.ads_ratio_read_on,
+            count_basis_date=f.count_basis_date,
         )
     else:
         cols.update(
@@ -273,6 +275,8 @@ _SAME = (
     "ads_ratio_status",
     "ads_shares_per_ads",
     "ads_ratio_changes_on",
+    "ads_ratio_read_on",
+    "count_basis_date",
 )
 _NUMERIC = frozenset(
     {
@@ -338,6 +342,8 @@ def _apply(conn: psycopg.Connection, security_id: UUID, p: _Planned) -> UUID:
             ads_ratio_status=f.ads_ratio_status,
             ads_shares_per_ads=exact,
             ads_ratio_changes_on=f.ads_ratio_changes_on,
+            ads_ratio_read_on=f.ads_ratio_read_on,
+            count_basis_date=f.count_basis_date,
             filing_accession=p.filing_accession,
             filing_accepted=p.filing_accepted,
             **common,

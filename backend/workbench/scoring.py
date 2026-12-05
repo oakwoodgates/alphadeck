@@ -21,7 +21,7 @@ from domain.config import DEFAULT_CONFIG, CallConfig
 from domain.enums import Grade
 from domain.platform_values import pick_current, ratifier_kind
 from domain.signal import Provenance
-from domain.splits import applicable, listed_from_row, scale_after
+from domain.splits import applicable, listed_from_row
 from domain.thesis import BasketMember, Thesis
 from domain.workbench import ScoredFigure, ScoredMember
 from platform_values import words
@@ -227,6 +227,7 @@ _WITHHELD_REF = {
     "before_termination": "market-cap:ads-terminated",
     "split_after_termination": "market-cap:ads-terminated",
     "unknown_status": "market-cap:ads-ratio-unread",
+    "ratio_stale": "market-cap:ads-ratio-stale",  # 0229: a listed split after the ratio's filing day
 }
 
 
@@ -300,12 +301,23 @@ def _market_cap(pit: PointInTimeData, sid) -> ScoredFigure:
         )
     divisor = float(read.divisor)  # type: ignore[arg-type]
     provenance = [_shares_prov(sh), price_prov]
-    k = scale_after(listed, sh["valid_from"], through=latest["d"])  # exact (a Fraction)
+    # THE SHARE BASIS (0229): one rule for every cap path (``domain.ads.count_scale``) — scaled from the count's
+    # stated basis day, else its date; a filing made after a split with the basis unsettled WITHHOLDS the cap.
+    scale = ads.count_scale(sh, listed, latest["d"])
+    if scale.withheld:
+        withheld = Provenance(
+            source="computed",
+            ref="market-cap:count-basis-unsettled",
+            detail={"note": f"The cap is withheld: {scale.reason}."},
+        )
+        return ScoredFigure(
+            pips=None, value=None, provenance=[_shares_prov(sh), price_prov, withheld]
+        )
+    k = scale.k  # exact (a Fraction)
+    basis = scale.basis or sh["valid_from"]
     if k != 1:
         splits = [
-            s
-            for s in applicable(listed, on=latest["d"])
-            if sh["valid_from"] < s.effective_date <= latest["d"]
+            s for s in applicable(listed, on=latest["d"]) if basis < s.effective_date <= latest["d"]
         ]
         provenance.append(
             Provenance(
@@ -313,7 +325,12 @@ def _market_cap(pit: PointInTimeData, sid) -> ScoredFigure:
                 ref="market-cap:split-adjusted-shares",
                 detail={
                     "share_factor": float(1 / k),
-                    "note": f"The share count is from {sh['valid_from'].isoformat()}, before the "
+                    "note": (
+                        f"The share count is from {basis.isoformat()}, before the "
+                        if basis == sh["valid_from"]
+                        else f"The share count is stated on the share basis of {basis.isoformat()}, "
+                        "before the "
+                    )
                     + "; ".join(
                         f"{s.label} (first session {s.effective_date.isoformat()})" for s in splits
                     )

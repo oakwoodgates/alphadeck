@@ -91,6 +91,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 from app.deps import get_conn
+from domain import ads
 from domain.links import HttpUrlOut, filing_index_url, safe_http_url
 from domain.market_time import market_today, market_tz
 from domain.scopes import DATA_TENANT_ID
@@ -112,7 +113,6 @@ from domain.splits import (
     price_factor,
     ratio_label,
     same_ratio,
-    scale_after,
 )
 from domain.text_types import Prose, RequestDate, UrlText
 from pipeline.backfill_splits import MATCH_WINDOW_DAYS
@@ -1094,8 +1094,10 @@ def rescaled_count(
     e: AdminSplitListEntryOut, shares: Mapping[str, Any] | None
 ) -> AdminSplitSharesOut | None:
     """The share count a confirm of ``e`` would put on the new scale, or ``None``: the market cap's own rule
-    (``dashboards.market_cap.cap_cell``, ``domain.splits.scale_after`` from the count's date) with the split in
-    force, so a count dated before its first session is rescaled and one dated on or after it is not.
+    (``dashboards.market_cap.cap_cell``, ``domain.ads.count_scale``: from the count's stated share basis, else its
+    date) with the split in force, so a count on a basis before its first session is rescaled and one on or after
+    it is not. A count whose filing came after the split with its basis unsettled is not named: the cap withholds
+    it, so the confirm rescales nothing the cap shows.
     """
     day = shares.get("valid_from") if shares is not None else None
     if shares is None or shares.get("shares") is None or not isinstance(day, date):
@@ -1107,7 +1109,8 @@ def rescaled_count(
         ratio_to=Decimal(e.ratio_to),
         status=STATUS_CONFIRMED,
     )
-    if scale_after([in_force], day, through=e.effective_date) == 1:
+    scale = ads.count_scale(shares, [in_force], e.effective_date)
+    if scale.withheld or scale.k == 1:
         return None
     return AdminSplitSharesOut(count=float(shares["shares"]), date=day)
 

@@ -71,8 +71,8 @@ fact_shares_outstanding        published  F9 (2026-11): the ACCEPTANCE of a fili
                                           filing's own inline cover (``ingest.shares.shares_publication``;
                                           ``filing_accepted`` —
                                           on any version of the fact stating that same count and date with
-                                          the same ADS ratio, status and change date (S25): one
-                                          publication), else the version's ``recorded_at`` (an operator-typed
+                                          the same ADS ratio, status and change date (S25), ratio read
+                                          day and share basis (0229): one publication), else the version's ``recorded_at`` (an operator-typed
                                           count counts from its ratification); then the RUNNING MAX over the
                                           fact's versions in record order, so a version never counts before
                                           the one it replaced (monotone — below). The named hindsight caveat:
@@ -309,7 +309,10 @@ def _start_of_day(col: sql.Composable) -> sql.Composable:
 # (``domain.ads.SHARE_KEYS``; a test pins the cover). Without them a version that changed only the ratio borrowed
 # the older filing's acceptance (the new ratio counted before its filing existed), or a later filing's acceptance
 # on it moved the older version to that instant (the old ratio's history vanished). Neither hides a version now:
-# a ratio-only version with no filing of its own counts from when it was written, late and never early.
+# a ratio-only version with no filing of its own counts from when it was written, late and never early. 0229 adds
+# the day the ratio was read and the share basis the count is stated on, for the same reason: a version that only
+# sets the basis (a steward's Fix) or the read day never borrows an earlier publication. ``filing_accepted`` is the
+# publication itself, never part of the key.
 _SAME_STATEMENT: dict[str, tuple[tuple[str, ...], ...]] = {
     "fact_shares_outstanding": (
         ("shares",),
@@ -317,6 +320,8 @@ _SAME_STATEMENT: dict[str, tuple[tuple[str, ...], ...]] = {
         ("ads_shares_per_ads", "ads_ratio"),
         ("ads_ratio_status",),
         ("ads_ratio_changes_on",),
+        ("ads_ratio_read_on",),
+        ("count_basis_date",),
     ),
 }
 

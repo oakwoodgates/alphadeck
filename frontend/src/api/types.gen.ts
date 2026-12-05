@@ -3510,7 +3510,8 @@ export interface paths {
          *     the save: late, never early. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
          *     with a later date is shown (the detail names its date and filing), the candidate is decided or not this
          *     company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known`` (or a
-         *     ``terminated`` status without its date), a
+         *     ``terminated`` status without its date), a ratio read day without ``known``, a share basis before the count's
+         *     date, a
          *     currency that is not an ISO code, or an investment part below zero or above the cash.
          */
         post: operations["correct_value_admin_platform_values__security_id__correct_post"];
@@ -15159,6 +15160,10 @@ export interface components {
             ads_shares_per_ads?: number | null;
             /** Ads Ratio Changes On */
             ads_ratio_changes_on?: string | null;
+            /** Ads Ratio Read On */
+            ads_ratio_read_on?: string | null;
+            /** Count Basis Date */
+            count_basis_date?: string | null;
             /** Ytd Quarterly Burn Usd */
             ytd_quarterly_burn_usd?: number | null;
             /** Ytd Burn Days */
@@ -15215,6 +15220,10 @@ export interface components {
             ads_shares_per_ads?: number | null;
             /** Ads Ratio Changes On */
             ads_ratio_changes_on?: string | null;
+            /** Ads Ratio Read On */
+            ads_ratio_read_on?: string | null;
+            /** Count Basis Date */
+            count_basis_date?: string | null;
             /** Ytd Quarterly Burn Usd */
             ytd_quarterly_burn_usd?: number | null;
             /** Ytd Burn Days */
@@ -20374,6 +20383,10 @@ export interface components {
             ads_ratio_status?: string | null;
             /** Ads Ratio Changes On */
             ads_ratio_changes_on?: string | null;
+            /** Ads Ratio Read On */
+            ads_ratio_read_on?: string | null;
+            /** Count Basis Date */
+            count_basis_date?: string | null;
             /** Filing Accession */
             filing_accession?: string | null;
             /** Filing Accepted */
@@ -20478,6 +20491,10 @@ export interface components {
             ads_ratio_status?: string | null;
             /** Ads Ratio Changes On */
             ads_ratio_changes_on?: string | null;
+            /** Ads Ratio Read On */
+            ads_ratio_read_on?: string | null;
+            /** Count Basis Date */
+            count_basis_date?: string | null;
             /** Filing Accession */
             filing_accession?: string | null;
             /** Filing Accepted */
@@ -20540,7 +20557,10 @@ export interface components {
          * @description A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``: ordinary shares
          *     per ADS, a fraction allowed — 0.1 for an ADS of one-tenth of a share), ``unread``, or ``terminated`` (the ADR
          *     program ended on ``ads_ratio_changes_on``). ``ads_ratio_changes_on`` with ``known``: a ratio change effective
-         *     after the count's date (the ratio given is the one in force on the count's date).
+         *     after the count's date (the ratio given is the one in force on the count's date). ``ads_ratio_read_on`` with
+         *     ``known``: the filing date of the filing that stated the ratio. ``count_basis_date``: the day whose share basis
+         *     the count is stated on (a filing made after a split often states a count dated before it on the post-split
+         *     basis); the count's own date says it is on the pre-split basis. Never before ``event_date``.
          */
         PlatformCorrectSharesIn: {
             /** Source Ref */
@@ -20567,6 +20587,10 @@ export interface components {
             ads_ratio_status?: ("known" | "unread" | "terminated") | null;
             /** Ads Ratio Changes On */
             ads_ratio_changes_on?: string | null;
+            /** Ads Ratio Read On */
+            ads_ratio_read_on?: string | null;
+            /** Count Basis Date */
+            count_basis_date?: string | null;
         };
         /**
          * PlatformCoverageItemOut
@@ -21240,6 +21264,10 @@ export interface components {
             ads_ratio_status?: string | null;
             /** Ads Ratio Changes On */
             ads_ratio_changes_on?: string | null;
+            /** Ads Ratio Read On */
+            ads_ratio_read_on?: string | null;
+            /** Count Basis Date */
+            count_basis_date?: string | null;
             /** Filing Accession */
             filing_accession?: string | null;
             /** Filing Accepted */
@@ -22422,6 +22450,10 @@ export interface components {
             ads_ratio_status?: ("known" | "unread" | "terminated") | null;
             /** Ads Ratio Changes On */
             ads_ratio_changes_on?: string | null;
+            /** Ads Ratio Read On */
+            ads_ratio_read_on?: string | null;
+            /** Count Basis Date */
+            count_basis_date?: string | null;
         };
         /**
          * ReadThroughCardOut

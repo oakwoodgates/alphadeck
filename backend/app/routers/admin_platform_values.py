@@ -193,6 +193,10 @@ class PlatformCandidateOut(BaseModel):
     ads_ratio: float | None = None
     ads_ratio_status: str | None = None
     ads_ratio_changes_on: date | None = None
+    # 0229 (``domain.ads``): the filing date of the filing that stated the ratio, and the day whose share basis the
+    # count is stated on (the cap scales from it, not from the count's date)
+    ads_ratio_read_on: date | None = None
+    count_basis_date: date | None = None
     filing_accession: str | None = None
     filing_accepted: datetime | None = None
     note: str | None = None
@@ -229,6 +233,10 @@ class PlatformAppliedValueOut(BaseModel):
     ads_ratio: float | None = None
     ads_ratio_status: str | None = None
     ads_ratio_changes_on: date | None = None
+    # 0229 (``domain.ads``): the filing date of the filing that stated the ratio, and the day whose share basis the
+    # count is stated on (the cap scales from it, not from the count's date)
+    ads_ratio_read_on: date | None = None
+    count_basis_date: date | None = None
     filing_accession: str | None = None
     filing_accepted: datetime | None = None
     cash_usd: float | None = None
@@ -620,13 +628,18 @@ class PlatformCorrectSharesIn(_CorrectBase):
     """A share count: the ordinary count from the cover, and for an ADS name the ratio (``known``: ordinary shares
     per ADS, a fraction allowed — 0.1 for an ADS of one-tenth of a share), ``unread``, or ``terminated`` (the ADR
     program ended on ``ads_ratio_changes_on``). ``ads_ratio_changes_on`` with ``known``: a ratio change effective
-    after the count's date (the ratio given is the one in force on the count's date)."""
+    after the count's date (the ratio given is the one in force on the count's date). ``ads_ratio_read_on`` with
+    ``known``: the filing date of the filing that stated the ratio. ``count_basis_date``: the day whose share basis
+    the count is stated on (a filing made after a split often states a count dated before it on the post-split
+    basis); the count's own date says it is on the pre-split basis. Never before ``event_date``."""
 
     fact_type: Literal["shares_outstanding"]
     shares: Shares
     ads_ratio: AdsRatio | None = None
     ads_ratio_status: Literal["known", "unread", "terminated"] | None = None
     ads_ratio_changes_on: RequestDate | None = None
+    ads_ratio_read_on: RequestDate | None = None
+    count_basis_date: RequestDate | None = None
 
 
 class PlatformCorrectCashBurnIn(_CorrectBase):
@@ -734,6 +747,8 @@ def _candidate(
         ads_ratio=ads.ratio_float(c),
         ads_ratio_status=c.get("ads_ratio_status"),
         ads_ratio_changes_on=c.get("ads_ratio_changes_on"),
+        ads_ratio_read_on=c.get("ads_ratio_read_on"),
+        count_basis_date=c.get("count_basis_date"),
         filing_accession=c.get("filing_accession"),
         filing_accepted=c.get("filing_accepted"),
         note=c.get("note"),
@@ -780,6 +795,8 @@ def _value_fields(v: Mapping[str, Any]) -> dict[str, Any]:
         ads_ratio=ads.ratio_float(v),
         ads_ratio_status=v.get("ads_ratio_status"),
         ads_ratio_changes_on=v.get("ads_ratio_changes_on"),
+        ads_ratio_read_on=v.get("ads_ratio_read_on"),
+        count_basis_date=v.get("count_basis_date"),
         filing_accession=v.get("filing_accession"),
         filing_accepted=v.get("filing_accepted"),
         cash_usd=_f(v.get("cash_usd")),
@@ -1714,7 +1731,8 @@ def correct_value(
     the save: late, never early. Undo with ``POST .../decisions/{id}/undo``. **404** unknown company or candidate; **409** a value
     with a later date is shown (the detail names its date and filing), the candidate is decided or not this
     company's, or the company is busy; **422** a date after today, an ADS ratio without the status ``known`` (or a
-    ``terminated`` status without its date), a
+    ``terminated`` status without its date), a ratio read day without ``known``, a share basis before the count's
+    date, a
     currency that is not an ISO code, or an investment part below zero or above the cash.
     """
     if isinstance(body, PlatformCorrectSharesIn):
@@ -1723,6 +1741,8 @@ def correct_value(
             "ads_ratio": body.ads_ratio,
             "ads_ratio_status": body.ads_ratio_status,
             "ads_ratio_changes_on": body.ads_ratio_changes_on,
+            "ads_ratio_read_on": body.ads_ratio_read_on,
+            "count_basis_date": body.count_basis_date,
         }
     else:
         values = {

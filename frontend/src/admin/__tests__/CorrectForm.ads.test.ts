@@ -58,4 +58,26 @@ describe("the Correct form's ADS ratio", () => {
       }),
     ).toBe("1,550,907,927 shares, ADR program ended on 2026-02-02");
   });
+
+  it("sends the share basis the count is stated on, and never one before the count's date", () => {
+    const body = correctBody("shares_outstanding", { ...base, countBasis: "2026-02-17" });
+    expect(body).toMatchObject({ count_basis_date: "2026-02-17" });
+    expect(correctBody("shares_outstanding", { ...base, countBasis: "2025-12-31" })).toMatchObject({
+      count_basis_date: "2025-12-31",
+    });
+    expect(correctBody("shares_outstanding", { ...base, countBasis: "2025-12-30" })).toBeNull();
+    expect(correctBody("shares_outstanding", base)).not.toHaveProperty("count_basis_date");
+  });
+
+  it("sends the day the ratio was read only with a known ratio", () => {
+    const known = correctBody("shares_outstanding", {
+      ...base,
+      adsStatus: "known",
+      adsRatio: "20",
+      adsReadOn: "2026-04-30",
+    });
+    expect(known).toMatchObject({ ads_ratio: 20, ads_ratio_read_on: "2026-04-30" });
+    const unread = correctBody("shares_outstanding", { ...base, adsStatus: "unread", adsReadOn: "2026-04-30" });
+    expect(unread).not.toHaveProperty("ads_ratio_read_on");
+  });
 });

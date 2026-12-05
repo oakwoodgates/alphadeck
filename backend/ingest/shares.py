@@ -235,6 +235,8 @@ def ingest_shares_outstanding(
     ads_ratio_status: str | None = None,
     ads_shares_per_ads: Decimal | float | None = None,
     ads_ratio_changes_on: date | None = None,
+    ads_ratio_read_on: date | None = None,
+    count_basis_date: date | None = None,
     tenant_id: UUID = DEFAULT_TENANT_ID,
     recorded_at=None,
     filing_accession: str | None = None,
@@ -259,6 +261,10 @@ def ingest_shares_outstanding(
     in 0025's integer ``ads_ratio`` too (``domain.ads.storage``). A caller passes it either way: ``ads_ratio`` (any
     number, a fraction allowed) or ``ads_shares_per_ads``; both given must agree. ``ads_ratio_changes_on`` = the
     date of a stated ratio change after the count's date, or of the ADR termination (``domain.ads``).
+
+    Migration 0229: ``ads_ratio_read_on`` = the filing date of the filing that stated the ratio, and
+    ``count_basis_date`` = the day whose share basis the count is stated on (``domain.ads.count_scale``). None/None
+    keeps every reader's rule as before.
     """
     # platform data (V2, domain.scopes): the data tenant only, refused before any write
     require_write_tenant("fact_shares_outstanding", tenant_id)
@@ -285,6 +291,8 @@ def ingest_shares_outstanding(
         "ads_ratio_status": ads_ratio_status,
         "ads_shares_per_ads": exact,
         "ads_ratio_changes_on": ads_ratio_changes_on,
+        "ads_ratio_read_on": ads_ratio_read_on,
+        "count_basis_date": count_basis_date,
         "valid_from": event_date,
         "filing_accession": filing_accession,
         "filing_accepted": filing_accepted,

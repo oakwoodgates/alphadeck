@@ -522,6 +522,9 @@ def apply(conn: psycopg.Connection, result: RepairResult) -> None:
                 # W4 (0222): the exact ratio and its change date ride along, or a repair would drop a fraction
                 "ads_shares_per_ads": old.get("ads_shares_per_ads"),
                 "ads_ratio_changes_on": old.get("ads_ratio_changes_on"),
+                # 0229: the day the ratio was read and the count's share basis ride along too
+                "ads_ratio_read_on": old.get("ads_ratio_read_on"),
+                "count_basis_date": old.get("count_basis_date"),
                 "valid_from": f.corrected_asof,
                 "supersedes": old["id"],
                 "note": _note(f),

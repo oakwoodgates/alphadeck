@@ -698,3 +698,93 @@ def test_an_open_transaction_is_refused(db):
     with pytest.raises(RuntimeError, match="open transaction"):
         _correct(db, sid)
     db.rollback()
+
+
+# --- 0229: the count's share basis and the ratio's read day ----------------------------------------------------------
+
+
+def _stored_0229(db, fact_id) -> tuple:
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT count_basis_date, ads_ratio_read_on FROM fact_shares_outstanding WHERE id = %s",
+            (fact_id,),
+        )
+        r = cur.fetchone()
+    db.rollback()
+    return r["count_basis_date"], r["ads_ratio_read_on"]
+
+
+def test_approve_carries_the_candidates_basis_and_read_day(db):
+    """SMX-shaped: the candidate's count is stated on the post-split basis of a day after its date; approve writes
+    both 0229 fields as the candidate holds them, one fact and one decision."""
+    sid = _company(db)
+    cid = _flag(
+        db,
+        sid,
+        D1,
+        shares=1_795_943,
+        ads_ratio=20,
+        ads_ratio_status="known",
+        count_basis_date=date(2026, 4, 2),
+        ads_ratio_read_on=date(2026, 4, 30),
+    )
+    before = _counts(db)
+    out = steward.approve(db, cid, by=STEWARD)
+    assert _stored_0229(db, out.fact_id) == (date(2026, 4, 2), date(2026, 4, 30))
+    after = _counts(db)
+    assert after["fact_shares_outstanding"] == before["fact_shares_outstanding"] + 1
+    assert after["platform_value_decision"] == before["platform_value_decision"] + 1
+
+
+def test_correct_sets_the_basis_including_the_counts_own_date(db):
+    """The steward's Fix settles a withheld cap: a later day (post-split) or the count's own date (pre-split)."""
+    sid = _company(db)
+    later = steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": 1_795_943, "count_basis_date": date(2026, 4, 2)},
+        source_ref=NEW_REF,
+        event_date=D1,
+        by=STEWARD,
+    )
+    assert _stored_0229(db, later.fact_id) == (date(2026, 4, 2), None)
+    own = steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": 1_795_943, "count_basis_date": D2},
+        source_ref=NEW_REF,
+        event_date=D2,
+        by=STEWARD,
+    )
+    assert _stored_0229(db, own.fact_id) == (D2, None)
+
+
+@pytest.mark.parametrize(
+    ("values", "kind"),
+    [
+        ({"count_basis_date": date(2026, 3, 30)}, "bad_values"),  # a basis before the count's date
+        ({"ads_ratio_read_on": D1}, "bad_ads"),  # a read day with no known ratio
+        (
+            {"ads_ratio_status": "unread", "ads_ratio_read_on": D1},
+            "bad_ads",
+        ),  # nor with an unread one
+    ],
+)
+def test_correct_refuses_a_bad_basis_or_read_day(db, values, kind):
+    sid = _company(db)
+    before = _counts(db)
+    with pytest.raises(PlatformValueInvalid) as exc:
+        steward.correct(
+            db,
+            sid,
+            "shares_outstanding",
+            {"shares": 1_000_000, **values},
+            source_ref=NEW_REF,
+            event_date=D1,
+            by=STEWARD,
+        )
+    assert exc.value.kind == kind
+    assert _counts(db) == before

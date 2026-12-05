@@ -360,3 +360,116 @@ def test_annual_facts_for_security_forwards_has_f6_to_with_interim(monkeypatch):
     monkeypatch.setattr(ar, "with_interim", fake_with_interim)
     ar.annual_facts_for_security(object(), 1, today=_TODAY)  # type: ignore[arg-type]
     assert seen.get("has_f6_filing") is True
+
+
+# --- 0229: the ratio's read day, and the ratio the 6-K's own text states ---------------------------------------------
+#
+# Real 6-K documents: fixtures/sec_extractor/annual/steward-2026-12-05/ (README there). LAES carries no ADS; to test the
+# comparison its 20-F candidate is given a known ratio by ``model_copy`` (a direct input), and the 6-K's own reading is
+# the real TRIB or HSAI document's (``annual_shares.ads_reading_in``).
+
+_FX_0229 = (
+    Path(__file__).resolve().parent.parent
+    / "fixtures"
+    / "sec_extractor"
+    / "annual"
+    / "steward-2026-12-05"
+)
+
+
+def _own(name: str, at: date):
+    from ingest.edgar.annual_shares import ads_reading_in
+    from ingest.edgar.converts import visible_text
+
+    return ads_reading_in(visible_text((_FX_0229 / name).read_text(encoding="utf-8")), at)
+
+
+def _with_ratio(annual, ratio: int):
+    return annual.model_copy(
+        update={
+            "ads_ratio": ratio,
+            "ads_shares_per_ads": float(ratio),
+            "ads_ratio_status": "known",
+            "ads_ratio_read_on": date(2026, 3, 31),
+        }
+    )
+
+
+def _laes_reading():
+    r = i6.read_interim(_ex99(), _laes_6k(), "https://example.invalid/ex99")
+    assert r is not None
+    return r
+
+
+def test_trib_6k_states_its_own_ratio():
+    """TRIB's 6-K 0001554855-26-001851: "each ADS represents 600 ordinary shares"."""
+    own = _own("TRIB-6k-0001554855-26-001851-main.htm", date(2026, 8, 13))
+    assert own.status == "known" and own.ratio == 600
+
+
+def test_a_6k_ratio_that_differs_from_the_20fs_makes_the_row_unread():
+    """The 20-F's 20 per ADS against the 6-K's own 600: never silently one or the other. The row is UNREAD, flagged
+    ``ads-ratio-stale``, with no ratio and no read day (the cap is withheld until the steward sets it).
+    """
+    annual, text = _laes_annual()
+    own = _own("TRIB-6k-0001554855-26-001851-main.htm", date(2026, 8, 13))
+    fact = i6.interim_fact(
+        _with_ratio(annual, 20), _laes_reading(), annual_text=text, today=_TODAY, ads_own=own
+    )
+    assert fact.ads_ratio_status == "unread"
+    assert fact.ads_ratio is None and fact.ads_shares_per_ads is None
+    assert fact.ads_ratio_read_on is None
+    assert i6.ADS_RATIO_STALE in fact.flags
+    assert "600:1, not the 20-F's reading" in fact.note
+
+
+def test_a_6k_ratio_the_reader_cannot_settle_makes_the_row_unread():
+    """TRIB's announcement 6-K (0001554855-26-001607) states the change from 20 to 600 in a sentence the reader cannot
+    date: unread, ``ads-ratio-stale``."""
+    annual, text = _laes_annual()
+    own = _own("TRIB-6k-0001554855-26-001607-ex99-1.htm", date(2026, 7, 22))
+    assert own.status == "unread"
+    fact = i6.interim_fact(
+        _with_ratio(annual, 20), _laes_reading(), annual_text=text, today=_TODAY, ads_own=own
+    )
+    assert fact.ads_ratio_status == "unread" and i6.ADS_RATIO_STALE in fact.flags
+
+
+def test_the_same_ratio_on_the_6k_is_read_on_the_6ks_filing_day():
+    """A 20-F reading of 600 and the 6-K's own 600: the ratio stands, read on the 6-K's filing day."""
+    annual, text = _laes_annual()
+    reading = _laes_reading()
+    own = _own("TRIB-6k-0001554855-26-001851-main.htm", date(2026, 8, 13))
+    fact = i6.interim_fact(
+        _with_ratio(annual, 600), reading, annual_text=text, today=_TODAY, ads_own=own
+    )
+    assert fact.ads_ratio_status == "known" and fact.ads_shares_per_ads == 600
+    assert fact.ads_ratio_read_on == reading.filing.filed
+    assert i6.ADS_RATIO_STALE not in fact.flags
+
+
+def test_no_ratio_on_the_6k_keeps_the_20fs_reading_and_its_day():
+    """LAES's own 6-K states no ADS ratio: the 20-F's ratio rides, read on the 20-F's day, so a ratio change listed
+    after that day and on or before the 6-K's date withholds the cap (``domain.ads``)."""
+    annual, text = _laes_annual()
+    reading = _laes_reading()
+    from ingest.edgar.annual_shares import ads_reading_in
+
+    own = ads_reading_in(reading.text, reading.period_end)
+    assert own.status is None
+    fact = i6.interim_fact(
+        _with_ratio(annual, 20), reading, annual_text=text, today=_TODAY, ads_own=own
+    )
+    assert fact.ads_ratio_status == "known" and fact.ads_shares_per_ads == 20
+    assert fact.ads_ratio_read_on == date(2026, 3, 31)
+    assert i6.ADS_RATIO_STALE not in fact.flags
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="the existing ADS ratio readers do not read HSAI's wording ('each ADS now represents eight (8) Class B "
+    "ordinary shares'); a known gap reported with 0229, not built here",
+)
+def test_hsai_6k_states_its_new_ratio():
+    own = _own("HSAI-6k-0001104659-26-082432.htm", date(2026, 7, 10))
+    assert own.status == "known" and own.ratio == 8
