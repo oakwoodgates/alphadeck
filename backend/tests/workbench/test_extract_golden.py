@@ -25,6 +25,7 @@ SEED = {
         cash=1_868_200_000,
         qburn=35_100_000,
         tenq="https://www.sec.gov/Archives/edgar/data/1065059/000162828026030891/leu-20260331.htm",
+        filed=date(2026, 5, 6),  # the 10-Q's filing date (its submissions row)
     ),
     "SMR": dict(
         cik=1822966,
@@ -33,6 +34,7 @@ SEED = {
         cash=1_008_763_000,
         qburn=50_483_000,
         tenq="https://www.sec.gov/Archives/edgar/data/1822966/000182296626000054/smr-20260331.htm",
+        filed=date(2026, 5, 7),  # the 10-Q's filing date (its submissions row)
     ),
     "OKLO": dict(
         cik=1849056,
@@ -41,6 +43,7 @@ SEED = {
         cash=2_536_898_000,
         qburn=17_867_000,
         tenq="https://www.sec.gov/Archives/edgar/data/1849056/000162828026034095/oklo-20260331.htm",
+        filed=date(2026, 5, 12),  # the 10-Q's filing date (its submissions row)
     ),
     "NNE": dict(
         cik=1923891,
@@ -49,6 +52,7 @@ SEED = {
         cash=568_895_558,
         qburn=5_264_361,
         tenq="https://www.sec.gov/Archives/edgar/data/1923891/000149315226023071/form10-q.htm",
+        filed=date(2026, 5, 14),  # the 10-Q's filing date (its submissions row)
     ),
 }
 
@@ -60,7 +64,9 @@ def _extract(
     companyfacts: dict | None = None,
 ):
     """``tenq_date`` is the 10-Q's PERIOD OF REPORT (what the live wrapper threads from submissions
-    ``reportDate``) — the shares staleness gate + event_date stamps are period semantics."""
+    ``reportDate``) — the shares staleness gate + event_date stamps are period semantics. ``tenq_filed`` is its filing
+    date, which the live wrapper always passes (``extract_for_security``): what dates a cover's printed "as of".
+    """
     s = SEED[name]
     cf = companyfacts or json.loads((_FX / f"CIK{s['cik']:010d}.json").read_text(encoding="utf-8"))
     q = (_FX / f"{name}-10q.txt").read_text(encoding="utf-8")
@@ -74,6 +80,7 @@ def _extract(
         tenq_date=tenq_date,
         tenk_date=s["tenk_date"],
         cfg=cfg,
+        tenq_filed=s["filed"],
     )
     return {f.fact_type: f for f in facts}
 
