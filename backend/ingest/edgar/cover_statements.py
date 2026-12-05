@@ -42,7 +42,10 @@ or company tags such as ``stvn:NumberOfTreasuryShares``; a unit of shares and a 
 which MATH, MOLN and HCM tag under outstanding-looking concepts). They never confirm a cover and never give a value:
 
 - ``own-shares-held``: held shares above zero beside a cover equal to an issued figure, or beside an outstanding tag
-  that is itself the issued figure (MOLN, whose ``statements-agree`` it withdraws). No value; nothing netted.
+  that is itself the issued figure (MOLN, whose ``statements-agree`` it withdraws). No value; nothing netted. A
+  one-count cover reads the held counts tagged on the sole class member it pairs with too, and an agreeing outstanding
+  figure with held shares on its own class and no issued count beside it is no confirmation either (ELVR's 20-F for
+  June 2025: 250,000,000 treasury shares on ``OrdinarySharesMember``, inside its 11,543,296,014 cover).
 - TIE-OUT: every class that differs equals a statement count less one held count EXACTLY (FUTU, XP): ``unconfirmed``
   with the arithmetic in the note, never ``statements-disagree``, and the difference is never offered.
 - An equity-statement issued count explains a gap only when the filing also tags the gap as held shares (PHG); RDY's
@@ -554,12 +557,15 @@ def cross_check(cover: Sequence[CoverClass], counts: StatementCounts) -> CrossCh
     return replace(check, extra=extra) if extra else check
 
 
-def _held_for(counts: StatementCounts, key: str) -> list[StatementCount]:
-    """The held counts that may belong to a class: its own, then the undimensioned ones, each by concept name (XP
-    tags its 88,650 Class A treasury shares under two concepts; the one shown does not depend on document order).
-    """
-    own = sorted((h for h in counts.held if h.key == key), key=lambda h: h.concept)
-    return own + sorted((h for h in counts.held if h.key == "" != key), key=lambda h: h.concept)
+def _held_for(counts: StatementCounts, p: Pair) -> list[StatementCount]:
+    """The held counts that may belong to a class: its own (for a one-count cover, also its sole class member's,
+    ``_held_keys``), then the undimensioned ones, each by concept name (XP tags its 88,650 Class A treasury shares under
+    two concepts; the one shown does not depend on document order)."""
+    keys = _held_keys(p)
+    own = sorted((h for h in counts.held if h.key in keys), key=lambda h: (h.key, h.concept))
+    return own + sorted(
+        (h for h in counts.held if h.key == "" not in keys), key=lambda h: h.concept
+    )
 
 
 def _tie_out(p: Pair, counts: StatementCounts) -> TieOut | None:
@@ -568,7 +574,7 @@ def _tie_out(p: Pair, counts: StatementCounts) -> TieOut | None:
     for base in (p.outstanding, p.issued):
         if base is None or base.decimals is not None and base.decimals < 0:
             continue
-        for h in _held_for(counts, p.cover.key):
+        for h in _held_for(counts, p):
             if _TRUST_RE.search(h.concept) or (h.decimals is not None and h.decimals < 0):
                 continue
             if base.value - h.value == p.cover.value:
@@ -597,9 +603,8 @@ def _own_shares(check: CrossCheck, counts: StatementCounts) -> CrossCheck:
     for p in check.pairs:
         # an undimensioned held count names no class: it is read beside a one-count cover only (TIGR's and SRAD's
         # treasury shares sit beside class counts their statements show as issued and outstanding alike)
-        held = sorted(
-            (h for h in counts.held if h.key == p.cover.key), key=lambda h: (h.concept, h.value)
-        )
+        keys = _held_keys(p)
+        held = sorted((h for h in counts.held if h.key in keys), key=lambda h: (h.concept, h.value))
         if not held:
             continue
         issued = [s for s in (p.issued, counts.equity_issued) if s is not None]
@@ -607,12 +612,23 @@ def _own_shares(check: CrossCheck, counts: StatementCounts) -> CrossCheck:
             sole = _sole(counts.issued, counts.adr_line)
             issued = ([sole] if sole is not None else []) + issued
         hit = next((s for s in issued if same_at_precision(p.cover.value, s)), None)
-        if hit is None and p.outstanding is not None and p.outstanding.key == "":
+        if hit is None and p.outstanding is not None and p.outstanding.key in keys:
             hit = next((s for s in issued if s.value == p.outstanding.value), None)
-        if hit is None:
-            continue
         outcome: Outcome = "unconfirmed" if check.outcome == "agree" else check.outcome
-        return replace(check, outcome=outcome, held=tuple(held), issued_seen=hit)
+        if hit is not None:
+            return replace(check, outcome=outcome, held=tuple(held), issued_seen=hit)
+        if (
+            check.outcome == "agree"
+            and p.cover.key == ""
+            and p.outstanding is not None
+            and p.outstanding.key in keys
+            and not issued
+        ):
+            # ELVR's 20-F for June 2025: its one cover count 11,543,296,014 is the ordinary-shares outstanding tag,
+            # with 250,000,000 treasury shares tagged on the same member and no issued count; its own table sums the
+            # public's 11,293,296,014 and the treasury to the cover. Nothing shows the agreeing figure is net of the
+            # held shares, so it is no confirmation (a flag beats a wrong value marked correct)
+            return replace(check, outcome=outcome, held=tuple(held))
     held = sorted(
         (h for h in counts.held if h.key != _OTHER_AXIS), key=lambda h: (h.key, h.concept, h.value)
     )
@@ -620,6 +636,16 @@ def _own_shares(check: CrossCheck, counts: StatementCounts) -> CrossCheck:
         issued = [s for s in (counts.equity_issued,) if s is not None]
         return replace(check, evidence=tuple(issued + held))
     return check
+
+
+def _held_keys(p: Pair) -> set[str]:
+    """The class keys whose held counts are read beside a pair: its own; for a one-count cover (key "") also the class
+    member its figures came from (``_one_count_figures``: a sole class, whose held shares are tagged on that member).
+    """
+    keys = {p.cover.key}
+    if p.cover.key == "":
+        keys |= {s.key for s in (p.outstanding, p.issued) if s is not None}
+    return keys - {_OTHER_AXIS}
 
 
 def _sole(counts: dict[str, StatementCount], adr_line: bool) -> StatementCount | None:
@@ -929,6 +955,13 @@ def describe(check: CrossCheck, wording: Sequence[WordingHit]) -> str:
         note = (
             f"The financial statements' outstanding count differs from the cover and the issued count does not "
             f"explain the gap ({parts}); no value is offered."
+        )
+    elif check.held and check.issued_seen is None:
+        held = "; ".join(f"{_tag(h)} {_n(h.value)}" for h in check.held)
+        note = (
+            f"The financial statements' outstanding count equals the cover, but the filing tags shares the company "
+            f"holds itself on the same class ({held}) and no issued count shows that figure is net of them, so it "
+            f"does not confirm the cover ({parts}); no net figure is computed."
         )
     elif check.held and all(p.outstanding is not None for p in check.pairs):
         note = (
