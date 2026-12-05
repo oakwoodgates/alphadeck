@@ -430,10 +430,24 @@ _EVERY_INTO = re.compile(
 # the NOUN before "every", not between "every" and "into"
 _CONSOLIDATION_OF = re.compile(r"\bconsolidation\s+of\s+$", re.I)
 # "on the basis that 4 (four) such shares of common stock shall become 1 (one) share" (BHIC's 8-K of 2025-10-16), read
-# only in a sentence carrying a reverse-split cue: OLD shares first, then NEW
+# only in a sentence carrying a reverse-split cue: OLD shares first, then NEW. Since 2026-12-05 the words between are
+# the shares' own class ("of common stock"; no number, no other verb), the verb is "shall / will become" or "be
+# converted / combined into", the NEW side names a share ("1 (one) share"), and it reads only as a REVERSE split
+# (old > new): "the holders of 10 such shares will become entitled to 2 votes" or "up to 5 such shares will become
+# exercisable for 20" is no ratio
 _SUCH_SHARES = re.compile(
-    rf"(?<![\w$.,]){_num('a')}(?![\w]|[.,]\d)(?:\s*\([A-Za-z][A-Za-z\s-]*\))?\s+such\s+shares?\b[^;.]{{0,100}}?"
-    rf"\b(?:shall\s+|will\s+)?(?:become|be\s+converted\s+into)\s+{_num('b')}(?![\w]|[.,]\d)",
+    rf"(?<![\w$.,]){_num('a')}(?![\w]|[.,]\d)(?:\s*\([A-Za-z][A-Za-z\s-]*\))?\s+such\s+shares\b"
+    r"(?:\s+of\s+(?:(?!shall\b|will\b|be\b)[A-Za-z][\w'-]*\s+){0,4}?(?:stock|shares?))?\s+"
+    rf"(?:(?:shall|will)\s+become|(?:shall|will)\s+be\s+(?:converted|combined|consolidated)\s+into)\s+"
+    rf"{_num('b')}(?![\w]|[.,]\d)(?:\s*\([A-Za-z][A-Za-z\s-]*\))?\s+(?:new\s+)?"
+    r"(?:(?:ordinary|common|class\s+\w+)\s+)?(?:shares?|stock)\b(?!\s+of\s+(?:\w+\s+){0,2}?preferred)",
+    re.I,
+)
+# … and only as the terms of a basis: "on the basis that 4 (four) such shares", "whereby every 10 such shares" —
+# never "the remaining 2,000 such shares will be converted into 400 shares" (a conversion of a holding)
+_SUCH_LEAD = re.compile(
+    r"\b(?:basis\s+(?:that|of|whereby)|such\s+that|so\s+that|whereby|pursuant\s+to\s+which)\s+"
+    r"(?:(?:each|every)\s+)?$",
     re.I,
 )
 # a rights offering is no split: "Three Rights Shares For Every One Consolidated Share Held on the Record Date" (GRFX)
@@ -559,10 +573,23 @@ _LEGAL_CUE = re.compile(
 # 2026-10-24), "Announcement of Notice Convening Extraordinary General Meeting on September 10, 2026". The words
 # between "meeting" and the date never name the split's own event (an effect, trading, the split itself): "at the
 # meeting, … the reverse split, which will become effective on March 2" keeps March 2.
+#
+# A CLOCK TIME ("A.M.", "p.m.": the periods end the plain form's reach) is passed only where the meeting noun
+# governs the date through "held" / "convened": "the Company's Annual General Meeting ("AGM") held at 10 A.M. on
+# October 23, 2024, Beijing time (10 P.M., October 22, 2024, U.S. Eastern time)" (Nano Labs' 6-K/A of 2024-11-04;
+# both dates are the meeting's). Never a time after any other verb: "Following the meeting, the change becomes
+# operative at 12:01 a.m. on March 3, 2025" keeps March 3 (2026-12-05; PR #767's broader form dropped it).
+_MEETING_FILL = r"(?:(?!\b(?:effect\w*|trad\w*|split\w*|consolidat\w*)\b)[^.;])"
+_CLOCK = r"\d{1,2}(?::\d\d)?\s*[ap]\.m\."
+_MEETING_DATE = (
+    rf"(?:{_MONTH}\s+\d{{1,2}}(?:\s?(?:st|nd|rd|th))?\s?,?\s+(?:19|20)\d\d|"
+    rf"\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH},?\s+(?:19|20)\d\d)"
+)
 _MEETING_BEFORE = re.compile(
-    r"\b(?:meeting|EGM|AGM)\b(?:(?!\b(?:effect\w*|trad\w*|split\w*|consolidat\w*)\b)"
-    r"(?:\d{1,2}(?::\d\d)?\s*[ap]\.m\.|[^.;])){0,80}?"
-    r"(?:\b(?:held\s+|convened\s+)?on\s+(?:the\s+)?|\(\s*\d{1,2}(?::\d\d)?\s*[ap]\.m\.,?\s*)$",
+    rf"\b(?:meeting|EGM|AGM)\b{_MEETING_FILL}{{0,80}}?\b(?:held\s+|convened\s+)?on\s+(?:the\s+)?$|"
+    rf"\b(?:meeting|EGM|AGM)\b{_MEETING_FILL}{{0,60}}?\b(?:held|convened)\s+(?:at\s+)?{_CLOCK}\s*"
+    rf"(?:,?\s+on\s+(?:the\s+)?"
+    rf"|,?\s+on\s+{_MEETING_DATE},?\s+(?:[A-Za-z.]+\s+){{0,4}}?time\s*\(\s*{_CLOCK},?\s*(?:on\s+)?)$",
     re.I,
 )
 _MEETING_LOOKBACK = 120
@@ -1352,9 +1379,13 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                     kind = "range"
                 found.append((m.start(), m.end(), a, b, kind, m.group(0)))
             for m in _SUCH_SHARES.finditer(scan if _REVERSE_CUE.search(scan) else ""):
+                if not _SUCH_LEAD.search(scan[max(0, m.start() - 40) : m.start()]):
+                    continue
                 (a, ca), (b, cb) = _side(m, "a"), _side(m, "b")
                 if not (_plausible(a, no_year=False) and _plausible(b, no_year=False)):
                     continue
+                if not (ca or cb) and not a > b:  # type: ignore[operator]
+                    continue  # a reverse split's wording: more old shares than new
                 kind = "conflict" if ca or cb else "explicit"
                 found.append((m.start(), m.end(), a, b, kind, m.group(0)))
             for m in _FOR_EVERY.finditer(scan):
@@ -1481,26 +1512,58 @@ def _cued_dates(
 _Cued = tuple[date, int, tuple[int, int], int]
 
 
-def _trading_between(sent: str, date_at: int, next_at: int) -> bool:
-    """Does the trading verb (or a session cue) sit AFTER the date and BEFORE the "next business day" phrase? Then
-    the phrase is what trading points at and the date belongs to the effectiveness clause. A date that is the
-    object of the trading verb ("begin trading ... on October 5, 2026, and cash ... on the following business day")
-    has its verb before it, so it stays the trading date."""
-    seg = sent[date_at:next_at]
-    return _TRADING_WORD.search(seg) is not None or _SESSION_CUE.search(seg) is not None
+# How far a trading verb (or session cue) may sit before the "next business day" phrase it takes as its object, and
+# how far an effectiveness cue may sit before the date it governs
+_NEXT_DAY_OBJECT_REACH = 120
+_NEXT_DAY_LEGAL_REACH = 60
+
+
+def _next_day_is_the_session(sent: str, date_at: int, nxt: re.Match) -> bool:
+    """Does ``sent`` put the first session on the "next / following business day" (``nxt``) AFTER a date that an
+    effectiveness clause states? All of it must hold (2026-12-05; PR #767's first form fired on the phrase anywhere
+    after a trading word, so "... begin trading on October 5, 2026 ... and the exchange agent will mail statements
+    on the next business day" could lose a confirmed first session on a re-read):
+
+    - the phrase is the OBJECT of the trading verb: the nearest trading word or session cue before it sits after the
+      date, at most ``_NEXT_DAY_OBJECT_REACH`` characters back, with no date, comma or semicolon between
+      ("begin trading ... when markets open on the next business trading day", Nano Labs' 6-K of 2024-10-23);
+    - the date is the object of an EFFECTIVENESS cue (``_LEGAL_CUE``) that ends at most ``_NEXT_DAY_LEGAL_REACH``
+      characters before it with no trading word or session cue between ("will be effective at 5 P.M. on
+      October 29, 2024").
+
+    Anything else keeps the date where the sentence's cues put it, as before PR #767."""
+    if nxt.start() <= date_at:
+        return False
+    cues = [
+        *_TRADING_WORD.finditer(sent, date_at, nxt.start()),
+        *_SESSION_CUE.finditer(sent, date_at, nxt.start()),
+    ]
+    if not cues:
+        return False
+    verb = max(cues, key=lambda m: m.end())
+    gap = sent[verb.end() : nxt.start()]
+    if len(gap) > _NEXT_DAY_OBJECT_REACH or re.search(r"[,;]", gap) or _DATE.search(gap):
+        return False
+    lead = sent[max(0, date_at - _NEXT_DAY_LEGAL_REACH) : date_at]
+    legal = list(_LEGAL_CUE.finditer(lead))
+    if not legal:
+        return False
+    tail = lead[legal[-1].end() :]
+    return not (_TRADING_WORD.search(tail) or _SESSION_CUE.search(tail) or _DATE.search(tail))
 
 
 def _next_day_to_legal(
     docs: list[_Doc], legal: list[_Cued], trading: list[_Cued]
 ) -> tuple[list[_Cued], list[_Cued]]:
     """Move a trading sentence's date to the legal ones when the sentence puts the first session on the "next" or
-    "following" business / trading day AFTER it (``_NEXT_DAY``): the date it states is the day before.
+    "following" business / trading day AFTER it (``_NEXT_DAY``, ``_next_day_is_the_session``): the date it states
+    is the day before.
     """
     keep = []
     for c in trading:
         s, e = c[2]
-        nxt = _NEXT_DAY.search(docs[c[1]].match[s:e])
-        if nxt is not None and _trading_between(docs[c[1]].match[s:e], c[3] - s, nxt.start()):
+        sent = docs[c[1]].match[s:e]
+        if any(_next_day_is_the_session(sent, c[3] - s, n) for n in _NEXT_DAY.finditer(sent)):
             legal = [*legal, c]
         else:
             keep.append(c)

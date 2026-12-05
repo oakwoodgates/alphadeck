@@ -3011,3 +3011,85 @@ def test_a_following_business_day_after_the_trading_date_keeps_it():
     x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
     assert (x.ratio_from, x.ratio_to) == (Decimal(10), Decimal(1))
     assert (x.effective_date, x.date_kind) == (date(2026, 10, 5), "trading")
+
+
+# --- 2026-12-05: PR #767's three wording rules narrowed (split-reader follow-up) -----------------------------------
+#
+# The review of PR #767 named three rules as too broad. Each sentence below is WRITTEN for the test (no real filing in
+# the dev cache shows these shapes; the harness replay over it is in the commit message): each is what a re-read by
+# ``pipeline.backfill_splits`` must not change from the pre-#767 reading.
+
+
+def test_a_next_business_day_after_a_later_clause_keeps_the_trading_date():
+    """Rule A: "the next business day" is the object of a payment, not of the trading verb, and the date the
+    sentence states is the first session itself. PR #767 moved it to the legal dates."""
+    text = (
+        "The reverse stock split will become effective at 12:01 a.m. on March 3, 2025, and the common stock will "
+        "begin trading on a split-adjusted basis on March 3, 2025; holders will receive cash in lieu of fractional "
+        "shares on the next business day."
+    )
+    x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
+    assert (x.effective_date, x.date_kind) == (date(2025, 3, 3), "trading")
+
+
+def test_a_next_business_day_needs_an_effectiveness_clause_on_the_date():
+    """Rule A: a trading word between the date and "the next business day" is not enough; the date must be the
+    object of an effectiveness cue. Here it is the trading date and stays one."""
+    text = (
+        "Trading of the common stock on a split-adjusted basis under the 1-for-10 reverse stock split will begin on "
+        "March 3, 2025, and trading under the old CUSIP will cease, with statements mailed on the next business day."
+    )
+    x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
+    assert (x.effective_date, x.date_kind) == (date(2025, 3, 3), "trading")
+
+
+def test_a_trading_verb_taking_the_next_business_day_moves_the_date_to_legal():
+    """Rule A still fires on Nano Labs' shape, written short: the effectiveness clause states the date and the
+    trading verb takes "the next business trading day" as its object."""
+    text = (
+        "The 1-for-10 share consolidation will be effective at 5 P.M. on October 29, 2024, U.S. Eastern time, and the "
+        "shares are expected to begin trading on a post-consolidation basis when markets open on the next business "
+        "trading day."
+    )
+    x = extract_split([FilingDocument(type="6-K", filename="x.htm", raw=text)])
+    assert (x.effective_date, x.date_kind) == (date(2024, 10, 29), "legal")
+
+
+def test_b_a_clock_time_after_the_meeting_keeps_an_effective_date():
+    """Rule B: a time sits before the date and "meeting" earlier in the sentence, but no "held" / "convened" ties
+    the date to the meeting. PR #767 dropped it as the meeting's date."""
+    text = (
+        "Following the special meeting of stockholders, at 5:00 p.m. on March 3, 2025 the 1-for-10 reverse stock "
+        "split became effective."
+    )
+    x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
+    assert (x.ratio_from, x.ratio_to) == (Decimal(10), Decimal(1))
+    assert (x.effective_date, x.date_kind) == (date(2025, 3, 3), "legal")
+
+
+def test_b_a_meeting_held_at_a_time_dates_the_meeting():
+    """Rule B still drops a date the meeting noun governs through "held ... at <time> on"."""
+    text = (
+        "At the annual general meeting held at 10 a.m. on February 20, 2025, the shareholders approved a 1-for-10 "
+        "share consolidation, which became effective on March 3, 2025."
+    )
+    x = extract_split([FilingDocument(type="6-K", filename="x.htm", raw=text)])
+    assert (x.effective_date, x.date_kind) == (date(2025, 3, 3), "legal")
+
+
+def test_c_such_shares_converted_outside_a_basis_is_no_ratio():
+    """Rule C: "N such shares will be converted into M shares" in a reverse-split sentence is a holding's
+    conversion unless it states the split's basis. PR #767 read it as 5 -> 1."""
+    text = (
+        "In connection with the reverse stock split, the remaining 2,000 such shares will be converted into 400 "
+        "shares of Series A Preferred Stock."
+    )
+    x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
+    assert not x.has_ratio
+
+
+def test_c_such_shares_reads_only_a_reverse_basis():
+    """Rule C: new > old is no reverse split's basis."""
+    text = "To effect the reverse split on the basis that 1 (one) such share shall become 4 (four) shares of stock."
+    x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
+    assert not x.has_ratio
