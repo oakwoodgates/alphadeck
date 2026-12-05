@@ -67,8 +67,9 @@ def _run(
 
 
 def _ocf(f) -> float:
-    """The operating cash flow the quarterly burn was normalized from (the note's 364-day cf span)."""
-    return -f.quarterly_burn_usd / _Q * 364
+    """The operating cash flow the quarterly burn was normalized from (the note's companyfacts-matched year,
+    both ends counted: 365 days; 364 before S37)."""
+    return -f.quarterly_burn_usd / _Q * 365
 
 
 def _passage(f, kind: str) -> str:
@@ -115,7 +116,7 @@ def test_dnn_cad_dollars_header_is_cad():
     f = _run("DNN", form="40-F")
     assert f.statement_currency == "CAD"
     assert f.cash_usd == 465_918_000.0
-    assert f.quarterly_burn_usd == pytest.approx(68_148_000 / 364 * _Q)
+    assert f.quarterly_burn_usd == pytest.approx(68_148_000 / 365 * _Q)  # 364 days before S37
     assert f.flags == ["annual-statements"]
     assert "2025-01-01 → 2025-12-31" in f.note
 

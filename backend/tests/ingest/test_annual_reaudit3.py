@@ -82,14 +82,18 @@ def test_vnet_convenience_column_figure_is_never_the_investment_part():
     """VNET. Before: cash 5,577,796,000 = 5,523,571,000 + 54,225,000, the 54,225 read from the US$
     convenience column (the row prints two figures, 379,198 and 54,225, under a three-column header, and the
     two-figure row was mapped onto the two year headers), unflagged. After: the row cannot be placed on the
-    cash row's column grid, so it is quoted and NOT counted: cash 5,523,571,000, flagged."""
+    cash row's column grid, so it is quoted and NOT counted: cash 5,523,571,000, flagged. S37 (2026-12-04): a
+    "Short-term investments" line is never added anyway (only a plain deposits line is); the quote still names
+    no figure, because neither printed figure can be placed in the cash value's column."""
     f = _run("VNET")
     assert f.statement_currency == "CNY"
     assert f.cash_usd == 5_523_571_000.0  # was 5,577,796,000
     assert f.investments_usd is None  # was 54,225,000 (the US$ convenience column, labeled CNY)
     assert f.flags == ["annual-statements", _UNCONFIRMED]  # was ["annual-statements"]
-    assert _VNET_STI in f.note and "NOT counted" in f.note
-    assert "convenience" in f.note.split("INVESTMENTS UNCONFIRMED")[1]
+    assert _VNET_STI in f.note and "NOT added to cash" in f.note
+    quoted = f.note.split("INVESTMENTS UNCONFIRMED")[1]
+    assert "could not be placed" in quoted and "convenience" in quoted
+    assert "line of 54,225,000" not in f.note
     assert "companyfacts agrees with the statement's “Short-term investments”" not in f.note
     assert (
         f.quarterly_burn_usd is not None and f.quarterly_burn_usd < 0
@@ -99,8 +103,9 @@ def test_vnet_convenience_column_figure_is_never_the_investment_part():
 def test_vnet_row_printing_every_column_counts_the_rmb_figure():
     """CONTROL (passes before and after): the same row with its 2024 cell printed reads 379,198 from the RMB
     2025 column: cash 5,902,769,000, the audit's correct total; companyfacts' USD 54,225,000 reproduces
-    nothing, so ``figures-disagree`` stays."""
-    text = _text("VNET").replace(_VNET_STI, "Short-term investments 250,000 379,198 54,225")
+    nothing, so ``figures-disagree`` stays. S37: relabeled as a deposits row, the one kind still added.
+    """
+    text = _text("VNET").replace(_VNET_STI, "Short-term deposits 250,000 379,198 54,225")
     f = _run("VNET", text=text)
     assert f.cash_usd == 5_902_769_000.0
     assert f.investments_usd == 379_198_000.0
@@ -131,18 +136,19 @@ def _cf_sti_usd(val: float) -> dict:
 
 
 def test_a_match_only_in_another_currency_unit_is_not_agreement():
-    """A CNY statement's investments row (54,225 RMB thousands) is reproduced by companyfacts only in USD
+    """A CNY statement's deposits row (54,225 RMB thousands) is reproduced by companyfacts only in USD
     (54,225,000 USD): that is not agreement for a CNY figure (VNET's stored note accepted exactly this). It is
-    ``figures-disagree`` with both numbers and both units in the note."""
+    ``figures-disagree`` with both numbers and both units in the note. (S37: a deposits row, the one kind still
+    added to cash.)"""
     f = _run(
         "SYN",
-        text=_cny_statements("Short-term investments 40,000 54,225"),
+        text=_cny_statements("Short-term deposits 40,000 54,225"),
         cf=_cf_sti_usd(54_225_000),
     )
     assert f.statement_currency == "CNY"
     assert f.investments_usd == 54_225_000.0  # counted from its own RMB column, as before
     assert "figures-disagree" in f.flags  # was absent: the USD row was taken as agreement
-    assert "companyfacts agrees with the statement's “Short-term investments”" not in f.note
+    assert "companyfacts agrees with the statement's “Short-term deposits”" not in f.note
     assert "statement 54,225,000 CNY" in f.note
     assert "54,225,000 (us-gaap ShortTermInvestments, USD)" in f.note
 
@@ -152,9 +158,9 @@ def test_a_match_in_the_statement_currency_still_agrees():
     cf = _cf_sti_usd(54_225_000)
     units = cf["facts"]["us-gaap"]["ShortTermInvestments"]["units"]
     units["CNY"] = units.pop("USD")
-    f = _run("SYN", text=_cny_statements("Short-term investments 40,000 54,225"), cf=cf)
+    f = _run("SYN", text=_cny_statements("Short-term deposits 40,000 54,225"), cf=cf)
     assert "figures-disagree" not in f.flags
-    assert "companyfacts agrees with the statement's “Short-term investments”" in f.note
+    assert "companyfacts agrees with the statement's “Short-term deposits”" in f.note
 
 
 # ---------------------------------------------------------------------------------------------------------

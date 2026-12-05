@@ -1,0 +1,157 @@
+brli:shares Exhibit 99.2 CONSOLIDATED FINANCIAL STATEMENTS (Expressed in U.S. dollars) ELECTROVAYA INC. FOR THE YEARS ENDED September 30, 2025 and 2024 1
+
+[… trimmed …]
+
+icant estimates made by management, as well as evaluating the overall presentation of the consolidated financial statements. We believe that our audits provide a reasonable basis for our opinion. Chartered Professional Accountants Licensed Public Accountants We have served as the Company’s auditor since 2023. Toronto, Canada December 10, 2025 MNP LLP 1930 2 | P a g e ELECTROVAYA INC. Consolidated Statements of Financial Position (Expressed in thousands of U.S. dollars) As at September 30, 2025 and September 30, 2024 As at As at Notes September 30, 2025 September 30, 2024 Assets Current assets Cash and cash equivalents 6,358 781 Restricted cash 656 — Trade and other receivables Note 5 16,474 11,292 Inventories Note 6 12,451 9,698 Prepaid expenses Note 7 6,017 7,647 Total current assets 41,956 29,418 Non-current assets Property, plant and equipment Note 8 13,043 9,974 Long-term deposit 257 90 Deposits for Jamestown equipment Note 7 6,608 — Deferred income tax asset Note 23 2,067 — Total non-current assets 21,975 10,064 Total assets 63,931 39,482 Liabilities and Equity Current liabilities Trade and other payables Note 9, 22 9,555 9,460 Working capital facilities Note 10 (a) — 16,283 Promissory notes Note 10 (b) — 519 Short term loans Note 11 — 1,630 Derivative liability Note 19 144 155 Relief and recovery fund payable Note 17 21 13 Lease liability Note 13 358 471 Total current liabilities 10,078 28,531 Non-current liabilities Lease liability Note 13 1,457 1,871 Long term loan Note 10b) 20,744 — Government assistance payable Note 17 216 152 Other payables Note 22 309 343 Total non-current liabilities 22,726 2,366 Equity Share capital Note 14 134,866 116,408 Contributed surplus 11,508 10,904 Warrants Note 14 4,725 4,725 Accumulated other comprehensive income 5,909 5,792 Deficit ( 125,881 ) ( 129,244 ) Total equity 31,127 8,585 Total liabilities and equity 63,931 39,482 See accompanying notes to consolidated financial statements. Signed on behalf of the Board of Directors Chair of the Board Sankar Das Gupta, Director Chair of Audit Committee James K Jacobs, Director 3 | P a g e ELECTROVAYA INC. Consolidated Statements of Income (loss) (Expressed in thousands of U.S. dollars) For the years ended September 30, 2025 and September 30, 2024 Notes September 30, 2025 September 30, 2024 Revenue Note 21 63,826 44,615 Direct manufacturing costs Note 6(b) 44,106 30,926 Gross margin 19,720 13,689 Expenses Research and development 4,379 3,038 Government assistance Note 18 ( 89 ) ( 316 ) Sales and marketing 2,928 2,935 General and administrative 3,679 3,939 Stock based compensation 1,756 2,155 Depr
+
+[… trimmed …]
+
+NC. Consolidated Statements of Comprehensive Income (Loss) (Expressed in thousands of U.S. dollars) For the years ended September 30, 2025 and September 30, 2024 Sept
+
+[… trimmed …]
+
+CTROVAYA INC. Consolidated Statements of Changes in Equity (Expressed in thousands of U.S. dollars) For the years ended September 30, 2025 and September 30, 2024 Shar
+
+[… trimmed …]
+
+ of shares 11,582 — — — — 11,582 Exercise of options 2,699 ( 1,152 ) — — — 1,547 Exercise of warrants 4,177 — — — — 4,177 Other comprehensive income for the year — — — 117 — 117 Net income for the year — — — — 3,363 3,363 Balance – September 30, 2025 134,866 11,508 4,725 5,909 ( 125,881 ) 31,127 See accompanying notes to consolidated financial statements. 6 | P a g e ELECTROVAYA INC. Consolidated Statements of Cash Flows (Expressed in thousands of U.S. dollars) For the years ended September 30, 2025 and September 30, 2024 Notes September 30, 2025 September 30, 2024 Cash and cash equivalents provided by (used in) Operating activities Net income (loss) for the year 3,363 ( 1,485 ) Add: Depreciation and amortization 1,454 1,209 Loss on disposal of assets 73 — Stock based compensation expense 1,756 2,155 Interest expense and other financing charges Note 12 3,670 2,366 Non-cash foreign exchange (gain) loss 576 ( 67 ) Gain on debt extinguishment — ( 936 ) Income tax recovery ( 2,053 ) — Bad debt expense — 51 Cash provided by operating activities 8,839 3,293 Net changes in the working capital Note 16 ( 7,122 ) ( 2,255 ) Cash from operating activities 1,717 1,038 Investing activities: Purchase of property, plant and equipment Note 8 ( 4,611 ) ( 125 ) Deposits for Jamestown equipment ( 6,608 ) ( 541 ) Change in long term deposits ( 167 ) — Change in restricted cash ( 656 ) — Cash (used in) investing activities ( 12,042 ) ( 666 ) Financing activities Proceeds from issuance of shares, net of issuance cost 11,582 — Proceeds from exercise of warrants 3,249 — Proceeds from exercise of options 1,547 131 Proceeds from working capital facilities Note 10(a) 79,757 52,247 Repayment of working capital facilities Note 10(a) ( 77,895 ) ( 47,805 ) Debt issuance cost paid on working capital facilities Note 10(a) ( 1,505 ) — Repayment of vendor take back loan Note 11 ( 1,630 ) ( 1,879 ) Proceeds from EXIM loan Note 10(a) 4,373 — Repayment of promissory note Note 10(b), 11 ( 519 ) — Interest and other finance cost Note 12 ( 2,122 ) ( 2,533 ) Government assistance ( 203 ) ( 55 ) Lease payments Note 13 ( 732 ) ( 735 ) Cash from (used in) financing activities 15,902 ( 629 ) Increase (decrease) in cash and cash equivalents 5,577 ( 257 ) Cash and cash equivalents, beginning of year 781 1,032 Effect of movements in exchange rates on cash held — 6 Cash and cash equivalents at end of year 6,358 781 Supplemental cash flow disclosures: Interest paid 2,122 2,233 Income tax paid — — See accompanying notes to consolidated financial statements. 7 | P a g e ELECTROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30, 2025 and September 30, 2024 1. Reporting Entity Electrovaya Inc. (the “Company”) is domiciled in Ontario, Canada, and is incorporated under the Business Corporations Act (Ontario). The Company’s registered office is at 6688 Kitimat Road, Mississauga, Ontario, L5N 1P8, Canada. The Company’s common shares trade on the Toronto Stock Exchange and NASDAQ under the symbol ELVA.TO and ELVA, respectively. The Company has no immediate or ultimate controlling parent. These consolidated financial statements comprise the Company and its subsidiaries (together referred to as the “Group” or “Company”). The Company is primarily involved in the design, development, manufacturing and sale of Lithium-Ion batteries, battery systems and battery-related products for energy storage, clean electric transportation, and other specialized applications. 2. Basis of Presentation a. Statement of Compliance These consolidated financial statements have been prepared based on the principles of IFRS® Accounting Standards as issued by the International Accounting Standards Board (“IASB”) and the Interpretations of the International Financial Reporting Interpretations Committee (“IFRIC”). The consolidated financial statements have been prepared on a historical cost basis, except for property, plant and equipment and derivative financial instruments that have been measured at fair value. These consolidated financial statements were authorized for issuance by the Company’s Board of Directors on December 10, 2024. b. Basis of Accounting These consolidated financial statements have been prepared on the going concern basis, which contemplates the realization of assets and settlement of liabilities as they fall due in the normal course of business. c. Functional and Presentation Currency These consolidated financial statements are presented in U.S. dollars and have been rounded to the nearest thousands, except per share am
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ng strategies. Information on tax losses carried forward is presented in Note 23. Allowance for expected credit losses The allowance for expected credit 
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+issued by and have been applied consistently to all periods presented in these consolidated financial statements. a. Basis of consolidation i. Subsidiari
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+unctional currency is CAD) and the financial statements are presented in United States dollars. Changes in the relative values of these currencies will give rise to changes in other comprehensive income. 35 | P a g e ELECTROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30
+
+[… trimmed …]
+
+ROVAYA INC. Notes to the Consolidated Financial Statements (Expressed in thousands of U.S. dollars, except where otherwise indicated) For the years ended September 30

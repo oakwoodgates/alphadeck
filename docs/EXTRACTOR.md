@@ -222,47 +222,45 @@ are the oracle: `tests/ingest/test_annual_shares.py` and `tests/fixtures/sec_ext
 `annual_runway.extract_annual_runway` reads cash and a span-normalized operating cash burn from the annual statements.
 The tests are the oracle: `tests/ingest/test_annual_*.py`, `test_statement_sources.py` and their fixtures.
 
-- **FLAG only.** Every candidate carries `annual-statements` and both rows (balance-sheet cash, operating-cash-flow
-  total) as passages; no passage, no fact (`test_runway_path_never_returns_auto`). Annual cash and burn always wait
-  for the steward.
-- **The sign is the state.** Positive operating cash flow is cash-generative: no runway, a negative burn, a note.
-- **Span-normalize.** Burn per day is the operating cash flow over its span, so a 3-, 6- or 9-month column is never a
-  year. The span comes from an exact companyfacts row ending at the period of report, else the statement's period
-  phrase, else a bare fiscal-year column on an annual form. A fresher companyfacts year to date becomes its quarter
-  when the same tag's prior is on file (ARM: 1,109 - 902), never pro-rated.
-- **Unit scale is read**: the nearest marker in the row's own table header (`EUR’000` too), shared by one filing's
-  statements; none anywhere flags `unit-scale-unread`, figures as printed.
-- **The current column** matches the report year to the row's own table header years; a note-reference list
-  ("17, 18") is never a figure. A duplicated report-year header flags `column-ambiguous`, no value; a sign shared by
-  every column gives the state.
-- **Currency is established, never guessed**, in order: (1) a same-date companyfacts row equal to the figure
-  (another header currency: `currency-mismatch`); (2) explicit header markers (`_CURRENCY_MARKERS`), a home currency
-  beating a US$ convenience column (`convenience-column` when unconfirmed); (3) the filing's own presentation-currency
-  statement. A bare `$` names nothing (Canadian filers print it). Otherwise `currency-unread` (screens show `?`).
-  Nothing converts figures (`domain/cash_currency.py`).
-- **The consolidated statement, not a breakdown.** The cash row picked is the one companyfacts reproduces, else the
-  first whose heading shows no breakdown cue (`_BREAKDOWN_CUE_RE`), else the first, flagged `table-unverified`. The
-  operating cash flow comes from the same statement set; a notes line is never the total (`_OCF_NOTE_GUARD_RE`). A
-  located, unreadable cash row is `cash-unread`.
-- **Cash is a closing balance, never a flow.** A movement, exchange-rate or opening-balance row is never valued. The
-  cash-flow statement's closing line is the fallback when no balance-sheet row was read. A statement row beats a note
-  or MD&A table.
-- **Deposits, short-term investments and marketable securities come only from the same statement**: the cash row is
-  a balance-sheet row, and the row is its own line (not a component, total or summary) on the cash row's column grid
-  with a value in the report-year cell (a dash is empty), read in the cash value's currency. Otherwise it is quoted,
-  not counted: `investments-unconfirmed`. Long-term investments never count.
+- **FLAG only.** Every candidate carries `annual-statements` and both rows as passages; no passage, no fact. Annual
+  cash and burn always wait for the steward. Positive operating cash flow is cash-generative: no runway.
+- **Span-normalize.** Burn per day is the operating cash flow over its span: an exact companyfacts row ending at the
+  period of report (both ends counted: a calendar year is 365 days), else the period phrase, else a fiscal-year
+  column on an annual form. A fresher companyfacts year to date becomes its quarter when the same tag's prior is on
+  file (ARM: 1,109 - 902), never pro-rated.
+- **One operating total.** Two un-prefixed operating rows with different figures in one statement (ELVA): no burn,
+  both quoted, `operating-total-ambiguous`; a shared sign keeps the state. A continuing- or
+  discontinued-operations figure for the same period that differs: kept as read, both named,
+  `discontinued-operations`.
+- **Unit scale** is the nearest marker in the row's own table header (`EUR’000` too); none flags
+  `unit-scale-unread`, figures as printed.
+- **The current column** matches the report year to the row's table header; a note-reference list ("17, 18",
+  "4,11,25") is never a figure. A duplicated report-year header, or a bare one- or two-digit pick beside
+  thousands, is `column-ambiguous`, no value; a sign shared by every column gives the state.
+- **Currency is established, never guessed**: (1) a same-date companyfacts row equal to the figure (another header
+  currency: `currency-mismatch`); (2) explicit header markers, a home currency beating a US$ convenience column
+  (`convenience-column` when unconfirmed); (3) the filing's presentation-currency statement. A bare `$` names
+  nothing. Otherwise `currency-unread`. Nothing converts figures.
+- **The consolidated statement, not a breakdown.** The cash row is the one companyfacts reproduces, else the first
+  with no breakdown cue (`_BREAKDOWN_CUE_RE`), else the first, `table-unverified`. Without companyfacts a row is
+  valued only when an operating total follows it with no other balance-sheet cash row between; otherwise (a note, a
+  roll-forward, an associate's statements) `cash-unread` and `table-unverified`. A capitalized "Consolidated" makes
+  a sentence-case heading a title. A notes line is never the total (`_OCF_NOTE_GUARD_RE`).
+- **Cash is a closing balance, never a flow.** The cash-flow statement's closing line is the fallback.
+- **Only a plain deposits line is added** (bank, term, time, fixed or short-term deposits): its own line on the cash
+  row's balance-sheet column grid, a value in the report-year cell (a dash is empty), in the cash value's currency.
+  Every other current investment line (short-term investments, marketable securities, financial assets) is quoted
+  with its amount and share of cash, never added: `investments-unconfirmed`. A companyfacts deposits tag with no
+  line added is stated neutrally (it may sit inside cash).
 - **The cross-check**: companyfacts on the statement's date must match exactly at the printed precision; a same-date
-  row that reproduces nothing is `figures-disagree`, with both numbers. A deposits figure agrees only in the
-  statement's currency and concept family. No same-date row is "not cross-checked", never a pass; a lag is stated,
-  not flagged. The later as-of wins per quantity; figures all from one later filing (a 6-K) cite it.
-- **Where statements come from** (`statement_sources.STATEMENT_SOURCES`, first hit wins): `main_doc_statements` (the
-  document already fetched), then `exhibit_statements` (the 40-F wrapper shape: statements in an EX-99 exhibit).
-  Exhibits are chosen by SGML header type, at most `exhibit_scan_max`. The winner must carry both statement rows
-  (`has_statement_rows`); more than one is `exhibit-ambiguous`. Passages cite the winning document; cover shares
-  always come from the primary document.
-- **Runway empty states** (`runway_empty_reason`): `cash-generative` (a state, not a gap), `financials-in-exhibit`
-  (a burning company whose statements were in no document read), `exhibit-ambiguous`, `statements-not-located`.
-- **Staleness is annual-calibrated**: `stale-runway` only past `annual_stale_runway_days`.
+  row that reproduces nothing is `figures-disagree`, with both numbers; a deposits figure agrees only in its currency
+  and concept family. No same-date row is "not cross-checked"; a lag is stated, not flagged. companyfacts wins a
+  quantity only when its period ends after the period of report; figures all from one later filing (a 6-K) cite it.
+- **Where statements come from** (`statement_sources.STATEMENT_SOURCES`): the document already fetched, then an EX-99
+  exhibit (the 40-F wrapper), at most `exhibit_scan_max`, which must carry both rows (more than one:
+  `exhibit-ambiguous`). Passages cite the winning document; cover shares always come from the primary document.
+- **Runway empty states** (`runway_empty_reason`): `cash-generative`, `financials-in-exhibit`, `exhibit-ambiguous`,
+  `statements-not-located`. `stale-runway` fires only past `annual_stale_runway_days`.
 
 ## Located passages
 

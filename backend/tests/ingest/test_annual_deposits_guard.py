@@ -69,8 +69,9 @@ def _run(
     return f
 
 
-def _ocf(f, span: int = 364) -> float:
-    """The operating cash flow the quarterly burn was normalized from."""
+def _ocf(f, span: int = 365) -> float:
+    """The operating cash flow the quarterly burn was normalized from (a companyfacts-matched year counts both
+    ends: 365 days, S37)."""
     return -f.quarterly_burn_usd / _Q * span
 
 
@@ -83,22 +84,26 @@ def _anchors(f, kind: str = "balance-sheet") -> list[str]:
 # ---------------------------------------------------------------------------------------------------------
 
 
-def test_qgen_balance_sheet_wins_over_the_cash_note_and_its_own_investments_row_is_added():
+def test_qgen_balance_sheet_wins_over_the_cash_note_and_its_own_investments_row_is_quoted():
     """QGEN. Before: 893,658,000 = 839,005,000 + 54,653,000, the cash row taken from the cash-composition note
     (Note 3), whose "Short-term bank deposits 54,653" is a component ALREADY INSIDE cash 839,005 (double
-    counted), while the balance sheet's own "Short-term investments 259,913" was missed. After: the balance
-    sheet's cash row (it agrees with companyfacts) wins, and its own current-year investments row is added:
-    839,005,000 + 259,913,000 = 1,098,918,000. Nothing from the note is added."""
+    counted), while the balance sheet's own "Short-term investments 259,913" was missed. The 2026-11-16 guard:
+    the balance sheet's cash row (it agrees with companyfacts) wins and its investments row was added
+    (1,098,918,000). S37 (2026-12-04): only a plain deposits line is added, so the "Short-term investments" line
+    is quoted with its amount and share of cash, ``investments-unconfirmed``: cash 839,005,000. Nothing from the
+    note is added."""
     f = _run("QGEN")
     assert f.statement_currency == "USD"
-    assert f.cash_usd == 1_098_918_000.0
-    assert f.investments_usd == 259_913_000.0
+    assert f.cash_usd == 839_005_000.0  # was 1,098,918,000 before S37
+    assert f.investments_usd is None  # was 259,913,000 before S37
     assert _ocf(f) == pytest.approx(654_326_000.0)
-    assert f.flags == ["annual-statements"]
+    assert f.flags == ["annual-statements", _UNCONFIRMED]
     assert f.note.split("Table: ")[1].startswith("cash from “BALANCE SHEETS (in thousands")
-    assert "short-term investments 259,913,000" in f.note
-    assert "54,653" not in f.note
-    assert any("Short-term investments" in a for a in _anchors(f))
+    assert (
+        "“Short-term investments” line of 259,913,000 in the 2025 column, 31% of the cash read"
+        in f.note
+    )
+    assert "Short-term bank deposits" not in f.note
 
 
 def test_qgen_cash_found_only_in_a_note_adds_nothing_and_says_why():
@@ -334,15 +339,18 @@ def test_ntes_time_deposits_are_not_compared_with_the_investments_line():
     """NTES. Before: ``figures-disagree`` on "Time deposits" 92,639,378 (RMB thousands), compared against
     companyfacts' ShortTermInvestments 22,803,503, which is the SEPARATE "Short-term investments" row of the same
     balance sheet (and agrees with it exactly). After: no flag; the time deposits are stated as not
-    cross-checked, the investments as agreeing; cash 162,610,785,000 unchanged."""
+    cross-checked. S37 (2026-12-04): the time deposits still count; the "Short-term investments" line is quoted,
+    not added (was cash 162,610,785,000 with both parts), and the tag that reproduces it is still kept away from
+    the deposits row."""
     f = _run("NTES")
     assert f.statement_currency == "CNY"
-    assert f.cash_usd == 162_610_785_000.0
-    assert f.investments_usd == 92_639_378_000.0 + 22_803_503_000.0
-    assert f.flags == ["annual-statements"]
+    assert f.cash_usd == 162_610_785_000.0 - 22_803_503_000.0
+    assert f.investments_usd == 92_639_378_000.0
+    assert f.flags == ["annual-statements", _UNCONFIRMED]
     assert "FIGURES DISAGREE" not in f.note
     assert "“Time deposits” (us-gaap or ifrs-full, any currency): not cross-checked" in f.note
-    assert "companyfacts agrees with the statement's “Short-term investments”" in f.note
+    assert "ShortTermInvestments reproduces the statement's “Short-term investments” row" in f.note
+    assert "“Short-term investments” line of 22,803,503,000" in f.note
 
 
 def test_ntes_a_real_same_concept_mismatch_still_flags():

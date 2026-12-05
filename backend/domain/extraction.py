@@ -159,11 +159,17 @@ class ExtractedFact(DomainModel):
     #             ``source-disagreement`` on this path, which compared only the guessed currency at 1%)
     #           | "table-unverified" (every candidate table looked like a parent-only, subsidiary or
     #             segment breakdown and companyfacts reproduced none)
-    #           | "cash-unread" (the balance-sheet cash row was located but its value could not be read)
+    #           | "cash-unread" (the balance-sheet cash row was located but its value could not be read, or no
+    #             readable row is followed by an operating cash flow total in the same statement set: S37)
     #           | "investments-unconfirmed" (a short-term deposits/investments row was seen beside the cash
     #             row but NOT counted: the cash row is not on the balance-sheet statement, or the row is a
     #             component/total/summary line, reads other column headers, or its current cell is blank
-    #             beside a note reference; the row is quoted in the note)
+    #             beside a note reference; or, S37, any current investment line that is not a plain deposits
+    #             line; the row is quoted in the note with its amount and share of cash)
+    #           | "operating-total-ambiguous" (S37: two un-prefixed operating-activities rows with different
+    #             figures in one cash-flow statement, a subtotal and the total; no burn, both rows quoted)
+    #           | "discontinued-operations" (S37: a continuing- or discontinued-operations operating cash flow
+    #             for the same period differs from the figure read; the figure is kept, both are named)
     # any value read from a successor issuer's PREDECESSOR (S31 PR 2, ``ingest.edgar.extract.from_predecessor``):
     # "predecessor-filing" (the company has no periodic filing of its own yet; never AUTO, the steward decides)
     flags: list[str] = Field(default_factory=list)
