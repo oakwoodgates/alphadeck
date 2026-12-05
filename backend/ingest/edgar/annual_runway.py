@@ -94,7 +94,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
@@ -160,10 +160,15 @@ _CASH_PRECEDING_VETO_RE = re.compile(
 _CASH_FLOW_ROW_RE = re.compile(
     r"increase|decrease|movement|change|effect|beginning|opening", re.IGNORECASE
 )
-# S37 review: a RESTRICTED cash row ("Restricted cash and cash equivalents 1,400 1,500", "Restricted cash") is
-# never the company's cash: its own row naming it drops the site, so it is neither chosen nor a rival that
-# disqualifies the unrestricted row above it from its statement set.
-_CASH_RESTRICTED_RE = re.compile(r"\brestricted\b", re.IGNORECASE)
+# S37 review: a RESTRICTED or otherwise ENCUMBERED cash row ("Restricted cash and cash equivalents", "Customer
+# cash and cash equivalents", "Segregated ...", "Pledged ...", "Cash held in trust", "Restricted deposits held
+# as collateral ...") is never the company's cash: its own label naming it drops the site, so it is neither
+# chosen nor a rival that disqualifies the unrestricted row above it from its statement set.
+_CASH_RESTRICTED_RE = re.compile(
+    r"\brestricted\b|\bcustomers?\b|\bclients?\b|\bsegregated\b|\bfiduciary\b|\bpledged\b"
+    r"|\bescrow(?:ed)?\b|\bheld\s+in\s+trust\b|\bheld\s+for\b|\bcollateral\b",
+    re.IGNORECASE,
+)
 # The cash-flow statement's CLOSING balance ("Cash and cash equivalents at end of period") is a balance: a
 # fallback cash site when no balance-sheet cash row is readable (ARQQ's real shape).
 _CASH_CLOSING_RE = re.compile(
@@ -825,6 +830,24 @@ def _read_row(
     )
 
 
+def _dash_in_report_cell(row: _Row, report_year: int) -> _Row:
+    """S37 fourth review: a cash row whose REPORT-YEAR cell is a dash ("Cash and cash equivalents 10,000 —")
+    has no report-year value: never the prior-year figure. Its cells (dashes kept as empty columns) are
+    placed on the header years; a leading note reference is dropped first. Unread, not guessed."""
+    cells = list(row.cells)
+    years = row.years
+    if len(cells) == len(years) + 1 and cells[0] is not None and 0 < cells[0] < 100:
+        cells = cells[1:]
+    if (
+        row.raw is not None
+        and len(cells) == len(years)
+        and years.count(report_year) == 1
+        and cells[years.index(report_year)] is None
+    ):
+        return replace(row, raw=None, col_flag=None)
+    return row
+
+
 def _heading_snippet(text: str, region: int) -> str:
     snippet = re.sub(r"\s+", " ", text[region : region + 70]).strip()
     return snippet.rsplit(" ", 1)[0] if len(snippet) >= 70 else snippet
@@ -912,10 +935,16 @@ def _cash_sites(text: str) -> list[tuple[int, int, int, str]]:
     return sorted(sites)
 
 
-# A dash CELL: a dash standing alone between spaces (an empty cell, or label punctuation: the grid decides)
-_DASH_RUN_RE = re.compile(r"(?:(?<!\S)[—–-](?!\S)\s*)+")
-# a value cell on the candidate row: a figure (a leading currency symbol or parenthesis allowed) or a dash
-_ROW_CELL_RE = re.compile(r"\d[\d,.]*|(?<!\S)[—–-](?!\S)")
+# A dash CELL: a dash standing alone, with its currency symbol or parentheses ("$ —", "(—)"): an empty cell,
+# or label punctuation — the grid decides
+_DASH_CELL = r"(?:[$€£¥₹]\s?)?\(?\s?[—–-]\s?\)?"
+_DASH_RUN_RE = re.compile(rf"(?:(?<!\S){_DASH_CELL}(?!\S)\s*)+")
+# a value cell on the candidate row: a figure or a dash (a dash before a digit is a minus sign)
+_ROW_CELL_RE = re.compile(r"\d[\d,.]*|[—–-](?!\s?\d)")
+# the previous row's last FIGURE: a standalone number token (never a digit inside a label: "Rule 15c3-3")
+_PREV_FIGURE_RE = re.compile(r"(?<![A-Za-z\d\-–—/])\d[\d,.]*(?![A-Za-z\d\-–—/])")
+# how far back the candidate's own label may run before the previous row's last figure must be found
+_OWN_LABEL_SPAN = 300
 
 
 def _label_restricted(text: str, start: int, match_end: int, values_at: int) -> str:
@@ -929,19 +958,32 @@ def _label_restricted(text: str, start: int, match_end: int, values_at: int) -> 
     ("Restricted cash — — Cash and cash equivalents 10,000 12,345": two and two, so the cash row is clean).
     A lone dash beside a two-column row is label punctuation ("Restricted cash – cash and cash equivalents
     1,400 1,500" is one restricted label). One dash and one value column ("Restricted cash — Cash and cash
-    equivalents 12,345") cannot be told apart: ``unsure``, never a guess."""
-    wide = re.split(r"\d", text[max(0, start - 60) : start])[-1]
+    equivalents 12,345") cannot be told apart: ``unsure``, never a guess.
+
+    The fourth review: the whole own label is judged, back to the previous row's last standalone figure
+    (``_PREV_FIGURE_RE``: "Rule 15c3-3" inside a label never ends it); a label with no figure before it
+    within ``_OWN_LABEL_SPAN`` cannot be delimited, so a qualifier in that text makes the row ``unsure``.
+    """
+    lo = max(0, start - _OWN_LABEL_SPAN)
+    before = text[lo:start]
+    figures = list(_PREV_FIGURE_RE.finditer(before))
+    delimited = bool(figures) or lo == 0
+    wide = before[figures[-1].end() :] if figures else before
     post = text[match_end : match_end + 300]
     paren = _LABEL_PAREN_RE.match(post)
     tail = post[paren.end() :] if paren else post
     digit = re.search(r"\d", tail)
     after = tail[: digit.start()] if digit else tail
-    if paren and not re.match(r"\s*\(\s*(?:including|includes|of\s+which)\b", post, re.IGNORECASE):
+    if paren and not re.match(
+        r"\s*\(\s*(?:including|includes|excluding|excludes|of\s+which)\b", post, re.IGNORECASE
+    ):
         after = paren.group(0) + after
     if _CASH_RESTRICTED_RE.search(after):
         return "restricted"
     if not _CASH_RESTRICTED_RE.search(wide):
         return "clean"
+    if not delimited:
+        return "unsure"
     runs = list(_DASH_RUN_RE.finditer(wide))
     if not runs or _CASH_RESTRICTED_RE.search(wide[runs[-1].end() :]):
         return "restricted"  # the restricted word sits in the candidate's own label
@@ -1821,7 +1863,10 @@ def extract_annual_runway(
     # ---- every located row, read; then the table choice (PR 4) ---------------------------------------
     cf_cash_rows = _cf_rows(companyfacts, _CF_CASH_CONCEPTS, duration=False, end=report_date)
     cf_ocf_rows = _cf_rows(companyfacts, _CF_OCF_CONCEPTS, duration=True, end=report_date)
-    cash_rows = [_read_row(text, s, e, r, report_year, k) for s, e, r, k in all_cash_sites]
+    cash_rows = [
+        _dash_in_report_cell(_read_row(text, s, e, r, report_year, k), report_year)
+        for s, e, r, k in all_cash_sites
+    ]
     ocf_rows = [_read_row(text, s, e, r, report_year) for s, e, r in _ocf_sites(text)]
     ocf_starts = [r.start for r in ocf_rows]
     cash, cash_how, cash_valued = _choose_cash(cash_rows, cf_cash_rows, ocf_starts)
