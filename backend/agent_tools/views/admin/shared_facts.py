@@ -2,15 +2,16 @@
 
 Two reads share this module. The default is the QUEUE (``GET /admin/platform-values/queue``): one row per company with
 a share count or a cash-and-burn waiting for the steward (a flagged extractor candidate, with no value shown or newer
-than the value shown) or with an open user flag, in the panel's order (companies only on a Discovered pen last, then
-most cards, then the longest wait). ``section`` narrows the queue to ``user_flags``, ``cash_burn`` or
-``shares_outstanding`` (ordered by that section's wait time); ``flag`` narrows the default queue, ``cash_burn`` or
+than the value shown), with an open flag from a user or with an open share-count audit finding, in the panel's order
+(companies only on a Discovered pen last, then most cards, then the longest wait). ``section`` narrows the queue to
+``user_flags``, ``audit_findings``, ``cash_burn`` or ``shares_outstanding`` (ordered by that section's wait time); ``flag`` narrows the default queue, ``cash_burn`` or
 ``shares_outstanding`` to one extractor flag slug or ``newer-filing``. ``section_counts`` and ``flag_counts`` ride the
 queue reply when the API states them (non-pen-only companies across the whole queue). A row carries each waiting value's
 evidence in brief: the candidate's flags, reason, figures, filing, filing date and a passage COUNT, and the value shown.
 ``section=company`` with a ticker is the COMPANY PAGE (``GET /admin/platform-values/{security_id}``): both values' state,
 the value shown, the waiting candidate with its located filing passages (each excerpt cut, its length beside it), the
-newest versions, candidates, decisions and extraction attempts, and the users' open flags. ``fact`` narrows the page to
+newest versions, candidates, decisions and extraction attempts, the users' open flags and the open audit findings
+(``findings``: the share-count audit's, never a user's). ``fact`` narrows the page to
 one value and reads its passages and its candidates in full, paged by ``cursor``.
 
 Every value is copied from the API's JSON: the view never sorts, derives or reads a figure. An optional figure (the ADS
@@ -35,9 +36,10 @@ from typing import Any
 from ...budget import OutputTooLarge, TrimRule, fit
 from .common import BUDGET, ResearchRequest, ViewError, header, pick, put_cut
 
-QUEUE_SECTIONS = ("user_flags", "cash_burn", "shares_outstanding")
+QUEUE_SECTIONS = ("user_flags", "audit_findings", "cash_burn", "shares_outstanding")
 SECTIONS = (
     ("user_flags", None),
+    ("audit_findings", None),
     ("cash_burn", None),
     ("shares_outstanding", None),
     ("company", "t"),
@@ -61,6 +63,7 @@ FLAG_SECTION_RULE = (
     "flag narrows the queue (default, cash_burn or shares_outstanding), not section=company."
 )
 FLAG_USER_FLAGS_RULE = "flag cannot be combined with section=user_flags."
+FLAG_AUDIT_FINDINGS_RULE = "flag cannot be combined with section=audit_findings."
 
 QUEUE_NOTE = 160
 ANCHOR_CUT = 80
@@ -214,7 +217,17 @@ def _queue_value(v: dict[str, Any] | None, slot: str) -> dict[str, Any] | None:
 
 def _queue_row(item: dict[str, Any]) -> dict[str, Any]:
     out = pick(
-        item, ("security_id", "ticker", "name", "cards", "pen_only", "waiting_since", "open_flags")
+        item,
+        (
+            "security_id",
+            "ticker",
+            "name",
+            "cards",
+            "pen_only",
+            "waiting_since",
+            "open_flags",
+            "open_findings",
+        ),
     )
     out["shares"] = _queue_value(item.get("shares"), "shares")
     out["cash_burn"] = _queue_value(item.get("cash_burn"), "cash_burn")
@@ -339,7 +352,8 @@ def _attempt(a: dict[str, Any], note: int) -> dict[str, Any]:
 
 
 def _flag(f: dict[str, Any], note: int) -> dict[str, Any]:
-    """An open user flag: the user's words cut, the ids of what they saw, and never the user's email."""
+    """An open user flag (or audit finding): its words cut (a user's, or the audit's findings), the ids of what was
+    current, and never the raiser's email."""
     out = pick(f, ("id", "value_type"))
     put_cut(out, "note", f.get("note"), note)
     out["opened_at"] = f.get("opened_at")
@@ -351,8 +365,12 @@ def _flag(f: dict[str, Any], note: int) -> dict[str, Any]:
     return out
 
 
-def _flags(payload: dict[str, Any], lv: Level, value_type: str | None) -> dict[str, Any]:
-    flags = payload.get("flags") or {}
+def _flags(
+    payload: dict[str, Any], lv: Level, value_type: str | None, key: str = "flags"
+) -> dict[str, Any]:
+    """The company's open users' flags (``key`` ``flags``) or open audit findings (``findings``), for one value or
+    both."""
+    flags = payload.get(key) or {}
     opened = [
         f
         for f in flags.get("open") or []
@@ -406,6 +424,7 @@ def _company_reply(payload: dict[str, Any], req: ResearchRequest, lv: Level) -> 
         reply["attempts_total"] = len(attempts)
         reply["attempts"] = [_attempt(a, lv.note) for a in attempts[: lv.attempts]]
         reply["flags"] = _flags(payload, lv, None)
+        reply["findings"] = _flags(payload, lv, None, "findings")
     else:
         slot = SLOT[req.fact]
         value = payload.get(slot) or {}
@@ -415,6 +434,7 @@ def _company_reply(payload: dict[str, Any], req: ResearchRequest, lv: Level) -> 
             _candidate_row(c, slot, lv.note) for c in (value.get("candidates") or [])[req.cursor :]
         ]
         reply["flags"] = _flags(payload, lv, req.fact)
+        reply["findings"] = _flags(payload, lv, req.fact, "findings")
     reply["sections"] = dict(SECTIONS)
     return reply
 
@@ -450,6 +470,8 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         if req.flag is not None:
             if req.section == "user_flags":
                 raise ViewError(FLAG_USER_FLAGS_RULE)
+            if req.section == "audit_findings":
+                raise ViewError(FLAG_AUDIT_FINDINGS_RULE)
             if not isinstance(req.flag, str) or not FLAG_RE.match(req.flag):
                 raise ViewError(FLAG_RULE)
         return _queue(payload, req)

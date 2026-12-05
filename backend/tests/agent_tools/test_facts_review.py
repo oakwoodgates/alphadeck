@@ -75,7 +75,12 @@ def test_the_facts_review_call_plan_costs_at_most_five_calls_and_40000_character
     # what the report needs is in those reads: the queue's first row, each waiting value's own figure, filing and
     # located passage, and the passage whole after the fact read
     assert queue["total"] == 40 and queue["pen_only_total"] == 5
-    assert queue["section_counts"] == {"user_flags": 1, "cash_burn": 33, "shares_outstanding": 34}
+    assert queue["section_counts"] == {
+        "user_flags": 1,
+        "audit_findings": 0,
+        "cash_burn": 33,
+        "shares_outstanding": 34,
+    }
     assert queue["flag_counts"]["cash_burn"] and queue["flag_counts"]["shares_outstanding"]
     row = queue["items"][0]
     assert row["ticker"] == "TK01" and row["cards"] == 3 and row["security_id"]
