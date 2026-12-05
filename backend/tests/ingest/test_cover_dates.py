@@ -73,11 +73,11 @@ def test_the_2034_date_is_the_filers_own_xbrl_context():
 
 
 def test_the_old_reader_takes_the_2034_row():
-    """The bug, replayed: the candidate over the UNSCREENED rows is the 2034 count. It was auto-applied; the 2034 row is
-    the 10-K/A's, not the cited 10-Q's, so the source check (S41) now holds it as a FLAG."""
+    """The bug, replayed: over the UNSCREENED rows the newest is the 10-K/A's 2034 count, which was auto-applied. That
+    row is not the cited 10-Q's, and the 10-Q's own row is in the rows, so the source check (S41) reads the 10-Q's own
+    count at its own date instead."""
     f = ex._shares_candidate(_cover_rows(), _tenq(), _REF, _PERIOD)
-    assert (f.tier, f.value, f.event_date) == (Tier.FLAG, 52_990_947, date(2034, 3, 5))
-    assert f.flags == [ex.COVER_ROW_OTHER_FILING]
+    assert (f.tier, f.value, f.event_date, f.flags) == (Tier.AUTO, 47_726_763, date(2026, 8, 3), [])
 
 
 def test_the_rule_bounds_the_cover_by_its_filing_date():
