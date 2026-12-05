@@ -194,7 +194,7 @@ readers; [EXTRACTOR](EXTRACTOR.md) "Share classes").
   wrong is the worst outcome, and a default weight of 1 was how voting-only stock got summed.
 - **AUTO needs two readings to agree**: every class weighted 0 or 1 by the words, the weighted count within
   `cover_eps_tolerance` of the company's own EPS share base, and that base telling the weighting apart from every
-  other choice of whole classes. A fraction or a conversion ratio always waits for the steward.
+  other choice of whole classes. A fraction or any conversion always waits for the steward.
 - **The flags** (`ingest/edgar/extract.py`, beside `dual-class` or `multi-value-cover`): `class-economics-unread` (a class
   no sentence decides) and `class-economics-conflict` (two readings disagree), both with no value; `class-weighted` (a
   fraction or ratio applied). The wording read, and how a statement finds its class, are in the

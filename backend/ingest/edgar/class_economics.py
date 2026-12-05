@@ -7,13 +7,18 @@ fraction (SES S.A.'s B-share, 40%); a class convertible at a ratio counts as con
 share, x100). The filing's own words are the evidence, so a weight is never assumed:
 
 - **0**: the sentence names the class and says it has no economic rights, is not a participating security, does not
-  share in earnings, dividends or distributions, or is vote-only (SPIR: "Class B common stock has no economic rights").
+  share in earnings, dividends or distributions, or is vote-only (SPIR: "Class B common stock has no economic rights"),
+  or denies it both dividends and a share of the assets on a liquidation in one sentence (ANIP, AGMH). A joined run of
+  classes before the statement is each its subject (ARES: "Class B ... and Class C ... are non-economic").
 - **1**: a sentence names two or more classes and says they share equally, rank pari passu, or have identical (or the
-  same) dividend, liquidation or economic rights (GOOGL, META, STDN); or the filing's per-class basic EPS is the same
-  for every counted class (``eps_per_share``, the caller's reading: every class has its own fact, equal as reported).
+  same, or equal) dividend, liquidation or economic rights (GOOGL, META, STDN, FHI); or the filing's per-class basic
+  EPS is the same for every counted class (``eps_per_share``, the caller's reading: every class has its own fact,
+  equal as reported). A sentence that defers its exceptions ("except as described below", BCCQ) reads equal only when
+  the exception it names is not about economics.
 - **a ratio**: "N% of the economic rights of" (fraction), "N times greater than ... dividend" (multiple), or
-  "convertible into / exchangeable for N <class>" and "on a N:1 basis" (as converted). A conversion sentence about
-  units, an LLC or a partnership is an Up-C exchange, never a ratio.
+  "convertible into / exchangeable for N <class>" and "on a N:1 basis" (as converted, one for one included: a weight
+  of 1 that rests only on a conversion is ``ratio``, GPUS). A conversion sentence about units, an LLC or a partnership
+  is an Up-C exchange, never a ratio.
 - **the only class**: when every other class is stated to be outside earnings, the one class left is the unit (a
   weight is relative: with one economic class there is nothing to compare it to).
 
@@ -422,7 +427,7 @@ class _Edge:
 @dataclass(frozen=True)
 class ClassWeight:
     """One class's reading: ``weight`` (None: unread, conflict, or a token left out) and ``how``:
-    ``equal`` · ``none`` (0) · ``ratio`` (a fraction or as converted) · ``only`` (the one class not stated outside
+    ``equal`` · ``none`` (0) · ``ratio`` (a fraction or as converted, one for one included) · ``only`` (the one class not stated outside
     earnings) · ``token`` (left out, economics not stated) · ``unread`` · ``conflict``."""
 
     cls: ShareClass
@@ -686,7 +691,8 @@ _PREDICATE_RE = re.compile(r"\b(?:is|are|was|were|be)\s+(?:each\s+|both\s+)?$", 
 
 def _zero_subject(sent: str, ms: list[_Mention], z: re.Match[str]) -> list[_Mention]:
     """The classes a statement that a class is outside earnings is about: one class, or a joined run of classes before
-    it in its clause ("Class B common stock and Class C common stock are non-economic"); empty when not read."""
+    it in its clause ("Class B common stock and Class C common stock are non-economic"); empty when not read.
+    """
     if _ADJECTIVE_ZERO_RE.fullmatch(z.group(0)) and not _PREDICATE_RE.search(
         sent[max(0, z.start() - 20) : z.start()]
     ):
@@ -711,9 +717,7 @@ def _zero_subject(sent: str, ms: list[_Mention], z: re.Match[str]) -> list[_Ment
             units = {("g", m.group) if m.group >= 0 else ("t", m.target) for m in inside}
             if len(units) == 1:
                 return [inside[0]]
-            joined = all(
-                _JOIN_RE.match(sent[a.end : b.start]) for a, b in zip(inside, inside[1:])
-            )
+            joined = all(_JOIN_RE.match(sent[a.end : b.start]) for a, b in zip(inside, inside[1:]))
             return inside if joined else []
     nxt = _after(ms, z.end())
     return [nxt] if nxt is not None else []

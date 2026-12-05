@@ -320,7 +320,8 @@ def _candidate(name: str, asof: date = date(2025, 12, 31), cf: dict | None = Non
     "name,asof,value,flags",
     [
         ("GRFS", None, 680_575_312, [cs.STATEMENT_NET_OFFERED]),
-        ("BULL", None, 523_450_709, [cs.STATEMENT_NET_OFFERED]),
+        # its classes at 1 only by "Each Webull Class B Ordinary Share is convertible into one ... Class A": as converted
+        ("BULL", None, 523_450_709, ["class-weighted", cs.STATEMENT_NET_OFFERED]),
         ("TOYO", None, 36_712_040, [cs.STATEMENT_NET_OFFERED, cs.COVER_INCLUDES_NONOUTSTANDING]),
         ("VIK", None, 445_678_425, [cs.STATEMENTS_AGREE]),
         # W4: ZEPP's ratio (16) is read from its dated 2024-09-16 change, so it carries ``ads-ratio-changed``

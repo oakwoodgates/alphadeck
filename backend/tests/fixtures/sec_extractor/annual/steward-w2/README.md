@@ -29,6 +29,7 @@ excerpt).
 | `XNDU-20f-shares.htm` | Xanadu Quantum, 2025 (shell report) | `forms/0001213900-26-042080/ea0285152-20f_xanadu.htm` | `e2d2e526e0cdca00` | cover classes tagged at 2026-04-02: the statements are read at that date, never the shell's year end |
 | `FUFU-20f-shares.htm` | BitFuFu, 2025 | `forms/0001213900-26-048533/ea0286816-20f_bitfufu.htm` | `66442a4ccb5070a8` | W1's printed total beside its parts, confirmed by the statements' total |
 | `ETOR-20f-shares.htm` | eToro, 2025 | `forms/0001213900-26-022034/ea0278371-20f_etoro.htm` | `7365c8dbffa6c939` | no statement outstanding count: the cover offered, unconfirmed |
+| `AGMH-20f-shares.htm` | AGM Group, 2025 | `forms/0001185185-26-003323/agmh20f123125.htm` | `361ac67d7a9c94e2` | Class B weighted 0 by its Item 10 words ("shall not (a) receive the right to any dividend"): Class A alone, 2,547,191; the statements' Class B is not `statement-class-not-on-cover` (cut 2026-12-05 from the dev stack's cache; its inline header, at the end of the document, moved before the body) |
 
 `cf-TOYO.json` is `companyfacts/CIK0001985273.json` from the same cache (sha256 first 16 in its `_fixture` key), cut
 to the share-count concepts with every kept row verbatim: its `us-gaap:CommonStockSharesOutstanding` row from the

@@ -389,8 +389,8 @@ def test_a_cover_within_the_tolerance_of_its_eps_base_is_auto(ticker, value, aso
         (
             "MSTR",
             422_354_607,
-            ["dual-class", "eps-base-disagrees"],
-        ),  # 5.5% above its per-class EPS facts
+            ["dual-class", "class-weighted", "eps-base-disagrees"],
+        ),  # 5.5% above its per-class EPS facts; its classes at 1 only as converted one for one
         (
             "TEM",
             182_401_637,

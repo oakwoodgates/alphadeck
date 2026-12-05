@@ -709,9 +709,7 @@ def _statements_check(
         # from the cover (AGMH's Class B, weighted 0 by its Item 10 words)
         kept = {c.key for c in left_out}
         crossed = replace(crossed, extra=tuple(s for s in crossed.extra if s.key not in kept))
-    check = cs.by_companyfacts(
-        crossed, cs.companyfacts_outstanding(companyfacts, at, accession)
-    )
+    check = cs.by_companyfacts(crossed, cs.companyfacts_outstanding(companyfacts, at, accession))
     end = _COVER_END_RE.search(segment)
     verdict = cs.decide(check, cs.cover_wording(segment[: end.start()] if end else segment))
     if at != report_date:
