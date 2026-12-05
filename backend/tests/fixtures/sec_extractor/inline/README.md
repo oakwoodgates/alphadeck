@@ -2,8 +2,8 @@
 
 Read by `backend/tests/ingest/test_inline_xbrl.py`, `test_extract_inline_shares.py` (the first eleven, the
 automatic-cover dial off), `test_extract_auto_cases.py` (the dial at its 2% default) and `test_class_economics.py`
-(the last eight rows, through `extract_facts` with no companyfacts; each filing date from the company's cached
-submissions index). Each
+(the SPIR to ARXS and ANIP to VPG rows through `extract_facts` with no companyfacts, FHI through the live wrapper;
+each filing date from the company's cached submissions index). Each
 `<TICKER>-10q.htm` is the cited primary document of a share-count candidate that waited for the steward on
 2026-11-25, read from SEC EDGAR through the steward review's paced, cached reader and cut down. Nothing in a kept
 part is edited, rounded or rescaled:
@@ -19,7 +19,7 @@ part is edited, rounded or rescaled:
   `ix:resources`): the block element (`p`, `div` or table row) of every sentence the class-economics reader quotes
   from the full document, and, where the per-class basic EPS is the weight-1 evidence, every table row holding an
   `us-gaap:EarningsPerShareBasic` fact of the EPS base's period. Each cut gives the same share-count candidate (tier,
-  value, date, flags) as its full document on the class-economics code. The last eight rows are cut from the
+  value, date, flags) as its full document on the class-economics code. The SPIR to ARXS rows are cut from the
   cached documents the same way.
 
 `<TICKER>-cf.json` is the company's real companyfacts (data.sec.gov, read 2026-11-25/26), cut to the `dei` taxonomy.
@@ -56,11 +56,22 @@ passage of the old reader excepted: its first anchor hit sits in the notes the c
 | TRLV | 0001754195-26-000089 | 2026-11-05 | 2026-09-30 | Class B "convertible to Class A shares on a 100:1 basis" (the cover): `class-weighted` |
 | CHTR | 0001091667-26-000073 | 2026-11-06 | 2026-09-30 | Class A, B and C "identical except" voting: the single B and C shares count; the base is 2.13% away |
 | FTRA | 0001213900-26-115647 | 2026-11-04 | 2026-09-30 | a SPAC's per-class EPS facts listed twice: counted once; equal per-class basic EPS: applied |
-| SAAQ | 0001213900-26-119711 | 2026-11-13 | 2026-09-30 | the founder shares "are identical to the Class A ordinary shares"; the doubled EPS facts counted once: applied |
+| SAAQ | 0001213900-26-119711 | 2026-11-13 | 2026-09-30 | the founder shares, "except as described below, are identical" to Class A, with economic exceptions: not read, no value (applied before 2026-12-05) |
 | IPFX | 0001213900-26-119683 | 2026-11-13 | 2026-09-30 | a sentence on "Class B-1 common stock of New Quantum Space" (the combined company) never weights the SPAC's own Class B (block appended from the full document); no value |
 | ARXS | 0001193125-26-437000 | 2026-10-29 | 2026-09-30 | a single convertible share entitled to dividends "on an as-converted basis": never a token; no value |
+| ANIP | 0001023024-26-000078 | 2026-11-05 | 2026-09-30 | class C special stock "not entitled to receive dividends or to participate in the distribution of the Company's assets upon liquidation": x0 |
+| ARES | 0001628280-26-071628 | 2026-11-06 | 2026-09-30 | "Class B ... and Class C common stock are non-economic": both x0; the cover's "Series B ... preferred stock" is no class |
+| BCCQ | 0001213900-26-119130 | 2026-11-13 | 2026-09-30 | "except as described below, are identical" not read; the equal per-class basic EPS weighs the classes (EPS rows kept) |
+| GPUS | 0001214659-26-014565 | 2026-11-18 | 2026-09-30 | the classes at 1 only by a one-for-one conversion: `class-weighted` |
+| VPG | 0001437749-26-034772 | 2026-11-04 | 2026-10-03 | an EPS share base printed in thousands (13,320) beside 13,320,430: named as a scale; no value |
+| FHI | 0001056288-26-000030 | 2026-10-30 | 2026-09-30 | the 10-Q states no class's economics; with `FHI-10k-classes.htm` both classes at 1 |
 
 `AMRC-10k-classes.htm` is AMRC's 10-K (0001628280-26-013574, filed 2026-03-03) cut to the block elements of the two
 sentences the class-economics reader quotes from it, verbatim, inside a bare `html` and `body`: the 10-K read as a
 second source of class terms (`test_class_economics.py`). With the cut, the 10-Q gives the same candidate as with
 the full 10-K.
+
+The last six rows (the wording review of 2026-12-05) are cut from the dev stack's cached documents the same way; each
+cut gives the same candidate as its full document on the code before and after that review. `FHI-10k-classes.htm` is
+FHI's 10-K (0001056288-26-000007, filed 2026-02-27) cut like AMRC's: the block element of its "equal rights to
+dividends and distributions" sentence.

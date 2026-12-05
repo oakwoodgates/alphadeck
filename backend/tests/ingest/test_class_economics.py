@@ -61,6 +61,18 @@ FILINGS: dict[str, tuple[int, str, str, str, str]] = {
         "2026-09-30",
     ),
     "ARXS": (2093536, "0001193125-26-437000", "arxs-20260930.htm", "2026-10-29", "2026-09-30"),
+    # the wording review of 2026-12-05 (README)
+    "ANIP": (1023024, "0001023024-26-000078", "anip-20260930.htm", "2026-11-05", "2026-09-30"),
+    "ARES": (1176948, "0001628280-26-071628", "ares-20260930.htm", "2026-11-06", "2026-09-30"),
+    "BCCQ": (
+        2128045,
+        "0001213900-26-119130",
+        "ea0310869-10q_bleichroeder3.htm",
+        "2026-11-13",
+        "2026-09-30",
+    ),
+    "GPUS": (896493, "0001214659-26-014565", "hd111226110q.htm", "2026-11-18", "2026-09-30"),
+    "VPG": (1487952, "0001437749-26-034772", "vpg20260805_10q.htm", "2026-11-04", "2026-10-03"),
 }
 
 
@@ -103,7 +115,6 @@ def _shares(t: str) -> ExtractedFact:
         ("SPIR", Tier.AUTO, 39_261_216, []),
         # a SPAC's per-class EPS facts list the shares twice (S7): counted once, the base agrees exactly
         ("FTRA", Tier.AUTO, 28_750_000, []),
-        ("SAAQ", Tier.AUTO, 31_311_667, []),
         # Class A and B "share equally"; the quarter's IPO moves the weighted average (S23): no class claimed outside
         ("STDN", Tier.FLAG, 157_830_205, ["dual-class", "eps-base-disagrees"]),
         # Class V outside earnings by the words, but Class A (114.9M) and Class V (115.7M) are each within 2% of the
@@ -116,6 +127,17 @@ def _shares(t: str) -> ExtractedFact:
         # Class A, B and C "are identical except with respect to certain voting, transfer and conversion rights": the
         # two single-share classes count, the base is 2.13% away
         ("CHTR", Tier.FLAG, 114_454_222, ["dual-class", "eps-base-disagrees"]),
+        # class C special stock "not entitled to receive dividends or to participate in the distribution of the
+        # Company's assets upon liquidation": x0, though it is exchangeable one for one (its 10,864 was counted)
+        ("ANIP", Tier.FLAG, 22_718_931, ["dual-class", "eps-base-disagrees"]),
+        # "The Class B common stock and Class C common stock are non-economic": both x0; the non-voting stock "has the
+        # same economic rights as the Class A common stock". No EPS share base is tagged: never AUTO
+        ("ARES", Tier.FLAG, 227_627_941, ["dual-class"]),
+        # the classes weighted 1 only by "convertible ... on a one-for-one basis": as converted, never AUTO
+        ("GPUS", Tier.FLAG, 260_555_388, ["dual-class", "class-weighted", "eps-base-disagrees"]),
+        # its "except as described below, are identical" sentence is not read; the per-class basic EPS ($0.36 for
+        # each class) is the weight-1 evidence, as for any filer
+        ("BCCQ", Tier.FLAG, 46_000_000, ["dual-class", "eps-base-disagrees"]),
     ],
 )
 def test_the_periodic_candidate_weighs_each_class_by_the_filings_words(ticker, tier, value, flags):
@@ -219,6 +241,62 @@ def test_a_one_share_class_whose_terms_are_stated_is_never_a_token():
     assert "Common Class A 90,045,099 x1" in sh.note
 
 
+# --- the wording review (2026-12-05) -------------------------------------------------------------------------------
+
+
+def test_saaq_founder_shares_identical_except_as_described_below_are_not_read_equal():
+    """SAAQ's "The Founder Shares ... except as described below, are identical to the Class A ordinary shares ...,
+    except that ... (iii) ... waive their redemption rights": the exceptions it defers to include economic ones, so the
+    sentence weighs nothing (it was read as equal: AUTO 31,311,667). The per-class EPS gives no weight either.
+    """
+    sh = _shares("SAAQ")
+    assert (sh.tier, sh.value, sh.flags) == (
+        Tier.FLAG,
+        None,
+        ["dual-class", "class-economics-unread"],
+    )
+    assert "raw sum of the classes 31,311,667, not offered" in sh.note
+
+
+def test_anip_quotes_the_liquidation_sentence_and_drops_the_exchangeable_class():
+    sh = _shares("ANIP")
+    assert "Class C Special Stock 10,864 x0" in sh.note
+    assert "not entitled to receive dividends or to participate in the distribution" in sh.note
+    assert "The raw sum of the classes, 22,729,795, is not offered." in sh.note
+
+
+def test_ares_reads_a_joined_run_before_non_economic_and_never_a_series_preferred_as_a_class():
+    """ARES: both classes before "are non-economic" are its subject; the cover's "6.75% Series B mandatory convertible
+    preferred stock" is not Class B (it was quoted as Class B's terms, leaving the candidate without a value).
+    """
+    sh = _shares("ARES")
+    assert "Common Class B 1,000 x0" in sh.note and "Common Class C 102,689,992 x0" in sh.note
+    assert "are non-economic" in sh.note
+    assert "Nonvoting Common Stock 3,489,911 x1" in sh.note
+    assert "Series B mandatory convertible preferred" not in sh.note
+    assert "The raw sum of the classes, 330,318,933, is not offered." in sh.note
+
+
+def test_gpus_conversion_alone_is_class_weighted():
+    sh = _shares("GPUS")
+    assert "on a one-for-one basis" in sh.note
+    assert "Common Class B 24,541,961 x1" in sh.note
+
+
+def test_vpg_eps_base_in_thousands_is_named_as_a_scale_not_a_sliver():
+    """VPG tags its EPS share base as 13,320 beside a cover of 13,320,430: a base printed in thousands, not a base
+    nearest Class B (the hint said so). No sentence states the classes' economics: no value, as before.
+    """
+    sh = _shares("VPG")
+    assert (sh.tier, sh.value, sh.flags) == (
+        Tier.FLAG,
+        None,
+        ["dual-class", "class-economics-unread"],
+    )
+    assert "an EPS base printed in thousands, not a class outside earnings" in sh.note
+    assert "is nearer part of the cover" not in sh.note
+
+
 # --- the weighting itself: real sentences, direct inputs ----------------------------------------------------------
 
 
@@ -292,6 +370,125 @@ def test_n_shares_converting_into_one_is_a_fraction():
     a = ce.ShareClass("Class A ordinary shares", 221_390_294, letter="A")
     b = ce.ShareClass("Class B ordinary shares", 903_670_701, letter="B")
     assert [x.weight for x in _w(s, a, b).classes] == [1.0, 0.1]
+
+
+BIG_B = ce.ShareClass("Class B", 11_500_000, letter="B")
+BIG_C = ce.ShareClass("Class C", 102_689_992, letter="C")
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # ANIP's 10-Q
+        "Holders of class C special stock are not entitled to receive dividends or to participate in the "
+        "distribution of the Company's assets upon liquidation, dissolution, or winding-up the Company.",
+        # AGMH's 20-F, Item 10
+        "Subject to our second amended and restated memorandum and articles of association, shareholder(s) of Class "
+        "C Ordinary Share shall not (a) receive the right to any dividend paid by the Company; and (b) receive the "
+        "right to any distribution of the surplus assets of the Company on its liquidation.",
+    ],
+)
+def test_no_dividend_and_no_liquidation_share_in_one_sentence_is_zero(sentence):
+    w = _w(sentence, A, BIG_C)
+    assert [(c.weight, c.how) for c in w.classes] == [(1.0, "only"), (0.0, "none")]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Holders of Class B common stock are not entitled to receive dividends.",
+        # a condition on the dividend, and a share on liquidation: not a zero
+        "Holders of Class B common stock are not entitled to receive dividends unless declared on the Class A "
+        "common stock, and upon liquidation share in the assets.",
+    ],
+)
+def test_a_dividend_denial_without_liquidation_is_never_zero(sentence):
+    assert [c.how for c in _w(sentence, A, BIG_B).classes] == ["unread", "unread"]
+
+
+def test_a_joined_run_of_classes_before_a_zero_predicate_is_each_its_subject():
+    """ARES's 10-Q; two classes NOT joined before a zero statement (QNT's) are still not read as zero."""
+    ares = (
+        "The Class B common stock and Class C common stock are non-economic and holders are not entitled to "
+        "dividends from the Company or to receive any assets of the Company in the event of any dissolution, "
+        "liquidation or winding up of the Company."
+    )
+    assert [c.how for c in _w(ares, A, BIG_B, BIG_C).classes] == ["only", "none", "none"]
+    qnt = (
+        "Each share of Class B common stock is exchangeable for one share of Class A common stock and has no "
+        "economic rights."
+    )
+    assert [c.how for c in _w(qnt, A, BIG_B).zero] == []
+
+
+def test_a_series_of_preferred_stock_is_never_the_cover_class():
+    s = (
+        "Class A common stock, par value $0.01 per share ARES New York Stock Exchange 6.75% Series B mandatory "
+        "convertible preferred stock, par value $0.01 per share ARES.PRB New York Stock Exchange."
+    )
+    assert [(c.how, c.evidence) for c in _w(s, A, BIG_B).classes] == [
+        ("unread", ()),
+        ("unread", ()),
+    ]
+
+
+def test_equal_rights_to_dividends_and_distributions_is_equal():
+    """FHI's 10-K."""
+    s = (
+        "The Class A common stock and Class B common stock of Federated Hermes have equal rights to dividends and "
+        "distributions, when declared, whether in cash or stock."
+    )
+    assert [(c.weight, c.how) for c in _w(s, A, BIG_B).classes] == [(1.0, "equal"), (1.0, "equal")]
+
+
+def test_identical_except_as_described_below_is_read_only_with_a_voting_exception():
+    """BCCQ's sentence defers its exceptions and the ones it names include economic ones (redemption rights): not read.
+    One whose only named exception is voting reads equal, as it did before (pinned)."""
+    bccq = (
+        "The founder shares are designated as Class B ordinary shares and, except as described below, are identical "
+        "to the Class A ordinary shares included in the Units being sold in the Initial Public Offering, and holders "
+        "of founder shares have the same shareholder rights as public shareholders, except that (i) the founder "
+        "shares are subject to certain transfer restrictions, as described in more detail below, (ii) the founder "
+        "shares are entitled to registration rights; (iii) the Sponsor and the Company's officers and directors "
+        "have entered into a letter agreement, pursuant to which they have agreed to (A) waive their redemption "
+        "rights with respect to their founder shares."
+    )
+    assert [c.how for c in _w(bccq, A, BIG_B).classes] == ["unread", "unread"]
+    assert [c.how for c in _w(bccq.split(", and holders")[0] + ".", A, BIG_B).classes] == [
+        "unread",
+        "unread",
+    ]
+    voting = (
+        "The Class B ordinary shares, except as described below, are identical to the Class A ordinary shares, "
+        "except with respect to voting."
+    )
+    assert [c.how for c in _w(voting, A, BIG_B).classes] == ["equal", "equal"]
+    # legal boilerplate is not a deferred exception
+    law = (
+        "Except as otherwise required by law, the Class A common stock and Class B common stock share equally in "
+        "dividends and liquidation."
+    )
+    assert [c.how for c in _w(law, A, BIG_B).classes] == ["equal", "equal"]
+
+
+def test_a_weight_resting_only_on_a_one_for_one_conversion_is_class_weighted_never_auto():
+    """GPUS: "The Class B common stock is convertible at any time into Class A common stock on a one-for-one basis":
+    each class at 1 as converted, so the candidate carries ``class-weighted`` and ``_multi_class`` never applies it
+    (AUTO needs the flags to be ``dual-class`` alone). A conversion beside an equal sentence stays equal (AMRC, AUTO
+    from its 10-K, below)."""
+    gpus = (
+        "The Class B common stock is convertible at any time into Class A common stock on a one-for-one basis at the "
+        "option of the holder of the Class B common stock."
+    )
+    w = _w(gpus, A, BIG_B)
+    assert [(c.weight, c.how) for c in w.classes] == [(1.0, "ratio"), (1.0, "ratio")]
+    assert w.ratio and ex._economics_flags(w) == ["class-weighted"]
+    equal = (
+        "Class A common stock and Class B common stock share equally in dividends and liquidation. "
+        + gpus
+    )
+    w = _w(equal, A, BIG_B)
+    assert [c.how for c in w.classes] == ["equal", "equal"] and ex._economics_flags(w) == []
 
 
 # --- the annual cover path ------------------------------------------------------------------------------------------
@@ -392,6 +589,30 @@ def test_glas_reads_its_class_terms_from_the_40f_financial_statements():
     )
 
 
+def test_agmh_class_b_is_left_out_by_its_item_10_words_and_not_flagged_off_the_cover():
+    """AGMH's 20-F (0001185185-26-003323; ``steward-w2/AGMH-20f-shares.htm``): Class B "shall not (a) receive the
+    right to any dividend ...; and (b) receive the right to any distribution of the surplus assets": Class A alone.
+    The statements' Class B is the class the weighing left out, never ``statement-class-not-on-cover``.
+    """
+    raw = (_SEC / "annual" / "steward-w2" / "AGMH-20f-shares.htm").read_text(encoding="utf-8")
+    (f,) = extract_annual_shares(
+        None,
+        clean_filing_text(raw),
+        annual_ref="https://sec.gov/AGMH",
+        annual_form="20-F",
+        report_date=date(2025, 12, 31),
+        today=date(2026, 11, 30),
+        raw=raw,
+    )
+    assert f.value == 2_547_191
+    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", "statements-agree"]
+    assert "class B ordinary shares 1,200,000 x0" in f.note
+    assert "shall not (a) receive the right to any dividend paid by the Company" in f.note
+    assert (
+        "Not compared, being outside the count by the weighing: Common Class B 1,200,000." in f.note
+    )
+
+
 # --- the newest 10-K as a second source of class terms (the live wrapper) ------------------------------------------
 
 AMRC_Q = ("10-Q", "0001628280-26-072337", "amrc-20260930.htm", "2026-11-09", "2026-09-30")
@@ -400,9 +621,14 @@ DELL_Q = ("10-Q", "0001571996-26-000046", "dell-20260731.htm", "2026-09-08", "20
 DELL_K = ("10-K", "0001571996-26-000008", "dell-20260130.htm", "2026-03-16", "2026-01-30")
 
 
-def _live(ticker: str, cik: int, q: tuple, k: tuple, k_fixture: str | None):
+FHI_Q = ("10-Q", "0001056288-26-000030", "fhi-20260930.htm", "2026-10-30", "2026-09-30")
+FHI_K = ("10-K", "0001056288-26-000007", "fhi-20251231.htm", "2026-02-27", "2025-12-31")
+
+
+def _live(ticker: str, cik: int, q: tuple, k: tuple, k_fixture: str | None, cf: dict | None = None):
     """``extract_for_security`` (values only, as background extraction runs it) over the cached submissions rows of
-    the 10-Q and the 10-K, the 10-Q fixture and, when given, the 10-K cut; returns (shares, documents read).
+    the 10-Q and the 10-K, the 10-Q fixture and, when given, the 10-K cut; returns (shares, documents read). ``cf``:
+    the companyfacts served (default: the ticker's fixture).
     """
     from tests.ingest.test_extract_auto_cases import _cf, _Client
 
@@ -415,7 +641,7 @@ def _live(ticker: str, cik: int, q: tuple, k: tuple, k_fixture: str | None):
     }
     if k_fixture:
         docs[f"forms/{k[1]}/{k[2]}"] = (_INLINE / k_fixture).read_text(encoding="utf-8")
-    client = _Client(_cf("inline", ticker), [q, k], docs)
+    client = _Client(_cf("inline", ticker) if cf is None else cf, [q, k], docs)
     facts = ex.extract_for_security(client, cik, values_only=True)  # type: ignore[arg-type]
     return next(f for f in facts if f.fact_type == "shares_outstanding"), client.read
 
@@ -442,6 +668,21 @@ def test_a_10q_that_states_its_class_terms_reads_no_10k():
     assert (sh.tier, sh.value, sh.flags) == (Tier.AUTO, 635_812_750, [])
     assert read == [f"forms/{DELL_Q[1]}/{DELL_Q[2]}"]
     assert "newest annual report" not in sh.note
+
+
+def test_fhi_reads_equal_rights_to_dividends_and_distributions_from_its_10k():
+    """FHI's 10-Q states no class's economics; its 10-K says "The Class A common stock and Class B common stock of
+    Federated Hermes have equal rights to dividends and distributions": both at 1, cited at the 10-K. The base
+    (70,996,000) is 4.13% below: not applied."""
+    sh, read = _live("FHI", 1056288, FHI_Q, FHI_K, "FHI-10k-classes.htm", cf=_NO_CF)
+    assert (sh.tier, sh.value, sh.flags) == (
+        Tier.FLAG,
+        73_930_682,
+        ["dual-class", "eps-base-disagrees"],
+    )
+    assert read == [f"forms/{FHI_Q[1]}/{FHI_Q[2]}", f"forms/{FHI_K[1]}/{FHI_K[2]}"]
+    assert "have equal rights to dividends and distributions" in sh.note
+    assert "newest annual report (10-K 0001056288-26-000007)" in sh.note
 
 
 def test_aggregate_holding_conversion_is_not_read_as_a_per_share_ratio():

@@ -738,7 +738,7 @@ def _multi_class(
         check = (
             f" The weighted count is {gap:+.2%} from it, outside {tol:.0%} (shares issued or bought back in the "
             "quarter, a class changed, or a class read wrong): confirm before approving."
-            f"{_outside_note(inline_xbrl.classes_outside_eps(cover, eps), eps, cover)}"
+            f"{_outside_note(inline_xbrl.classes_outside_eps(cover, eps), eps, cover, tol)}"
         )
     elif CLASS_WEIGHT_UNCONFIRMED in flags:
         check = (
@@ -746,7 +746,7 @@ def _multi_class(
             f"{w.raw:,.0f}): the base cannot confirm which classes share in earnings; confirm before approving."
         )
     elif figure is None:
-        check = _outside_note(inline_xbrl.classes_outside_eps(cover, eps), eps, cover)
+        check = _outside_note(inline_xbrl.classes_outside_eps(cover, eps), eps, cover, tol)
     else:
         check = " Confirm against the located cover."
     return fact.model_copy(
@@ -910,10 +910,22 @@ def _outside_note(
     outside: inline_xbrl.OutsideEps | None,
     eps: inline_xbrl.EpsBase | None,
     cover: inline_xbrl.CoverReading,
+    tol: float | None = None,
 ) -> str:
     """The count comparison kept as a hint beside the words (it once raised ``class-outside-eps``): which part of the
-    cover the EPS share base is nearest. Never a weight."""
-    if outside is None or eps is None or eps.figure is None:
+    cover the EPS share base is nearest. Never a weight. A base that is the raw sum of the classes over 1,000 or
+    1,000,000 (``_eps_scale``) is a base printed without its scale, not a sliver of the cover (VPG's 13,320 beside
+    13,320,430): named so, never read as a part."""
+    if eps is None or eps.figure is None:
+        return ""
+    scale = _eps_scale(cover.figure, eps.figure, tol) if tol is not None else None
+    if scale is not None:
+        unit = "thousands" if scale == 1_000 else "millions"
+        return (
+            f" A hint from the counts: the EPS share base {eps.figure:,.0f} is the raw sum of the classes, "
+            f"{cover.figure:,.0f}, over {scale:,}: an EPS base printed in {unit}, not a class outside earnings."
+        )
+    if outside is None:
         return ""
     if outside.how == "per-class":
         names = " and ".join(f"{c.label} ({c.value:,.0f})" for c in outside.outside)

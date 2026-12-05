@@ -7,13 +7,18 @@ fraction (SES S.A.'s B-share, 40%); a class convertible at a ratio counts as con
 share, x100). The filing's own words are the evidence, so a weight is never assumed:
 
 - **0**: the sentence names the class and says it has no economic rights, is not a participating security, does not
-  share in earnings, dividends or distributions, or is vote-only (SPIR: "Class B common stock has no economic rights").
+  share in earnings, dividends or distributions, or is vote-only (SPIR: "Class B common stock has no economic rights"),
+  or denies it both dividends and a share of the assets on a liquidation in one sentence (ANIP, AGMH). A joined run of
+  classes before the statement is each its subject (ARES: "Class B ... and Class C ... are non-economic").
 - **1**: a sentence names two or more classes and says they share equally, rank pari passu, or have identical (or the
-  same) dividend, liquidation or economic rights (GOOGL, META, STDN); or the filing's per-class basic EPS is the same
-  for every counted class (``eps_per_share``, the caller's reading: every class has its own fact, equal as reported).
+  same, or equal) dividend, liquidation or economic rights (GOOGL, META, STDN, FHI); or the filing's per-class basic
+  EPS is the same for every counted class (``eps_per_share``, the caller's reading: every class has its own fact,
+  equal as reported). A sentence that defers its exceptions ("except as described below", BCCQ) reads equal only when
+  the exception it names is not about economics.
 - **a ratio**: "N% of the economic rights of" (fraction), "N times greater than ... dividend" (multiple), or
-  "convertible into / exchangeable for N <class>" and "on a N:1 basis" (as converted). A conversion sentence about
-  units, an LLC or a partnership is an Up-C exchange, never a ratio.
+  "convertible into / exchangeable for N <class>" and "on a N:1 basis" (as converted, one for one included: a weight
+  of 1 that rests only on a conversion is ``ratio``, GPUS). A conversion sentence about units, an LLC or a partnership
+  is an Up-C exchange, never a ratio.
 - **the only class**: when every other class is stated to be outside earnings, the one class left is the unit (a
   weight is relative: with one economic class there is nothing to compare it to).
 
@@ -227,6 +232,11 @@ _BLOCKER_RE = re.compile(
     r"rights|redeemable preferred)\b",
     re.I,
 )
+# A series of preferred stock a few words on ("6.75% Series B mandatory convertible preferred stock", ARES's cover):
+# never the cover's Class B.
+_SERIES_PREFERRED_RE = re.compile(
+    r"^(?:[\s,]+[\w%.-]+){0,4}?[\s,]+(?:preferred|preference)\b", re.I
+)
 
 
 @dataclass(frozen=True)
@@ -245,15 +255,18 @@ def _mentions(s: str, classes: tuple[ShareClass, ...]) -> list[_Mention]:
     def free(a: int, b: int) -> bool:
         return all(b <= x or a >= y for x, y in taken)
 
-    def blocked(end: int) -> bool:
-        return bool(_BLOCKER_RE.match(s[end : end + 30]))
+    def blocked(end: int, start: int | None = None) -> bool:
+        if _BLOCKER_RE.match(s[end : end + 30]):
+            return True
+        series = start is not None and s[start : start + 6].lower() == "series"
+        return series and bool(_SERIES_PREFERRED_RE.match(s[end : end + 80]))
 
     def own(target: int, end: int) -> int:
         return _FOREIGN if _OTHER_ENTITY_RE.match(s[end : end + 120]) else target
 
     for m in _LETTER_LIST_RE.finditer(s):
         taken.append(m.span())
-        if blocked(m.end()):
+        if blocked(m.end(), m.start()):
             continue
         for x in _LIST_LETTER_RE.finditer(m.group("list")):
             at = m.start("list") + x.start()
@@ -269,7 +282,7 @@ def _mentions(s: str, classes: tuple[ShareClass, ...]) -> list[_Mention]:
         if not free(*m.span()):
             continue
         taken.append(m.span())
-        if blocked(m.end()):
+        if blocked(m.end(), m.start()):
             continue
         out.append(
             _Mention(
@@ -342,12 +355,21 @@ _ZERO_RE = re.compile(
     r"|\bdo(?:es)? not entitle (?:its |their |the )?holders?(?: thereof)? to (?:receive )?(?:any )?"
     r"(?:economic|distributions?|dividends?)\b"
     r"|\b(?:do(?:es)?|will) not have any right to receive (?:any )?dividends\b"
-    r"|\bnot entitled to (?:receive )?(?:any )?dividends\b(?=[^.]{0,80}\bnot convertible\b)",
+    r"|\bnot entitled to (?:receive )?(?:any )?dividends\b(?=[^.]{0,80}\bnot convertible\b)"
+    # no dividend AND no share of the assets on a liquidation, in one sentence (ANIP's class C special stock: "not
+    # entitled to receive dividends or to participate in the distribution of the Company's assets upon liquidation";
+    # AGMH's Class B: "shall not (a) receive the right to any dividend ...; and (b) ... the surplus assets"). A denial
+    # of dividends alone, or one with a condition ("unless", "except") or a turn ("but"), is not a zero.
+    r"|\b(?:not entitled to|shall not)\s+(?:\([a-z]\)\s+)?(?:receive\s+)?(?:the right to\s+)?(?:any\s+)?dividends?\b"
+    r"(?![^.]{0,40}?\b(?:unless|until|except|other than|in excess|prior to|before)\b)"
+    r"(?=(?:(?!\b(?:but|however|whereas|while|although|ratabl\w*|pro rata|entitled)\b)[^.]){0,250}?"
+    r"\b(?:liquidat\w*|winding[- ]up|surplus assets)\b)",
     re.I,
 )
 _EQUAL_RE = re.compile(
     r"\bshare (?:equally|ratably)\b|\bparticipate (?:equally|ratably)\b|\bpari passu\b|\branks? equally\b"
-    r"|\bequal rights with respect to (?:dividends|liquidation)\b"
+    # FHI's 10-K: "have equal rights to dividends and distributions"
+    r"|\bequal rights (?:with respect to|to) (?:dividends|distributions|liquidation)\b"
     r"|\bidentical\b|\b(?:the )?same (?:rights|economic rights|dividend rights)\b"
     r"|\b(?:substantially )?(?:similar|equal|equivalent) (?:dividend and other )?economic rights\b",
     re.I,
@@ -405,8 +427,9 @@ class _Edge:
 @dataclass(frozen=True)
 class ClassWeight:
     """One class's reading: ``weight`` (None: unread, conflict, or a token left out) and ``how``:
-    ``equal`` · ``none`` (0) · ``ratio`` (a fraction or as converted) · ``only`` (the one class not stated outside
-    earnings) · ``token`` (left out, economics not stated) · ``unread`` · ``conflict``."""
+    ``equal`` · ``none`` (0) · ``ratio`` (a fraction or as converted, one for one included) · ``only`` (the one
+    class not stated outside earnings) · ``token`` (left out, economics not stated) · ``unread`` · ``conflict``.
+    """
 
     cls: ShareClass
     weight: float | None
@@ -438,7 +461,8 @@ class Weighting:
 
     @property
     def ratio(self) -> bool:
-        return any(c.weight not in (None, 0.0, 1.0) for c in self.classes)
+        """A fraction, a multiple or a conversion applied (a one-for-one conversion included)."""
+        return any(c.how == "ratio" for c in self.classes)
 
     @property
     def zero(self) -> tuple[ClassWeight, ...]:
@@ -516,13 +540,13 @@ def _read(
             continue
         zeros = list(_ZERO_RE.finditer(sent))
         for z in zeros:
-            subj = _zero_subject(sent, ms, z)
-            for one in _members(ms, subj) if subj is not None else []:
+            subjects = _zero_subject(sent, ms, z)
+            for one in dict.fromkeys(x for subj in subjects for x in _members(ms, subj)):
                 if one.target != _FOREIGN:
                     zero.setdefault(one.target, []).append(
                         _ev(text, s, e, s + z.start(), s + z.end(), z.group(0))
                     )
-        if not zeros and not _AS_CONVERTED_RE.search(sent):
+        if not zeros and not _AS_CONVERTED_RE.search(sent) and not _deferred_exception(sent):
             for q in _EQUAL_RE.finditer(sent):
                 if not _ECON_RE.search(sent):
                     break
@@ -583,6 +607,30 @@ def _read(
     return zero, [x for x in edges if x.a != x.b], stated
 
 
+# "except as described below, are identical to the Class A ordinary shares" (BCCQ, a SPAC whose founder shares waive
+# their trust liquidation rights): the exceptions are stated elsewhere, so the sentence reads equal only when it names
+# its exception and that exception is about voting alone, never economics.
+_DEFERRED_EXCEPT_RE = re.compile(
+    r"\bexcept as (?:described|set forth|provided|noted|discussed)\s+(?:below|herein(?:after)?|hereafter)\b",
+    re.I,
+)
+_NAMED_EXCEPT_RE = re.compile(
+    r"\bexcept\s+(?:that|for|with respect to|as to|in respect of)\b(?P<what>.*)", re.I | re.S
+)
+_EXCEPT_ECON_RE = re.compile(
+    r"dividend|distribut|liquidat|econom|earnings|redemption|redeem|trust|assets", re.I
+)
+
+
+def _deferred_exception(sent: str) -> bool:
+    """Whether an equal statement defers its exceptions ("except as described below") without naming a voting-only
+    one in the same sentence."""
+    if not _DEFERRED_EXCEPT_RE.search(sent):
+        return False
+    named = _NAMED_EXCEPT_RE.search(sent)
+    return named is None or bool(_EXCEPT_ECON_RE.search(named.group("what")))
+
+
 # The classes an equal statement is about: the run of classes named just before it in its clause, joined only by
 # "and", "or", commas, "the", "our" or "holders of" (GOOGL's "Class A, Class B, and Class C stock are identical"),
 # plus one compared right after it ("the same rights ... as holders of class B common stock", MSTR; "identical to the
@@ -638,10 +686,20 @@ _CLAUSE_RE = re.compile(
 _TABLE_RUN_RE = re.compile(r"\d[\d,.)]*\s+(?=[A-Z][a-z])")
 
 
-def _zero_subject(sent: str, ms: list[_Mention], z: re.Match[str]) -> _Mention | None:
-    if _ADJECTIVE_ZERO_RE.fullmatch(z.group(0)):
+# The adjective as a predicate ("The Class B common stock and Class C common stock are non-economic", ARES): its
+# subject is before it, found like any other statement's.
+_PREDICATE_RE = re.compile(r"\b(?:is|are|was|were|be)\s+(?:each\s+|both\s+)?$", re.I)
+
+
+def _zero_subject(sent: str, ms: list[_Mention], z: re.Match[str]) -> list[_Mention]:
+    """The classes a statement that a class is outside earnings is about: one class, or a joined run of classes before
+    it in its clause ("Class B common stock and Class C common stock are non-economic"); empty when not read.
+    """
+    if _ADJECTIVE_ZERO_RE.fullmatch(z.group(0)) and not _PREDICATE_RE.search(
+        sent[max(0, z.start() - 20) : z.start()]
+    ):
         nxt = _after(ms, z.end())
-        return nxt if nxt is not None and nxt.start - z.end() <= 60 else None
+        return [nxt] if nxt is not None and nxt.start - z.end() <= 60 else []
     cuts = sorted(
         {
             0,
@@ -656,10 +714,15 @@ def _zero_subject(sent: str, ms: list[_Mention], z: re.Match[str]) -> _Mention |
         inside = [m for m in ms if m.start >= lo and m.end <= hi]
         if inside:
             # two different classes named before the statement in its clause: which one it is about is not read
-            # (QNT: "Each share of Class B ... for ... one share of Class A common stock and has no economic rights")
+            # (QNT: "Each share of Class B ... for ... one share of Class A common stock and has no economic rights"),
+            # unless they are one joined run ("Class B ... and Class C ..."): then the statement is about each
             units = {("g", m.group) if m.group >= 0 else ("t", m.target) for m in inside}
-            return inside[0] if len(units) == 1 else None
-    return _after(ms, z.end())
+            if len(units) == 1:
+                return [inside[0]]
+            joined = all(_JOIN_RE.match(sent[a.end : b.start]) for a, b in zip(inside, inside[1:]))
+            return inside if joined else []
+    nxt = _after(ms, z.end())
+    return [nxt] if nxt is not None else []
 
 
 _EACH_N_RE = re.compile(
@@ -801,9 +864,14 @@ def weigh(
             out.append(ClassWeight(c, None, how[i], evs))
         elif i in weights:
             w = weights[i]
+            mine = [x for x in edges if i in (x.a, x.b)]
+            # a weight of 1 that rests only on a one-for-one conversion is as converted, not stated equal (GPUS:
+            # "convertible ... into Class A common stock on a one-for-one basis"): ``class-weighted``, never AUTO
             kind = how.get(i) or (
                 "equal"
-                if w == 1.0 and all(x.k == 1.0 for x in edges if i in (x.a, x.b))
+                if w == 1.0
+                and all(x.k == 1.0 for x in mine)
+                and any(x.kind != "converted" for x in mine)
                 else "ratio"
             )
             out.append(ClassWeight(c, w, kind, evs))

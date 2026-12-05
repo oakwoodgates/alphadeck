@@ -100,8 +100,8 @@ anchors a person to a wrong number.
   `companyfacts-behind`; the passage is the printed counts.
 - **The EPS share base check** (basic weighted average, per-class facts first, a SPAC's doubled facts counted once):
   `eps-base-disagrees` over `cover_eps_tolerance`; `eps-base-unscaled` when the base is the count over 1,000 or
-  1,000,000; `class-weight-unconfirmed` when another choice of whole classes is as near. Why that base: the inline
-  fact is the printed number, not a second reading.
+  1,000,000 (with no value, the note names that scale); `class-weight-unconfirmed` when another choice of whole
+  classes is as near. Why that base: the inline fact is the printed number, not a second reading.
 
 ## Cash and burn on the periodic path
 
