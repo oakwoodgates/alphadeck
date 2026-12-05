@@ -359,11 +359,20 @@ _ZERO_RE = re.compile(
     # no dividend AND no share of the assets on a liquidation, in one sentence (ANIP's class C special stock: "not
     # entitled to receive dividends or to participate in the distribution of the Company's assets upon liquidation";
     # AGMH's Class B: "shall not (a) receive the right to any dividend ...; and (b) ... the surplus assets"). A denial
-    # of dividends alone, or one with a condition ("unless", "except") or a turn ("but"), is not a zero.
+    # of dividends alone, or one with a condition ("unless", "except") or a turn ("but"), is not a zero. The liquidation
+    # words must stay under the same negative: an affirmative verb between ("and participate equally", "are entitled
+    # to share ratably", "rank pari passu") grants the class economics, so the sentence is no zero.
     r"|\b(?:not entitled to|shall not)\s+(?:\([a-z]\)\s+)?(?:receive\s+)?(?:the right to\s+)?(?:any\s+)?dividends?\b"
     r"(?![^.]{0,40}?\b(?:unless|until|except|other than|in excess|prior to|before)\b)"
-    r"(?=(?:(?!\b(?:but|however|whereas|while|although|ratabl\w*|pro rata|entitled)\b)[^.]){0,250}?"
+    r"(?=(?:(?!\b(?:but|however|whereas|while|although|ratabl\w*|pro rata|pari passu|equally|entitled|"
+    r"shares?|shared|ranks?|ranking|are|is|will|shall|ha(?:s|ve)|do(?:es)?|may)\b"
+    r"|\band\s+(?:participate|receive|share|rank)s?\b)[^.]){0,250}?"
     r"\b(?:liquidat\w*|winding[- ]up|surplus assets)\b)",
+    re.I,
+)
+_DIVIDEND_DENIAL_RE = re.compile(
+    r"\b(?:not entitled to|shall not)\s+(?:\([a-z]\)\s+)?(?:receive\s+)?(?:the right to\s+)?(?:any\s+)?"
+    r"dividends?\b",
     re.I,
 )
 _EQUAL_RE = re.compile(
@@ -546,7 +555,13 @@ def _read(
                     zero.setdefault(one.target, []).append(
                         _ev(text, s, e, s + z.start(), s + z.end(), z.group(0))
                     )
-        if not zeros and not _AS_CONVERTED_RE.search(sent) and not _deferred_exception(sent):
+        if (
+            not zeros
+            and not _AS_CONVERTED_RE.search(sent)
+            and not _deferred_exception(sent)
+            # a class denied dividends but sharing equally on a liquidation is neither 0 nor 1: undecided
+            and not _DIVIDEND_DENIAL_RE.search(sent)
+        ):
             for q in _EQUAL_RE.finditer(sent):
                 if not _ECON_RE.search(sent):
                     break

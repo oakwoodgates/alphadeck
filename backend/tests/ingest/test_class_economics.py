@@ -400,6 +400,11 @@ def test_no_dividend_and_no_liquidation_share_in_one_sentence_is_zero(sentence):
         # a condition on the dividend, and a share on liquidation: not a zero
         "Holders of Class B common stock are not entitled to receive dividends unless declared on the Class A "
         "common stock, and upon liquidation share in the assets.",
+        # the liquidation right is granted, not denied (the review of 2026-12-05): the class has economics
+        "Holders of Class B common stock are not entitled to dividends and participate equally with holders of "
+        "Class A common stock in the distribution of assets upon liquidation.",
+        "Holders of Class B common stock are not entitled to receive dividends but are entitled to share ratably in "
+        "liquidation.",
     ],
 )
 def test_a_dividend_denial_without_liquidation_is_never_zero(sentence):
