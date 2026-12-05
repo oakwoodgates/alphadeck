@@ -52,8 +52,13 @@ note's segment on an older row). A correction that states no pace stores none an
 the note (`drop_pace`). The pace caveat is computed on read and never changes a tier.
 
 **Share basis and ratio read day** (0229; rules: `domain/ads.py`). `count_basis_date`: the count's share basis;
-unset, a split between the count and its filing withholds the cap until the steward sets it. `ads_ratio_read_on`:
-the ratio's filing date; a later split by the count's date withholds the ratio.
+unset, a split between the count and its filing withholds the cap until the steward sets it. A basis after the
+count's date and up to five sessions before a listed split is that split's legal date, not its first session: the
+cap is withheld. Both writers check the live split list (in review included; `platform_values/basis.py`): the
+machine stores the listed date instead, drops a date no listed split is near (`count-basis-unread`) and never
+applies a count with no acceptance and no basis before a split (`count-basis-open`); the steward's write is refused
+in both cases, naming the date to use. `ads_ratio_read_on`: the ratio's filing date; a later split by the count's
+date withholds the ratio.
 
 ## The one pick
 
@@ -204,7 +209,9 @@ nothing). The cited filing must be listed in the company's cached submissions in
 cover's date. The earliest wins. The acceptance is the listed time when trusted, else the filing's cached header, else the end of its filing
 date in ET. The machine writer stores it on AUTO values and FLAG candidates alike. Approve keeps the candidate's,
 else looks one up. Fix inherits it only when it keeps the candidate's count, date, ADS and basis fields, else
-looks one up from the cited Filing URL. Changing only the ADS or basis fields of a count on file takes none; a
+looks one up from the cited Filing URL. A looked-up filing is kept only when every date the version carries
+(ratio read day, basis, ratio change) is on or before its acceptance day and a known ratio has its read day.
+Changing only the ADS or basis fields of a count on file (set-aside versions aside) takes none; a
 derived count (weighted, fractional, net of treasury) matches none: both count from the save, late, never early. The Admin
 page shows the filing beside the Fix form's as-of date and each share version's "counts from" in its history. `pipeline.share_publication_report` lists, read-only, the steward-set
 counts saved before this that a filing on file now dates (tests: `tests/ingest/test_share_publication.py`,
