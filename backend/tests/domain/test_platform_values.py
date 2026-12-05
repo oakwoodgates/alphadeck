@@ -527,6 +527,21 @@ def test_a_cover_the_statements_do_not_confirm_is_never_eligible(flags):
 
 
 @pytest.mark.parametrize(
+    "flags",
+    [
+        ("annual-cover", "statements-agree", "own-shares-held"),
+        ("annual-cover", "stale-cover", "statements-agree", "own-shares-held"),
+        ("annual-cover", "statements-agree-rounded"),
+    ],
+)
+def test_own_held_shares_or_a_rounded_match_block_auto(flags):
+    """S38/S42/S43: ``own-shares-held`` (the cover is the issued count, own shares inside it) is not an annual-only
+    flag, so the subset rule withholds AUTO even beside ``statements-agree``; a rounded companyfacts match
+    (``statements-agree-rounded``) is not the confirmation the rule asks for."""
+    assert not annual_shares_auto_eligible(annual(flags=flags), TODAY, CAP)
+
+
+@pytest.mark.parametrize(
     "age, ok", [(0, True), (300, True), (400, True), (401, False), (1415, False)]
 )
 def test_the_age_is_measured_from_the_counts_own_as_of_date(age, ok):

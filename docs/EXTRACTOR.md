@@ -185,17 +185,17 @@ from the annual cover; `annual_facts_for_security` fetches the annual document o
   printed beside their counts (`_printed_classes`) or tagged per class (`_inline_classes`), are weighted like a
   quarterly cover, still `multi-value-cover`; never a preferred class, an ADR line (AZN) or a count the one before
   "includes" (TOYO). A 40-F's class terms are also read from its financial-statements exhibit.
-- **The statements check** (`cover_statements.py`, `tests/ingest/test_cover_statements.py`), because a cover's
-  "outstanding" is often the issued count (GRFS). The document's printed outstanding and issued tags, at the cover
-  tags' date, pair with the cover's classes (a one-class cover by its printed letter; a class weighted 0 is skipped;
-  a statement class the cover omits: `statement-class-not-on-cover`). Equal at the printed precision:
-  `statements-agree`. The cover equals
-  the issued count and outstanding is lower: the outstanding count is offered, weighted like the cover
-  (`statement-net-offered`); never computed. Any other gap: `statements-disagree`, no value. No figure:
-  `cover-unconfirmed`, the cover offered (companyfacts' row from the same accession may confirm or contradict, never
-  be offered). Cover wording that includes treasury, the company's own, unvested, escrow or reserved shares:
-  `cover-includes-nonoutstanding`, no value unless the net is offered. Printed classes that do not sum to the cover's
-  tag: `cover-tags-disagree`, no value.
+- **The statements check** (`cover_statements.py`, `tests/ingest/test_cover_statements.py`): a cover's "outstanding"
+  is often the issued count. The document's outstanding and issued tags at the cover tags' date pair with the cover's
+  classes (a one-count cover with an undimensioned figure, lettered classes summed or a sole class member; an omitted
+  class: `statement-class-not-on-cover`). Equal at printed precision: `statements-agree`. Cover equals issued,
+  outstanding lower: that outstanding count is offered (`statement-net-offered`). Cover equals a count less a tagged
+  held count, exactly: `cover-unconfirmed`, the arithmetic in the note. Held shares beside an issued cover:
+  `own-shares-held`, no value. Other gaps: `statements-disagree`. No figure: `cover-unconfirmed`, the cover offered;
+  companyfacts' same-accession row may confirm (rounded: `statements-agree-rounded`), never be offered. Equity
+  columns never confirm. Wording including treasury, own, unvested, escrow or reserved shares:
+  `cover-includes-nonoutstanding`, no value unless the net is offered. Printed classes off the cover's tag:
+  `cover-tags-disagree`, no value.
 - **Each count is dated by its own sentence** (`cover_dates.py`): "as of", "as at" or an opening "On"; "the day of
   the filing" is the filing date (`date-from-filing-day`). The newest reading is offered, and the statements read, at
   its date. Unpairable dates: `count-date-ambiguous`; a date after the filing is refused. A bare count takes the cover
