@@ -2929,3 +2929,72 @@ def test_the_reader_asks_the_calloff_module_through_its_attribute(monkeypatch):
     x = extract_split(documents(AIRI_8K), filed=filed_of(AIRI_8K))
     assert (x.ratio_from, x.ratio_to, x.calloff) == (Decimal(5), Decimal(1), None)
     assert x.mentions == ("operative:1-for-5",)
+
+
+# --- 2026-12-05: wording the reader misread (split-reader wording fixes) ------------------------------------------
+#
+# Each filing below is a REAL full submission cut to the SGML header plus the documents the reader reads (README).
+
+
+def _read_both(name: str):
+    """The same reading through the catch-all and the restatement screens."""
+    docs, filed = documents(name), filed_of(name)
+    a, b = extract_split(docs, filed=filed), extract_split_screened(docs, filed=filed)
+    assert (a.ratio_from, a.ratio_to, a.effective_date, a.date_kind, a.abstain_reason) == (
+        b.ratio_from,
+        b.ratio_to,
+        b.effective_date,
+        b.date_kind,
+        b.abstain_reason,
+    )
+    return a
+
+
+def test_na_next_business_day_is_no_trading_date():
+    """Nano Labs' 6-K: "the Share Consolidation will be effective at 5 P.M. on October 29, 2024 ... begin trading
+    ... when markets open on the next business trading day" states the LEGAL date and no trading date (it read the
+    legal date as the first session)."""
+    x = _read_both("0001213900-24-081071.txt")
+    assert (x.ratio_from, x.ratio_to) == (Decimal(10), Decimal(1))
+    assert (x.effective_date, x.date_kind) == (date(2024, 10, 29), "legal")
+    assert "when markets open on the next business trading day" in x.passage
+
+
+def test_na_amendment_meeting_time_and_noun_first_consolidation():
+    """Nano Labs' 6-K/A: the AGM "held at 10 A.M. on October 23, 2024, Beijing time (10 P.M., October 22, 2024, U.S.
+    Eastern time)" dates the meeting, not a session (the periods in "A.M." defeated the meeting screen), and "a
+    share consolidation of every ten shares ... into one share" is read."""
+    x = _read_both("0001213900-24-090976.txt")
+    assert (x.ratio_from, x.ratio_to) == (Decimal(10), Decimal(1))
+    assert (x.effective_date, x.date_kind) == (date(2024, 11, 4), "trading")
+    assert "consolidation of every ten shares" in x.passage
+
+
+def test_bhic_such_shares_shall_become_under_a_reverse_split():
+    """BHIC's 8-K: "to effect a reverse split ... on the basis that 4 (four) such shares of common stock shall
+    become 1 (one) share ... The Reverse Split became effective on September 10, 2025."."""
+    x = _read_both("0001185185-25-001456.txt")
+    assert (x.ratio_from, x.ratio_to) == (Decimal(4), Decimal(1))
+    assert (x.effective_date, x.date_kind) == (date(2025, 9, 10), "legal")
+    assert "4 (four) such shares of common stock shall become 1 (one)" in x.passage
+
+
+def test_such_shares_become_needs_a_reverse_split_cue():
+    text = "Each holder's 4 (four) such shares of common stock shall become 1 (one) share on a later date."
+    x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
+    assert not x.has_ratio
+
+
+def test_grfx_rights_shares_are_no_split_ratio():
+    """Graphex's 6-K announces a rights issue, "Three Rights Shares For Every One Consolidated Share Held": it read
+    as a 3 -> 1 reverse split. The only ratio it states now is the share consolidation's own, every five shares
+    into one, quoted from its definition."""
+    x = _read_both("0001641172-25-003246.txt")
+    assert (x.ratio_from, x.ratio_to) == (Decimal(5), Decimal(1))
+    assert "every five (5) issued and unissued Shares" in x.passage
+    rights = (
+        "Event Regarding the Rights Issue on the Basis of Three Rights Shares For Every One Consolidated Share "
+        "Held on the Record Date. The Company announced a reverse share consolidation."
+    )
+    y = extract_split([FilingDocument(type="6-K", filename="x.htm", raw=rights)])
+    assert not y.has_ratio
