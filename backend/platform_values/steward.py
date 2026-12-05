@@ -302,12 +302,13 @@ def _write_fact(
                 event_date,
                 cited=source_ref,
             )
-        if filing_accepted is not None and _restates_ads_or_basis(
-            conn, security_id, shares, event_date, values
-        ):
+        on_file = _same_count_versions(conn, security_id, shares, event_date)
+        if filing_accepted is not None and any(not _same_ads(row, values) for row in on_file):
             # invariant #1: this count on this date is already on file with other ADS or basis fields, so this
             # version is a new statement that no filing found here carries; it counts from its own save
             filing_accession, filing_accepted = None, None
+        if filing_accepted is None and values.get("count_basis_date") is None:
+            _refuse_lifting_a_basis_withhold(conn, security_id, on_file)
         return ingest_shares_outstanding(
             conn,
             security_id,
@@ -336,28 +337,60 @@ def _write_fact(
     )
 
 
-def _restates_ads_or_basis(
-    conn: psycopg.Connection,
-    security_id: UUID,
-    shares: float,
-    event_date: date,
-    values: Mapping[str, Any],
-) -> bool:
-    """Is this count on this date already on file (any version) with ADS or basis fields other than ``values``?
-    Then the new version changes only those fields, and a filing found by its count and date
-    (``shares_publication``) or a candidate's stored filing states the OLDER fields, not these: the new version
-    takes no inherited acceptance and counts from its own ``recorded_at`` (late, never early; invariant #1). A first
-    write of a count and date keeps the filing's acceptance. Any differing version blocks it, so a Fix back to
-    an earlier reading still counts from its own save."""
+def _same_count_versions(
+    conn: psycopg.Connection, security_id: UUID, shares: float, event_date: date
+) -> list[dict[str, Any]]:
+    """Every stored version (any, set aside included) of this count on this date, with the fields the ADS and basis
+    rules read. If one differs from the new values in an ADS or basis field (``_same_ads``), the new version
+    changes only those fields: a filing found by its count and date (``shares_publication``) or a candidate's stored
+    filing states the OLDER fields, not these, so the new version takes no inherited acceptance and counts from its
+    own ``recorded_at`` (late, never early; invariant #1). A first write of a count and date keeps the filing's
+    acceptance. Any differing version blocks it, so a Fix back to an earlier reading still counts from its save.
+    """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            "SELECT ads_ratio, ads_shares_per_ads, ads_ratio_status, ads_ratio_changes_on, ads_ratio_read_on, "
-            "count_basis_date FROM fact_shares_outstanding "
+            "SELECT shares, valid_from, filing_accepted, ads_ratio, ads_shares_per_ads, ads_ratio_status, "
+            "ads_ratio_changes_on, ads_ratio_read_on, count_basis_date FROM fact_shares_outstanding "
             "WHERE tenant_id = %s AND security_id = %s AND valid_from = %s AND shares = %s",
             (DATA_TENANT_ID, security_id, event_date, shares),
         )
-        rows = cur.fetchall()
-    return any(not _same_ads(row, values) for row in rows)
+        return list(cur.fetchall())
+
+
+BASIS_NEEDED = (
+    "{reason}: a split falls between this count's date and its filing, so set the count basis in the same Fix "
+    "(the count's own date when the count is pre-split)"
+)
+
+
+def _refuse_lifting_a_basis_withhold(
+    conn: psycopg.Connection, security_id: UUID, on_file: list[dict[str, Any]]
+) -> None:
+    """0229: the reader withholds a cap whose count was filed after a split dated after it, until the count's basis is
+    set (``domain.ads.count_scale``, which reads the version's OWN ``filing_accepted``). A new version of that count
+    and date stored with no acceptance and no basis would read as unfiled and silently put the split on the count
+    again. So when a stored version of it is withheld that way (its own acceptance, the company's split list as a
+    reader sees it today, today's market date), the write is refused: the steward sets the basis in the same Fix.
+    Never a save time stored as an acceptance."""
+    if not on_file:
+        return
+    from domain.splits import listed_from_row
+    from repositories import split_repo
+
+    splits = [
+        listed_from_row(v.model_dump())
+        for v in split_repo.latest_versions(
+            conn, tenant_id=DATA_TENANT_ID, security_ids=[security_id]
+        )
+    ]
+    today = _today()
+    for row in on_file:
+        scale = ads.count_scale(row, splits, today)
+        if scale.withheld and scale.kind == "basis_unsettled":
+            raise PlatformValueInvalid(
+                "bad_values",
+                BASIS_NEEDED.format(reason=scale.reason or "the count's basis is not settled"),
+            )
 
 
 def _same_ads(cand: Mapping[str, Any], values: Mapping[str, Any]) -> bool:
@@ -630,8 +663,9 @@ def correct(
     keeps that candidate's count and date; else a filing on file that states this count on this date
     (``ingest.shares.shares_publication``: a companyfacts cover row, or the cited filing's own inline cover; cache
     only); else the save itself. Late, never early: a derived count (weighted, net of treasury) counts from the save,
-    and so does a version that changes only the ADS or basis fields of a count and date already on file
-    (``_restates_ads_or_basis``), whatever filing states that count and date.
+    and so does a version that changes only the ADS or basis fields of a count and date already on file, whatever
+    filing states that count and date (``_same_count_versions``). Such a version with no basis, on a count whose
+    basis the reader withholds, is refused (``bad_values``, ``_refuse_lifting_a_basis_withhold``).
     The Admin page calls this action Fix.
     """
     _require_email(by)
