@@ -485,3 +485,65 @@ def test_us_gaap_combined_closing_line_is_never_the_cash():
         today=_TODAY,
     )
     assert facts == [] and reason == "financials-in-exhibit"
+
+
+@pytest.mark.parametrize("dash", ["–", "-", "—"])
+def test_a_dash_inside_a_restricted_label_is_punctuation(dash):
+    """The third review's input: "Cash 10,000 12,345 Restricted cash – cash and cash equivalents 1,400
+    1,500". One dash beside a two-column row is punctuation inside ONE label, so that row is restricted
+    cash and dropped; the "Cash" row is the cash (the second fix-up read 1,500,000)."""
+    f = _run_text(
+        _usd_statements(
+            f"Cash 10,000 12,345 Restricted cash {dash} cash and cash equivalents 1,400 1,500"
+        ),
+        _NO_FACTS,
+    )
+    assert f.cash_usd == 12_345_000.0
+    assert "cash-row-ambiguous" not in f.flags
+
+
+def test_investments_never_attach_to_a_restricted_row():
+    """The same with a following "Marketable securities 3,000 4,000" row: the securities attach to the
+    "Cash" row, never to the restricted row (the second fix-up read 5,500,000)."""
+    f = _run_text(
+        _usd_statements(
+            "Cash 10,000 12,345 Restricted cash – cash and cash equivalents 1,400 1,500 "
+            "Marketable securities 3,000 4,000"
+        ),
+        _NO_FACTS,
+    )
+    assert f.investments_usd == 4_000_000.0
+    assert f.cash_usd == 12_345_000.0 + 4_000_000.0
+
+
+def test_a_dashed_restricted_label_beside_a_plain_cash_row_is_not_ambiguous():
+    """With a plain "Cash and cash equivalents" row present the restricted row is still dropped: the plain row
+    is the cash, not ``cash-row-ambiguous``."""
+    f = _run_text(
+        _usd_statements(
+            "Cash and cash equivalents 10,000 12,345 "
+            "Restricted cash – cash and cash equivalents 1,400 1,500"
+        ),
+        _NO_FACTS,
+    )
+    assert f.cash_usd == 12_345_000.0
+    assert "cash-row-ambiguous" not in f.flags
+
+
+def test_one_dash_before_a_one_column_cash_row_is_ambiguous():
+    """ "Restricted cash — Cash and cash equivalents 12,345" in a one-column table: the dash may be the
+    restricted row's empty cell or punctuation inside one restricted label. It cannot be told apart: no
+    cash, ``cash-row-ambiguous``, the row quoted — never a guess."""
+    text = (
+        "F-3 EXAMPLE INC. CONSOLIDATED BALANCE SHEETS (in thousands of U.S. dollars) December 31, 2025 "
+        "Current assets: Restricted cash — Cash and cash equivalents 12,345 Other receivables 900 "
+        "Total current assets 21,000\n\n[… trimmed …]\n\n"
+        "F-6 EXAMPLE INC. CONSOLIDATED STATEMENTS OF CASH FLOWS (in thousands of U.S. dollars) Year ended "
+        "December 31, 2025 Cash flows from operating activities: Loss for the year ( 2,500 ) "
+        "Net cash used in operating activities ( 2,000 ) Cash flows from investing activities: "
+        "Purchases of equipment ( 90 )"
+    )
+    f = _run_text(text, _NO_FACTS)
+    assert f.cash_usd is None
+    assert "cash-row-ambiguous" in f.flags and "cash-unread" not in f.flags
+    assert "Cash and cash equivalents 12,345" in f.note.split("CASH ROW AMBIGUOUS:")[1]
