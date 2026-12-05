@@ -265,10 +265,10 @@ audit's `--apply`. Flags and exit codes: `--help`.
   matches it as `compare` does (exact count and ADS divisor). LOUD: `DIFFERS` (HIGH), `UNCONFIRMED` (no value, or
   the steward's document is newer) and `NEWER` (no candidate waits). Listed: `CONFIRMED-FLAGGED`,
   `NEWER-IN-QUEUE`. Quiet: `CONFIRMED`. `UNCHECKED` is unaudited. Structural findings are quiet only when confirmed.
-- **`--apply --as <steward>`** (the operator's, after a backup) raises one flag per loud value as that steward, note
-  opening `Audit: [key <hex>]`; no allowance, no Slack message, no value changed (invariant 10). It refuses in the
-  nightly window and during a pass, and skips a value with an open flag, or one kept after an audit flag on its
-  current fact whose key is unchanged.
+- **`--apply --as <steward>`** (the operator's, after a backup) raises one audit finding per loud value as that
+  steward, note opening `Audit: [key <hex>]`; no allowance, no Slack message, no value changed (invariant 10). It
+  refuses in the nightly window and during a pass, and skips, printing why, a value with an open flag or finding,
+  or one kept after a finding on its current fact whose key is unchanged ([VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)).
 
 Both checkouts run as one-off containers of the dev image on the dev network, with the checkout's `backend` mounted
 read-only over `/app`, the dev database URL and the dev appdata volume read-only (the EDGAR cache, refreshed from

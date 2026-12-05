@@ -75,7 +75,10 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
   steward decides the rest, a user only reads. Never a call input. `platform_values/`;
   [PLATFORM_VALUES](PLATFORM_VALUES.md).
 - **Value flag**: a user's report that a platform value is wrong or missing; it tells the steward and never changes
-  the value. `repositories/value_flag_repo.py`; [VALUE_FLAGS](VALUE_FLAGS.md).
+  the value. Not an audit finding. `repositories/value_flag_repo.py`; [VALUE_FLAGS](VALUE_FLAGS.md).
+- **Audit finding**: what the share-count audit's apply raised on a loud value, filed under the steward who ran it
+  (`value_flag.origin = 'audit'`); it waits on its own Admin card and never reads as a user's flag.
+  `platform_values/audit.py`; [VALUE_FLAGS](VALUE_FLAGS.md#audit-findings).
 - **Extractor tiers, located passage, purity**: AUTO (a clean value), FLAG (risks observed, a value or none) and HUMAN
   (located only; purity, the user's own judgment). A passage is an excerpt found by fixed retrieval. The extractor
   locates; a person ratifies. `ingest/edgar/extract.py`; [EXTRACTOR](EXTRACTOR.md#the-three-tiers).
@@ -137,7 +140,7 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
 | operator | the person who runs the deployment | a plain user; `operator_edited`-style identifiers name the user's acts |
 | conviction | signal conviction, Key 1 in `calls/` | `BasketMember.conviction`: a stored weight the call never reads |
 | role | `SignalEvent.role` | `BasketMember.role` (prose), `context_role`, the user's role |
-| flag | a value flag | the extractor's FLAG tier, a candidate's `outcome='flag'`, a data flag |
+| flag | a value flag | the extractor's FLAG tier, a candidate's `outcome='flag'`, a data flag, an audit finding (`value_flag.origin='audit'`) |
 | gate | the call card's advisory gate | the sign-in gate, the n >= 5 gate, the fact-writer gate |
 | watch | `CallCard.watch_members`, the confirmation-only members | a silent link or a meta index card |
 | `DEFAULT_TENANT_ID` | the tests' and seed's id, equal to `DATA_TENANT_ID` | a workspace; demo cards go to `FOUNDING_WORKSPACE_ID` |

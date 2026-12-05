@@ -5,19 +5,21 @@ the steward and never changes the value; only the flagging user and the steward 
 lists and withdraws their own flags; the steward closes them as fixed or kept and can reopen a closed one. Read
 this before you change the flag table, its routes, the Slack message or anything that reads `value_flag`. The
 values themselves are [PLATFORM_VALUES](PLATFORM_VALUES.md). Naming guard: a value flag is not the extractor's
-FLAG tier and not a candidate's `outcome='flag'`.
+FLAG tier, not a candidate's `outcome='flag'` and not an audit finding: the share-count audit's findings share the
+table (`origin = 'audit'`) and nothing else ([Audit findings](#audit-findings)).
 
 ## Code
 
 | Piece | Module |
 |---|---|
-| Raise, withdraw, list; the steward's close, reopen and reads | `platform_values/flags.py` |
+| Raise, withdraw, list; the steward's close, reopen and reads; the audit's raise (`raise_audit_finding`) | `platform_values/flags.py` |
+| The audit's apply (one finding per loud value, the skips and their reasons) | `platform_values/audit.py`, `pipeline/verify_values.py` |
 | Every query of the table | `repositories/value_flag_repo.py` (and the user's read in `platform_values/user_view.py`) |
 | The user's routes | `app/routers/value_flags.py` |
 | The steward's routes | `app/routers/admin_platform_values.py` |
 | The Slack message | `notify/flags.py` |
 | Refusal sentences | `app/errors.py` (`VALUE_FLAG_SENTENCES`, `VALUE_FLAG_STEWARD`, `VALUE_FLAG_NOT_FOUND`) |
-| Screens | user: `frontend/src/workbench/SharedValues.tsx`; steward: `frontend/src/admin/CompanyFacts.tsx`, `SharedFacts.tsx` |
+| Screens | user: `frontend/src/workbench/SharedValues.tsx`; steward: `frontend/src/admin/CompanyFacts.tsx`, `SharedFacts.tsx`, `FlagsFromUsers.tsx` (both origins, each in its own words: `factWords.ts` `ORIGIN_WORDS`) |
 
 ## How it works
 
@@ -28,8 +30,10 @@ optional note. The server records the user and what was current when the flag wa
 (`seen_candidate_id`), or neither. When a value is shown and a newer candidate is pending, the flag targets the
 value shown. Screens say "current when flagged".
 
-**The table** (`value_flag`; migrations 0202, 0210, 0211; user-keyed, in `UNSCOPED_TABLES`):
+**The table** (`value_flag`; migrations 0202, 0210, 0211, 0228; user-keyed, in `UNSCOPED_TABLES`):
 
+- `origin` is `user` (a plain user's flag) or `audit` (an audit finding); no default, so every writer names it (a
+  check admits only the two);
 - one open flag per user and value (a partial unique index);
 - closed once, as `fixed` or `kept` by the steward or `withdrawn` by the user; a trigger refuses any edit of a
   closed row, so a reopen appends a new row;
@@ -37,7 +41,7 @@ value shown. Screens say "current when flagged".
 - `fixed_decision_id` is allowed only on a `fixed` row; the check uses `IS NOT DISTINCT FROM`, because a plain
   `outcome = 'fixed'` is unknown on an open row and would pass;
 - `reopens` links a reopen row to the flag it reopens: at most one per flag (a unique index), and a trigger refuses
-  a reopen of an open or withdrawn flag or one that changes the user, company or value;
+  a reopen of an open or withdrawn flag or one that changes the user, company, value or origin;
 - `reopened_by` holds the steward's email on a reopen row only (a check).
 
 **Raising** (`flags.raise_flag`) runs in the route's one transaction: a per-user-and-value advisory transaction lock
@@ -107,8 +111,8 @@ threads; without the lock, a close could commit a fix linked to a decision undon
 `fixed_decision_id`. The company read marks the decision undone (`fixed_decision_undone`) and the flag can be
 reopened. The user still reads `fixed` until the steward reopens it.
 
-**Reopen** (`flags.reopen`) appends a new open row linked by `reopens`, copying the user, company, value, note and
-what was current from the closed row, and stamps `reopened_by`. The closed row stays in the history, so a reopen
+**Reopen** (`flags.reopen`) appends a new open row linked by `reopens`, copying the user, company, value, origin,
+note and what was current from the closed row, and stamps `reopened_by`. The closed row stays in the history, so a reopen
 and a second close keep both closes. It sends no Slack message and spends none of the user's allowance. It refuses
 an open flag, one already reopened, one the user withdrew, and a value the user has flagged again since.
 
@@ -117,6 +121,33 @@ newest closed first, so an old closed flag stays reachable. Each carries the use
 outcome, the linked decision and whether it can be reopened (`can_reopen`, `reopen_refusal`). The queue lists a
 company with an open flag even when no candidate waits, with the count of open flags only
 ([PLATFORM_VALUES](PLATFORM_VALUES.md)).
+
+## Audit findings
+
+An audit finding is what the share-count audit's apply raised (`python -m pipeline.verify_values audit --apply --as
+<steward>`, [PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md#verifying-an-extractor-change)): one row per loud value,
+`origin = 'audit'`, filed under the steward who ran it, its note opening `Audit: [key <hex>]` and listing what the
+audit found. It is never a user's flag, and nothing user-side reads it.
+
+- **Raising** (`flags.raise_audit_finding`) takes the same lock, duplicate check and state read as a user's raise,
+  spends no allowance and sends no Slack message. The audit skips a value with an open flag from a user or an open
+  finding, and the CLI prints each skipped company and why before its summary.
+- **The user's reads** (`GET /value-flags`, `my_flag`, a withdraw) name `origin = 'user'`, so a finding never shows
+  as anyone's own flag.
+- **The steward's side.** The queue counts findings apart (`open_findings`, section `audit_findings`); a company
+  with only a finding counts in the owed number. Shared facts shows an Audit findings card after User flags (URL
+  prefix `af`); the company page has its own block per value, in its own words: "Raised by the share-count audit,
+  run by <steward>", "Note for the record", "Steward's note" ([ADMIN_FACTS](ADMIN_FACTS.md)). The company read
+  carries `findings` beside `flags`, each paged on its own (`findings_offset`, `findings_limit`). The weekly
+  decisions count closed findings on their own row ([ADMIN](ADMIN.md)).
+- **Close and reopen** use the flag routes. A finding closed as `kept` needs a note (`finding_blank_note`): the next
+  audit shows it and raises that value again only when the value or a finding changes. A reopen keeps the origin and
+  refuses when a newer finding is open on the value (`newer_finding_open`). A closed finding stays in the block's
+  History, gray (WB#2).
+
+**Deploying 0228.** The migration stamps an existing row `audit` only when its note starts with `Audit:` and its
+raiser is a steward; a row where only one holds RAISEs, and a RAISE at boot keeps the backend down. Before the
+deploy, run the read-only pre-check in the migration's header on prod and see 0 rows; decide any row it lists first.
 
 ## Privacy
 
@@ -134,7 +165,8 @@ two workspaces and the steward) in `tests/app/test_admin_platform_values_flags_a
 | `POST /value-flags`, `POST /value-flags/{flag_id}/withdraw` | plain user | `require_user` (`_USER`); the routes refuse the steward (`VALUE_FLAG_STEWARD`) |
 | `GET /value-flags` | anyone signed in (their own flags) | `require_user` |
 | The Flag control on the Shared values block | plain user | the steward sees a link to the company page instead |
-| Close, reopen, the company read's flags | steward | `require_super_admin` (`_STEWARD`) |
+| Close, reopen, the company read's flags and findings | steward | `require_super_admin` (`_STEWARD`) |
+| `pipeline.verify_values audit --apply --as <steward>` (raises findings) | operator, after a backup | the CLI refuses in the nightly window and during a pass |
 
 ## Settings
 

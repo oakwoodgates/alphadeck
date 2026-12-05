@@ -10,9 +10,10 @@ each with the listed split it most likely concerns; `called_off` names the filin
 reading, how many are owed, acknowledged, renamed or offer a rename, and the first three rows (each with `owed`,
 `rename_offer`, `acknowledged`, `renamed`), and `section=master_refresh` pages every conflict and standing rename
 whole), `get_shared_facts` (Admin > Shared facts:
-the queue — optionally narrowed by `section` (`user_flags`, `cash_burn`, `shares_outstanding`) or `flag` (an
-extractor flag slug or `newer-filing`; refused on `user_flags` and `company`) — and `section=company` with `t` for
-the company page, `fact` narrowing it to one value),
+the queue — optionally narrowed by `section` (`user_flags`, `audit_findings`, `cash_burn`,
+`shares_outstanding`) or `flag` (an extractor flag slug or `newer-filing`; refused on `user_flags`,
+`audit_findings` and `company`) — and `section=company` with `t` for
+the company page, its users' flags and its audit findings (`findings`) apart, `fact` narrowing it to one value),
 `get_insider_holds` (Admin > Held insider rows, bucketed as the panel is; `section=one` with `t` reads a ticker's
 rows in full) and `get_admin_onboarding` (Admin > Onboarding, failed names first: `get_onboarding`'s view of the
 whole queue). Each view copies the API's values and its order, cuts a long string with its full length beside it and

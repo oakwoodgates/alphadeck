@@ -152,7 +152,7 @@ and it says what it did not read.
 
 `compare-rotation` refuses a broken argument rule (`prompt_args.check_compare`) before any read, as an
 invalid-params error; `facts-review` does the same for `check_facts` (`section` one of the queue's, `flag` a slug,
-neither beside `t`, no `flag` with `section=user_flags`). `test_server.py` caps each prompt file's size.
+neither beside `t`, no `flag` with `section=user_flags` or `section=audit_findings`). `test_server.py` caps each prompt file's size.
 
 The five steward prompts, their two modes and what they may propose are in [AGENT_STEWARD](AGENT_STEWARD.md) (The steward's reviews).
 

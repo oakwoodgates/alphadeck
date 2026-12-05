@@ -111,7 +111,9 @@ its backend container (`python -m replay.run`, [REPLAY](REPLAY.md); `python -m b
 - **The boot migrates.** The backend's command (`backend/Dockerfile`) runs `db.wait`, `db.migrate`, then
   `pipeline.seed`, then uvicorn. Every backend start applies pending migrations to prod, which writes schema and
   data, so a deploy is not read-only and the backup comes first. `pipeline.seed` writes only when
-  `ALPHADECK_SEED_ON_BOOT` is true: compose defaults it to false and only the dev overlay sets it.
+  `ALPHADECK_SEED_ON_BOOT` is true: compose defaults it to false and only the dev overlay sets it. A migration that
+  RAISEs fails the boot and keeps the backend down; one whose header carries a read-only pre-check needs that
+  check clean on prod before the deploy (0228: [VALUE_FLAGS](VALUE_FLAGS.md#audit-findings), "Deploying 0228").
 - **Provenance.** The `GIT_SHA` build arg becomes `ALPHADECK_IMAGE_SHA`, stamped as `calls.code_sha` on every row a
   container records. `deploy.sh` reads it from `git rev-parse HEAD` and ignores a value in the shell. A forgotten
   sha stamps NULL, which is honest; a wrong one is a false provenance claim. On a mounted backend it is the image's
