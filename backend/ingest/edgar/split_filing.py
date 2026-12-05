@@ -1481,6 +1481,15 @@ def _cued_dates(
 _Cued = tuple[date, int, tuple[int, int], int]
 
 
+def _trading_between(sent: str, date_at: int, next_at: int) -> bool:
+    """Does the trading verb (or a session cue) sit AFTER the date and BEFORE the "next business day" phrase? Then
+    the phrase is what trading points at and the date belongs to the effectiveness clause. A date that is the
+    object of the trading verb ("begin trading ... on October 5, 2026, and cash ... on the following business day")
+    has its verb before it, so it stays the trading date."""
+    seg = sent[date_at:next_at]
+    return _TRADING_WORD.search(seg) is not None or _SESSION_CUE.search(seg) is not None
+
+
 def _next_day_to_legal(
     docs: list[_Doc], legal: list[_Cued], trading: list[_Cued]
 ) -> tuple[list[_Cued], list[_Cued]]:
@@ -1491,7 +1500,7 @@ def _next_day_to_legal(
     for c in trading:
         s, e = c[2]
         nxt = _NEXT_DAY.search(docs[c[1]].match[s:e])
-        if nxt is not None and c[3] - s < nxt.start():
+        if nxt is not None and _trading_between(docs[c[1]].match[s:e], c[3] - s, nxt.start()):
             legal = [*legal, c]
         else:
             keep.append(c)
