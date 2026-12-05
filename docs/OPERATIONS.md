@@ -20,6 +20,7 @@ compose file or a stack script, or add a setting. The procedures live in skills:
 | Settings | `domain/settings.py` |
 | The `/backtest` archive | `scripts/archive_backtest_prod.py` |
 | The health probe | `app/health.py` |
+| The read-only login and its query runner | `scripts/create-readonly-role.sh`, `scripts/prod-sql.sh` |
 
 ## How it works
 
@@ -229,6 +230,21 @@ Every API request opens one database connection for its run; there is no pool. P
 - `/health` is open. With no SEC User-Agent it still answers 200 but reports degraded (`app/health.py`,
   `tests/app/test_health_guard.py`).
 
+### The read-only login
+
+An ad hoc question about stored rows is answered with `scripts/prod-sql.sh "SELECT …"` (`--stack=dev` for dev):
+the one way to read a real database outside pytest. It signs in as `alphadeck_ro` over the Postgres container's
+local socket, never through `DATABASE_URL` or the app's login.
+
+- **The database enforces it.** The role is a member of `pg_read_all_data` and nothing else, so it can read every
+  table and write none; its sessions default to read-only with a 60 s statement timeout. It has no password, so it
+  cannot sign in over the published port.
+- **It stays out of the dumps.** Role membership lives in the cluster, so no snapshot carries it and a refresh or
+  restore is unchanged. A stack on a new volume has no such role until `scripts/create-readonly-role.sh` runs there.
+- **The runner refuses** prod from 22:15 to 23:30 New York time on a weekday (the nightly pass) and any query that
+  names a sign-in table (tokens, sessions, OAuth rows). The second is a courtesy filter, not a boundary.
+- **Results can hold a private workspace.** Never paste them into a PR, a commit or a tracked doc.
+
 ### Safety rules
 
 - Never `docker compose down -v` or `DROP DATABASE alphadeck` against prod (the restore is the one exception), and
@@ -252,6 +268,8 @@ Every API request opens one database connection for its run; there is no pool. P
 |---|---|---|
 | `scripts/deploy.sh`, compose commands on prod, a restore | operator | shell and Docker access on the operator's machine; the script's refusals |
 | The `/admin/status` reads `deploy.sh` makes | a steward's token | `require_super_admin` on the admin router (`app/main.py`) |
+| `scripts/prod-sql.sh` (read-only queries) | operator, or an agent | the `alphadeck_ro` role's privileges in Postgres; the script's refusals |
+| `scripts/create-readonly-role.sh` | operator, or an agent on the operator's explicit go | shell and Docker access |
 | Dev, fork and sig lifecycle | operator, or an agent on the operator's request | the scripts' name guards |
 | `GET /health` | anyone, no sign-in | open route (`app/main.py`) |
 | `/docs`, `/redoc`, `/openapi.json` on any stack | anyone signed in | `require_user` (`app/main.py`) |
