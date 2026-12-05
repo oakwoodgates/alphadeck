@@ -60,7 +60,11 @@ _TABLE_RE = re.compile(r"<(/?)table\b[^>]*>", re.I)
 # (ordinary shares held as ADSs, a subset of the ordinary count), a preferred class, warrants (pre-funded or not), a
 # fully diluted figure, exchangeable units (an Up-C's LP units). Matched on the member's local name, lower-cased.
 _SET_ASIDE = (
-    (("adr", "americandepositary", "depositary"), "an ADR line, a subset of the ordinary shares"),
+    # both spellings: ASX tags ``AmericanDepositorySharesMember``
+    (
+        ("adr", "americandepositary", "depositary", "depository"),
+        "an ADR line, a subset of the ordinary shares",
+    ),
     (("preferred", "preference"), "a preferred class"),
     (("warrant",), "warrants"),
     (("fullydiluted", "diluted"), "a fully diluted figure"),

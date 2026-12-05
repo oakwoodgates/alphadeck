@@ -149,11 +149,12 @@ old. Anything else, and a pinned company, still queues. The applied fact keeps i
 and its note says it was applied as an annual figure. Share counts only: annual cash and burn wait for the
 steward. Tests: `tests/domain/test_platform_values.py`, `tests/platform_values/test_machine.py`.
 
-**Two sources, never the cover alone** (operator 2026-11-30): a 20-F cover's "outstanding" is often its issued count,
-treasury included. The extractor checks the cover against the same filing's statements ([EXTRACTOR](EXTRACTOR.md)
-"The statements check"); a cover with no statement figure behind it (`cover-unconfirmed`) or a later companyfacts
-cover count is offered but never applied. A cover the statements show to be issued offers their outstanding count;
-a gap they do not explain, or cover wording that includes shares not outstanding, offers no value.
+**Two sources, never the cover alone** (operator 2026-11-30): a 20-F cover's "outstanding" is often its issued count.
+The extractor checks it against the same filing's statements ([EXTRACTOR](EXTRACTOR.md) "The statements check"); an
+unconfirmed cover (`cover-unconfirmed`), a rounded match (`statements-agree-rounded`) or a later companyfacts count is
+offered, never applied. Statements showing the cover is issued offer their outstanding count; an unexplained gap, own
+shares held (`own-shares-held`) or inclusive wording offers no value. The audit's dry run rechecks stored annual
+covers (`audit.recheck_annual_cover`): findings only.
 
 **The age limit** (operator default 2026-11-30): a share count more than
 `ExtractorConfig.shares_max_age_days` (548, about 18 months) old is never offered (the extractor's
