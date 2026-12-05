@@ -53,6 +53,7 @@ import {
   rangeTrackInfo,
   ratifiedWords,
   roleTag,
+  shareCountAgeLine,
   sourceLabel,
   sparkMarkers,
   stateWords,
@@ -1123,6 +1124,8 @@ export function FundamentalsSection({ d }: { d: TickerLookupOut }) {
   const values = d.shared_values ?? null;
   if (!scored && !values) return null;
 
+  // how old the count behind the market cap is, when it is old: one quiet line (WB#3)
+  const shareAge = shareCountAgeLine(values?.shares.value?.valid_from, d.asof);
   const isLive = !isPastAsof(d.asof, currentNight);
   const sharedNotes: string[] = [];
   if (isLive && values) {
@@ -1222,6 +1225,11 @@ export function FundamentalsSection({ d }: { d: TickerLookupOut }) {
                 </div>
               ))}
             </dl>
+          )}
+          {shareAge && (
+            <div className="np-pace" data-testid="tl-share-age">
+              {shareAge}
+            </div>
           )}
           {scored && (scored.market_cap.provenance?.length ?? 0) > 0 && (
             <ProvenanceSources sources={scored.market_cap.provenance ?? []} label="Market cap provenance" />

@@ -225,7 +225,7 @@ def _cover_classes(text: str) -> list[class_economics.ShareClass] | None:
     return [class_economics.ShareClass(f"Class {k}", v, letter=k) for k, v in by_class.items()]
 
 
-# THE CLASS-ECONOMICS FLAGS (steward W1, 2026-11-30; docs/PLATFORM_VALUES.md "Which share classes count"). Each names
+# THE CLASS-ECONOMICS FLAGS (steward W1, 2026-11-30; docs/SHARE_CLASSES.md). Each names
 # one observed condition of a multi-class share count:
 CLASS_ECONOMICS_UNREAD = (
     "class-economics-unread"  # a class whose share of earnings the filing's words do not state

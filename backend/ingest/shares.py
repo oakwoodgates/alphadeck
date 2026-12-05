@@ -178,7 +178,8 @@ def cited_text_publication(
     ambiguous sentence or a sum of printed counts matches nothing: the save time stands (late, never early). The
     citation, the listing and the acceptance follow ``cited_publication``: the company's own filing (its CIK, when
     known), listed in its cached submissions index with a filing date the cover is not dated after, accepted at the
-    trusted listed time or the cached header (``resolve_listed_filing``), else the END of the filing date in ET."""
+    trusted listed time or the cached header (``resolve_listed_filing``), else the END of the filing date in ET.
+    """
     from domain.config import DEFAULT_EXTRACTOR_CONFIG  # local: as ``cited_publication``'s imports
     from ingest.edgar import annual_shares as ann
     from ingest.edgar import cover_dates

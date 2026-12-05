@@ -217,6 +217,30 @@ def test_class_sum_stale_carried_otc_shape_and_single_source():
     assert [f.check for f in got] == ["single-source-auto"] and not single.loud
 
 
+def test_a_source_link_to_another_filing_than_the_publication_is_listed_never_loud():
+    """S41: VTGN cites its 10-Q (0001628280-26-007718) while the count and its ``filing_accession`` are the 10-K's
+    (0001628280-26-043271). ALP and ZENA cite an original 20-F and are dated by the 20-F/A, legitimately: an INFO
+    finding, so never LOUD and never a flag."""
+    ref = "https://www.sec.gov/Archives/edgar/data/1411685/000162828026007718/vtgn-20251231.htm"
+    row = _row(41_032_453, source="10-q-cover", source_ref=ref)
+    row.filing_accession = "0001628280-26-043271"
+    got = _checks(row)
+    f = got[au.SOURCE_REF_OTHER_FILING]
+    assert f.severity == au.INFO
+    assert "0001628280-26-007718" in f.detail and "0001628280-26-043271" in f.detail
+    row.findings = list(got.values())
+    assert not row.loud and au.SOURCE_REF_OTHER_FILING not in row.note()
+    # the same filing, no stored filing, or a link that names no filing: nothing
+    for acc, link in (
+        ("0001628280-26-007718", ref),
+        (None, ref),
+        ("0001628280-26-043271", "a free-text reference"),
+    ):
+        other = _row(1, source="10-q-cover", source_ref=link)
+        other.filing_accession = acc
+        assert au.SOURCE_REF_OTHER_FILING not in _checks(other)
+
+
 # --- on the database ---------------------------------------------------------------------------------------------
 
 

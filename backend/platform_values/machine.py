@@ -40,9 +40,10 @@ releases (the release stamps again). Before V2 the route checked "on file?" befo
 so two clicks at once could both append; under the lock the second re-reads and writes nothing. A fault rolls the
 whole transaction back (neither type is half-written) and re-raises.
 
-Caller: background extraction only (``platform_values.extraction.run_extraction``, which the nightly leg, onboarding
-and the ``pipeline.extract_values`` backfill run), with ``Settings.ingest_lock_request_wait_s``, so one busy company
-cannot spend a run's budget. No route calls it directly.
+Caller: one per-company step, ``platform_values.extraction.extract_one``: background extraction (``run_extraction``,
+which the nightly leg, onboarding and the ``pipeline.extract_values`` backfill run) and the steward's Extract now
+(``app/routers/admin_platform_values.py``), with ``Settings.ingest_lock_request_wait_s``, so one busy company cannot
+spend a run's budget. No route calls it directly.
 """
 
 from __future__ import annotations

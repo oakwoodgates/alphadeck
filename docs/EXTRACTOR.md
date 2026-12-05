@@ -77,24 +77,24 @@ anchors a person to a wrong number.
 ## Shares on the periodic path
 
 - **AUTO** needs one distinct `dei:EntityCommonStockSharesOutstanding` value on the latest cover date, dated on or
-  after the period of report (`reportDate`). Why not the filing date: a 10-Q cover is dated between the period end
-  and the filing date, so that comparison made AUTO unreachable.
+  after the period of report (`reportDate`), never the filing date (a 10-Q cover is dated before it), from the cited
+  filing's row; another filing's is FLAG, `cover-row-other-filing`.
 - **`dual-class`**: more than one value on that date, or two or more per-class counts on the cover (companyfacts
   drops the class dimension). Each class is weighted by the filing's own words
-  ([PLATFORM_VALUES](PLATFORM_VALUES.md) "Which share classes count"); fewer than two classes read: no value.
+  ([SHARE_CLASSES](SHARE_CLASSES.md)); fewer than two classes read: no value. Classes read from the cover text take
+  their printed date, else the period end and `count-undated`.
 - **`stale-cover`**: one count older than the period; offered, dated by its own as-of date.
-- **`no-companyfacts`**: nothing observed; located only.
+- **`no-companyfacts`**: located only.
 - **`cover-after-filing`** (`screen_cover_rows`): a cover count dated after its own filing is refused (a count is
   never public before its filing) and named in the note, beside the condition flag on any tier. The bound is the
-  filing date (companyfacts carries no acceptance time); the annual reader applies it too
-  (`tests/ingest/test_cover_dates.py`). `pipeline.repair_shares_cover_dates` re-dates stored versions (the
-  `data-repair` skill).
+  filing date; the annual reader applies it too (`tests/ingest/test_cover_dates.py`). `pipeline.repair_shares_cover_dates` re-dates stored versions
+  (`data-repair` skill).
 - **The printed cover date** (`_printed_date`): a count whose printed "as of" date differs from its tag's is dated
-  by the print, FLAG, `cover-date-disagrees` (JETMF, PIII).
+  by the print, FLAG, `cover-date-disagrees`.
 - **The filing's own cover** (`_inline_shares`, `ingest/edgar/inline_xbrl.py`): companyfacts also misses combined
   filings for months, so a FLAG count is re-read from the raw document already fetched; AUTO when the EPS share base
   confirms it ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md)). Counted: the cover facts at their latest instant,
-  scaled, undimensioned or per `StatementClassOfStockAxis` member; never another registrant's (`dei:LegalEntityAxis`),
+  scaled, undimensioned or per class-axis member (us-gaap or IFRS; zero dropped); never another registrant's (`dei:LegalEntityAxis`),
   an ADR line, a preferred class, warrants or exchangeable units, and a count equal to the others' sum is their total.
   Two or more classes: the weighted count, dated by the cover, `dual-class`; one count newer than companyfacts':
   `companyfacts-behind`; the passage is the printed counts.
