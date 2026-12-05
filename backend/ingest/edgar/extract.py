@@ -225,7 +225,7 @@ def _cover_classes(text: str) -> list[class_economics.ShareClass] | None:
     return [class_economics.ShareClass(f"Class {k}", v, letter=k) for k, v in by_class.items()]
 
 
-# THE CLASS-ECONOMICS FLAGS (steward W1, 2026-11-30; docs/PLATFORM_VALUES.md "Which share classes count"). Each names
+# THE CLASS-ECONOMICS FLAGS (steward W1, 2026-11-30; docs/SHARE_CLASSES.md). Each names
 # one observed condition of a multi-class share count:
 CLASS_ECONOMICS_UNREAD = (
     "class-economics-unread"  # a class whose share of earnings the filing's words do not state
@@ -381,7 +381,7 @@ def _shares(
     rows, refused = screen_cover_rows(
         _rows(facts, "dei", "EntityCommonStockSharesOutstanding", "shares")
     )
-    fact = _shares_candidate(rows, tenq_text, ref, period_end, terms)
+    fact = _shares_candidate(rows, tenq_text, ref, period_end, terms, filed=filed)
     if raw is not None and fact.tier is Tier.FLAG:
         fact = _inline_shares(fact, rows, raw, tenq_text, ref, period_end, filed, cfg, terms)
     if raw is not None:
@@ -443,12 +443,51 @@ def _printed_date(fact: ExtractedFact, raw: str, ref: str, filed: date | None) -
     )
 
 
+def _cited_accession(ref: str) -> str | None:
+    """The accession an EDGAR archive document URL names (``ingest.shares.cited_filing``), else None."""
+    from ingest.shares import cited_filing  # local: ingest.shares reads this module lazily too
+
+    cited = cited_filing(ref)
+    return cited[1] if cited is not None else None
+
+
+def _cover_text_date(text: str, filed: date | None) -> date | None:
+    """The one date the cover sentences holding the printed class counts state (``cover_dates.date_of_count``, LEU's
+    "As of November 1, 2026"), or None: no filing date to bound it, a count with no printed date of its own, two
+    classes at two dates, or a date after the filing. ``text`` is the cleaned 10-Q; the cover is read up to "Part I",
+    as ``_cover_classes`` reads it."""
+    if filed is None:
+        return None
+    cut = text.lower().find("part i")
+    cover = text[: cut if cut > 0 else 16000]
+    shown: dict[str, str] = {}
+    for m in _COVER_CLASS_RE.finditer(cover):
+        shown.setdefault(m.group(2).upper(), m.group(1))
+    days = set()
+    for count in shown.values():
+        d = cover_dates.date_of_count(cover, count, filed)
+        if d is None or d.how != "printed":
+            return None
+        days.add(d.day)
+    if len(days) != 1:
+        return None
+    (day,) = days
+    return None if day > filed else day
+
+
+# A companyfacts cover row from another filing than the one the candidate cites (GFUZ, VTGN: a count from one filing
+# under another filing's link)
+COVER_ROW_OTHER_FILING = "cover-row-other-filing"
+
+
 def _shares_candidate(
     rows: list[dict],
     tenq_text: str,
     ref: str,
     period_end: date,
     terms: ClassTerms | None = None,
+    *,
+    filed: date | None = None,
 ) -> ExtractedFact:
     latest_end = max(r["end"] for r in rows) if rows else None
     vals = sorted({float(r["val"]) for r in rows if r["end"] == latest_end}) if rows else []
@@ -456,11 +495,37 @@ def _shares_candidate(
     # approvable AND inspectable; the UI keeps it collapsed for AUTO, never a black-box value)
     passage = _locate(tenq_text, ref, "cover", ["shares of Class", "Class A", "outstanding"])
     located = [p for p in [passage] if p]
+    # S41: the newest row must come from the cited filing. A row of another filing (a count from one filing under
+    # another's link) is offered as a FLAG naming both; a citation that names no archive document is not checked.
+    cited = _cited_accession(ref)
+    newest_accns = sorted({str(r.get("accn")) for r in rows if r["end"] == latest_end})
+    other_filing = cited is not None and bool(newest_accns) and cited not in newest_accns
     # AUTO only when the cover concept is single-class AND current. ``period_end`` is the filing's
     # PERIOD OF REPORT: a 10-Q cover is dated "as of the latest practicable date" — AFTER the period
     # end, BEFORE the filing date — so a current cover always passes this gate. (Comparing against the
     # FILING date instead made AUTO unreachable on live data: every single-class name fell through and
     # wore the old catch-all "dual-class" flag. MU: cover 06-17 vs filed 06-25 vs period 05-28.)
+    if (
+        latest_end is not None
+        and len(vals) == 1
+        and date.fromisoformat(latest_end) >= period_end
+        and other_filing
+    ):
+        return ExtractedFact(
+            fact_type="shares_outstanding",
+            tier=Tier.FLAG,
+            value=vals[0],
+            source="10-q-cover",
+            source_ref=ref,
+            event_date=date.fromisoformat(latest_end),
+            flags=[COVER_ROW_OTHER_FILING],
+            located_passages=located,
+            note=(
+                f"Cover-page shares outstanding as of {latest_end} (single class), from companyfacts' row of filing "
+                f"{', '.join(newest_accns)}, not the cited filing {cited}: confirm the count against the cited "
+                "filing's cover."
+            ),
+        )
     if latest_end is not None and len(vals) == 1 and date.fromisoformat(latest_end) >= period_end:
         return ExtractedFact(
             fact_type="shares_outstanding",
@@ -484,6 +549,7 @@ def _shares_candidate(
         # with dimension members that companyfacts DROPS — so "no dei rows + a class-rich cover" is the
         # common dual-class shape: LEU/SMR in the golden seed.) Each class counts as the filing's words say
         # (``class_economics.weigh``); a class they do not decide leaves the candidate without a value.
+        on = date.fromisoformat(latest_end) if latest_end else period_end
         if classes is None:
             value, flags = None, ["dual-class"]
             note = (
@@ -495,13 +561,25 @@ def _shares_candidate(
             value, flags = w.figure, ["dual-class", *_economics_flags(w)]
             note = f"{class_economics.describe(w)}{said} Confirm against the located cover."
             located = [*located, *said_passages]
+            # S41: the printed classes are dated by their own cover sentence, never by companyfacts' newest row
+            # (LEU's Q3 10-Q: its 2026-11-01 classes were dated 2022-03-01, an undimensioned row of another filing)
+            printed = _cover_text_date(tenq_text, filed)
+            if printed is not None:
+                on = printed
+            else:
+                on = period_end
+                flags.append(cover_dates.COUNT_UNDATED)
+                note += (
+                    f" The cover prints no single date of its own beside the class counts: dated at the period end "
+                    f"{period_end.isoformat()}; confirm the date against the located cover."
+                )
         return ExtractedFact(
             fact_type="shares_outstanding",
             tier=Tier.FLAG,
             value=value,
             source="10-q-cover",
             source_ref=ref,
-            event_date=date.fromisoformat(latest_end) if latest_end else period_end,
+            event_date=on,
             flags=flags,
             located_passages=located,
             note=note,

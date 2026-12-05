@@ -129,6 +129,21 @@ export function capTitle(cap: LookupCap): string {
   return parts.join(" · ");
 }
 
+/** A share count dated more than this many days before the as-of gets its age line (about six months). */
+export const SHARE_COUNT_OLD_DAYS = 183;
+
+/** How old the shared share count is, when it is old: "Share count as of 2026-03-31 (251 days old)", else null.
+ *  Context, not an alarm (WB#3): the count's own date and the as-of, nothing about who holds the company. */
+export function shareCountAgeLine(validFrom: string | null | undefined, asof: string): string | null {
+  if (!validFrom) return null;
+  const from = Date.parse(`${validFrom.slice(0, 10)}T00:00:00Z`);
+  const to = Date.parse(`${asof.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(from) || Number.isNaN(to)) return null;
+  const days = Math.round((to - from) / 86_400_000);
+  if (days <= SHARE_COUNT_OLD_DAYS) return null;
+  return `Share count as of ${validFrom.slice(0, 10)} (${plural(days, "day", "days")} old)`;
+}
+
 // --- the cards ---------------------------------------------------------------------------------------------------
 
 /** The operator's weight, display only ("weight 3 of 5"; two different weights on one card read both). */

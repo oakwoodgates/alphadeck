@@ -256,3 +256,28 @@ def test_units_are_read_by_id_and_each_fact_carries_its_unit():
         "</xbrli:measure></xbrli:unitDenominator></xbrli:divide></xbrli:unit>"
     )
     assert ix.read_units(divide) == {"usdPerShare": "iso4217:USD/xbrli:shares"}
+
+
+# --- S40: the IFRS class axis (``ifrs-full:ClassesOfShareCapitalAxis``) -------------------------------------------
+_SLMT = _FX.parent / "share_provenance" / "SLMT-20f.htm"
+
+
+def test_slmt_reads_its_ifrs_class_axis_and_drops_the_zero_count_class():
+    """SLMT's 20-F tags its cover on the IFRS class axis: 0 Class A and 81,994,765 Class B at 2025-12-31. The zero
+    class is dropped, so the cover's figure is Class B's count."""
+    cover = ix.read_cover(_SLMT.read_text(encoding="utf-8"))
+    assert cover is not None
+    assert cover.asof == date(2025, 12, 31)
+    assert _counts(cover) == {"brer:ClassBOrdinarySharMember": 81_994_765}
+    assert cover.figure == 81_994_765 and not cover.multi_class and cover.set_aside == ()
+
+
+def test_every_10q_cover_fixture_reads_as_it_did_on_the_us_gaap_axis_alone(monkeypatch):
+    """Widening the class axes changes no 10-Q cover: each inline fixture reads the same with the us-gaap axis
+    alone."""
+    docs = sorted(_FX.glob("*-10q.htm"))
+    assert docs
+    widened = {d.name: ix.read_cover(d.read_text(encoding="utf-8")) for d in docs}
+    monkeypatch.setattr(ix, "_CLASS_AXES", frozenset({"StatementClassOfStockAxis"}))
+    for d in docs:
+        assert ix.read_cover(d.read_text(encoding="utf-8")) == widened[d.name], d.name

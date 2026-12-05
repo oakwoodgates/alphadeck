@@ -1,10 +1,10 @@
 """Which share classes count toward a company's share count, and at what weight: read from the filing's own words.
 
-THE RULE (operator 2026-11-30, "it's all about market cap and float"; ``docs/PLATFORM_VALUES.md``, "Which share classes
-count"): a company's share count is the classes that share in the listed company's earnings. Up-C voting stock paired
-with partnership units, and voting-only stock, never count; a class with a fraction of the economics counts at that
-fraction (SES S.A.'s B-share, 40%); a class convertible at a ratio counts as converted (a Canadian multiple voting
-share, x100). The filing's own words are the evidence, so a weight is never assumed:
+THE RULE (operator 2026-11-30, "it's all about market cap and float"; ``docs/SHARE_CLASSES.md``): a company's share
+count is the classes that share in the listed company's earnings. Up-C voting stock paired with partnership units,
+and voting-only stock, never count; a class with a fraction of the economics counts at that fraction (SES S.A.'s
+B-share, 40%); a class convertible at a ratio counts as converted (a Canadian multiple voting share, x100). The
+filing's own words are the evidence, so a weight is never assumed:
 
 - **0**: the sentence names the class and says it has no economic rights, is not a participating security, does not
   share in earnings, dividends or distributions, or is vote-only (SPIR: "Class B common stock has no economic rights"),

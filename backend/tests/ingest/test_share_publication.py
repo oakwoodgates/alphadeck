@@ -11,10 +11,21 @@ companyfacts still ends at the Q2 row; ENHA's cover tags two classes; KNSA's a t
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
+
+import pytest
 
 from ingest.edgar.acceptance import filing_date_bound
-from ingest.shares import cited_filing, cited_publication, count_publication, shares_publication
+from ingest.shares import (
+    BASIS_CITED_TEXT,
+    cited_filing,
+    cited_publication,
+    cited_text_publication,
+    count_publication,
+    publication_bases,
+    shares_publication,
+)
+from tests import share_provenance_cache as pv
 from tests import share_publication_cache as fx
 
 CEG = fx.FILINGS["CEG"]
@@ -116,3 +127,65 @@ def test_a_cover_dated_after_its_listed_filing_date_dates_nothing(tmp_path):
     path.write_text(json.dumps(subs), encoding="utf-8")
     shares, as_of = fx.CEG_Q3
     assert cited_publication(cache, CEG.cik, CEG.url, shares, as_of) == (None, None)
+
+
+# --- S40: the third basis, the cited annual filing's own printed cover (``cited_text_publication``) ---------------
+#
+# Real covers (``tests/share_provenance_cache.py``): BTQ, BMM and AEC's 40-Fs carry no inline XBRL, DRUG's cover context
+# is undefined, TAC prints "At Dec. 31, 2025"; none has a companyfacts cover row for its count. Each prints the stored
+# count beside its date, so the cited filing dates it at SEC's listed acceptance.
+
+
+@pytest.mark.parametrize("ticker", ["BTQ", "BMM", "AEC", "DRUG", "TAC", "SLMT"])
+def test_a_printed_and_dated_annual_cover_count_is_dated_at_its_listed_acceptance(tmp_path, ticker):
+    c = pv.COVERS[ticker]
+    cache = pv.build(tmp_path, ticker)
+    assert cited_text_publication(cache, c.cik, c.url, c.shares, c.as_of) == (
+        c.accession,
+        c.accepted_at,
+    )
+    assert shares_publication(cache, c.cik, c.shares, c.as_of, cited=c.url) == (
+        c.accession,
+        c.accepted_at,
+    )
+    assert BASIS_CITED_TEXT in {
+        b for _, _, b in publication_bases(cache, c.cik, c.shares, c.as_of, c.url)
+    }
+
+
+def test_the_listed_acceptance_is_the_rolled_evening_or_the_same_day():
+    """BTQ was accepted at 21:49 ET the business day before its filing date (EDGAR's roll); AEC at 17:29 ET on it."""
+    assert pv.COVERS["BTQ"].accepted_at == datetime(2026, 3, 31, 1, 49, 21, tzinfo=timezone.utc)
+    assert pv.COVERS["AEC"].accepted_at == datetime(2026, 3, 31, 21, 29, 46, tzinfo=timezone.utc)
+
+
+def test_another_count_or_another_date_on_a_printed_cover_dates_nothing(tmp_path):
+    c = pv.COVERS["BMM"]
+    cache = pv.build(tmp_path, "BMM")
+    assert cited_text_publication(cache, c.cik, c.url, c.shares + 1, c.as_of) == (None, None)
+    assert cited_text_publication(cache, c.cik, c.url, c.shares, date(2026, 3, 31)) == (None, None)
+
+
+def test_an_undated_cover_count_dates_nothing(tmp_path):
+    """LAES prints its counts with no date of their own: late, never early (the save time stands)."""
+    c = pv.COVERS["LAES"]
+    cache = pv.build(tmp_path, "LAES")
+    from ingest.edgar import annual_shares as ann
+    from ingest.edgar import cover_dates
+
+    text = c.fixture.read_text(encoding="utf-8")
+    m = ann._COVER_INSTRUCTION_RE.search(text) or ann._COVER_INSTRUCTION_ALT_RE.search(text)
+    dating = cover_dates.date_cover(text[m.end() : m.end() + 900], date(2026, 3, 31))
+    assert dating.readings == () and dating.undated  # the premise: printed, never dated
+    for count in dating.undated:
+        assert cited_text_publication(cache, c.cik, c.url, count.value, c.as_of) == (None, None)
+
+
+def test_another_companys_or_an_unlisted_filing_dates_nothing(tmp_path):
+    c = pv.COVERS["AEC"]
+    cache = pv.build(tmp_path / "a", "AEC")
+    assert cited_text_publication(cache, 1821866, c.url, c.shares, c.as_of) == (None, None)
+    unlisted = pv.build(tmp_path / "b", "AEC", listed=False)
+    assert cited_text_publication(unlisted, c.cik, c.url, c.shares, c.as_of) == (None, None)
+    assert shares_publication(unlisted, c.cik, c.shares, c.as_of, cited=c.url) == (None, None)
+    assert cited_text_publication(None, c.cik, c.url, c.shares, c.as_of) == (None, None)

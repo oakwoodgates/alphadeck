@@ -1058,3 +1058,41 @@ def test_an_applied_value_carries_the_0229_fields(db):
     _record(db, sid, ExtractionResult(facts=[fact]))
     (row,) = _facts(db, "fact_shares_outstanding", sid)
     assert row["count_basis_date"] == date(2026, 7, 6) and row["ads_ratio_read_on"] is None
+
+
+# --- S40: a 40-F's own printed cover dates the applied count -----------------------------------------------------
+
+
+def test_an_applied_40f_count_stores_its_filing_and_listed_acceptance(db, tmp_path):
+    """BMM's 40-F carries no inline XBRL and its count has no companyfacts row: before S40 the applied count stored
+    no filing and counted from its save. Its own cover prints 80,867,521 as of December 31, 2025, so the filing and
+    SEC's listed acceptance are stored (``ingest.shares.cited_text_publication``)."""
+    from tests import share_provenance_cache as pv
+
+    c = pv.COVERS["BMM"]
+    cache = pv.build(tmp_path, "BMM")
+    today = date(2026, 5, 1)
+    (fact,) = extract_annual_shares(
+        None,
+        c.fixture.read_text(encoding="utf-8"),
+        annual_ref=c.url,
+        annual_form="40-F",
+        report_date=date(2025, 12, 31),
+        today=today,
+        filed=date(2026, 4, 24),
+    )
+    assert (fact.value, fact.event_date) == (c.shares, c.as_of)
+    assert (
+        "cover-unconfirmed" in fact.flags
+    )  # cover text alone: as if its statements agreed (see above)
+    flags = [f if f != "cover-unconfirmed" else "statements-agree" for f in fact.flags]
+    fact = fact.model_copy(update={"flags": flags})
+    sid = _company(db, "BMMA")
+    out = _record(db, sid, ExtractionResult(facts=[fact]), today=today, cache_dir=cache)
+    assert out["shares_outstanding"].applied
+    (row,) = _facts(db, "fact_shares_outstanding", sid)
+    assert (row["source_ref"], row["filing_accession"], row["filing_accepted"]) == (
+        c.url,
+        c.accession,
+        c.accepted_at,
+    )
