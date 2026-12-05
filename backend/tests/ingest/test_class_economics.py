@@ -386,6 +386,9 @@ BIG_C = ce.ShareClass("Class C", 102_689_992, letter="C")
         "Subject to our second amended and restated memorandum and articles of association, shareholder(s) of Class "
         "C Ordinary Share shall not (a) receive the right to any dividend paid by the Company; and (b) receive the "
         "right to any distribution of the surplus assets of the Company on its liquidation.",
+        # a second negative on the liquidation right
+        "Holders of class C common stock are not entitled to dividends and are not entitled to any distribution "
+        "upon liquidation.",
     ],
 )
 def test_no_dividend_and_no_liquidation_share_in_one_sentence_is_zero(sentence):
@@ -405,6 +408,13 @@ def test_no_dividend_and_no_liquidation_share_in_one_sentence_is_zero(sentence):
         "Class A common stock in the distribution of assets upon liquidation.",
         "Holders of Class B common stock are not entitled to receive dividends but are entitled to share ratably in "
         "liquidation.",
+        # a grant after the liquidation words (the second review): the liquidation right is not inside the denial
+        "Holders of Class B common stock are not entitled to receive dividends; upon liquidation, holders of Class B "
+        "common stock receive the same per share amount as holders of Class A common stock.",
+        "The Class B common stock shall not receive any dividends, and upon any liquidation, dissolution or winding "
+        "up the holders of Class B and Class A common stock receive identical distributions per share.",
+        "The Class B common stock is not entitled to dividends, and in a liquidation the Class B common stock "
+        "participates with the Class A common stock on a share-for-share basis.",
     ],
 )
 def test_a_dividend_denial_without_liquidation_is_never_zero(sentence):
