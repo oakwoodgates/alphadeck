@@ -625,7 +625,7 @@ def _own_shares(check: CrossCheck, counts: StatementCounts) -> CrossCheck:
             check.outcome == "agree"
             and p.outstanding is not None
             and p.outstanding.key in keys
-            and not _net_shown(p.outstanding.value, held, proof)
+            and not _net_shown(p.outstanding.value, proof)
         ):
             # ELVR's 20-F for June 2025: its one cover count 11,543,296,014 is the ordinary-shares outstanding tag,
             # with 250,000,000 treasury shares tagged on the same member and no issued count; its own table sums the
@@ -638,7 +638,7 @@ def _own_shares(check: CrossCheck, counts: StatementCounts) -> CrossCheck:
         check.outcome == "agree"
         and loose
         and any(p.cover.key for p in check.pairs)
-        and not _held_outside(check, counts, loose)
+        and not _held_outside(check, counts)
     ):
         # held shares tagged with no class beside a lettered cover: which class holds them is not said, and the
         # agreeing class figures may include them (PR #769 review). TIGR's filing shows each class's issued count equal
@@ -653,39 +653,33 @@ def _own_shares(check: CrossCheck, counts: StatementCounts) -> CrossCheck:
     return check
 
 
-def _net_shown(
-    out: float, held: Sequence[StatementCount], issued: Sequence[StatementCount]
-) -> bool:
-    """Whether an issued count printed beside an agreeing outstanding figure shows it is net of the held shares: the
-    issued count equals the outstanding figure plus one held count, or plus all of them (each distinct count once:
-    XP tags the same 88,650 under two concepts), at the issued count's printed precision."""
-    distinct = {(h.key, h.value) for h in held}
-    adds = {h.value for h in held} | {sum(v for _, v in distinct)}
-    return any(same_at_precision(out + v, s) for s in issued for v in adds)
+def _net_shown(out: float, issued: Sequence[StatementCount]) -> bool:
+    """Whether an issued count printed beside an agreeing outstanding figure shows it is a net count: the issued count
+    is above it, beyond the issued count's printed precision (CPA's balance sheet: Class A 34,229,801 issued, 30,200,428
+    outstanding, its 3,919,559 treasury shares tagged with no class). The difference need not equal the held count (a
+    company may hold shares in more than one place); an issued count equal to the outstanding one, or too coarse to
+    tell them apart, shows nothing."""
+    return any(s.value > out and not same_at_precision(out, s) for s in issued)
 
 
-def _held_outside(
-    check: CrossCheck, counts: StatementCounts, held: Sequence[StatementCount]
-) -> bool:
+def _held_outside(check: CrossCheck, counts: StatementCounts) -> bool:
     """Whether the statements show that held shares tagged with no class sit outside a lettered cover's agreeing
-    figures: every class's issued count equals its outstanding count (TIGR's balance sheet: the held shares are in
-    neither), or the issued total is the outstanding total plus the held shares (``_net_shown``). With no issued count
-    for some class, nothing shows it."""
+    figures: every class has an issued count, and each equals its outstanding count (TIGR's balance sheet: the held
+    shares are in neither) or is above it (``_net_shown``: the filer prints a net count). With no issued count for some
+    class, nothing shows it."""
     if check.total is not None:
         iss = counts.issued.get("")
-        if iss is None:
+        return iss is not None and (
+            iss.value == check.total.value or _net_shown(check.total.value, [iss])
+        )
+    for p in check.pairs:
+        if p.outstanding is None or p.issued is None:
             return False
-        return iss.value == check.total.value or _net_shown(check.total.value, held, [iss])
-    outs = [p.outstanding for p in check.pairs]
-    isses = [p.issued for p in check.pairs]
-    if any(o is None for o in outs) or any(i is None for i in isses):
-        return False
-    if all(o.value == i.value for o, i in zip(outs, isses, strict=True)):  # type: ignore[union-attr]
-        return True
-    total = sum(o.value for o in outs)  # type: ignore[union-attr]
-    distinct = {(h.key, h.value) for h in held}
-    adds = {h.value for h in held} | {sum(v for _, v in distinct)}
-    return any(total + v == sum(i.value for i in isses) for v in adds)  # type: ignore[union-attr]
+        if p.issued.value != p.outstanding.value and not _net_shown(
+            p.outstanding.value, [p.issued]
+        ):
+            return False
+    return True
 
 
 def _held_keys(p: Pair) -> set[str]:

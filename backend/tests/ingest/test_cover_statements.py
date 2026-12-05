@@ -844,18 +844,20 @@ _AB = (cs.CoverClass("A", "Class A", 90_000_000), cs.CoverClass("B", "Class B", 
 _WITHHELD = (cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD)
 
 
+_EQUAL_ISSUED = {"A": 90_000_000, "B": 10_000_000}
+
+
 @pytest.mark.parametrize(
     "cover,iss",
     [
-        (
-            _ONE,
-            None,
-        ),  # the reviewer's shape: one count = A 90M + B 10M, 5M treasury on A, no issued count
-        (_ONE, {"A": 97_000_000, "B": 10_000_000}),  # an issued count that does not show the net
+        # the reviewer's shape: one count = A 90M + B 10M, 5M treasury on A, no issued count
+        (_ONE, None),
         (_AB, None),  # the same held count beside a lettered cover
-        (_AB, {"A": 97_000_000, "B": 10_000_000}),
+        # the outstanding tag is the issued count itself (MOLN's shape, on a class)
+        (_ONE, _EQUAL_ISSUED),
+        (_AB, _EQUAL_ISSUED),
     ],
-    ids=["summed-no-issued", "summed-issued-off", "lettered-no-issued", "lettered-issued-off"],
+    ids=["summed-no-issued", "lettered-no-issued", "summed-issued-equal", "lettered-issued-equal"],
 )
 def test_held_shares_on_a_class_inside_the_cover_withhold_the_agreement(cover, iss):
     """Treasury tagged on Class A, a class the cover's count is made of: the agreeing outstanding figure may include
@@ -866,17 +868,19 @@ def test_held_shares_on_a_class_inside_the_cover_withhold_the_agreement(cover, i
     verdict = cs.decide(check, ())
     assert check.outcome == "unconfirmed"
     assert verdict.flags == _WITHHELD and verdict.offer is None
-    assert "5,000,000" in verdict.note and "95,000,000" not in verdict.note
+    assert "5,000,000" in verdict.note and "85,000,000" not in verdict.note
     assert any("5,000,000" in p.excerpt for p in verdict.passages)
 
 
 @pytest.mark.parametrize("cover", [_ONE, _AB], ids=["summed", "lettered"])
-def test_an_issued_count_that_shows_the_net_keeps_the_agreement(cover):
-    """Issued A 95M is outstanding A 90M plus its 5M treasury: the filing itself shows the outstanding figure is net of
-    the held shares, so the agreement stands."""
+@pytest.mark.parametrize("issued_a", [95_000_000, 97_000_000], ids=["exact-net", "net"])
+def test_an_issued_count_above_the_outstanding_one_keeps_the_agreement(cover, issued_a):
+    """Issued A above outstanding A: the filing prints a net outstanding count, so the agreement stands. The difference
+    need not be the held count (CPA's 10-K: 4,029,373 issued less outstanding beside 3,919,559 treasury shares).
+    """
     counts = _counts(
         {"A": 90_000_000, "B": 10_000_000},
-        {"A": 95_000_000, "B": 10_000_000},
+        {"A": issued_a, "B": 10_000_000},
         held=(("A", 5_000_000),),
     )
     check = cs.cross_check(cover, counts)
@@ -884,10 +888,13 @@ def test_an_issued_count_that_shows_the_net_keeps_the_agreement(cover):
     assert cs.decide(check, ()).flags == (cs.STATEMENTS_AGREE,)
 
 
-def test_undimensioned_treasury_beside_a_lettered_cover_withholds_the_agreement():
+@pytest.mark.parametrize(
+    "iss", [None, {"A": 97_000_000}], ids=["no-issued", "a-class-without-issued"]
+)
+def test_undimensioned_treasury_beside_a_lettered_cover_withholds_the_agreement(iss):
     """Treasury tagged with no class beside a lettered cover whose classes agree: which class holds it is not said, and
-    nothing shows the agreeing figures are net of it."""
-    counts = _counts({"A": 90_000_000, "B": 10_000_000}, held=(("", 5_000_000),))
+    nothing shows the agreeing figures are net of it (no issued count for some class)."""
+    counts = _counts({"A": 90_000_000, "B": 10_000_000}, iss, held=(("", 5_000_000),))
     check = cs.cross_check(_AB, counts)
     verdict = cs.decide(check, ())
     assert check.outcome == "unconfirmed" and verdict.flags == _WITHHELD and verdict.offer is None
@@ -897,24 +904,52 @@ def test_undimensioned_treasury_beside_a_lettered_cover_withholds_the_agreement(
 @pytest.mark.parametrize(
     "iss",
     [
-        {
-            "A": 90_000_000,
-            "B": 10_000_000,
-        },  # TIGR's shape: each class's issued count equals its outstanding one
-        {
-            "A": 95_000_000,
-            "B": 10_000_000,
-        },  # the issued total is the outstanding total plus the held count
+        _EQUAL_ISSUED,  # TIGR's shape: each class's issued count equals its outstanding one
+        {"A": 95_000_000, "B": 10_000_000},  # issued above outstanding: a net count
+        {"A": 97_000_000, "B": 10_000_000},
     ],
-    ids=["issued-equals-outstanding", "issued-shows-net"],
+    ids=["issued-equals-outstanding", "issued-exact-net", "issued-net"],
 )
 def test_undimensioned_treasury_keeps_the_agreement_where_the_statements_show_it_outside(iss):
-    """The exemption TIGR's and SRAD's filings rest on, kept only where the statements show it: every class's issued
-    count equals its outstanding count (the held shares are in neither), or the issued total is the outstanding total
-    plus the held shares exactly."""
+    """The exemption TIGR's and SRAD's filings rest on, kept only where the statements show it: every class has an
+    issued count, equal to its outstanding count (the held shares are in neither) or above it (a net count).
+    """
     counts = _counts({"A": 90_000_000, "B": 10_000_000}, iss, held=(("", 5_000_000),))
     check = cs.cross_check(_AB, counts)
     assert check.outcome == "agree"
+    assert cs.decide(check, ()).flags == (cs.STATEMENTS_AGREE,)
+
+
+@pytest.mark.parametrize(
+    "accession,out,iss,held",
+    [
+        # a 10-K's balance sheet: "Class A common stock - 34,229,801 ... shares issued 30,200,428 ... outstanding",
+        # "Class B ... 10,938,125 ... shares issued and outstanding"; 3,919,559 treasury shares tagged with no class
+        (
+            "0001345105-26-000019",
+            {"A": 30_200_428, "B": 10_938_125},
+            {"A": 34_229_801, "B": 10_938_125},
+            3_919_559,
+        ),
+        # a 20-F: Class A "issued: ... 566,452,058 ... outstanding: ... 565,506,375", Class B "issued and outstanding:
+        # ... 45,527,793"; 116,234 repurchased shares tagged on the equity statement's treasury column
+        (
+            "0001140361-26-015366",
+            {"A": 565_506_375, "B": 45_527_793},
+            {"A": 566_452_058, "B": 45_527_793},
+            116_234,
+        ),
+    ],
+)
+def test_real_lettered_covers_beside_unclassed_treasury_keep_their_agreement(
+    accession, out, iss, held
+):
+    """The two real filings in the dev cache this rule touches (the scan is in the report), their figures as tagged:
+    each prints a net outstanding count below its issued count, so the agreement stands. A first cut of the rule
+    (issued = outstanding + held, exactly) withheld both."""
+    cover = tuple(cs.CoverClass(k, f"Class {k}", v) for k, v in out.items())
+    check = cs.cross_check(cover, _counts(out, iss, held=(("", held),)))
+    assert check.outcome == "agree", accession
     assert cs.decide(check, ()).flags == (cs.STATEMENTS_AGREE,)
 
 
