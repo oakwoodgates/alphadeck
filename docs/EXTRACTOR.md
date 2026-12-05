@@ -246,7 +246,8 @@ The tests are the oracle: `tests/ingest/test_annual_*.py`, `test_statement_sourc
   valued only when an operating total follows it with no other balance-sheet cash row between; otherwise (a note, a
   roll-forward, an associate's statements) `cash-unread` and `table-unverified`. A capitalized "Consolidated" makes
   a sentence-case heading a title. A notes line is never the total (`_OCF_NOTE_GUARD_RE`).
-- **Cash is a closing balance, never a flow.** The cash-flow statement's closing line is the fallback.
+- **Cash is a closing balance, never a flow or restricted cash.** Two unrestricted rows in one table:
+  `cash-row-ambiguous`, no value. The cash-flow closing line is the fallback.
 - **Deposits (bank, term, time, fixed), short-term investments and marketable securities come only from the same
   statement**: a balance-sheet cash row, and the row its own current line on that column grid with a report-year
   value (a dash is empty; a dash-first cell is read), in the cash currency. Otherwise quoted, not counted:

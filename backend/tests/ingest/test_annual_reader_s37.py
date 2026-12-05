@@ -306,3 +306,120 @@ def test_inclusive_year_on_the_companyfacts_matched_span():
     f = _run("SIMO")
     assert "over 365 days" in f.note
     assert f.quarterly_burn_usd == pytest.approx(-61_360_000 / 365 * _Q)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# the S37 review: restricted cash is never the cash; a same-date companyfacts figure stands in for an unread one
+# ---------------------------------------------------------------------------------------------------------
+
+
+def _usd_statements(bs_rows: str, years: str = "2024 2025") -> str:
+    """A synthetic US-dollar balance sheet followed by its cash-flow statement (the reviewer's shape)."""
+    return (
+        "F-3 EXAMPLE INC. CONSOLIDATED BALANCE SHEETS (in thousands of U.S. dollars) December 31, "
+        f"{years} Current assets: {bs_rows} Other receivables 1,000 900 Total current assets 20,000 21,000"
+        "\n\n[… trimmed …]\n\n"
+        "F-6 EXAMPLE INC. CONSOLIDATED STATEMENTS OF CASH FLOWS (in thousands of U.S. dollars) Year ended "
+        f"December 31, {years} Cash flows from operating activities: Loss for the year ( 3,500 ) ( 2,500 ) "
+        "Net cash used in operating activities ( 3,000 ) ( 2,000 ) Cash flows from investing activities: "
+        "Purchases of equipment ( 100 ) ( 90 )"
+    )
+
+
+def _run_text(text: str, cf: dict):
+    facts, reason = extract_annual_runway(
+        cf,
+        text,
+        annual_ref="https://sec.gov/SYN",
+        annual_form="20-F",
+        report_date=_FY2025,
+        today=_TODAY,
+    )
+    assert reason is None and len(facts) == 1, reason
+    return facts[0]
+
+
+_NO_FACTS: dict = {"facts": {}}
+
+
+def test_restricted_cash_below_never_displaces_the_cash_row():
+    """The reviewer's input: "Cash and cash equivalents 10,000 12,345" then "Restricted cash and cash
+    equivalents 1,400 1,500", a cash-flow statement after, companyfacts reproducing neither. Before the fix
+    the restricted row disqualified the row above it and 1,500 (restricted) was valued; main read 12,345.
+    """
+    f = _run_text(
+        _usd_statements(
+            "Cash and cash equivalents 10,000 12,345 Restricted cash and cash equivalents 1,400 1,500"
+        ),
+        _NO_FACTS,
+    )
+    assert f.cash_usd == 12_345_000.0
+    assert "cash-row-ambiguous" not in f.flags and "cash-unread" not in f.flags
+
+
+def test_restricted_cash_above_is_never_the_cash():
+    """The same, with the restricted row printed first: the unrestricted row is still the cash."""
+    f = _run_text(
+        _usd_statements("Restricted cash 1,400 1,500 Cash and cash equivalents 10,000 12,345"),
+        _NO_FACTS,
+    )
+    assert f.cash_usd == 12_345_000.0
+    assert "cash-row-ambiguous" not in f.flags
+
+
+def test_two_unrestricted_cash_rows_in_one_statement_withhold_the_cash():
+    """Two unrestricted cash rows with different figures in one balance sheet and companyfacts reproducing
+    neither: position cannot say which is the statement's, so no cash, ``cash-row-ambiguous``, both quoted
+    (never the later row by default)."""
+    f = _run_text(
+        _usd_statements(
+            "Cash and cash equivalents 10,000 12,345 Short-term deposits 100 200 "
+            "Cash and cash equivalents 9,000 11,000"
+        ),
+        _NO_FACTS,
+    )
+    assert f.cash_usd is None
+    assert "cash-row-ambiguous" in f.flags and "cash-unread" not in f.flags
+    note = f.note.split("CASH ROW AMBIGUOUS:")[1]
+    assert "12,345" in note and "11,000" in note
+    assert f.quarterly_burn_usd == pytest.approx(2_000_000 / 365 * _Q)  # the burn is untouched
+
+
+def _cf_same_date(cash: float, ocf: float) -> dict:
+    def row(val: float, start: str | None = None) -> dict:
+        r = {
+            "end": "2025-12-31",
+            "val": val,
+            "accn": "synthetic",
+            "form": "20-F",
+            "filed": "2026-04-01",
+        }
+        if start:
+            r["start"] = start
+        return r
+
+    return {
+        "facts": {
+            "us-gaap": {
+                "CashAndCashEquivalentsAtCarryingValue": {"units": {"USD": [row(cash)]}},
+                "NetCashProvidedByUsedInOperatingActivities": {
+                    "units": {"USD": [row(ocf, "2025-01-01")]}
+                },
+            }
+        }
+    }
+
+
+def test_a_same_date_companyfacts_figure_stands_in_for_an_unread_statement_figure():
+    """Headers that never print the report year make both statement figures ``column-ambiguous``;
+    companyfacts carries both quantities for the report date itself. As on main, those stand in for the
+    unread figures (only an OLDER row never does: NXE)."""
+    f = _run_text(
+        _usd_statements("Cash and cash equivalents 10,000 12,345", years="2023 2024"),
+        _cf_same_date(7_777_000, -1_825_000),
+    )
+    assert "column-ambiguous" in f.flags
+    assert f.cash_usd == 7_777_000.0
+    assert f.quarterly_burn_usd == pytest.approx(1_825_000 / 365 * _Q)
+    assert "the statement's own figure could not be read" in f.note
+    assert "cash-unread" not in f.flags
