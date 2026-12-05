@@ -459,6 +459,21 @@ _SUBDIVIDED_INTO = re.compile(
     re.I,
 )
 _CONSOLIDATING = re.compile(r"\bconsolidat|\bcombin", re.I)
+# … but a subdivision of the AUTHORIZED BUT UNISSUED shares changes no holding ("each of the authorized but unissued
+# Consolidated Shares ... be subdivided ... into 4,800 shares", a Cayman capital reorganization): it nets nothing
+_UNISSUED_ONLY = re.compile(r"(?<!issued\sand\s)\bunissued\b", re.I)
+
+
+def _subdivides_back(sent: str) -> bool:
+    """Does ``sent`` subdivide ISSUED shares into a number beside a consolidation (``_SUBDIVIDED_INTO``)?"""
+    if not _CONSOLIDATING.search(sent):
+        return False
+    for m in _SUBDIVIDED_INTO.finditer(sent):
+        if not _UNISSUED_ONLY.search(sent[max(0, m.start() - 120) : m.end()]):
+            return True
+    return False
+
+
 _COMBINE_VERB = re.compile(r"combin|consolidat|reclassif|convert|chang|exchang|become", re.I)
 # "every two (2) TO two hundred and fifty (250) … into one (1)": the "every" number opens a RANGE
 _EVERY_RANGE = re.compile(rf"\s*(?:to|through|-)\s+(?:{_DIGNUM}|{_WORD})", re.I)
@@ -1448,7 +1463,7 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                     found.append((m.start(), m.end(), a, b, "undirected", m.group(0)))
                 else:
                     found.append((m.start(), m.end(), o[0], o[1], "explicit", m.group(0)))
-            paired = bool(_CONSOLIDATING.search(sent) and _SUBDIVIDED_INTO.search(sent))
+            paired = _subdivides_back(sent)
             for start, _end, old, new, kind, raw in sorted(found, key=lambda f: f[0]):
                 if old is None or new is None or old == new:
                     continue  # unreadable, or "one-for-one" (an exchange, not a split)

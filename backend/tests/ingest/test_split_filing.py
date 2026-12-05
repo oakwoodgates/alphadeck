@@ -3177,3 +3177,39 @@ def test_a_consolidation_with_a_subdivision_back_is_no_reverse_split():
     x = extract_split([FilingDocument(type="6-K", filename="x.htm", raw=text)])
     assert not x.has_ratio
     assert x.abstain_reason is not None and "subdivision" in x.abstain_reason
+
+
+def test_a_consolidation_with_a_subdivision_of_unissued_shares_keeps_its_ratio():
+    """A capital reorganization that subdivides only the AUTHORIZED BUT UNISSUED shares changes no holding: the
+    consolidation is the split (the subdivision clause is quoted from 0001213900-26-106384; the joined sentence is
+    written)."""
+    text = (
+        "Every forty (40) issued shares will be consolidated into one (1) share and each of the authorized but "
+        "unissued Consolidated Shares of a par value of US$4.8 each be subdivided into 4,800 shares of a par value of "
+        "US$0.001 each, effective on March 3, 2026."
+    )
+    x = extract_split([FilingDocument(type="6-K", filename="x.htm", raw=text)])
+    assert (x.ratio_from, x.ratio_to) == (Decimal(40), Decimal(1))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # singular "such share"
+        "To effect the reverse split on the basis that 4 (four) such share shall become 1 (one) share.",
+        # no basis before the number
+        "In the reverse split, 4 (four) such shares of common stock shall become 1 (one) share.",
+        # another verb and number between
+        "In the reverse split, on the basis that 4 such shares held for 2 years will become 1 share.",
+        # no share noun after the new number
+        "To effect the reverse split on the basis that 4 (four) such shares shall become 1 (one) vote.",
+        # new more than old
+        "To effect the reverse split on the basis that 1 (one) such shares shall become 4 (four) shares.",
+    ],
+)
+def test_c_such_shares_variants_without_a_basis_shape_read_no_ratio(text):
+    """N6: the "such shares" variants PR #767 read and the narrowed rule does not (fail closed: the filing waits for
+    review). None sits in the dev cache's split corpus (round-2 scan: the only matches are BHIC's three filings,
+    all still read 4 -> 1)."""
+    x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
+    assert not x.has_ratio
