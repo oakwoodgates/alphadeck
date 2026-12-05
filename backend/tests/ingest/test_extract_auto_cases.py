@@ -500,6 +500,8 @@ def test_a_multi_class_cover_keeps_a_newer_other_filing_flag_and_is_never_auto(r
     assert sh.value == 12_294_000_000 and sh.event_date == date(2026, 10, 21)
     assert flag in sh.flags and "dual-class" in sh.flags
     assert "confirm which count is current" in sh.note
+    # the note names the other filing, so the steward can open it (PR #769 review)
+    assert "0001652044-26-099999" in sh.note
 
 
 def test_another_filings_row_older_than_the_inline_cover_does_not_block_it():
