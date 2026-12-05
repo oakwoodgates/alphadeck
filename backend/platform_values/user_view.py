@@ -50,12 +50,13 @@ from securities.business_type import runway_applies
 # The value types a user flags here (0202's ``value_type``; a catalyst flag is never a share count's or cash's).
 _FLAG_VALUE_TYPES: tuple[str, ...] = FACT_TYPES
 
-# The caller's flag per (company, value type): the open one first, else the newest closed one. ONLY 0202's columns.
+# The caller's flag per (company, value type): the open one first, else the newest closed one. ONLY 0202's columns,
+# and only a user's flag (``origin = 'user'``, 0228): an audit finding filed under a steward is never "my flag".
 _MY_FLAGS_SQL = (
     "SELECT DISTINCT ON (security_id, value_type) "
     "id, security_id, value_type, note, opened_at, closed_at, outcome, outcome_note "
     "FROM value_flag "
-    "WHERE user_id = %s AND security_id = ANY(%s) AND value_type = ANY(%s) AND value_ref = '' "
+    "WHERE user_id = %s AND origin = 'user' AND security_id = ANY(%s) AND value_type = ANY(%s) AND value_ref = '' "
     "ORDER BY security_id, value_type, (closed_at IS NULL) DESC, closed_at DESC NULLS FIRST, "
     "opened_at DESC, id DESC"
 )

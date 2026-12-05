@@ -1,8 +1,10 @@
-"""A USER'S FLAG on a platform value (V2 W5b; ``docs/VALUE_FLAGS.md``).
+"""A USER'S FLAG on a platform value (V2 W5b), or an AUDIT FINDING (0228; ``docs/VALUE_FLAGS.md``).
 
 A plain user who thinks a company's share count or cash/burn is wrong, or missing, tells the steward. A flag never
-changes a value; only its user and the steward ever see it. Every row is written here, through
-``repositories.value_flag_repo`` (the one place that queries the table).
+changes a value; only its user and the steward ever see it. The share-count audit (``platform_values.audit``,
+``--apply``) files its findings in the same table under the steward who ran it, with ``origin='audit'``: a finding
+is not a user's flag, and no user reads it. Every row is written here, through ``repositories.value_flag_repo``
+(the one place that queries the table).
 
 - ``raise_flag``: the caller has already checked the company is on one of the user's own cards. Then, in the
   caller's ONE transaction: the per-user-and-value lock (``lock_value``, an advisory TRANSACTION lock, so two
@@ -13,6 +15,8 @@ changes a value; only its user and the steward ever see it. Every row is written
   value yet"; an applied value with a newer candidate pending is the applied value); the insert. Nothing commits
   here: the route commits the unit and the row together, so they cannot diverge, and a refusal rolls both back.
   The partial unique index still guards the row (a ``UniqueViolation`` becomes the same ``FlagConflict``).
+- ``raise_audit_finding``: the audit's raise, under the steward's id: the same lock, duplicate check, state read and
+  insert as ``raise_flag``, with ``origin='audit'`` and no allowance.
 - ``withdraw``: the user's own OPEN flag only; another user's id is ``FlagNotFound`` exactly like an unknown id.
   Never refunds the allowance.
 - ``mine``: the user's own flags (the user id in SQL), open first then the newest closed, one page.
@@ -56,6 +60,7 @@ FLAG_LOCK_NAMESPACE = 0x414446
 CLOSED_SHOWN = 20
 
 Outcome = Literal["fixed", "kept"]
+Origin = Literal["user", "audit"]
 Seen = Literal["value", "awaiting", "none"]
 
 
@@ -105,14 +110,17 @@ class FlagPage:
 
 @dataclass(frozen=True)
 class CompanyFlags:
-    """A company's flags for the steward: every open one (oldest first) and one page of closed ones (newest first),
-    each with the flagging user's email (decision B4 (a))."""
+    """A company's flags of one origin for the steward: every open one (oldest first) and one page of closed ones
+    (newest first), each with the raiser's email (decision B4 (a)). ``all_open`` is every open flag of the company,
+    whatever its origin (what ``reopen`` checks)."""
 
+    origin: Origin
     open: list[dict]
     closed: list[dict]
     closed_total: int
     # {closed flag id: the id of the row that reopened it}, for the closed flags on this page
     reopened_as: dict[UUID, UUID] = field(default_factory=dict)
+    all_open: list[dict] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -123,6 +131,20 @@ class OpenFlags:
     shares: int
     cash_burn: int
     oldest_opened_at: datetime
+
+
+@dataclass(frozen=True)
+class OpenByOrigin:
+    """A company's open flags split by origin: ``user`` the users' flags, ``audit`` the audit's findings (None = none
+    of that origin)."""
+
+    user: OpenFlags | None = None
+    audit: OpenFlags | None = None
+
+    @property
+    def shares(self) -> int:
+        """Open share-count rows of either origin."""
+        return sum(o.shares for o in (self.user, self.audit) if o is not None)
 
 
 def lock_key(user_id: UUID, security_id: UUID, value_type: str) -> int:
@@ -172,11 +194,54 @@ def raise_flag(
     note: str | None,
     charge: Callable[[], bool],
 ) -> RaisedFlag:
-    """Raise one flag (see the module docstring for the order). The caller checked the own-card rule first and
-    commits on success; on any exception the caller rolls back (the unit and the row go together). ``charge`` takes
-    one allowance unit in this transaction and answers whether it could."""
+    """Raise one USER'S flag (see the module docstring for the order). The caller checked the own-card rule first
+    and commits on success; on any exception the caller rolls back (the unit and the row go together). ``charge``
+    takes one allowance unit in this transaction and answers whether it could."""
+    return _raise(
+        conn,
+        user_id=user_id,
+        security_id=security_id,
+        value_type=value_type,
+        origin="user",
+        note=note,
+        charge=charge,
+    )
+
+
+def raise_audit_finding(
+    conn: psycopg.Connection,
+    *,
+    steward_user_id: UUID,
+    security_id: UUID,
+    value_type: FactType,
+    note: str | None,
+) -> RaisedFlag:
+    """Raise one AUDIT FINDING (``origin='audit'``) under the steward who runs the audit: the same lock, duplicate
+    check (``FlagConflict('already_open')``), state read and insert as a user's flag, no allowance and no Slack
+    message. No commit (``platform_values.audit.apply_flags`` commits each one)."""
+    return _raise(
+        conn,
+        user_id=steward_user_id,
+        security_id=security_id,
+        value_type=value_type,
+        origin="audit",
+        note=note,
+        charge=lambda: True,
+    )
+
+
+def _raise(
+    conn: psycopg.Connection,
+    *,
+    user_id: UUID,
+    security_id: UUID,
+    value_type: FactType,
+    origin: Origin,
+    note: str | None,
+    charge: Callable[[], bool],
+) -> RaisedFlag:
     lock_value(conn, user_id, security_id, value_type)
-    if repo.open_flag(conn, user_id, security_id, value_type) is not None:
+    if repo.open_flag(conn, user_id, security_id, value_type, origin=origin) is not None:
         raise FlagConflict("already_open")
     if not charge():
         raise FlagAllowanceSpent()
@@ -189,6 +254,7 @@ def raise_flag(
                 user_id=user_id,
                 security_id=security_id,
                 value_type=value_type,
+                origin=origin,
                 note=(note or None),
                 seen_fact_id=seen_fact_id,
                 seen_candidate_id=seen_candidate_id,
@@ -247,8 +313,9 @@ def close(
     decision_id: UUID | None,
     closed_by: str,
 ) -> dict:
-    """The steward closes an open flag as ``fixed`` (naming the decision that fixed it) or ``kept`` (with a note the
-    user reads). The flag row is locked first, then the decision checked, in this transaction. No commit.
+    """The steward closes an open flag as ``fixed`` (naming the decision that fixed it) or ``kept`` (with a note:
+    on a user's flag the user reads it; on an audit finding it is for the record, and the next audit lists it). The
+    flag row is locked first, then the decision checked, in this transaction. No commit.
     """
     flag = repo.lock_row(conn, flag_id)
     if flag is None:
@@ -260,7 +327,7 @@ def close(
         if decision_id is not None:
             raise FlagInvalid("decision_on_kept")
         if text is None:
-            raise FlagInvalid("blank_note")
+            raise FlagInvalid("finding_blank_note" if flag["origin"] == "audit" else "blank_note")
     elif outcome == "fixed":
         if decision_id is None:
             raise FlagInvalid("fixed_needs_decision")
@@ -319,7 +386,7 @@ def steward_close(
 
 def reopen(conn: psycopg.Connection, flag_id: UUID, *, reopened_by: str) -> dict:
     """The inverse of the steward's close (decision B3 (a)): a NEW open flag naming the closed one. Its user,
-    company, value, what it saw and the user's note are COPIED from the original; nothing comes from the caller but
+    company, value, origin, what it saw and its note are COPIED from the original; nothing comes from the caller but
     ``reopened_by``, the steward's email (0211). Refuses an open flag, one already reopened, one its USER withdrew,
     and a value the user has since flagged again. No Slack message, no allowance. No commit."""
     if not is_steward_email(reopened_by):
@@ -341,7 +408,7 @@ def reopen(conn: psycopg.Connection, flag_id: UUID, *, reopened_by: str) -> dict
         original["value_type"],
         original["value_ref"],
     ):
-        raise FlagConflict("user_has_open_flag")
+        raise FlagConflict(_newer_open_kind(original))
     try:
         with conn.transaction():
             return repo.insert(
@@ -349,6 +416,7 @@ def reopen(conn: psycopg.Connection, flag_id: UUID, *, reopened_by: str) -> dict
                 user_id=original["user_id"],
                 security_id=original["security_id"],
                 value_type=original["value_type"],
+                origin=original["origin"],
                 note=original["note"],
                 seen_fact_id=original["seen_fact_id"],
                 seen_candidate_id=original["seen_candidate_id"],
@@ -359,27 +427,39 @@ def reopen(conn: psycopg.Connection, flag_id: UUID, *, reopened_by: str) -> dict
         raise FlagConflict("already_reopened") from exc
 
 
+def _newer_open_kind(row: dict) -> str:
+    """The refusal kind of a reopen over a newer open flag on the same value: a finding's or a user's."""
+    return "newer_finding_open" if row.get("origin") == "audit" else "user_has_open_flag"
+
+
 def for_company(
     conn: psycopg.Connection,
     security_id: UUID,
     *,
+    origin: Origin = "user",
     closed_limit: int = CLOSED_SHOWN,
     closed_offset: int = 0,
 ) -> CompanyFlags:
-    """A company's flags for the steward's company page (steward routes only: it names users)."""
-    closed = repo.company_closed(conn, security_id, limit=closed_limit, offset=closed_offset)
+    """A company's flags of ``origin`` for the steward's company page (steward routes only: it names users)."""
+    closed = repo.company_closed(
+        conn, security_id, origin=origin, limit=closed_limit, offset=closed_offset
+    )
+    every_open = repo.company_open(conn, security_id)
     return CompanyFlags(
-        open=repo.company_open(conn, security_id),
+        origin=origin,
+        open=[r for r in every_open if r["origin"] == origin],
         closed=closed,
-        closed_total=repo.company_closed_count(conn, security_id),
+        closed_total=repo.company_closed_count(conn, security_id, origin=origin),
         reopened_as=repo.reopened_as(conn, [r["id"] for r in closed]),
+        all_open=every_open,
     )
 
 
 def reopen_refusal(row: dict, company: CompanyFlags) -> str | None:
     """Why the steward cannot reopen ``row`` (one of ``company``'s listed flags), as ``reopen``'s refusal kind
-    (``not_closed``, ``withdrawn_by_user``, ``already_reopened``, ``user_has_open_flag``), or None when it can.
-    Read from the lists already fetched: every open flag of the company is in ``company.open``."""
+    (``not_closed``, ``withdrawn_by_user``, ``already_reopened``, ``user_has_open_flag`` / ``newer_finding_open``),
+    or None when it can. Read from the lists already fetched: every open flag of the company is in
+    ``company.all_open``."""
     if row["closed_at"] is None:
         return "not_closed"
     if row["outcome"] == "withdrawn":
@@ -387,29 +467,30 @@ def reopen_refusal(row: dict, company: CompanyFlags) -> str | None:
     if row["id"] in company.reopened_as:
         return "already_reopened"
     key = (row["user_id"], row["value_type"], row["value_ref"])
-    if any((o["user_id"], o["value_type"], o["value_ref"]) == key for o in company.open):
-        return "user_has_open_flag"
+    if any((o["user_id"], o["value_type"], o["value_ref"]) == key for o in company.all_open):
+        return _newer_open_kind(row)
     return None
 
 
 def open_by_company(
     conn: psycopg.Connection, security_ids: Iterable[UUID] | None = None
-) -> dict[UUID, OpenFlags]:
-    """``{security_id: OpenFlags}`` for every company with an open flag (or only the given ones), in ONE statement
-    (the steward's queue). A company with none is absent."""
+) -> dict[UUID, OpenByOrigin]:
+    """``{security_id: OpenByOrigin}`` for every company with an open flag of either origin (or only the given
+    ones), in ONE statement (the steward's queue and the coverage read). A company with none is absent.
+    """
     if security_ids is not None:
         security_ids = list(security_ids)
         if not security_ids:
             return {}
-    return {
-        r["security_id"]: OpenFlags(
+    parts: dict[UUID, dict[str, OpenFlags]] = {}
+    for r in repo.open_counts(conn, security_ids):
+        parts.setdefault(r["security_id"], {})[r["origin"]] = OpenFlags(
             count=int(r["n"]),
             shares=int(r["shares"]),
             cash_burn=int(r["cash_burn"]),
             oldest_opened_at=r["oldest"],
         )
-        for r in repo.open_counts(conn, security_ids)
-    }
+    return {sid: OpenByOrigin(**by) for sid, by in parts.items()}
 
 
 __all__ = [
@@ -422,7 +503,9 @@ __all__ = [
     "FlagInvalid",
     "FlagNotFound",
     "FlagPage",
+    "OpenByOrigin",
     "OpenFlags",
+    "Origin",
     "RaisedFlag",
     "close",
     "for_company",
@@ -430,6 +513,7 @@ __all__ = [
     "lock_value",
     "mine",
     "open_by_company",
+    "raise_audit_finding",
     "raise_flag",
     "reopen",
     "reopen_refusal",

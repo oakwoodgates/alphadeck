@@ -3330,7 +3330,8 @@ export interface paths {
         /**
          * List Queue
          * @description THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open
-         *     flagged candidates as ``/awaiting``), with an open user flag (``open_flags``, a number only; W5c), or with a
+         *     flagged candidates as ``/awaiting``), with an open flag from a user (``open_flags``, a number only; W5c), with
+         *     an open share-count audit finding (``open_findings``, a number only; 0228), or with a
          *     share count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays
          *     shown; it waits for a newer count), with how
          *     many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always
@@ -3338,15 +3339,16 @@ export interface paths {
          *     omitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait
          *     first, ``ticker`` / ``name`` asc with blanks last). ``pen``: ``after`` (default) lists the pen-only companies
          *     after the rest, ``only`` lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every
-         *     company, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on
+         *     company, or only those waiting on ``user_flags``, ``audit_findings``, ``cash_burn`` or ``shares_outstanding``; a
+         *     company waiting on
          *     two sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.
          *     ``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a
          *     newer filing waits beside the value shown; ``past-age-limit`` = the share count shown is past the age limit);
-         *     not with ``user_flags``. ``offset`` / ``limit`` cut the page
+         *     not with ``user_flags`` or ``audit_findings``. ``offset`` / ``limit`` cut the page
          *     (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and
          *     flag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a
-         *     pen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.
-         *     Read-only.
+         *     pen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags`` or
+         *     ``section=audit_findings``. Read-only.
          */
         get: operations["list_queue_admin_platform_values_queue_get"];
         put?: never;
@@ -3399,10 +3401,11 @@ export interface paths {
         put?: never;
         /**
          * Close Flag
-         * @description CLOSE a user's open flag, stamped with your email. ``fixed``: name the approve or correct that fixed it
-         *     (``decision_id``: this company's, this value's, not undone; checked under the company write lock, so an undo
-         *     cannot slip in between); ``kept``: the value stands, and ``note`` (required) tells the user why. The user reads
-         *     the outcome and the note on their own flag; no Slack message. Undo with ``POST .../flags/{id}/reopen``.
+         * @description CLOSE an open flag from a user, or an open audit finding, stamped with your email. ``fixed``: name the
+         *     approve or correct that fixed it (``decision_id``: this company's, this value's, not undone; checked under the
+         *     company write lock, so an undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says
+         *     why. On a user's flag the user reads the outcome and the note; on an audit finding the note is for the record,
+         *     and the next audit lists it with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``.
          *     Answers the company's new state. **404** unknown flag; **409** already closed (or withdrawn), a decision that
          *     is not a standing approve or correct of this company's value, or the company is busy; **422** ``kept`` with a
          *     blank note or a decision, ``fixed`` with no decision, a note over 2,000 characters.
@@ -3425,11 +3428,11 @@ export interface paths {
         put?: never;
         /**
          * Reopen Flag
-         * @description REOPEN a flag you closed (the close's inverse, decision B3 (a)): a NEW open flag naming it, with the same
-         *     user, value, note and what was current, stamped with your email; the closed one stays in the history as it
-         *     was. No body. No Slack message; the user's allowance is untouched. Answers the company's new state. **404**
-         *     unknown flag; **409** the flag is open, already reopened, withdrawn by its user, or the user has a newer open
-         *     flag on the value.
+         * @description REOPEN a flag or an audit finding you closed (the close's inverse, decision B3 (a)): a NEW open row naming
+         *     it, with the same raiser, origin, value, note and what was current, stamped with your email; the closed one stays
+         *     in the history as it was. No body. No Slack message; the user's allowance is untouched. Answers the company's
+         *     new state. **404** unknown flag; **409** the flag is open, already reopened, withdrawn by its user, or a newer
+         *     open flag (or finding) of the same raiser is on the value.
          */
         post: operations["reopen_flag_admin_platform_values_flags__flag_id__reopen_post"];
         delete?: never;
@@ -3448,9 +3451,10 @@ export interface paths {
         /**
          * Get Company Values
          * @description The company's share count and cash/burn: each value's state, every stored version (with ``set_aside``),
-         *     the newest candidates and decisions, the pin, and its users' flags (``flags``: every open one, and the page of
-         *     closed ones that ``flags_offset`` (0-100,000) / ``flags_limit`` (1-100, default 20) cut, newest closed first).
-         *     **404** unknown company; **422** a parameter out of bounds. Read-only.
+         *     the newest candidates and decisions, the pin, its users' flags (``flags``: every open one, and the page of
+         *     closed ones that ``flags_offset`` (0-100,000) / ``flags_limit`` (1-100, default 20) cut, newest closed first)
+         *     and its share-count audit findings (``findings``, paged the same way by ``findings_offset`` /
+         *     ``findings_limit``). **404** unknown company; **422** a parameter out of bounds. Read-only.
          */
         get: operations["get_company_values_admin_platform_values__security_id__get"];
         put?: never;
@@ -11900,7 +11904,7 @@ export interface components {
          * CompanyValuesOut
          * @description A company's two platform values (the steward's company page). ``attempts``: the company's newest
          *     background-extraction attempts (at most 10, newest first; W4d), whoever ran them. ``flags``: its users' flags
-         *     (W5c).
+         *     (W5c). ``findings``: its share-count audit findings (0228), each paged on its own.
          */
         CompanyValuesOut: {
             /**
@@ -11917,6 +11921,7 @@ export interface components {
             /** Attempts */
             attempts?: components["schemas"]["PlatformExtractionAttemptOut"][];
             flags?: components["schemas"]["PlatformUserFlagsOut"];
+            findings?: components["schemas"]["PlatformUserFlagsOut"];
         };
         /**
          * ConnectionListOut
@@ -20612,8 +20617,8 @@ export interface components {
         /**
          * PlatformCoverageStateCountsOut
          * @description Companies per state for one value type. The four states add up to the companies counted; ``pending`` (a
-         *     newer candidate beside the value shown) and ``open_flags`` (at least one open user flag on the value) each
-         *     count companies already counted in a state.
+         *     newer candidate beside the value shown), ``open_flags`` (at least one open flag from a user on the value) and
+         *     ``open_findings`` (at least one open audit finding on it) each count companies already counted in a state.
          */
         PlatformCoverageStateCountsOut: {
             /**
@@ -20646,6 +20651,11 @@ export interface components {
              * @default 0
              */
             open_flags: number;
+            /**
+             * Open Findings
+             * @default 0
+             */
+            open_findings: number;
         };
         /**
          * PlatformCoverageTotalsOut
@@ -20673,7 +20683,8 @@ export interface components {
          *     shown; ``pinned`` the steward reviews every future filing value by hand. With a value shown: ``ratifier``
          *     (``machine`` / ``carried`` / ``steward``), ``ratified_by`` who set it (``auto``, ``operator`` or the steward's
          *     email), ``valid_from`` its date and ``age_days`` its age on the read's market date. ``open_flags`` counts the
-         *     open user flags on this value (a number only, never whose or what note).
+         *     open flags from users on this value and ``open_findings`` its open audit findings (numbers only, never whose or
+         *     what note).
          */
         PlatformCoverageValueOut: {
             /** State */
@@ -20703,6 +20714,11 @@ export interface components {
              * @default 0
              */
             open_flags: number;
+            /**
+             * Open Findings
+             * @default 0
+             */
+            open_findings: number;
         };
         /**
          * PlatformDecisionOut
@@ -20926,11 +20942,12 @@ export interface components {
          * PlatformQueueItemOut
          * @description One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every
          *     workspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``
-         *     the oldest of its waiting candidates, its open user flags and its aged share count; ``shares`` / ``cash_burn`` the
-         *     candidate that waits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number
-         *     only, never whose or what note); ``aged_shares`` its share count shown past the age limit (steward W3, flag
-         *     ``past-age-limit``), None otherwise. A company with only open user flags or only an aged share count has both
-         *     values None.
+         *     the oldest of its waiting candidates, its open flags from users, its open audit findings and its aged share
+         *     count; ``shares`` / ``cash_burn`` the candidate that waits (None = none for that value); ``open_flags`` how many
+         *     open flags from users it has (W5c; a number only, never whose or what note); ``open_findings`` how many open
+         *     share-count audit findings (0228; a number only); ``aged_shares`` its share count shown past the age limit
+         *     (steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged
+         *     share count, has both values None.
          */
         PlatformQueueItemOut: {
             /**
@@ -20964,6 +20981,11 @@ export interface components {
              * @default 0
              */
             open_flags: number;
+            /**
+             * Open Findings
+             * @default 0
+             */
+            open_findings: number;
             aged_shares?: components["schemas"]["PlatformAgedValueOut"] | null;
         };
         /**
@@ -20992,7 +21014,8 @@ export interface components {
         };
         /**
          * PlatformQueueSectionCountsOut
-         * @description Companies waiting per section (a company waiting on two sections counts in both).
+         * @description Companies waiting per section (a company waiting on two sections counts in both): ``user_flags`` with an
+         *     open flag from a user, ``audit_findings`` with an open audit finding.
          */
         PlatformQueueSectionCountsOut: {
             /**
@@ -21000,6 +21023,11 @@ export interface components {
              * @default 0
              */
             user_flags: number;
+            /**
+             * Audit Findings
+             * @default 0
+             */
+            audit_findings: number;
             /**
              * Cash Burn
              * @default 0
@@ -21033,19 +21061,22 @@ export interface components {
         };
         /**
          * PlatformUserFlagOut
-         * @description One user's flag on a value of this company, as the steward reads it (W5c). Steward routes only: it names
-         *     the user (``user_email``, decision B4 (a)).
+         * @description One flag on a value of this company, as the steward reads it (W5c): a user's flag or an audit finding
+         *     (``origin``, 0228). Steward routes only: it names the raiser (``user_email``, decision B4 (a); on an audit
+         *     finding, the steward who ran the audit).
          *
-         *     - ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, plain text as stored;
-         *       ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).
+         *     - ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user
+         *       reads).
+         *     - ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,
+         *       plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).
          *     - ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,
          *       the stored version, ``set_aside`` if an undo has since set it aside), ``awaiting`` (``seen_candidate``, the
          *       candidate that was awaiting the steward) or ``none`` (no value yet). None of the two when the row is gone.
          *     - ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);
          *       ``reopened_as`` the row that later reopened THIS one.
          *     - Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),
-         *       ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note to the user, plain
-         *       text). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that
+         *       ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note, plain text: to the
+         *       user on a user's flag, for the record on an audit finding). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that
          *       decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer
          *       stands).
          *     - ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can).
@@ -21056,6 +21087,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Origin
+             * @default user
+             * @enum {string}
+             */
+            origin: "user" | "audit";
             /** Value Type */
             value_type: string;
             /** User Email */
@@ -21104,9 +21141,10 @@ export interface components {
         };
         /**
          * PlatformUserFlagsOut
-         * @description The company's users' flags: every ``open`` one (oldest first) and one page of ``closed`` ones (newest closed
-         *     first, ``closed_offset`` / ``closed_limit``); ``closed_total`` counts every closed one, so an old closed flag
-         *     (and its Reopen) stays reachable by paging.
+         * @description The company's flags of one origin (its users' flags, or its audit findings): every ``open`` one (oldest
+         *     first) and one page of ``closed`` ones (newest closed first, ``closed_offset`` / ``closed_limit``);
+         *     ``closed_total`` counts every closed one of that origin, so an old closed flag (and its Reopen) stays reachable
+         *     by paging.
          */
         PlatformUserFlagsOut: {
             /** Open */
@@ -30790,7 +30828,7 @@ export interface operations {
                 limit?: number;
                 offset?: number;
                 pen?: "after" | "only" | "exclude";
-                section?: "all" | "user_flags" | "cash_burn" | "shares_outstanding";
+                section?: "all" | "user_flags" | "audit_findings" | "cash_burn" | "shares_outstanding";
                 flag?: string | null;
                 sort?: "cards" | "ticker" | "name" | "waiting";
                 order?: ("asc" | "desc") | null;
@@ -30928,6 +30966,8 @@ export interface operations {
             query?: {
                 flags_offset?: number;
                 flags_limit?: number;
+                findings_offset?: number;
+                findings_limit?: number;
             };
             header?: never;
             path: {

@@ -24,7 +24,8 @@ counts, the other queues): [ADMIN](ADMIN.md). The values themselves and the deci
 
 The steward's way into shared share counts and cash/burn, from `GET /admin/platform-values/queue`.
 
-- A company search above up to three separate queue cards in order (Share count, User flags, Cash and burn), each
+- A company search above up to four separate queue cards in order (Share count, User flags, Audit findings, Cash
+  and burn), each
   rendered only when non-empty (invariant 7), carrying its loud owed count in the card title and paged independently.
   A card shown once stays while the tab is open: at 0 it reads a quiet "nothing owed now", so the steward's last
   decision does not pull the card out from under them.
@@ -33,15 +34,17 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
 - Share count and Cash and burn offer reversible flag filter pills with live counts (`All`, flag slugs, `newer filing`,
   `held by your pin`, `past the age limit`: shown, over 18 months old) via `section` and `flag`.
 - Rows sit in a sortable table (Ticker, Company, Cards, Details, Waiting; `sort` and `order` on the server) naming what
-  waits (open-flag count, flagged candidate, or newer filing beside the shown value with flags) and wait age.
+  waits (open-flag count, open-finding count, flagged candidate, or newer filing beside the shown value with flags)
+  and wait age. User flags holds users' flags only; Audit findings holds what the share-count audit raised
+  ([VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)), and a company with only a finding counts in the owed number.
   Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`).
 - Fact coverage, under the queue, lists every live-card company with each value's state. It is quiet and asked for
   only when opened ([PLATFORM_VALUES](PLATFORM_VALUES.md), "Fact Coverage").
 
 ### Views in the URL
 
-Each list (the three queue cards, the Discovered-pen list, Fact coverage) keeps its view in the URL, one prefix per
-card: `sc` Share count, `uf` User flags, `cb` Cash and burn, `pen`, `fc`. A card's sort, order, flag filter, page and
+Each list (the four queue cards, the Discovered-pen list, Fact coverage) keeps its view in the URL, one prefix per
+card: `sc` Share count, `uf` User flags, `af` Audit findings, `cb` Cash and burn, `pen`, `fc`. A card's sort, order, flag filter, page and
 page size are `<card>.sort`, `.order`, `.flag`, `.page`, `.size`; `pen.open`, `fc.open`, `fc.value` and `fc.state`
 hold the rest. Back, a reload and a shared link restore the exact view.
 

@@ -38,13 +38,14 @@ def check_compare(start: str, end: str, group_by: str, group: str | None) -> Non
         )
 
 
-FACT_SECTIONS = ("user_flags", "cash_burn", "shares_outstanding")
+FACT_SECTIONS = ("user_flags", "audit_findings", "cash_burn", "shares_outstanding")
 _FLAG = re.compile(r"^[a-z0-9-]{1,64}$")
 
 
 def check_facts(t: str | None, section: str | None, flag: str | None) -> None:
     """Validate the arguments of ``facts-review`` (the queue's own filters): ``section`` one of the queue sections,
-    ``flag`` a slug, neither beside ``t``, and ``flag`` not with ``section=user_flags``. Raises ``ValueError(rule)``.
+    ``flag`` a slug, neither beside ``t``, and ``flag`` not with ``section=user_flags`` or ``audit_findings``.
+    Raises ``ValueError(rule)``.
     """
     if section is not None and section not in FACT_SECTIONS:
         raise ValueError(f"section must be one of: {', '.join(FACT_SECTIONS)}.")
@@ -56,8 +57,8 @@ def check_facts(t: str | None, section: str | None, flag: str | None) -> None:
         raise ValueError(
             "t reads one company; section and flag read a whole set. Give one or the other."
         )
-    if flag is not None and section == "user_flags":
-        raise ValueError("flag cannot be combined with section=user_flags.")
+    if flag is not None and section in ("user_flags", "audit_findings"):
+        raise ValueError(f"flag cannot be combined with section={section}.")
 
 
 def _facts_mode(v: dict) -> str:

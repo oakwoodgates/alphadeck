@@ -287,7 +287,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `POST /admin/splits/jumps/{security_id}/{step_date}/dismiss`, `/unplaced/{security_id}/{accession}/dismiss`, `/jumps/dismissals/{dismissal_id}/undo`, `/unplaced/dismissals/{dismissal_id}/undo` | Splits | dismiss; undo |
 | `GET /admin/onboarding`, `POST /admin/onboarding/{security_id}/retry` | Onboarding | the queue; retry a failed name |
 | `/admin/platform-values/*` | Shared facts, Fact coverage, company page | ten routes: [ADMIN_FACTS](ADMIN_FACTS.md), "Contracts" |
-| `GET /admin/queue-decisions` | Steward decisions per week | per queue, decisions made and undone per week, twelve weeks, from the decision rows; an uncountable queue says why (`admin_queues.py`) |
+| `GET /admin/queue-decisions` | Steward decisions per week | per queue, decisions made and undone per week, twelve weeks, from the decision rows (users' flags and audit findings on rows of their own, `value_flags` and `audit_findings`); an uncountable queue says why (`admin_queues.py`) |
 | `/admin/users`, `/admin/workspaces/{workspace_id}/caps` | Users | six routes: [AUTH](AUTH.md), "The routes" |
 
 ## Who can do what

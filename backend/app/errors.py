@@ -127,6 +127,7 @@ VALUE_FLAG_SENTENCES: dict[str, str] = {
     "already_reopened": "This flag was already reopened. Reopen its newest closed flag instead.",
     "withdrawn_by_user": "The user withdrew this flag. Only a flag you closed can be reopened.",
     "user_has_open_flag": "The user has a newer open flag on this value, so this one is not reopened.",
+    "newer_finding_open": "A newer audit finding is open on this value, so this one is not reopened.",
     "wrong_decision": (
         "That decision is not a standing approve or correct of this company's value. Nothing was saved."
     ),
@@ -134,6 +135,7 @@ VALUE_FLAG_SENTENCES: dict[str, str] = {
     "fixed_needs_decision": "Closing a flag as fixed needs the decision that fixed it. Nothing was saved.",
     "decision_on_kept": "A flag closed as kept names no decision. Nothing was saved.",
     "blank_note": "Closing a flag as kept needs a note for the user. Nothing was saved.",
+    "finding_blank_note": "Closing a finding as kept needs a note for the record. Nothing was saved.",
 }
 
 

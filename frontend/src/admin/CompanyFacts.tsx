@@ -76,8 +76,9 @@ interface Mutations {
   unpin: ReturnType<typeof useUnpinValue>;
 }
 
-/** What the page carries about the company's user flags, for ONE value. `shown` / `total` count every closed flag of
- *  the company (both values), loaded against all, so "Show older" is honest. */
+/** What the page carries about the company's flags of one origin (its users' flags, or its audit findings), for ONE
+ *  value. `shown` / `total` count every closed row of that origin for the company (both values), loaded against all,
+ *  so "Show older" is honest. */
 interface FlagProps {
   open: PlatformUserFlagOut[];
   closed: PlatformUserFlagOut[];
@@ -256,6 +257,7 @@ function ValueBlock({
   busy,
   attempts,
   fl,
+  af,
 }: {
   securityId: string;
   v: PlatformValueOut;
@@ -263,6 +265,7 @@ function ValueBlock({
   busy: boolean;
   attempts: PlatformExtractionAttemptOut[];
   fl: FlagProps;
+  af: FlagProps;
 }) {
   const factType = v.fact_type as PlatformFactType;
   const formKey = useRef(0);
@@ -379,6 +382,15 @@ function ValueBlock({
         busy={busy}
         close={fl.close}
         reopen={fl.reopen}
+      />
+      <OpenFlags
+        origin="audit"
+        securityId={securityId}
+        flags={af.open}
+        decisions={decisions}
+        busy={busy}
+        close={af.close}
+        reopen={af.reopen}
       />
 
       {waiting && (
@@ -635,6 +647,18 @@ function ValueBlock({
             paging={fl.paging}
             onOlder={fl.onOlder}
           />
+          <ClosedFlags
+            origin="audit"
+            securityId={securityId}
+            flags={af.closed}
+            busy={busy}
+            close={af.close}
+            reopen={af.reopen}
+            shown={af.shown}
+            total={af.total}
+            paging={af.paging}
+            onOlder={af.onOlder}
+          />
 
           <h3 className="cf-h3">Recent extraction attempts</h3>
           <ul data-testid="cf-attempts">
@@ -709,6 +733,29 @@ export function CompanyFacts({
     },
     onOlder: () => setExtraPages((n) => n + 1),
   });
+  // the audit findings (0228): their own block, paged on their own
+  const [findingPages, setFindingPages] = useState(0);
+  const firstFindings = d?.findings?.closed ?? [];
+  const olderFindings = useClosedFlagPages(securityId, findingPages, d?.findings?.closed_limit ?? 20, "audit");
+  const findingsAll = [
+    ...firstFindings,
+    ...olderFindings.rows.filter((r) => !firstFindings.some((f) => f.id === r.id)),
+  ].filter((r, i, all) => all.findIndex((x) => x.id === r.id) === i);
+  const findingsFor = (type: string): FlagProps => ({
+    open: (d?.findings?.open ?? []).filter((f) => f.value_type === type),
+    closed: findingsAll.filter((f) => f.value_type === type),
+    shown: findingsAll.length,
+    total: d?.findings?.closed_total ?? 0,
+    close,
+    reopen,
+    paging: {
+      isFetching: olderFindings.isFetching,
+      error: olderFindings.isError
+        ? (apiErrorText(olderFindings.error) ?? "The older findings could not be read.")
+        : null,
+    },
+    onOlder: () => setFindingPages((n) => n + 1),
+  });
   const body = (
     <>
       {q.isLoading && <div className="cf-quiet">Loading…</div>}
@@ -727,6 +774,7 @@ export function CompanyFacts({
             busy={busy}
             attempts={attempts}
             fl={flagsFor(d.shares.fact_type)}
+            af={findingsFor(d.shares.fact_type)}
           />
           <ValueBlock
             securityId={securityId}
@@ -735,6 +783,7 @@ export function CompanyFacts({
             busy={busy}
             attempts={attempts}
             fl={flagsFor(d.cash_burn.fact_type)}
+            af={findingsFor(d.cash_burn.fact_type)}
           />
         </>
       )}

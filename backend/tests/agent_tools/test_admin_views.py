@@ -1118,7 +1118,12 @@ def test_the_default_shared_facts_reply_is_the_queue_in_the_apis_order():
     assert reply["asof"] is None and reply["source"] == "live" and reply["pen"] == "after"
     assert "section" not in reply and "flag" not in reply
     assert reply["total"] == 6 and reply["pen_only_total"] == 2
-    assert reply["section_counts"] == {"user_flags": 1, "cash_burn": 2, "shares_outstanding": 3}
+    assert reply["section_counts"] == {
+        "user_flags": 1,
+        "audit_findings": 0,
+        "cash_burn": 2,
+        "shares_outstanding": 3,
+    }
     assert reply["flag_counts"] == {
         "cash_burn": [
             {"flag": "stale_share_count", "count": 2},
@@ -1132,6 +1137,7 @@ def test_the_default_shared_facts_reply_is_the_queue_in_the_apis_order():
     assert [r["ticker"] for r in reply["items"]] == [f"TK0{k}" for k in range(1, 7)]
     assert reply["sections"] == {
         "user_flags": None,
+        "audit_findings": None,
         "cash_burn": None,
         "shares_outstanding": None,
         "company": "t",
@@ -1231,6 +1237,7 @@ def test_a_company_page_reads_both_values_and_cuts_every_long_text_with_its_leng
         decisions=0,
         attempts=1,
         open_flags=1,
+        open_findings=1,
     )
     api = FakeApi(company=page)
     reply = ok(api, "get_shared_facts", section="company", t="tk01")
@@ -1260,6 +1267,13 @@ def test_a_company_page_reads_both_values_and_cuts_every_long_text_with_its_leng
     assert len(flag["note"]) == 300 and flag["note_total_chars"] > 300
     assert flag["seen_candidate"] and "user_email" not in flag
     assert afx.USER_EMAIL not in json.dumps(reply)  # a user's email never reaches the model
+    # the share-count audit's open findings ride apart from the users' flags, and the steward's email never shows
+    assert reply["findings"]["open_total"] == 1 and reply["findings"]["closed_total"] == 1
+    finding = reply["findings"]["open"][0]
+    assert finding["id"] == page["findings"]["open"][0]["id"]
+    assert finding["note"].startswith("Audit:") and "user_email" not in finding
+    assert finding["id"] not in {f["id"] for f in reply["flags"]["open"]}
+    assert afx.STEWARD_EMAIL not in json.dumps(reply["findings"])
 
 
 def test_a_company_page_with_more_rows_than_fit_shows_the_newest_and_the_totals():
@@ -1291,6 +1305,7 @@ def test_the_largest_company_page_steps_down_to_fit_and_keeps_every_total():
         versions=30,
         decisions=50,
         open_flags=12,
+        open_findings=6,
         attempts=10,
     )
     reply = ok(FakeApi(company=big), "get_shared_facts", section="company", t="TK01")
@@ -1298,7 +1313,7 @@ def test_the_largest_company_page_steps_down_to_fit_and_keeps_every_total():
         reply["cash_burn"]["versions_total"] == 30 and reply["cash_burn"]["decisions_total"] == 50
     )
     assert reply["cash_burn"]["candidates_total"] == 20 and reply["attempts_total"] == 10
-    assert reply["flags"]["open_total"] == 12
+    assert reply["flags"]["open_total"] == 12 and reply["findings"]["open_total"] == 6
     wait = reply["shares"]["awaiting"]
     assert (
         wait["passages_total"] == 4 and wait["located_passages"]
@@ -1315,6 +1330,7 @@ def test_fact_reads_one_value_with_its_passages_and_every_candidate_paged_by_the
     ]  # every candidate, newest first as the API lists them
     assert reply["shares"]["candidates_total"] == 6 and "candidates" not in reply["shares"]
     assert reply["flags"]["open_total"] == 1  # only this value's user flags
+    assert reply["findings"] == {"open_total": 0, "open": [], "closed_total": 1}  # none open here
     big = afx.company(
         passages=4,
         passage_chars=afx.LONGEST_PASSAGE,
@@ -1353,7 +1369,8 @@ def test_an_unknown_ticker_on_the_company_page_is_unknown_ticker():
         ),
         (
             {"section": "bogus"},
-            "Unknown section 'bogus'; `get_shared_facts` has: user_flags, cash_burn, shares_outstanding, company.",
+            "Unknown section 'bogus'; `get_shared_facts` has: user_flags, audit_findings, cash_burn, "
+            "shares_outstanding, company.",
         ),
         ({"pen": "sideways"}, "pen must be one of: after, only, exclude."),
         ({"section": "company", "t": "TK01", "pen": "only"}, "pen narrows the queue"),
@@ -1361,6 +1378,10 @@ def test_an_unknown_ticker_on_the_company_page_is_unknown_ticker():
         (
             {"section": "user_flags", "flag": "dual-class"},
             "flag cannot be combined with section=user_flags.",
+        ),
+        (
+            {"section": "audit_findings", "flag": "dual-class"},
+            "flag cannot be combined with section=audit_findings.",
         ),
         (
             {"flag": "Bad_Flag"},
@@ -1415,6 +1436,13 @@ def _flagged_queue() -> list[dict]:
             open_flags=2,
         ),  # user_flags only
         afx.queue_item(
+            6,
+            cards=1,
+            shares=False,
+            cash=False,
+            open_findings=1,
+        ),  # audit_findings only: the share-count audit's, never counted as a user's flag
+        afx.queue_item(
             5,
             pen_only=True,
             shares=True,
@@ -1428,6 +1456,7 @@ def _flagged_queue() -> list[dict]:
     "section,tickers,total,pen_only",
     [
         ("user_flags", ["TK04"], 1, 0),
+        ("audit_findings", ["TK06"], 1, 0),
         ("cash_burn", ["TK01", "TK03", "TK05"], 3, 1),
         ("shares_outstanding", ["TK01", "TK02", "TK05"], 3, 1),
     ],
@@ -1443,7 +1472,12 @@ def test_queue_sections_narrow_the_queue_and_keep_whole_section_and_flag_counts(
     assert [r["ticker"] for r in reply["items"]] == tickers
     assert reply["total"] == total and reply["pen_only_total"] == pen_only
     # section_counts and flag_counts always count non-pen-only companies across the whole queue
-    assert reply["section_counts"] == {"user_flags": 1, "cash_burn": 2, "shares_outstanding": 2}
+    assert reply["section_counts"] == {
+        "user_flags": 1,
+        "audit_findings": 1,
+        "cash_burn": 2,
+        "shares_outstanding": 2,
+    }
     assert reply["flag_counts"] == {
         "cash_burn": [
             {"flag": "dual-class", "count": 1},
@@ -1471,6 +1505,7 @@ def test_queue_sections_narrow_the_queue_and_keep_whole_section_and_flag_counts(
         ("cash_burn", "only", ["TK05"]),
         ("shares_outstanding", "exclude", ["TK01", "TK02"]),
         ("user_flags", "only", []),
+        ("audit_findings", "exclude", ["TK06"]),
     ],
 )
 def test_pen_works_on_all_queue_sections(section, pen, tickers):
@@ -1499,7 +1534,12 @@ def test_flag_filtering_and_newer_filing_pass_through_and_filter(args, tickers, 
     assert reply.get("section") == args.get("section")
     assert [r["ticker"] for r in reply["items"]] == tickers
     assert reply["total"] == total and reply["pen_only_total"] == pen_only
-    assert reply["section_counts"] == {"user_flags": 1, "cash_burn": 2, "shares_outstanding": 2}
+    assert reply["section_counts"] == {
+        "user_flags": 1,
+        "audit_findings": 1,
+        "cash_burn": 2,
+        "shares_outstanding": 2,
+    }
     sent = api.requests[0][2]
     assert sent["flag"] == args["flag"]
     if "section" in args:
@@ -1519,6 +1559,8 @@ def test_queue_view_keeps_backward_compatibility_when_counts_are_absent():
     assert reply["total"] == 2 and len(reply["items"]) == 2
     with pytest.raises(ViewError, match="flag cannot be combined with section=user_flags"):
         sf.view(minimal_payload, ResearchRequest(section="user_flags", flag="dual-class"))
+    with pytest.raises(ViewError, match="flag cannot be combined with section=audit_findings"):
+        sf.view(minimal_payload, ResearchRequest(section="audit_findings", flag="dual-class"))
     with pytest.raises(ViewError, match="flag narrows the queue"):
         sf.view(minimal_payload, ResearchRequest(section="company", t="TK01", flag="dual-class"))
 

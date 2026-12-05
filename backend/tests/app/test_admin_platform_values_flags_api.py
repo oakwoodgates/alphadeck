@@ -658,3 +658,89 @@ def test_a_plain_users_answers_never_gain_another_users_flag_or_a_count(world, d
             assert secret not in text, secret
         assert "open_flags" not in text and "user_email" not in text
     assert b.get("/value-flags").json()["total"] == 1
+
+
+# --- audit findings (0228): their own block, their own words, never a user's -------------------------------------
+
+
+def _finding(world, db, note: str = "Audit: [key ab] stale-18m: old", sid=None) -> str:
+    """An audit finding raised under the steward, as ``--apply`` raises it; answers its id."""
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute("SELECT id FROM app_user WHERE email = %s", (S_EMAIL,))
+        steward_id = cur.fetchone()["id"]
+    row = flags_module.raise_audit_finding(
+        db,
+        steward_user_id=steward_id,
+        security_id=sid or world["x"],
+        value_type="shares_outstanding",
+        note=note,
+    ).flag
+    db.commit()
+    return str(row["id"])
+
+
+def _company(world, **params) -> dict:
+    r = world["s"].get(f"{BASE}/{world['x']}", params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_the_company_read_splits_findings_from_users_flags(world, db):
+    fu = _raise(world["a"], world["x"], note="A's words")
+    ff = _finding(world, db)
+    body = _company(world)
+    assert [(f["id"], f["origin"]) for f in body["flags"]["open"]] == [(fu, "user")]
+    assert [(f["id"], f["origin"], f["user_email"]) for f in body["findings"]["open"]] == [
+        (ff, "audit", S_EMAIL)
+    ]
+    assert body["findings"]["open"][0]["note"].startswith("Audit: [key ab]")
+
+
+def test_a_finding_closes_with_a_note_for_the_record_and_reopens_as_a_finding(world, db, slack):
+    ff = _finding(world, db)
+    _refused(_close(world, ff, "kept", note="   "), 422, "finding_blank_note")
+    assert _row(db, ff)["closed_at"] is None
+    r = _close(world, ff, "kept", note="checked the filing")
+    assert r.status_code == 200, r.text
+    closed = r.json()["findings"]["closed"]
+    assert [(f["id"], f["outcome"], f["outcome_note"]) for f in closed] == [
+        (ff, "kept", "checked the filing")
+    ]
+    assert r.json()["flags"]["closed"] == []  # never listed as a user's flag
+    newer = _finding(world, db, note="Audit: [key cd] stale-18m: older")
+    listed = _company(world)["findings"]["closed"][0]
+    assert listed["can_reopen"] is False
+    assert listed["reopen_refusal"] == VALUE_FLAG_SENTENCES["newer_finding_open"]
+    _refused(world["s"].post(f"{BASE}/flags/{ff}/reopen"), 409, "newer_finding_open")
+    assert _close(world, newer, "kept", note="also right").status_code == 200
+    r = world["s"].post(f"{BASE}/flags/{ff}/reopen")
+    assert r.status_code == 200, r.text
+    reopened = [f for f in r.json()["findings"]["open"] if f["reopens"] == ff]
+    assert len(reopened) == 1 and reopened[0]["origin"] == "audit"
+    assert _row(db, reopened[0]["id"])["origin"] == "audit"
+    assert slack == []  # no Slack message for a finding
+
+
+def test_closed_findings_page_on_their_own(world, db):
+    ids = []
+    for i in range(3):
+        fid = _finding(world, db, note=f"Audit: [key {i:02x}] stale-18m: x")
+        assert _close(world, fid, "kept", note=f"kept {i}").status_code == 200
+        ids.append(fid)
+    fu = _raise(world["a"], world["x"])
+    assert _close(world, fu, "kept", note="the user's").status_code == 200
+    page = _company(world, findings_limit=2)
+    assert page["findings"]["closed_total"] == 3 and len(page["findings"]["closed"]) == 2
+    assert page["flags"]["closed_total"] == 1  # the users' list pages on its own
+    rest = _company(world, findings_limit=2, findings_offset=2)["findings"]
+    assert {f["id"] for f in page["findings"]["closed"] + rest["closed"]} == set(ids)
+    for params in ({"findings_limit": 0}, {"findings_offset": -1}):
+        assert world["s"].get(f"{BASE}/{world['x']}", params=params).status_code == 422
+
+
+def test_a_finding_is_never_a_users_own_flag(world, db):
+    ff = _finding(world, db, note="Audit: [key ef] the finding's words")
+    for c in (world["a"], world["b"]):
+        for text in (c.get("/value-flags").text, c.get(f"/platform-values/{world['x']}").text):
+            assert ff not in text and "the finding's words" not in text

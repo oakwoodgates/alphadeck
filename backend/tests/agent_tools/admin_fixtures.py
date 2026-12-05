@@ -802,6 +802,7 @@ def queue_item(
     cash: bool = True,
     shown: bool = False,
     open_flags: int = 0,
+    open_findings: int = 0,
     **kw: Any,
 ) -> dict[str, Any]:
     """One company of the queue: a waiting share count and/or cash-and-burn (``PlatformQueueItemOut``)."""
@@ -815,6 +816,7 @@ def queue_item(
         "shares": _queue_value(n, "shares_outstanding", shown=shown, **kw) if shares else None,
         "cash_burn": _queue_value(n, "cash_burn", shown=shown, **kw) if cash else None,
         "open_flags": open_flags,
+        "open_findings": open_findings,
     }
 
 
@@ -876,6 +878,7 @@ def queue_page(
     non_pen = [i for i in items if not i["pen_only"]]
     section_counts = {
         "user_flags": sum(1 for i in non_pen if (i.get("open_flags") or 0) > 0),
+        "audit_findings": sum(1 for i in non_pen if (i.get("open_findings") or 0) > 0),
         "cash_burn": sum(1 for i in non_pen if i.get("cash_burn") is not None),
         "shares_outstanding": sum(1 for i in non_pen if i.get("shares") is not None),
     }
@@ -885,6 +888,8 @@ def queue_page(
     }
 
     def matches(item: dict[str, Any]) -> bool:
+        if section == "audit_findings" and not (item.get("open_findings") or 0) > 0:
+            return False
         if section == "user_flags" and not (item.get("open_flags") or 0) > 0:
             return False
         if section == "cash_burn" and item.get("cash_burn") is None:
@@ -950,6 +955,17 @@ def _user_flag(n: int, i: int, fact: str, cand: dict[str, Any]) -> dict[str, Any
     }
 
 
+def _audit_finding(n: int, i: int, cand: dict[str, Any]) -> dict[str, Any]:
+    """An open share-count audit finding: raised under the steward who ran the audit, its note the findings."""
+    return {
+        **_user_flag(n, i, "shares_outstanding", cand),
+        "id": uid("finding", n, i),
+        "origin": "audit",
+        "user_email": STEWARD_EMAIL,
+        "note": "Audit: synthetic findings " + text(300, i),
+    }
+
+
 def company(
     n: int = 1,
     *,
@@ -960,11 +976,13 @@ def company(
     passage_chars: int = 600,
     note_chars: int = 400,
     open_flags: int = 2,
+    open_findings: int = 0,
     attempts: int = 4,
 ) -> dict[str, Any]:
     """The company page of company ``n`` (``CompanyValuesOut``): its share count awaits the steward with no value
     shown, its cash-and-burn shows a value with a newer flag pending beside it and a pin; every user flag carries an
-    email (the view drops it)."""
+    email (the view drops it), and so does every open audit finding (its steward's; none by default).
+    """
     kw = {"passages": passages, "passage_chars": passage_chars, "note_chars": note_chars}
     shares_wait = _cand(n, "shares_outstanding", tag="wait", **kw)
     cash_pending = _cand(n, "cash_burn", tag="pending", **kw)
@@ -987,6 +1005,7 @@ def company(
         _user_flag(n, i, "shares_outstanding" if i % 2 == 0 else "cash_burn", shares_wait)
         for i in range(open_flags)
     ]
+    findings = [_audit_finding(n, i, shares_wait) for i in range(open_findings)]
     body = {
         "security_id": uid("sec", "lookup") if n == 1 else uid("sec", "shared", n),
         "ticker": f"TK{n:02d}",
@@ -1043,6 +1062,13 @@ def company(
             "open": flags,
             "closed": [],
             "closed_total": 3,
+            "closed_offset": 0,
+            "closed_limit": 20,
+        },
+        "findings": {
+            "open": findings,
+            "closed": [],
+            "closed_total": 1,
             "closed_offset": 0,
             "closed_limit": 20,
         },

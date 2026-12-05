@@ -182,8 +182,8 @@ def _flagged(db, sid, d):
 def _flag_row(db, uid, sid, *, note, opened, closed=None, outcome=None):
     with db.cursor() as cur:
         cur.execute(
-            "INSERT INTO value_flag (user_id, security_id, value_type, note, opened_at, closed_at, outcome) "
-            "VALUES (%s, %s, 'shares_outstanding', %s, %s, %s, %s) RETURNING id",
+            "INSERT INTO value_flag (origin, user_id, security_id, value_type, note, opened_at, closed_at, outcome) "
+            "VALUES ('user', %s, %s, 'shares_outstanding', %s, %s, %s, %s) RETURNING id",
             (uid, sid, note, opened, closed, outcome),
         )
         fid = cur.fetchone()["id"]

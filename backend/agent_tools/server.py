@@ -88,7 +88,7 @@ from .views.ticker import view_ticker
 from .window import NightlyState
 
 NAME = "alphadeck"
-VERSION = "2.19.0"
+VERSION = "2.20.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -1519,22 +1519,26 @@ def build_server(
         "get_shared_facts",
         "The steward's Shared facts queue (Admin > Shared facts), read live from the shared data layer: every "
         "company with a share count or cash-and-burn waiting for the steward (a flagged extractor candidate, "
-        "with no value shown or newer than the value shown) or with an open user flag, one row per company in "
+        "with no value shown or newer than the value shown), with an open flag from a user or with an open "
+        "share-count audit finding (open_flags and open_findings, counts only), one row per company in "
         "the panel's order (companies only on a Discovered pen last, then most cards, then the longest wait). A "
         "row carries the cards that hold the company, when it began to wait and, per waiting value, the "
         "candidate's evidence: its flags, reason, figures, filing and filing date, a passage count and the "
         "value shown. total counts every company waiting and pen_only_total those only on a pen; section_counts "
-        "(user_flags, cash_burn, shares_outstanding) and flag_counts (cash_burn, shares_outstanding, including "
+        "(user_flags, audit_findings, cash_burn, shares_outstanding) and flag_counts (cash_burn, shares_outstanding, including "
         "newer-filing for pending newer filings beside a shown value, and past-age-limit for a share count shown "
         "past the 18-month limit, which rides the row as aged_shares) count non-pen-only companies across the "
-        "whole queue. section=user_flags, cash_burn or shares_outstanding narrows the queue to one section "
+        "whole queue. section=user_flags, audit_findings, cash_burn or shares_outstanding narrows the queue "
+        "to one section "
         "(ordered by that section's wait time); flag narrows the default queue, cash_burn or shares_outstanding "
-        "to one extractor flag slug or newer-filing (refused on section=user_flags or section=company). "
+        "to one extractor flag slug or newer-filing (refused on section=user_flags, audit_findings or "
+        "company). "
         "pen=after (default), only or exclude sets where the pen-only ones sit on any queue read (refused on "
         "section=company); cursor pages the queue. section=company with t reads one company's page: both "
         "values' state, the value shown, the waiting candidate with its filing passages (each excerpt cut, its "
-        "length beside it), the newest versions, candidates, decisions and extraction attempts, and the users' "
-        "open flags (a user's email is never shown); fact=shares_outstanding or cash_burn narrows it to one "
+        "length beside it), the newest versions, candidates, decisions and extraction attempts, the users' "
+        "open flags and the open audit findings (findings: the share-count audit's, never a user's; an email "
+        "is never shown); fact=shares_outstanding or cash_burn narrows it to one "
         "value and reads that candidate's passages and every candidate in full. "
         + QUARTERLY_BURN_SIGN
         + ". A figure here is the extractor's, the filing's or the "
@@ -1546,7 +1550,7 @@ def build_server(
         section: Annotated[
             str | None,
             Field(
-                description="user_flags, cash_burn, shares_outstanding, or company (needs t). Omit for the full queue.",
+                description="user_flags, audit_findings, cash_burn, shares_outstanding, or company (needs t). Omit for the full queue.",
                 max_length=40,
             ),
         ] = None,
@@ -1596,6 +1600,8 @@ def build_server(
             raise ToolFailure("invalid_arguments", shared_facts_view.FLAG_SECTION_RULE)
         if flag is not None and section == "user_flags":
             raise ToolFailure("invalid_arguments", shared_facts_view.FLAG_USER_FLAGS_RULE)
+        if flag is not None and section == "audit_findings":
+            raise ToolFailure("invalid_arguments", shared_facts_view.FLAG_AUDIT_FINDINGS_RULE)
         if section == "company":
             resolved = await resolve_ticker(client, t or "")
             payload, _ = await client.get(

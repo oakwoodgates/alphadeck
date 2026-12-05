@@ -45,6 +45,12 @@ describe("queue card views", () => {
     expect(readQueueView(q, "pen", false)).toMatchObject({ sort: "name", order: "asc" });
   });
 
+  it("the Audit findings card keeps its own prefix, apart from User flags", () => {
+    const q = sp("uf.page=2&af.page=3&af.sort=ticker&af.flag=stale-cover");
+    expect(readQueueView(q, "af", false)).toMatchObject({ sort: "ticker", page: 3, flag: null });
+    expect(readQueueView(q, "uf", false)).toMatchObject({ sort: "cards", page: 2 });
+  });
+
   it("defaults are written by deleting the param, and other cards' params are kept", () => {
     const prev = sp("asof=2026-06-01&cb.page=3&sc.sort=ticker&sc.page=2");
     const back = withEntries(prev, queueViewEntries("sc", readQueueView(sp(""), "sc", true)));

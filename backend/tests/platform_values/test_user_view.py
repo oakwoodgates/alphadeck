@@ -418,13 +418,24 @@ def test_a_hostile_passage_url_is_null(db, users, pinned_today):
 
 
 def _flag_row(
-    db, uid, sid, value_type, *, note, opened, closed=None, outcome=None, outcome_note=None, ref=""
+    db,
+    uid,
+    sid,
+    value_type,
+    *,
+    note,
+    opened,
+    closed=None,
+    outcome=None,
+    outcome_note=None,
+    ref="",
+    origin="user",
 ):
     with db.cursor() as cur:
         cur.execute(
-            "INSERT INTO value_flag (user_id, security_id, value_type, value_ref, note, opened_at, closed_at, "
-            "outcome, outcome_note) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-            (uid, sid, value_type, ref, note, opened, closed, outcome, outcome_note),
+            "INSERT INTO value_flag (origin, user_id, security_id, value_type, value_ref, note, opened_at, "
+            "closed_at, outcome, outcome_note) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (origin, uid, sid, value_type, ref, note, opened, closed, outcome, outcome_note),
         )
         fid = cur.fetchone()["id"]
     db.commit()
@@ -522,6 +533,27 @@ def test_my_flag_is_my_open_one_else_my_newest_closed_and_never_another_users(
         assert word not in a_text, word
     for word in ("A old", "A open", "kept for A", str(ids["a_open"]), str(ids["a_old"])):
         assert word not in b_text, word
+
+
+def test_my_flag_is_never_an_audit_finding(db, users, pinned_today):
+    """An audit finding (``origin='audit'``, 0228) is filed under a steward's id; it is never "my flag", open or
+    closed, even on that id."""
+    sid = _company(db)
+    _flag_row(db, users["a"], sid, "cash_burn", note="Audit: [key ab] x", opened=T0, origin="audit")
+    _flag_row(
+        db,
+        users["a"],
+        sid,
+        "shares_outstanding",
+        note="Audit: [key cd] y",
+        opened=T0,
+        closed=T0 + timedelta(days=1),
+        outcome="kept",
+        outcome_note="for the record",
+        origin="audit",
+    )
+    a = json.loads(_json(_read(db, sid, users["a"])))
+    assert a["shares"]["my_flag"] is None and a["cash_burn"]["my_flag"] is None
 
 
 def test_my_flag_is_filtered_by_the_user_in_the_sql(db, users, pinned_today, monkeypatch):

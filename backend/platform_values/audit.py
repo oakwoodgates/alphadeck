@@ -52,18 +52,20 @@ re-extracted and keep their loudness.
 A value whose filing or companyfacts is not cached is listed UNAUDITED with the reason (the checks that need no
 document still run); it is never skipped.
 
-KEPT AFTER AN AUDIT: a value that would be LOUD, whose CURRENT fact carries a flag the steward closed ``kept`` with a
-note opening ``Audit:`` (not reopened since), is listed "kept after an audit" and not raised again, unless something
+KEPT AFTER AN AUDIT: a value that would be LOUD, whose CURRENT fact carries an audit finding (``origin='audit'``;
+a user's flag never counts, whatever its note) the steward closed ``kept`` with a note opening ``Audit:`` (not reopened since), is listed "kept after an audit" and not raised again, unless something
 material changed since the keep. A new fact is a new id, so it never matches. Each note carries ``[key <hex>]``
 (``material_key``: the loud checks, which are HIGH, and the steward check's class with the reading's filing and
 count, or its no-value reason); a different key re-raises. A note written before the key existed is matched by its
 check names alone, and one without a ``steward-check`` never matches a row that has one.
 
-``apply_flags`` (``--apply --as <steward>``): one ``value_flag`` per LOUD value, as the steward's account, through
-``platform_values.flags.raise_flag`` (its lock, its state read: ``seen_fact_id`` is the value shown), every reason in
-its note (which opens ``Audit:``); no allowance charge and no Slack message (both are the user route's). It skips a
-value that already has an open flag (anyone's) and refuses in the nightly window and while a pass holds the
-call-of-record lock. It changes no value (invariant 10: a flag is a recommendation; the steward decides).
+``apply_flags`` (``--apply --as <steward>``): one AUDIT FINDING (a ``value_flag`` row with ``origin='audit'``,
+0228) per LOUD value, as the steward's account, through ``platform_values.flags.raise_audit_finding`` (its lock, its
+state read: ``seen_fact_id`` is the value shown), every reason in its note (which opens ``Audit:``); no allowance
+charge and no Slack message (both are the user route's). It skips a value that already has an open share-count flag
+of either origin (a user's flag or a finding), naming each skipped company and why, and refuses in the nightly
+window and while a pass holds the call-of-record lock. It changes no value (invariant 10: a finding is a
+recommendation; the steward decides).
 """
 
 from __future__ import annotations
@@ -1154,10 +1156,16 @@ def to_json(rep: AuditReport) -> dict[str, Any]:
 # --- apply: one flag per LOUD value ----------------------------------------------------------------------------------
 
 
+# Why ``apply_flags`` skipped a company (the CLI prints each one).
+SKIP_USER_FLAG = "an open flag from a user"
+SKIP_FINDING = "an open audit finding"
+
+
 @dataclass
 class ApplyResult:
     raised: list[str] = field(default_factory=list)
-    skipped_open: list[str] = field(default_factory=list)
+    # (the company, why): an open flag from a user, or an open audit finding, already on its share count
+    skipped_open: list[tuple[str, str]] = field(default_factory=list)
     skipped_changed: list[str] = field(default_factory=list)
 
 
@@ -1168,11 +1176,10 @@ def apply_flags(
     steward_user_id: UUID,
     should_stop: Callable[[], str | None] = lambda: None,
 ) -> tuple[ApplyResult, str | None]:
-    """One ``value_flag`` per LOUD value, as ``steward_user_id`` (see the module docstring), one commit each.
+    """One audit finding per LOUD value, as ``steward_user_id`` (see the module docstring), one commit each.
     ``should_stop`` (the nightly window, a pass) is checked before each flag; ``(result, the stop reason)``.
     """
     from platform_values import flags
-    from repositories import value_flag_repo
 
     res = ApplyResult()
     conn = connect_fn()
@@ -1181,24 +1188,25 @@ def apply_flags(
             why = should_stop()
             if why is not None:
                 return res, why
-            label = r.ticker or str(r.security_id)
+            label = f"{r.ticker} ({r.security_id})" if r.ticker else str(r.security_id)
             conn.rollback()
-            if any(o["shares"] > 0 for o in value_flag_repo.open_counts(conn, [r.security_id])):
-                res.skipped_open.append(label)
+            open_now = flags.open_by_company(conn, [r.security_id]).get(r.security_id)
+            if open_now is not None and open_now.shares > 0:
+                user_open = open_now.user is not None and open_now.user.shares > 0
+                res.skipped_open.append((label, SKIP_USER_FLAG if user_open else SKIP_FINDING))
                 conn.rollback()
                 continue
             try:
-                raised = flags.raise_flag(
+                raised = flags.raise_audit_finding(
                     conn,
-                    user_id=steward_user_id,
+                    steward_user_id=steward_user_id,
                     security_id=r.security_id,
                     value_type="shares_outstanding",
                     note=r.note(),
-                    charge=lambda: True,  # no allowance: the steward's audit, not a user's flag
                 )
             except flags.FlagConflict:
                 conn.rollback()
-                res.skipped_open.append(label)
+                res.skipped_open.append((label, SKIP_FINDING))
                 continue
             if raised.flag.get("seen_fact_id") != r.fact_id:
                 conn.rollback()  # the value changed since the audit read it: nothing written
@@ -1224,6 +1232,8 @@ __all__ = [
     "NEWER_IN_QUEUE",
     "NORMAL",
     "NOTE_PREFIX",
+    "SKIP_FINDING",
+    "SKIP_USER_FLAG",
     "STALE_DAYS",
     "STEWARD_CHECK",
     "STEWARD_CLASSES",

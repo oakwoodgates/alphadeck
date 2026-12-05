@@ -343,7 +343,7 @@ def test_apply_raises_one_flag_per_loud_value_once(db, tmp_path):
     rc = cli.run_audit(
         today=None, out=None, cache_dir=cache, apply=True, as_email=steward, echo=out.append
     )
-    assert rc == 0 and "2 flags raised" in out[-1]
+    assert rc == 0 and "2 audit findings raised" in out[-1]
     db.rollback()
     with db.cursor() as cur:
         cur.execute(
@@ -358,6 +358,7 @@ def test_apply_raises_one_flag_per_loud_value_once(db, tmp_path):
     db.rollback()
     assert {f["security_id"] for f in flags} == {ids["GENMAB"], ids["OLDV1"]}  # never CLEAN
     for f in flags:
+        assert f["origin"] == "audit"  # an audit finding, never a user's flag (0228)
         assert f["email"] == steward and f["value_type"] == "shares_outstanding"
         assert f["note"].startswith("Audit:") and len(f["note"]) <= au.NOTE_MAX
         assert f["seen_fact_id"] == facts[f["security_id"]] and f["closed_at"] is None
@@ -368,7 +369,43 @@ def test_apply_raises_one_flag_per_loud_value_once(db, tmp_path):
         today=None, out=None, cache_dir=cache, apply=True, as_email=steward, echo=out.append
     )
     assert rc == 0 and _count(db, "value_flag") == 2
-    assert "0 flags raised" in out[-1] and "2 skipped (an open flag already)" in out[-1]
+    assert (
+        "0 audit findings raised" in out[-1]
+        and "2 skipped (an open flag or finding already)" in out[-1]
+    )
+    # each skipped company is named, with why
+    skipped = [line for line in out if line.startswith(f"{cli.NAME}: skipped ")]
+    assert len(skipped) == 2 and all(line.endswith(f": {au.SKIP_FINDING}") for line in skipped)
+    assert any(f"GENMAB ({ids['GENMAB']})" in line for line in skipped)
+
+
+def test_apply_skips_a_value_with_a_users_open_flag_and_says_so(db, tmp_path):
+    """Decision 4 (2026-12-04): the audit still skips a company with ANY open share-count flag, and names it."""
+    from platform_values import flags as value_flags
+
+    cache = tmp_path / "edgar_cache"
+    ids = _world(db, cache)
+    steward = _user(db, "super_admin")
+    plain = _user(db, "user")
+    with db.cursor() as cur:
+        cur.execute("SELECT id FROM app_user WHERE email = %s", (plain,))
+        plain_id = cur.fetchone()["id"]
+    value_flags.raise_flag(
+        db,
+        user_id=plain_id,
+        security_id=ids["GENMAB"],
+        value_type="shares_outstanding",
+        note="the count looks off",
+        charge=lambda: True,
+    )
+    db.commit()
+    out: list[str] = []
+    rc = cli.run_audit(
+        today=None, out=None, cache_dir=cache, apply=True, as_email=steward, echo=out.append
+    )
+    assert rc == 0 and "1 audit findings raised" in out[-1]
+    assert f"{cli.NAME}: skipped GENMAB ({ids['GENMAB']}): {au.SKIP_USER_FLAG}" in out
+    assert _count(db, "value_flag") == 2
 
 
 # --- the tightening pass: the false positives a dev run found --------------------------------------------------------

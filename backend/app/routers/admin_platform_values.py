@@ -102,7 +102,7 @@ QUEUE_LIMIT_DEFAULT = 50
 QUEUE_LIMIT_MAX = 200
 QUEUE_OFFSET_MAX = 100_000
 NO_CARDS = CardCount(cards=0, pen_only=False)
-QueueSection = Literal["all", "user_flags", "cash_burn", "shares_outstanding"]
+QueueSection = Literal["all", "user_flags", "audit_findings", "cash_burn", "shares_outstanding"]
 QueueSort = Literal["cards", "ticker", "name", "waiting"]
 QueueOrder = Literal["asc", "desc"]
 _QUEUE_SORT_DEFAULT: dict[QueueSort, QueueOrder] = {
@@ -294,25 +294,29 @@ class PlatformExtractionAttemptOut(BaseModel):
 
 
 class PlatformUserFlagOut(BaseModel):
-    """One user's flag on a value of this company, as the steward reads it (W5c). Steward routes only: it names
-    the user (``user_email``, decision B4 (a)).
+    """One flag on a value of this company, as the steward reads it (W5c): a user's flag or an audit finding
+    (``origin``, 0228). Steward routes only: it names the raiser (``user_email``, decision B4 (a); on an audit
+    finding, the steward who ran the audit).
 
-    - ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, plain text as stored;
-      ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).
+    - ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user
+      reads).
+    - ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,
+      plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).
     - ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,
       the stored version, ``set_aside`` if an undo has since set it aside), ``awaiting`` (``seen_candidate``, the
       candidate that was awaiting the steward) or ``none`` (no value yet). None of the two when the row is gone.
     - ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);
       ``reopened_as`` the row that later reopened THIS one.
     - Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),
-      ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note to the user, plain
-      text). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that
+      ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note, plain text: to the
+      user on a user's flag, for the record on an audit finding). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that
       decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer
       stands).
     - ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can).
     """
 
     id: UUID
+    origin: Literal["user", "audit"] = "user"
     value_type: str
     user_email: str | None = None
     note: str | None = None
@@ -334,9 +338,10 @@ class PlatformUserFlagOut(BaseModel):
 
 
 class PlatformUserFlagsOut(BaseModel):
-    """The company's users' flags: every ``open`` one (oldest first) and one page of ``closed`` ones (newest closed
-    first, ``closed_offset`` / ``closed_limit``); ``closed_total`` counts every closed one, so an old closed flag
-    (and its Reopen) stays reachable by paging."""
+    """The company's flags of one origin (its users' flags, or its audit findings): every ``open`` one (oldest
+    first) and one page of ``closed`` ones (newest closed first, ``closed_offset`` / ``closed_limit``);
+    ``closed_total`` counts every closed one of that origin, so an old closed flag (and its Reopen) stays reachable
+    by paging."""
 
     open: list[PlatformUserFlagOut] = Field(default_factory=list)
     closed: list[PlatformUserFlagOut] = Field(default_factory=list)
@@ -348,7 +353,7 @@ class PlatformUserFlagsOut(BaseModel):
 class CompanyValuesOut(BaseModel):
     """A company's two platform values (the steward's company page). ``attempts``: the company's newest
     background-extraction attempts (at most 10, newest first; W4d), whoever ran them. ``flags``: its users' flags
-    (W5c)."""
+    (W5c). ``findings``: its share-count audit findings (0228), each paged on its own."""
 
     security_id: UUID
     ticker: str | None = None
@@ -357,6 +362,7 @@ class CompanyValuesOut(BaseModel):
     cash_burn: PlatformValueOut
     attempts: list[PlatformExtractionAttemptOut] = Field(default_factory=list)
     flags: PlatformUserFlagsOut = Field(default_factory=PlatformUserFlagsOut)
+    findings: PlatformUserFlagsOut = Field(default_factory=PlatformUserFlagsOut)
 
 
 class PlatformAwaitingItemOut(BaseModel):
@@ -402,11 +408,12 @@ class PlatformAgedValueOut(BaseModel):
 class PlatformQueueItemOut(BaseModel):
     """One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every
     workspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``
-    the oldest of its waiting candidates, its open user flags and its aged share count; ``shares`` / ``cash_burn`` the
-    candidate that waits (None = none for that value); ``open_flags`` how many open user flags it has (W5c; a number
-    only, never whose or what note); ``aged_shares`` its share count shown past the age limit (steward W3, flag
-    ``past-age-limit``), None otherwise. A company with only open user flags or only an aged share count has both
-    values None.
+    the oldest of its waiting candidates, its open flags from users, its open audit findings and its aged share
+    count; ``shares`` / ``cash_burn`` the candidate that waits (None = none for that value); ``open_flags`` how many
+    open flags from users it has (W5c; a number only, never whose or what note); ``open_findings`` how many open
+    share-count audit findings (0228; a number only); ``aged_shares`` its share count shown past the age limit
+    (steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged
+    share count, has both values None.
     """
 
     security_id: UUID
@@ -418,6 +425,7 @@ class PlatformQueueItemOut(BaseModel):
     shares: PlatformQueueValueOut | None = None
     cash_burn: PlatformQueueValueOut | None = None
     open_flags: int = 0
+    open_findings: int = 0
     aged_shares: PlatformAgedValueOut | None = None
 
 
@@ -430,9 +438,11 @@ class PlatformQueueFlagCountOut(BaseModel):
 
 
 class PlatformQueueSectionCountsOut(BaseModel):
-    """Companies waiting per section (a company waiting on two sections counts in both)."""
+    """Companies waiting per section (a company waiting on two sections counts in both): ``user_flags`` with an
+    open flag from a user, ``audit_findings`` with an open audit finding."""
 
     user_flags: int = 0
+    audit_findings: int = 0
     cash_burn: int = 0
     shares_outstanding: int = 0
 
@@ -467,7 +477,8 @@ class PlatformCoverageValueOut(BaseModel):
     shown; ``pinned`` the steward reviews every future filing value by hand. With a value shown: ``ratifier``
     (``machine`` / ``carried`` / ``steward``), ``ratified_by`` who set it (``auto``, ``operator`` or the steward's
     email), ``valid_from`` its date and ``age_days`` its age on the read's market date. ``open_flags`` counts the
-    open user flags on this value (a number only, never whose or what note)."""
+    open flags from users on this value and ``open_findings`` its open audit findings (numbers only, never whose or
+    what note)."""
 
     state: str
     reason: str | None = None
@@ -478,6 +489,7 @@ class PlatformCoverageValueOut(BaseModel):
     valid_from: date | None = None
     age_days: int | None = None
     open_flags: int = 0
+    open_findings: int = 0
 
 
 class PlatformCoverageItemOut(BaseModel):
@@ -496,8 +508,9 @@ class PlatformCoverageItemOut(BaseModel):
 
 class PlatformCoverageStateCountsOut(BaseModel):
     """Companies per state for one value type. The four states add up to the companies counted; ``pending`` (a
-    newer candidate beside the value shown) and ``open_flags`` (at least one open user flag on the value) each
-    count companies already counted in a state."""
+    newer candidate beside the value shown), ``open_flags`` (at least one open flag from a user on the value) and
+    ``open_findings`` (at least one open audit finding on it) each count companies already counted in a state.
+    """
 
     no_value: int = 0
     from_filing: int = 0
@@ -505,6 +518,7 @@ class PlatformCoverageStateCountsOut(BaseModel):
     verified: int = 0
     pending: int = 0
     open_flags: int = 0
+    open_findings: int = 0
 
 
 class PlatformCoverageTotalsOut(BaseModel):
@@ -836,13 +850,23 @@ def _attempt(a: Mapping[str, Any]) -> PlatformExtractionAttemptOut:
 
 
 def _flags_out(
-    conn: psycopg.Connection, cv: state.CompanyValues, *, closed_offset: int, closed_limit: int
+    conn: psycopg.Connection,
+    cv: state.CompanyValues,
+    *,
+    origin: flags.Origin,
+    closed_offset: int,
+    closed_limit: int,
 ) -> PlatformUserFlagsOut:
-    """The company's users' flags, each resolved to readable fields from the company read already made (its
-    versions, candidates and decisions); a seen candidate or a linked decision older than that read's window is
-    fetched by id (the company page only, never the queue)."""
+    """The company's flags of ``origin`` (its users' flags, or its audit findings), each resolved to readable fields
+    from the company read already made (its versions, candidates and decisions); a seen candidate or a linked
+    decision older than that read's window is fetched by id (the company page only, never the queue).
+    """
     cf = flags.for_company(
-        conn, cv.security_id, closed_limit=closed_limit, closed_offset=closed_offset
+        conn,
+        cv.security_id,
+        origin=origin,
+        closed_limit=closed_limit,
+        closed_offset=closed_offset,
     )
     versions: dict[UUID, Mapping[str, Any]] = {}
     candidates: dict[UUID, Mapping[str, Any]] = {}
@@ -871,6 +895,7 @@ def _flags_out(
         refusal = flags.reopen_refusal(dict(row), cf)
         return PlatformUserFlagOut(
             id=row["id"],
+            origin=row["origin"],
             value_type=row["value_type"],
             user_email=row.get("user_email"),
             note=row.get("note"),
@@ -912,6 +937,8 @@ def _company_out(
     *,
     flags_offset: int = 0,
     flags_limit: int = FLAGS_CLOSED_LIMIT_DEFAULT,
+    findings_offset: int = 0,
+    findings_limit: int = FLAGS_CLOSED_LIMIT_DEFAULT,
 ) -> CompanyValuesOut:
     cv = state.read_company(conn, security_id)
     attempts = extraction_repo.latest_attempts(conn, [security_id], per_company=ATTEMPTS_SHOWN)
@@ -922,7 +949,12 @@ def _company_out(
         shares=_type_out(cv.shares, conn),
         cash_burn=_type_out(cv.cash_burn, conn),
         attempts=[_attempt(a) for a in attempts.get(security_id, [])],
-        flags=_flags_out(conn, cv, closed_offset=flags_offset, closed_limit=flags_limit),
+        flags=_flags_out(
+            conn, cv, origin="user", closed_offset=flags_offset, closed_limit=flags_limit
+        ),
+        findings=_flags_out(
+            conn, cv, origin="audit", closed_offset=findings_offset, closed_limit=findings_limit
+        ),
     )
 
 
@@ -933,9 +965,18 @@ def _read(
     *,
     flags_offset: int = 0,
     flags_limit: int = FLAGS_CLOSED_LIMIT_DEFAULT,
+    findings_offset: int = 0,
+    findings_limit: int = FLAGS_CLOSED_LIMIT_DEFAULT,
 ) -> CompanyValuesOut:
     try:
-        return _company_out(conn, security_id, flags_offset=flags_offset, flags_limit=flags_limit)
+        return _company_out(
+            conn,
+            security_id,
+            flags_offset=flags_offset,
+            flags_limit=flags_limit,
+            findings_offset=findings_offset,
+            findings_limit=findings_limit,
+        )
     except LookupError as e:
         raise fail(404, PLATFORM_VALUE_NOT_FOUND, e, user=user) from e
     finally:
@@ -964,7 +1005,7 @@ def _act(
 def _flag_act(
     conn: psycopg.Connection, user: CurrentUser, fn: Callable[[], Mapping[str, Any]]
 ) -> CompanyValuesOut:
-    """Run one steward action on a user's flag (it owns its transaction), map its refusals to the error contract
+    """Run one steward action on a flag or an audit finding (it owns its transaction), map its refusals to the error contract
     (``VALUE_FLAG_SENTENCES``: a fixed sentence and a reference; the steward also sees the detail), then answer the
     flag's company's new state."""
     conn.rollback()  # end the request's read transaction: the action starts its own
@@ -1041,8 +1082,9 @@ def _queue_value(item: state.AwaitingItem | None) -> PlatformQueueValueOut | Non
 
 @dataclass(frozen=True)
 class _QueueRow:
-    """One company of the queue: its waiting candidates (``awaiting``, None = none waits) and its open user flags
-    (None = none). ``waiting_since`` is the oldest of both (the W5 plan's Q6)."""
+    """One company of the queue: its waiting candidates (``awaiting``, None = none waits), its open flags from users
+    (``open_flags``) and its open audit findings (``open_findings``; None = none). ``waiting_since`` is the oldest of
+    them all (the W5 plan's Q6)."""
 
     security_id: UUID
     ticker: str | None
@@ -1050,6 +1092,7 @@ class _QueueRow:
     awaiting: state.AwaitingCompany | None
     open_flags: flags.OpenFlags | None
     aged: state.AgedValue | None = None
+    open_findings: flags.OpenFlags | None = None
 
     @property
     def shares(self) -> state.AwaitingItem | None:
@@ -1060,15 +1103,18 @@ class _QueueRow:
         since = [self.awaiting.waiting_since] if self.awaiting is not None else []
         if self.open_flags is not None:
             since.append(self.open_flags.oldest_opened_at)
+        if self.open_findings is not None:
+            since.append(self.open_findings.oldest_opened_at)
         if self.aged is not None:
             since.append(self.aged.since)
         return min(since)
 
 
 def _queue_rows(conn: psycopg.Connection) -> list[_QueueRow]:
-    """Every company waiting for the steward: a waiting candidate (``state.awaiting_companies``) OR an open user
-    flag (``flags.open_by_company``, one grouped statement), unioned by company. A flag-only company's ticker and
-    name come from ONE master read (made even when there is none, so the statement count never varies).
+    """Every company waiting for the steward: a waiting candidate (``state.awaiting_companies``) OR an open flag
+    from a user or an open audit finding (``flags.open_by_company``, one grouped statement), unioned by company. A
+    flag-only company's ticker and name come from ONE master read (made even when there is none, so the statement
+    count never varies).
     """
     companies = {c.security_id: c for c in state.awaiting_companies(conn)}
     open_flags = flags.open_by_company(conn)
@@ -1080,14 +1126,16 @@ def _queue_rows(conn: psycopg.Connection) -> list[_QueueRow]:
     for sid in dict.fromkeys([*companies, *open_flags, *aged]):
         c = companies.get(sid)
         master = names.get(sid) or {}
+        by_origin = open_flags.get(sid) or flags.OpenByOrigin()
         rows.append(
             _QueueRow(
                 security_id=sid,
                 ticker=c.ticker if c is not None else master.get("ticker"),
                 name=c.name if c is not None else master.get("name"),
                 awaiting=c,
-                open_flags=open_flags.get(sid),
+                open_flags=by_origin.user,
                 aged=aged.get(sid),
+                open_findings=by_origin.audit,
             )
         )
     return rows
@@ -1190,6 +1238,8 @@ def _section_items(row: _QueueRow, section: QueueSection) -> list[state.Awaiting
 def _in_section(row: _QueueRow, section: QueueSection, flag: str | None) -> bool:
     if section == "user_flags":
         return row.open_flags is not None and row.open_flags.count > 0
+    if section == "audit_findings":
+        return row.open_findings is not None and row.open_findings.count > 0
     if section == "all" and flag is None:
         return True
     aged = row.aged is not None and section in ("all", "shares_outstanding")
@@ -1208,6 +1258,9 @@ def _section_waiting_since(row: _QueueRow, section: QueueSection) -> datetime:
     if section == "user_flags":
         assert row.open_flags is not None
         return row.open_flags.oldest_opened_at
+    if section == "audit_findings":
+        assert row.open_findings is not None
+        return row.open_findings.oldest_opened_at
     (item,) = _section_items(row, section)
     if section == "shares_outstanding":
         since = [item.candidate["recorded_at"]] if item is not None else []
@@ -1247,6 +1300,9 @@ def _queue_counts(
     return (
         PlatformQueueSectionCountsOut(
             user_flags=sum(1 for r in rows if r.open_flags is not None and r.open_flags.count > 0),
+            audit_findings=sum(
+                1 for r in rows if r.open_findings is not None and r.open_findings.count > 0
+            ),
             cash_burn=sum(
                 1 for r in rows if r.awaiting is not None and r.awaiting.cash_burn is not None
             ),
@@ -1271,7 +1327,8 @@ def list_queue(
     conn: psycopg.Connection = Depends(get_conn),
 ) -> PlatformQueueOut:
     """THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open
-    flagged candidates as ``/awaiting``), with an open user flag (``open_flags``, a number only; W5c), or with a
+    flagged candidates as ``/awaiting``), with an open flag from a user (``open_flags``, a number only; W5c), with
+    an open share-count audit finding (``open_findings``, a number only; 0228), or with a
     share count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays
     shown; it waits for a newer count), with how
     many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always
@@ -1279,22 +1336,23 @@ def list_queue(
     omitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait
     first, ``ticker`` / ``name`` asc with blanks last). ``pen``: ``after`` (default) lists the pen-only companies
     after the rest, ``only`` lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every
-    company, or only those waiting on ``user_flags``, ``cash_burn`` or ``shares_outstanding``; a company waiting on
+    company, or only those waiting on ``user_flags``, ``audit_findings``, ``cash_burn`` or ``shares_outstanding``; a
+    company waiting on
     two sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.
     ``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a
     newer filing waits beside the value shown; ``past-age-limit`` = the share count shown is past the age limit);
-    not with ``user_flags``. ``offset`` / ``limit`` cut the page
+    not with ``user_flags`` or ``audit_findings``. ``offset`` / ``limit`` cut the page
     (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and
     flag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a
-    pen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags``.
-    Read-only."""
-    if section == "user_flags" and flag is not None:
+    pen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags`` or
+    ``section=audit_findings``. Read-only."""
+    if section in ("user_flags", "audit_findings") and flag is not None:
         raise RequestValidationError(
             [
                 {
                     "type": "value_error",
                     "loc": ("query", "flag"),
-                    "msg": "flag does not apply to section user_flags",
+                    "msg": f"flag does not apply to section {section}",
                 }
             ]
         )
@@ -1305,7 +1363,10 @@ def list_queue(
         pairs = [
             (c, counts.get(c.security_id, NO_CARDS))
             for c in companies
-            if c.awaiting is not None or c.open_flags is not None or c.security_id in counts
+            if c.awaiting is not None
+            or c.open_flags is not None
+            or c.open_findings is not None
+            or c.security_id in counts
         ]
         section_counts, flag_counts = _queue_counts(pairs)
         # (row, cards, the section's wait): the rows of the section and flag, in the requested order
@@ -1338,6 +1399,7 @@ def list_queue(
                         _queue_value(c.awaiting.cash_burn) if c.awaiting is not None else None
                     ),
                     open_flags=c.open_flags.count if c.open_flags is not None else 0,
+                    open_findings=c.open_findings.count if c.open_findings is not None else 0,
                     aged_shares=_aged_out(c.aged),
                 )
                 for c, n, since in picked[offset : offset + limit]
@@ -1354,6 +1416,12 @@ def list_queue(
 # --- Fact Coverage -----------------------------------------------------------------------------------------------
 
 
+def _on(open_flags: flags.OpenFlags | None, fact_type: str) -> int:
+    if open_flags is None:
+        return 0
+    return open_flags.shares if fact_type == "shares_outstanding" else open_flags.cash_burn
+
+
 @dataclass(frozen=True)
 class _CoverageRow:
     """One company of the coverage read: its card count and its two derived states."""
@@ -1364,15 +1432,15 @@ class _CoverageRow:
     cards: CardCount
     states: Mapping[str, DerivedState]
     open_flags: flags.OpenFlags | None
+    open_findings: flags.OpenFlags | None = None
 
     def flags_on(self, fact_type: str) -> int:
-        if self.open_flags is None:
-            return 0
-        return (
-            self.open_flags.shares
-            if fact_type == "shares_outstanding"
-            else self.open_flags.cash_burn
-        )
+        """Open flags from users on one value."""
+        return _on(self.open_flags, fact_type)
+
+    def findings_on(self, fact_type: str) -> int:
+        """Open audit findings on one value."""
+        return _on(self.open_findings, fact_type)
 
     def age_days(self, fact_type: str, day: date) -> int | None:
         shown = self.states[fact_type].meter_value
@@ -1382,7 +1450,7 @@ class _CoverageRow:
 def _coverage_rows(conn: psycopg.Connection, day: date) -> list[_CoverageRow]:
     """Every company on at least one live card with both states, in a FIXED number of statements whatever the
     set's size: the card counts (one, counts only), the master's ticker and name (one), ``read_states`` once per
-    value type for all ids (never a loop over companies) and the open user flags (one grouped statement).
+    value type for all ids (never a loop over companies) and the open flags and findings (one grouped statement).
     """
     counts = live_card_counts(conn)
     ids = list(counts)
@@ -1392,6 +1460,7 @@ def _coverage_rows(conn: psycopg.Connection, day: date) -> list[_CoverageRow]:
     rows = []
     for sid in ids:
         master = names.get(sid) or {}
+        by_origin = open_flags.get(sid) or flags.OpenByOrigin()
         rows.append(
             _CoverageRow(
                 security_id=sid,
@@ -1399,7 +1468,8 @@ def _coverage_rows(conn: psycopg.Connection, day: date) -> list[_CoverageRow]:
                 name=master.get("name"),
                 cards=counts[sid],
                 states={ft: by_type[ft][sid] for ft in FACT_TYPES},
-                open_flags=open_flags.get(sid),
+                open_flags=by_origin.user,
+                open_findings=by_origin.audit,
             )
         )
     return rows
@@ -1420,6 +1490,7 @@ def _coverage_counts(rows: list[_CoverageRow], fact_type: str) -> PlatformCovera
         verified=by_state[ValueState.VERIFIED],
         pending=sum(1 for r in rows if r.states[fact_type].pending is not None),
         open_flags=sum(1 for r in rows if r.flags_on(fact_type) > 0),
+        open_findings=sum(1 for r in rows if r.findings_on(fact_type) > 0),
     )
 
 
@@ -1463,6 +1534,7 @@ def _coverage_value(row: _CoverageRow, fact_type: str, day: date) -> PlatformCov
         valid_from=shown["valid_from"] if shown is not None else None,
         age_days=row.age_days(fact_type, day),
         open_flags=row.flags_on(fact_type),
+        open_findings=row.findings_on(fact_type),
     )
 
 
@@ -1534,10 +1606,11 @@ def close_flag(
     conn: psycopg.Connection = Depends(get_conn),
     user: CurrentUser = Depends(require_super_admin),
 ) -> CompanyValuesOut:
-    """CLOSE a user's open flag, stamped with your email. ``fixed``: name the approve or correct that fixed it
-    (``decision_id``: this company's, this value's, not undone; checked under the company write lock, so an undo
-    cannot slip in between); ``kept``: the value stands, and ``note`` (required) tells the user why. The user reads
-    the outcome and the note on their own flag; no Slack message. Undo with ``POST .../flags/{id}/reopen``.
+    """CLOSE an open flag from a user, or an open audit finding, stamped with your email. ``fixed``: name the
+    approve or correct that fixed it (``decision_id``: this company's, this value's, not undone; checked under the
+    company write lock, so an undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says
+    why. On a user's flag the user reads the outcome and the note; on an audit finding the note is for the record,
+    and the next audit lists it with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``.
     Answers the company's new state. **404** unknown flag; **409** already closed (or withdrawn), a decision that
     is not a standing approve or correct of this company's value, or the company is busy; **422** ``kept`` with a
     blank note or a decision, ``fixed`` with no decision, a note over 2,000 characters."""
@@ -1563,11 +1636,11 @@ def reopen_flag(
     conn: psycopg.Connection = Depends(get_conn),
     user: CurrentUser = Depends(require_super_admin),
 ) -> CompanyValuesOut:
-    """REOPEN a flag you closed (the close's inverse, decision B3 (a)): a NEW open flag naming it, with the same
-    user, value, note and what was current, stamped with your email; the closed one stays in the history as it
-    was. No body. No Slack message; the user's allowance is untouched. Answers the company's new state. **404**
-    unknown flag; **409** the flag is open, already reopened, withdrawn by its user, or the user has a newer open
-    flag on the value."""
+    """REOPEN a flag or an audit finding you closed (the close's inverse, decision B3 (a)): a NEW open row naming
+    it, with the same raiser, origin, value, note and what was current, stamped with your email; the closed one stays
+    in the history as it was. No body. No Slack message; the user's allowance is untouched. Answers the company's
+    new state. **404** unknown flag; **409** the flag is open, already reopened, withdrawn by its user, or a newer
+    open flag (or finding) of the same raiser is on the value."""
 
     def act() -> Mapping[str, Any]:
         try:
@@ -1586,14 +1659,25 @@ def get_company_values(
     security_id: UUID,
     flags_offset: int = Query(0, ge=0, le=FLAGS_CLOSED_OFFSET_MAX),
     flags_limit: int = Query(FLAGS_CLOSED_LIMIT_DEFAULT, ge=1, le=FLAGS_CLOSED_LIMIT_MAX),
+    findings_offset: int = Query(0, ge=0, le=FLAGS_CLOSED_OFFSET_MAX),
+    findings_limit: int = Query(FLAGS_CLOSED_LIMIT_DEFAULT, ge=1, le=FLAGS_CLOSED_LIMIT_MAX),
     conn: psycopg.Connection = Depends(get_conn),
     user: CurrentUser = Depends(require_super_admin),
 ) -> CompanyValuesOut:
     """The company's share count and cash/burn: each value's state, every stored version (with ``set_aside``),
-    the newest candidates and decisions, the pin, and its users' flags (``flags``: every open one, and the page of
-    closed ones that ``flags_offset`` (0-100,000) / ``flags_limit`` (1-100, default 20) cut, newest closed first).
-    **404** unknown company; **422** a parameter out of bounds. Read-only."""
-    return _read(conn, security_id, user, flags_offset=flags_offset, flags_limit=flags_limit)
+    the newest candidates and decisions, the pin, its users' flags (``flags``: every open one, and the page of
+    closed ones that ``flags_offset`` (0-100,000) / ``flags_limit`` (1-100, default 20) cut, newest closed first)
+    and its share-count audit findings (``findings``, paged the same way by ``findings_offset`` /
+    ``findings_limit``). **404** unknown company; **422** a parameter out of bounds. Read-only."""
+    return _read(
+        conn,
+        security_id,
+        user,
+        flags_offset=flags_offset,
+        flags_limit=flags_limit,
+        findings_offset=findings_offset,
+        findings_limit=findings_limit,
+    )
 
 
 @router.post("/candidates/{candidate_id}/approve", response_model=CompanyValuesOut)

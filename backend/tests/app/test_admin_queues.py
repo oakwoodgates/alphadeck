@@ -112,6 +112,8 @@ def _insert(db, table: str, **cols) -> uuid.UUID:
     """One row into a decision log, with the data tenant unless the table has none. Returns its id."""
     if table != "value_flag":
         cols = {"tenant_id": DATA_TENANT_ID, **cols}
+    else:
+        cols = {"origin": "user", **cols}  # the column has no default (0228)
     names = ", ".join(cols)
     marks = ", ".join(["%s"] * len(cols))
     with db.cursor() as cur:
@@ -181,6 +183,7 @@ def test_an_empty_platform_answers_twelve_zero_weeks_per_counted_queue(world, db
         "split_dismissals",
         "shared_facts",
         "value_flags",
+        "audit_findings",
         "onboarding",
     ]
     for q in body["queues"]:
@@ -449,6 +452,45 @@ def test_user_flags_closed_and_reopened(world, db):
         opened_at=_at(world, 0),
     )
     assert _weeks(world, "value_flags") == {2: (1, 0), 1: (0, 1)}
+    assert _weeks(world, "audit_findings") == {}  # a user's flag never counts as a finding
+
+
+def test_audit_findings_count_on_their_own_row(world, db):
+    """An audit finding (``origin='audit'``, 0228) closed and reopened counts under "Audit findings", never under
+    "Flags from users"."""
+    sid, user = world["sid"], world["users"]["p"]
+    when = _at(world, 3)
+    kept = _insert(
+        db,
+        "value_flag",
+        origin="audit",
+        user_id=user,
+        security_id=sid,
+        value_type="shares_outstanding",
+        note="Audit: [key ab] stale-18m: old",
+        opened_at=when - timedelta(days=1),
+        closed_at=when,
+        closed_by="s@queues.test",
+        outcome="kept",
+        outcome_note="for the record",
+    )
+    _insert(
+        db,
+        "value_flag",
+        origin="audit",
+        user_id=user,
+        security_id=sid,
+        value_type="shares_outstanding",
+        note="Audit: [key ab] stale-18m: old",
+        opened_at=_at(world, 0),
+        reopens=kept,
+        reopened_by="s@queues.test",
+    )
+    by = {q["key"]: q for q in _read(world)["queues"]}
+    assert by["audit_findings"]["label"] == "Audit findings"
+    assert by["audit_findings"]["tables"] == ["value_flag"]
+    assert _weeks(world, "audit_findings") == {3: (1, 0), 0: (0, 1)}
+    assert _weeks(world, "value_flags") == {}
 
 
 def test_a_week_is_cut_on_the_market_clock(world, db):

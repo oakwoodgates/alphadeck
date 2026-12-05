@@ -30,7 +30,7 @@ cap, the runway meter and the Peer Table; neither is a call input. Read this bef
 | `steward_pin` | 0201 | pin and unpin events |
 | `platform_value_decision` | 0205 | the steward's approve, correct, dismiss and undo |
 | `platform_extraction_attempt` | 0207 | one row per extraction attempt |
-| `value_flag` | 0202, 0210, 0211 | users' flags |
+| `value_flag` | 0202, 0210, 0211, 0228 | users' flags, audit findings |
 
 All but `value_flag` are in the DATA scope (`domain/scopes.py`); `value_flag` is user-keyed (`UNSCOPED_TABLES`). The
 Admin status counts share or cash rows left under a workspace (`platform_rows_in_workspaces`): nothing reads them,
@@ -202,7 +202,7 @@ readers; [EXTRACTOR](EXTRACTOR.md) "Share classes").
 
 ## The steward
 
-The steward is the super admin. `platform_values/steward.py` holds six actions: approve a candidate (its own value),
+`platform_values/steward.py` holds the steward's six actions: approve a candidate (its own value),
 correct a value (the Admin page's **Fix**: the steward's value citing a filing, `source='ratified'`, optionally
 closing a candidate; the action key and route stay `correct`), dismiss
 a candidate (with a reason), undo a decision, pin and unpin (a pinned company's new filing values all wait). Each
@@ -245,9 +245,9 @@ write answers the company's new state. A plain user gets 403 on each
 (`tests/app/test_admin_platform_values_api.py`, real sign-ins). `POST /workbench/facts` also takes the steward's
 share-count and cash confirm, through `correct`.
 
-**The queue** lists one row per company with a candidate waiting (`state.awaiting_companies`) or an open user flag
-(a count only). Order: pen-only companies last, most cards first, longest wait, then the id. Its query count is fixed
-(`tests/app/test_admin_platform_values_queue_api.py`).
+**The queue** lists one row per company with a candidate waiting (`state.awaiting_companies`), an open user flag or
+audit finding (counts only). Order: pen-only companies last, most cards first, longest wait, then the id. Its
+query count is fixed (`tests/app/test_admin_platform_values_queue_api.py`).
 
 **Extract now** (`POST /admin/platform-values/{security_id}/extract`) runs background extraction's per-company step
 with run kind `steward` on the recurring SEC client (`app.deps.get_platform_sec_client`), holding no lock or
@@ -267,7 +267,7 @@ logs nothing. `tests/app/test_card_count_guard.py` allows two callers: the stewa
 
 `GET /admin/platform-values/coverage` (steward; `FactCoverage.tsx`, a quiet card under Shared facts, read when
 opened) lists every company on a live card with each value's state, ratifier, age in days, pending candidate and
-open value flags; state totals cover the whole set. Thirteen statements whatever the page, uncached. Tests:
+open flags and findings; state totals cover the whole set. Thirteen statements whatever the page, uncached. Tests:
 `tests/app/test_admin_platform_values_coverage_api.py`.
 
 ## What a user sees
@@ -299,8 +299,8 @@ panel (`FactsPanel.tsx`) is the user's own.
 
 ### Flags
 
-A user may flag a value in any state as wrong or missing. A flag tells the steward and never changes the value;
-only the user and the steward see it. Everything else: [VALUE_FLAGS](VALUE_FLAGS.md).
+A user may flag a value in any state as wrong or missing; the flag tells the steward and never changes the
+value. Only the user and the steward see it ([VALUE_FLAGS](VALUE_FLAGS.md)).
 
 ## Runway does not apply
 

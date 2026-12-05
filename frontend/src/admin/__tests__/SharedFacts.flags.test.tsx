@@ -21,6 +21,7 @@ interface MockRow {
   shares: Record<string, unknown> | null;
   cash_burn: Record<string, unknown> | null;
   open_flags: number;
+  open_findings?: number;
 }
 
 const h = vi.hoisted(() => ({
@@ -33,6 +34,7 @@ vi.mock("../../api/hooks", () => ({
     if (!enabled) return { data: undefined, isLoading: false, isError: false, error: null };
     const section_counts = {
       user_flags: h.items.filter((i) => i.open_flags > 0).length,
+      audit_findings: h.items.filter((i) => (i.open_findings ?? 0) > 0).length,
       cash_burn: h.items.filter((i) => i.cash_burn != null).length,
       shares_outstanding: h.items.filter((i) => i.shares != null).length,
     };
@@ -54,7 +56,9 @@ vi.mock("../../api/hooks", () => ({
     const filtered =
       section === "user_flags"
         ? h.items.filter((i) => i.open_flags > 0)
-        : section === "cash_burn"
+        : section === "audit_findings"
+          ? h.items.filter((i) => (i.open_findings ?? 0) > 0)
+          : section === "cash_burn"
           ? h.items.filter((i) => i.cash_burn != null)
           : section === "shares_outstanding"
             ? h.items.filter((i) => i.shares != null)
@@ -208,5 +212,70 @@ describe("the queue cards: User flags card", () => {
     const [r1, r2] = within(screen.getByTestId("sf-pen-list")).getAllByTestId("sf-row");
     expect(r1).toHaveTextContent("1 flag from a user");
     expect(r2).toHaveTextContent("2 flags from users");
+  });
+});
+
+describe("the queue cards: Audit findings card (0228)", () => {
+  it("renders its own card after User flags and before Cash and burn, counts findings only, and never says 'user'", () => {
+    h.items = [
+      row(1, { open_flags: 1 }),
+      row(2, { open_findings: 1 }),
+      row(3, { open_findings: 2 }),
+      row(4, {
+        cash_burn: {
+          state: "awaiting_steward",
+          candidate: {
+            id: ID(902),
+            security_id: ID(4),
+            fact_type: "cash_burn",
+            outcome: "flag",
+            flags: [],
+            passages_unreadable: 0,
+            recorded_at: "2026-11-01T00:00:00Z",
+            event_date: "2026-09-30",
+          },
+          value: null,
+        },
+      }),
+    ];
+    renderCard();
+    const uf = screen.getByTestId("sf-section-user-flags");
+    const af = screen.getByTestId("sf-section-audit-findings");
+    const cb = screen.getByTestId("sf-section-cash-burn");
+    expect(uf.compareDocumentPosition(af) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(af.compareDocumentPosition(cb) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // styled like its siblings: an .adm-card section with one loud "N owed" count, no flag pills
+    expect(af.tagName).toBe("SECTION");
+    expect(af.className).toContain("adm-card");
+    expect(af).toHaveTextContent("Audit findings");
+    const count = within(af).getByTestId("sf-section-audit-findings-count");
+    expect(count).toHaveTextContent("2 owed");
+    expect(count.className).toContain("adm-loud");
+    expect(within(af).queryByTestId("sf-section-audit-findings-pills")).toBeNull();
+    const [a, b] = within(af).getAllByTestId("sf-row");
+    expect(a).toHaveTextContent("1 open finding");
+    expect(b).toHaveTextContent("2 open findings");
+    expect(af).not.toHaveTextContent(/user/i);
+    // the User flags card counts the user's flag alone
+    expect(within(uf).getByTestId("sf-section-user-flags-count")).toHaveTextContent("1 owed");
+    expect(within(uf).getAllByTestId("sf-row")).toHaveLength(1);
+  });
+
+  it("opens a finding's company with the card's own URL prefix", async () => {
+    h.items = [row(5, { open_findings: 1 })];
+    renderCard();
+    const r = within(screen.getByTestId("sf-section-audit-findings")).getByTestId("sf-row");
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(r).getByRole("link", { name: "T5" }));
+    expect(screen.getByTestId("where")).toHaveTextContent(`company=${ID(5)}&from=af`);
+  });
+
+  it("says '1 audit finding' / '2 audit findings' inside the mixed Discovered-pen-only card", async () => {
+    h.penItems = [row(8, { pen_only: true, open_findings: 1 }), row(9, { pen_only: true, open_findings: 2 })];
+    renderCard();
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByTestId("sf-pen-toggle"));
+    const [r1, r2] = within(screen.getByTestId("sf-pen-list")).getAllByTestId("sf-row");
+    expect(r1).toHaveTextContent("1 audit finding");
+    expect(r2).toHaveTextContent("2 audit findings");
+    expect(r1).not.toHaveTextContent("from a user");
   });
 });

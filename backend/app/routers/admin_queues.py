@@ -133,14 +133,15 @@ _SOURCES: dict[str, tuple[_Source, ...]] = {
     ),
 }
 
-# The users' flags table is not a decision log, but it gives an honest count all the same: a closed row can never
-# be edited again (0202's closed-once trigger), so ``closed_at`` is when the steward closed it (``fixed`` or
-# ``kept``; ``withdrawn`` is the user's own), and a reopen is a NEW row naming the closed one (``reopens``, 0210),
-# stamped ``opened_at`` by the steward who reopened it (0211). Its one repository holds the read
-# (``value_flag_repo.steward_weeks``, counts only): no other file may query that table.
-_FLAGS_KEY = "value_flags"
+# The flags table is not a decision log, but it gives an honest count all the same: a closed row can never be
+# edited again (0202's closed-once trigger), so ``closed_at`` is when the steward closed it (``fixed`` or ``kept``;
+# ``withdrawn`` is the user's own), and a reopen is a NEW row naming the closed one (``reopens``, 0210), stamped
+# ``opened_at`` by the steward who reopened it (0211). Its one repository holds the read
+# (``value_flag_repo.steward_weeks``, counts only): no other file may query that table. Each row's ``origin``
+# (0228) picks its queue: a user's flag counts under "Flags from users", an audit finding under "Audit findings".
+_FLAGS_KEYS = {"user": "value_flags", "audit": "audit_findings"}
 
-# In display order. A queue with no reason is counted from ``_SOURCES`` (or, for ``_FLAGS_KEY``, the repository).
+# In display order. A queue with no reason is counted from ``_SOURCES`` (or, for ``_FLAGS_KEYS``, the repository).
 _QUEUES: tuple[tuple[str, str, tuple[str, ...], str | None], ...] = (
     ("insider_amendments", "Insider amendments", ("insider_amendment_decision",), None),
     ("insider_holds", "Held insider rows", ("insider_txn_hold_decision",), None),
@@ -165,6 +166,7 @@ _QUEUES: tuple[tuple[str, str, tuple[str, ...], str | None], ...] = (
     ),
     ("shared_facts", "Shared facts", ("platform_value_decision",), None),
     ("value_flags", "Flags from users", ("value_flag",), None),
+    ("audit_findings", "Audit findings", ("value_flag",), None),
     (
         "onboarding",
         "Onboarding",
@@ -214,7 +216,8 @@ def queue_decisions(conn: psycopg.Connection = Depends(get_conn)) -> QueueDecisi
             cur.execute(_SQL, {"tz": tz, "since": weeks[0]})
             rows = [dict(r) for r in cur.fetchall()]
         rows += [
-            {"key": _FLAGS_KEY, **r} for r in value_flag_repo.steward_weeks(conn, tz, weeks[0])
+            {**r, "key": _FLAGS_KEYS[r["origin"]]}
+            for r in value_flag_repo.steward_weeks(conn, tz, weeks[0])
         ]
     finally:
         conn.rollback()  # end the read transaction; nothing was written
