@@ -308,7 +308,7 @@ def _write_fact(
             # version is a new statement that no filing found here carries; it counts from its own save
             filing_accession, filing_accepted = None, None
         if filing_accepted is None and values.get("count_basis_date") is None:
-            _refuse_lifting_a_basis_withhold(conn, security_id, on_file)
+            _refuse_an_open_basis(conn, security_id, event_date, values)
         return ingest_shares_outstanding(
             conn,
             security_id,
@@ -358,22 +358,24 @@ def _same_count_versions(
 
 
 BASIS_NEEDED = (
-    "{reason}: a split falls between this count's date and its filing, so set the count basis in the same Fix "
-    "(the count's own date when the count is pre-split)"
+    "a split dated {d} falls after this count's date; say which basis the count is on by setting the count basis "
+    "in the same Fix (the count's own date when the count is pre-split, the split's date or later when it is "
+    "already post-split)"
 )
 
 
-def _refuse_lifting_a_basis_withhold(
-    conn: psycopg.Connection, security_id: UUID, on_file: list[dict[str, Any]]
+def _refuse_an_open_basis(
+    conn: psycopg.Connection, security_id: UUID, event_date: date, values: Mapping[str, Any]
 ) -> None:
-    """0229: the reader withholds a cap whose count was filed after a split dated after it, until the count's basis is
-    set (``domain.ads.count_scale``, which reads the version's OWN ``filing_accepted``). A new version of that count
-    and date stored with no acceptance and no basis would read as unfiled and silently put the split on the count
-    again. So when a stored version of it is withheld that way (its own acceptance, the company's split list as a
-    reader sees it today, today's market date), the write is refused: the steward sets the basis in the same Fix.
-    Never a save time stored as an acceptance."""
-    if not on_file:
-        return
+    """0229: a share count stored with NO filing acceptance and NO ``count_basis_date`` reads as a count on its own
+    date's basis, so ``domain.ads.count_scale`` puts every later split on it, unwithheld. When a live split (the
+    company's split list as the readers see it today, in force today) has its first session after the count's date
+    and on or before today, nothing says the count is pre-split: it may already be on the split's basis (a figure a
+    filing or the steward states after the split). The write is refused (``bad_values``) until the Fix sets the
+    basis. The row's own stated ADS ratio change is exempt (``domain.ads.basis_splits``, BWAY). Not refused: a count
+    dated on or after the newest live split, a count with a basis, a write carrying a filing acceptance (the
+    reader's own rule withholds that cap until a basis is set), a company with no live split after the count's
+    date. Never a save time stored as an acceptance."""
     from domain.splits import listed_from_row
     from repositories import split_repo
 
@@ -384,13 +386,11 @@ def _refuse_lifting_a_basis_withhold(
         )
     ]
     today = _today()
-    for row in on_file:
-        scale = ads.count_scale(row, splits, today)
-        if scale.withheld and scale.kind == "basis_unsettled":
-            raise PlatformValueInvalid(
-                "bad_values",
-                BASIS_NEEDED.format(reason=scale.reason or "the count's basis is not settled"),
-            )
+    open_ = ads.basis_splits({**values, "valid_from": event_date}, splits, through=today, on=today)
+    if open_:
+        raise PlatformValueInvalid(
+            "bad_values", BASIS_NEEDED.format(d=open_[0].effective_date.isoformat())
+        )
 
 
 def _same_ads(cand: Mapping[str, Any], values: Mapping[str, Any]) -> bool:
@@ -664,8 +664,8 @@ def correct(
     (``ingest.shares.shares_publication``: a companyfacts cover row, or the cited filing's own inline cover; cache
     only); else the save itself. Late, never early: a derived count (weighted, net of treasury) counts from the save,
     and so does a version that changes only the ADS or basis fields of a count and date already on file, whatever
-    filing states that count and date (``_same_count_versions``). Such a version with no basis, on a count whose
-    basis the reader withholds, is refused (``bad_values``, ``_refuse_lifting_a_basis_withhold``).
+    filing states that count and date (``_same_count_versions``). Any count it would store with no acceptance and no
+    basis, when a live split falls after the count's date, is refused (``bad_values``, ``_refuse_an_open_basis``).
     The Admin page calls this action Fix.
     """
     _require_email(by)

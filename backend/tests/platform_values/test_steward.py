@@ -819,21 +819,25 @@ FILED = datetime(2026, 3, 10, 21, 0, tzinfo=timezone.utc)
 
 
 def _split_1_for_10(db, sid: UUID) -> None:
+    _listed_split(db, sid, SPLIT_DAY, 10, 1)
+
+
+def _listed_split(db, sid: UUID, day: date, old: int, new: int) -> None:
     from repositories import split_repo
 
     split_repo.append_version(
         db,
         tenant_id=DATA_TENANT_ID,
         security_id=sid,
-        key_date=SPLIT_DAY,
+        key_date=day,
         values={
-            "effective_date": SPLIT_DAY,
-            "ratio_from": 10,
-            "ratio_to": 1,
+            "effective_date": day,
+            "ratio_from": old,
+            "ratio_to": new,
             "status": "confirmed",
             "confirmed_via": "auto:sec+polygon",
             "value_source": "sec",
-            "valid_from": SPLIT_DAY,
+            "valid_from": day,
         },
         action=split_repo.ACTION_DETECT,
         author=split_repo.AUTHOR_DETECT,
@@ -893,7 +897,7 @@ def test_a_ratio_only_fix_on_a_count_whose_basis_is_withheld_is_refused(db, tmp_
     with pytest.raises(PlatformValueInvalid) as exc:
         _ratio_fix(db, sid, tmp_path)
     assert exc.value.kind == "bad_values"
-    assert "set the count basis in the same Fix" in str(exc.value)
+    assert "count basis in the same Fix" in str(exc.value)
     assert _counts(db) == before
 
 
@@ -943,3 +947,97 @@ def test_approve_of_a_ratio_only_candidate_on_a_withheld_count_is_refused(db, tm
         steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
     assert exc.value.kind == "bad_values"
     assert _counts(db) == before
+
+
+# --- the general rule: no acceptance and no basis, with a live split after the count's date ---------------------
+
+
+def _fix(db, sid: UUID, cache, shares: float, day: date, **extra):
+    return steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": shares, **extra},
+        source_ref=NEW_REF,
+        event_date=day,
+        by=STEWARD,
+        cache_dir=cache,
+    )
+
+
+def _live_splits(db, sid: UUID) -> list:
+    from domain.splits import listed_from_row
+    from repositories import split_repo
+
+    out = [
+        listed_from_row(v.model_dump())
+        for v in split_repo.latest_versions(db, tenant_id=DATA_TENANT_ID, security_ids=[sid])
+    ]
+    db.rollback()
+    return out
+
+
+@pytest.mark.parametrize(
+    ("shares", "day"),
+    [(50_000_001, COUNT_DAY), (50_000_000, COUNT_DAY + timedelta(days=1))],
+    ids=["one-share-off", "one-day-off"],
+)
+def test_a_fix_near_a_filed_count_dated_before_a_live_split_is_refused(db, tmp_path, shares, day):
+    """No stored version matches it and the empty cache finds no filing: it would be stored with no acceptance and
+    no basis, and the reader would put the 1-for-10 on it unasked (it may already be post-split). Refused, nothing
+    written."""
+    sid = _company(db)
+    _split_1_for_10(db, sid)
+    _filed_count(db, sid)
+    before = _counts(db)
+    with pytest.raises(PlatformValueInvalid) as exc:
+        _fix(db, sid, tmp_path, shares, day)
+    assert exc.value.kind == "bad_values"
+    assert f"a split dated {SPLIT_DAY.isoformat()} falls after this count's date" in str(exc.value)
+    assert _counts(db) == before
+
+
+@pytest.mark.parametrize(
+    ("basis", "k"),
+    [(COUNT_DAY + timedelta(days=1), 10), (SPLIT_DAY, 1)],
+    ids=["pre-split", "post-split"],
+)
+def test_the_same_fix_with_a_basis_is_written_and_scaled_once(db, tmp_path, basis, k):
+    from domain import ads
+
+    sid = _company(db)
+    _split_1_for_10(db, sid)
+    _filed_count(db, sid)
+    before = _counts(db)
+    out = _fix(db, sid, tmp_path, 50_000_000, COUNT_DAY + timedelta(days=1), count_basis_date=basis)
+    assert _counts(db)["fact_shares_outstanding"] == before["fact_shares_outstanding"] + 1
+    row = _stored(db, out.fact_id)
+    assert ads.count_scale(row, _live_splits(db, sid), market_today()).k == k
+
+
+def test_a_derived_count_dated_after_the_split_is_written(db, tmp_path):
+    sid = _company(db)
+    _split_1_for_10(db, sid)
+    _filed_count(db, sid)
+    out = _fix(db, sid, tmp_path, 4_999_000, date(2026, 3, 31))
+    row = _stored(db, out.fact_id)
+    assert (row["filing_accepted"], row["count_basis_date"]) == (None, None)
+
+
+def test_a_bway_shaped_fix_is_not_refused(db, tmp_path):
+    """BWAY's shape (test dates): a count at ratio 2 with its stated change on 2026-03-03, the ADS's 2-for-1 listed as
+    a split that day. That split is the ADS's, not the ordinary count's: it leaves no basis open."""
+    sid = _company(db)
+    _listed_split(db, sid, date(2026, 3, 3), 1, 2)
+    out = _fix(
+        db,
+        sid,
+        tmp_path,
+        39_165_806,
+        date(2026, 1, 30),
+        ads_ratio=2,
+        ads_ratio_status="known",
+        ads_ratio_changes_on=date(2026, 3, 3),
+    )
+    row = _stored(db, out.fact_id)
+    assert (row["filing_accepted"], row["count_basis_date"]) == (None, None)

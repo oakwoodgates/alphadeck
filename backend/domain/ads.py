@@ -273,6 +273,34 @@ def _accepted_day(v: Any) -> date | None:
     return market_date_of(v)
 
 
+def basis_splits(
+    fact: Mapping[str, Any], splits: Sequence[ListedSplit], *, through: date, on: date
+) -> list[ListedSplit]:
+    """The splits that leave a count's share basis open: in force on ``on`` (``applicable``) with a first session
+    after the count's date (``valid_from``) and on or before ``through``. The row's own stated ADS ratio change
+    (``ads_ratio_changes_on``, a ``known`` row, within ``SESSION_TOLERANCE``) is listed as the ADS's split and
+    changes the ratio, never the ordinary count's basis (BWAY): it settles nothing and is exempt. ``count_scale``
+    reads it through the filing's day; the steward's writer through today (a count it would store unfiled).
+    """
+    counted = _day(fact.get("valid_from"))
+    if counted is None:
+        return []
+    changes_on = (
+        _day(fact.get("ads_ratio_changes_on"))
+        if fact.get("ads_ratio_status") == STATUS_KNOWN
+        else None
+    )
+    return [
+        s
+        for s in applicable(splits, on=on)
+        if counted < s.effective_date <= through
+        and not (
+            changes_on is not None
+            and abs(session_distance(s.effective_date, changes_on)) <= SESSION_TOLERANCE
+        )
+    ]
+
+
 def count_scale(
     fact: Mapping[str, Any], splits: Sequence[ListedSplit], close_date: date
 ) -> CountScale:
@@ -290,22 +318,7 @@ def count_scale(
         return CountScale(Fraction(1))
     filed = _accepted_day(fact.get("filing_accepted"))
     if filed is not None:
-        # the row's own stated ADS ratio change (``ads_ratio_changes_on``, a ``known`` row) is listed as the ADS's
-        # split and changes the ratio, never the ordinary count's basis (BWAY): it settles nothing and is exempt
-        changes_on = (
-            _day(fact.get("ads_ratio_changes_on"))
-            if fact.get("ads_ratio_status") == STATUS_KNOWN
-            else None
-        )
-        between = [
-            s
-            for s in applicable(splits, on=close_date)
-            if counted < s.effective_date <= min(filed, close_date)
-            and not (
-                changes_on is not None
-                and abs(session_distance(s.effective_date, changes_on)) <= SESSION_TOLERANCE
-            )
-        ]
+        between = basis_splits(fact, splits, through=min(filed, close_date), on=close_date)
         if between:
             return CountScale(
                 None,
