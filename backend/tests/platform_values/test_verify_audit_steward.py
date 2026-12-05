@@ -237,6 +237,18 @@ def test_the_divisor_must_match_too(readings):
     assert au.steward_check(meta, readings["META"])[0] == au.DIFFERS
 
 
+def test_the_share_basis_must_match_too_and_keeps_its_old_key_when_unset(readings):
+    """0229: a steward value on another share basis than the reading is not confirmed; a value and a reading with no
+    basis keep the material key they had before the basis existed (a keep still covers them)."""
+    meta = _steward(2_556_241_253, date(2026, 10, 16), _stubbed_ref("META"))
+    cls, _, key = au.steward_check(meta, readings["META"])
+    assert (
+        cls == au.CONFIRMED and key.count("|") == 3
+    )  # CONFIRMED|accession|count|divisor, as before
+    based = {**meta, "count_basis_date": date(2026, 10, 20)}
+    assert au.steward_check(based, readings["META"])[0] == au.DIFFERS
+
+
 def test_the_key_in_the_note_and_a_note_from_before_it():
     def row(*checks: str, steward_key: str = "") -> au.AuditRow:
         r = au.AuditRow(

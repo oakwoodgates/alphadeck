@@ -448,6 +448,67 @@ def test_with_the_cover_dial_off_the_candidate_is_w1_1s(ticker):
     assert off == _shares(ticker, ExtractorConfig(cover_eps_tolerance=None))
 
 
+def _googl_with_rows(rows: list[dict]) -> ExtractedFact:
+    """GOOGL's real 10-Q read beside a companyfacts holding only ``rows`` as its cover rows (contract inputs)."""
+    folder, cik, acc, doc, filed, period = FILINGS["GOOGL"]
+    raw = _read(folder, "GOOGL-10q.htm")
+    text = clean_filing_text(raw)
+    cf = {"facts": {"dei": {"EntityCommonStockSharesOutstanding": {"units": {"shares": rows}}}}}
+    facts = ex.extract_facts(
+        cf,
+        text,
+        text,
+        tenq_ref=_url(cik, acc, doc),
+        tenk_ref=_url(cik, acc, doc),
+        tenq_date=date.fromisoformat(period),
+        tenk_date=date.fromisoformat(period),
+        tenq_raw=raw,
+        tenq_filed=date.fromisoformat(filed),
+    )
+    return next(f for f in facts if f.fact_type == "shares_outstanding")
+
+
+# GOOGL's own cover row (its cover's sum at its cover's date, from the cited 10-Q) and another filing's rows: CONTRACT
+# inputs, stated. companyfacts drops the class dimension, so no real multi-class filer in the fixtures has such rows.
+_GOOGL_OWN = {
+    "end": "2026-10-21",
+    "val": 12_294_000_000,
+    "accn": "0001652044-26-000084",
+    "filed": "2026-10-29",
+}
+
+
+def _other(end: str, val: int) -> dict:
+    return {"end": end, "val": val, "accn": "0001652044-26-099999", "filed": "2026-11-25"}
+
+
+@pytest.mark.parametrize(
+    "rows, flag",
+    [
+        ([_GOOGL_OWN, _other("2026-11-20", 12_100_000_000)], ex.NEWER_COUNT_OTHER_FILING),
+        ([_other("2026-10-25", 12_100_000_000)], ex.COVER_ROW_OTHER_FILING),
+    ],
+    ids=["newer-count-other-filing", "cover-row-other-filing"],
+)
+def test_a_multi_class_cover_keeps_a_newer_other_filing_flag_and_is_never_auto(rows, flag):
+    """CONTRACT (direct inputs, stated): a candidate flagged for another filing's cover row at least as new as the
+    filing's own inline cover kept that flag through the multi-class path only until the path rebuilt its flags;
+    with the EPS base agreeing, GOOGL's cover was then AUTO while a newer, different count sat in another filing.
+    """
+    sh = _googl_with_rows(rows)
+    assert sh.tier is Tier.FLAG and _kind(sh) != "auto"
+    assert sh.value == 12_294_000_000 and sh.event_date == date(2026, 10, 21)
+    assert flag in sh.flags and "dual-class" in sh.flags
+    assert "confirm which count is current" in sh.note
+
+
+def test_another_filings_row_older_than_the_inline_cover_does_not_block_it():
+    """CONTRACT (direct inputs, stated): another filing's row dated before GOOGL's own 2026-10-21 cover (companyfacts
+    behind the cover) is older than the count read: the cover is applied as before."""
+    sh = _googl_with_rows([_other("2026-10-01", 12_100_000_000)])
+    assert (sh.tier, sh.flags) == (Tier.AUTO, [])
+
+
 def test_a_cover_with_no_filing_date_is_not_applied():
     """The as-of date cannot be checked against the filing date: offered, not applied."""
     assert _pure_shares("GOOGL", tenq_filed=None).tier is Tier.FLAG

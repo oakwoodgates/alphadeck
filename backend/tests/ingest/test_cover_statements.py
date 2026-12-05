@@ -650,6 +650,44 @@ def test_moln_outstanding_tag_that_is_its_issued_count_does_not_confirm():
     assert "no net figure is computed" in verdict.note
 
 
+_FY25_JUNE = date(2025, 6, 30)
+
+
+def test_treasury_tagged_on_the_sole_class_member_withdraws_the_agreement():
+    """ELVR's 20-F for the year to 2025-06-30: one cover count, 11,543,296,014, equal to the outstanding tag on
+    ``OrdinarySharesMember`` alone (the sole class the one count pairs with), and 250,000,000 treasury shares tagged on
+    the same member, with no issued count. The filing's own table sums "Shares held by the public" 11,293,296,014 and
+    the treasury to the cover: the count includes them. Read only beside an undimensioned held count before, it was
+    ``statements-agree`` and could be applied automatically; it is now ``own-shares-held``, no value, nothing netted.
+    """
+    cover, counts, check, verdict = _own("ELVR25", _FY25_JUNE)
+    (p,) = check.pairs
+    assert p.cover.key == "" and p.outstanding is not None
+    assert p.outstanding.key != "" and p.outstanding.value == cover[0].value == 11_543_296_014
+    assert [(h.key, h.value) for h in check.held] == [(p.outstanding.key, 250_000_000)]
+    assert check.outcome == "unconfirmed" and check.issued_seen is None
+    assert verdict.flags == (cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD) and verdict.offer is None
+    assert cs.STATEMENTS_AGREE not in verdict.flags
+    assert "250,000,000" in verdict.note and "no net figure is computed" in verdict.note
+    assert f"{11_543_296_014 - 250_000_000:,.0f}" not in verdict.note
+    assert any("250,000,000" in ps.excerpt for ps in verdict.passages)
+    f = _candidate("ELVR25", _FY25_JUNE)
+    assert f.value is None
+    assert f.flags == ["annual-cover", "stale-cover", cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD]
+
+
+def test_a_held_count_on_the_sole_class_is_read_by_the_tie_out():
+    """CONTRACT (direct inputs, stated): a one-count cover paired with a sole class member whose outstanding figure is
+    the issued count, and the cover equal to it less a held count tagged on that member exactly, ties out (like XP and
+    FUTU) instead of reading as a bare disagreement. ELVR 2025's figures, with the cover set to the public's count.
+    """
+    _cover, counts, _check, _verdict = _own("ELVR25", _FY25_JUNE)
+    cover = (cs.CoverClass("", "common stock", 11_293_296_014),)
+    check = cs.cross_check(cover, counts)
+    assert check.outcome == "unconfirmed" and len(check.tie_outs) == 1
+    assert check.tie_outs[0].held.value == 250_000_000
+
+
 @pytest.mark.parametrize(
     "name,held",
     [
@@ -722,6 +760,23 @@ def test_a_rounded_companyfacts_row_agrees_only_as_rounded():
     assert cs.by_companyfacts(check, off).outcome == "disagree"
     assert cs.companyfacts_precision(488_500_000) == 100_000
     assert cs.companyfacts_precision(488_476_203) == 1
+
+
+@pytest.mark.parametrize("value", [500_000_000, 490_000_000, 489_000_000])
+def test_a_round_companyfacts_row_far_from_the_cover_is_a_disagreement(value):
+    """CONTRACT (direct inputs, stated: TECK's real cover beside invented companyfacts rows): the trailing zeros of an
+    exact round row read as its precision, so 500,000,000 looked rounded at the hundred million and TECK's 488,476,203
+    (2.4% below it) "agreed, rounded". A rounded match is now also within 0.1% of the cover
+    (``CF_ROUNDED_MAX_GAP``): these rows disagree, and no value is offered; TECK's real row still agrees as rounded.
+    """
+    _cover, _counts, check, _verdict = _own("TECK")
+    row = cs.CompanyfactsRow("ifrs-full:NumberOfSharesOutstanding", value, "0000886986-26-000004")
+    checked = cs.by_companyfacts(check, row)
+    assert checked.outcome == "disagree" and checked.rounded is None
+    verdict = cs.decide(checked, ())
+    assert verdict.flags == (cs.STATEMENTS_DISAGREE,) and verdict.offer is None
+    real = cs.CompanyfactsRow(row.concept, 488_500_000, row.accession)
+    assert cs.by_companyfacts(check, real).rounded == 100_000
 
 
 @pytest.mark.parametrize(

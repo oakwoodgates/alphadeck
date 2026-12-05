@@ -51,9 +51,11 @@ from the annual cover; `annual_facts_for_security` fetches the annual document o
   classes (a one-count cover with an undimensioned figure, lettered classes summed or a sole class member; an omitted
   class: `statement-class-not-on-cover`). Equal at printed precision: `statements-agree`. Cover equals issued,
   outstanding lower: that outstanding count is offered (`statement-net-offered`). Cover equals a count less a tagged
-  held count, exactly: `cover-unconfirmed`, the arithmetic in the note. Held shares beside an issued cover:
-  `own-shares-held`, no value. Other gaps: `statements-disagree`. No figure: `cover-unconfirmed`, the cover offered;
-  companyfacts' same-accession row may confirm (rounded: `statements-agree-rounded`), never be offered. Equity
+  held count, exactly: `cover-unconfirmed`, the arithmetic in the note. Held shares beside an issued cover, or on
+  the agreeing class itself with no issued count beside it (a one-count cover reads its sole class member's held
+  counts too: ELVR's 2025 treasury), `own-shares-held`, no value. Other gaps: `statements-disagree`. No figure:
+  `cover-unconfirmed`, the cover offered; companyfacts' same-accession row may confirm (rounded, and within
+  `CF_ROUNDED_MAX_GAP`, 0.1%: `statements-agree-rounded`; an exact round row is not coarse rounding), never be offered. Equity
   columns never confirm. Wording including treasury, own, unvested, escrow or reserved shares:
   `cover-includes-nonoutstanding`, no value unless the net is offered. Printed classes off the cover's tag:
   `cover-tags-disagree`, no value.
@@ -93,7 +95,8 @@ The tests are the oracle: `tests/ingest/test_annual_*.py`, `test_statement_sourc
 - **One operating total.** Two un-prefixed operating rows with different figures in one statement (ELVA): no burn,
   both quoted, `operating-total-ambiguous`; a shared sign keeps the state. A continuing- or
   discontinued-operations figure for the same period that differs: kept as read, both named,
-  `discontinued-operations`.
+  `discontinued-operations` (companyfacts' figures only with the statement's currency and scale read). A dash in the
+  operating total's report-year cell is no burn, never the prior year.
 - **Unit scale** is the nearest marker in the row's own table header (`EUR’000` too), shared by one filing's
   statements; none anywhere flags `unit-scale-unread`, figures as printed.
 - **The current column** matches the report year to the row's table header; a note-reference list ("17, 18",
@@ -117,9 +120,12 @@ The tests are the oracle: `tests/ingest/test_annual_*.py`, `test_statement_sourc
   closing line is the fallback when no balance-sheet row was read. A statement row beats a note or MD&A table.
 - **Deposits (bank, term, time, fixed), short-term investments and marketable securities come only from the same
   statement**: a balance-sheet cash row, and the row its own current line on that column grid with a report-year
-  value (a dash is empty; a dash-first cell is read), in the cash currency. Otherwise quoted, not counted:
+  value (a dash is empty; a dash-first cell is read), in the cash currency: beside a convenience column, the cell in
+  the cash value's own column, never another currency's figure. Otherwise quoted, not counted:
   `investments-unconfirmed`; so is any other current investment line ("Other financial assets"), with its amount
-  and share of cash. Long-term investments never count. An unmatched companyfacts deposits tag is stated neutrally.
+  and share of cash, and a deposits row with a section heading, a non-current or a long-term line between it and the
+  cash row. Long-term or non-current deposits and investments never count ("Long-term deposits" is never "term
+  deposits"). An unmatched companyfacts deposits tag is stated neutrally.
 - **The cross-check**: companyfacts on the statement's date must match exactly at the printed precision; a same-date
   row that reproduces nothing is `figures-disagree`, with both numbers; a deposits figure agrees only in its currency
   and concept family. No same-date row is "not cross-checked", never a pass; a lag is stated, not flagged. companyfacts wins a

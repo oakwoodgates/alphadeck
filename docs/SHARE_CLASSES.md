@@ -27,6 +27,9 @@ and who writes it: [PLATFORM_VALUES](PLATFORM_VALUES.md). How the cover is read:
 
 - **The evidence is the filing's own words**: the EPS note, the share-capital note, the cover. The company's own
   per-class basic EPS counts as evidence of equal weights when every class has its own figure, equal as reported.
+  An equal-looking sentence that negates it ("do not have equal rights to dividends"), carves it out ("until",
+  "unless", "in excess of") or excepts an economic right ("identical, except that Class B receives no dividends")
+  leaves the classes it names undecided, whatever another sentence says; a voting-only exception keeps them equal.
   A 10-Q that leaves a class undecided is read beside the company's newest 10-K, which usually states the class
   rights a 10-Q does not repeat: one more document (cache-first, kept forever), only then; a weight from it quotes the
   10-K's sentence at the 10-K's link, and the note names its accession (`extract_for_security`).

@@ -68,13 +68,20 @@ FLAG_AUDIT_FINDINGS_RULE = "flag cannot be combined with section=audit_findings.
 QUEUE_NOTE = 160
 ANCHOR_CUT = 80
 # the figures a value of each kind carries: a share count; a cash and its quarterly burn. The optional ones (the ADS
-# ratio and its status, the investments inside the cash) ride only when the row states one
+# ratio, its status and change date, the day it was read and the count's share basis (0229), the investments inside
+# the cash) ride only when the row states one
 FIGURES = {
     "shares": ("shares",),
     "cash_burn": ("cash_usd", "quarterly_burn_usd"),
 }
 OPTIONAL_FIGURES = {
-    "shares": ("ads_ratio", "ads_ratio_status", "ads_ratio_changes_on"),
+    "shares": (
+        "ads_ratio",
+        "ads_ratio_status",
+        "ads_ratio_changes_on",
+        "ads_ratio_read_on",
+        "count_basis_date",
+    ),
     "cash_burn": ("investments_usd",),
 }
 QUEUE_CANDIDATE_KEYS = ("source", "source_ref", "filing_accession", "filing_accepted")

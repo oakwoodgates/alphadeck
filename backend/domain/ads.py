@@ -36,6 +36,14 @@ often states a count dated before it already on the post-split basis (SMX's 20-F
 the market day of ``filing_accepted``: which basis the count is on has not been settled. The row's own stated ADS
 ratio change (``ads_ratio_changes_on``, BWAY's) is exempt: it changes the ratio, not the ordinary count. NULL
 ``filing_accepted`` keeps today's rule.
+
+**A basis just before a listed split** (``basis_before_split``): the split list carries a split's FIRST TRADING
+SESSION, while a filing's "post-split" words usually name the legal effective date, one to three sessions earlier
+(a Friday legal date, a Monday first session; a Monday legal date, a Thursday first session). A basis set later
+than the count's own date and up to ``BASIS_WINDOW_SESSIONS`` (5) sessions before a listed split says "post-split" about that split, yet ``scale_after`` would
+apply it again: the cap is WITHHELD (``basis_unsettled``) until the basis is the split's listed date. A basis equal
+to the count's own date says "pre-split" and is never withheld by this rule. The writers store the listed date in
+the first place (``platform_values.basis``).
 """
 
 from __future__ import annotations
@@ -49,6 +57,11 @@ from typing import Any
 
 from domain.market_time import market_date_of
 from domain.splits import SESSION_TOLERANCE, ListedSplit, applicable, scale_after, session_distance
+
+# How many sessions before a listed split's first session a "post-split" basis may sit and still be read as that
+# split's legal date (``basis_before_split``). Wider than ``SESSION_TOLERANCE`` (2): a filing's legal date has been
+# seen three sessions before the listed first session (a Monday legal date, a Thursday first session).
+BASIS_WINDOW_SESSIONS = 5
 
 STATUS_KNOWN = "known"
 STATUS_UNREAD = "unread"
@@ -92,6 +105,11 @@ WITHHELD_RATIO_STALE = (
 WITHHELD_BASIS_UNSETTLED = (
     "the filing was made after a split dated after the count ({d}); which basis the count is on has not been "
     "settled"
+)
+WITHHELD_BASIS_BEFORE_SPLIT = (
+    "the count is stated on the share basis of {basis}, a few sessions before the split the list carries on {d}: "
+    "the filing likely names the split's legal date, so whether that split is already in the count has not been "
+    "settled (set the basis to {d} when it is)"
 )
 
 
@@ -260,7 +278,7 @@ class CountScale:
         return self.k is None
 
 
-def _accepted_day(v: Any) -> date | None:
+def accepted_day(v: Any) -> date | None:
     """The market day of a ``filing_accepted`` instant (aware from Postgres; a naive one is UTC, as stored)."""
     if v is None:
         return None
@@ -301,22 +319,62 @@ def basis_splits(
     ]
 
 
+def _own_change(fact: Mapping[str, Any]) -> date | None:
+    """The row's own stated ADS ratio change (a ``known`` row's ``ads_ratio_changes_on``), else None."""
+    if fact.get("ads_ratio_status") != STATUS_KNOWN:
+        return None
+    return _day(fact.get("ads_ratio_changes_on"))
+
+
+def basis_before_split(
+    fact: Mapping[str, Any], splits: Sequence[ListedSplit]
+) -> ListedSplit | None:
+    """The first of ``splits`` (the caller picks which: in force on the close for a reader, every live split for a
+    writer) whose listed first session is strictly after the row's ``count_basis_date`` and at most
+    ``BASIS_WINDOW_SESSIONS`` sessions after it, when that basis is later than the count's own date (``valid_from``);
+    else None. A basis on the count's own date says "pre-split" and never matches. The row's own stated ADS ratio
+    change is exempt (it is the ADS's split, ``basis_splits``)."""
+    basis, counted = _day(fact.get("count_basis_date")), _day(fact.get("valid_from"))
+    if basis is None or counted is None or basis <= counted:
+        return None
+    own = _own_change(fact)
+    for s in sorted(splits, key=lambda s: (s.effective_date, s.key_date)):
+        if s.effective_date <= basis:
+            continue
+        if session_distance(basis, s.effective_date) > BASIS_WINDOW_SESSIONS:
+            break
+        if own is not None and abs(session_distance(s.effective_date, own)) <= SESSION_TOLERANCE:
+            continue
+        return s
+    return None
+
+
 def count_scale(
     fact: Mapping[str, Any], splits: Sequence[ListedSplit], close_date: date
 ) -> CountScale:
     """THE rule (module docstring, "Which share basis") for the split factor between one shares row and a close on
     ``close_date``: ``scale_after`` from ``count_basis_date`` when set, else from ``valid_from``; with no basis set,
     WITHHELD when a split it would apply has its first session on or before the market day of the row's
-    ``filing_accepted`` (the filing came after the split, so the count may already be on its basis). The row's own
+    ``filing_accepted`` (the filing came after the split, so the count may already be on its basis); with a basis
+    set, WITHHELD when it sits just before a split in force (``basis_before_split``). The row's own
     stated ADS ratio change is exempt (it is the ADS's split, not the ordinary count's). A row with no date scales by
     1, as every reader did before."""
     counted = _day(fact.get("valid_from"))
     basis = _day(fact.get("count_basis_date"))
     if basis is not None:
+        near = basis_before_split(fact, applicable(splits, on=close_date))
+        if near is not None:
+            d = near.effective_date.isoformat()
+            return CountScale(
+                None,
+                basis,
+                "basis_unsettled",
+                WITHHELD_BASIS_BEFORE_SPLIT.format(basis=basis.isoformat(), d=d),
+            )
         return CountScale(scale_after(splits, basis, through=close_date), basis)
     if counted is None:
         return CountScale(Fraction(1))
-    filed = _accepted_day(fact.get("filing_accepted"))
+    filed = accepted_day(fact.get("filing_accepted"))
     if filed is not None:
         between = basis_splits(fact, splits, through=min(filed, close_date), on=close_date)
         if between:
