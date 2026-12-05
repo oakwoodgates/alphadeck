@@ -38,7 +38,8 @@ and who writes it: [PLATFORM_VALUES](PLATFORM_VALUES.md). How the cover is read:
   other choice of whole classes. A fraction or any conversion always waits for the steward.
 - **The flags**, beside `dual-class` or `multi-value-cover`: `class-economics-unread` (a class no sentence decides) and
   `class-economics-conflict` (two readings disagree), both with no value; `class-weighted` (a fraction or ratio
-  applied).
+  applied); `class-zero-by-denial` (a class weighted 0 only because a sentence denies it both dividends and
+  liquidation rights: offered with the sentence quoted, never applied by the machine).
 - **A class tagged at zero is dropped** from an inline cover, on either class axis (`inline_xbrl.read_cover`: the
   us-gaap `StatementClassOfStockAxis` or IFRS's `ClassesOfShareCapitalAxis`; SLMT's 0 Class A beside its Class B).
 

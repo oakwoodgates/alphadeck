@@ -101,7 +101,8 @@ class ExtractedFact(DomainModel):
     #           | beside "dual-class", the class weighting (``ingest.edgar.class_economics``, steward W1):
     #             "class-economics-unread" / "class-economics-conflict" (a class the filing's words do not decide,
     #             or decide two ways: NO value is offered) | "class-weighted" (a fraction or a conversion ratio
-    #             applied) | "eps-base-disagrees" (the weighted count is outside the tolerance of the EPS share
+    #             applied) | "class-zero-by-denial" (a class weighted 0 only by a sentence denying it dividends
+    #             and liquidation rights: offered, never AUTO) | "eps-base-disagrees" (the weighted count is outside the tolerance of the EPS share
     #             base) | "eps-base-unscaled" (the base is tagged without its scale) | "class-weight-unconfirmed"
     #             (the base cannot tell the weighting from another choice of classes). "class-outside-eps" is
     #             retired: stored candidates keep it, the extractor no longer raises it

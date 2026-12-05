@@ -80,7 +80,9 @@ anchors a person to a wrong number.
 
 - **AUTO** needs one distinct `dei:EntityCommonStockSharesOutstanding` value on the latest cover date, dated on or
   after the period of report (`reportDate`), from the cited filing's own row when it has one; with none, another
-  filing's is FLAG, `cover-row-other-filing`. Why not the filing date: a 10-Q cover is dated between the period end
+  filing's is FLAG, `cover-row-other-filing`. When another filing's newer cover row carries a different count, the
+  cited filing's own count is offered as a FLAG, `newer-count-other-filing`, its note naming the other filing, count
+  and date; an amendment that only re-dates the same count changes nothing. Why not the filing date: a 10-Q cover is dated between the period end
   and the filing date, so that comparison made AUTO unreachable.
 - **`dual-class`**: more than one value on that date, or two or more per-class counts on the cover (companyfacts
   drops the class dimension). Each class is weighted by the filing's own words
