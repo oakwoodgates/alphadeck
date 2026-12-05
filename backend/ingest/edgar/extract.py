@@ -485,7 +485,66 @@ def _cover_text_date(text: str, filed: date | None) -> date | None:
 COVER_ROW_OTHER_FILING = "cover-row-other-filing"
 
 
+# A newer companyfacts cover count of another filing (a 10-Q/A or 10-K/A) that differs from the cited filing's own count,
+# which is the one read: never auto-applied over the newer count, both named in the note
+NEWER_COUNT_OTHER_FILING = "newer-count-other-filing"
+
+
+def _newer_other_count(rows: list[dict], ref: str) -> tuple[list[str], list[float], str] | None:
+    """``(accessions, counts, date)`` of the newest cover rows when they are another filing's, newer than the cited
+    filing's own rows and a different count; None otherwise (no citation, no row of the cited filing, an amendment that
+    only re-dates the same count)."""
+    cited = _cited_accession(ref)
+    own = [r for r in rows if str(r.get("accn")) == cited] if cited is not None else []
+    if not own:
+        return None
+    own_end = max(r["end"] for r in own)
+    latest_end = max(r["end"] for r in rows)
+    if latest_end <= own_end:
+        return None
+    other = [r for r in rows if r["end"] == latest_end and str(r.get("accn")) != cited]
+    other_vals = sorted({float(r["val"]) for r in other})
+    if not other or other_vals == sorted({float(r["val"]) for r in own if r["end"] == own_end}):
+        return None
+    return sorted({str(r.get("accn")) for r in other}), other_vals, latest_end
+
+
 def _shares_candidate(
+    rows: list[dict],
+    tenq_text: str,
+    ref: str,
+    period_end: date,
+    terms: ClassTerms | None = None,
+    *,
+    filed: date | None = None,
+) -> ExtractedFact:
+    """The companyfacts-and-text share-count candidate (``_shares_candidate_rows``), held as a FLAG naming a newer,
+    different count of another filing when the cited filing's own row is the one read (``_newer_other_count``).
+    """
+    fact = _shares_candidate_rows(rows, tenq_text, ref, period_end, terms, filed=filed)
+    newer = _newer_other_count(rows, ref)
+    if newer is None:
+        return fact
+    accns, counts, on = newer
+    own = (
+        f"the cited filing's own count, {fact.value:,.0f} as of {fact.event_date.isoformat()}, is offered"
+        if fact.value is not None
+        else "the cited filing's own reading is offered"
+    )
+    return fact.model_copy(
+        update={
+            "tier": Tier.FLAG,
+            "flags": _with(fact.flags, NEWER_COUNT_OTHER_FILING),
+            "note": (
+                f"{fact.note} companyfacts also has a newer cover count of another filing, "
+                f"{', '.join(f'{v:,.0f}' for v in counts)} as of {on} ({', '.join(accns)}): {own}; confirm which count is "
+                "current."
+            ).strip(),
+        }
+    )
+
+
+def _shares_candidate_rows(
     rows: list[dict],
     tenq_text: str,
     ref: str,
@@ -507,8 +566,8 @@ def _shares_candidate(
     other_filing = cited is not None and bool(newest_accns) and cited not in newest_accns
     cited_rows = [r for r in rows if str(r.get("accn")) == cited] if cited is not None else []
     if other_filing and cited_rows:
-        # a later amendment (a 10-K/A's Part III, a 10-Q/A) re-dated the cover: the cited filing's own row is the
-        # count it states, so it is read on the normal path
+        # a later filing (a 10-K/A's Part III, a 10-Q/A) re-dated the cover: the cited filing's own row is the count it
+        # states, so it is read on the normal path (a different newer count is named and flagged by the caller)
         latest_end = max(r["end"] for r in cited_rows)
         vals = sorted({float(r["val"]) for r in cited_rows if r["end"] == latest_end})
         newest_accns, other_filing = [cited], False

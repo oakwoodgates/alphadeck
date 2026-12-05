@@ -400,15 +400,17 @@ _VTGN_ROWS = [
 
 
 def test_a_newer_row_of_another_filing_keeps_the_cited_filings_own_row():
-    """VTGN's rows: the newest is the 10-K's, but the cited 10-Q's own row is there (the shape a later 10-K/A or 10-Q/A
-    makes too), so the 10-Q's own count and date are read on the normal path, AUTO and unflagged."""
+    """VTGN's rows: the newest is the 10-K's (41,032,453), but the cited 10-Q's own row is there, so the 10-Q's own
+    count and date are read; the 10-K's count differs, so it is FLAG ``newer-count-other-filing`` naming it.
+    """
     fact = ex._shares_candidate(_VTGN_ROWS, "no cover text", _VTGN_REF, date(2025, 12, 31))
     assert (fact.tier, fact.value, fact.event_date, fact.flags) == (
-        Tier.AUTO,
+        Tier.FLAG,
         39_620_317,
         date(2026, 2, 11),
-        [],
+        [ex.NEWER_COUNT_OTHER_FILING],
     )
+    assert "41,032,453 as of 2026-06-12 (0001628280-26-043271)" in fact.note
 
 
 def test_no_row_of_the_cited_filing_is_a_flag_naming_both_filings():
