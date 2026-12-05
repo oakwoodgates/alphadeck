@@ -1016,6 +1016,10 @@ class RatifyShares(_RatifyBase):
     ads_ratio: AdsRatio | None = None
     ads_ratio_status: Literal["known", "unread", "terminated"] | None = None
     ads_ratio_changes_on: RequestDate | None = None
+    # 0229 (``domain.ads``): the filing date of the filing that stated the ratio, and the day whose share basis the
+    # count is stated on, carried through from the candidate
+    ads_ratio_read_on: RequestDate | None = None
+    count_basis_date: RequestDate | None = None
 
 
 class RatifyCashBurn(_RatifyBase):
@@ -1100,6 +1104,8 @@ class ExtractedFactIn(ExtractedFact):
     ads_ratio_status: Line | None = None
     ads_shares_per_ads: AdsRatio | None = None
     ads_ratio_changes_on: RequestDate | None = None
+    ads_ratio_read_on: RequestDate | None = None
+    count_basis_date: RequestDate | None = None
     # the burn pace (V2 extractor correctness PR 3), sent back as the extract returned it; display only
     ytd_quarterly_burn_usd: FiniteFloat | None = None
     pace_caveat: Prose | None = None

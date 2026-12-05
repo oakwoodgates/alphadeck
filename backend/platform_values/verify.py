@@ -582,6 +582,8 @@ _SHARE_VALUES = (
     "ads_shares_per_ads",
     "ads_ratio_status",
     "ads_ratio_changes_on",
+    "ads_ratio_read_on",
+    "count_basis_date",
 )
 _CASH_VALUES = ("cash_usd", "quarterly_burn_usd", "currency")
 

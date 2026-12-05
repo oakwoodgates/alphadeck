@@ -2129,6 +2129,8 @@ def ratify_fact(
             "ads_ratio": req.ads_ratio,
             "ads_ratio_status": req.ads_ratio_status,
             "ads_ratio_changes_on": req.ads_ratio_changes_on,
+            "ads_ratio_read_on": req.ads_ratio_read_on,
+            "count_basis_date": req.count_basis_date,
         }
         vouched = _vouched(req.estimate, req.shares)
     else:  # cash_burn

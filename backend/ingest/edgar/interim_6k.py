@@ -59,6 +59,8 @@ INTERIM_ISSUED_ONLY = "interim-issued-only"
 INTERIM_AFTER_FILING = "interim-after-filing"
 INTERIM_COUNT_UNLOCATED = "interim-count-unlocated"
 INTERIM_CLASSES_DIFFER = "interim-classes-differ"
+# 0229: the 6-K's own text states an ADS ratio that is not the 20-F's (or one it cannot read): the row is UNREAD
+ADS_RATIO_STALE = "ads-ratio-stale"
 INTERIM_UNREAD = (
     "interim-unread"  # rides the 20-F candidate when a newer tagged 6-K could not be read
 )
@@ -300,11 +302,18 @@ def interim_fact(
     today: date,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     ads_at: AdsReading | None = None,
+    ads_own: AdsReading | None = None,
 ) -> ExtractedFact:
     """The share-count candidate from a readable 6-K (``reading.readable``), newer than the 20-F's ``annual``
     candidate: always ``Tier.FLAG``, source ``interim-6k``, dated by the statements' period end. Two or more classes
     are weighed by the filing's own words (the 6-K's text, then the 20-F's); a class the words do not decide, or a
-    tagged total that cannot be split like the 20-F's classes, leaves no value."""
+    tagged total that cannot be split like the 20-F's classes, leaves no value.
+
+    THE RATIO'S DAY (0229): the ratio is the 20-F's, read on the 20-F's filing date (``ads_ratio_read_on``), so a
+    ratio change listed after it and on or before the 6-K's date withholds the cap (``domain.ads.ads_divisor``).
+    ``ads_own`` is the ratio the 6-K's OWN text states (``annual_shares.ads_reading_in``): the same ratio re-dates
+    the reading to the 6-K's filing date; a different one, or one it cannot read, makes the row ``unread``, flagged
+    ``ads-ratio-stale`` (never silently one or the other)."""
     flags = [INTERIM_6K]
     counts, why = _classes(reading, annual)
     value: float | None = None
@@ -376,6 +385,30 @@ def interim_fact(
             shown = ratio_exact if ratio_exact is not None else ratio_int
             note += f" ADS ratio {shown:g}:1, read from the 20-F."
         flags.extend(f for f in annual.flags if f.startswith("ads-"))
+    read_on = annual.ads_ratio_read_on if status == "known" else None
+    if ads_own is not None and ads_own.status is not None:
+        ratio = (
+            ads.ratio_of({"ads_ratio": ratio_int, "ads_shares_per_ads": ratio_exact})
+            if status == "known"
+            else None
+        )
+        if ads_own.status == "known" and ratio is not None and ads_own.ratio == ratio:
+            read_on = reading.filing.filed
+            note += f" The 6-K states the same ADS ratio ({ads_own.why})."
+        elif ads_own.status == "terminated" and status == "terminated":
+            pass  # both say the program ended: the 20-F's reading stands
+        else:
+            stated = (
+                f"{ads_own.ratio}:1"
+                if ads_own.status == "known" and ads_own.ratio is not None
+                else f"a ratio it cannot settle ({ads_own.why})"
+            )
+            note += (
+                f" The 6-K's own text states {stated}, not the 20-F's reading: the ADS ratio on this count is "
+                "UNREAD and the market cap is withheld until the steward sets it."
+            )
+            status, changes_on, ratio_int, ratio_exact, read_on = "unread", None, None, None, None
+            flags.append(ADS_RATIO_STALE)
     return ExtractedFact(
         fact_type="shares_outstanding",
         tier=Tier.FLAG,
@@ -390,6 +423,7 @@ def interim_fact(
         ads_ratio_status=status,
         ads_shares_per_ads=None if ratio_exact is None else float(ratio_exact),
         ads_ratio_changes_on=changes_on,
+        ads_ratio_read_on=read_on,
     )
 
 
@@ -412,6 +446,7 @@ def interim_unread(
 
 
 __all__ = [
+    "ADS_RATIO_STALE",
     "INTERIM_6K",
     "INTERIM_AFTER_FILING",
     "INTERIM_CLASSES_DIFFER",

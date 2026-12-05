@@ -238,6 +238,15 @@ def _day(m: re.Match[str]) -> date | None:
         return None
 
 
+def first_date(text: str) -> date | None:
+    """The first full calendar date ``text`` prints ("February 17, 2026", "17 February 2026"), or None."""
+    for m in _DATE_RE.finditer(text):
+        d = _day(m)
+        if d is not None:
+            return d
+    return None
+
+
 def _dates_in(sentence: str, base: int, filed: date) -> list[CoverDate]:
     """Every count date a sentence states, in text order (a span read by both cues once)."""
     found: dict[int, CoverDate] = {}

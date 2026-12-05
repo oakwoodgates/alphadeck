@@ -3,10 +3,9 @@
 The extractor reads a company's SEC filings and returns one candidate per scoring fact: the share count, cash and
 burn, and purity. Each candidate carries a tier, the flags it observed, a note on how it was read, and the filing
 passages behind it. It is deterministic and decides nothing; the machine writer, the steward or the user decides what
-is stored. The machine and the steward get every candidate; a plain user gets purity only. Read this before you
-change `ingest/edgar/extract.py`, the annual modules beside it, what counts as cash, or a flag. What happens to a
-share count or cash candidate: [PLATFORM_VALUES](PLATFORM_VALUES.md). When the machine runs it:
-[PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md).
+is stored. Read this before changing
+`ingest/edgar/extract.py`, the annual modules, what counts as cash, or a flag. What happens to a
+share count or cash candidate: [PLATFORM_VALUES](PLATFORM_VALUES.md).
 
 ## Code
 
@@ -171,12 +170,11 @@ fiscal quarter has none. Storage: [PLATFORM_VALUES](PLATFORM_VALUES.md) "Storage
 ## The annual-cover path
 
 A foreign private issuer files a 20-F (or a 40-F) instead of a 10-K or 10-Q. `annual_shares.py` reads its share count
-from the annual cover; `annual_facts_for_security` fetches the annual document once for both annual paths. The tests
-are the oracle: `tests/ingest/test_annual_shares.py` and `tests/fixtures/sec_extractor/annual/`.
+from the annual cover; `annual_facts_for_security` fetches the annual document once for both annual paths. Oracle tests: `tests/ingest/test_annual_shares.py` and `tests/fixtures/sec_extractor/annual/`.
 
 - **FLAG only, by construction.** A 20-F cover is dated at the period end by form instruction, so the periodic AUTO
   gate (a cover dated after the period end) would pass a count a year old. The module never names AUTO
-  (`test_annual_path_never_returns_auto`, a source scan); every candidate carries `annual-cover`. Whether the machine
+  (`test_annual_path_never_returns_auto`); every candidate carries `annual-cover`. Whether the machine
   applies a confirmed one: [PLATFORM_VALUES](PLATFORM_VALUES.md) "The annual share-count rule".
 - **The cover is located by the form instruction, strictly**: the class enumeration ("issuer" or "registrant"), else
   the direct-count phrasing. No match: no value, never a looser pattern (`cover-not-located`). Why: an EPS note
@@ -213,7 +211,9 @@ are the oracle: `tests/ingest/test_annual_shares.py` and `tests/fixtures/sec_ext
   tie goes to the cover. A disagreement flags `source-disagreement`. A count below `annual_implausible_floor_shares`
   flags `implausible-count`, never dropped; one older than `annual_stale_cover_days` flags `stale-cover`.
 - **The ADS ratio** (`ads_ratio.py`, `domain/ads.py`): `known` divides the cap by the exact ratio in force on the
-  reading's date (a dated change beats a stale row). `unread` (`ads-ratio-unread`), or a
+  reading's date (a dated change beats a stale row), with its filing date (`ads_ratio_read_on`); a 6-K stating another ratio:
+  `unread`, `ads-ratio-stale`. A post-split cover count with its split's date sets `count_basis_date` (else
+  `count-basis-unread`). `unread` (`ads-ratio-unread`), or a
   close before a dated termination, withholds it, never 1:1. No ADR evidence:
   1:1 (`tests/workbench/test_scoring.py::test_domestic_10q_market_cap_unchanged`); an F-6 is positive evidence only.
 
@@ -326,7 +326,7 @@ allows components and direction, never the adjusted value. Fail-open: no key, a 
 
 ## Known limits
 
-- An ADS ratio change is read at the next annual filing.
+- An ADS ratio change is read at the next annual filing or a 6-K stating it.
 - An annual filer gets no purity candidate. An untagged 6-K is never read: its count is dated by a column header.
 - The periodic cover-date bound is the filing date, not the acceptance.
 

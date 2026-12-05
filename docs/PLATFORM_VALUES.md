@@ -51,6 +51,10 @@ there is no backfill. Every write path sets them on a new version's insert only.
 note's segment on an older row). A correction that states no pace stores none and drops the machine's pace from
 the note (`drop_pace`). The pace caveat is computed on read and never changes a tier.
 
+**Share basis and ratio read day** (0229; rules: `domain/ads.py`). `count_basis_date`: the count's share basis;
+unset, a split between the count and its filing withholds the cap until the steward sets it. `ads_ratio_read_on`:
+the ratio's filing date; a later split by the count's date withholds the ratio.
+
 ## The one pick
 
 The as-of read returns one row per filing (`source_ref`; the newest version, set-aside versions skipped).
@@ -152,11 +156,10 @@ steward. Tests: `tests/domain/test_platform_values.py`, `tests/platform_values/t
 **Two sources, never the cover alone** (operator 2026-11-30): a 20-F cover's "outstanding" is often its issued count,
 treasury included. The extractor checks the cover against the same filing's statements ([EXTRACTOR](EXTRACTOR.md)
 "The statements check"); a cover with no statement figure behind it (`cover-unconfirmed`) or a later companyfacts
-cover count is offered but never applied. A cover the statements show to be issued offers their outstanding count;
-a gap they do not explain, or cover wording that includes shares not outstanding, offers no value.
+cover count is offered but never applied.
 
 **The age limit** (operator default 2026-11-30): a share count more than
-`ExtractorConfig.shares_max_age_days` (548, about 18 months) old is never offered (the extractor's
+`ExtractorConfig.shares_max_age_days` (548) old is never offered (the extractor's
 `no-current-sec-count`, [EXTRACTOR](EXTRACTOR.md)). A value already shown that passes it stays shown, never dropped:
 the steward's queue lists it as `past-age-limit` (`state.aged_share_counts`, the row's `aged_shares`) while a live card
 holds the company, until a newer count arrives or the steward enters one. A 6-K count (`interim-6k`) is never applied:
@@ -217,7 +220,7 @@ the new row is not it (`not_shown`).
 
 **When a share count counts from** (invariant 1). History views count a share-count version from its filing's
 SEC acceptance (`filing_accession` and `filing_accepted`, `db/public_clock.py`), else from when it was written.
-Versions share an acceptance only on equal count, date and ADS ratio fields. Writers find the filing with
+Versions share an acceptance only when they make one statement (`_SAME_STATEMENT`). Writers find the filing with
 `ingest.shares.shares_publication`, from the EDGAR cache only. A filing qualifies only when it states exactly this count on this date: a companyfacts cover row, or
 the cited filing's own inline cover (its figure, a tagged total or one class's count, dated the same, in a filing
 listed in the company's cached submissions index and not filed before the cover's date). The earlier of the two
@@ -287,10 +290,9 @@ current, with no as-of: a dated view must not use it to explain an old meter.
 
 - **No parked number reaches a user.** A value awaiting the steward, or a pending newer filing, carries the filing's
   link, date and passages, never a candidate figure, flag name or note.
-- **No email reaches a user.** No plain user's response and no agent tool names who set a value by email; the scored
-  read, the Filing Stream, Ticker Lookup and the Evidence Ledger say a kind (`machine`, `steward`, `carried`, or
-  `you` for the user's own purity; `tests/app/test_no_steward_email_for_users.py`). The steward's routes still
-  show emails.
+- **No email reaches a user.** No plain user's response and no agent tool names who set a value by email; every user
+  read says a kind (`machine`, `steward`, `carried`, or `you` for the user's own purity;
+  `tests/app/test_no_steward_email_for_users.py`). Steward routes show emails.
 - **The words** live in `platform_values/words.py`, outside `domain/`, so a wording change does not move the
   editions fingerprint (`tests/platform_values/test_words.py`).
 

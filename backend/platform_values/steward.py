@@ -82,7 +82,14 @@ CANDIDATE_SOURCE_FALLBACK = "extractor"
 _PACE_KEYS = ("ytd_quarterly_burn_usd", "ytd_burn_days")
 _VALUE_KEYS: dict[str, frozenset[str]] = {
     "shares_outstanding": frozenset(
-        {"shares", "ads_ratio", "ads_ratio_status", "ads_ratio_changes_on"}
+        {
+            "shares",
+            "ads_ratio",
+            "ads_ratio_status",
+            "ads_ratio_changes_on",
+            "ads_ratio_read_on",  # 0229: the day the ratio was read, and the count's share basis
+            "count_basis_date",
+        }
     ),
     "cash_burn": frozenset(
         {"cash_usd", "quarterly_burn_usd", "currency", "investments_usd", *_PACE_KEYS}
@@ -301,6 +308,8 @@ def _write_fact(
             ads_ratio=values.get("ads_ratio"),
             ads_ratio_status=values.get("ads_ratio_status"),
             ads_ratio_changes_on=values.get("ads_ratio_changes_on"),
+            ads_ratio_read_on=values.get("ads_ratio_read_on"),
+            count_basis_date=values.get("count_basis_date"),
             filing_accession=filing_accession,
             filing_accepted=filing_accepted,
             **common,
@@ -321,13 +330,16 @@ def _write_fact(
 
 
 def _same_ads(cand: Mapping[str, Any], values: Mapping[str, Any]) -> bool:
-    """W4: does the fix state the candidate's ADS reading too (status, exact ratio, change date)? A fix that changes
-    the ratio is another statement than the one the candidate's filing was found to carry, so it never inherits that
-    filing's acceptance as its own."""
+    """W4: does the fix state the candidate's ADS reading too (status, exact ratio, change date, and since 0229 the
+    day the ratio was read and the count's share basis)? A fix that changes any of them is another statement than
+    the one the candidate's filing was found to carry (``db.public_clock._SAME_STATEMENT``), so it never inherits
+    that filing's acceptance as its own."""
     return (
         cand.get("ads_ratio_status") == values.get("ads_ratio_status")
         and ads.ratio_of(cand) == ads.ratio_of({"ads_ratio": values.get("ads_ratio")})
         and cand.get("ads_ratio_changes_on") == values.get("ads_ratio_changes_on")
+        and cand.get("ads_ratio_read_on") == values.get("ads_ratio_read_on")
+        and cand.get("count_basis_date") == values.get("count_basis_date")
     )
 
 
@@ -390,8 +402,8 @@ def _check_cash_parts(values: Mapping[str, Any]) -> None:
 
 def _check_ads_parts(values: Mapping[str, Any]) -> None:
     """A share count's ADS fields: status in ``ads.STATUSES`` (or None), ``known`` paired with a positive exact
-    decimal ratio, ``terminated`` with ``ads_ratio_changes_on``, and no change date on ``None`` / ``unread``.
-    Else ``bad_ads`` (422)."""
+    decimal ratio, ``terminated`` with ``ads_ratio_changes_on``, no change date on ``None`` / ``unread``, and the
+    day the ratio was read (0229) only with ``known``. Else ``bad_ads`` (422)."""
     ratio, status = values.get("ads_ratio"), values.get("ads_ratio_status")
     changes_on = values.get("ads_ratio_changes_on")
     bad = (
@@ -399,6 +411,7 @@ def _check_ads_parts(values: Mapping[str, Any]) -> None:
         or (status == ads.STATUS_KNOWN) != (ratio is not None)
         or (status == ads.STATUS_TERMINATED and changes_on is None)
         or (status in (None, ads.STATUS_UNREAD) and changes_on is not None)
+        or (status != ads.STATUS_KNOWN and values.get("ads_ratio_read_on") is not None)
     )
     if not bad and ratio is not None:
         try:
@@ -410,7 +423,22 @@ def _check_ads_parts(values: Mapping[str, Any]) -> None:
             "bad_ads",
             "an ADS ratio (above zero, an exact decimal) goes with ads_ratio_status 'known', and 'known' needs "
             "a ratio; 'unread' carries no ratio; 'terminated' carries no ratio and needs ads_ratio_changes_on "
-            "(the day the ADR program ended); a change date goes only with 'known' or 'terminated'",
+            "(the day the ADR program ended); a change date goes only with 'known' or 'terminated'; the day the "
+            "ratio was read goes only with 'known'",
+        )
+
+
+def _check_basis(values: Mapping[str, Any], event_date: date) -> None:
+    """A share count's ``count_basis_date`` (0229) is on or after the count's own date (``event_date``): the basis
+    the count is stated on is never older than the count. Setting it to the count's date says "the count is on the
+    basis of its own date" (pre-split), which settles a withheld cap the same as a later day does. Else
+    ``bad_values`` (422)."""
+    basis = values.get("count_basis_date")
+    if basis is not None and basis < event_date:
+        raise PlatformValueInvalid(
+            "bad_values",
+            f"a count's share basis ({basis.isoformat()}) is never before the count's own date "
+            f"({event_date.isoformat()})",
         )
 
 
@@ -480,6 +508,7 @@ def approve(
             _check_cash_parts(values)
         if fact_type == "shares_outstanding":
             _check_ads_parts(values)
+            _check_basis(values, current["event_date"])
         _open(conn, current)
         today = _today()
         _check_shown(
@@ -542,8 +571,9 @@ def correct(
     With ``candidate_id`` the decision also closes that candidate (it must be this company's and type's, and
     open).
 
-    ``values``: shares ``{shares, ads_ratio?, ads_ratio_status?, ads_ratio_changes_on?}`` (W4: a ratio may be a
-    fraction; ``domain.ads``); cash/burn ``{cash_usd, quarterly_burn_usd,
+    ``values``: shares ``{shares, ads_ratio?, ads_ratio_status?, ads_ratio_changes_on?, ads_ratio_read_on?,
+    count_basis_date?}`` (W4: a ratio may be a fraction; 0229: the day the ratio was read, and the share basis the
+    count is stated on, never before ``event_date``; ``domain.ads``); cash/burn ``{cash_usd, quarterly_burn_usd,
     currency?, investments_usd?, ytd_quarterly_burn_usd?, ytd_burn_days?}`` (an ISO code; a non-negative part no
     larger than the cash; the pace with its span: else 422). A cash/burn correction that does not state the pace
     stores none, and the machine-written pace is dropped from its note (``domain.burn_pace.drop_pace``).
@@ -561,6 +591,8 @@ def correct(
     if not source_ref or not source_ref.strip():
         raise PlatformValueInvalid("bad_values", "a correction cites its filing (source_ref)")
     _check_values(fact_type, values)
+    if fact_type == "shares_outstanding":
+        _check_basis(values, event_date)
     _require_idle(conn)
     _company_exists(conn, security_id)
     conn.rollback()  # end the read before the lock

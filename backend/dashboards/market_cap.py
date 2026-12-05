@@ -30,7 +30,7 @@ from domain import ads
 from domain.market_cap import CapTier, cap_tier
 from domain.market_time import EDGAR_OPEN, edgar_night, market_tz
 from domain.platform_values import pick_current
-from domain.splits import ListedSplit, scale_after
+from domain.splits import ListedSplit
 from signals.display.base import DisplayMetric, DisplaySignal
 
 # Why a cell is blank. A stated cell has no gap.
@@ -127,7 +127,9 @@ def cap_cell(reads: CompanyReads) -> CapCell:
     path shares): ``unread``, a corrupt ``known``, a ratio change after the count the split list does not carry, or
     a close before an ADR termination withholds the cap (``ads_unread``, the reason in ``note``); ``known`` divides
     the ordinary count by the ratio (a fraction allowed); a terminated programme and NULL count 1:1. A split in force
-    with a first session after the count's date and on or before the close's puts the count on the close's scale.
+    with a first session after the count's basis day (``domain.ads.count_scale``: ``count_basis_date``, else the
+    count's date) and on or before the close's puts the count on the close's scale; a basis not yet settled for a
+    filing made after such a split withholds the cap (the reason in ``note``).
     """
     if reads.flag is not None:
         return CapCell(gap="flagged", note=reads.flag)
@@ -145,7 +147,10 @@ def cap_cell(reads: CompanyReads) -> CapCell:
         # carry, a close before an ADR termination) are named in the note
         note = None if read.kind == "unread" else read.reason
         return CapCell(gap="ads_unread", note=note, **base)
-    k = scale_after(list(reads.splits), shares_date, through=close_date) if shares_date else 1
+    scale = ads.count_scale(sh, list(reads.splits), close_date)  # THE one basis rule (0229)
+    if scale.withheld:
+        return CapCell(gap="ads_unread", note=scale.reason, **base)
+    k = scale.k if shares_date else 1
     cap = count / float(read.divisor) / float(k) * close  # type: ignore[arg-type]
     if cap <= 0:
         return CapCell(gap="no_cap", note="the share count or the close is not positive", **base)

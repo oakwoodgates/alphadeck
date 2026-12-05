@@ -79,6 +79,8 @@ SHARE_COLUMNS = (
     "ads_ratio_status",
     "ads_shares_per_ads",  # W4 (0222): the exact ratio and a stated change's date (``domain.ads``)
     "ads_ratio_changes_on",
+    "ads_ratio_read_on",  # 0229: the day the ratio was read, and the share basis the count is stated on
+    "count_basis_date",
     "filing_accepted",
     "recorded_at",
     "ingested_at",

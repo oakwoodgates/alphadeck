@@ -691,6 +691,8 @@ def market_cap_flag(
 
     - the ADS ratio could not be read → the cap is WITHHELD (known wrong — it already reads "—"; the flag says
       why on the Cockpit);
+    - the filing came after a split dated after the count and the count's share basis is not settled
+      (``domain.ads.count_scale``) → WITHHELD the same way;
     - the count is dated before a split the list has NOT applied (``needs_review``), or before an unlisted
       split-shaped step (``steps``: the hold's step, a T4 cliff), with the newest close after it → in doubt:
       the cap may be off by that factor. A split IN FORCE is applied by the cap itself (S2) and flags nothing.
@@ -724,8 +726,28 @@ def market_cap_flag(
             affects=groups,
             columns=all_cells(groups),
         )
+    # the count's share basis by THE one rule (0229, ``domain.ads.count_scale``): whatever withholds the cap flags it
+    scale = (
+        ads.count_scale(shares, [listed_from_row(r) for r in split_rows], last_bar)
+        if last_bar is not None
+        else None
+    )
+    if scale is not None and scale.withheld:
+        return DataFlag(
+            kind=MKTCAP_SHARES,
+            level=KNOWN_WRONG,
+            reason=f"Market cap withheld: {scale.reason}.",
+            clears=(
+                "Clears when the steward sets the count's share basis (Admin, shared facts) or a newer share "
+                "count is filed."
+            ),
+            since=sh_date,
+            affects=groups,
+            columns=all_cells(groups),
+        )
     if last_bar is None:
         return None
+    on_basis = scale.basis if scale is not None and scale.basis is not None else sh_date
     hits: list[tuple[date, str]] = []
     for r in split_rows:
         if r.get("status") != STATUS_NEEDS_REVIEW:
@@ -733,7 +755,7 @@ def market_cap_flag(
         s = listed_from_row(r)
         if abs(math.log(float(s.factor))) < math.log(1 + VENDOR_NOISE):
             continue  # a factor within the vendor's own noise cannot put the cap in doubt
-        if sh_date < s.effective_date <= last_bar:
+        if on_basis < s.effective_date <= last_bar:
             hits.append(
                 (
                     s.effective_date,
@@ -741,7 +763,7 @@ def market_cap_flag(
                 )
             )
     for d, k, what in steps:
-        if sh_date < d <= last_bar:
+        if on_basis < d <= last_bar:
             hits.append((d, f"{what} at {d.isoformat()} (about ×{_fmt_k(k)})"))
     if not hits:
         return None

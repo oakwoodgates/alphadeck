@@ -121,6 +121,10 @@ class ExtractedFact(DomainModel):
     #           | a newer tagged 6-K (``ingest.edgar.interim_6k``, source "interim-6k"): "interim-6k" always |
     #             "interim-issued-only" / "interim-count-unlocated" / "interim-classes-differ" /
     #             "interim-after-filing" (NO value) | on the annual candidate, "interim-unread" (the 6-K was not read)
+    #             | "ads-ratio-stale" (0229: the 6-K's own text states another ADS ratio, or one it cannot settle:
+    #             the ratio is unread)
+    #           | "count-basis-unread" (0229: the cover says post-split but names no readable split date; no
+    #             ``count_basis_date`` is set)
     #           | "no-current-sec-count" (older than ``shares_max_age_days``: NO value, ``ingest.edgar.share_age``)
     # cash   ->"ytd-raw" | "possible-one-time" | "stale-cash"
     #           | "cash-tags-disagree" (two balance-sheet cash tags of one date contradict each other: a
@@ -191,6 +195,12 @@ class ExtractedFact(DomainModel):
     # against the ordinary line from that day). The cap reads both through ``domain.ads.ads_divisor``.
     ads_shares_per_ads: float | None = None
     ads_ratio_changes_on: date | None = None
+    # Migration 0229 (``domain.ads``): ``ads_ratio_read_on`` = the filing date of the filing that STATED the ratio
+    # (a 6-K count carries its annual report's ratio, so a later ratio change withholds the cap), and
+    # ``count_basis_date`` = the day whose share basis the count is stated on, set only when the count's own
+    # located cover passage says post-split AND names the split's date (SMX's 20-F); the cap scales from it.
+    ads_ratio_read_on: date | None = None
+    count_basis_date: date | None = None
     # THE BURN PACE (V2 extractor correctness PR 3; operator decision D3, ``domain.burn_pace``) — cash_burn, the
     # quarterly path only. ``ytd_quarterly_burn_usd`` = the year to date ending on the burn's end, scaled to one
     # quarter (burn sign: positive = burning); ``ytd_burn_days`` its span. None when there is no separate year to
