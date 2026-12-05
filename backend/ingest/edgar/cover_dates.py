@@ -118,6 +118,9 @@ _ABBREVIATIONS = frozenset(
 _MONTH_ABBREVIATIONS = frozenset(
     {"jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"}
 )
+# a day of the month after the abbreviation: one or two digits, not part of a longer or comma-grouped number ("Dec. 31,
+# 2025" joins; "ended Jun. 12,345,678 shares" does not)
+_DAY_AFTER_RE = re.compile(r"\d{1,2}(?!\d|,\d)")
 _DOTTED_ABBR_RE = re.compile(r"(?:[A-Za-z]\.)+[A-Za-z]$")
 _INVISIBLE_RE = re.compile("[\u200b-\u200d\u2060\ufeff]")
 _RESPECTIVELY_RE = re.compile(r"\brespectively\b", re.I)
@@ -215,7 +218,7 @@ def cover_body(segment: str) -> tuple[str, int]:
 
 def sentences(text: str) -> list[tuple[int, int]]:
     """(start, end) of each sentence: split at "." or ";" followed by a capital, a digit or "(", never after an
-    abbreviation, nor after a month's abbreviation followed by a digit ("Dec. 31")."""
+    abbreviation, nor after a month's abbreviation followed by a day of the month ("Dec. 31")."""
     spans: list[tuple[int, int]] = []
     start = 0
     for m in _BOUNDARY_RE.finditer(text):
@@ -228,7 +231,7 @@ def sentences(text: str) -> list[tuple[int, int]]:
         if (
             text[m.start()] == "."
             and token.lower().rstrip(".") in _MONTH_ABBREVIATIONS
-            and text[m.end() : m.end() + 1].isdigit()
+            and _DAY_AFTER_RE.match(text, m.end())
         ):
             continue  # "At Dec. 31, 2025" (TAC): a month's abbreviation before its day
         spans.append((start, m.start() + 1))

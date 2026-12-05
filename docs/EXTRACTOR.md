@@ -77,12 +77,12 @@ anchors a person to a wrong number.
 ## Shares on the periodic path
 
 - **AUTO** needs one distinct `dei:EntityCommonStockSharesOutstanding` value on the latest cover date, dated on or
-  after the period of report (`reportDate`), never the filing date (a 10-Q cover is dated before it), from the cited
-  filing's row; another filing's is FLAG, `cover-row-other-filing`.
+  after the period of report (`reportDate`), from the cited filing's own row when it has one; with none, another
+  filing's is FLAG, `cover-row-other-filing`.
 - **`dual-class`**: more than one value on that date, or two or more per-class counts on the cover (companyfacts
   drops the class dimension). Each class is weighted by the filing's own words
-  ([SHARE_CLASSES](SHARE_CLASSES.md)); fewer than two classes read: no value. Classes read from the cover text take
-  their printed date, else the period end and `count-undated`.
+  ([SHARE_CLASSES](SHARE_CLASSES.md)); fewer than two classes read: no value. Cover-text classes take their printed
+  date, else the cited filing's row date, else the period end and `count-undated`.
 - **`stale-cover`**: one count older than the period; offered, dated by its own as-of date.
 - **`no-companyfacts`**: located only.
 - **`cover-after-filing`** (`screen_cover_rows`): a cover count dated after its own filing is refused (a count is

@@ -47,8 +47,8 @@ FILINGS: dict[str, tuple[int, str, str, str, str]] = {
 
 # Each company's waiting candidate on 2026-11-25 (the steward queue): value, event date, flags. The text-only path
 # still produces exactly these.
-# A text-only caller passes no filing date, so cover-text classes cannot be dated by their printed sentence: the period
-# end, ``count-undated`` (S41; never companyfacts' newest row)
+# A text-only caller passes no filing date, so cover-text classes cannot be dated by their printed sentence, and DELL's
+# and KNSA's companyfacts carry no cover row of the cited filing to date them: the period end, ``count-undated`` (S41)
 TODAY: dict[str, tuple[float | None, date, list[str]]] = {
     "GOOGL": (None, date(2026, 9, 30), ["no-companyfacts"]),
     "HOOD": (None, date(2026, 9, 30), ["no-companyfacts"]),

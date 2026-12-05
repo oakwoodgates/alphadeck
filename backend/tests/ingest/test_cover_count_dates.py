@@ -399,8 +399,22 @@ _VTGN_ROWS = [
 ]
 
 
-def test_a_newest_row_of_another_filing_is_a_flag_naming_both_filings():
+def test_a_newer_row_of_another_filing_keeps_the_cited_filings_own_row():
+    """VTGN's rows: the newest is the 10-K's, but the cited 10-Q's own row is there (the shape a later 10-K/A or 10-Q/A
+    makes too), so the 10-Q's own count and date are read on the normal path, AUTO and unflagged."""
     fact = ex._shares_candidate(_VTGN_ROWS, "no cover text", _VTGN_REF, date(2025, 12, 31))
+    assert (fact.tier, fact.value, fact.event_date, fact.flags) == (
+        Tier.AUTO,
+        39_620_317,
+        date(2026, 2, 11),
+        [],
+    )
+
+
+def test_no_row_of_the_cited_filing_is_a_flag_naming_both_filings():
+    """The GFUZ shape (its only row is the 20-F's, under the SPAC 10-Q's link), on VTGN's rows without the cited 10-Q's
+    own: the newest row's count is offered as a FLAG naming both filings."""
+    fact = ex._shares_candidate(_VTGN_ROWS[1:], "no cover text", _VTGN_REF, date(2025, 12, 31))
     assert (fact.tier, fact.value, fact.event_date) == (
         Tier.FLAG,
         41_032_453,
@@ -417,3 +431,29 @@ def test_the_cited_filings_own_newest_row_stays_auto():
     # a citation that names no archive document is not checked
     fact = ex._shares_candidate(_VTGN_ROWS, "no cover text", "ref", date(2025, 12, 31))
     assert fact.tier is Tier.AUTO
+
+
+def test_cover_text_classes_take_the_cited_filings_own_row_date_when_no_date_is_read():
+    """No filing date, so no printed date is read; the newest companyfacts row is the cited filing's own: its date
+    stands (the same statement), unflagged. LEU's 2022 row of another filing never dates them (above).
+    """
+    # a contract input: two cover values of the cited filing on one date (the classes LEU's cover prints)
+    rows = [
+        {"end": "2026-11-01", "val": 19899250, "accn": "0001628280-26-070557"},
+        {"end": "2026-11-01", "val": 719200, "accn": "0001628280-26-070557"},
+    ]
+    fact = ex._shares_candidate(
+        rows, _LEU_Q3.read_text(encoding="utf-8"), _LEU_REF, date(2026, 9, 30)
+    )
+    assert fact.event_date == date(2026, 11, 1)
+    assert "dual-class" in fact.flags and COUNT_UNDATED not in fact.flags
+
+
+def test_a_month_abbreviation_before_a_grouped_number_still_ends_the_sentence():
+    """ "Jun." before 12,345,678 is no day of the month: the sentence ends there, so the count keeps its own date."""
+    text = (
+        "Results for the second quarter ended Jun. 12,345,678 shares of common stock were outstanding as of "
+        "March 1, 2026."
+    )
+    dating = date_cover(text, date(2026, 3, 10), annual=False)
+    assert [(r.asof, r.values) for r in dating.readings] == [(date(2026, 3, 1), (12_345_678.0,))]

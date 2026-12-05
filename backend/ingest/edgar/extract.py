@@ -500,6 +500,15 @@ def _shares_candidate(
     cited = _cited_accession(ref)
     newest_accns = sorted({str(r.get("accn")) for r in rows if r["end"] == latest_end})
     other_filing = cited is not None and bool(newest_accns) and cited not in newest_accns
+    cited_rows = [r for r in rows if str(r.get("accn")) == cited] if cited is not None else []
+    if other_filing and cited_rows:
+        # a later amendment (a 10-K/A's Part III, a 10-Q/A) re-dated the cover: the cited filing's own row is the
+        # count it states, so it is read on the normal path
+        latest_end = max(r["end"] for r in cited_rows)
+        vals = sorted({float(r["val"]) for r in cited_rows if r["end"] == latest_end})
+        newest_accns, other_filing = [cited], False
+    # the newest row is the cited filing's own (so its date is that filing's statement)
+    own_row = cited is not None and newest_accns == [cited]
     # AUTO only when the cover concept is single-class AND current. ``period_end`` is the filing's
     # PERIOD OF REPORT: a 10-Q cover is dated "as of the latest practicable date" — AFTER the period
     # end, BEFORE the filing date — so a current cover always passes this gate. (Comparing against the
@@ -561,11 +570,16 @@ def _shares_candidate(
             value, flags = w.figure, ["dual-class", *_economics_flags(w)]
             note = f"{class_economics.describe(w)}{said} Confirm against the located cover."
             located = [*located, *said_passages]
-            # S41: the printed classes are dated by their own cover sentence, never by companyfacts' newest row
-            # (LEU's Q3 10-Q: its 2026-11-01 classes were dated 2022-03-01, an undimensioned row of another filing)
+            # S41: the printed classes are dated by their own cover sentence, else by companyfacts' newest row only
+            # when that row is the cited filing's own (LEU's Q3 10-Q: its 2026-11-01 classes were dated 2022-03-01, an
+            # undimensioned row of another filing)
             printed = _cover_text_date(tenq_text, filed)
             if printed is not None:
                 on = printed
+            elif latest_end is not None and own_row:
+                on = date.fromisoformat(
+                    latest_end
+                )  # the cited filing's own companyfacts row: the same statement
             else:
                 on = period_end
                 flags.append(cover_dates.COUNT_UNDATED)
