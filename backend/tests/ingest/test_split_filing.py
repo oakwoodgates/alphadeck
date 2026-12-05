@@ -2998,3 +2998,16 @@ def test_grfx_rights_shares_are_no_split_ratio():
     )
     y = extract_split([FilingDocument(type="6-K", filename="x.htm", raw=rights)])
     assert not y.has_ratio
+
+
+def test_a_following_business_day_after_the_trading_date_keeps_it():
+    """The date a trading verb points at stays the first session, whatever "the following business day" follows:
+    "will begin trading on a split-adjusted basis on Monday, October 5, 2026, and cash in lieu will be paid on the
+    following business day"."""
+    text = (
+        "The reverse stock split of one-for-ten will begin trading on a split-adjusted basis on Monday, "
+        "October 5, 2026, and cash in lieu will be paid on the following business day."
+    )
+    x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
+    assert (x.ratio_from, x.ratio_to) == (Decimal(10), Decimal(1))
+    assert (x.effective_date, x.date_kind) == (date(2026, 10, 5), "trading")
