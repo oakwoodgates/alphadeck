@@ -51,20 +51,31 @@ COUNT_BASIS_UNREAD = "count-basis-unread"
 _LIVE = (STATUS_CONFIRMED, STATUS_ANNOUNCED, STATUS_NEEDS_REVIEW)
 
 
-def live_splits(conn: psycopg.Connection, security_id: UUID) -> list[ListedSplit]:
-    """The company's live splits (confirmed, announced, in review), oldest first: the list as the readers see it
-    today, with the splits the steward has yet to settle."""
+def live_splits_for(
+    conn: psycopg.Connection, security_ids: Sequence[UUID]
+) -> dict[UUID, list[ListedSplit]]:
+    """Each company's live splits (confirmed, announced, in review), oldest first, in ONE read: the list as the
+    readers see it today, with the splits the steward has yet to settle. A company with none maps to ``[]``.
+    """
     from repositories import split_repo
 
-    listed = [
-        listed_from_row(v.model_dump())
-        for v in split_repo.latest_versions(
-            conn, tenant_id=DATA_TENANT_ID, security_ids=[security_id]
-        )
-    ]
-    return sorted(
-        (s for s in listed if s.status in _LIVE), key=lambda s: (s.effective_date, s.key_date)
-    )
+    out: dict[UUID, list[ListedSplit]] = {sid: [] for sid in security_ids}
+    if not security_ids:
+        return out
+    for v in split_repo.latest_versions(
+        conn, tenant_id=DATA_TENANT_ID, security_ids=list(security_ids)
+    ):
+        s = listed_from_row(v.model_dump())
+        if s.status in _LIVE:
+            out.setdefault(v.security_id, []).append(s)
+    for splits in out.values():
+        splits.sort(key=lambda s: (s.effective_date, s.key_date))
+    return out
+
+
+def live_splits(conn: psycopg.Connection, security_id: UUID) -> list[ListedSplit]:
+    """One company's live splits (``live_splits_for``)."""
+    return live_splits_for(conn, [security_id])[security_id]
 
 
 def _own_change(values: Mapping[str, Any]) -> date | None:
@@ -114,6 +125,7 @@ __all__ = [
     "COUNT_BASIS_OPEN",
     "COUNT_BASIS_UNREAD",
     "live_splits",
+    "live_splits_for",
     "named_split",
     "open_basis_split",
     "split_after_basis",

@@ -104,6 +104,7 @@ from ingest.edgar import cover_statements as cs
 from ingest.edgar.client import CachedNotFound, InvalidBody
 from ingest.edgar.converts import clean_filing_text
 from platform_values import machine
+from platform_values.basis import live_splits_for
 from platform_values.extraction import error_reason, extractable
 from platform_values.state import read_states
 from platform_values.verify import (
@@ -657,6 +658,9 @@ def reading_summary(p: Any) -> dict[str, Any]:
                 "ads_ratio": d.get("ads_ratio"),
                 "ads_shares_per_ads": d.get("ads_shares_per_ads"),
                 "ads_ratio_status": d.get("ads_ratio_status"),
+                # 0229: ``steward_check`` compares the share basis and the ratio's read day too
+                "ads_ratio_read_on": d.get("ads_ratio_read_on"),
+                "count_basis_date": d.get("count_basis_date"),
                 "event_date": d.get("event_date"),
                 "source": d.get("source"),
                 "source_ref": d.get("source_ref"),
@@ -823,6 +827,9 @@ def audit(
         for d in repo.closing_decisions_for_companies(conn, list(shown))
         if d["fact_id"] is not None and not d["undone"]
     }
+    splits = live_splits_for(
+        conn, list(shown)
+    )  # the plan is settled against them, as the writer settles it
     client = RecordingClient(cache_dir=cache_dir)
     rows: list[AuditRow] = []
     for sid, v in sorted(
@@ -909,7 +916,12 @@ def audit(
             try:
                 result = extract(client, cik, values_only=True, today=today)
                 p = machine.plan(
-                    result, "shares_outstanding", cache_dir=cache_dir, cik=cik, today=today
+                    result,
+                    "shares_outstanding",
+                    cache_dir=cache_dir,
+                    cik=cik,
+                    today=today,
+                    splits=splits.get(row.security_id, []),
                 )
             except Exception as exc:  # noqa: BLE001 — each company's fault is its own row, listed
                 reason = error_reason(exc)

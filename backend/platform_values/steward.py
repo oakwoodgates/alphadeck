@@ -44,7 +44,7 @@ import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, TypeVar
 from uuid import UUID
@@ -305,7 +305,9 @@ def _write_fact(
                 event_date,
                 cited=source_ref,
             )
-            if filing_accepted is not None and not _read_by(values, filing_accepted):
+            if filing_accepted is not None and not _read_by(
+                values, filing_accepted, found=filing_accession, source_ref=source_ref
+            ):
                 # invariant #1: the filing found by count and date was public before a date this version carries
                 # (or cannot be shown to state its ratio): it counts from its own save
                 filing_accession, filing_accepted = None, None
@@ -373,27 +375,58 @@ def _same_count_versions(
         return list(cur.fetchall())
 
 
-def _read_by(values: Mapping[str, Any], accepted: Any) -> bool:
-    """Invariant #1 on a FIRST write: can the filing found by count and date (accepted ``accepted``) have stated
-    every date this version carries? Each of ``ads_ratio_read_on``, ``count_basis_date`` and
-    ``ads_ratio_changes_on`` must be on or before that acceptance's market day, and a ``known`` ratio needs its
-    read day (without it the ratio cannot be shown to come from that filing). Otherwise the version takes no
-    acceptance and counts from its own save: late, never early."""
-    day = ads.accepted_day(accepted)
-    if day is None:
+_ARCHIVE_ACCESSION = re.compile(r"/edgar/data/\d+/(\d{10})-?(\d{2})-?(\d{6})/")
+
+
+def _cited_accession(source_ref: str) -> str | None:
+    m = _ARCHIVE_ACCESSION.search(source_ref or "")
+    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
+
+
+def _on_or_before_filing(d: date, accepted: datetime) -> bool:
+    """Is ``d`` on or before the filing's own day? The filing's day is the ET date of its acceptance, or, for an
+    acceptance between 17:30 and 22:00 ET (EDGAR's close), the next SEC business day (Regulation S-T 13(a)(2): such
+    a filing is deemed filed then, and a reader stamps that date; one federal holiday between is allowed,
+    ``ingest.edgar.acceptance._rolls_to``). An instant after 22:00 ET is no real acceptance but the end-of-day bound
+    stored when only the filing date is known (``filing_date_bound``): its ET date IS the filing date.
+    """
+    from ingest.edgar.acceptance import EDGAR_CLOSES, EDGAR_TZ, FILING_DATE_ROLL, _rolls_to
+
+    et = accepted.astimezone(EDGAR_TZ)
+    rolled = FILING_DATE_ROLL <= et.time() <= EDGAR_CLOSES
+    return d <= et.date() or (rolled and _rolls_to(et.date(), d))
+
+
+def _read_by(
+    values: Mapping[str, Any], accepted: Any, *, found: str | None, source_ref: str
+) -> bool:
+    """Invariant #1 on a FIRST write: can this version's fields have been read from the filing found by count and
+    date (``found``, accepted ``accepted``)? The test is the READ, never the effective dates the filing states:
+
+    - ``ads_ratio_read_on`` and ``count_basis_date`` must be on or before that filing's own day
+      (``_on_or_before_filing``: the after-17:30 roll never misfires); a read day or a basis after it is a later
+      filing's statement;
+    - ``ads_ratio_changes_on`` is NOT judged: a filing states a ratio change ahead of it (a future date is normal);
+    - a ``known`` ratio with no read day (a candidate queued before 0229, or a Fix that leaves it blank) is read from
+      the filing it cites: kept only when the found filing IS the cited one (``source_ref``), else not provably
+      that filing's statement.
+
+    Otherwise the version takes no acceptance and counts from its own save: late, never early."""
+    if accepted is None:
         return False
+    if isinstance(accepted, str):
+        accepted = datetime.fromisoformat(accepted)
+    if accepted.tzinfo is None:
+        accepted = accepted.replace(tzinfo=timezone.utc)
     if (
         values.get("ads_ratio_status") == ads.STATUS_KNOWN
         and values.get("ads_ratio_read_on") is None
     ):
-        return False
+        if found is None or found != _cited_accession(source_ref):
+            return False
     return all(
-        d is None or d <= day
-        for d in (
-            values.get("ads_ratio_read_on"),
-            values.get("count_basis_date"),
-            values.get("ads_ratio_changes_on"),
-        )
+        d is None or _on_or_before_filing(d, accepted)
+        for d in (values.get("ads_ratio_read_on"), values.get("count_basis_date"))
     )
 
 
@@ -404,8 +437,10 @@ BASIS_NEEDED = (
 )
 BASIS_BEFORE_SPLIT = (
     "the count basis {basis} sits {n} session(s) before the split the list carries on {d} (its first trading "
-    "session): a filing's legal date for that split. Set the basis to {d} when the count is post-split, or to the "
-    "count's own date ({counted}) when it is pre-split"
+    "session), so it reads as that split's legal date and the split would be applied to the count a second time. "
+    "Choose one: {d} (or later) if the count already includes this split (post-split: the split is not applied to "
+    "it), or {counted}, the count's own date, if the count is from before the split (pre-split: the split is "
+    "applied once)"
 )
 
 

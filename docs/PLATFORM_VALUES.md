@@ -53,11 +53,13 @@ the note (`drop_pace`). The pace caveat is computed on read and never changes a 
 
 **Share basis and ratio read day** (0229; rules: `domain/ads.py`). `count_basis_date`: the count's share basis;
 unset, a split between the count and its filing withholds the cap until the steward sets it. A basis after the
-count's date and up to five sessions before a listed split is that split's legal date, not its first session: the
-cap is withheld. Both writers check the live split list (in review included; `platform_values/basis.py`): the
-machine stores the listed date instead, drops a date no listed split is near (`count-basis-unread`) and never
-applies a count with no acceptance and no basis before a split (`count-basis-open`); the steward's write is refused
-in both cases, naming the date to use. `ads_ratio_read_on`: the ratio's filing date; a later split by the count's
+count's date and up to five sessions before a listed split (not on another split's listed day) is that split's
+legal date: the cap is withheld. The window is a net, not a proof: a legal date further back is not caught. Both
+writers check the live split list (in review included; `platform_values/basis.py`). The machine (`machine.settle`,
+also run by the verify kit and the audit) stores the listed date, never one after today; drops a date no listed
+split is near (`count-basis-unread`); holds a count with no acceptance and no basis before a split
+(`count-basis-open`). A held count is a flagged candidate only where it would otherwise be written. The steward's
+write is refused in both cases, naming the listed date and the count's own date. `ads_ratio_read_on`: the ratio's filing date; a later split by the count's
 date withholds the ratio.
 
 ## The one pick
@@ -209,8 +211,9 @@ nothing). The cited filing must be listed in the company's cached submissions in
 cover's date. The earliest wins. The acceptance is the listed time when trusted, else the filing's cached header, else the end of its filing
 date in ET. The machine writer stores it on AUTO values and FLAG candidates alike. Approve keeps the candidate's,
 else looks one up. Fix inherits it only when it keeps the candidate's count, date, ADS and basis fields, else
-looks one up from the cited Filing URL. A looked-up filing is kept only when every date the version carries
-(ratio read day, basis, ratio change) is on or before its acceptance day and a known ratio has its read day.
+looks one up from the cited Filing URL. A looked-up filing is kept only when the ratio's read day and the basis are
+on or before that filing's own day (after 17:30 ET, the next business day); a stated future ratio change does not
+count, and a known ratio with no read day keeps it only when the found filing is the cited one.
 Changing only the ADS or basis fields of a count on file (set-aside versions aside) takes none; a
 derived count (weighted, fractional, net of treasury) matches none: both count from the save, late, never early. The Admin
 page shows the filing beside the Fix form's as-of date and each share version's "counts from" in its history. `pipeline.share_publication_report` lists, read-only, the steward-set
