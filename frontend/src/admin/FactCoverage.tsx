@@ -13,7 +13,7 @@ import {
 } from "../api/hooks";
 import { ASOF, companyFactsPath, validAsof } from "../nav";
 import { errText } from "../workbench/format";
-import { FACT_TITLE, day, flagCountWords, fmtInt, statusWords, whoWords } from "./factWords";
+import { FACT_TITLE, day, findingCountWords, flagCountWords, fmtInt, statusWords, whoWords } from "./factWords";
 import { leftWords, useHeldRows, type LeftReason } from "./heldRows";
 import { Pager } from "./Pager";
 import { panelLinkClick, useRowNav, type RowNavProps } from "./panelRows";
@@ -54,7 +54,7 @@ const STATES: { state: PlatformCoverageState; label: string }[] = [
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 /** One value of a row, in words: its state, who set it, its date and age, a newer filing waiting beside it, a pin,
- *  and its open flags from users (a count only). */
+ *  its open flags from users and its open audit findings (counts only). */
 export function coverageWords(v: PlatformCoverageValueOut): string {
   const parts = [statusWords(v).label];
   if (v.valid_from) {
@@ -65,6 +65,7 @@ export function coverageWords(v: PlatformCoverageValueOut): string {
   if (v.pending) parts.push("a newer filing waits");
   if (v.pinned) parts.push("held by your pin");
   if (v.open_flags > 0) parts.push(flagCountWords(v.open_flags));
+  if ((v.open_findings ?? 0) > 0) parts.push(findingCountWords(v.open_findings ?? 0));
   return parts.join(" · ");
 }
 

@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   reopen: {} as Record<string, any>,
   older: { rows: [], isFetching: false, isError: false, error: null } as Record<string, any>,
   olderArgs: [] as any[],
+  olderFindings: { rows: [], isFetching: false, isError: false, error: null } as Record<string, any>,
+  findingArgs: [] as any[],
 }));
 
 const inert = () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null, variables: undefined });
@@ -39,7 +41,11 @@ vi.mock("../../api/hooks", () => ({
   useResolveSecurities: () => ({ data: undefined, isFetching: false }),
   useCloseFlag: () => h.close,
   useReopenFlag: () => h.reopen,
-  useClosedFlagPages: (securityId: string, extraPages: number, limit: number) => {
+  useClosedFlagPages: (securityId: string, extraPages: number, limit: number, origin = "user") => {
+    if (origin === "audit") {
+      h.findingArgs.push({ securityId, extraPages, limit });
+      return h.olderFindings;
+    }
     h.olderArgs.push({ securityId, extraPages, limit });
     return h.older;
   },
@@ -168,7 +174,103 @@ beforeEach(() => {
   h.reopen = inert();
   h.older = { rows: [], isFetching: false, isError: false, error: null };
   h.olderArgs = [];
+  h.olderFindings = { rows: [], isFetching: false, isError: false, error: null };
+  h.findingArgs = [];
   serve(company());
+});
+
+// --- audit findings (0228): their own block and their own words ---------------------------------------------------
+
+const finding = (o: Record<string, any> = {}) =>
+  flag({
+    id: FID(50),
+    origin: "audit",
+    user_email: STEWARD,
+    note: "Audit: [key ab] stale-18m: dated 2024-06-30",
+    ...o,
+  });
+
+const withFindings = (findings: { open?: any[]; closed?: any[]; closed_total?: number }, shares = {}) => ({
+  ...company({}, shares),
+  findings: {
+    open: findings.open ?? [],
+    closed: findings.closed ?? [],
+    closed_total: findings.closed_total ?? (findings.closed ?? []).length,
+    closed_offset: 0,
+    closed_limit: 20,
+  },
+});
+
+describe("audit findings: their own block", () => {
+  it("shows an open finding under 'Audit findings', raised by the audit, never as a flag from a user", () => {
+    serve(withFindings({ open: [finding()] }, { decisions: [dec()] }));
+    renderPage();
+    expect(within(sharesBlock()).queryByTestId("cf-flags")).not.toBeInTheDocument();
+    const block = within(sharesBlock()).getByTestId("cf-findings");
+    expect(block).toHaveTextContent("Audit findings");
+    expect(block).not.toHaveTextContent("Flags from users");
+    const row = within(block).getByTestId("cf-finding-open");
+    expect(row).toHaveTextContent(`Raised by the share-count audit, run by ${STEWARD} on 2026-11-12`);
+    expect(row).toHaveTextContent("Current when raised: 52,113,000 shares, dated 2026-06-30");
+    expect(row).toHaveTextContent("Findings: Audit: [key ab] stale-18m: dated 2024-06-30");
+    expect(row).not.toHaveTextContent("From ");
+  });
+
+  it("closes as kept with a note for the record, never a note to the user", async () => {
+    serve(withFindings({ open: [finding()] }, { decisions: [dec()] }));
+    renderPage();
+    const user = userEvent.setup();
+    await user.click(within(sharesBlock()).getByRole("button", { name: "Close as kept…" }));
+    const form = within(sharesBlock()).getByTestId("cf-flag-close-form");
+    expect(form).toHaveTextContent(
+      "The next audit shows this note and does not raise this value again unless the value or a finding changes.",
+    );
+    expect(form).not.toHaveTextContent("The user reads this note.");
+    expect(within(form).queryByLabelText("Note to the user (required)")).not.toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "Close as kept" }));
+    expect(within(form).getByRole("alert")).toHaveTextContent("Closing a finding as kept needs a note for the record.");
+    expect(mutate(h.close)).not.toHaveBeenCalled();
+    await user.type(within(form).getByLabelText("Note for the record (required)"), "Checked the filing.");
+    await user.click(within(form).getByRole("button", { name: "Close as kept" }));
+    expect(mutate(h.close)).toHaveBeenCalledWith({
+      securityId: SEC,
+      flagId: FID(50),
+      outcome: "kept",
+      note: "Checked the filing.",
+    });
+  });
+
+  it("says to fix the value first in a finding's words when no fix stands", () => {
+    serve(withFindings({ open: [finding()] }));
+    renderPage();
+    expect(within(sharesBlock()).getByTestId("cf-flag-fixed-reason")).toHaveTextContent(
+      "Fix the value first, then close the finding as fixed.",
+    );
+  });
+
+  it("keeps a closed finding visible under History, grayed, with its Reopen and its own pager", async () => {
+    const closed = finding({
+      closed_at: "2026-11-15T10:00:00+00:00",
+      closed_by: STEWARD,
+      outcome: "kept",
+      outcome_note: "Checked the filing.",
+      can_reopen: true,
+    });
+    serve(withFindings({ closed: [closed], closed_total: 2 }));
+    renderPage();
+    const user = userEvent.setup();
+    await user.click(within(sharesBlock()).getByRole("button", { name: /History/ }));
+    const list = within(sharesBlock()).getByTestId("cf-findings-closed");
+    const row = within(list).getByTestId("cf-finding-closed");
+    expect(row).toHaveClass("cf-undone");
+    expect(row).toHaveTextContent(`raised by the audit, run by ${STEWARD} on 2026-11-12`);
+    expect(row).toHaveTextContent("Steward's note: Checked the filing.");
+    expect(row).not.toHaveTextContent("Note to the user");
+    expect(within(sharesBlock()).getByText(/1 of 2 closed findings shown/)).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Reopen" }));
+    expect(mutate(h.reopen)).toHaveBeenCalledWith({ securityId: SEC, flagId: FID(50) });
+    expect(h.findingArgs.at(-1)).toMatchObject({ securityId: SEC, extraPages: 0, limit: 20 });
+  });
 });
 
 describe("flags from users: nothing to say when none is open", () => {

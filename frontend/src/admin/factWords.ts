@@ -355,6 +355,65 @@ export function flagCountWords(n: number): string {
   return n === 1 ? "1 flag from a user" : `${n} flags from users`;
 }
 
+// Audit findings (0228): what the share-count audit raised, filed under the steward who ran it. No user reads one,
+// so none of a user flag's words ("from", "the user reads this note") apply.
+export const FINDINGS_HEADING = "Audit findings";
+export const FINDING_KEPT_NOTE_HINT =
+  "The next audit shows this note and does not raise this value again unless the value or a finding changes.";
+export const FINDING_KEPT_NOTE_REQUIRED = "Closing a finding as kept needs a note for the record.";
+export const FINDING_FIXED_NEEDS_CORRECTION = "Fix the value first, then close the finding as fixed.";
+
+/** A queue or coverage row's mark for audit findings: a count only. */
+export function findingCountWords(n: number): string {
+  return n === 1 ? "1 audit finding" : `${n} audit findings`;
+}
+
+export type FlagOrigin = "user" | "audit";
+
+/** The words of the flag blocks on the company page, per origin: a user's flag, or an audit finding. */
+export interface OriginWords {
+  heading: string;
+  keptHint: string;
+  keptRequired: string;
+  fixedNeedsCorrection: string;
+  noteLabelKept: string;
+  noteLabelFixed: string;
+  currentWhen: string;
+  noteLead: string;
+  historyNoteLead: string;
+  outcomeNoteLead: string;
+  closedNoun: string;
+}
+
+export const ORIGIN_WORDS: Record<FlagOrigin, OriginWords> = {
+  user: {
+    heading: FLAGS_HEADING,
+    keptHint: KEPT_NOTE_HINT,
+    keptRequired: KEPT_NOTE_REQUIRED,
+    fixedNeedsCorrection: FIXED_NEEDS_CORRECTION,
+    noteLabelKept: "Note to the user (required)",
+    noteLabelFixed: "Note to the user (optional)",
+    currentWhen: "Current when flagged",
+    noteLead: "Note: ",
+    historyNoteLead: "Flag note: ",
+    outcomeNoteLead: "Note to the user: ",
+    closedNoun: "closed flags",
+  },
+  audit: {
+    heading: FINDINGS_HEADING,
+    keptHint: FINDING_KEPT_NOTE_HINT,
+    keptRequired: FINDING_KEPT_NOTE_REQUIRED,
+    fixedNeedsCorrection: FINDING_FIXED_NEEDS_CORRECTION,
+    noteLabelKept: "Note for the record (required)",
+    noteLabelFixed: "Note for the record (optional)",
+    currentWhen: "Current when raised",
+    noteLead: "Findings: ",
+    historyNoteLead: "Findings: ",
+    outcomeNoteLead: "Steward's note: ",
+    closedNoun: "closed findings",
+  },
+};
+
 /** The newest STANDING approve or fix (action `correct`) of a value, from its decisions (newest first): what a "fixed"
  *  close names. */
 export function fixingDecision(decisions: PlatformDecisionOut[]): PlatformDecisionOut | undefined {

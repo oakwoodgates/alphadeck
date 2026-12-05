@@ -8,11 +8,9 @@ import type {
   useReopenFlag,
 } from "../api/hooks";
 import {
-  FIXED_NEEDS_CORRECTION,
-  FLAGS_HEADING,
-  KEPT_NOTE_HINT,
-  KEPT_NOTE_REQUIRED,
+  type FlagOrigin,
   LINKED_UNDONE_WORDS,
+  ORIGIN_WORDS,
   closedWords,
   day,
   decisionWords,
@@ -20,11 +18,13 @@ import {
   seenWords,
 } from "./factWords";
 
-// The user flags on the steward's company page (V2 W5f). A flag is a user saying "this platform value looks wrong";
-// the steward closes it as FIXED (naming the approve or correct that fixed it) or KEPT (a note the user reads), and
-// can REOPEN one the steward closed (the close's visible inverse; it adds a new open flag, nothing is rewritten).
-// Loud only while a flag is open (nothing renders when none is). Every refusal is the server's own sentence, shown on
-// the flag that made the call. Everything a user or the steward wrote (email, note, outcome note) is a React text
+// The flags on the steward's company page (V2 W5f), in two blocks by origin (0228): a USER'S FLAG is a user saying
+// "this platform value looks wrong"; an AUDIT FINDING is what the share-count audit raised, filed under the steward
+// who ran it, and no user reads it. The steward closes either as FIXED (naming the approve or correct that fixed it)
+// or KEPT (a note: the user reads it on a flag; on a finding it is for the record, and the next audit shows it), and
+// can REOPEN one the steward closed (the close's visible inverse; it adds a new open row, nothing is rewritten).
+// Loud only while one is open (nothing renders when none is). Every refusal is the server's own sentence, shown on
+// the row that made the call. Everything a user or the steward wrote (email, note, outcome note) is a React text
 // node: never markup, never a link.
 
 type CloseM = ReturnType<typeof useCloseFlag>;
@@ -40,9 +40,26 @@ function refusalFor(flagId: string, ...ms: { isError: boolean; error: unknown; v
   return null;
 }
 
+/** Who raised an open row, and when. */
+function RaisedLine({ flag, origin }: { flag: PlatformUserFlagOut; origin: FlagOrigin }) {
+  if (origin === "audit") {
+    return (
+      <div>
+        Raised by the share-count audit, run by <b>{flag.user_email ?? "the steward"}</b> on {day(flag.opened_at)}
+      </div>
+    );
+  }
+  return (
+    <div>
+      From <b>{flag.user_email ?? "a user"}</b> · {day(flag.opened_at)}
+    </div>
+  );
+}
+
 function OpenFlag({
   securityId,
   flag,
+  origin,
   fixer,
   busy,
   close,
@@ -50,11 +67,13 @@ function OpenFlag({
 }: {
   securityId: string;
   flag: PlatformUserFlagOut;
+  origin: FlagOrigin;
   fixer: PlatformDecisionOut | undefined;
   busy: boolean;
   close: CloseM;
   reopen: ReopenM;
 }) {
+  const words = ORIGIN_WORDS[origin];
   const [mode, setMode] = useState<"fixed" | "kept" | null>(null);
   const [note, setNote] = useState("");
   const [blank, setBlank] = useState(false);
@@ -89,19 +108,19 @@ function OpenFlag({
   };
 
   return (
-    <li className="cf-flag" data-testid="cf-flag-open">
-      <div>
-        From <b>{flag.user_email ?? "a user"}</b> · {day(flag.opened_at)}
-      </div>
+    <li className="cf-flag" data-testid={origin === "audit" ? "cf-finding-open" : "cf-flag-open"}>
+      <RaisedLine flag={flag} origin={origin} />
       {flag.reopened_by && (
         <div className="cf-quiet">
           Reopened by {flag.reopened_by} on {day(flag.opened_at)}
         </div>
       )}
-      <div className="cf-quiet">Current when flagged: {seenWords(flag)}</div>
+      <div className="cf-quiet">
+        {words.currentWhen}: {seenWords(flag)}
+      </div>
       {flag.note?.trim() && (
         <div>
-          <span className="cf-quiet">Note: </span>
+          <span className="cf-quiet">{words.noteLead}</span>
           <span className="cf-flag-note">{flag.note}</span>
         </div>
       )}
@@ -114,7 +133,7 @@ function OpenFlag({
         </button>
         {!fixer && (
           <span className="cf-quiet" data-testid="cf-flag-fixed-reason">
-            {FIXED_NEEDS_CORRECTION}
+            {words.fixedNeedsCorrection}
           </span>
         )}
       </div>
@@ -125,7 +144,7 @@ function OpenFlag({
             type="text"
             className="cf-note"
             maxLength={2000}
-            aria-label={mode === "kept" ? "Note to the user (required)" : "Note to the user (optional)"}
+            aria-label={mode === "kept" ? words.noteLabelKept : words.noteLabelFixed}
             placeholder={mode === "kept" ? "Why the value stands" : "Note (optional)"}
             value={note}
             onChange={(e) => {
@@ -133,7 +152,7 @@ function OpenFlag({
               setBlank(false);
             }}
           />
-          {mode === "kept" && <span className="cf-quiet">{KEPT_NOTE_HINT}</span>}
+          {mode === "kept" && <span className="cf-quiet">{words.keptHint}</span>}
           <button type="button" className="adm-minibtn primary" disabled={busy} onClick={send}>
             {mode === "kept" ? "Close as kept" : "Close as fixed"}
           </button>
@@ -142,7 +161,7 @@ function OpenFlag({
           </button>
           {blank && (
             <div className="adm-err" role="alert">
-              {KEPT_NOTE_REQUIRED}
+              {words.keptRequired}
             </div>
           )}
         </div>
@@ -156,7 +175,7 @@ function OpenFlag({
   );
 }
 
-/** The loud block under a value's status line: only while a flag of this value is open. */
+/** The loud block under a value's status line: only while a flag (or a finding) of this value is open. */
 export function OpenFlags({
   securityId,
   flags,
@@ -164,6 +183,7 @@ export function OpenFlags({
   busy,
   close,
   reopen,
+  origin = "user",
 }: {
   securityId: string;
   flags: PlatformUserFlagOut[];
@@ -171,18 +191,20 @@ export function OpenFlags({
   busy: boolean;
   close: CloseM;
   reopen: ReopenM;
+  origin?: FlagOrigin;
 }) {
   if (flags.length === 0) return null;
   const fixer = fixingDecision(decisions);
   return (
-    <div className="cf-flags" data-testid="cf-flags">
-      <div className="cf-loud">{FLAGS_HEADING}</div>
+    <div className="cf-flags" data-testid={origin === "audit" ? "cf-findings" : "cf-flags"}>
+      <div className="cf-loud">{ORIGIN_WORDS[origin].heading}</div>
       <ul>
         {flags.map((f) => (
           <OpenFlag
             key={f.id}
             securityId={securityId}
             flag={f}
+            origin={origin}
             fixer={fixer}
             busy={busy}
             close={close}
@@ -194,9 +216,9 @@ export function OpenFlags({
   );
 }
 
-/** The closed flags of a value, gray, under History: outcome, notes, who and when; Reopen when the server says it
- *  can be, else the server's reason as quiet text. `shown` / `total` count every closed flag of the company, loaded
- *  against all, so "Show older" stays honest. */
+/** The closed flags (or findings) of a value, gray, under History: outcome, notes, who and when; Reopen when the
+ *  server says it can be, else the server's reason as quiet text. `shown` / `total` count every closed row of that
+ *  origin for the company, loaded against all, so "Show older" stays honest. */
 export function ClosedFlags({
   securityId,
   flags,
@@ -207,6 +229,7 @@ export function ClosedFlags({
   total,
   paging,
   onOlder,
+  origin = "user",
 }: {
   securityId: string;
   flags: PlatformUserFlagOut[];
@@ -217,29 +240,34 @@ export function ClosedFlags({
   total: number;
   paging: { isFetching: boolean; error: string | null };
   onOlder: () => void;
+  origin?: FlagOrigin;
 }) {
+  const words = ORIGIN_WORDS[origin];
   const more = shown < total;
   if (flags.length === 0 && !more) return null;
   return (
     <>
-      <h3 className="cf-h3">{FLAGS_HEADING}</h3>
-      <ul data-testid="cf-flags-closed">
+      <h3 className="cf-h3">{words.heading}</h3>
+      <ul data-testid={origin === "audit" ? "cf-findings-closed" : "cf-flags-closed"}>
         {flags.map((f) => {
           const refusal = refusalFor(f.id, reopen, close);
           return (
-            <li key={f.id} className="cf-undone" data-testid="cf-flag-closed">
+            <li key={f.id} className="cf-undone" data-testid={origin === "audit" ? "cf-finding-closed" : "cf-flag-closed"}>
               <div>
-                {closedWords(f)} · flagged by {f.user_email ?? "a user"} on {day(f.opened_at)}
+                {closedWords(f)} ·{" "}
+                {origin === "audit"
+                  ? `raised by the audit, run by ${f.user_email ?? "the steward"} on ${day(f.opened_at)}`
+                  : `flagged by ${f.user_email ?? "a user"} on ${day(f.opened_at)}`}
               </div>
               {f.note?.trim() && (
                 <div>
-                  <span>Flag note: </span>
+                  <span>{words.historyNoteLead}</span>
                   <span>{f.note}</span>
                 </div>
               )}
               {f.outcome_note?.trim() && (
                 <div>
-                  <span>Note to the user: </span>
+                  <span>{words.outcomeNoteLead}</span>
                   <span>{f.outcome_note}</span>
                 </div>
               )}
@@ -269,7 +297,7 @@ export function ClosedFlags({
       {more && (
         <div className="cf-row">
           <span className="cf-quiet">
-            {shown} of {total} closed flags shown for this company
+            {shown} of {total} {words.closedNoun} shown for this company
           </span>
           <button type="button" className="adm-minibtn" disabled={paging.isFetching} onClick={onOlder}>
             {paging.isFetching ? "Loading…" : "Show older"}

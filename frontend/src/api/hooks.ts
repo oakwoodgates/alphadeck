@@ -2398,7 +2398,7 @@ export type PlatformQueueFlagCountOut = components["schemas"]["PlatformQueueFlag
 export type PlatformQueueSectionCountsOut = components["schemas"]["PlatformQueueSectionCountsOut"];
 export type PlatformQueueFlagCountsOut = components["schemas"]["PlatformQueueFlagCountsOut"];
 export type PlatformQueuePen = "after" | "only" | "exclude";
-export type PlatformQueueSection = "all" | "user_flags" | "cash_burn" | "shares_outstanding";
+export type PlatformQueueSection = "all" | "user_flags" | "audit_findings" | "cash_burn" | "shares_outstanding";
 export type PlatformQueueSort = "cards" | "ticker" | "name" | "waiting";
 export type PlatformQueueOrder = "asc" | "desc";
 export const PLATFORM_QUEUE_PAGE = 50;
@@ -2407,7 +2407,7 @@ export const PLATFORM_QUEUE_PAGE = 50;
 // awaiting a decision, in the server's order, fifty to a page. A READ only, steward-only (the card is mounted for a
 // steward alone, so a plain user fires no request). `pen`: "exclude" the companies that sit only in a Discovered pen,
 // "only" those, "after" all with the pen-only ones last. `section` slices into one queue card ("all", "user_flags",
-// "cash_burn", "shares_outstanding"), `flag` filters a value section by an extractor flag slug (or "newer-filing"),
+// "audit_findings", "cash_burn", "shares_outstanding"), `flag` filters a value section by an extractor flag slug (or "newer-filing"),
 // and `sort`/`order` select server-side column sorting. `enabled` lets the quiet pen-only list wait until it is
 // opened. `limit` is the card's page size (the server takes up to 200); it is the LAST argument and part of the key,
 // and the head read and useAdminOwed both leave it at the default, so they keep sharing one cache entry (one
@@ -2705,20 +2705,27 @@ export function useReopenFlag() {
 // The closed flags past the first page, for "Show older": `extraPages` more pages of `limit` each, read through the
 // company read's `flags_offset` / `flags_limit` (page 0 is the company read itself). Rows come back newest closed
 // first, page after page; a page the server could not answer sets `isError`/`error` and the rest still show.
-export function useClosedFlagPages(securityId: string, extraPages: number, limit: number) {
+// `origin` "audit" pages the company's audit findings instead (`findings_offset` / `findings_limit`).
+export function useClosedFlagPages(
+  securityId: string,
+  extraPages: number,
+  limit: number,
+  origin: "user" | "audit" = "user",
+) {
   const pages = Array.from({ length: Math.max(0, extraPages) }, (_, i) => (i + 1) * limit);
   const results = useQueries({
     queries: pages.map((offset) => ({
-      queryKey: [...companyValuesKey(securityId), "closed-flags", offset, limit] as readonly unknown[],
+      queryKey: [...companyValuesKey(securityId), "closed-flags", origin, offset, limit] as readonly unknown[],
       queryFn: async () => {
+        const query =
+          origin === "audit"
+            ? { findings_offset: offset, findings_limit: limit }
+            : { flags_offset: offset, flags_limit: limit };
         const { data, error } = await api.GET("/admin/platform-values/{security_id}", {
-          params: {
-            path: { security_id: securityId },
-            query: { flags_offset: offset, flags_limit: limit },
-          },
+          params: { path: { security_id: securityId }, query },
         });
         if (error) throw error;
-        return data?.flags?.closed ?? [];
+        return (origin === "audit" ? data?.findings?.closed : data?.flags?.closed) ?? [];
       },
     })),
   });

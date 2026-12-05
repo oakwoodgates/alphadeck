@@ -17,7 +17,7 @@ import { ASOF, companyFactsPath, validAsof } from "../nav";
 import { errText } from "../workbench/format";
 import { FactSearch } from "./FactSearch";
 import { leftWords, useHeldRows, type LeftReason } from "./heldRows";
-import { FACT_TITLE, PINNED_FLAG, day, flagCountWords, valueWords } from "./factWords";
+import { FACT_TITLE, PINNED_FLAG, day, findingCountWords, flagCountWords, valueWords } from "./factWords";
 import { Pager } from "./Pager";
 import { panelLinkClick, usePanel, useRowNav, type RowNavProps } from "./panelRows";
 import {
@@ -34,8 +34,9 @@ import {
   type QueueView,
 } from "./queueView";
 
-// The Shared facts section on Admin /admin/facts-flags (V2 W4c): which companies' share count, user flags or cash/burn
-// await the steward, rendered as separate `.adm-card` queue cards in order (Share count, User flags, Cash and burn)
+// The Shared facts section on Admin /admin/facts-flags (V2 W4c): which companies' share count, user flags, audit
+// findings (0228) or cash/burn await the steward, rendered as separate `.adm-card` queue cards in order (Share count,
+// User flags, Audit findings, Cash and burn)
 // with sortable 5-column tables, independent paging, and server-side flag filter pills, plus a company search bar above
 // the cards. A READ only: it writes nothing (the writes live on the company page, and they refresh every queue slice).
 // Each card's sort, order, flag, page and page size live in the URL (queueView.ts), so Back, a reload and a shared
@@ -84,6 +85,11 @@ export function openFlagCountWords(n: number): string {
   return n === 1 ? "1 open flag" : `${n} open flags`;
 }
 
+/** Audit-finding count inside the Audit findings card: a count only. */
+export function openFindingCountWords(n: number): string {
+  return n === 1 ? "1 open finding" : `${n} open findings`;
+}
+
 /** One waiting value in words. A flagged candidate with nothing shown: its raw value, date and flags. A newer filing
  *  beside a value that is shown: said so, with the filing's date and any flags present. `withPrefix` is false inside
  *  the dedicated Share count / Cash and burn cards (the card header already names the kind) and true in the mixed
@@ -109,6 +115,9 @@ function rowWaits(item: PlatformQueueItemOut, section: PlatformQueueSection): st
   if (section === "user_flags") {
     return (item.open_flags ?? 0) > 0 ? [openFlagCountWords(item.open_flags ?? 0)] : [];
   }
+  if (section === "audit_findings") {
+    return (item.open_findings ?? 0) > 0 ? [openFindingCountWords(item.open_findings ?? 0)] : [];
+  }
   if (section === "cash_burn") {
     return item.cash_burn ? [waitingWords("cash_burn", item.cash_burn, false)] : [];
   }
@@ -124,6 +133,7 @@ function rowWaits(item: PlatformQueueItemOut, section: PlatformQueueSection): st
   if (item.cash_burn) waits.push(waitingWords("cash_burn", item.cash_burn, true));
   // a count only (never whose or what note); a company with only a flag has no candidate words, just this
   if ((item.open_flags ?? 0) > 0) waits.push(flagCountWords(item.open_flags ?? 0));
+  if ((item.open_findings ?? 0) > 0) waits.push(findingCountWords(item.open_findings ?? 0));
   return waits;
 }
 
@@ -354,7 +364,8 @@ function useQueueView(card: CardKey, withFlag: boolean): [QueueView, (v: QueueVi
   return [view, onView];
 }
 
-/** One queue section as its own `.adm-card` (Share count, User flags, or Cash and burn), carrying one loud count in
+/** One queue section as its own `.adm-card` (Share count, User flags, Audit findings, or Cash and burn), carrying
+ *  one loud count in
  *  its `.adm-h` header, optional reversible flag filter pills, sortable columns, and an independent pager. */
 function QueueSectionCard({
   card,
@@ -373,7 +384,7 @@ function QueueSectionCard({
   flagCounts?: PlatformQueueFlagCountOut[];
   asof: string | null;
 }) {
-  const [view, onView] = useQueueView(card, section !== "user_flags");
+  const [view, onView] = useQueueView(card, section !== "user_flags" && section !== "audit_findings");
   const visibleFlags = (flagCounts ?? []).filter((f) => f.count > 0);
   const selectFlag = (f: string | null) => onView({ ...view, flag: f, page: 1 });
 
@@ -477,14 +488,16 @@ export function SharedFacts() {
   const fc = head.data?.flag_counts;
   const sharesCount = sc?.shares_outstanding ?? 0;
   const userFlagsCount = sc?.user_flags ?? 0;
+  const findingsCount = sc?.audit_findings ?? 0;
   const cashBurnCount = sc?.cash_burn ?? 0;
-  const hasSections = sharesCount > 0 || userFlagsCount > 0 || cashBurnCount > 0;
+  const hasSections = sharesCount > 0 || userFlagsCount > 0 || findingsCount > 0 || cashBurnCount > 0;
   // A card shown this visit stays until the page is left, even when its count reaches 0, so the rows the steward
   // just decided stay on screen, grayed (heldRows.ts); its count turns quiet. A fresh visit shows only non-empty ones.
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const nonEmpty = [
     sharesCount > 0 && "shares_outstanding",
     userFlagsCount > 0 && "user_flags",
+    findingsCount > 0 && "audit_findings",
     cashBurnCount > 0 && "cash_burn",
   ].filter((s): s is string => Boolean(s));
   if (nonEmpty.some((s) => !seen.has(s))) setSeen(new Set([...seen, ...nonEmpty]));
@@ -518,6 +531,16 @@ export function SharedFacts() {
               title="User flags"
               testId="sf-section-user-flags"
               sectionTotal={userFlagsCount}
+              asof={asof}
+            />
+          )}
+          {shows("audit_findings", findingsCount) && (
+            <QueueSectionCard
+              card="af"
+              section="audit_findings"
+              title="Audit findings"
+              testId="sf-section-audit-findings"
+              sectionTotal={findingsCount}
               asof={asof}
             />
           )}

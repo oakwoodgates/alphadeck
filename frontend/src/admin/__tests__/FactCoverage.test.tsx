@@ -55,6 +55,7 @@ const value = (over: Partial<PlatformCoverageValueOut>): PlatformCoverageValueOu
   valid_from: null,
   age_days: null,
   open_flags: 0,
+  open_findings: 0,
   ...over,
 });
 
@@ -180,6 +181,12 @@ describe("FactCoverage (the card under Shared facts)", () => {
     const href = within(rows[0]).getByRole("link", { name: "AAA" }).getAttribute("href") ?? "";
     expect(href.split("?")[0]).toBe("/admin/facts/00000000-0000-0000-0000-000000000001");
     expect(new URLSearchParams(href.split("?")[1]).get("back")).toBe("/admin/facts-flags?fc.open=1");
+  });
+
+  it("counts open audit findings apart from the flags from users (0228)", () => {
+    expect(coverageWords(value({ open_flags: 1, open_findings: 2 }))).toContain("1 flag from a user · 2 audit findings");
+    expect(coverageWords(value({ open_findings: 1 }))).toContain("1 audit finding");
+    expect(coverageWords(value({ open_findings: 1 }))).not.toContain("user");
   });
 
   it("a state pill filters on the server and a second click takes the filter off (WB#1)", async () => {

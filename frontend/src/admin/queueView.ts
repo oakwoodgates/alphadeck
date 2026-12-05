@@ -11,15 +11,16 @@ import type {
 
 // Where each card on Admin /admin/facts-flags keeps its view: in the URL (nav.ts names the scheme), so Back, a
 // reload and a shared link restore the exact view. One prefix per card so cards never collide:
-//   sc  Share count   uf  User flags   cb  Cash and burn   pen  the Discovered pen   fc  Fact coverage
+//   sc  Share count   uf  User flags   af  Audit findings   cb  Cash and burn   pen  the Discovered pen
+//   fc  Fact coverage
 // and per card `<card>.sort`, `.order`, `.flag`, `.page` (1-based), `.size` (25, 50 or 100), plus `pen.open=1`,
 // `fc.open=1`, `fc.value` and `fc.state`. A default is written by DELETING its param, so an ordinary URL stays clean,
 // and a malformed value reads as the default (the validAsof rule: absent and malformed are identical). Every change
 // REPLACES the history entry (a view dial like the Cockpit's ?name= and ?rail=): each one has its inverse on screen
 // (WB#1), and Back still walks pages. Pure parsing here, plus the one hook that writes.
 
-export type CardKey = "sc" | "uf" | "cb" | "pen" | "fc";
-export const CARD_KEYS: readonly CardKey[] = ["sc", "uf", "cb", "pen", "fc"];
+export type CardKey = "sc" | "uf" | "af" | "cb" | "pen" | "fc";
+export const CARD_KEYS: readonly CardKey[] = ["sc", "uf", "af", "cb", "pen", "fc"];
 export const isCardKey = (raw: string | null): raw is CardKey => CARD_KEYS.includes(raw as CardKey);
 
 export const PAGE_SIZES = [25, 50, 100] as const;
