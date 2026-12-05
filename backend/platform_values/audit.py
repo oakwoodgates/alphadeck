@@ -29,6 +29,10 @@ Each check is a ``Finding`` with a severity (``high``, ``normal``, ``info``). Th
 - ``carried-v1``: a V1 value (``operator``) with no steward decision and no candidate of its filing behind it.
 - ``single-source-auto`` (``info``): a periodic AUTO value read from the companyfacts cover tag alone. Counted in
   the header and listed in the CSV, never in the LOUD table.
+- ``source-ref-other-filing`` (``info``, S41): the filing the value cites (``source_ref``) is not the filing that dates
+  its publication (``filing_accession``; GFUZ, VTGN). An amended report does this legitimately (ALP, ZENA cite the
+  original and are dated by the 20-F/A), so it is listed like ``single-source-auto``, never LOUD and never a
+  refusal.
 
 THE STEWARD CHECK (``steward-check``; rule zero: a steward-set value is not proven by having been set). Every
 STEWARD-set count is read again by today's extractor, exactly as the snapshot reads it
@@ -184,6 +188,7 @@ _SINGLE_SOURCE_NOTE = (
     "Cover-page shares outstanding as of"  # the periodic AUTO from the dei cover tag alone
 )
 _CF_CHOSEN_NOTE = "CHOSEN over the"  # the annual path's companyfacts winner ("companyfacts count ... CHOSEN over the")
+SOURCE_REF_OTHER_FILING = "source-ref-other-filing"
 
 
 @dataclass(frozen=True)
@@ -208,6 +213,8 @@ class AuditRow:
     ads_ratio: Any
     ads_ratio_status: str | None
     findings: list[Finding] = field(default_factory=list)
+    # the filing that dates the value's publication (S13), else None
+    filing_accession: str | None = None
     unaudited: list[str] = field(default_factory=list)
     # the steward check (steward-set values only): its class, today's extractor reading (``reading_summary``) and the
     # part of the material key the reading gives
@@ -591,6 +598,16 @@ def audit_value(
                 "the cover instruction is not found in the cited filing",
             )
         )
+    cited = accession_of(row.source_ref)
+    if cited is not None and row.filing_accession and row.filing_accession != cited:
+        out.append(
+            Finding(
+                SOURCE_REF_OTHER_FILING,
+                INFO,
+                f"the value cites filing {cited} (its source link) while its publication is dated by filing "
+                f"{row.filing_accession}; an amendment does this legitimately (ALP, ZENA): read both",
+            )
+        )
     age = (today - row.valid_from).days
     if age > STALE_DAYS:
         out.append(
@@ -815,6 +832,7 @@ def audit(
             ratified_by=v.get("ratified_by"),
             ads_ratio=ads.ratio_float(v),
             ads_ratio_status=v.get("ads_ratio_status"),
+            filing_accession=v.get("filing_accession"),
         )
         cik = m.get("cik")
         cik_n = int(cik) if cik and str(cik).strip().isdigit() else None
@@ -1025,6 +1043,7 @@ def render_markdown(rep: AuditReport) -> str:
         f"{c.get('extract_ms', 0) / 1000:,.1f} s: "
         + ", ".join(f"{cls} {c.get(f'steward:{cls}', 0):,}" for cls in STEWARD_CLASSES),
         f"- single-source-auto (not loud; in the CSV): {c.get('single-source-auto', 0):,}",
+        f"- {SOURCE_REF_OTHER_FILING} (not loud; in the CSV): {c.get(SOURCE_REF_OTHER_FILING, 0):,}",
         f"- live SEC fetches: {c.get('live_fetches', 0)}",
         "- findings: " + (", ".join(f"{k} {c[k]:,}" for k in checks) or "none"),
     ]
