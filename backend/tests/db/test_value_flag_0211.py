@@ -49,7 +49,7 @@ def _user(db: psycopg.Connection) -> uuid.UUID:
 
 
 def _flag(db: psycopg.Connection, uid, sid, **over) -> uuid.UUID:
-    row = {"user_id": uid, "security_id": sid, "value_type": "shares_outstanding", **over}
+    row = {"origin": "user", "user_id": uid, "security_id": sid, "value_type": "shares_outstanding", **over}
     cols = ", ".join(row)
     marks = ", ".join(["%s"] * len(row))
     with db.cursor() as cur:
@@ -100,8 +100,8 @@ def test_only_a_reopen_row_names_a_reopener(db):
     _refused(
         db,
         errors.CheckViolation,
-        "INSERT INTO value_flag (user_id, security_id, value_type, reopened_by) "
-        "VALUES (%s, %s, 'shares_outstanding', %s)",
+        "INSERT INTO value_flag (origin, user_id, security_id, value_type, reopened_by) "
+        "VALUES ('user', %s, %s, 'shares_outstanding', %s)",
         (uid, sid, STEWARD),
     )
 
@@ -113,8 +113,8 @@ def test_the_older_triggers_still_hold(db):
     _refused(
         db,
         errors.RaiseException,
-        "INSERT INTO value_flag (user_id, security_id, value_type, reopens, reopened_by) "
-        "VALUES (%s, %s, 'shares_outstanding', %s, %s)",
+        "INSERT INTO value_flag (origin, user_id, security_id, value_type, reopens, reopened_by) "
+        "VALUES ('user', %s, %s, 'shares_outstanding', %s, %s)",
         (uid, sid, first, STEWARD),
     )
     _close(db, first)

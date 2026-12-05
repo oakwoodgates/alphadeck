@@ -15,9 +15,10 @@
 - ``audit`` checks every standing share count against its own filing and companyfacts from the cache, and re-reads
   every steward-set one with THIS checkout's extractor (cache only: exit 1 if a request was made) to judge it
   against the steward's value; report only by default (exit 3 when a value is LOUD). ``--apply --as <steward
-  email>`` raises one flag per LOUD value as that steward (no allowance, no Slack), skips a value with an open flag
-  and one the steward kept after an earlier audit flag (unless the value or a finding changed since), refuses inside
-  the nightly window and while a pass runs (exit 75), and changes no value.
+  email>`` raises one audit finding (``value_flag.origin='audit'``) per LOUD value as that steward (no allowance, no
+  Slack), skips a value with an open flag or finding (printing each skipped company and why) and one the steward
+  kept after an earlier finding (unless the value or a finding changed since), refuses inside the nightly window and
+  while a pass runs (exit 75), and changes no value.
 
 THE DATABASE is ``DATABASE_URL`` (``db/session.py`` defaults to PROD when it is unset): run it in a one-off container
 of the dev image on the dev network, with the dev database URL (the doc's recipe). Every report names the database
@@ -251,16 +252,18 @@ def run_audit(
     res, stopped = audit_mod.apply_flags(
         writer, rep, steward_user_id=steward_id, should_stop=should_stop
     )
-    echo(
-        f"{NAME}: APPLY as {as_email}: {len(res.raised):,} flags raised · {len(res.skipped_open):,} skipped (an "
-        f"open flag already) · {len(res.skipped_changed):,} skipped (the value changed since the audit read it) · "
-        f"{rep.counts.get('kept_values', 0):,} kept after an audit (not raised again)"
-    )
+    for label, why in res.skipped_open:
+        echo(f"{NAME}: skipped {label}: {why}")
     if res.skipped_changed:
         echo(f"{NAME}: changed since the read: {', '.join(res.skipped_changed)}")
+    echo(
+        f"{NAME}: APPLY as {as_email}: {len(res.raised):,} audit findings raised · {len(res.skipped_open):,} skipped "
+        f"(an open flag or finding already) · {len(res.skipped_changed):,} skipped (the value changed since the "
+        f"audit read it) · {rep.counts.get('kept_values', 0):,} kept after an audit (not raised again)"
+    )
     if stopped is not None:
         echo(
-            f"{NAME}: STOPPED: {stopped}; the flags already raised stand (exit {EXIT_ALREADY_RUNNING})"
+            f"{NAME}: STOPPED: {stopped}; the findings already raised stand (exit {EXIT_ALREADY_RUNNING})"
         )
         return EXIT_ALREADY_RUNNING
     return 0

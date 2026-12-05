@@ -120,7 +120,7 @@ def _candidate(db: psycopg.Connection, sid: uuid.UUID, **over) -> uuid.UUID:
 
 
 def _flag(db: psycopg.Connection, uid: uuid.UUID, sid: uuid.UUID, **over) -> uuid.UUID:
-    row = {"user_id": uid, "security_id": sid, "value_type": "shares_outstanding"}
+    row = {"origin": "user", "user_id": uid, "security_id": sid, "value_type": "shares_outstanding"}
     row.update(over)
     cols = ", ".join(row)
     marks = ", ".join(["%s"] * len(row))
@@ -356,8 +356,8 @@ def test_one_open_flag_per_user_and_value(db):
     _refused(
         db,
         errors.UniqueViolation,
-        "INSERT INTO value_flag (user_id, security_id, value_type) "
-        "VALUES (%s, %s, 'shares_outstanding')",
+        "INSERT INTO value_flag (origin, user_id, security_id, value_type) "
+        "VALUES ('user', %s, %s, 'shares_outstanding')",
         (me, sid),
     )
     _flag(db, me, sid, value_type="cash_burn")  # another value of the same company
@@ -425,14 +425,14 @@ def test_value_ref_only_for_catalysts(db):
     _refused(
         db,
         errors.CheckViolation,
-        "INSERT INTO value_flag (user_id, security_id, value_type, value_ref) "
-        "VALUES (%s, %s, 'shares_outstanding', 'https://x')",
+        "INSERT INTO value_flag (origin, user_id, security_id, value_type, value_ref) "
+        "VALUES ('user', %s, %s, 'shares_outstanding', 'https://x')",
         (uid, sid),
     )
     _refused(
         db,
         errors.CheckViolation,
-        "INSERT INTO value_flag (user_id, security_id, value_type) VALUES (%s, %s, 'purity')",
+        "INSERT INTO value_flag (origin, user_id, security_id, value_type) VALUES ('user', %s, %s, 'purity')",
         (uid, sid),
     )
     fid = _flag(db, uid, sid, value_type="catalyst", value_ref="https://x")

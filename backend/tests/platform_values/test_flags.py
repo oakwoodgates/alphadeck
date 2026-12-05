@@ -10,6 +10,9 @@ these tests pin:
   nothing; a withdrawal never refunds, and a flag raised again after it is a new row that charges again;
 - WITHDRAW: only the owner, only an open flag; another user's id is "not found", exactly like an unknown id;
 - MINE: the caller's own flags only, open first then the newest closed, paged;
+- ORIGIN (0228): an audit finding (``raise_audit_finding``, ``origin='audit'``) is never a user's own flag (the
+  user-side reads skip it), keeps its origin through close and reopen, refuses with its own sentences, and is
+  counted apart from the users' flags;
 - the steward's side, written now for W5c: CLOSE (fixed names a standing approve or correct of the SAME company and
   value; kept needs a note that is not blank), REOPEN (a new open row copying the original's identity; never an
   open, already reopened or user-withdrawn flag, nor over the user's newer open flag), FOR_COMPANY and
@@ -29,6 +32,7 @@ from domain.scopes import DATA_TENANT_ID
 from ingest.shares import ingest_shares_outstanding
 from platform_values import flags
 from repositories import platform_value_repo as pv_repo
+from repositories import value_flag_repo
 from tests.workspaces import new_workspace
 
 STEWARD = "steward@example.test"
@@ -545,8 +549,10 @@ def test_open_by_company_counts_open_flags_per_company(db):
     flags.withdraw(db, gone, user_id=a)
     got = flags.open_by_company(db)
     assert set(got) == {s1, s2}
-    assert (got[s1].count, got[s1].shares, got[s1].cash_burn) == (3, 2, 1)
-    assert got[s1].oldest_opened_at == first["opened_at"]
+    users = got[s1].user
+    assert (users.count, users.shares, users.cash_burn) == (3, 2, 1)
+    assert users.oldest_opened_at == first["opened_at"]
+    assert got[s1].audit is None and got[s1].shares == 2
     assert set(flags.open_by_company(db, [s2, s3])) == {s2}
     assert flags.open_by_company(db, []) == {}
 
@@ -564,3 +570,118 @@ def test_the_lock_key_is_per_user_and_value(db):
     assert flags.lock_key(a, sid, "shares_outstanding") == flags.lock_key(
         a, sid, "shares_outstanding"
     )
+
+
+# --- origin (0228): an audit finding is not a user's flag -------------------------------------------------------------
+
+
+def _steward(db, email: str = "audit-steward@example.test") -> UUID:
+    uid = uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO app_user (id, email, display_name, password_hash, role, workspace_id) "
+            "VALUES (%s, %s, 's', 'x', 'super_admin', %s)",
+            (uid, email, new_workspace(db, "steward")),
+        )
+    return uid
+
+
+def _finding(db, steward: UUID, sid: UUID, note: str = "Audit: [key ab] stale-18m: old"):
+    return flags.raise_audit_finding(
+        db, steward_user_id=steward, security_id=sid, value_type="shares_outstanding", note=note
+    )
+
+
+def test_a_user_flag_is_origin_user_and_an_audit_finding_origin_audit(db):
+    sid, uid, st = _company(db), _user(db), _steward(db)
+    assert _raise(db, uid, sid).flag["origin"] == "user"
+    found = _finding(db, st, sid).flag
+    assert found["origin"] == "audit" and found["user_id"] == st
+    with pytest.raises(flags.FlagConflict) as exc:
+        _finding(db, st, sid)  # one open finding per steward and value
+    assert exc.value.kind == "already_open"
+    assert _count(db) == 2
+
+
+def test_the_user_side_reads_never_return_an_audit_finding(db):
+    """The steward's id carries the findings; the user-side reads (``mine``, ``withdraw``, the duplicate check)
+    name only ``origin='user'`` rows."""
+    sid, st = _company(db), _steward(db)
+    fid = _finding(db, st, sid).flag["id"]
+    page = flags.mine(db, st, limit=10, offset=0)
+    assert (page.items, page.total) == ([], 0)
+    with pytest.raises(flags.FlagNotFound):
+        flags.withdraw(db, fid, user_id=st)
+    assert value_flag_repo.open_flag(db, st, sid, "shares_outstanding") is None
+    audit_open = value_flag_repo.open_flag(db, st, sid, "shares_outstanding", origin="audit")
+    assert audit_open is not None and audit_open["id"] == fid
+    with db.cursor() as cur:
+        cur.execute("SELECT closed_at FROM value_flag WHERE id = %s", (fid,))
+        assert cur.fetchone()["closed_at"] is None  # the refused withdraw changed nothing
+
+
+def test_a_finding_keeps_its_origin_through_close_and_reopen(db):
+    sid, st = _company(db), _steward(db)
+    fid = _finding(db, st, sid).flag["id"]
+    with pytest.raises(flags.FlagInvalid) as exc:
+        flags.close(db, fid, outcome="kept", note="  ", decision_id=None, closed_by=STEWARD)
+    assert exc.value.kind == "finding_blank_note"
+    closed = flags.close(
+        db, fid, outcome="kept", note="checked the filing", decision_id=None, closed_by=STEWARD
+    )
+    assert closed["origin"] == "audit"
+    again = flags.reopen(db, fid, reopened_by=STEWARD)
+    assert again["origin"] == "audit" and again["reopens"] == fid
+
+
+def test_a_finding_reopen_over_a_newer_finding_names_the_finding(db):
+    sid, st = _company(db), _steward(db)
+    fid = _finding(db, st, sid).flag["id"]
+    flags.close(db, fid, outcome="kept", note="right", decision_id=None, closed_by=STEWARD)
+    _finding(db, st, sid, note="Audit: [key cd] stale-18m: older")
+    with pytest.raises(flags.FlagConflict) as exc:
+        flags.reopen(db, fid, reopened_by=STEWARD)
+    assert exc.value.kind == "newer_finding_open"
+    got = flags.for_company(db, sid, origin="audit")
+    kept_row = next(r for r in got.closed if r["id"] == fid)
+    assert flags.reopen_refusal(kept_row, got) == "newer_finding_open"
+
+
+def test_for_company_and_open_by_company_split_by_origin(db):
+    sid, uid, st = _company(db), _user(db), _steward(db)
+    user_open = _raise(db, uid, sid).flag["id"]
+    finding = _finding(db, st, sid).flag["id"]
+    user_got = flags.for_company(db, sid, origin="user")
+    audit_got = flags.for_company(db, sid, origin="audit")
+    assert [r["id"] for r in user_got.open] == [user_open]
+    assert [r["id"] for r in audit_got.open] == [finding]
+    assert {r["id"] for r in audit_got.all_open} == {user_open, finding}
+    flags.close(db, finding, outcome="kept", note="right", decision_id=None, closed_by=STEWARD)
+    assert flags.for_company(db, sid, origin="user").closed_total == 0
+    assert flags.for_company(db, sid, origin="audit").closed_total == 1
+    other = _company(db, "S2")
+    _finding(db, st, other)
+    got = flags.open_by_company(db, [sid, other])
+    assert got[sid].user.count == 1 and got[sid].audit is None
+    assert got[other].user is None and got[other].audit.count == 1
+
+
+def test_the_kept_audit_read_ignores_a_users_flag_whose_note_starts_audit(db):
+    """``kept_with_note_prefix`` (the audit's "kept after an audit" read) names only audit findings: a user's kept
+    flag whose note happens to open "Audit:" never stops the audit from raising."""
+    sid, uid, st = _company(db), _user(db), _steward(db)
+    _shares(db, sid, OLD_REF, D1, 10_000_000)
+    db.commit()
+    user_flag = _raise(db, uid, sid, note="Audit: this looks off").flag
+    fact = user_flag["seen_fact_id"]
+    assert fact is not None
+    flags.close(
+        db, user_flag["id"], outcome="kept", note="right", decision_id=None, closed_by=STEWARD
+    )
+    assert value_flag_repo.kept_with_note_prefix(db, [fact], "Audit:") == []
+    finding = _finding(db, st, sid).flag
+    flags.close(
+        db, finding["id"], outcome="kept", note="right", decision_id=None, closed_by=STEWARD
+    )
+    got = value_flag_repo.kept_with_note_prefix(db, [fact], "Audit:")
+    assert [r["id"] for r in got] == [finding["id"]]

@@ -54,7 +54,7 @@ def _user(db: psycopg.Connection) -> uuid.UUID:
 
 
 def _flag(db: psycopg.Connection, uid: uuid.UUID, sid: uuid.UUID, **over) -> uuid.UUID:
-    row = {"user_id": uid, "security_id": sid, "value_type": "shares_outstanding"}
+    row = {"origin": "user", "user_id": uid, "security_id": sid, "value_type": "shares_outstanding"}
     row.update(over)
     cols = ", ".join(row)
     marks = ", ".join(["%s"] * len(row))
@@ -129,8 +129,8 @@ def test_a_decision_link_is_refused_on_an_open_row(db):
     _refused(
         db,
         errors.CheckViolation,
-        "INSERT INTO value_flag (user_id, security_id, value_type, fixed_decision_id) "
-        "VALUES (%s, %s, 'shares_outstanding', %s)",
+        "INSERT INTO value_flag (origin, user_id, security_id, value_type, fixed_decision_id) "
+        "VALUES ('user', %s, %s, 'shares_outstanding', %s)",
         (uid, sid, did),
     )
     fid = _flag(db, uid, sid)
@@ -173,8 +173,8 @@ def test_a_flag_sees_a_value_or_a_candidate_never_both(db):
     _refused(
         db,
         errors.CheckViolation,
-        "INSERT INTO value_flag (user_id, security_id, value_type, seen_fact_id, seen_candidate_id) "
-        "VALUES (%s, %s, 'shares_outstanding', %s, %s)",
+        "INSERT INTO value_flag (origin, user_id, security_id, value_type, seen_fact_id, seen_candidate_id) "
+        "VALUES ('user', %s, %s, 'shares_outstanding', %s, %s)",
         (uid, sid, uuid.uuid4(), cid),
     )
     _flag(db, uid, sid, seen_candidate_id=cid)  # the candidate alone is fine
@@ -192,8 +192,8 @@ def test_at_most_one_row_reopens_a_flag(db):
     _refused(
         db,
         errors.UniqueViolation,
-        "INSERT INTO value_flag (user_id, security_id, value_type, reopens) "
-        "VALUES (%s, %s, 'shares_outstanding', %s)",
+        "INSERT INTO value_flag (origin, user_id, security_id, value_type, reopens) "
+        "VALUES ('user', %s, %s, 'shares_outstanding', %s)",
         (uid, sid, first),
     )
     _flag(db, uid, sid, reopens=second)  # the newest closed row may be reopened
@@ -212,7 +212,7 @@ def test_a_reopen_row_copies_the_reopened_flags_identity(db):
         _refused(
             db,
             errors.RaiseException,
-            "INSERT INTO value_flag (user_id, security_id, value_type, reopens) VALUES (%s, %s, %s, %s)",
+            "INSERT INTO value_flag (origin, user_id, security_id, value_type, reopens) VALUES ('user', %s, %s, %s, %s)",
             (user, company, value_type, first),
         )
 
@@ -227,7 +227,7 @@ def test_an_open_or_withdrawn_flag_is_never_reopened(db):
         _refused(
             db,
             errors.RaiseException,
-            "INSERT INTO value_flag (user_id, security_id, value_type, reopens) VALUES (%s, %s, %s, %s)",
+            "INSERT INTO value_flag (origin, user_id, security_id, value_type, reopens) VALUES ('user', %s, %s, %s, %s)",
             (uid, sid, value_type, target),
         )
 

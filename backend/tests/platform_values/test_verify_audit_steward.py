@@ -419,10 +419,10 @@ def test_apply_raises_once_keeps_a_kept_value_quiet_and_raises_again_on_a_change
         return out[-1]
 
     last = apply()
-    assert "2 flags raised" in last and _count(db, "value_flag") == 2
+    assert "2 audit findings raised" in last and _count(db, "value_flag") == 2
     assert {r.steward_check for r in _audit(cache).rows} == {au.DIFFERS}
     last = apply()  # each already has an open flag
-    assert "0 flags raised" in last and _count(db, "value_flag") == 2
+    assert "0 audit findings raised" in last and _count(db, "value_flag") == 2
 
     # the steward keeps both
     db.rollback()
@@ -437,21 +437,21 @@ def test_apply_raises_once_keeps_a_kept_value_quiet_and_raises_again_on_a_change
             by=steward_email, wait_s=0,
         )  # fmt: skip
     last = apply()
-    assert "0 flags raised" in last and "2 kept after an audit" in last
+    assert "0 audit findings raised" in last and "2 kept after an audit" in last
     assert _count(db, "value_flag") == 2
     assert "## Kept after an audit" in au.render_markdown(_audit(cache))
 
     # LAES's 6-K reaches the cache: the reading moves from DIFFERS to NEWER, a material change, raised again
     put_laes_6k(cache)
     last = apply()
-    assert "1 flags raised" in last and "1 kept after an audit" in last
+    assert "1 audit findings raised" in last and "1 kept after an audit" in last
     assert _count(db, "value_flag") == 3
     # SGBAF: the steward stores another value (the first class alone): a new fact, raised again
     _set(db, sgbaf, 371_457_600, _stubbed_ref("SGBAF"), date(2026, 3, 19), cache)
     last = apply()
-    assert "1 flags raised" in last and _count(db, "value_flag") == 4
+    assert "1 audit findings raised" in last and _count(db, "value_flag") == 4
     last = apply()  # and once only
-    assert "0 flags raised" in last and _count(db, "value_flag") == 4
+    assert "0 audit findings raised" in last and _count(db, "value_flag") == 4
     assert (
         _count(db, "fact_shares_outstanding") == 3
     )  # the audit changed no value (three steward writes)
