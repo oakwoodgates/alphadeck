@@ -57,12 +57,13 @@ states both numbers; no same-date row is a stated condition ("not cross-checked"
 cross-date difference is a lag, stated in the note, not an alarm (annual XBRL lag is the RULE here,
 and a flag true of every name carries no information).
 
-CASH MEANS CASH PLUS SHORT-TERM DEPOSITS (operator decision D1, narrowed by S37 on 2026-12-04): a plain
-deposits row of the same balance sheet ("Bank", "Term", "Time", "Fixed" or "Short-term" deposits) is added to
-the cash row, each part named in the note and carried on ``investments_usd``. Every OTHER current investment
-line (short-term investments, marketable securities, financial assets, bank financial products) is quoted with
-its amount and share of cash under ``investments-unconfirmed`` and never added: label wording alone had counted
-some and missed others. The generic long-term investments line is never cash (D2).
+CASH MEANS CASH PLUS SHORT-TERM DEPOSITS AND INVESTMENTS (operator decision D1): a short-term
+deposits/investments row of the same balance sheet is added to the cash row, each part named in the
+note and carried on ``investments_usd``, and so is an own-line current "Marketable securities" row
+(D6, ZENA); the generic long-term investments line is never cash (D2). S37 (2026-12-04) adds the plain
+deposit labels ("Bank", "Term", "Time", "Fixed" deposits) and a dash-first cell. Every OTHER current
+investment line ("Other financial assets", "Other investments", a bank financial product) is quoted with its
+amount and share of cash under ``investments-unconfirmed`` and never added.
 THE ADDITION IS ONLY EVER FROM THE SAME STATEMENT (the 2026-11-16 re-audit's guard): the cash row must be
 a balance-sheet STATEMENT row (a title heading, no breakdown cue — never a note, MD&A table or summary),
 and the deposits row its own line in the same year column with a value in it (a dash is an empty cell;
@@ -302,17 +303,20 @@ _OCF_SPLIT_LABEL_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Short-term deposits on the SAME balance sheet as the cash row (D1), never a long-term line (D2). Until S37 a
-# short-term investments row and an own-line "Marketable securities" row (D6, ZENA's 9,093,887) were added too.
+# Short-term deposits and investments on the SAME balance sheet as the cash row (D1: cash means cash plus
+# short-term investments), and an own-line "Marketable securities" row (D6: ZENA's current 9,093,887), never a
+# long-term line (D2). A marketable-securities row is current only by its section: no assets heading may sit
+# between it and the cash row (an IFRS balance sheet lists non-current first).
 #
-# S37 (2026-12-04): ONLY a plain deposits line is counted ("Bank deposits", "Term deposits", "Time deposits",
-# "Short-term (bank) deposits", "Fixed deposits"): the old label set counted some short-term investments and
-# marketable securities and missed others by wording alone (ETOR, ALLT counted; LKFT, ZIM, CPA, INVZ's deposits,
-# TIGR's term deposits left out). Every OTHER current investment line (``_OTHER_INV_RE``) is quoted with its
-# amount and share of cash under ``investments-unconfirmed``, never added: whether it is as good as cash is the
-# steward's call.
+# S37 (2026-12-04) widened the deposit labels: "Bank deposits", "Term deposits", "Fixed deposits" and
+# "Short-term time/term/fixed deposits" count like "Time deposits" (INVZ, GDS, TIGR were left out by wording
+# alone). Every OTHER current investment line (``_OTHER_INV_RE``: "Other financial assets", "Other
+# investments", a financial product) is quoted with its amount and share of cash under
+# ``investments-unconfirmed``, never added: whether it is as good as cash is the steward's call.
 _STI_LABEL_RE = re.compile(
-    r"(?:short[-\s]?term\s+(?:bank\s+|time\s+|term\s+|fixed\s+)?|\b(?:bank|time|term|fixed)\s+)deposits?\b",
+    r"short[-\s]?term\s+(?:bank\s+|time\s+|term\s+|fixed\s+)?(?:deposits?|investments?)\b"
+    r"|\b(?:bank|time|term|fixed)\s+deposits?\b"
+    r"|(?P<securities>\bmarketable\s+securities\b)",
     re.IGNORECASE,
 )
 # Every other current investment line: short-term investments, marketable securities, financial investments,
@@ -1399,10 +1403,11 @@ def _choose_ocf(rows: list[_Row], cf_rows: list[_CfRow], *, after: int) -> tuple
 
 
 def _sti_rows(text: str, cash: _Row, report_year: int) -> list[_Row]:
-    """Plain deposits rows NEAR the chosen cash row (D1, S37): within ``_STI_SPAN`` of it, in its region,
-    with no "Total current assets" / statement boundary between them, not restricted, long-term or a
-    combined "cash ... and short-term ..." line, and immediately followed by a value (or a dash cell, then a
-    value). Whether such a row may be COUNTED is ``_sti_judgement``'s call (the 2026-11-16 guard).
+    """Short-term deposits / investments rows NEAR the chosen cash row (D1): within ``_STI_SPAN`` of it,
+    in its region, with no "Total current assets" / statement boundary between them, not restricted,
+    long-term or a combined "cash ... and short-term ..." line, and immediately followed by a value (S37:
+    or a dash cell, then a value). A marketable-securities row (D6) also needs no assets heading between it
+    and the cash row. Whether such a row may be COUNTED is ``_sti_judgement``'s call (the 2026-11-16 guard).
     """
     lo = max(cash.region, cash.start - _STI_SPAN)
     hi = min(cash.region + _REGION_SPAN, cash.start + _STI_SPAN)
@@ -1411,29 +1416,46 @@ def _sti_rows(text: str, cash: _Row, report_year: int) -> list[_Row]:
         a, b = sorted((m.start(), cash.start))
         if _STI_BOUNDARY_RE.search(text, a, b):
             continue
+        if m.group("securities") and (
+            _ASSET_SECTION_RE.search(text, a, b) or _INV_SECTION_RE.search(text, a, b)
+        ):
+            # D6: marketable securities count only from the cash row's own (current) section; S37 (FMST): a
+            # bare "Non-Current" heading is a section change too
+            continue
         if _STI_PRE_VETO_RE.search(text[max(0, m.start() - 40) : m.start()]):
             continue
-        if not _STI_VALUE_GATE_RE.search(text[m.end() : m.end() + 18]):
+        # S37 (INMD: "Marketable securities (amortized cost of $ 83,542 and $ 268,129 , as of ...) 83,632"):
+        # a parenthetical that holds words belongs to the label, never to the figures
+        paren = _LABEL_PAREN_RE.match(text, m.end())
+        end = paren.end() if paren else m.end()
+        if not _STI_VALUE_GATE_RE.search(text[end : end + 18]):
             continue
-        out.append(_read_row(text, m.start(), m.end(), cash.region, report_year))
+        out.append(_read_row(text, m.start(), end, cash.region, report_year))
     return out
 
 
-def _other_investment_rows(text: str, cash: _Row, report_year: int) -> list[tuple[_Row, str]]:
+_LABEL_PAREN_RE = re.compile(r"\s*\((?=[^()]*[A-Za-z]{3})[^()]{0,220}\)")
+
+
+def _other_investment_rows(
+    text: str, cash: _Row, report_year: int, taken: list[_Row]
+) -> list[tuple[_Row, str]]:
     """S37: every OTHER current investment line near the cash row (``_OTHER_INV_RE``): same span and
     boundary as the deposits rows, and in the cash row's own section (no assets heading between them: an
-    IFRS balance sheet lists non-current first). (row, its full label from its own row) — quoted, never
-    counted."""
+    IFRS balance sheet lists non-current first), and not a line ``_sti_rows`` already read (``taken``).
+    (row, its full label from its own row) — quoted, never counted."""
     lo = max(cash.region, cash.start - _STI_SPAN)
     hi = min(cash.region + _REGION_SPAN, cash.start + _STI_SPAN)
     out: list[tuple[_Row, str]] = []
     for m in _OTHER_INV_RE.finditer(text, lo, hi):
-        if _STI_LABEL_RE.search(m.group(0)):
-            continue  # a deposits line: the deposits rule decides it
+        head = _own_row(text, m.start())
+        own = re.sub(r"\s+", " ", head + m.group(0)).strip()
+        own_start = m.start() - len(head)
+        if any(r.start < m.end() and r.label_end > own_start for r in taken):
+            continue  # a deposits, short-term investments or marketable securities line: ``_sti_rows``
         a, b = sorted((m.start(), cash.start))
         if _STI_BOUNDARY_RE.search(text, a, b) or _INV_SECTION_RE.search(text, a, b):
             continue
-        own = re.sub(r"\s+", " ", _own_row(text, m.start()) + m.group(0)).strip()
         if _OTHER_INV_VETO_RE.search(own):
             continue
         out.append((_read_row(text, m.start(), m.end(), cash.region, report_year), own))
@@ -1996,8 +2018,11 @@ def extract_annual_runway(
         counted: list[tuple[_Row, str, float, float]] = (
             []
         )  # (row, label, printed value, scaled part)
-        for row in _sti_rows(text, cash, report_year):
-            label = re.sub(r"\s+", " ", row.label)
+        sti_rows = _sti_rows(text, cash, report_year)
+        for row in sti_rows:
+            # the label as named: a worded parenthetical (INMD's amortized-cost note) is not repeated
+            label = re.sub(r"\s+", " ", row.label).strip()
+            label = re.sub(r"\s*\((?=[^()]*[A-Za-z]{3})[^()]{0,220}\)$", "", label)
             verdict = _sti_judgement(text, cash, row, report_year)
             if verdict.dash:
                 notes.append(
@@ -2020,11 +2045,13 @@ def extract_annual_runway(
             )
             sti_passages.append(_passage(text, "balance-sheet", annual_ref, row.start, row.label))
             counted.append((row, label, verdict.value, part))
-        # S37 (D1 narrowed): every OTHER current investment line beside a balance-sheet statement cash row
+        # S37: every OTHER current investment line beside a balance-sheet statement cash row
         others = [
             (row, own, _sti_judgement(text, cash, row, report_year))
             for row, own in (
-                _other_investment_rows(text, cash, report_year) if _on_statement(cash) else []
+                _other_investment_rows(text, cash, report_year, sti_rows)
+                if _on_statement(cash)
+                else []
             )
         ]
         # the lines on the same statement whose figures a companyfacts concept may reproduce: the counted
@@ -2061,7 +2088,7 @@ def extract_annual_runway(
         if parts_sti:
             investments = sum(parts_sti)
             cash_value = cash_component + investments
-        # S37 (LKFT, ZIM, BNTX, CPA, DLO, EMBJ, HIMX, API, CGEN, INMD, DNN): each other current investment line
+        # S37 (LKFT, ZIM, BNTX, CPA, DLO, EMBJ, HIMX, API, CGEN, CNCK, DNN): each other current investment line
         # is quoted with its amount and share of cash, NEVER added — cash stays as read and the steward decides
         # whether the line is as good as cash
         # (when fresher companyfacts wins the cash, the older statement's lines are not quoted)
@@ -2086,8 +2113,8 @@ def extract_annual_runway(
             printed = re.sub(r"\s+", " ", text[row.label_end : row.label_end + 40]).strip()
             notes.append(
                 f"INVESTMENTS UNCONFIRMED: a current “{own}” line{amount} (“{own} {printed} …”) was NOT "
-                "added to cash: only a plain deposits line counts; author it from the filing if it is as "
-                "good as cash"
+                "added to cash: only a deposits, short-term investments or marketable securities line "
+                "counts; author it from the filing if it is as good as cash"
             )
         if not parts_sti and cf_sti_rows:
             seen = "; ".join(

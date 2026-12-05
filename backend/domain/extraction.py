@@ -164,8 +164,9 @@ class ExtractedFact(DomainModel):
     #           | "investments-unconfirmed" (a short-term deposits/investments row was seen beside the cash
     #             row but NOT counted: the cash row is not on the balance-sheet statement, or the row is a
     #             component/total/summary line, reads other column headers, or its current cell is blank
-    #             beside a note reference; or, S37, any current investment line that is not a plain deposits
-    #             line; the row is quoted in the note with its amount and share of cash)
+    #             beside a note reference; or, S37, any current investment line that is not a deposits,
+    #             short-term investments or marketable securities line; the row is quoted in the note with its
+    #             amount and share of cash)
     #           | "operating-total-ambiguous" (S37: two un-prefixed operating-activities rows with different
     #             figures in one cash-flow statement, a subtotal and the total; no burn, both rows quoted)
     #           | "discontinued-operations" (S37: a continuing- or discontinued-operations operating cash flow

@@ -247,11 +247,11 @@ The tests are the oracle: `tests/ingest/test_annual_*.py`, `test_statement_sourc
   roll-forward, an associate's statements) `cash-unread` and `table-unverified`. A capitalized "Consolidated" makes
   a sentence-case heading a title. A notes line is never the total (`_OCF_NOTE_GUARD_RE`).
 - **Cash is a closing balance, never a flow.** The cash-flow statement's closing line is the fallback.
-- **Only a plain deposits line is added** (bank, term, time, fixed or short-term deposits): its own line on the cash
-  row's balance-sheet column grid, a value in the report-year cell (a dash is empty), in the cash value's currency.
-  Every other current investment line (short-term investments, marketable securities, financial assets) is quoted
-  with its amount and share of cash, never added: `investments-unconfirmed`. A companyfacts deposits tag with no
-  line added is stated neutrally (it may sit inside cash).
+- **Deposits (bank, term, time, fixed), short-term investments and marketable securities come only from the same
+  statement**: a balance-sheet cash row, and the row its own current line on that column grid with a report-year
+  value (a dash is empty; a dash-first cell is read), in the cash currency. Otherwise quoted, not counted:
+  `investments-unconfirmed`; so is any other current investment line ("Other financial assets"), with its amount
+  and share of cash. Long-term investments never count. An unmatched companyfacts deposits tag is stated neutrally.
 - **The cross-check**: companyfacts on the statement's date must match exactly at the printed precision; a same-date
   row that reproduces nothing is `figures-disagree`, with both numbers; a deposits figure agrees only in its currency
   and concept family. No same-date row is "not cross-checked"; a lag is stated, not flagged. companyfacts wins a

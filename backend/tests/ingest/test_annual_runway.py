@@ -85,8 +85,12 @@ def test_ghrs_runway_full_year():
     f, reason = _one("GHRS-20f-fin.txt", cf=_cf("GHRS"), report_date=date(2025, 12, 31))
     assert reason is None and f is not None
     assert f.tier is Tier.FLAG and f.source == "annual-statements"
-    assert f.cash_usd == 246_251_000.0  # 246,251 × 1,000 — the scale header applied
-    assert 66.0 < _months(f) < 69.0  # ≈ 67.6 months ≈ 5.6y
+    # 246,251 × 1,000 — the scale header applied. MOVED (S37, 2026-12-04): the sentence-case "statement of
+    # financial position" heading is now a statement title, so its own current "Marketable securities 10
+    # 34,457 29,146" row is added under D6 (on main it was quoted, the heading read as a note): 280,708,000
+    assert f.cash_usd - f.investments_usd == 246_251_000.0
+    assert f.investments_usd == 34_457_000.0 and f.cash_usd == 280_708_000.0  # was 246,251,000
+    assert 76.5 < _months(f) < 78.0  # ≈ 77.3 months (was ≈ 67.6)
     kinds = {p.kind for p in f.located_passages}
     assert kinds == {"cash-flow", "balance-sheet"}  # BOTH rows — the passage contract
     assert "$’000" in f.note  # the scale marker rides the note
@@ -114,7 +118,9 @@ def test_thousands_unit_scale_applied():
     """F4 — a `$'000` statement value is ×1,000: GHRS's printed 246,251 emerges as $246,251,000, and
     the burn side scales identically (a mixed-scale ratio would corrupt the runway silently)."""
     f, _ = _one("GHRS-20f-fin.txt", cf=_cf("GHRS"), report_date=date(2025, 12, 31))
-    assert f.cash_usd == 246_251_000.0
+    assert (
+        f.cash_usd - f.investments_usd == 246_251_000.0
+    )  # the cash row (S37: + marketable securities)
     assert (
         f.quarterly_burn_usd is not None and f.quarterly_burn_usd > 10_000_000
     )  # K-scaled, not raw
@@ -161,19 +167,17 @@ def test_prtc_reads_current_column_not_prior():
     """F2+F3 — PRTC's statements show 2-3 fiscal years side by side (`252,470 280,641`;
     `(85,131) (134,369) (105,917)`) while companyfacts still serves FY2024 (280,641K / −134,369K — a
     full-year lag). The CURRENT column wins BOTH quantities, never the prior-year values.
-    MOVED (PR 4, operator decision D1) and MOVED BACK (S37, 2026-12-04: only a plain deposits line is added):
-    the same balance sheet's "Short-term investments 24 24,829 86,666" row was counted (277,299,000) and is
-    now quoted with its amount, ``investments-unconfirmed``: cash 252,470,000, ≈35.6 months. PRTC's header
-    prints only "$000s", so its currency is ``currency-unread`` (a bare "$" is no longer USD) with
-    companyfacts a year behind to settle it."""
+    MOVED (PR 4, operator decision D1: cash means cash plus short-term investments): the same balance
+    sheet's "Short-term investments 24 24,829 86,666" row is now counted — cash 252,470,000 +
+    24,829,000 = 277,299,000 (was 252,470,000), ≈39 months (was ≈35.6), the investment part carried on
+    its own. PRTC's header prints only "$000s", so its currency is now ``currency-unread`` (a bare "$"
+    is no longer USD) with companyfacts a year behind to settle it."""
     f, reason = _one("PRTC-20f-fin.txt", cf=_cf("PRTC"), report_date=date(2025, 12, 31))
     assert reason is None and f is not None
-    assert f.cash_usd == 252_470_000.0  # NEVER 280,641,000 (the prior column / lagged companyfacts)
-    assert f.investments_usd is None  # was 24,829,000 before S37
-    assert "“Short-term investments” line of 24,829,000 in the 2025 column" in f.note  # not 86,666
-    assert "investments-unconfirmed" in f.flags
+    assert f.cash_usd == 277_299_000.0  # NEVER 280,641,000 (the prior column / lagged companyfacts)
+    assert f.investments_usd == 24_829_000.0  # the current column of the deposits row, not 86,666
     assert f.quarterly_burn_usd == pytest.approx(85_131_000 / 365 * (365.25 / 4))
-    assert 35 < _months(f) < 36  # ≈ 35.6 months
+    assert 38.5 < _months(f) < 39.5  # ≈ 39.1 months ≈ 3.3y
     assert f.statement_currency is None and "currency-unread" in f.flags
     assert (
         "-134,369,000" in f.note and "behind the filing" in f.note
@@ -607,20 +611,18 @@ def test_a_half_year_with_no_prior_on_file_stays_span_normalized():
     assert "derived" not in facts[0].note
 
 
-def test_zena_marketable_securities_row_is_quoted_not_counted():
+def test_zena_marketable_securities_row_counts_like_short_term_investments():
     """ZENA's balance sheet prints its own current line "Marketable securities 3 9,093,887 -" under the cash
-    row (CAD). Before: not read (cash 5,980,366). Decision D6 counted it like a short-term investments row
-    (15,074,253). S37 (2026-12-04): only a plain deposits line is added; the line is quoted with its amount and
-    share of cash, ``investments-unconfirmed``: cash 5,980,366."""
+    row (CAD). Before: not read (cash 5,980,366: about 2.0 months of runway). After (decision D6): counted
+    like a short-term investments row: cash 15,074,253, the part carried on its own."""
     assert "Marketable securities 3 9,093,887 -" in _sr_text("ZENA")
     f = _sr("ZENA", report_date=date(2025, 12, 31))
-    assert f.cash_usd == 5_980_366.0  # was 15,074,253 under D6
-    assert f.investments_usd is None
+    assert f.cash_usd == 15_074_253.0  # was 5,980,366
+    assert f.investments_usd == 9_093_887.0
     assert f.statement_currency == "CAD"
     # the companyfacts-matched year counts both ends: 365 days (364 before S37)
     assert f.quarterly_burn_usd == pytest.approx(35_461_668 / 365 * (365.25 / 4))
-    assert "investments-unconfirmed" in f.flags
-    assert "“Marketable securities” line of 9,093,887 in the 2025 column" in f.note
+    assert "marketable securities 9,093,887" in f.note
 
 
 def test_a_noncurrent_marketable_securities_row_is_never_cash():

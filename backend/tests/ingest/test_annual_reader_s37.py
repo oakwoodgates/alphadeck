@@ -10,8 +10,10 @@ rows quoted, never a picked number; every figure keeps its located passage
 - A companyfacts year counts both ends: 2025-01-01 to 2025-12-31 is 365 days.
 - A cash row is valued only when an operating cash flow total follows it in the same statement set (BVN,
   GRFS); a sentence-case "Consolidated statements of financial position" is a title (AERO).
-- Only a plain deposits line is added to cash (INVZ, GDS, TIGR); every other current investment line is
-  quoted with its amount and share of cash under ``investments-unconfirmed``, never added.
+- Deposits, short-term investments and marketable securities lines are added as before (D1, D6); plain
+  deposit labels and a dash-first cell now count too (INVZ, GDS, TIGR), and a worded parenthetical no longer
+  hides a figure (INMD). Every other current investment line is quoted with its amount and share of cash under
+  ``investments-unconfirmed``, never added.
 - A continuing- or discontinued-operations operating cash flow that differs from the total keeps the total
   as read, flagged ``discontinued-operations`` (EVGN, DCX, NBIS, PHG).
 
@@ -120,6 +122,8 @@ def test_fmst_balance_sheet_cash_with_a_currency_symbol_is_read():
     followed by its cash-flow statement, is the cash."""
     f = _run("FMST", report_date=date(2026, 3, 31))
     assert f.cash_usd == 6_342_205.0  # was 225,000
+    # its "Marketable securities (Note 5) 1,262,376" sits under a bare "Non-Current" heading: never cash (D2)
+    assert f.investments_usd is None
     assert f.flags == ["annual-statements"]
     assert f.located_passages[1].excerpt.count("Cash $ 6,342,205") == 1
 
@@ -151,14 +155,29 @@ def test_aero_sentence_case_statement_beats_the_rounded_summary():
 # ---------------------------------------------------------------------------------------------------------
 
 
-def test_invz_bank_deposits_count_and_marketable_securities_are_quoted():
-    """INVZ: before, the marketable securities (9,466k) were added and the bank deposits (54,010k) were
-    not. After: the deposits count, the securities are quoted with their share of cash."""
+def test_invz_bank_deposits_count_beside_the_marketable_securities():
+    """INVZ: before, the marketable securities (9,466k) were added and the "Bank deposits" (54,010k) were
+    not (the label set had no plain "bank deposits"). After: both count."""
     f = _run("INVZ")
-    assert f.investments_usd == 54_010_000.0
-    assert f.cash_usd == 8_638_000.0 + 54_010_000.0  # was 18,104,000
-    assert f.flags == ["annual-statements", _UNCONFIRMED]
-    assert "“Marketable securities” line of 9,466,000 in the 2025 column, 15% of the cash" in f.note
+    assert f.investments_usd == 54_010_000.0 + 9_466_000.0
+    assert f.cash_usd == 8_638_000.0 + 54_010_000.0 + 9_466_000.0  # was 18,104,000
+    assert f.flags == ["annual-statements"]
+    assert "bank deposits 54,010,000" in f.note and "marketable securities 9,466,000" in f.note
+
+
+def test_inmd_marketable_securities_with_a_worded_parenthetical_count():
+    """INMD: "Marketable securities (amortized cost of $ 83,542 and $ 268,129 , as of December 31, 2025 and
+    2024, respectively) 83,632 267,688" is its own current line, but the parenthetical kept the figure out
+    of reach, so it was silently left out. After: added like any marketable securities line (D6)."""
+    f = _run("INMD")
+    assert f.investments_usd == 169_159_000.0 + 83_632_000.0
+    assert f.cash_usd == 302_543_000.0 + 169_159_000.0 + 83_632_000.0  # was 471,702,000
+    assert f.flags == ["annual-statements"]
+    assert (
+        "marketable securities 83,632,000 (from the balance sheet's “Marketable securities” row)"
+        in (f.note)
+    )
+    assert "83,542" not in f.note.split("Table: ")[0]  # the amortized cost is never a figure
 
 
 def test_gds_dash_first_time_deposits_count():
@@ -194,7 +213,7 @@ def test_tigr_term_deposits_count():
         ("HIMX", 257_504_000.0, "“Financial assets at amortized cost” line of 2,714,000"),
         (
             "API",
-            75_446_000.0 + 84_460_000.0,
+            75_446_000.0 + 84_460_000.0 + 4_583_000.0,
             "“Short-term financial products issued by banks” line of 55,000,000",
         ),
         (
@@ -202,27 +221,31 @@ def test_tigr_term_deposits_count():
             90_597_000.0 + 45_759_000.0,
             "“Investment in marketable securities” line of 9,284,000",
         ),
-        ("INMD", 302_543_000.0 + 169_159_000.0, "line of 83,632,000"),
     ],
 )
 def test_other_current_investments_are_quoted_never_added(name, cash, line):
-    """A current investment line that is not a plain deposits line: cash stays as read (plus any deposits),
-    the line is quoted with its amount and share of cash, ``investments-unconfirmed``."""
+    """A current investment line whose label is not a deposits, short-term investments or marketable
+    securities label: cash stays as read (plus the lines that do count), the line is quoted with its amount
+    and share of cash, ``investments-unconfirmed``. (CGEN's "Investment in marketable securities" falls under
+    the long-standing "investment in" veto, which keeps cash-flow purchase lines out: quoted, not added.)
+    """
     f = _run(name)
     assert f.cash_usd == cash
     assert _UNCONFIRMED in f.flags
     assert line in _unconfirmed(f)
-    assert "was NOT added to cash: only a plain deposits line counts" in f.note
+    assert (
+        "was NOT added to cash: only a deposits, short-term investments or marketable securities"
+        in (f.note)
+    )
 
 
-def test_api_short_term_investments_no_longer_count():
-    """API: before, 89,043k was added (84,460k bank deposits + 4,583k short-term investments). After: the
-    deposits count; the short-term investments are quoted, and companyfacts' ShortTermInvestments, which
-    reproduces that quoted line, is not compared with the deposits row (no false ``figures-disagree``).
-    """
+def test_api_short_term_investments_still_count():
+    """API: 89,043k added as before (84,460k short-term bank deposits + 4,583k short-term investments);
+    the bank financial products line (55,000k) is quoted, and companyfacts gives no false
+    ``figures-disagree``."""
     f = _run("API")
-    assert f.investments_usd == 84_460_000.0  # was 89,043,000
-    assert "“Short-term investments” line of 4,583,000" in f.note
+    assert f.investments_usd == 84_460_000.0 + 4_583_000.0  # unchanged
+    assert "short-term investments 4,583,000" in f.note
     assert "figures-disagree" not in f.flags
 
 

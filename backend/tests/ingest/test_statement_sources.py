@@ -381,7 +381,9 @@ def test_main_doc_source_reuses_primary_no_refetch():
     )
     res = annual_facts_for_security(client, 1234, today=_TODAY)
     burn = [f for f in res.facts if f.fact_type == "cash_burn"]
-    assert len(burn) == 1 and burn[0].cash_usd == 246_251_000.0  # the Slice A oracle value
+    assert len(burn) == 1
+    # the Slice A oracle cash row; S37 adds its own current marketable securities row (D6): 280,708,000
+    assert burn[0].cash_usd - burn[0].investments_usd == 246_251_000.0
     assert burn[0].source_ref.endswith("/ghrs-20f.htm")  # the passage cites the PRIMARY doc
     assert res.runway_empty_reason is None
     primary_fetches = [k for k in client.text_keys if k.endswith("ghrs-20f.htm")]
