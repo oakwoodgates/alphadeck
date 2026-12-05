@@ -53,6 +53,7 @@ from ingest.edgar.extract import (
     CLASS_ECONOMICS_CONFLICT,
     CLASS_ECONOMICS_UNREAD,
     CLASS_WEIGHTED,
+    CLASS_ZERO_BY_DENIAL,
     COVER_AFTER_FILING,
     _doc_url,
     companyfacts_url,
@@ -587,7 +588,10 @@ def _economics(
         return w, [CLASS_ECONOMICS_CONFLICT]
     if w.unresolved:
         return w, [CLASS_ECONOMICS_UNREAD]
-    return w, [CLASS_WEIGHTED] if w.ratio else []
+    return w, [
+        *([CLASS_WEIGHTED] if w.ratio else []),
+        *([CLASS_ZERO_BY_DENIAL] if w.zero_by_denial else []),
+    ]
 
 
 @dataclass(frozen=True)

@@ -50,7 +50,12 @@ from ingest.edgar import inline_xbrl as ix
 from ingest.edgar.ads_ratio import AdsReading
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.converts import visible_text
-from ingest.edgar.extract import CLASS_ECONOMICS_CONFLICT, CLASS_ECONOMICS_UNREAD, CLASS_WEIGHTED
+from ingest.edgar.extract import (
+    CLASS_ECONOMICS_CONFLICT,
+    CLASS_ECONOMICS_UNREAD,
+    CLASS_WEIGHTED,
+    CLASS_ZERO_BY_DENIAL,
+)
 from ingest.edgar.filing_index import parse_is_xbrl
 
 INTERIM_SOURCE = "interim-6k"
@@ -335,8 +340,11 @@ def interim_fact(
             flags.append(CLASS_ECONOMICS_CONFLICT)
         elif weighting.unresolved:
             flags.append(CLASS_ECONOMICS_UNREAD)
-        elif weighting.ratio:
-            flags.append(CLASS_WEIGHTED)
+        else:
+            if weighting.ratio:
+                flags.append(CLASS_WEIGHTED)
+            if weighting.zero_by_denial:
+                flags.append(CLASS_ZERO_BY_DENIAL)
         value = weighting.figure
         # the class terms' passages cite the 6-K; one read past its text is the 20-F's
         cut = len(reading.text) + len(_JOIN)
