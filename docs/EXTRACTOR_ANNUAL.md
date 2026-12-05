@@ -109,8 +109,11 @@ The tests are the oracle: `tests/ingest/test_annual_*.py`, `test_statement_sourc
   valued only when an operating total follows it with no other balance-sheet cash row between; otherwise (a note, a
   roll-forward, an associate's statements) `cash-unread` and `table-unverified`. A capitalized "Consolidated" makes
   a sentence-case heading a title. A notes line is never the total (`_OCF_NOTE_GUARD_RE`).
-- **Cash is a closing balance, never a flow or restricted cash.** Two unrestricted rows in one table:
-  `cash-row-ambiguous`, no value. A movement, exchange-rate or opening-balance row is never valued. The cash-flow
+- **Cash is a closing balance, never a flow or restricted cash.** A row whose own label says restricted, customer,
+  client, segregated, fiduciary, pledged, escrow, held in trust, held for or collateral is not the company's cash;
+  an "(including …)" or "(excluding …)" parenthetical is a disclosure. A dash in the report-year cell is
+  `cash-unread`, never the prior year. Two unrestricted rows in one table, or a label that cannot be delimited (one
+  dash before a one-column row): `cash-row-ambiguous`, no value. A movement, exchange-rate or opening-balance row is never valued. The cash-flow
   closing line is the fallback when no balance-sheet row was read. A statement row beats a note or MD&A table.
 - **Deposits (bank, term, time, fixed), short-term investments and marketable securities come only from the same
   statement**: a balance-sheet cash row, and the row its own current line on that column grid with a report-year
@@ -157,6 +160,11 @@ The tests are the oracle: `tests/ingest/test_annual_*.py`, `test_statement_sourc
 
 - An ADS ratio change is read at the next annual filing or a 6-K stating it.
 - An untagged 6-K is never read: its count is dated by a column header.
+- Two small figures in adjacent columns of a table in millions can merge into one space-grouped number
+  ("Cash and cash equivalents 812 945" reads 812,945 million), as on main.
+- A total row that includes restricted cash is read as the cash when it is the only "cash and cash equivalents"
+  label ("Unrestricted cash 10,000 12,345 Restricted cash 1,400 1,500 Total cash and cash equivalents 11,400
+  13,845" reads 13,845), as on main.
 
 ## Related
 

@@ -173,7 +173,8 @@ class ExtractedFact(DomainModel):
     #             short-term investments or marketable securities line; the row is quoted in the note with its
     #             amount and share of cash)
     #           | "cash-row-ambiguous" (S37 review: two unrestricted balance-sheet cash rows with different
-    #             figures in one statement and companyfacts reproducing neither; no cash, both rows quoted)
+    #             figures in one statement and companyfacts reproducing neither, or a row whose label cannot
+    #             be told from restricted cash; no cash, the rows quoted)
     #           | "operating-total-ambiguous" (S37: two un-prefixed operating-activities rows with different
     #             figures in one cash-flow statement, a subtotal and the total; no burn, both rows quoted)
     #           | "discontinued-operations" (S37: a continuing- or discontinued-operations operating cash flow

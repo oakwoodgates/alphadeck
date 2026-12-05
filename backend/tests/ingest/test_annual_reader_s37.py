@@ -547,3 +547,61 @@ def test_one_dash_before_a_one_column_cash_row_is_ambiguous():
     assert f.cash_usd is None
     assert "cash-row-ambiguous" in f.flags and "cash-unread" not in f.flags
     assert "Cash and cash equivalents 12,345" in f.note.split("CASH ROW AMBIGUOUS:")[1]
+
+
+@pytest.mark.parametrize("cells", ["$ — $ —", "(—) (—)", "$ (—) $ (—)"])
+def test_dash_cells_with_a_currency_symbol_or_parentheses_fit_the_grid(cells):
+    """The fourth review (a regression of the grid rule): "Restricted cash $ — $ — Cash and cash equivalents
+    $ 10,000 $ 12,345". A currency symbol or parentheses around a dash is part of the cell: two dash cells
+    beside two values end the restricted row, and the cash row is clean (main read 12,345,000; the third
+    fix-up returned no candidate)."""
+    values = "$ 10,000 $ 12,345" if "$" in cells else "10,000 12,345"
+    f = _run_text(
+        _usd_statements(f"Restricted cash {cells} Cash and cash equivalents {values}"), _NO_FACTS
+    )
+    assert f.cash_usd == 12_345_000.0
+    assert "cash-row-ambiguous" not in f.flags
+
+
+def test_a_dash_in_the_report_year_cell_is_never_the_prior_year():
+    """ "Cash and cash equivalents 10,000 —": the 2025 cell is empty, so the row has no report-year value.
+    Never the 2024 figure (main read 10,000,000): no value, ``cash-unread``."""
+    f = _run_text(_usd_statements("Cash and cash equivalents 10,000 —"), _NO_FACTS)
+    assert f.cash_usd is None
+    assert "cash-unread" in f.flags
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Customer cash and cash equivalents",
+        "Client cash and cash equivalents",
+        "Segregated cash and cash equivalents",
+        "Fiduciary cash and cash equivalents",
+        "Pledged cash and cash equivalents",
+        "Escrowed cash and cash equivalents",
+        "Cash and cash equivalents held in trust",
+        "Cash and cash equivalents held for customers",
+        "Restricted deposits held as collateral for letters of credit and bank guarantees, classified as "
+        "cash and cash equivalents",
+        "Restricted cash under Rule 15c3-3 cash and cash equivalents",
+    ],
+)
+def test_encumbered_cash_is_never_the_company_cash(label):
+    """Cash the company cannot spend — a customer's, segregated, fiduciary, pledged, in escrow, in trust, held
+    as collateral — is judged by its whole own label, like restricted cash (main read the encumbered row):
+    the bare "Cash" row above is the cash. A digit inside the label ("Rule 15c3-3") never cuts it short.
+    """
+    f = _run_text(_usd_statements(f"Cash 10,000 12,345 {label} 90,000 95,000"), _NO_FACTS)
+    assert f.cash_usd == 12_345_000.0
+    assert "cash-row-ambiguous" not in f.flags
+
+
+def test_excluding_restricted_cash_is_a_disclosure():
+    """ "Cash and cash equivalents (excluding restricted cash) 10,000 12,345" is the company's cash line, like
+    "(including restricted cash of ...)" (main returned no candidate)."""
+    f = _run_text(
+        _usd_statements("Cash and cash equivalents (excluding restricted cash) 10,000 12,345"),
+        _NO_FACTS,
+    )
+    assert f.cash_usd == 12_345_000.0
