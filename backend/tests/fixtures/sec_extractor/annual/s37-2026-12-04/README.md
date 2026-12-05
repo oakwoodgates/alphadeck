@@ -1,7 +1,7 @@
 # Real annual statements behind the S37 reader fixes (2026-12-04)
 
 These back `backend/tests/ingest/test_annual_reader_s37.py`: the annual cash and burn reader
-([EXTRACTOR](../../../../../../docs/EXTRACTOR.md) "The annual-statements runway path") on the filings where the
+([EXTRACTOR_ANNUAL](../../../../../../docs/EXTRACTOR_ANNUAL.md) "The annual-statements runway path") on the filings where the
 steward review of 2026-12-04 found a wrong or uneven reading.
 
 Each `<TICKER>-20f-fin.txt` (the name is kept for the 40-F filers too) is the statement text the statement-source

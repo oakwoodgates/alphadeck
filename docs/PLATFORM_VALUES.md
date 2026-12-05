@@ -153,15 +153,16 @@ old. Anything else, and a pinned company, still queues. The applied fact keeps i
 and its note says it was applied as an annual figure. Share counts only: annual cash and burn wait for the
 steward. Tests: `tests/domain/test_platform_values.py`, `tests/platform_values/test_machine.py`.
 
-**Two sources, never the cover alone** (operator 2026-11-30): a 20-F cover's "outstanding" is often its issued count.
-The extractor checks it against the same filing's statements ([EXTRACTOR](EXTRACTOR.md) "The statements check"); an
+**Two sources, never the cover alone** (operator 2026-11-30): a 20-F cover's "outstanding" is often its issued count,
+treasury included. The extractor checks it against the same filing's statements
+([EXTRACTOR_ANNUAL](EXTRACTOR_ANNUAL.md) "The annual-cover path"); an
 unconfirmed cover (`cover-unconfirmed`), a rounded match (`statements-agree-rounded`) or a later companyfacts count is
 offered, never applied. Statements showing the cover is issued offer their outstanding count; an unexplained gap, own
 shares held (`own-shares-held`) or inclusive wording offers no value. The audit's dry run rechecks stored annual
 covers (`audit.recheck_annual_cover`): findings only.
 
 **The age limit** (operator default 2026-11-30): a share count more than
-`ExtractorConfig.shares_max_age_days` (548) old is never offered (the extractor's
+`ExtractorConfig.shares_max_age_days` (548, about 18 months) old is never offered (the extractor's
 `no-current-sec-count`, [EXTRACTOR](EXTRACTOR.md)). A value already shown that passes it stays shown, never dropped:
 the steward's queue lists it as `past-age-limit` (`state.aged_share_counts`, the row's `aged_shares`) while a live card
 holds the company, until a newer count arrives or the steward enters one. A 6-K count (`interim-6k`) is never applied:
@@ -197,15 +198,15 @@ SEC acceptance (`filing_accession` and `filing_accepted`, `db/public_clock.py`),
 Versions share an acceptance only when they make one statement (`_SAME_STATEMENT`). Writers find the filing with
 `ingest.shares.shares_publication`, from the EDGAR cache only. A filing qualifies only when it states exactly this
 count on this date: a companyfacts cover row; the cited filing's own inline cover (its figure, a tagged total or one
-class's count, on either class axis); or the cited 20-F or 40-F's printed cover (`cited_text_publication`: one printed
+class's count, dated the same, on either class axis); or the cited 20-F or 40-F's printed cover (`cited_text_publication`: one printed
 count that `cover_dates` pairs with exactly this date, for the covers no inline XBRL dates; an undated count gets
 nothing). The cited filing must be listed in the company's cached submissions index and not filed before the
 cover's date. The earliest wins. The acceptance is the listed time when trusted, else the filing's cached header, else the end of its filing
 date in ET. The machine writer stores it on AUTO values and FLAG candidates alike. Approve keeps the candidate's,
 else looks one up. Fix inherits it only when it keeps the candidate's count, date, ADS and basis fields, else
 looks one up from the cited Filing URL. Changing only the ADS or basis fields of a count on file takes none; a
-derived count (weighted, net of treasury) matches none: both count from the save, late, never early. Admin shows
-each version's "counts from". `pipeline.share_publication_report` lists, read-only, the steward-set
+derived count (weighted, fractional, net of treasury) matches none: both count from the save, late, never early. The Admin
+page shows the filing beside the Fix form's as-of date and each share version's "counts from" in its history. `pipeline.share_publication_report` lists, read-only, the steward-set
 counts saved before this that a filing on file now dates (tests: `tests/ingest/test_share_publication.py`,
 `tests/platform_values/test_share_publication.py`). The audit lists, never loud, a value whose `source_ref` names
 another filing than its `filing_accession` (`source-ref-other-filing`): an amendment does so legitimately.
@@ -267,9 +268,10 @@ current, with no as-of: a dated view must not use it to explain an old meter.
 
 - **No parked number reaches a user.** A value awaiting the steward, or a pending newer filing, carries the filing's
   link, date and passages, never a candidate figure, flag name or note.
-- **No email reaches a user.** No plain user's response and no agent tool names who set a value by email; every user
-  read says a kind (`machine`, `steward`, `carried`, or `you` for the user's own purity;
-  `tests/app/test_no_steward_email_for_users.py`). Steward routes show emails.
+- **No email reaches a user.** No plain user's response and no agent tool names who set a value by email; the scored
+  read, the Filing Stream, Ticker Lookup and the Evidence Ledger say a kind (`machine`, `steward`, `carried`, or
+  `you` for the user's own purity; `tests/app/test_no_steward_email_for_users.py`). The steward's routes still show
+  emails.
 - **The words** live in `platform_values/words.py`, outside `domain/`, so a wording change does not move the
   editions fingerprint (`tests/platform_values/test_words.py`).
 

@@ -108,7 +108,7 @@ it ([OPERATIONS](docs/OPERATIONS.md)). Longer path: [DATA_FLOW](docs/DATA_FLOW.m
 |---|---|
 | [ROADMAP](docs/ROADMAP.md), [INVARIANTS](docs/INVARIANTS.md) | Open work and the trust state; the fourteen rules |
 | [GLOSSARY](docs/GLOSSARY.md), [CLI](docs/CLI.md), [DOCS_STANDARD](docs/DOCS_STANDARD.md) | Terms; every `python -m` entry point; how to write docs |
-| [DISCOVERY](docs/DISCOVERY.md), [BUILD_STUDIO](docs/BUILD_STUDIO.md), [WORKBENCH](docs/WORKBENCH.md), [WORKBENCH_SCORING](docs/WORKBENCH_SCORING.md), [EXTRACTOR](docs/EXTRACTOR.md) | Finding names; Blueprint, 8-tier Inbox, Gardener and Playbooks; legacy editor; scoring a member; reading filings |
+| [DISCOVERY](docs/DISCOVERY.md), [BUILD_STUDIO](docs/BUILD_STUDIO.md), [WORKBENCH](docs/WORKBENCH.md), [WORKBENCH_SCORING](docs/WORKBENCH_SCORING.md), [EXTRACTOR](docs/EXTRACTOR.md), [EXTRACTOR_ANNUAL](docs/EXTRACTOR_ANNUAL.md) | Finding names; Blueprint, 8-tier Inbox, Gardener and Playbooks; legacy editor; scoring a member; reading filings |
 | [BOARD](docs/BOARD.md), [DASHBOARDS](docs/DASHBOARDS.md) | Board, Cockpit, call card; dashboard rules (each dashboard: `docs/dashboards/`) |
 | [CALL_LOGIC](docs/CALL_LOGIC.md), [DETECTORS](docs/DETECTORS.md), [DISPLAY_SIGNALS](docs/DISPLAY_SIGNALS.md), [INDICATORS](docs/INDICATORS.md) | Verdict, grade, `exit_by`; each detector; read-only indicators; the indicator kernel and per-name read |
 | [FILINGS](docs/FILINGS.md), [DATA_SOURCES](docs/DATA_SOURCES.md), [DATA_FLOW](docs/DATA_FLOW.md) | Stored filing families; vendors and caches; a fact's path |
