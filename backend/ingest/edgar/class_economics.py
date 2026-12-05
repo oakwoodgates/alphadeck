@@ -427,8 +427,9 @@ class _Edge:
 @dataclass(frozen=True)
 class ClassWeight:
     """One class's reading: ``weight`` (None: unread, conflict, or a token left out) and ``how``:
-    ``equal`` · ``none`` (0) · ``ratio`` (a fraction or as converted, one for one included) · ``only`` (the one class not stated outside
-    earnings) · ``token`` (left out, economics not stated) · ``unread`` · ``conflict``."""
+    ``equal`` · ``none`` (0) · ``ratio`` (a fraction or as converted, one for one included) · ``only`` (the one
+    class not stated outside earnings) · ``token`` (left out, economics not stated) · ``unread`` · ``conflict``.
+    """
 
     cls: ShareClass
     weight: float | None
@@ -610,7 +611,8 @@ def _read(
 # their trust liquidation rights): the exceptions are stated elsewhere, so the sentence reads equal only when it names
 # its exception and that exception is about voting alone, never economics.
 _DEFERRED_EXCEPT_RE = re.compile(
-    r"\bexcept as (?:described|set forth|provided|noted|discussed|otherwise)\b(?:\s+\w+)?", re.I
+    r"\bexcept as (?:described|set forth|provided|noted|discussed)\s+(?:below|herein(?:after)?|hereafter)\b",
+    re.I,
 )
 _NAMED_EXCEPT_RE = re.compile(
     r"\bexcept\s+(?:that|for|with respect to|as to|in respect of)\b(?P<what>.*)", re.I | re.S

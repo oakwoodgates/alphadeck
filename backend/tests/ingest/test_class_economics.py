@@ -463,6 +463,12 @@ def test_identical_except_as_described_below_is_read_only_with_a_voting_exceptio
         "except with respect to voting."
     )
     assert [c.how for c in _w(voting, A, BIG_B).classes] == ["equal", "equal"]
+    # legal boilerplate is not a deferred exception
+    law = (
+        "Except as otherwise required by law, the Class A common stock and Class B common stock share equally in "
+        "dividends and liquidation."
+    )
+    assert [c.how for c in _w(law, A, BIG_B).classes] == ["equal", "equal"]
 
 
 def test_a_weight_resting_only_on_a_one_for_one_conversion_is_class_weighted_never_auto():
