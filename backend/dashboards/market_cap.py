@@ -204,7 +204,9 @@ def cover_shares(rows: Iterable[Mapping[str, Any]], asof: date) -> CoverPick:
     some tag a placeholder of 1). A refused row yields no stand-in and a short reason for the info box, never an
     older row (older is staler). Its date is the cover's own (``period_end``), never later than the filing's, so
     the split list scales it from the day the count was true. ADS fields are left unset: a 10-Q filer has no
-    ADS-ratio question."""
+    ADS-ratio question. Its ``filing_accepted`` is the cover row's public instant, so a cover count dated before a
+    split and filed after it is withheld (``basis_unsettled``) exactly as a Workbench fact would be.
+    """
     cover = [
         r
         for r in rows
@@ -230,6 +232,9 @@ def cover_shares(rows: Iterable[Mapping[str, Any]], asof: date) -> CoverPick:
             "valid_from": min(best["period_end"], best["valid_from"]),
             "ads_ratio": None,
             "ads_ratio_status": None,
+            # the cover's own public instant (``cover_public_at``), so ``ads.count_scale`` reads it by the same
+            # basis rule as a Workbench fact: a count dated before a split and filed after it is withheld
+            "filing_accepted": cover_public_at(best),
         }
     )
 

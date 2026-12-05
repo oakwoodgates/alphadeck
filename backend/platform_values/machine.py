@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -75,6 +75,7 @@ from domain.platform_values import (
 from domain.scopes import DATA_TENANT_ID
 from ingest.cash_burn import ingest_cash_burn
 from ingest.shares import cik_of_source_ref, ingest_shares_outstanding, shares_publication
+from platform_values import basis
 from platform_values.state import read_state
 from repositories import platform_value_repo as repo
 
@@ -362,10 +363,81 @@ def _apply(conn: psycopg.Connection, security_id: UUID, p: _Planned) -> UUID:
     )
 
 
+def _as_flag(p: _Planned, f: ExtractedFact, flag: str, sentence: str) -> _Planned:
+    """``p`` as a flagged candidate carrying ``flag`` and ``sentence`` (never a fact)."""
+    flags = list(f.flags) + ([flag] if flag not in f.flags else [])
+    return replace(
+        p,
+        kind="flag",
+        fact=f.model_copy(update={"flags": flags, "note": f"{f.note}{sentence}"}),
+        annual_note=None,
+    )
+
+
+def _settle_basis(
+    conn: psycopg.Connection, security_id: UUID, p: _Planned, today: date
+) -> _Planned:
+    """A share count's basis against the company's live split list, under the lock (``platform_values.basis``, the
+    steward's rules too):
+
+    - a reader's basis sitting up to ``ads.BASIS_WINDOW_SESSIONS`` sessions before a live split's listed first
+      session is that split's legal date: the listed date is stored instead, and the note says so;
+    - a reader's basis no live split is near (either side) is not a split the list knows: none is stored, and the
+      count waits for the steward (``count-basis-unread``);
+    - a count with no filing acceptance and no basis while a live split falls after its date and on or before today
+      is not applied: ``count_scale`` would scale it from its own date, unwithheld (``count-basis-open``).
+    """
+    f = p.fact
+    if p.fact_type != "shares_outstanding" or f is None or not _finite(f.value):
+        return p
+    splits = basis.live_splits(conn, security_id)
+    named = f.count_basis_date
+    values = {
+        "count_basis_date": named,
+        "ads_ratio_status": f.ads_ratio_status,
+        "ads_ratio_changes_on": f.ads_ratio_changes_on,
+    }
+    if named is not None:
+        after = basis.split_after_basis(values, f.event_date, splits)
+        if after is not None:
+            d = after.effective_date.isoformat()
+            f = f.model_copy(
+                update={
+                    "count_basis_date": after.effective_date,
+                    "note": f"{f.note} The filing names {named.isoformat()} for the split; the split list carries "
+                    f"its first trading session on {d}, so the count basis is stored as {d} (never applying that "
+                    "split twice).",
+                }
+            )
+            p = replace(p, fact=f)
+        elif basis.named_split(named, splits) is None:
+            f = f.model_copy(update={"count_basis_date": None})
+            return _as_flag(
+                p,
+                f,
+                basis.COUNT_BASIS_UNREAD,
+                f" The filing names {named.isoformat()} for a split, but the split list has no live split within "
+                f"{ads.BASIS_WINDOW_SESSIONS} sessions of it, so no count basis is stored: the steward settles it.",
+            )
+    if p.filing_accepted is None and f.count_basis_date is None:
+        open_ = basis.open_basis_split(values, f.event_date, splits, today)
+        if open_ is not None:
+            return _as_flag(
+                p,
+                f,
+                basis.COUNT_BASIS_OPEN,
+                f" No filing on file dates this count, and a split listed on {open_.effective_date.isoformat()} "
+                "falls after its date: which share basis the count is on is open, so it waits for the steward.",
+            )
+    return p
+
+
 def _decide_and_write(
     conn: psycopg.Connection, security_id: UUID, p: _Planned, today: date
 ) -> MachineOutcome:
-    """One type, under the lock: re-read what is on file, decide, write (no commit)."""
+    """One type, under the lock: re-read what is on file, settle a share count's basis against the split list
+    (``_settle_basis``), decide, write (no commit)."""
+    p = _settle_basis(conn, security_id, p, today)
     ft = p.fact_type
     if p.kind == "nothing":
         cid, written = _record_candidate(conn, security_id, ft, _candidate_columns(p, "nothing"))
