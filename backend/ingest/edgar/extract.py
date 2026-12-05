@@ -488,6 +488,8 @@ COVER_ROW_OTHER_FILING = "cover-row-other-filing"
 # A newer companyfacts cover count of another filing (a 10-Q/A or 10-K/A) that differs from the cited filing's own count,
 # which is the one read: never auto-applied over the newer count, both named in the note
 NEWER_COUNT_OTHER_FILING = "newer-count-other-filing"
+# both name a cover row of another filing at least as new as the one read: each blocks AUTO on every later path
+_OTHER_FILING_FLAGS = (NEWER_COUNT_OTHER_FILING, COVER_ROW_OTHER_FILING)
 
 
 def _newer_other_count(rows: list[dict], ref: str) -> tuple[list[str], list[float], str] | None:
@@ -771,6 +773,10 @@ def _inline_shares(
         if latest_end
         else "companyfacts has no cover-shares row"
     )
+    # a flag naming another filing's cover row (``_shares_candidate``) is carried only while that row is not older
+    # than the filing's own inline cover: a newer count elsewhere still blocks AUTO. Past it (companyfacts behind the
+    # cover, the one-count path's only case), the row is older than the count read and the flag is stale.
+    carried = [] if behind else [f for f in _OTHER_FILING_FLAGS if f in fact.flags]
     if cover.multi_class:
         return _multi_class(
             fact,
@@ -786,6 +792,7 @@ def _inline_shares(
             cf_row,
             contexts,
             terms,
+            carried=carried,
         )
     gap = _eps_gap(cover.figure, eps)
     applied = _cover_applies(cover, gap, period_end, filed, tol)
@@ -830,8 +837,12 @@ def _multi_class(
     cf_row: str,
     contexts: dict[str, inline_xbrl.Context],
     terms: ClassTerms | None = None,
+    *,
+    carried: list[str] | None = None,
 ) -> ExtractedFact:
-    """The multi-class branch of ``_inline_shares``: weigh, check against the EPS share base, decide the tier."""
+    """The multi-class branch of ``_inline_shares``: weigh, check against the EPS share base, decide the tier.
+    ``carried``: the candidate's flags naming another filing's newer cover row; kept, and never AUTO beside them.
+    """
     tol = cfg.cover_eps_tolerance
     classes = [
         class_economics.class_from_member(
@@ -862,10 +873,17 @@ def _multi_class(
                 flags.append(EPS_BASE_DISAGREES)
             elif w.zero and not w.ratio and not _base_confirms(w, base, tol, cfg):
                 flags.append(CLASS_WEIGHT_UNCONFIRMED)
+    flags += carried or []
     applied = (
         figure is not None
         and flags == ["dual-class"]
         and _cover_applies(cover, gap, period_end, filed, tol)
+    )
+    other = (
+        " companyfacts has a cover count of another filing not older than this cover (the candidate's earlier "
+        "reading named it): confirm which count is current."
+        if carried
+        else ""
     )
     total = (
         f" The filing also tags {cover.total.label} {cover.total.value:,.0f}, their total, not added again."
@@ -912,7 +930,7 @@ def _multi_class(
             "event_date": cover.asof,
             "flags": [] if applied else flags,
             "located_passages": [*located, *class_passages],
-            "note": f"{head}{check} {cf_row} (not used).",
+            "note": f"{head}{check} {cf_row} (not used).{other}",
         }
     )
 

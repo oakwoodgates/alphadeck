@@ -917,3 +917,64 @@ _DENIED = (
 def test_a_carved_out_or_other_subject_denial_is_never_zero(sentence):
     assert [c.how for c in _w(sentence, A, BIG_B).classes] == ["unread", "unread"]
     assert _w("Holders of Class B common stock " + _DENIED, A, BIG_B).classes[1].how == "none"
+
+
+# --- an equal-looking sentence that does not say the classes are equal (PR #767 review, readers 4) --------------------
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # a negation governing the equal phrase
+        "Holders of Class A common stock and Class B common stock do not have equal rights to dividends.",
+        "Class A common stock and Class B common stock are not identical in their dividend and liquidation rights.",
+        "Class B common stock does not share equally with Class A common stock in dividends.",
+        "Class A common stock and Class B common stock don't rank equally as to dividends.",
+        # a carve-out: equal only for a time or in a case
+        "Class A common stock and Class B common stock share equally in dividends until the fifth anniversary of "
+        "the closing.",
+        "Class A common stock and Class B common stock share equally in dividends, unless the board declares a "
+        "different dividend on Class B common stock.",
+        # an exception that names an economic right
+        "Class A common stock and Class B common stock are identical, except that Class B common stock receives no "
+        "dividends.",
+        "The rights of Class A common stock and Class B common stock are identical, other than dividend rights.",
+    ],
+)
+def test_a_negated_or_carved_out_equal_sentence_leaves_the_classes_undecided(sentence):
+    """CONTRACT (direct inputs, stated; no real instance found in the dev cache): ``_EQUAL_RE`` matched inside a
+    negated or carved-out sentence and weighted both classes 1, so a 10-Q multi-class count could be AUTO when the EPS
+    base agreed. Such a sentence now leaves the classes it names undecided: no weight, no value."""
+    w = _w(sentence, A, BIG_B)
+    assert [c.how for c in w.classes] == ["unread", "unread"] and w.figure is None
+    # and a plain equal sentence about the same classes still reads equal
+    plain = "Class A common stock and Class B common stock share equally in dividends and distributions."
+    assert [c.how for c in _w(plain, A, BIG_B).classes] == ["equal", "equal"]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # a voting-only exception (VIK's annual wording, XNDU's, TIGR's) keeps the classes equal
+        "The rights, including dividend rights, of Class A common stock and Class B common stock are substantially "
+        "identical, other than voting rights.",
+        "Class A common stock and Class B common stock have the same rights except for voting and conversion "
+        "rights.",
+        # the charter's protective provision (TEM's liquidation sentence) is not a carve-out
+        "Upon liquidation, holders of Class A common stock and Class B common stock will share equally in all "
+        "assets, unless a different treatment is approved by the affirmative vote of the holders of a majority of "
+        "the outstanding shares of such affected class.",
+    ],
+)
+def test_a_voting_only_exception_or_a_class_vote_proviso_keeps_the_classes_equal(sentence):
+    assert [c.how for c in _w(sentence, A, BIG_B).classes] == ["equal", "equal"]
+
+
+def test_a_negated_equal_sentence_beside_a_zero_keeps_the_zero_and_the_only_class():
+    """ "Do not share equally" beside a denial of the other class: the denial decides (0), and the one class left is
+    the unit (``only``), not undecided."""
+    text = (
+        "Class A common stock and Class B common stock do not share equally in dividends. Holders of Class B common "
+        "stock " + _DENIED
+    )
+    assert [c.how for c in _w(text, A, BIG_B).classes] == ["only", "none"]
