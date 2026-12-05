@@ -828,3 +828,92 @@ def test_a_zero_resting_on_a_dividend_denial_never_reaches_auto():
         ["dual-class", "class-zero-by-denial"],
     )
     assert "not entitled to receive dividends or to participate in the distribution" in denial.note
+
+
+_ANIP_DENIAL = (
+    "Holders of Class C common stock are not entitled to receive dividends or to participate in the distribution of "
+    "the Company's assets upon liquidation, dissolution, or winding-up the Company"
+)
+_SEVERE = [
+    # the older dividend alternatives with a liquidation grant beside them (the fourth review)
+    "The Class C common stock is not entitled to dividends, is not convertible, and shares ratably with the Class A "
+    "common stock in the distribution of assets upon liquidation.",
+    "Holders of Class C common stock do not have any right to receive dividends but participate pro rata with Class "
+    "A common stock upon liquidation.",
+    # a carve-out in one sentence leaves a bare denial of the same class in the next unread too
+    _ANIP_DENIAL
+    + ", except pro rata in a sale. Class C common stock does not participate in dividends.",
+]
+
+
+@pytest.mark.parametrize("sentence", _SEVERE)
+def test_an_older_dividend_denial_beside_a_carve_out_is_undecided_and_never_auto(sentence):
+    assert [c.how for c in _w(sentence, A, BIG_C).classes] == ["unread", "unread"]
+    assert _anip_shaped(sentence).tier != Tier.AUTO
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # a denial alone, by an older pattern or a new one, that slips every veto: offered, never applied
+        "The Class C common stock is not entitled to dividends and is not convertible.",
+        "Holders of Class C common stock do not have any right to receive dividends.",
+        "Class C common stock does not participate in dividends.",
+        _ANIP_DENIAL + ".",
+        # two denial patterns on one class do not make it explicit
+        "Class C common stock does not participate in dividends and is not entitled to receive dividends or to "
+        "participate in the distribution of the Company's assets upon liquidation.",
+    ],
+)
+def test_a_zero_resting_on_denial_evidence_alone_is_flagged_whichever_pattern_read_it(sentence):
+    w = _w(sentence, A, BIG_C)
+    assert [(c.weight, c.how, c.by_denial) for c in w.classes] == [
+        (1.0, "only", False),
+        (0.0, "none", True),
+    ]
+    fact = _anip_shaped(sentence)
+    assert (fact.tier, fact.value, fact.flags) == (
+        Tier.FLAG,
+        20_000_000,
+        ["dual-class", "class-zero-by-denial"],
+    )
+
+
+def test_explicit_no_economics_evidence_clears_a_denial_and_keeps_auto():
+    sentence = (
+        "Class C common stock has no economic rights and is not entitled to receive dividends."
+    )
+    assert [c.by_denial for c in _w(sentence, A, BIG_C).classes] == [False, False]
+    fact = _anip_shaped(sentence)
+    assert (fact.tier, fact.value, fact.flags) == (Tier.AUTO, 20_000_000, [])
+
+
+_DENIED = (
+    "are not entitled to receive dividends or to participate in any distribution upon liquidation."
+)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # a carve-out anywhere in the sentence, before the denial too
+        "Until the fifth anniversary of the closing, holders of Class B common stock " + _DENIED,
+        "For so long as the founder holds them, holders of Class B common stock " + _DENIED,
+        "During the lock-up period, holders of Class B common stock " + _DENIED,
+        "Except in connection with a sale of the Company, holders of Class B common stock "
+        + _DENIED,
+        "If a holder ceases to be an employee, holders of Class B common stock " + _DENIED,
+        "Unvested shares of Class B common stock " + _DENIED,
+        "Before the reorganization, holders of Class B common stock were not entitled to receive dividends or to "
+        "participate in any distribution upon liquidation.",
+        # shape (b) ends at the liquidation words, as (a) and (c) do
+        "Holders of Class B ordinary shares shall not (a) receive any dividend paid by the Company; and (b) receive "
+        "any distribution of surplus assets in priority to the Class A shares.",
+        # another subject between the class and the denial
+        "The Class B ordinary shares carry ten votes per share; the deferred shares " + _DENIED,
+        "Holders of Series A Preferred Stock, unlike holders of common stock, " + _DENIED,
+    ],
+)
+def test_a_carved_out_or_other_subject_denial_is_never_zero(sentence):
+    assert [c.how for c in _w(sentence, A, BIG_B).classes] == ["unread", "unread"]
+    assert _w("Holders of Class B common stock " + _DENIED, A, BIG_B).classes[1].how == "none"

@@ -345,6 +345,7 @@ def _after(ms: list[_Mention], at: int) -> _Mention | None:
 # the wording
 # ---------------------------------------------------------------------------------------------------------------
 
+# EXPLICIT zero evidence: the class has no economics at all. Only this keeps a zero AUTO-eligible.
 _ZERO_RE = re.compile(
     r"\bno economic (?:rights?|interests?|value)\b"
     r"|\bnot (?:any )?economic (?:rights?|interests?|returns?)\b"
@@ -352,11 +353,8 @@ _ZERO_RE = re.compile(
     r"|\bvot(?:e|ing)[- ]only\b"
     r"|\bnot participating securities\b"
     r"|\bdo(?:es)? not (?:share|participate) in (?:the )?(?:\w+[’']s? )?(?:net )?"
-    r"(?:earnings|income|loss(?:es)?|profits?|economic|dividends?|distributions?)\b"
-    r"|\bdo(?:es)? not entitle (?:its |their |the )?holders?(?: thereof)? to (?:receive )?(?:any )?"
-    r"(?:economic|distributions?|dividends?)\b"
-    r"|\b(?:do(?:es)?|will) not have any right to receive (?:any )?dividends\b"
-    r"|\bnot entitled to (?:receive )?(?:any )?dividends\b(?=[^.]{0,80}\bnot convertible\b)",
+    r"(?:earnings|income|loss(?:es)?|profits?|economic)\b"
+    r"|\bdo(?:es)? not entitle (?:its |their |the )?holders?(?: thereof)? to (?:receive )?(?:any )?economic\b",
     re.I,
 )
 # A DIVIDEND DENIAL THAT ALSO DENIES THE LIQUIDATION RIGHT (the wording review of 2026-12-05): weight 0, but never
@@ -371,9 +369,15 @@ _LIQ_TAIL = (
     r"(?:\s+(?:of\s+)?(?:the|our|its)\s+(?:Company|Corporation|Partnership|Trust)(?:[’']s)?)?\s*(?=[.;]|$)"
 )
 _DENIAL_ZERO_RE = re.compile(
+    # the older denials (on main before 2026-12-05): dividends or distributions denied
+    r"\bdo(?:es)? not (?:share|participate) in (?:the )?(?:\w+[’']s? )?(?:dividends?|distributions?)\b"
+    r"|\bdo(?:es)? not entitle (?:its |their |the )?holders?(?: thereof)? to (?:receive )?(?:any )?"
+    r"(?:distributions?|dividends?)\b"
+    r"|\b(?:do(?:es)?|will) not have any right to receive (?:any )?dividends\b"
+    r"|\bnot entitled to (?:receive )?(?:any )?dividends\b(?=[^.]{0,80}\bnot convertible\b)"
     # (a) one negative over a coordinated list (ANIP: "not entitled to receive dividends or to participate in the
     #     distribution of the Company's assets upon liquidation"; "... dividends or liquidation proceeds")
-    r"\bnot entitled to\s+(?:receive\s+)?(?:any\s+)?dividends?(?:\s+from\s+the\s+\w+)?,?\s+(?:or|nor)\s+(?:to\s+)?"
+    r"|\bnot entitled to\s+(?:receive\s+)?(?:any\s+)?dividends?(?:\s+from\s+the\s+\w+)?,?\s+(?:or|nor)\s+(?:to\s+)?"
     r"(?:(?:participate|share)\s+in\s+|receive\s+)?(?:the\s+|any\s+)?"
     r"(?:(?:distributions?|assets|proceeds)\b(?:(?!;|\band\b|\b(?:but|however|whereas|while|although)\b)[^.])"
     r"{0,120}?\b" + _LIQ + r"|" + _LIQ + r"(?:\s+(?:proceeds|distributions?))?)" + _LIQ_TAIL +
@@ -381,6 +385,8 @@ _DENIAL_ZERO_RE = re.compile(
     #     and (b) receive the right to any distribution of the surplus assets")
     r"|\bshall not\s+\(a\)\s+receive[^.;]{0,80}?\bdividends?\b[^.;]{0,80};\s*(?:and|or)\s+\(b\)\s+receive"
     r"[^.;]{0,80}?\b(?:surplus assets|" + _LIQ + r")"
+    r"(?:\s+of\s+(?:the|our|its)\s+(?:Company|Corporation)(?:[’']s)?)?"
+    r"(?:\s+(?:on|upon|in)\s+(?:its|a|any|the)\s+" + _LIQ + r")?" + _LIQ_TAIL +
     # (c) a second negative on the liquidation right ("no right to dividends and no right to participate in any
     #     liquidation", "not entitled to dividends and not entitled to any distribution upon liquidation")
     r"|\b(?:not entitled to|no right to)\s+(?:receive\s+)?(?:any\s+)?dividends?\b[^.;]{0,40}?\band\s+(?:are\s+|is\s+)?"
@@ -390,16 +396,34 @@ _DENIAL_ZERO_RE = re.compile(
     + _LIQ_TAIL,
     re.I,
 )
-# a carve-out anywhere from the denial to the end of its sentence: the class keeps some economics ("other than upon
-# liquidation", "in excess of that paid on Class A", "provided that upon liquidation they receive the same amount")
+# a carve-out anywhere in the denial's sentence: the class keeps some economics, or the denial holds only for a time or
+# a case ("other than upon liquidation", "in excess of that paid on Class A", "Until the fifth anniversary")
 _DENIAL_VETO_RE = re.compile(
     r"\b(?:unless|until|except|other than|in excess|prior to|before|provided that|subject to|save for|pro rata|"
-    r"ratabl\w*|same amount|identical|equal\w*)\b",
+    r"ratabl\w*|same amount|identical|equal\w*|for so long as|during|if|unvested|ahead of|in priority to|"
+    r"apart from|beyond|otherwise than|notwithstanding|share and share alike|on a par with|on the same basis|"
+    r"only upon|solely)\b",
     re.I,
 )
+# the charter a denial is "subject to" (AGMH: "Subject to our second amended and restated memorandum and articles of
+# association, shareholder(s) of Class B ..."): a reference to the governing document, not a carve-out
+_CHARTER_REF_RE = re.compile(
+    r"\bsubject to (?:the |our |its )?[^,;.]{0,80}?(?:memorandum|articles|certificate|charter|by-?laws)\b[^,;.]*",
+    re.I,
+)
+# a different subject between the class named and its denial ("... ten votes per share; the deferred shares are not
+# entitled", "Holders of Series A Preferred Stock, unlike holders of common stock, are not entitled")
+_OTHER_SUBJECT_RE = re.compile(r";|\b(?:unlike|preferred|deferred)\b", re.I)
+
+
+def _denial_vetoed(sent: str) -> bool:
+    """A carve-out anywhere in the sentence (the charter reference set aside)."""
+    return bool(_DENIAL_VETO_RE.search(_CHARTER_REF_RE.sub(" ", sent)))
+
+
 _DIVIDEND_DENIAL_RE = re.compile(
-    r"\b(?:not entitled to|shall not|no right to)\s+(?:\([a-z]\)\s+)?(?:receive\s+)?(?:the right to\s+)?"
-    r"(?:any\s+)?dividends?\b",
+    r"\b(?:not entitled to|shall not|no right to|(?:do(?:es)?|will) not have any right to)\s+(?:\([a-z]\)\s+)?"
+    r"(?:receive\s+)?(?:the right to\s+)?(?:any\s+)?dividends?\b",
     re.I,
 )
 _EQUAL_RE = re.compile(
@@ -560,6 +584,7 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
     list[_Edge],
     dict[int, list[Evidence]],
     dict[int, list[Evidence]],
+    set[int],
 ]:
     """Every zero statement (by class), every relation between two classes the text states, the classes whose
     terms a sentence states without a weight read from it (``stated``: "entitled to receive dividends ... on an
@@ -567,6 +592,7 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
     dividend-and-liquidation denial (``denied``, ``_DENIAL_ZERO_RE``)."""
     zero: dict[int, list[Evidence]] = {}
     denied: dict[int, list[Evidence]] = {}
+    carved: set[int] = set()
     stated: dict[int, list[Evidence]] = {}
     edges: list[_Edge] = []
     spans: set[tuple[int, int]] = set()
@@ -576,6 +602,7 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
             for r in (
                 _ZERO_RE,
                 _DENIAL_ZERO_RE,
+                _DIVIDEND_DENIAL_RE,
                 _EQUAL_RE,
                 _FRACTION_RE,
                 _MULTIPLE_RE,
@@ -594,16 +621,37 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
         if not ms:
             continue
         zeros = list(_ZERO_RE.finditer(sent))
-        denials = [
-            d for d in _DENIAL_ZERO_RE.finditer(sent) if not _DENIAL_VETO_RE.search(sent, d.start())
-        ]
+        denials = list(_DENIAL_ZERO_RE.finditer(sent))
+        vetoed = bool(denials) and _denial_vetoed(sent)
         for z, into in [*((z, zero) for z in zeros), *((d, denied) for d in denials)]:
             subjects = _zero_subject(sent, ms, z)
+            if into is denied and subjects:
+                # the denial is about the class named in its own clause, with no other subject between
+                last = max(x.end for x in subjects)
+                if last > z.start() or _OTHER_SUBJECT_RE.search(sent, last, z.start()):
+                    subjects = []
+                if vetoed or not subjects:
+                    # a carve-out (or another subject): the class is not denied its economics; any other denial of
+                    # it in the filing is not read either (``carved``)
+                    for subj in subjects or _zero_subject(sent, ms, z):
+                        for one in _members(ms, subj):
+                            if one.target != _FOREIGN and vetoed:
+                                carved.add(one.target)
+                    continue
             for one in dict.fromkeys(x for subj in subjects for x in _members(ms, subj)):
                 if one.target != _FOREIGN:
                     into.setdefault(one.target, []).append(
                         _ev(text, s, e, s + z.start(), s + z.end(), z.group(0))
                     )
+        if not denials and _denial_vetoed(sent):
+            # a carved-out dividend denial that is no zero by itself ("... winding-up the Company, except pro rata
+            # in a sale"): the class keeps some economics, so a bare denial of it elsewhere is not read either
+            for d in _DIVIDEND_DENIAL_RE.finditer(sent):
+                for subj in _zero_subject(sent, ms, d):
+                    if subj.end <= d.start() and not _OTHER_SUBJECT_RE.search(
+                        sent, subj.end, d.start()
+                    ):
+                        carved.update(x.target for x in _members(ms, subj) if x.target != _FOREIGN)
         zeros += denials
         if (
             not zeros
@@ -669,7 +717,7 @@ def _read(text: str, classes: tuple[ShareClass, ...]) -> tuple[
                         for one in _members(ms, subj)
                         if one.target != _FOREIGN
                     )
-    return zero, [x for x in edges if x.a != x.b], stated, denied
+    return zero, [x for x in edges if x.a != x.b], stated, denied, carved
 
 
 # "except as described below, are identical to the Class A ordinary shares" (BCCQ, a SPAC whose founder shares waive
@@ -862,7 +910,9 @@ def weigh(
     count of their own (a class stated outside earnings that has one is a conflict)."""
     cl = tuple(classes)
     n = len(cl)
-    zero, edges, stated, denied = _read(text, cl)
+    zero, edges, stated, denied, carved = _read(text, cl)
+    # a denial carved out anywhere (a carve-out sentence about the class) leaves every denial of it unread
+    denied = {i: evs for i, evs in denied.items() if i not in carved}
     # a zero only a dividend-and-liquidation denial states: weighted 0, never AUTO (``zero_by_denial``)
     by_denial = {i for i in denied if i not in zero}
     for i, evs in denied.items():
