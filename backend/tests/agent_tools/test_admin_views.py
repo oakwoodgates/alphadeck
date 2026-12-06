@@ -1587,6 +1587,57 @@ def test_a_queue_row_carries_its_aged_share_count_only_when_the_api_states_one()
     assert "aged_shares" not in reply["items"][1]
 
 
+def test_vendor_check_rides_a_queue_row_and_the_share_count_only_when_the_api_states_one():
+    """Massive.com's latest stored reading and its two comparisons are copied whole from the API on a queue row
+    and on the company page's share count; a company never read has no such key (never an agreement), and the
+    cash-and-burn value never carries one."""
+    items = afx.queue_items(3, 0)
+    items[0] = {**items[0], "vendor_check": afx.vendor_check()}
+    items[1] = {**items[1], "vendor_check": None}
+    reply = ok(FakeApi(queue=items), "get_shared_facts")
+    assert reply["items"][0]["vendor_check"] == afx.vendor_check()
+    assert "vendor_check" not in reply["items"][1] and "vendor_check" not in reply["items"][2]
+
+    page = afx.company()
+    page["shares"]["vendor_check"] = afx.vendor_check(candidate=False)
+    page["cash_burn"]["vendor_check"] = None
+    for narrowed in ({}, {"fact": "shares_outstanding"}):
+        got = ok(FakeApi(company=page), "get_shared_facts", section="company", t="TK01", **narrowed)
+        assert got["shares"]["vendor_check"] == afx.vendor_check(candidate=False)
+        assert "vendor_check" not in got.get("cash_burn", {})
+    bare = ok(FakeApi(), "get_shared_facts", section="company", t="TK01")
+    assert "vendor_check" not in bare["shares"]
+
+
+def test_the_largest_queue_and_company_page_still_fit_with_a_vendor_check_on_every_row():
+    items = [
+        {**i, "vendor_check": afx.vendor_check()}
+        for i in afx.queue_items(
+            40, 5, note_chars=afx.LONGEST_NOTE, passage_chars=afx.LONGEST_PASSAGE, passages=3
+        )
+    ]
+    api = FakeApi(queue=items)
+    rows = _walk(api, "get_shared_facts", "items")
+    assert [r["ticker"] for r in rows] == [i["ticker"] for i in items]  # none lost
+    assert all(r["vendor_check"] == afx.vendor_check() for r in rows)  # and no field trimmed
+
+    big = afx.company(
+        passages=4,
+        passage_chars=afx.LONGEST_PASSAGE,
+        note_chars=afx.LONGEST_NOTE,
+        candidates=20,
+        versions=30,
+        decisions=50,
+        open_flags=12,
+        open_findings=6,
+        attempts=10,
+    )
+    big["shares"]["vendor_check"] = afx.vendor_check()
+    for narrowed in ({}, {"fact": "shares_outstanding"}):
+        got = ok(FakeApi(company=big), "get_shared_facts", section="company", t="TK01", **narrowed)
+        assert got["shares"]["vendor_check"] == afx.vendor_check()
+
+
 # --- get_insider_holds ---------------------------------------------------------------------------------------------
 
 

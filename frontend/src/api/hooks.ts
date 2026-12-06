@@ -2446,6 +2446,30 @@ export function usePlatformQueue(
   });
 }
 
+export type VendorShareCheckOut = components["schemas"]["VendorShareCheckOut"];
+export type VendorComparisonOut = components["schemas"]["VendorComparisonOut"];
+export type VendorDisagreesOut = components["schemas"]["VendorDisagreesOut"];
+export type VendorDisagreeItemOut = components["schemas"]["VendorDisagreeItemOut"];
+
+// "Massive.com disagrees" (its own card on Admin Facts & flags): the companies whose share count shown differs from
+// Massive.com's latest stored reading, largest gap first, with the header counts. A READ only, steward-only, and
+// its OWN request: the queue never waits for it. The server computes it on each read from stored rows (it asks the
+// vendor nothing and writes nothing), so a company leaves the list once its value is fixed: the company page's
+// writes invalidate ["admin-vendor-disagrees"] with the queue.
+export function useVendorDisagrees(offset: number, limit: number) {
+  return useQuery({
+    queryKey: ["admin-vendor-disagrees", offset, limit] as const,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/platform-values/vendor-disagrees", {
+        params: { query: { limit, offset } },
+      });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
 export type PlatformCoverageOut = components["schemas"]["PlatformCoverageOut"];
 export type PlatformCoverageItemOut = components["schemas"]["PlatformCoverageItemOut"];
 export type PlatformCoverageValueOut = components["schemas"]["PlatformCoverageValueOut"];
@@ -2527,6 +2551,7 @@ function usePlatformAction<TVars extends { securityId: string }, TOut = CompanyV
       if (data) qc.setQueryData(companyValuesKey(vars.securityId), companyOf(data));
       qc.invalidateQueries({ queryKey: ["admin-platform-queue"] });
       qc.invalidateQueries({ queryKey: ["admin-platform-coverage"] });
+      qc.invalidateQueries({ queryKey: ["admin-vendor-disagrees"] });
       qc.invalidateQueries({ queryKey: ["admin-status"] });
       qc.invalidateQueries({ queryKey: ["workbench-scored"] });
       // the user's read of the same value (the steward sees it in the Workbench block too)
@@ -2660,6 +2685,7 @@ function useFlagAction<TVars extends { securityId: string }>(fn: (vars: TVars) =
       if (data) qc.setQueryData(companyValuesKey(vars.securityId), data);
       qc.invalidateQueries({ queryKey: ["admin-platform-queue"] });
       qc.invalidateQueries({ queryKey: ["admin-platform-coverage"] });
+      qc.invalidateQueries({ queryKey: ["admin-vendor-disagrees"] });
       qc.invalidateQueries({ queryKey: ["admin-status"] });
       qc.invalidateQueries({ queryKey: [PLATFORM_VALUES_KEY] });
     },

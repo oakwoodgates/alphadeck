@@ -13,7 +13,10 @@ whole), `get_shared_facts` (Admin > Shared facts:
 the queue — optionally narrowed by `section` (`user_flags`, `audit_findings`, `cash_burn`,
 `shares_outstanding`) or `flag` (an extractor flag slug or `newer-filing`; refused on `user_flags`,
 `audit_findings` and `company`) — and `section=company` with `t` for
-the company page, its users' flags and its audit findings (`findings`) apart, `fact` narrowing it to one value),
+the company page, its users' flags and its audit findings (`findings`) apart, `fact` narrowing it to one value;
+a queue row and the company page's share count carry `vendor_check`, Massive.com's latest stored share count and
+how the count shown and the waiting candidate compare with it, when a reading is stored: evidence only, never a
+verdict on which side is right, [VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "Where it shows"),
 `get_insider_holds` (Admin > Held insider rows, bucketed as the panel is; `section=one` with `t` reads a ticker's
 rows in full) and `get_admin_onboarding` (Admin > Onboarding, failed names first: `get_onboarding`'s view of the
 whole queue). Each view copies the API's values and its order, cuts a long string with its full length beside it and

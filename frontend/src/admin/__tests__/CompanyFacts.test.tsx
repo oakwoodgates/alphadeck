@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { components } from "../../api/types.gen";
 import { CompanyFacts } from "../CompanyFacts";
 
 // The steward's company page over mocked hooks. The shapes are what GET /admin/platform-values/{security_id}
@@ -218,6 +219,58 @@ describe("CompanyFacts: header and loading", () => {
     h.q = { data: undefined, isLoading: false, isError: true, error: { detail: "No such company." } };
     renderPage();
     expect(screen.getByRole("alert")).toHaveTextContent("No such company.");
+  });
+});
+
+describe("CompanyFacts: Massive.com's reference on the share count", () => {
+  const vendorCheck: components["schemas"]["VendorShareCheckOut"] = {
+    vendor: "Massive.com",
+    symbol: "ACME",
+    read_on: "2026-12-05",
+    listed: true,
+    type: "CS",
+    active: true,
+    weighted_shares: 42113000,
+    threshold_pct: 1,
+    shown: { outcome: "differs", stored_in_vendor_units: 52113000, gap_pct: 23.7456, shares_per_ads: null, kind: null, reason: null },
+    candidate: null,
+  };
+
+  it("folds it under the share count, closed, with the gap badge only because the count shown differs", () => {
+    serve(company({ state: "from_filing", ratifier: "machine", value: val(), vendor_check: vendorCheck }));
+    renderPage();
+    const block = screen.getByTestId("cf-shares");
+    const fold = within(block).getByTestId("adm-evidence") as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    expect(within(fold).getByText("Evidence · Massive.com's reference")).toBeTruthy();
+    expect(within(block).getByTestId("vendor-reading").textContent).toBe(
+      "Massive.com: 42,113,000 shares · read 2026-12-05 as ACME · CS, active",
+    );
+    expect(within(block).getByTestId("vendor-gap").textContent).toBe("23.7% above Massive.com");
+    expect(within(screen.getByTestId("cf-cash_burn")).queryByTestId("vendor-evidence")).toBeNull();
+  });
+
+  it("shows nothing when no reading is stored, and no badge when the count agrees", () => {
+    serve(company({ state: "from_filing", ratifier: "machine", value: val() }));
+    const { unmount } = renderPage();
+    expect(screen.queryByTestId("vendor-evidence")).toBeNull();
+    expect(screen.queryByTestId("vendor-gap")).toBeNull();
+    unmount();
+    serve(
+      company({
+        state: "from_filing",
+        ratifier: "machine",
+        value: val(),
+        vendor_check: {
+          ...vendorCheck,
+          weighted_shares: 52113000,
+          shown: { ...vendorCheck.shown, outcome: "agrees", gap_pct: 0 },
+        },
+      }),
+    );
+    renderPage();
+    expect(screen.getByTestId("vendor-evidence")).toBeTruthy();
+    expect(screen.queryByTestId("vendor-gap")).toBeNull();
   });
 });
 

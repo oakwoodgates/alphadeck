@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigationType } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { components } from "../../api/types.gen";
 import { SharedFacts, agedWords, flagPillLabel } from "../SharedFacts";
 
 // Shared facts on /admin/facts-flags over a mocked queue read: quiet single card when nothing waits (one calm line,
@@ -40,6 +41,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("../../api/hooks", () => ({
+  // the "Massive.com disagrees" card is its own read (VendorCheck.test.tsx); here it never answers
+  useVendorDisagrees: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
   usePlatformQueue: (
     offset: number,
     pen: string,
@@ -879,6 +882,58 @@ describe("SharedFacts: a share count shown past the age limit (steward W3)", () 
     );
     expect(agedWords(aged)).toMatch(/^share count: 10,000,000 shares/);
     expect(flagPillLabel("past-age-limit")).toBe("past the age limit");
+  });
+});
+
+describe("SharedFacts: Massive.com's reference on a share-count row", () => {
+  const vendorCheck = (outcome: "agrees" | "differs"): components["schemas"]["VendorShareCheckOut"] => ({
+    vendor: "Massive.com",
+    symbol: "T1",
+    read_on: "2026-11-14",
+    listed: true,
+    type: "CS",
+    active: true,
+    weighted_shares: 10000000,
+    threshold_pct: 1,
+    shown: {
+      outcome,
+      stored_in_vendor_units: outcome === "differs" ? 12345678 : 10000000,
+      gap_pct: outcome === "differs" ? 23.45678 : 0,
+      shares_per_ads: null,
+      kind: null,
+      reason: null,
+    },
+    candidate: null,
+  });
+
+  it("folds it on the rows that have a reading, badges only the one that differs, and never a cash row", async () => {
+    const sc = { shares_outstanding: 3, cash_burn: 1 };
+    h.pages = (_o, pen, section) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      if (section === "shares_outstanding") {
+        return page(
+          [row(1, { vendor_check: vendorCheck("differs") }), row(2, { vendor_check: vendorCheck("agrees") }), row(3)],
+          3,
+          0,
+          sc,
+        );
+      }
+      if (section === "cash_burn") return page([cashRow(4, { vendor_check: vendorCheck("differs") })], 1, 0, sc);
+      return page([], 4, 0, sc);
+    };
+    renderCard();
+    const rows = within(screen.getByTestId("sf-section-shares")).getAllByTestId("sf-row");
+    expect(rows).toHaveLength(3); // nothing hidden or removed (WB#2)
+    expect(within(rows[0]).getByTestId("vendor-gap")).toHaveTextContent("23.5% above Massive.com");
+    expect(within(rows[1]).queryByTestId("vendor-gap")).toBeNull(); // agreement is quiet text in the fold (WB#3)
+    expect(within(rows[1]).getByTestId("vendor-line")).toHaveTextContent("Equals the value shown today.");
+    expect(within(rows[2]).queryByTestId("vendor-evidence")).toBeNull(); // never read: no fold
+    const fold = within(rows[0]).getByTestId("adm-evidence") as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    await userEvent.click(within(fold).getByText("Evidence · Massive.com's reference"));
+    expect(fold.open).toBe(true);
+    expect(search().get("company")).toBeNull(); // the fold's click is its own: the panel stays shut
+    expect(within(screen.getByTestId("sf-section-cash-burn")).queryByTestId("vendor-evidence")).toBeNull();
   });
 });
 

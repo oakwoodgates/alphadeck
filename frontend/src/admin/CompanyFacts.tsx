@@ -31,6 +31,7 @@ import { adminTabPath, safeAdminBack } from "../nav";
 import { CorrectForm, blankInit, initFromCandidate, initFromValue, type CorrectInit } from "./CorrectForm";
 import { FactSearch } from "./FactSearch";
 import { ClosedFlags, OpenFlags } from "./FlagsFromUsers";
+import { GapBadge, VendorEvidence } from "./VendorCheck";
 import {
   EXTRACT_NOTE,
   FACT_TITLE,
@@ -346,6 +347,14 @@ function ValueBlock({
           </>
         )}
       </div>
+      {/* Massive.com's reference for the share count (steward evidence, folded and quiet; the badge only when the
+          count shown differs, WB#3). No stored reading: nothing renders */}
+      {v.vendor_check && (
+        <div className="cf-vendor">
+          <GapBadge v={v.vendor_check} />
+          <VendorEvidence v={v.vendor_check} />
+        </div>
+      )}
       {/* the pace caveat (V2 extractor correctness PR 3): quiet, only when last quarter is far off the year-to-date
           pace; a caveat on the applied value, never something the steward owes a decision on */}
       {value?.pace?.caveat && (

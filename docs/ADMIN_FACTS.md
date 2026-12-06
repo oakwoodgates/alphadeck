@@ -38,13 +38,17 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   and wait age. User flags holds users' flags only; Audit findings holds what the share-count audit raised
   ([VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)), and a company with only a finding counts in the owed number.
   Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`).
+- "Massive.com disagrees", after Audit findings, is its own read (`GET /admin/platform-values/vendor-disagrees`):
+  the companies whose share count shown differs from Massive.com's latest stored reading, largest gap first. A
+  share-count row with a reading carries a closed fold, "Evidence · Massive.com's reference". Steward evidence
+  only; it decides nothing ([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "Where it shows").
 - Fact coverage, under the queue, lists every live-card company with each value's state. It is quiet and asked for
   only when opened ([PLATFORM_VALUES](PLATFORM_VALUES.md), "Fact Coverage").
 
 ### Views in the URL
 
 Each list (the four queue cards, the Discovered-pen list, Fact coverage) keeps its view in the URL, one prefix per
-card: `sc` Share count, `uf` User flags, `af` Audit findings, `cb` Cash and burn, `pen`, `fc`. A card's sort, order, flag filter, page and
+card: `sc` Share count, `uf` User flags, `af` Audit findings, `vd` Massive.com disagrees (page and size only), `cb` Cash and burn, `pen`, `fc`. A card's sort, order, flag filter, page and
 page size are `<card>.sort`, `.order`, `.flag`, `.page`, `.size`; `pen.open`, `fc.open`, `fc.value` and `fc.state`
 hold the rest. Back, a reload and a shared link restore the exact view.
 
@@ -109,6 +113,7 @@ Every route is steward-only; wire shapes: `backend/openapi.json`.
 |---|---|---|
 | `GET /admin/platform-values/queue` | Shared facts | the queue; `limit` up to 200 |
 | `GET /admin/platform-values/coverage` | Fact coverage | each live-card company's value states; `limit` up to 200 |
+| `GET /admin/platform-values/vendor-disagrees` | Massive.com disagrees | share counts shown that differ from the vendor's stored reading; `limit` up to 200 |
 | `GET /admin/platform-values/awaiting` | none (API only) | flagged candidates waiting, newest first |
 | `GET /admin/platform-values/{security_id}` | Company page | a company's values |
 | `POST /admin/platform-values/candidates/{candidate_id}/approve`, `/dismiss` | Company page | decide a candidate |

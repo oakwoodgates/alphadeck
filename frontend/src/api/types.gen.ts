@@ -3390,6 +3390,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/platform-values/vendor-disagrees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Vendor Disagrees
+         * @description MASSIVE.COM DISAGREES: every company whose share count shown differs from Massive.com's latest stored reading
+         *     by more than the threshold, largest absolute gap first (then ticker), each with the reading and both
+         *     comparisons (the count shown, and the candidate awaiting you when one waits with a count). Steward evidence
+         *     only: it never says which side is right (the vendor follows the same filings and can be the stale one), and it
+         *     never saves, changes or approves a value. The header counts every company with a share count shown: how many
+         *     agree, differ, are not comparable, have no vendor count and were never read, with the oldest and newest read
+         *     day and the threshold used. Computed on each read from the stored readings and the values shown: nothing is
+         *     cached and nothing is written, the vendor is not asked, and a company leaves the list the moment its value is
+         *     fixed. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset`` 0-100,000); ``total`` counts all that
+         *     differ. **422** a parameter out of bounds. Read-only.
+         */
+        get: operations["list_vendor_disagrees_admin_platform_values_vendor_disagrees_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/platform-values/flags/{flag_id}/close": {
         parameters: {
             query?: never;
@@ -20971,7 +21000,8 @@ export interface components {
          *     open flags from users it has (W5c; a number only, never whose or what note); ``open_findings`` how many open
          *     share-count audit findings (0228; a number only); ``aged_shares`` its share count shown past the age limit
          *     (steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged
-         *     share count, has both values None.
+         *     share count, has both values None. ``vendor_check``: a second source's latest stored reading of its share count
+         *     and how it compares with the count shown and with the waiting candidate (None = no reading is stored).
          */
         PlatformQueueItemOut: {
             /**
@@ -21011,6 +21041,7 @@ export interface components {
              */
             open_findings: number;
             aged_shares?: components["schemas"]["PlatformAgedValueOut"] | null;
+            vendor_check?: components["schemas"]["VendorShareCheckOut"] | null;
         };
         /**
          * PlatformQueueOut
@@ -21198,6 +21229,8 @@ export interface components {
          *     ``awaiting`` the flag waiting when there is no value; ``pending`` a newer flag beside a shown value; ``pinned``
          *     the steward reviews every future filing value by hand; ``pin`` the newest pin event (who pinned or unpinned,
          *     when and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.
+         *     ``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =
+         *     no reading is stored).
          */
         PlatformValueOut: {
             /** Fact Type */
@@ -21223,6 +21256,7 @@ export interface components {
             /** Decisions */
             decisions?: components["schemas"]["PlatformDecisionOut"][];
             pin?: components["schemas"]["PlatformPinEventOut"] | null;
+            vendor_check?: components["schemas"]["VendorShareCheckOut"] | null;
         };
         /**
          * PlatformVersionOut
@@ -26285,6 +26319,143 @@ export interface components {
             reopens: string | null;
         };
         /**
+         * VendorComparisonOut
+         * @description One comparison of a share count with the vendor's count. ``outcome``: ``agrees`` (the gap is at or under the
+         *     threshold), ``differs`` (over it), ``not_comparable`` (no count to compare, or the ADS ratio or the share basis
+         *     is not settled: ``kind`` and ``reason`` say which) or ``no_reading`` (the vendor does not list the symbol or
+         *     states no count). With ``agrees`` and ``differs``: ``stored_in_vendor_units`` the platform's count in the
+         *     vendor's units (divided by the ordinary shares per ADS and by the listed splits since its date), ``gap_pct``
+         *     that count minus the vendor's, in percent of the vendor's (positive = the platform's is higher), and
+         *     ``shares_per_ads`` the ordinary shares per ADS it was divided by (None = not an ADS: the vendor's count is in
+         *     shares). It never says which side is right.
+         */
+        VendorComparisonOut: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "agrees" | "differs" | "not_comparable" | "no_reading";
+            /** Stored In Vendor Units */
+            stored_in_vendor_units?: number | null;
+            /** Gap Pct */
+            gap_pct?: number | null;
+            /** Shares Per Ads */
+            shares_per_ads?: number | null;
+            /** Kind */
+            kind?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
+         * VendorDisagreeItemOut
+         * @description One company whose share count shown differs from the vendor's latest stored reading.
+         */
+        VendorDisagreeItemOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Name */
+            name?: string | null;
+            vendor_check: components["schemas"]["VendorShareCheckOut"];
+        };
+        /**
+         * VendorDisagreesOut
+         * @description The companies whose share count shown differs from the vendor's latest stored reading: ``items`` (one page,
+         *     largest absolute gap first) and ``total`` (all that differ). The header counts every company with a share count
+         *     shown (``shown``), and adds up to it: ``agrees``, ``differs``, ``not_comparable`` (the ADS ratio or the share
+         *     basis is not settled), ``no_vendor_count`` (the vendor does not list the symbol or states no count) and
+         *     ``never_read`` (no reading is stored). ``oldest_read_on`` / ``newest_read_on`` span those companies' latest
+         *     readings (None = none was ever read); ``threshold_pct`` the gap at or under which two counts agree;
+         *     ``market_day`` the day the counts are scaled to.
+         */
+        VendorDisagreesOut: {
+            /** Items */
+            items?: components["schemas"]["VendorDisagreeItemOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Shown
+             * @default 0
+             */
+            shown: number;
+            /**
+             * Agrees
+             * @default 0
+             */
+            agrees: number;
+            /**
+             * Differs
+             * @default 0
+             */
+            differs: number;
+            /**
+             * Not Comparable
+             * @default 0
+             */
+            not_comparable: number;
+            /**
+             * No Vendor Count
+             * @default 0
+             */
+            no_vendor_count: number;
+            /**
+             * Never Read
+             * @default 0
+             */
+            never_read: number;
+            /** Oldest Read On */
+            oldest_read_on?: string | null;
+            /** Newest Read On */
+            newest_read_on?: string | null;
+            /** Threshold Pct */
+            threshold_pct: number;
+            /**
+             * Market Day
+             * Format: date
+             */
+            market_day: string;
+        };
+        /**
+         * VendorShareCheckOut
+         * @description A second source's latest stored reading of a company's share count, beside the platform's. Steward evidence
+         *     only: it never saves, changes or approves a value. ``vendor`` the source's name; ``symbol`` the symbol read and
+         *     ``read_on`` the market day of the read (the vendor states no date for its count, so it may be older or newer
+         *     than the platform's); ``listed`` whether the vendor lists the symbol, with its ``type`` code and ``active``;
+         *     ``weighted_shares`` its count (None = it states none, never zero); ``threshold_pct`` the gap at or under which
+         *     two counts agree. ``shown`` compares the count shown; ``candidate`` the candidate awaiting the steward (None =
+         *     none waits with a count).
+         */
+        VendorShareCheckOut: {
+            /** Vendor */
+            vendor: string;
+            /** Symbol */
+            symbol: string;
+            /**
+             * Read On
+             * Format: date
+             */
+            read_on: string;
+            /** Listed */
+            listed: boolean;
+            /** Type */
+            type?: string | null;
+            /** Active */
+            active?: boolean | null;
+            /** Weighted Shares */
+            weighted_shares?: number | null;
+            /** Threshold Pct */
+            threshold_pct: number;
+            shown: components["schemas"]["VendorComparisonOut"];
+            candidate?: components["schemas"]["VendorComparisonOut"] | null;
+        };
+        /**
          * Verdict
          * @enum {string}
          */
@@ -30914,6 +31085,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlatformCoverageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_vendor_disagrees_admin_platform_values_vendor_disagrees_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorDisagreesOut"];
                 };
             };
             /** @description Validation Error */
