@@ -34,7 +34,6 @@ import { ClosedFlags, OpenFlags } from "./FlagsFromUsers";
 import {
   EXTRACT_NOTE,
   FACT_TITLE,
-  NO_VALUE_OFFERED_WORDS,
   PINNED_FLAG,
   PINNED_HELD_WORDS,
   UNDO_OF_UNDO_WORDS,
@@ -48,7 +47,7 @@ import {
   isOpen,
   isStanding,
   lowerFirst,
-  offersValue,
+  approveRefusal,
   paceWords,
   pinEventOf,
   pinWords,
@@ -397,7 +396,7 @@ function ValueBlock({
         <div className="cf-candidate" data-testid="cf-candidate">
           <CandidateEvidence c={waiting} />
           <div className="cf-row">
-            {offersValue(waiting) ? (
+            {approveRefusal(waiting) === null ? (
               <>
                 <input
                   type="text"
@@ -417,9 +416,10 @@ function ValueBlock({
                 </button>
               </>
             ) : (
-              // no value to approve (rule zero): the server refuses it too; Fix is the way to enter one
+              // no value to approve (rule zero), or a count held for its share basis: the server refuses it too; Fix is
+              // the way through
               <span className="cf-quiet" data-testid="cf-no-value-offered">
-                {NO_VALUE_OFFERED_WORDS}
+                {approveRefusal(waiting)}
               </span>
             )}
             <button type="button" className="adm-minibtn" disabled={busy} onClick={() => openForm(initFromCandidate(waiting))}>
@@ -625,12 +625,12 @@ function ValueBlock({
                     ) : (
                       <> · open</>
                     ))}{" "}
-                  {reopenedOlder && offersValue(c) && (
+                  {reopenedOlder && approveRefusal(c) === null && (
                     <button type="button" className="adm-minibtn" disabled={busy} onClick={() => approve(c)}>
                       Approve
                     </button>
                   )}
-                  {reopenedOlder && !offersValue(c) && <span className="cf-quiet">{NO_VALUE_OFFERED_WORDS}</span>}
+                  {reopenedOlder && approveRefusal(c) !== null && <span className="cf-quiet">{approveRefusal(c)}</span>}
                 </li>
               );
             })}

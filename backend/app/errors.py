@@ -86,6 +86,10 @@ PLATFORM_VALUE_SENTENCES: dict[str, str] = {
     "after_today": "The value is dated after today, so it would never be shown. Nothing was saved.",
     "nothing": "This candidate records that no value was found, so there is nothing to approve.",
     "no_value": "This candidate does not carry a complete value. Correct the value instead.",
+    "no_basis": (
+        "This count's share basis is not settled, so it cannot be approved as it stands. Set the count basis with "
+        "Fix instead."
+    ),
     "bad_ads": (
         "The ADS ratio and its status do not match: a ratio needs the status known, and unread carries no "
         "ratio. Nothing was saved."

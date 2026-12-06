@@ -1825,6 +1825,34 @@ def test_a_candidate_with_no_value_offered_says_so_in_the_admin_pages_words():
     )
 
 
+def test_a_share_count_held_for_its_basis_says_so_in_the_admin_pages_words():
+    """Round 3: the approve route refuses a share count held for its basis (422 ``no_basis``), whatever its filing
+    acceptance. The view says so in the Admin page's words, on the waiting candidate and the queue row, and only on a
+    share count carrying a hold flag."""
+    from agent_tools.views.admin import shared_facts as sf
+
+    held = {
+        "id": "c1",
+        "outcome": "flag",
+        "flags": ["annual-cover", "count-basis-unread"],
+        "shares": 30_000_000.0,
+        "note": "Annual cover count.",
+        "located_passages": [],
+    }
+    assert (
+        sf._waiting(held, "shares", sf.PAGE_LEVELS[0])["basis_not_settled"] == sf.BASIS_NOT_SETTLED
+    )
+    assert sf._queue_candidate(held, "shares")["basis_not_settled"] == sf.BASIS_NOT_SETTLED
+    assert sf.BASIS_NOT_SETTLED == "Share basis not settled: set the count basis with Fix…"
+    opened = {**held, "flags": ["count-basis-open"]}
+    assert sf._queue_candidate(opened, "shares")["basis_not_settled"] == sf.BASIS_NOT_SETTLED
+    plain = {**held, "flags": ["annual-cover"]}
+    assert "basis_not_settled" not in sf._waiting(plain, "shares", sf.PAGE_LEVELS[0])
+    from platform_values.basis import BASIS_HOLDS
+
+    assert sf.BASIS_HOLDS == BASIS_HOLDS
+
+
 def test_a_share_figure_carries_the_0229_basis_and_read_day_only_when_stated():
     """0229: the count's share basis and the day its ADS ratio was read ride beside the count when the row states
     them (they decide whether the cap is withheld), and are left out when unset."""

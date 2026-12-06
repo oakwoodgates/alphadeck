@@ -53,14 +53,17 @@ the note (`drop_pace`). The pace caveat is computed on read and never changes a 
 
 **Share basis and ratio read day** (0229; rules: `domain/ads.py`). `count_basis_date`: the count's share basis;
 unset, a split between the count and its filing withholds the cap until the steward sets it. A basis after the
-count's date and up to five sessions before a listed split (not on another split's listed day) is that split's
-legal date: the cap is withheld. The window is a net, not a proof: a legal date further back is not caught. Both
-writers check the live split list (in review included; `platform_values/basis.py`). The machine (`machine.settle`,
-also run by the verify kit and the audit) stores the listed date, never one after today; drops a date no listed
-split is near (`count-basis-unread`); holds a count with no acceptance and no basis before a split
-(`count-basis-open`). A held count is a flagged candidate only where it would otherwise be written. The steward's
-write is refused in both cases, naming the listed date and the count's own date. `ads_ratio_read_on`: the ratio's filing date; a later split by the count's
-date withholds the ratio.
+count's date and up to five sessions before a listed split is that split's legal date: the cap is withheld. Only a
+basis on another split's listed day is exempt; other days near a second split stay withheld. The window is a net: a legal date further back is not caught. Nor can the reader tell a
+post-split count with no basis, filed before the split's first session, from a pre-split one, so the writers stop
+it (`platform_values/basis.py`, the live split list, in review included). The machine (`machine.settle`, which
+every reader of a plan sees) stores the listed date; holds the count (`count-basis-unread`) while that date is
+after today or when no listed split is near, and (`count-basis-open`) with no acceptance and no basis before a split.
+A held plan reads as flagged. Once the split is in force a re-extraction stores the listed basis, also over the
+machine's own basis-less count of this filing; a steward's or carried one gets a `count-basis-open` flag instead
+(its cap may meanwhile be off by the ratio). The steward: Approve of a held candidate is refused
+(`no_basis`), and so is any count with no basis while a split is not yet in force, acceptance or not.
+`ads_ratio_read_on`: the ratio's filing date; a later split by the count's date withholds the ratio.
 
 ## The one pick
 
@@ -212,11 +215,11 @@ cover's date. The earliest wins. The acceptance is the listed time when trusted,
 date in ET. The machine writer stores it on AUTO values and FLAG candidates alike. Approve keeps the candidate's,
 else looks one up. Fix inherits it only when it keeps the candidate's count, date, ADS and basis fields, else
 looks one up from the cited Filing URL. A looked-up filing is kept only when the ratio's read day and the basis are
-on or before that filing's own day (after 17:30 ET, the next business day); a stated future ratio change does not
+on or before that filing's own day (after 17:30 ET, the next weekday, no holiday slack); a stated future ratio change does not
 count, and a known ratio with no read day keeps it only when the found filing is the cited one.
 Changing only the ADS or basis fields of a count on file (set-aside versions aside) takes none; a
 derived count (weighted, fractional, net of treasury) matches none: both count from the save, late, never early. The Admin
-page shows the filing beside the Fix form's as-of date and each share version's "counts from" in its history. `pipeline.share_publication_report` lists, read-only, the steward-set
+page shows the filing beside the Fix form's date and each version's "counts from". `pipeline.share_publication_report` lists, read-only, the steward-set
 counts saved before this that a filing on file now dates (tests: `tests/ingest/test_share_publication.py`,
 `tests/platform_values/test_share_publication.py`). The audit lists, never loud, a value whose `source_ref` names
 another filing than its `filing_accession` (`source-ref-other-filing`): an amendment does so legitimately.

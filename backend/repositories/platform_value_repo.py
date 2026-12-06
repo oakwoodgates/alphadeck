@@ -372,6 +372,19 @@ def stored_source_refs(
     return {r["source_ref"] for r in _all(conn, query, (DATA_TENANT_ID, security_id))}
 
 
+def share_versions_of_filing(
+    conn: psycopg.Connection, security_id: UUID, source_ref: str
+) -> list[dict[str, Any]]:
+    """Every stored share-count version citing ``source_ref`` (set-aside ones included, each marked ``set_aside``),
+    with its count, date, basis and writer: the machine's basis re-statement test (``platform_values.machine``). One query.
+    """
+    query = sql.SQL(
+        "SELECT shares, valid_from, count_basis_date, ratified_by, id IN ({aside}) AS set_aside "
+        "FROM fact_shares_outstanding WHERE tenant_id = %s AND security_id = %s AND source_ref = %s"
+    ).format(aside=sql.SQL(active_ids_sql("fact_shares_outstanding")))
+    return _all(conn, query, (DATA_TENANT_ID, security_id, source_ref))
+
+
 def share_counts_dated_before(
     conn: psycopg.Connection, cutoff: date, *, asof: date | None = None
 ) -> list[UUID]:
@@ -511,4 +524,5 @@ __all__ = [
     "master_rows",
     "companies",
     "share_counts_dated_before",
+    "share_versions_of_filing",
 ]

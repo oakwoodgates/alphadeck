@@ -453,25 +453,58 @@ _SUCH_LEAD = re.compile(
 # a rights offering is no split: "Three Rights Shares For Every One Consolidated Share Held on the Record Date" (GRFX)
 _RIGHTS_SHARES = re.compile(r"\brights?\s+(?:issue\s+)?shares?\b|\bnil[\s-]paid\b", re.I)
 # "the consolidation of every ten shares into one share and the subsequent subdivision of each share into ten
-# shares": a subdivision INTO a number beside a consolidation in the same sentence nets the two (often to no change)
+# shares": a subdivision INTO a number beside a consolidation OF SHARES, in the same sentence or the next, nets the two
+# (often to no change), so neither is read alone (``CONSOLIDATED_AND_SUBDIVIDED``)
 _SUBDIVIDED_INTO = re.compile(
     rf"\bsubdivi\w*\b[^.;]{{0,120}}?\binto\s+(?:{_DIGNUM}|{_WORD})\b",
     re.I,
 )
-_CONSOLIDATING = re.compile(r"\bconsolidat|\bcombin", re.I)
-# … but a subdivision of the AUTHORIZED BUT UNISSUED shares changes no holding ("each of the authorized but unissued
-# Consolidated Shares ... be subdivided ... into 4,800 shares", a Cayman capital reorganization): it nets nothing
-_UNISSUED_ONLY = re.compile(r"(?<!issued\sand\s)\bunissued\b", re.I)
+# … the consolidation a SHARE action (round 3): a consolidation or combination of shares, never the adjective in
+# "the consolidated financial statements"
+_SHARE_CONSOLIDATION = re.compile(
+    rf"{_CONSOLIDATION_OF_SHARES}|{_CONSOLIDATION_OF_ISSUED_SHARES}|{_COMBINATION_OF_SHARES}|"
+    r"\b(?:consolidat|combin)\w*\s+of\s+(?:each|every)\b",
+    re.I,
+)
+_STANDALONE_ISSUED = re.compile(r"\bissued\b", re.I)
+_UNISSUED = re.compile(r"\bunissued\b", re.I)
+# how far back the subject of "be subdivided" may start
+_SUBDIVIDED_SUBJECT_REACH = 150
 
 
-def _subdivides_back(sent: str) -> bool:
-    """Does ``sent`` subdivide ISSUED shares into a number beside a consolidation (``_SUBDIVIDED_INTO``)?"""
-    if not _CONSOLIDATING.search(sent):
-        return False
+def _subdivides_issued(sent: str) -> bool:
+    """Does ``sent`` subdivide shares a holder HOLDS into a number (``_SUBDIVIDED_INTO``)? A subdivision of only the
+    AUTHORIZED BUT UNISSUED shares changes no holding ("each of the authorized but unissued Consolidated Shares ...
+    be subdivided ... into 4,800 shares", 0001213900-26-106384; "the subdivision of each authorized but unissued
+    Consolidated Share into 4,800 shares", 0001213900-26-116863): "unissued" must modify the subdivided shares
+    themselves (inside "subdivision of ... into", or in the subject of "subdivided" with no ", and" or ";" between),
+    and no share in that phrase may be plain "issued". In doubt, it subdivides issued shares."""
     for m in _SUBDIVIDED_INTO.finditer(sent):
-        if not _UNISSUED_ONLY.search(sent[max(0, m.start() - 120) : m.end()]):
-            return True
+        phrase = m.group(0)
+        if not phrase.lower().startswith("subdivision"):
+            subject = sent[max(0, m.start() - _SUBDIVIDED_SUBJECT_REACH) : m.start()]
+            cut = max(subject.rfind(";"), subject.lower().rfind(", and"))
+            phrase = subject[cut + 1 :] + phrase
+        if _UNISSUED.search(phrase) and not _STANDALONE_ISSUED.search(phrase):
+            continue
+        return True
     return False
+
+
+def _paired_sentences(d: "_Doc") -> set[tuple[int, int]]:
+    """The sentences of ``d`` whose ratios are read with a subdivision (``CONSOLIDATED_AND_SUBDIVIDED``): a share
+    consolidation and a subdivision of issued shares in the same sentence, or in two sentences side by side.
+    """
+    sents = [d.match[s:e] for s, e in d.spans]
+    cons = [_SHARE_CONSOLIDATION.search(x) is not None for x in sents]
+    sub = [_SUBDIVIDED_INTO.search(x) is not None and _subdivides_issued(x) for x in sents]
+    out: set[tuple[int, int]] = set()
+    for i, span in enumerate(d.spans):
+        nxt = i + 1 < len(sents) and sub[i + 1]
+        prev = i > 0 and cons[i - 1]
+        if (cons[i] and (sub[i] or nxt)) or (sub[i] and prev):
+            out.add(span)
+    return out
 
 
 _COMBINE_VERB = re.compile(r"combin|consolidat|reclassif|convert|chang|exchang|become", re.I)
@@ -600,7 +633,9 @@ _LEGAL_CUE = re.compile(
 # governs the date through "held" / "convened": "the Company's Annual General Meeting ("AGM") held at 10 A.M. on
 # October 23, 2024, Beijing time (10 P.M., October 22, 2024, U.S. Eastern time)" (Nano Labs' 6-K/A of 2024-11-04;
 # both dates are the meeting's). Never a time after any other verb: "Following the meeting, the change becomes
-# operative at 12:01 a.m. on March 3, 2025" keeps March 3 (2026-12-05; PR #767's broader form dropped it).
+# operative at 12:01 a.m. on March 3, 2025" keeps March 3 (2026-12-05; PR #767's broader form dropped it). Any words
+# may sit between "held" and the time, as between "meeting" and "held" (round 3): "held virtually at 10:00 a.m. on",
+# "held at the Company's offices at 10:00 a.m. on".
 _MEETING_FILL = r"(?:(?!\b(?:effect\w*|trad\w*|split\w*|consolidat\w*)\b)[^.;])"
 _CLOCK = r"\d{1,2}(?::\d\d)?\s*[ap]\.m\."
 _MEETING_DATE = (
@@ -615,7 +650,7 @@ _ZONE = (
 )
 _MEETING_BEFORE = re.compile(
     rf"\b(?:meeting|EGM|AGM)\b{_MEETING_FILL}{{0,80}}?\b(?:held\s+|convened\s+)?on\s+(?:the\s+)?$|"
-    rf"\b(?:meeting|EGM|AGM)\b{_MEETING_FILL}{{0,60}}?\b(?:held|convened)\s+(?:at\s+)?{_CLOCK}{_ZONE}\s*"
+    rf"\b(?:meeting|EGM|AGM)\b{_MEETING_FILL}{{0,60}}?\b(?:held|convened)\b{_MEETING_FILL}{{0,60}}?{_CLOCK}{_ZONE}\s*"
     rf"(?:,?\s+on\s+(?:the\s+)?"
     rf"|,?\s+on\s+{_MEETING_DATE},?\s+(?:[A-Za-z.]+\s+){{0,4}}?time\s*\(\s*{_CLOCK},?\s*(?:on\s+)?)$",
     re.I,
@@ -1372,6 +1407,7 @@ def _plausible(v: Decimal | None, *, no_year: bool) -> bool:
 def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
     out: list[_Mention] = []
     for di, d in enumerate(docs):
+        paired_spans = _paired_sentences(d)
         for s, e in d.spans:
             sent = d.match[s:e]
             about = _SPLIT_CUE.search(sent) is not None
@@ -1463,7 +1499,7 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                     found.append((m.start(), m.end(), a, b, "undirected", m.group(0)))
                 else:
                     found.append((m.start(), m.end(), o[0], o[1], "explicit", m.group(0)))
-            paired = _subdivides_back(sent)
+            paired = (s, e) in paired_spans
             for start, _end, old, new, kind, raw in sorted(found, key=lambda f: f[0]):
                 if old is None or new is None or old == new:
                     continue  # unreadable, or "one-for-one" (an exchange, not a split)
@@ -1543,71 +1579,24 @@ def _cued_dates(
 _Cued = tuple[date, int, tuple[int, int], int]
 
 
-# How far a trading verb (or session cue) may sit before the "next business day" phrase it takes as its object, and
-# how far an effectiveness cue may sit before the date it governs
-_NEXT_DAY_OBJECT_REACH = 120
-# … and never through a coordinated clause or another verb (2026-12-05, round 2): "... begin trading on a split-adjusted
-# basis and certificates will be mailed on the next business day" puts the MAILING on that day
-_NEXT_DAY_OTHER_CLAUSE = re.compile(
-    r"\b(?:and|or|but|while|whereas|which|who|that|then)\b|"
-    r"\b(?:mail|pa(?:y|id)|deliver|distribut|issu|settl|credit|sen[dt]|receiv|transfer|deposit|"
-    r"exchang|round|cash|certificat)\w*",
-    re.I,
-)
-_NEXT_DAY_LEGAL_REACH = 60
-
-
-def _next_day_is_the_session(sent: str, date_at: int, nxt: re.Match) -> bool:
-    """Does ``sent`` put the first session on the "next / following business day" (``nxt``) AFTER a date that an
-    effectiveness clause states? All of it must hold (2026-12-05; PR #767's first form fired on the phrase anywhere
-    after a trading word, so "... begin trading on October 5, 2026 ... and the exchange agent will mail statements
-    on the next business day" could lose a confirmed first session on a re-read):
-
-    - the phrase is the OBJECT of the trading verb: the nearest trading word or session cue before it sits after the
-      date, at most ``_NEXT_DAY_OBJECT_REACH`` characters back, with no date, comma or semicolon between
-      ("begin trading ... when markets open on the next business trading day", Nano Labs' 6-K of 2024-10-23);
-    - the date is the object of an EFFECTIVENESS cue (``_LEGAL_CUE``) that ends at most ``_NEXT_DAY_LEGAL_REACH``
-      characters before it with no trading word or session cue between ("will be effective at 5 P.M. on
-      October 29, 2024").
-
-    Anything else keeps the date where the sentence's cues put it, as before PR #767."""
-    if nxt.start() <= date_at:
-        return False
-    cues = [
-        *_TRADING_WORD.finditer(sent, date_at, nxt.start()),
-        *_SESSION_CUE.finditer(sent, date_at, nxt.start()),
-    ]
-    if not cues:
-        return False
-    verb = max(cues, key=lambda m: m.end())
-    gap = sent[verb.end() : nxt.start()]
-    if (
-        len(gap) > _NEXT_DAY_OBJECT_REACH
-        or re.search(r"[,;]", gap)
-        or _DATE.search(gap)
-        or _NEXT_DAY_OTHER_CLAUSE.search(gap)
-    ):
-        return False
-    lead = sent[max(0, date_at - _NEXT_DAY_LEGAL_REACH) : date_at]
-    legal = list(_LEGAL_CUE.finditer(lead))
-    if not legal:
-        return False
-    tail = lead[legal[-1].end() :]
-    return not (_TRADING_WORD.search(tail) or _SESSION_CUE.search(tail) or _DATE.search(tail))
-
-
 def _next_day_to_legal(
     docs: list[_Doc], legal: list[_Cued], trading: list[_Cued]
 ) -> tuple[list[_Cued], list[_Cued]]:
-    """Move a trading sentence's date to the legal ones when the sentence puts the first session on the "next" or
-    "following" business / trading day AFTER it (``_NEXT_DAY``, ``_next_day_is_the_session``): the date it states
-    is the day before.
+    """Move a trading sentence's date to the LEGAL ones when the sentence carries a "next" or "following" business
+    / trading / market day phrase (``_NEXT_DAY``) after a statement of that date: the first session is then the
+    day after the date it states, or the sentence leaves it unclear. LEGAL is the fail-closed label (2026-12-05,
+    round 3): a date wrongly labeled trading can confirm a split one session early with no flag, a legal date
+    only waits for the tape or a person. The rule has no exception: rounds 1 to 3 narrowed it and each
+    narrowing opened a new hole ("(the "Exchange")" read as a payment verb), and no filing needed one.
+    "... will be effective at 5 P.M. on October 29, 2024 ... begin trading ... when markets open on the next
+    business trading day" (Nano Labs' 6-K of 2024-10-23) is the case.
     """
     keep = []
     for c in trading:
         s, e = c[2]
         sent = docs[c[1]].match[s:e]
-        if any(_next_day_is_the_session(sent, c[3] - s, n) for n in _NEXT_DAY.finditer(sent)):
+        firsts = [m.start() for m in _DATE.finditer(sent) if _parse_date(m) == c[0]]
+        if firsts and any(n.start() > firsts[0] for n in _NEXT_DAY.finditer(sent)):
             legal = [*legal, c]
         else:
             keep.append(c)
