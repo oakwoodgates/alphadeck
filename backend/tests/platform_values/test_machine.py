@@ -1332,33 +1332,15 @@ def _stored_no_basis(db, sid: UUID, by: str) -> None:
     db.commit()
 
 
-def test_the_machines_own_count_with_no_basis_is_restated_once_the_split_settles_it(db):
-    """Skipped as already on file, the machine's own no-basis row would keep the split applied to a post-split count
-    for good. Same count and date on another basis is another statement: written as a new version, counting from its
-    save (late, never early), as a steward's basis-only Fix would."""
-    sid = _company(db, "BASD")
-    _list_split(db, sid, ANNOUNCED, status="announced")
-    _stored_no_basis(db, sid, "auto")
-    before = _counts(db, sid)
-    result = ExtractionResult(facts=[_annual_post_split(NAMED)])
-    out = _record(db, sid, result, today=AFTER)["shares_outstanding"]
-    assert (out.applied, out.reason) == (True, "applied")
-    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"] + 1
-    old, new = _versions(db, sid)
-    assert old["count_basis_date"] is None
-    assert (new["count_basis_date"], new["filing_accepted"]) == (ANNOUNCED, None)
-    # idempotent: the restated version is on file, so a re-run writes nothing
-    again = _record(db, sid, result, today=AFTER)["shares_outstanding"]
-    assert (again.applied, again.reason) == (False, "already_on_file")
-    assert len(_versions(db, sid)) == 2
-
-
 @pytest.mark.parametrize(
-    "by", ["steward@example.test", "operator"], ids=["steward-approved", "carried"]
+    "by",
+    ["auto", "steward@example.test", "operator"],
+    ids=["machine", "steward-approved", "carried"],
 )
-def test_a_persons_count_with_no_basis_is_never_written_over_but_flagged_once(db, by):
-    """Never over a steward's or carried value (invariant #10): nothing is written to the fact table; a flagged
-    candidate (``count-basis-open``) asks the steward for a Fix, once (a re-run repeats nothing)."""
+def test_a_count_on_file_with_no_basis_is_never_written_again_but_flagged_once(db, by):
+    """The operator's rule: the machine re-saves nothing; a person fixes it. Whoever wrote the stored no-basis count,
+    the fact table is unchanged and one flagged candidate (``count-basis-open``) asks for the steward's Fix; a re-run
+    writes nothing."""
     sid = _company(db, "BASF")
     _list_split(db, sid, ANNOUNCED, status="announced")
     _stored_no_basis(db, sid, by)
@@ -1374,6 +1356,34 @@ def test_a_persons_count_with_no_basis_is_never_written_over_but_flagged_once(db
     assert (again.reason, again.written) == ("flagged", False)
     assert len(_candidates(db, sid, "shares_outstanding")) == 1
     assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
+
+
+def test_a_stewards_value_of_the_same_date_from_another_filing_stays_shown(db):
+    """The review's case: the machine's own no-basis count of this filing, and a steward's value of the same date
+    from ANOTHER filing, shown. The machine runs after the split: nothing is written, so the steward's value is
+    still the one shown."""
+    sid = _company(db, "BASG")
+    _list_split(db, sid, ANNOUNCED, status="announced")
+    _stored_no_basis(db, sid, "auto")
+    shown = ingest_shares_outstanding(
+        db,
+        sid,
+        shares=3_000_000.0,
+        source="ratified",
+        source_ref="https://www.sec.gov/Archives/edgar/data/7/0009-other.htm",
+        event_date=D2,
+        ratified_by="steward@example.test",
+        tenant_id=DATA_TENANT_ID,
+        count_basis_date=ANNOUNCED,
+    )
+    db.commit()
+    assert state.read_state(db, sid, "shares_outstanding", asof=AFTER).value["id"] == shown
+    db.rollback()
+    before = _counts(db, sid)
+    _record(db, sid, ExtractionResult(facts=[_annual_post_split(NAMED)]), today=AFTER)
+    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
+    assert state.read_state(db, sid, "shares_outstanding", asof=AFTER).value["id"] == shown
+    db.rollback()
 
 
 def test_a_stored_basis_is_never_restated_by_the_machine(db):
@@ -1398,3 +1408,4 @@ def test_a_stored_basis_is_never_restated_by_the_machine(db):
     ]
     assert (out.applied, out.reason) == (False, "already_on_file")
     assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
+    assert _candidates(db, sid, "shares_outstanding") == []  # already on file, nothing to say
