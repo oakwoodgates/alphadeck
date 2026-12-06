@@ -178,15 +178,18 @@ def test_googl_offers_its_inline_cover_sum_dated_by_the_cover():
 @pytest.mark.parametrize(
     "ticker, value, asof, printed",
     [
-        ("HOOD", 900_491_277, date(2026, 10, 21), ("793,425,151 and 107,066,126",)),
+        # HOOD and META: the broad equal guard leaves their classes undecided (they offered 900,491,277 and
+        # 2,556,241,253): no value, still dated by the cover and its passage cited
+        ("HOOD", None, date(2026, 10, 21), ("793,425,151 and 107,066,126",)),
         ("GEMI", 131_025_652, date(2026, 11, 6), ("55,898,868 and 75,126,784", "respectively")),
-        ("META", 2_556_241_253, date(2026, 10, 16), ("2,214,472,367", "341,768,886")),
+        ("META", None, date(2026, 10, 16), ("2,214,472,367", "341,768,886")),
         ("KNSA", 78_571_705, date(2026, 10, 23), ("78,571,705 ordinary shares", "16,057,618")),
     ],
 )
 def test_multi_class_cover_offers_the_inline_sum_dated_by_the_cover(ticker, value, asof, printed):
     sh = _shares(ticker)
-    assert (sh.tier, sh.value, sh.event_date, sh.flags) == (Tier.FLAG, value, asof, ["dual-class"])
+    flags = ["dual-class"] if value is not None else ["dual-class", "class-economics-unread"]
+    assert (sh.tier, sh.value, sh.event_date, sh.flags) == (Tier.FLAG, value, asof, flags)
     _assert_cover_passage(sh, ticker, *printed)
     assert f"as of {asof.isoformat()}" in sh.note
 

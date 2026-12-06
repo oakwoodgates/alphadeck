@@ -465,7 +465,8 @@ _EQUAL_HARMLESS_RE = re.compile(
 # than voting rights", VIK): exempt only when the exception, read to the sentence's end, names voting, no economic
 # word and no other negation or carve-out word. ", which carries ten votes," never ends it.
 _EXCEPTION_RE = re.compile(
-    r"\b(?:except(?:\s+(?:that|for|with\s+respect\s+to|as\s+to|in\s+respect\s+of))?|other\s+than)\b", re.I
+    r"\b(?:except(?:\s+(?:that|for|with\s+respect\s+to|as\s+to|in\s+respect\s+of))?|other\s+than)\b",
+    re.I,
 )
 _EXCEPTION_ECON_RE = re.compile(
     r"dividend|distribut|liquidat|econom|proceeds|earnings|conversion\s+ratio|redemption|redeem|trust|assets"
@@ -491,7 +492,8 @@ def _without_voting_exception(sent: str) -> str:
 
 def _equal_undecided(sent: str, q: re.Match[str]) -> bool:
     """An equal statement the guard does not let stand (``_EQUAL_BLOCK_RE``): any negation, exception or carve-out
-    word anywhere in its sentence, after the pinned harmless phrases and a voting-only exception are set aside."""
+    word anywhere in its sentence, after the pinned harmless phrases and a voting-only exception are set aside.
+    """
     rest = _without_voting_exception(_EQUAL_HARMLESS_RE.sub(" ", sent))
     return bool(_EQUAL_BLOCK_RE.search(rest))
 
@@ -1049,6 +1051,9 @@ def weigh(
         # outside earnings, ``only``, is not read from equality and stands)
         if i in weights and how.get(i) is None:
             how[i] = "unread"
+        if i not in zero:
+            # quoted whether or not another sentence weighed the class: the steward sees the sentence the guard held
+            # back (XNDU, FHI), never "no sentence ... was located"
             evid[i].extend(evs)
     out: list[ClassWeight] = []
     figure_wo_tokens = sum(cl[i].value * w for i, w in weights.items())

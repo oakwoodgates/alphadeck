@@ -344,8 +344,6 @@ def test_googl_cover_is_applied_when_its_eps_share_base_agrees():
     "ticker, value, asof",
     [
         ("GOOGL", 12_294_000_000, date(2026, 10, 21)),
-        ("META", 2_556_241_253, date(2026, 10, 16)),
-        ("HOOD", 900_491_277, date(2026, 10, 21)),
         ("COIN", 264_763_418, date(2026, 10, 22)),
         ("HIMS", 234_412_422, date(2026, 11, 6)),  # Class A + Class V
         ("CRWV", 556_125_724, date(2026, 10, 30)),  # the sum 0.51% under the base
@@ -391,11 +389,14 @@ def test_a_cover_within_the_tolerance_of_its_eps_base_is_auto(ticker, value, aso
             422_354_607,
             ["dual-class", "class-weighted", "eps-base-disagrees"],
         ),  # 5.5% above its per-class EPS facts; its classes at 1 only as converted one for one
-        (
-            "TEM",
-            182_401_637,
-            ["dual-class", "eps-base-unscaled"],
-        ),  # an EPS base tagged unscaled (181,311)
+        # the broad equal guard (AUTO before: META 2,556,241,253, HOOD 900,491,277). META's equal sentence runs on
+        # from a fair-value table heading ("The following tables summarize ..."); HOOD's says "differing only in
+        # voting rights". Either word leaves the classes undecided: no value, the steward's
+        ("META", None, ["dual-class", "class-economics-unread"]),
+        ("HOOD", None, ["dual-class", "class-economics-unread"]),
+        # an EPS base tagged unscaled (181,311); its "therefore, no allocation" sentence leaves the classes undecided
+        # under the broad equal guard (it offered 182,401,637 with eps-base-unscaled)
+        ("TEM", None, ["dual-class", "class-economics-unread"]),
         (
             "ZLAB",
             1_124_448_350,

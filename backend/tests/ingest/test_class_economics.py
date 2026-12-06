@@ -115,8 +115,10 @@ def _shares(t: str) -> ExtractedFact:
         ("SPIR", Tier.AUTO, 39_261_216, []),
         # a SPAC's per-class EPS facts list the shares twice (S7): counted once, the base agrees exactly
         ("FTRA", Tier.AUTO, 28_750_000, []),
-        # Class A and B "share equally"; the quarter's IPO moves the weighted average (S23): no class claimed outside
-        ("STDN", Tier.FLAG, 157_830_205, ["dual-class", "eps-base-disagrees"]),
+        # Class A and B "share equally", but each such sentence carries "Subject to the preferential rights", "after
+        # payment of all debts" or "does not change": the broad equal guard leaves both undecided (it offered the raw
+        # 157,830,205 as FLAG, eps-base-disagrees)
+        ("STDN", Tier.FLAG, None, ["dual-class", "class-economics-unread"]),
         # Class V outside earnings by the words, but Class A (114.9M) and Class V (115.7M) are each within 2% of the
         # 115.7M base: the base cannot confirm which class is in
         ("RSI", Tier.FLAG, 114_931_862, ["dual-class", "class-weight-unconfirmed"]),
@@ -124,9 +126,10 @@ def _shares(t: str) -> ExtractedFact:
         ("GTBIF", Tier.FLAG, 219_310_022, ["dual-class", "class-weighted"]),
         # Class B "convertible to Class A shares on a 100:1 basis" (the cover's own words)
         ("TRLV", Tier.FLAG, 192_813_955, ["dual-class", "class-weighted"]),
-        # Class A, B and C "are identical except with respect to certain voting, transfer and conversion rights": the
-        # two single-share classes count, the base is 2.13% away
-        ("CHTR", Tier.FLAG, 114_454_222, ["dual-class", "eps-base-disagrees"]),
+        # Class A, B and C "are identical except with respect to certain voting, transfer and conversion rights", but
+        # the document's run-on contents header ("Page No.") is in the same sentence: the broad equal guard leaves the
+        # classes undecided (it offered 114,454,222 as FLAG, eps-base-disagrees)
+        ("CHTR", Tier.FLAG, None, ["dual-class", "class-economics-unread"]),
         # class C special stock "not entitled to receive dividends or to participate in the distribution of the
         # Company's assets upon liquidation": x0, though it is exchangeable one for one (its 10,864 was counted)
         (
@@ -200,15 +203,24 @@ def test_ftra_counts_the_spac_per_class_eps_once():
     assert "The per-class facts list the same shares twice" in sh.note
 
 
-def test_tem_eps_base_tagged_without_its_scale_is_named_not_read_as_a_class_outside():
-    """S8: TEM's EPS share base is tagged 181,311 (thousands, no ``scale``). The weighted count 182,401,637 is not a
-    sliver of it: the factor is named, never applied (one reading, not two)."""
+def test_tem_is_undecided_by_its_no_allocation_sentence_and_its_unscaled_base_is_never_a_class_outside():
+    """S8: TEM's EPS share base is tagged 181,311 (thousands, no ``scale``), never read as a class outside earnings.
+    The broad equal guard: "share equally in distributed and undistributed earnings; therefore, no allocation to
+    participating securities" carries "no", so the classes are undecided and no value is offered (it was FLAG
+    182,401,637 with ``eps-base-unscaled``). The raw sum over 1,000 is still named as a hint."""
     from tests.ingest.test_extract_auto_cases import _shares as auto_shares
 
     sh = auto_shares("TEM")
-    assert (sh.tier, sh.flags) == (Tier.FLAG, ["dual-class", "eps-base-unscaled"])
-    assert "is the weighted count over 1,000" in sh.note
-    assert "x1,000 = 181,311,000" in sh.note
+    assert (sh.tier, sh.value, sh.flags) == (
+        Tier.FLAG,
+        None,
+        ["dual-class", "class-economics-unread"],
+    )
+    assert "class-outside-eps" not in sh.flags
+    assert (
+        "the EPS share base 181,311 is the raw sum of the classes, 182,401,637, over 1,000"
+        in sh.note
+    )
 
 
 def test_another_entitys_class_never_decides_the_registrants():
@@ -243,7 +255,16 @@ def test_a_one_share_class_whose_terms_are_stated_is_never_a_token():
         in sh.note
     )
     assert "on an as-converted basis" in sh.note
-    assert "Common Class A 90,045,099 x1" in sh.note
+    # the broad equal guard: its equal sentence says "distributions upon liquidation", so Class A is undecided too
+    # (it read "Common Class A 90,045,099 x1"); the sentence is quoted
+    assert (
+        "Common Class A 90,045,099: its terms are stated without a weight that can be read"
+        in sh.note
+    )
+    assert any(
+        p.kind == "class-economics" and "distributions upon liquidation" in p.excerpt
+        for p in sh.located_passages
+    )
 
 
 # --- the wording review (2026-12-05) -------------------------------------------------------------------------------
@@ -472,18 +493,29 @@ def test_a_series_of_preferred_stock_is_never_the_cover_class():
     ]
 
 
-def test_equal_rights_to_dividends_and_distributions_is_equal():
-    """FHI's 10-K."""
+def test_equal_rights_to_dividends_and_distributions_when_declared_is_undecided():
+    """FHI's 10-K (0001056288-26-000007): "when declared" is a carve-out word, so the broad guard leaves the classes
+    undecided (it read equal); the same sentence without it still reads equal."""
     s = (
         "The Class A common stock and Class B common stock of Federated Hermes have equal rights to dividends and "
         "distributions, when declared, whether in cash or stock."
     )
-    assert [(c.weight, c.how) for c in _w(s, A, BIG_B).classes] == [(1.0, "equal"), (1.0, "equal")]
+    assert [(c.weight, c.how) for c in _w(s, A, BIG_B).classes] == [
+        (None, "unread"),
+        (None, "unread"),
+    ]
+    plain = s.replace(", when declared,", ",")
+    assert [(c.weight, c.how) for c in _w(plain, A, BIG_B).classes] == [
+        (1.0, "equal"),
+        (1.0, "equal"),
+    ]
 
 
-def test_identical_except_as_described_below_is_read_only_with_a_voting_exception():
+def test_identical_except_as_described_below_is_never_read_equal():
     """BCCQ's sentence defers its exceptions and the ones it names include economic ones (redemption rights): not read.
-    One whose only named exception is voting reads equal, as it did before (pinned)."""
+    The broad guard: one whose only named exception is voting is undecided too, for its "except as described below"
+    (it read equal), and so is "Except as otherwise required by law" (no whole-phrase exemption for it).
+    """
     bccq = (
         "The founder shares are designated as Class B ordinary shares and, except as described below, are identical "
         "to the Class A ordinary shares included in the Units being sold in the Initial Public Offering, and holders "
@@ -502,13 +534,20 @@ def test_identical_except_as_described_below_is_read_only_with_a_voting_exceptio
         "The Class B ordinary shares, except as described below, are identical to the Class A ordinary shares, "
         "except with respect to voting."
     )
-    assert [c.how for c in _w(voting, A, BIG_B).classes] == ["equal", "equal"]
-    # legal boilerplate is not a deferred exception
+    assert [c.how for c in _w(voting, A, BIG_B).classes] == ["unread", "unread"]
+    # without the deferral, the voting-only exception stands
+    assert [
+        c.how for c in _w(voting.replace(", except as described below,", ""), A, BIG_B).classes
+    ] == [
+        "equal",
+        "equal",
+    ]
+    # legal boilerplate carries "except": undecided
     law = (
         "Except as otherwise required by law, the Class A common stock and Class B common stock share equally in "
         "dividends and liquidation."
     )
-    assert [c.how for c in _w(law, A, BIG_B).classes] == ["equal", "equal"]
+    assert [c.how for c in _w(law, A, BIG_B).classes] == ["unread", "unread"]
 
 
 def test_a_weight_resting_only_on_a_one_for_one_conversion_is_class_weighted_never_auto():
@@ -559,18 +598,21 @@ def _annual(t: str, form: str = "20-F", notes: bool = False, report: date = date
         # paid ... against each Ordinary Share" (it was the first class alone). Its 6-K count is W3's.
         # W3: its cover prints no date beside the counts and no statement agrees here, so "count-undated"
         ("LAES", 199_024_129, ["class-weighted", "cover-unconfirmed", "count-undated"]),
-        # GRFS: Class A + Class B ("share pari passu"); the cover's issued count. This text fixture has no inline XBRL,
-        # so no statement confirms it (W2: the full document's statements give 680,575,312, test_cover_statements)
-        ("GRFS", 687_554_908, ["cover-unconfirmed", "count-undated"]),  # W3: undated, as LAES
-        # XNDU: Class A multiple + Class B subordinate voting shares "have the same rights and privileges except" votes
-        ("XNDU", 298_511_364, ["cover-unconfirmed"]),
+        # GRFS: Class A + Class B ("share pari passu"), but its liquidation sentence opens "Upon our winding-up" and
+        # runs "after the payment of our debts": the broad equal guard leaves both undecided (it offered 687,554,908)
+        ("GRFS", None, ["class-economics-unread", "cover-unconfirmed"]),
+        # XNDU: Class A multiple + Class B subordinate voting shares "have the same rights and privileges except" votes,
+        # but the cut runs on from the cover's "Yes ☐ No ☒" and its rank sentence carries "without": undecided (it
+        # offered 298,511,364)
+        ("XNDU", None, ["class-economics-unread", "cover-unconfirmed"]),
         # SGBAF: 371,457,600 A + 185,728,800 B x 0.4
         ("SGBAF", 445_749_120, ["class-weighted", "cover-unconfirmed"]),
         # SRAD: ten B convert into one A (weighted 311,757,364.1); the cover says it is "inclusive of ... treasury",
         # so no value is offered (W2)
         ("SRAD", None, ["class-weighted", "cover-unconfirmed", "cover-includes-nonoutstanding"]),
-        # TIGR: each Class B "is convertible into one Class A ordinary share"
-        ("TIGR", 2_845_490_043, ["cover-unconfirmed"]),
+        # TIGR: each Class B "is convertible into one Class A ordinary share", "subject to certain conditions", while
+        # Class A "are not convertible": the broad equal guard leaves both undecided (it offered 2,845,490,043)
+        ("TIGR", None, ["class-economics-unread", "cover-unconfirmed"]),
     ],
 )
 def test_the_annual_cover_weighs_its_printed_classes(ticker, value, extra):
@@ -603,15 +645,24 @@ def test_srad_is_still_weighed_though_its_cover_offers_no_value():
     ],
 )
 def test_a_printed_total_is_never_added_to_its_own_parts(ticker, total, parts):
-    """A printed count equal, exactly, to the sum of the others is their total: the parts are weighed (here each at
-    1, by the filing's words), the total kept beside them as a check."""
+    """A printed count equal, exactly, to the sum of the others is their total: the parts are weighed, the total kept
+    beside them as a check. The broad equal guard: each cut's equal sentence shares its window with "are not
+    convertible" or "except for voting and conversion rights" and a sentence naming dividends, so the parts are
+    undecided and no value is offered (each offered its total before); the raw sum is still the total, not double.
+    """
     f = _annual(ticker)
-    assert f.value == total
+    assert f.value is None
     # W2: these text cuts carry no inline XBRL, so no statement confirms the cover
-    assert f.flags == ["annual-cover", "stale-cover", "multi-value-cover", "cover-unconfirmed"]
-    assert (
-        parts in f.note and f"their total, ordinary shares {total:,.0f}, not added again" in f.note
-    )
+    assert f.flags == [
+        "annual-cover",
+        "stale-cover",
+        "multi-value-cover",
+        "class-economics-unread",
+        "cover-unconfirmed",
+    ]
+    assert parts in f.note
+    assert f"raw sum of the classes {total:,.0f}, not offered" in f.note
+    assert f"their total, ordinary shares {total:,.0f}, not added again" in f.note
 
 
 def test_glas_reads_its_class_terms_from_the_40f_financial_statements():
@@ -717,19 +768,21 @@ def test_a_10q_that_states_its_class_terms_reads_no_10k():
     assert "newest annual report" not in sh.note
 
 
-def test_fhi_reads_equal_rights_to_dividends_and_distributions_from_its_10k():
+def test_fhi_quotes_its_10ks_equal_sentence_but_leaves_the_classes_undecided():
     """FHI's 10-Q states no class's economics; its 10-K says "The Class A common stock and Class B common stock of
-    Federated Hermes have equal rights to dividends and distributions": both at 1, cited at the 10-K. The base
-    (70,996,000) is 4.13% below: not applied."""
+    Federated Hermes have equal rights to dividends and distributions, when declared": "when" is a carve-out word, so
+    the broad equal guard leaves both undecided and no value is offered (it was FLAG 73,930,682, eps-base-disagrees).
+    The sentence the guard held back is still quoted, cited at the 10-K."""
     sh, read = _live("FHI", 1056288, FHI_Q, FHI_K, "FHI-10k-classes.htm", cf=_NO_CF)
     assert (sh.tier, sh.value, sh.flags) == (
         Tier.FLAG,
-        73_930_682,
-        ["dual-class", "eps-base-disagrees"],
+        None,
+        ["dual-class", "class-economics-unread"],
     )
     assert read == [f"forms/{FHI_Q[1]}/{FHI_Q[2]}", f"forms/{FHI_K[1]}/{FHI_K[2]}"]
-    assert "have equal rights to dividends and distributions" in sh.note
+    assert "have equal rights to dividends and distributions, when declared" in sh.note
     assert "newest annual report (10-K 0001056288-26-000007)" in sh.note
+    assert any(p.kind == "class-economics" for p in sh.located_passages)
 
 
 def test_aggregate_holding_conversion_is_not_read_as_a_per_share_ratio():
@@ -960,13 +1013,9 @@ def test_a_negated_or_carved_out_equal_sentence_leaves_the_classes_undecided(sen
         "identical, other than voting rights.",
         "Class A common stock and Class B common stock have the same rights except for voting and conversion "
         "rights.",
-        # the charter's protective provision (TEM's liquidation sentence) is not a carve-out
-        "Upon liquidation, holders of Class A common stock and Class B common stock will share equally in all "
-        "assets, unless a different treatment is approved by the affirmative vote of the holders of a majority of "
-        "the outstanding shares of such affected class.",
     ],
 )
-def test_a_voting_only_exception_or_a_class_vote_proviso_keeps_the_classes_equal(sentence):
+def test_a_voting_only_exception_keeps_the_classes_equal(sentence):
     assert [c.how for c in _w(sentence, A, BIG_B).classes] == ["equal", "equal"]
 
 
@@ -1020,11 +1069,14 @@ def test_an_exception_or_negation_split_by_commas_still_leaves_the_classes_undec
         "votes per share unless the sunset provision applies.",
     ],
 )
-def test_an_unrelated_negation_or_carve_out_word_keeps_the_classes_equal(sentence):
-    """The guard's over-breadth (fail-closed, but a real equal pair went unread): a negation counts only when it governs
-    the equal phrase, and a carve-out only in a clause that is not solely about conversion or voting.
-    """
-    assert [c.how for c in _w(sentence, A, BIG_B).classes] == ["equal", "equal"]
+def test_a_negation_or_carve_out_word_anywhere_in_the_sentence_leaves_the_classes_undecided(
+    sentence,
+):
+    """The broad equal guard (operator decision, PR #769 review round 3): a negation or carve-out word anywhere in the
+    sentence leaves the classes undecided, even where it governs something else (each read equal before). Over-breadth
+    costs the steward an entry; narrowing reopened a fail-open hole three times."""
+    w = _w(sentence, A, BIG_B)
+    assert [c.how for c in w.classes] == ["unread", "unread"] and w.figure is None
 
 
 @pytest.mark.parametrize(
@@ -1089,3 +1141,93 @@ def test_a_table_headings_except_never_reaches_the_equal_sentence():
     )
     c = ce.ShareClass("Class C", 2_000_000, letter="C")
     assert [x.how for x in _w(text, A, BIG_B, c).classes] == ["equal", "equal", "equal"]
+
+
+# --- the broad equal guard (PR #769 review round 3) ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # the reviewer's fail-open sentences (CONTRACT, direct inputs: no real instance found in the dev cache)
+        "Class A common stock and Class B common stock does not currently share equally in dividends.",
+        "Class A common stock and Class B common stock do not carry equal rights to dividends and are otherwise "
+        "identical.",
+        "Class A common stock and Class B common stock are identical, except that Class B common stock, which carries "
+        "ten votes, receives no dividends.",
+        "Class A common stock and Class B common stock share equally in dividends; Class B common stock is "
+        "convertible until the Sunset Date, when it receives no dividends.",
+        # a paraphrase of TEM's proviso: "Upon liquidation," is not TEM's whole phrase
+        "Upon liquidation, holders of Class A common stock and Class B common stock will share equally in all "
+        "assets, unless a different treatment is approved by the affirmative vote of the holders of a majority of "
+        "the outstanding shares of such affected class.",
+    ],
+)
+def test_the_reviewers_fail_open_sentences_leave_the_classes_undecided(sentence):
+    w = _w(sentence, A, BIG_B)
+    assert [c.how for c in w.classes] == ["unread", "unread"] and w.figure is None
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Class B common stock does not currently share equally with Class A common stock in dividends.",
+        "Holders of Class A common stock and Class B common stock do not carry equal rights to dividends.",
+    ],
+)
+def test_a_negation_before_the_equal_phrase_leaves_the_classes_undecided(sentence):
+    w = _w(sentence, A, BIG_B)
+    assert [c.how for c in w.classes] == ["unread", "unread"] and w.figure is None
+
+
+def test_a_voting_exception_whose_tail_names_an_economic_word_is_never_exempt():
+    """ ", which carries ten votes," inside an exception does not end it: the tail names dividends, so the exception is
+    not voting-only and the classes stay undecided; the same exception about votes alone stays equal.
+    """
+    econ = (
+        "Class A common stock and Class B common stock have the same rights, except that Class B common stock, which "
+        "carries ten votes, is paid half the dividends."
+    )
+    assert [c.how for c in _w(econ, A, BIG_B).classes] == ["unread", "unread"]
+    votes = (
+        "Class A common stock and Class B common stock have the same rights, except that Class B common stock, which "
+        "carries ten votes, votes separately on its own matters."
+    )
+    assert [c.how for c in _w(votes, A, BIG_B).classes] == ["equal", "equal"]
+
+
+def test_tems_real_liquidation_sentence_is_the_only_proviso_exempt():
+    """TEM's 10-Q, verbatim (tests/fixtures/sec_extractor/inline/TEM-10q.htm): three of the four whole-phrase
+    exemptions are its own ("upon any liquidation, dissolution, or winding-up,", "remaining after the payment of any
+    liabilities", the class-vote proviso). With them the sentence reads equal; one word changed in any of them and it
+    does not."""
+    tem = (
+        "Upon any liquidation, dissolution, or winding-up, the holders of Class A common stock and Class B common "
+        "stock will be entitled to share equally, identically, and ratably in all assets remaining after the payment "
+        "of any liabilities, liquidation preferences, and accrued or declared but unpaid dividends, if any, with "
+        "respect to any outstanding preferred stock, unless a different treatment is approved by the affirmative vote "
+        "of the holders of a majority of the outstanding shares of such affected class, voting separately as a class."
+    )
+    assert [c.how for c in _w(tem, A, BIG_B).classes] == ["equal", "equal"]
+    for old, new in [
+        ("Upon any liquidation, dissolution, or winding-up,", "Upon liquidation,"),
+        (
+            "remaining after the payment of any liabilities",
+            "remaining after payment of liabilities",
+        ),
+        ("unless a different treatment is approved", "unless a different treatment is chosen"),
+    ]:
+        assert [c.how for c in _w(tem.replace(old, new), A, BIG_B).classes] == [
+            "unread",
+            "unread",
+        ], old
+
+
+def test_an_undecided_equal_sentence_is_quoted_for_the_steward():
+    """A class the guard leaves undecided keeps the sentence it held back as evidence (it was dropped when no other
+    sentence weighed the class, and the note said no sentence was located: XNDU)."""
+    f = _annual("XNDU")
+    assert f.value is None
+    assert "no sentence stating its share of earnings" not in f.note
+    assert "have the same rights and privileges except" in f.note
+    assert any(p.kind == "class-economics" for p in f.located_passages)
