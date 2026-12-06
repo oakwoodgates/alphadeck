@@ -1314,13 +1314,9 @@ def test_a_held_count_is_written_with_the_listed_basis_once_its_split_is_in_forc
     assert row["count_basis_date"] == ANNOUNCED
 
 
-def test_a_stored_count_with_no_basis_is_restated_once_the_split_settles_it(db):
-    """The row an Approve of a held count stored before round 3 (a direct-input contract: the same filing, count and
-    date, no basis). Skipped as already on file, it would keep the split applied to a post-split count for good.
-    Same count and date with another basis is another statement: written as a new version, counting from its save
-    (late, never early), exactly as a steward's basis-only Fix would."""
-    sid = _company(db, "BASD")
-    _list_split(db, sid, ANNOUNCED, status="announced")
+def _stored_no_basis(db, sid: UUID, by: str) -> None:
+    """The filing's count on file with no basis, as a write before round 3 left it (a direct-input contract: the
+    same filing, count and date)."""
     ingest_shares_outstanding(
         db,
         sid,
@@ -1328,27 +1324,56 @@ def test_a_stored_count_with_no_basis_is_restated_once_the_split_settles_it(db):
         source="annual-cover",
         source_ref=Q2_REF,
         event_date=D2,
-        ratified_by="steward@example.test",
+        ratified_by=by,
         tenant_id=DATA_TENANT_ID,
         filing_accession="0000000007-26-000002",
         filing_accepted=datetime(2026, 11, 25, 15, 0, tzinfo=timezone.utc),
     )
     db.commit()
+
+
+def test_the_machines_own_count_with_no_basis_is_restated_once_the_split_settles_it(db):
+    """Skipped as already on file, the machine's own no-basis row would keep the split applied to a post-split count
+    for good. Same count and date on another basis is another statement: written as a new version, counting from its
+    save (late, never early), as a steward's basis-only Fix would."""
+    sid = _company(db, "BASD")
+    _list_split(db, sid, ANNOUNCED, status="announced")
+    _stored_no_basis(db, sid, "auto")
     before = _counts(db, sid)
-    out = _record(db, sid, ExtractionResult(facts=[_annual_post_split(NAMED)]), today=AFTER)[
-        "shares_outstanding"
-    ]
+    result = ExtractionResult(facts=[_annual_post_split(NAMED)])
+    out = _record(db, sid, result, today=AFTER)["shares_outstanding"]
     assert (out.applied, out.reason) == (True, "applied")
     assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"] + 1
     old, new = _versions(db, sid)
     assert old["count_basis_date"] is None
     assert (new["count_basis_date"], new["filing_accepted"]) == (ANNOUNCED, None)
     # idempotent: the restated version is on file, so a re-run writes nothing
-    again = _record(db, sid, ExtractionResult(facts=[_annual_post_split(NAMED)]), today=AFTER)[
-        "shares_outstanding"
-    ]
+    again = _record(db, sid, result, today=AFTER)["shares_outstanding"]
     assert (again.applied, again.reason) == (False, "already_on_file")
     assert len(_versions(db, sid)) == 2
+
+
+@pytest.mark.parametrize(
+    "by", ["steward@example.test", "operator"], ids=["steward-approved", "carried"]
+)
+def test_a_persons_count_with_no_basis_is_never_written_over_but_flagged_once(db, by):
+    """Never over a steward's or carried value (invariant #10): nothing is written to the fact table; a flagged
+    candidate (``count-basis-open``) asks the steward for a Fix, once (a re-run repeats nothing)."""
+    sid = _company(db, "BASF")
+    _list_split(db, sid, ANNOUNCED, status="announced")
+    _stored_no_basis(db, sid, by)
+    before = _counts(db, sid)
+    result = ExtractionResult(facts=[_annual_post_split(NAMED)])
+    out = _record(db, sid, result, today=AFTER)["shares_outstanding"]
+    assert (out.applied, out.reason, out.written) == (False, "flagged", True)
+    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
+    (cand,) = _candidates(db, sid, "shares_outstanding")
+    assert "count-basis-open" in cand["flags"]
+    assert "no share basis" in cand["note"] and "Fix" in cand["note"]
+    again = _record(db, sid, result, today=AFTER)["shares_outstanding"]
+    assert (again.reason, again.written) == ("flagged", False)
+    assert len(_candidates(db, sid, "shares_outstanding")) == 1
+    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
 
 
 def test_a_stored_basis_is_never_restated_by_the_machine(db):

@@ -376,10 +376,10 @@ def share_versions_of_filing(
     conn: psycopg.Connection, security_id: UUID, source_ref: str
 ) -> list[dict[str, Any]]:
     """Every stored share-count version citing ``source_ref`` (set-aside ones included, each marked ``set_aside``),
-    with its count, date and basis: the machine's basis re-statement test (``platform_values.machine``). One query.
+    with its count, date, basis and writer: the machine's basis re-statement test (``platform_values.machine``). One query.
     """
     query = sql.SQL(
-        "SELECT shares, valid_from, count_basis_date, id IN ({aside}) AS set_aside "
+        "SELECT shares, valid_from, count_basis_date, ratified_by, id IN ({aside}) AS set_aside "
         "FROM fact_shares_outstanding WHERE tenant_id = %s AND security_id = %s AND source_ref = %s"
     ).format(aside=sql.SQL(active_ids_sql("fact_shares_outstanding")))
     return _all(conn, query, (DATA_TENANT_ID, security_id, source_ref))

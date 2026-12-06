@@ -71,6 +71,7 @@ from domain.platform_values import (
     FactType,
     annual_shares_auto_eligible,
     machine_action,
+    ratifier_kind,
 )
 from domain.scopes import DATA_TENANT_ID
 from domain.splits import ListedSplit
@@ -470,7 +471,9 @@ def _decide_and_write(
     queue (pinned); one it skips (already on file, older than shown, after today) raises nothing new.
 
     A BASIS RE-STATEMENT (``_restates_basis``): a settled reading that states the basis of this filing's count and
-    date, on file with none, is applied as a new version counting from its save, not skipped as already on file.
+    date, on file with none, is applied as a new version counting from its save, not skipped as already on file,
+    when every stored version was the machine's own; over a steward's or carried value it writes nothing and raises
+    a flagged candidate (``count-basis-open``) for the steward's Fix.
     """
     if p.fact_type == "shares_outstanding" and p.fact is not None:
         p = settle(p, basis.live_splits(conn, security_id), today)
@@ -485,7 +488,13 @@ def _decide_and_write(
     assert f is not None
     st = read_state(conn, security_id, ft, asof=today)  # what the meters show NOW, under the lock
     refs = repo.stored_source_refs(conn, security_id, ft)
-    restate = p.held is None and _restates_basis(conn, security_id, f, refs)
+    whose = _restates_basis(conn, security_id, f, refs) if p.held is None else None
+    if whose == "person":
+        # never over a steward's or carried value (invariant #10): the steward settles it with a Fix
+        cols = _candidate_columns(_hold(p, f, basis.COUNT_BASIS_OPEN, _restate_sentence(f)), "flag")
+        cid, written = _record_candidate(conn, security_id, ft, cols)
+        return MachineOutcome(ft, False, "flagged", candidate_id=cid, written=written)
+    restate = whose == "machine"
     decision = machine_action(
         source_ref=f.source_ref,
         source=f.source,
@@ -516,29 +525,47 @@ def _decide_and_write(
     return MachineOutcome(ft, False, decision.reason)  # type: ignore[arg-type] — a skip reason
 
 
+def _restate_sentence(f: ExtractedFact) -> str:
+    assert f.count_basis_date is not None
+    return (
+        f" This filing's count on {f.event_date.isoformat()} is on file with no share basis, set by a person, and a "
+        f"split listed on {f.count_basis_date.isoformat()} has since taken effect: the filing states the count on "
+        "that split's basis, so the stored count may have the split applied twice. The machine never writes over a "
+        "person's value: the steward settles the basis with a Fix."
+    )
+
+
 def _restates_basis(
     conn: psycopg.Connection, security_id: UUID, f: ExtractedFact, refs: set[str]
-) -> bool:
-    """Does this settled reading state the share basis of a count already on file that states none? True only when
-    the reading carries a basis and every stored version of its filing is active (an undone version is never
-    re-applied), carries NO basis (a stated basis, the steward's or the machine's, is never overridden), and one is
-    this count on this date. Then the filing is not "already on file": the same count and date on another basis is
-    another statement (a held count the steward approved before its split took effect, the split now applied to a
-    post-split count). Share counts only."""
+) -> Literal["machine", "person"] | None:
+    """Does this settled reading state the share basis of a count already on file that states none? Only when the
+    reading carries a basis and every stored version of its filing is active (an undone version is never
+    re-applied), carries NO basis (a stated basis is never overridden), and one is this count on this date: the same
+    count and date on another basis is another statement (a held count approved before its split took effect, the
+    split now applied to a post-split count).
+
+    ``"machine"`` when every version was the machine's own (``ratifier_kind``): the filing is not "already on file",
+    and the re-statement is written. ``"person"`` when any is a steward's or carried value: never written over
+    (invariant #10, the rule ``annual_cover_replaces`` keeps too); a flagged candidate goes to the steward instead.
+    None otherwise. Share counts only."""
     if (
         f.fact_type != "shares_outstanding"
         or f.count_basis_date is None
         or f.source_ref not in refs
     ):
-        return False
+        return None
     rows = repo.share_versions_of_filing(conn, security_id, f.source_ref)
-    return (
-        bool(rows)
+    if not (
+        rows
         and all(not r["set_aside"] and r["count_basis_date"] is None for r in rows)
         and any(
             float(r["shares"]) == float(f.value) and r["valid_from"] == f.event_date for r in rows
         )
-    )
+    ):
+        return None
+    if all(ratifier_kind(r["ratified_by"]) == "machine" for r in rows):
+        return "machine"
+    return "person"
 
 
 def record_extraction(
