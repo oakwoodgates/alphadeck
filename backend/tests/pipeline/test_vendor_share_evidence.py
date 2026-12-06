@@ -10,11 +10,13 @@ opens its own connection (the real ``connect``), so every seed is committed firs
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
 from db.session import connect
+from domain.splits import ListedSplit
 from ingest.massive_reference import MassiveReferenceError, ShareOverview
 from pipeline import daily
 from pipeline import vendor_share_evidence as vse
@@ -87,6 +89,14 @@ def world(db, pinned_today, dials):
     db.commit()
     vendor = _Vendor({t: _answer(t, measured="OVID") for t in QUEUE})
     return ids, vendor, pinned_today
+
+
+@pytest.fixture(autouse=True)
+def failed_reads(monkeypatch, tmp_path):
+    """The failed-reads memory the unit shares with the sweep, in tmp for every test here."""
+    path = tmp_path / "memory" / "failed_reads.json"
+    monkeypatch.setattr(vse.sweep, "FAILED_READS_PATH", path)
+    return path
 
 
 def _run(vendor, today, **kw) -> vse.ShareEvidenceRun:
@@ -252,28 +262,129 @@ def test_a_cap_of_zero_is_off(db, world, dials):
 # --- failures: one failed read stops the night; nothing raises ---------------------------------------------------
 
 
-def test_one_failed_read_stops_the_nights_reads_and_keeps_what_was_read(db, world):
+def _boom() -> MassiveReferenceError:
+    return MassiveReferenceError("Massive.com ticker overview: HTTP 500 for <url>")
+
+
+def test_a_failed_read_is_its_companys_alone_and_the_nights_reads_go_on(db, world):
     ids, vendor, today = world
-    vendor.answers["QC"] = MassiveReferenceError("Massive.com ticker overview: HTTP 500 for <url>")
+    vendor.answers["QC"] = _boom()
     run = _run(vendor, today)
-    assert vendor.symbols == ["QA", "QB", "QC"]  # QD and QE were never asked
-    assert (run.status, run.read, run.stored, run.deferred) == (vse.STATUS_ON, ("QA", "QB"), 2, 3)
-    assert run.failed == "Massive.com ticker overview: HTTP 500 for <url>"
-    assert _readings(db) == 2
+    assert vendor.symbols == QUEUE  # QD and QE were read after the failure
+    assert (run.status, run.read, run.stored) == (vse.STATUS_ON, ("QA", "QB", "QD", "QE"), 4)
+    assert (run.failures, run.failed, run.deferred) == (("QC",), None, 0)
+    assert _readings(db) == 4  # nothing stored for QC
+    assert ids["QC"] not in vendor_share_repo.latest_readings(db, [ids["QC"]])
     assert vse.report_lines(run) == [
-        "Massive.com share counts · 2 companies of the steward's queue read (20-a-night cap); "
-        "the read failed (Massive.com ticker overview: HTTP 500 for <url>); 3 wait for a later pass"
+        "Massive.com share counts · 4 companies of the steward's queue read (20-a-night cap); "
+        "1 read failed (read last next time)"
     ]
     vendor.answers["QC"] = _answer("QC", measured="OVID")
-    assert _run(vendor, today).read == ("QC", "QD", "QE")  # the next pass takes the rest
+    assert _run(vendor, today).read == ("QC",)  # a later pass reads it
     assert _readings(db) == 5
+
+
+def test_three_failed_reads_in_a_row_stop_the_nights_reads_and_keep_what_was_read(db, world):
+    ids, vendor, today = world
+    for t in ("QB", "QC", "QD"):
+        vendor.answers[t] = _boom()
+    run = _run(vendor, today)
+    assert vendor.symbols == ["QA", "QB", "QC", "QD"]  # QE was never asked: no retry storm
+    assert (run.read, run.stored, run.failures, run.deferred) == (("QA",), 1, ("QB", "QC", "QD"), 1)
+    assert run.failed == (
+        "3 vendor reads failed in a row (the last: Massive.com ticker overview: HTTP 500 for <url>)"
+    )
+    assert _readings(db) == 1
+    assert vse.report_lines(run) == [
+        "Massive.com share counts · 1 company of the steward's queue read (20-a-night cap); "
+        "3 reads failed (read last next time); stopped: 3 vendor reads failed in a row (the last: "
+        "Massive.com ticker overview: HTTP 500 for <url>); 1 wait for a later pass"
+    ]
+
+
+def test_a_company_whose_read_failed_does_not_head_the_next_nights_list(db, world, dials):
+    """QA fails every time. With a cap of 2 it is asked on the first night, then only after every other owed
+    company: it never again takes a place at the head of the list."""
+    ids, vendor, today = world
+    vendor.answers["QA"] = _boom()
+    dials(cap=2)
+    first = _run(vendor, today)
+    assert vendor.symbols == ["QA", "QB"] and first.failures == ("QA",)
+    second = _run(vendor, today)
+    assert vendor.symbols[2:] == ["QC", "QD"] and second.failures == ()
+    third = _run(vendor, today)
+    assert vendor.symbols[4:] == ["QE", "QA"] and third.failures == ("QA",)  # last, and asked again
+    assert _readings(db) == 4
 
 
 def test_an_unexpected_read_failure_is_named_by_its_type_only(db, world):
     ids, vendor, today = world
     vendor.answers["QA"] = RuntimeError("https://api.example/x?apiKey=sekrit")
     run = _run(vendor, today)
-    assert run.failed == "RuntimeError" and run.read == () and _readings(db) == 0
+    assert run.failures == ("QA",) and run.failed is None
+    assert run.read == ("QB", "QC", "QD", "QE") and _readings(db) == 4
+    assert "sekrit" not in " ".join(vse.report_lines(run))
+
+
+# --- a reading taken before a split is on the old share basis ----------------------------------------------------
+
+
+def _split(effective: date, status: str = "confirmed") -> ListedSplit:
+    return ListedSplit(
+        key_date=effective,
+        effective_date=effective,
+        ratio_from=Decimal(10),
+        ratio_to=Decimal(1),
+        status=status,
+    )
+
+
+@pytest.mark.parametrize(
+    "read_ago, split_ago, status, fresh",
+    [
+        (3, None, "confirmed", True),  # no split: three days old is fresh
+        (3, 1, "confirmed", False),  # first session after the reading: the old basis
+        (3, 3, "confirmed", False),  # first session ON the reading's day
+        (3, 0, "confirmed", False),  # first session today
+        (3, 4, "confirmed", True),  # the split came before the reading
+        (3, -1, "confirmed", True),  # first session tomorrow: not in force yet
+        (3, 1, "announced", False),  # announced and past its first session: in force
+        (3, 1, "needs_review", True),  # not settled: applied to nothing
+        (3, 1, "rejected", True),
+        (0, 0, "confirmed", True),  # read today: one reading a day, never asked twice
+    ],
+)
+def test_a_reading_from_before_a_split_in_force_is_not_fresh(read_ago, split_ago, status, fresh):
+    """Direct-input contract over ``domain.splits.applicable``'s own rule (no second split rule here)."""
+    day = date(2026, 12, 4)
+    splits = [] if split_ago is None else [_split(day - timedelta(days=split_ago), status)]
+    reading = {"read_on": day - timedelta(days=read_ago)}
+    assert vse.is_fresh(reading, splits, day=day, fresh_days=7) is fresh
+
+
+def test_a_queue_company_read_before_its_split_is_read_again_tonight(db, world, monkeypatch):
+    """Every queue company was read three days ago. QC's listed split had its first session yesterday, so QC alone
+    is owed tonight; the others stay fresh. The split list is the one the sweep's ``covered`` loads.
+    """
+    ids, vendor, today = world
+    for t in QUEUE:
+        _read(db, ids, t, today - timedelta(days=3))
+    db.commit()
+    real = vse.sweep.covered
+
+    def covered(conn, day, **kw):
+        companies = real(conn, day, **kw)
+        for c in companies:
+            if c.ticker == "QC":
+                c.splits = [_split(today - timedelta(days=1))]
+        return companies
+
+    monkeypatch.setattr(vse.sweep, "covered", covered)
+    before = _readings(db)
+    run = _run(vendor, today)
+    assert vendor.symbols == ["QC"] and run.read == ("QC",)
+    assert _readings(db) == before + 1
+    assert _run(vendor, today).read == () and _readings(db) == before + 1  # today's reading stands
 
 
 def test_the_units_own_fault_is_a_status_never_a_raise(db, world, monkeypatch):

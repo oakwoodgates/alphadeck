@@ -75,13 +75,23 @@ comparisons: against the count shown, and against its waiting candidate when it 
 and a count shown past the age limit (`platform_values.state.aged_share_counts`). A company queued for its cash
 only is not in it. `tests/pipeline/test_vendor_share_check.py` pins it against the route's own rows.
 
-**The queue is read first,** by ticker, then everyone else by ticker, so a killed or limited run has served the
-queue before anything else. `--flagged` reads the queue only.
+**The queue is read first, the longest wait first** (`read_order`). The queue's companies come before everyone
+else; inside each group the never-read companies, then the oldest reading, then the ticker. A killed, stopped
+or limited run has served the queue first, and the next run starts with the companies that waited longest.
+`--flagged` reads the queue only.
+
+**A failed read is its company's alone.** The company is listed `failed` with the failure's words, nothing is
+stored for it and the run goes on. Three failed reads in a row (`MAX_FAILURES_IN_A_ROW`) mean the vendor or the
+network is down: the run stops with what it read, so the vendor is never hammered. A company whose last read
+failed is read last the next time, by the sweep and by the nightly read. Why: a symbol that fails every time
+would otherwise head every list and, three together, stop every run. The memory is one file,
+`data/vendor_share_check/failed_reads.json`, kept by `--apply` runs and the nightly read: a company enters when
+its read fails and leaves when a read succeeds. A missing or unreadable file holds no company back.
 
 The sweep asks for the company's own vendor price symbol, else its ticker, written as Massive.com writes it
 (`massive_bars.massive_symbol`, the price feed's resolution). Nothing is searched (invariant 11); a company with no
-symbol the reader can ask for is listed as skipped with the reason. One failed read stops the run with what it
-read, so the vendor is never hammered. The share counts are read once, at the start of a run.
+symbol the reader can ask for is listed as skipped with the reason. The share counts are read once, at the start
+of a run.
 
 ## When it runs
 
@@ -97,10 +107,11 @@ day reads every company again. Every other stack has no sidecar, so only prod ru
 
 **The nightly read** (`run_vendor_share_evidence`) runs after the pass's platform-value extraction, so a company
 whose share count was flagged that night gets its reading the same night instead of on Saturday. It reuses the
-sweep's queue (`covered(flagged=True)`), symbol resolution and store. Order: never-read companies first, then
-the oldest reading, then the ticker. A reading fewer than `vendor_share_evidence_fresh_days` days old spares its
-company, so Saturday's reading holds through Friday. The reading's `read_on` is the market day of the read,
-never the pass's as-of. One failed read stops the night's reads; the rest wait for a later pass. The unit never
+sweep's queue (`covered(flagged=True)`), order, failure rule, symbol resolution and store. A reading fewer than
+`vendor_share_evidence_fresh_days` days old spares its company, so Saturday's reading holds through Friday. A
+listed split in force (`domain.splits.applicable`) whose first session is on or after the reading's day ends
+that: the reading is on the old share basis, so the company is read again that night or the next. The reading's
+`read_on` is the market day of the read, never the pass's as-of. The unit never
 raises into the pass, starts no read once less than 600 seconds of the pass's time limit are left, pages nobody
 and prints one quiet line. It is off without `MASSIVE_API_KEY`, on a `--no-live` pass and at a cap of 0.
 
@@ -158,7 +169,8 @@ count ([AGENT_STEWARD](AGENT_STEWARD.md)). It is steward scope.
 - **Nothing that makes or scores a call imports a reading.** No module under `calls/`, `signals/`, `replay/`,
   `editions/`, `backtest/`, `scoreboard/` or `dashboards/` imports the store, the comparison, the sweep or the
   nightly read (`tests/pipeline/test_vendor_share_schedule.py`).
-- **Exit codes:** 0 done; 1 a vendor read failed; 2 a refused argument; 75 the nightly window.
+- **Exit codes:** 0 done, lone failed reads included; 1 three reads failed in a row; 2 a refused argument; 75
+  the nightly window.
 - **The CSV** has one line per covered company: whether and why it is in the steward's queue, and an outcome and
   signed gap for each of the two comparisons (the candidate's are blank when no candidate with a count waits). Its
   `read` column says whether the line's reading came from this run, from a reading already stored that day, or was
@@ -199,12 +211,20 @@ No route a plain user can call serves a reading.
 - A sweep of every company takes about six hours at the free tier's pace.
 - The vendor follows the same filings, so the check tests the platform's reader, not the filing.
 - A company with several share classes may show a count for one class while the vendor's count covers all.
-- A sweep beside an Admin "Run daily now" pass outside the window shares the vendor's per-minute limit; a refused
-  request waits a minute and retries.
+- The vendor's limiter is per process. Outside the nightly window the sweep can meet another Massive.com reader
+  in another process: an Admin "Run daily now" pass, a pass that runs past the window's end, or the sidecar's
+  onboarding job reading the split reference on a Saturday. A refused request waits a minute and retries.
+- The sweep takes no lock. Two sweeps started at once double the request rate; the one-reading-a-day
+  constraint still prevents a duplicate row.
+- A read's market day is fixed when the run starts. A run that crosses midnight stamps its later reads with
+  the earlier day; the cost is one extra read of those companies the next day.
+- The nightly read runs inside the pass, under the pass's lock, normally for up to about 4.3 minutes. The
+  sidecar's heartbeat, backup and editions page start that much later.
+- A company not in the steward's queue that splits waits for the weekly sweep for a reading on the new basis.
+- Three or more companies whose reads always fail end each full sweep with exit 1, after everything else is read.
 - A count, a candidate or a queue that changes during a long run is compared as it was read at the start.
 - The weekly sweep leaves no run record Admin reads: a missed or stopped Saturday shows only in the sidecar's
   log and in the readings' dates.
-- A sweep still running when a boot catch-up pass starts on a Saturday shares the vendor's limit with it.
 - An Admin "Run daily now" pass on a stack with a key runs the nightly read too, as it runs every other leg.
 - A candidate is compared with its own filing acceptance. Approving it can store the count without one, which
   can change how its share basis is read afterwards.

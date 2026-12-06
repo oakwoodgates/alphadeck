@@ -173,8 +173,8 @@
 #   background like term_mentions_loop: Massive.com's share count for every company with a count shown or in the
 #   steward's share-count queue, stored as a reading (steward evidence only: it never writes a platform value).
 #   About 1,700 requests at the vendor's 13 s pace is about 6 hours, so each run is bounded at 8 hours. The sweep
-#   refuses inside the nightly window and re-checks it before every read, takes no lock, and stops at the first
-#   failed read; a refused, stopped, failed or timed-out run is one log line and waits for the next week (no retry
+#   refuses inside the nightly window and re-checks it before every read, takes no lock, and stops after three
+#   failed reads in a row; a refused, stopped, failed or timed-out run is one log line and waits for the next week (no retry
 #   and no run at boot: the readings it stored are kept, and the vendor is read less). docs/CRON_SIDECAR.md §Schedules.
 # - The as-of dates come from this shell's `date` in the container TZ, which compose pins to the market TZ
 #   (the same "today" `market_today()` derives) — keep those two in step.
@@ -753,15 +753,15 @@ term_mentions_loop() {
 
 # vendor_share_check_run -> ONE bounded `python -m pipeline.vendor_share_check --apply`. ALWAYS returns 0: the
 # loop below never acts on the status. The sweep prints its own summary; this adds one quiet line for each
-# outcome that is not "done". Exit 1 and exit 75 are EXPECTED outcomes (a vendor read failed and the run stopped
-# rather than retry against the vendor; the nightly window), and every reading stored before the stop is kept
+# outcome that is not "done". Exit 1 and exit 75 are EXPECTED outcomes (three vendor reads failed in a row and the run
+# stopped rather than go on against a vendor that is down; the nightly window), and every reading stored before the stop is kept
 # (one commit per company). Never a page: this is steward evidence, not an alarm.
 vendor_share_check_run() {
   timeout -k 60 "${VENDOR_SHARE_CHECK_TIMEOUT_S}" python -m pipeline.vendor_share_check --apply
   _vs_rc=$?
   case "${_vs_rc}" in
     0) ;;
-    1) echo "vendor-share-check: stopped early (exit 1: a vendor read failed, or the run itself did) — the readings already stored are kept; the next week reads the rest" ;;
+    1) echo "vendor-share-check: stopped early (exit 1: three vendor reads failed in a row, or the run itself did) — the readings already stored are kept; the next week reads the rest" ;;
     75) echo "vendor-share-check: refused or stopped for the nightly window (exit 75) — the readings already stored are kept; the next week reads the rest" ;;
     124) echo "vendor-share-check: TIMED OUT after ${VENDOR_SHARE_CHECK_TIMEOUT_S}s and was stopped (one commit per company: the readings already stored are kept)" ;;
     *) echo "vendor-share-check: FAILED (exit ${_vs_rc}) (continuing; the next week runs again)" ;;
@@ -774,7 +774,7 @@ vendor_share_check_run() {
 # queue (the queue first), stored in `vendor_share_reading` — steward evidence only; nothing on the call path
 # reads a reading. In the background of this sidecar, like term_mentions_loop, and deliberately dumb: the sweep
 # refuses inside the nightly window and re-checks it before every read, takes no lock (it writes no fact), stops
-# at the first failed read, and reads nothing without MASSIVE_API_KEY. Unlike the two weekly jobs above it has NO
+# after three failed reads in a row, and reads nothing without MASSIVE_API_KEY. Unlike the two weekly jobs above it has NO
 # run at start and NO retry: a missed, refused or stopped week waits for the next VENDOR_SHARE_CHECK_DOW at
 # VENDOR_SHARE_CHECK_AT (a re-run on a later market day would read every company again, about 6 hours of the
 # vendor's budget). Fail-open: a failed run is one log line, never the end of the loop.
