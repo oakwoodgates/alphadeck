@@ -122,11 +122,15 @@ The tests are the oracle: `tests/ingest/test_annual_*.py`, `test_statement_sourc
   closing line is the fallback when no balance-sheet row was read. A statement row beats a note or MD&A table.
 - **Deposits (bank, term, time, fixed, fixed-term), short-term investments and marketable securities come only from the same
   statement**: a balance-sheet cash row, and the row its own current line on that column grid with a report-year
-  value (a dash is empty; a dash-first cell is read), in the cash currency: beside a convenience column, the cell in
-  the cash value's own column, never another currency's figure. Otherwise quoted, not counted:
-  `investments-unconfirmed`; so is any other current investment line ("Other financial assets"), with its amount
-  and share of cash, and a deposits row with a section heading, a non-current or a long-term line between it and the
-  cash row. Long-term or non-current deposits and investments never count ("Long-term deposits" is never "term
+  value (a dash is empty; a row opening with dash cells is read or quoted, never skipped), in the cash currency:
+  beside a convenience column, the cell in the cash value's own column, never another currency's figure. Otherwise
+  quoted, not counted: `investments-unconfirmed`; so is any other current investment line ("Other financial
+  assets"), with its amount and share of cash, and a short-term investments or securities row with a section heading
+  or a non-current line between it and the cash row. **A deposits row is added only inside the current-assets block
+  the statement shows**: after the cash row and before the next "Total current assets", or above the cash row under a
+  "Current assets" heading, with no "Total assets", total line or non-current heading inside the block and "Total
+  current assets" after the cash row. The cost: an unclassified balance sheet's deposits, and deposits printed above
+  cash with no "Current assets" heading (Molecular Partners' 2025 20-F), are quoted for the steward. Long-term or non-current deposits and investments never count ("Long-term deposits" is never "term
   deposits", in any dash or spacing: "Long–term", "Long- term", "Long-term fixed"). An unmatched companyfacts deposits tag is stated neutrally.
 - **The cross-check**: companyfacts on the statement's date must match exactly at the printed precision; a same-date
   row that reproduces nothing is `figures-disagree`, with both numbers; a deposits figure agrees only in its currency
