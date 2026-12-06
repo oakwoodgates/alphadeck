@@ -240,13 +240,12 @@ submission, by the deterministic extractor `ingest/edgar/split_filing.py`, keepi
   8-K goes through the restatement screen (`extract_split_screened`), which only removes readings. Each filing is
   read knowing the company's confirmed splits (`backfill_splits.known_for`): a ratio equal to one, stated as done,
   is that past split's.
-- **Wording that moves a reading is narrow.** The backfill re-reads old filings, so a wording rule that fires
-  too widely can undo a confirmed split. Three rules fire only on their exact shape (2026-12-05). A trading date
-  becomes a legal date only when the trading verb itself takes "the next business day" as its object (never a
-  later "and" clause that mails or pays on it) and an effectiveness clause states the date. A meeting's clock
-  time, with or without a time zone, drops a date only after "held" or "convened". "N such shares shall become M"
-  reads as a ratio only as a reverse split's stated basis. Anything looser keeps the earlier reading. A
-  consolidation stated beside a subdivision of issued shares abstains: the consolidation alone is never the ratio.
+- **Uncertain dates read LEGAL.** A date wrongly read as the first session can confirm a split a session early;
+  a legal date only waits for the tape or a steward. A "next business day" phrase after a date always makes it
+  legal. A date after "held" or
+  "convened" and a clock time is the meeting's. "N such shares shall become M" is a ratio only as a reverse
+  split's stated basis. A share consolidation beside a subdivision of issued shares, in that sentence or the
+  next, abstains.
 - **Call-offs.** A call-off sentence (`ingest/edgar/split_calloff.py`) states no split: with nothing else, its
   filing abstains (`CALLED_OFF`); the tape never confirms a split its window calls off.
 - **The wide-form reader.** A Massive.com split with no agreeing filing in its window gets one more look at the

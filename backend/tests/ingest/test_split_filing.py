@@ -3000,17 +3000,18 @@ def test_grfx_rights_shares_are_no_split_ratio():
     assert not y.has_ratio
 
 
-def test_a_following_business_day_after_the_trading_date_keeps_it():
-    """The date a trading verb points at stays the first session, whatever "the following business day" follows:
-    "will begin trading on a split-adjusted basis on Monday, October 5, 2026, and cash in lieu will be paid on the
-    following business day"."""
+def test_a_following_business_day_after_the_trading_date_reads_legal():
+    """Any "next/following business day" phrase after the date moves it to LEGAL, even where a person reads the
+    trading verb's date as the first session: "will begin trading on a split-adjusted basis on Monday, October 5,
+    2026, and cash in lieu will be paid on the following business day"."""
+    # legal is the fail-closed label: the split then waits for the tape or a person, never confirms early
     text = (
         "The reverse stock split of one-for-ten will begin trading on a split-adjusted basis on Monday, "
         "October 5, 2026, and cash in lieu will be paid on the following business day."
     )
     x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
     assert (x.ratio_from, x.ratio_to) == (Decimal(10), Decimal(1))
-    assert (x.effective_date, x.date_kind) == (date(2026, 10, 5), "trading")
+    assert (x.effective_date, x.date_kind) == (date(2026, 10, 5), "legal")
 
 
 # --- 2026-12-05: PR #767's three wording rules narrowed (split-reader follow-up) -----------------------------------
@@ -3020,27 +3021,29 @@ def test_a_following_business_day_after_the_trading_date_keeps_it():
 # ``pipeline.backfill_splits`` must not change from the pre-#767 reading.
 
 
-def test_a_next_business_day_after_a_later_clause_keeps_the_trading_date():
-    """Rule A: "the next business day" is the object of a payment, not of the trading verb, and the date the
-    sentence states is the first session itself. PR #767 moved it to the legal dates."""
+def test_a_next_business_day_after_a_later_clause_reads_legal():
+    """Rule A: "the next business day" is the object of a payment here, but any next-day phrase after the date
+    moves it to LEGAL, as PR #767 read it (round 1 kept it as trading)."""
+    # legal is the fail-closed label: the split then waits for the tape or a person, never confirms early
     text = (
         "The reverse stock split will become effective at 12:01 a.m. on March 3, 2025, and the common stock will "
         "begin trading on a split-adjusted basis on March 3, 2025; holders will receive cash in lieu of fractional "
         "shares on the next business day."
     )
     x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
-    assert (x.effective_date, x.date_kind) == (date(2025, 3, 3), "trading")
+    assert (x.effective_date, x.date_kind) == (date(2025, 3, 3), "legal")
 
 
-def test_a_next_business_day_needs_an_effectiveness_clause_on_the_date():
-    """Rule A: a trading word between the date and "the next business day" is not enough; the date must be the
-    object of an effectiveness cue. Here it is the trading date and stays one."""
+def test_a_next_business_day_with_trading_after_the_clause_break_is_legal():
+    """Rule A (LEGAL fails closed): the trading verb names the date and a second trading clause ("and trading
+    under the old CUSIP will cease") follows; any next-day phrase after the date makes it LEGAL (rounds 1 and 2
+    read it as trading)."""
     text = (
         "Trading of the common stock on a split-adjusted basis under the 1-for-10 reverse stock split will begin on "
         "March 3, 2025, and trading under the old CUSIP will cease, with statements mailed on the next business day."
     )
     x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
-    assert (x.effective_date, x.date_kind) == (date(2025, 3, 3), "trading")
+    assert (x.effective_date, x.date_kind) == (date(2025, 3, 3), "legal")
 
 
 def test_a_trading_verb_taking_the_next_business_day_moves_the_date_to_legal():
@@ -3115,13 +3118,14 @@ def test_a_next_trading_day_in_a_warrant_term_moves_no_date():
     """A 6-K of 2024-11-08 (EX-99.1): "With respect to the Series A Pipe Common Warrant ... issued on September 12,
     2024 ... provided, however, if the reverse stock split is effective after close of trading on the Nasdaq Capital
     Market, then the date of the reverse stock split shall be deemed to occur on the next trading day". The phrase
-    is a warrant term, not the object of a trading verb: PR #767 moved the trading date to the legal ones (the
-    filing abstains either way: four ratios). The reading is the pre-#767 one again."""
+    is a warrant term, not the object of a trading verb. Since round 3 (LEGAL fails closed) any such phrase after
+    the date makes it LEGAL unless a trading verb names the date, as #767 read it; rounds 1 and 2 read trading. The
+    filing abstains either way (four ratios): only the date's KIND moves."""
     x = _read_both("0001493152-24-044291.txt")
     assert x.abstain_reason is not None and x.abstain_reason.startswith(
         "more than one ratio stated"
     )
-    assert (x.effective_date, x.date_kind) == (date(2024, 9, 12), "trading")
+    assert (x.effective_date, x.date_kind) == (date(2024, 9, 12), "legal")
 
 
 # --- 2026-12-05, round 2: the review of the combined PR (#769) ------------------------------------------------------
@@ -3156,15 +3160,15 @@ def test_b_a_meeting_held_at_a_time_and_zone_dates_the_meeting(zone):
 @pytest.mark.parametrize(
     "verb", ["mailed", "paid", "delivered", "distributed", "issued", "settled", "credited"]
 )
-def test_a_next_business_day_of_a_coordinated_payment_clause_keeps_the_trading_date(verb):
-    """N1: "the next business day" is the object of a later coordinated verb ("and certificates will be mailed
-    on ..."), not of the trading verb; the date stays the first session."""
+def test_a_next_business_day_of_a_coordinated_payment_clause_is_legal(verb):
+    """N1 (round 3): the one date is the effectiveness clause's, and no trading verb names it, so the date is LEGAL
+    whatever verb takes "the next business day" (round 2 read trading here; LEGAL fails closed)."""
     text = (
         "The 1-for-10 reverse stock split will be effective at 12:01 a.m. on October 5, 2026 and the common stock "
         f"will begin trading on a split-adjusted basis and certificates will be {verb} on the next business day."
     )
     x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
-    assert (x.effective_date, x.date_kind) == (date(2026, 10, 5), "trading")
+    assert (x.effective_date, x.date_kind) == (date(2026, 10, 5), "legal")
 
 
 def test_a_consolidation_with_a_subdivision_back_is_no_reverse_split():
@@ -3181,15 +3185,25 @@ def test_a_consolidation_with_a_subdivision_back_is_no_reverse_split():
 
 def test_a_consolidation_with_a_subdivision_of_unissued_shares_keeps_its_ratio():
     """A capital reorganization that subdivides only the AUTHORIZED BUT UNISSUED shares changes no holding: the
-    consolidation is the split (the subdivision clause is quoted from 0001213900-26-106384; the joined sentence is
-    written)."""
-    text = (
+    consolidation is the split (the subdivision clause is quoted from 0001213900-26-106384, which states it as its
+    own lettered clause; the consolidation clause is written). Since round 3 the unissued shares must be the
+    subdivided ones in their own clause: joined to the issued shares' consolidation by a bare "and", the subject
+    of "be subdivided" also names issued shares and the filing abstains."""
+    clauses = (
+        "Every forty (40) issued shares will be consolidated into one (1) share, effective on March 3, 2026; "
+        "(c) immediately following the Capital Reduction, each of the authorized but unissued Consolidated Shares of a "
+        "par value of US$4.8 each (including those arising from the Capital Reduction) be subdivided into 4,800 "
+        "shares of a par value of US$0.001 each."
+    )
+    x = extract_split([FilingDocument(type="6-K", filename="x.htm", raw=clauses)])
+    assert (x.ratio_from, x.ratio_to) == (Decimal(40), Decimal(1))
+    joined = (
         "Every forty (40) issued shares will be consolidated into one (1) share and each of the authorized but "
         "unissued Consolidated Shares of a par value of US$4.8 each be subdivided into 4,800 shares of a par value of "
         "US$0.001 each, effective on March 3, 2026."
     )
-    x = extract_split([FilingDocument(type="6-K", filename="x.htm", raw=text)])
-    assert (x.ratio_from, x.ratio_to) == (Decimal(40), Decimal(1))
+    y = extract_split([FilingDocument(type="6-K", filename="x.htm", raw=joined)])
+    assert not y.has_ratio
 
 
 @pytest.mark.parametrize(
@@ -3213,3 +3227,73 @@ def test_c_such_shares_variants_without_a_basis_shape_read_no_ratio(text):
     all still read 4 -> 1)."""
     x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
     assert not x.has_ratio
+
+
+# --- 2026-12-05, round 3: LEGAL is the fail-closed label ---------------------------------------------------------
+#
+# A date wrongly labeled TRADING can confirm a split one session early; a LEGAL date waits for the tape or a person.
+# Written sentences (the reviewer's shapes) unless a docstring names a filing.
+
+
+@pytest.mark.parametrize(
+    "middle",
+    ['on Nasdaq (the "Exchange") under a new CUSIP', "on Nasdaq and under a new CUSIP"],
+)
+def test_a_round3_next_business_day_after_an_effective_date_is_legal(middle):
+    """NEW 1: ordinary words between the trading verb and the phrase no longer block the relabel; the one date
+    stated is the effective one, so it is LEGAL."""
+    text = (
+        "The 1-for-10 reverse stock split will be effective at 12:01 a.m. on October 5, 2026, and the common stock "
+        f"will begin trading {middle} on the next business day."
+    )
+    x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
+    assert (x.effective_date, x.date_kind) == (date(2026, 10, 5), "legal")
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        "held virtually at 10:00 a.m. on",
+        "held at the Company's offices at 10:00 a.m. Eastern Time on",
+    ],
+)
+def test_b_round3_words_between_held_and_the_time_still_date_the_meeting(held):
+    """PARTLY N2: any words between "held" and the clock time (no sentence punctuation, no effect, trading or
+    split word) leave the date the meeting's."""
+    text = (
+        "Stockholders approved the 1-for-10 reverse stock split, which will be effective upon filing of the "
+        f"amendment, at the Special Meeting {held} October 1, 2026."
+    )
+    x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
+    assert (x.ratio_from, x.ratio_to) == (Decimal(10), Decimal(1))
+    assert x.effective_date is None
+
+
+def test_a_round3_forward_subdivision_beside_consolidated_statements_keeps_its_ratio():
+    """NEW 2: the adjective "consolidated" before a non-share noun is no share consolidation; a forward
+    subdivision beside it is read."""
+    text = (
+        "The Company effected a ten-for-one share subdivision, whereby each ordinary share was subdivided into ten "
+        "ordinary shares, as reflected in the consolidated financial statements, effective on March 3, 2026."
+    )
+    x = extract_split([FilingDocument(type="6-K", filename="x.htm", raw=text)])
+    assert (x.ratio_from, x.ratio_to) == (Decimal(1), Decimal(10))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # "unissued" in the window, but the ISSUED consolidated shares are subdivided
+        "The consolidation of every ten issued shares into one share, the cancellation of the unissued shares, and "
+        "the subdivision of each issued consolidated share into ten shares, effective on March 3, 2026.",
+        # the subdivision in the NEXT sentence
+        "Every ten shares will be consolidated into one share, effective on March 3, 2026. Immediately afterwards, "
+        "each consolidated share will be subdivided into ten shares.",
+    ],
+)
+def test_a_round3_consolidation_with_a_subdivision_of_issued_shares_abstains(text):
+    """NEW 3: the unissued exemption holds only when "unissued" modifies the subdivided shares themselves, and a
+    subdivision in the next sentence pairs too."""
+    x = extract_split([FilingDocument(type="6-K", filename="x.htm", raw=text)])
+    assert not x.has_ratio
+    assert x.abstain_reason is not None and "subdivision" in x.abstain_reason
