@@ -36,6 +36,13 @@ candidate: [PLATFORM_VALUES](PLATFORM_VALUES.md). When the machine runs it:
   quarter, the tags that make up cash) rides the note. A flag true of almost every filer carries no information.
 - **Fail closed, on the conservative side.** No exact match means no value, never a looser fallback; between two
   plausible sources it withholds. Understated cash reads a shorter runway, never a longer one.
+- **Words raise a flag; numbers settle a value.** A wording pattern is a win only when it raises a flag or when
+  the value it points at is settled by filed numbers agreeing (two tagged figures, a cover and the EPS share base).
+  A pattern that settles a value by interpreting a sentence is not a quick win, however often the sentence recurs:
+  filings say one thing a thousand ways, a wrong automatic reading is silent, and each exception added to stop a
+  rule over-firing has opened a new misreading (the three review rounds of 2026-12-05). So a guard on anything that
+  can apply a count or confirm a split with no person looking is broad and stays broad: when it is unsure the
+  reading goes to the steward's queue, and the queue is made quick to work, never the guard narrowed.
 
 ## Callers
 

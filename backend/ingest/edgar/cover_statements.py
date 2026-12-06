@@ -853,6 +853,9 @@ def by_companyfacts(check: CrossCheck, row: CompanyfactsRow | None) -> CrossChec
         companyfacts=row,
         extra=check.extra,
         rounded=rounded,
+        # the held and issued figures the document tags stay quoted beside a disagreeing row
+        evidence=check.evidence,
+        evidence_held=check.evidence_held,
     )
 
 
