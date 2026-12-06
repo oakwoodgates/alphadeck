@@ -406,9 +406,11 @@ _STI_BOUNDARY_RE = re.compile(
 _STI_SPAN = 1_500  # how far from the cash row a same-balance-sheet deposits row may sit
 # A DEPOSITS ROW IS ADDED ONLY INSIDE THE CURRENT-ASSETS BLOCK, AS THE STATEMENT ITSELF SHOWS IT (PR #769 review round
 # 4, the operator's decision; no list of labels): after the cash row and before the first following "Total current
-# assets" line, with no "Total assets" and no non-current heading or total between the cash row and it. Anything else
-# (no total-current-assets line after it, as on an unclassified balance sheet; a row before the cash row; a
-# non-current heading or total between) is quoted under ``investments-unconfirmed``, never added. Short-term
+# assets" line, with no "Total assets" and no non-current heading or total between the cash row and it; or (IFRS order)
+# before the cash row under a "Current assets" heading, with no total line and no non-current heading between that
+# heading and the cash row, and the next "Total current assets" line after the cash row. Anything else (no
+# total-current-assets line after it, as on an unclassified balance sheet; a row before the cash row with no such
+# heading; a non-current heading or total between) is quoted under ``investments-unconfirmed``, never added. Short-term
 # investments and marketable securities keep their own rules (``_sti_judgement``).
 _DEPOSIT_LABEL_RE = re.compile(r"\bdeposits?\b", re.IGNORECASE)
 _TOTAL_CURRENT_ASSETS_RE = re.compile(
@@ -430,10 +432,72 @@ _DEPOSIT_BOUNDARY_RE = re.compile(
 )
 
 
+# a "Current assets" heading ("Current assets", "Current assets:", "CURRENT ASSETS"), opening its block: it starts a
+# line (after a figure, a bracket or dash, or an "Assets" heading), and is not a line with figures of its own ("Current
+# assets 6,857", a total), "Current assets, total" or "Current assets held for sale"; "Non-current assets", "Total
+# current assets" and "Other current assets" are never headings (a word or a hyphen right before "current")
+_CURRENT_ASSETS_HEADING_RE = re.compile(r"\bcurrent\s+assets\b", re.IGNORECASE)
+_HEADING_BEFORE_RE = re.compile(r"(?:^|[\d)\]%—–:.]|\bassets)\s*$", re.IGNORECASE)
+_HEADING_AFTER_VETO_RE = re.compile(
+    r"\s*,\s*total\b|\s+(?:classified\s+as\s+)?held\s+for\s+sale\b|[\s:]*[-–—(\d$€£¥₹]",
+    re.IGNORECASE,
+)
+_ANY_TOTAL_RE = re.compile(r"\btotal\b", re.IGNORECASE)
+
+
+def _current_assets_heading(text: str, lo: int, hi: int) -> re.Match[str] | None:
+    """The last "Current assets" heading in ``text[lo:hi]``, or None."""
+    last = None
+    for m in _CURRENT_ASSETS_HEADING_RE.finditer(text, lo, hi):
+        if not _HEADING_BEFORE_RE.search(text[max(0, m.start() - 12) : m.start()]):
+            continue
+        if _HEADING_AFTER_VETO_RE.match(text, m.end()):
+            continue
+        last = m
+    return last
+
+
+def _total_current_assets_follows(text: str, cash: _Row, start: int) -> bool:
+    """Whether the first block-ending line after ``start`` is a "Total current assets" line."""
+    end = min(len(text), cash.region + _REGION_SPAN)
+    after = [
+        m
+        for m in (
+            _TOTAL_CURRENT_ASSETS_RE.search(text, start, end),
+            _DEPOSIT_BLOCK_END_RE.search(text, start, end),
+        )
+        if m is not None
+    ]
+    first = min(after, key=lambda m: m.start(), default=None)
+    return first is not None and first.re is _TOTAL_CURRENT_ASSETS_RE
+
+
 def _outside_current_block(text: str, cash: _Row, row: _Row) -> str | None:
-    """Why a deposits row is not shown inside the cash row's current-assets block, or None when it is."""
+    """Why a deposits row is not shown inside the cash row's current-assets block, or None when it is. The block is
+    the statement's own lines, in either order: below the cash row up to "Total current assets", or above it under
+    a "Current assets" heading whose block runs on through the cash row to "Total current assets".
+    """
     if row.start < cash.start:
-        return "it comes before the cash row, so the statement does not show it in the cash row's current-assets block"
+        head = _current_assets_heading(text, cash.region, row.start)
+        if head is None:
+            return (
+                "it comes before the cash row with no “Current assets” heading above it, so the statement does not "
+                "show it in the cash row's current-assets block"
+            )
+        between = text[head.end() : cash.start]
+        m = _ANY_TOTAL_RE.search(between) or _DEPOSIT_BLOCK_END_RE.search(between)
+        if m is not None:
+            word = " ".join(m.group(0).split())
+            return (
+                f"it comes before the cash row and “{word}” sits between the “Current assets” heading and the "
+                "cash row, so the statement does not show it in the cash row's current-assets block"
+            )
+        if not _total_current_assets_follows(text, cash, cash.label_end):
+            return (
+                "it comes before the cash row and no “Total current assets” line follows the cash row, so whether "
+                "it is a current asset cannot be told"
+            )
+        return None
     between = text[cash.label_end : row.start]
     for rx in (_TOTAL_CURRENT_ASSETS_RE, _DEPOSIT_BLOCK_END_RE):
         m = rx.search(between)
@@ -443,17 +507,7 @@ def _outside_current_block(text: str, cash: _Row, row: _Row) -> str | None:
                 f"“{word}” sits between the cash row and it, so it is outside the "
                 "current-assets block (a long-term or non-current deposit is never cash)"
             )
-    end = min(len(text), cash.region + _REGION_SPAN)
-    after = [
-        m
-        for m in (
-            _TOTAL_CURRENT_ASSETS_RE.search(text, row.label_end, end),
-            _DEPOSIT_BLOCK_END_RE.search(text, row.label_end, end),
-        )
-        if m is not None
-    ]
-    first = min(after, key=lambda m: m.start(), default=None)
-    if first is None or first.re is not _TOTAL_CURRENT_ASSETS_RE:
+    if not _total_current_assets_follows(text, cash, row.label_end):
         return (
             "no “Total current assets” line follows it on the statement (an unclassified balance sheet, or one whose "
             "current assets are not totaled), so whether it is a current asset cannot be told"

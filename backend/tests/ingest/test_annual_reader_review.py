@@ -357,10 +357,11 @@ def test_a_non_current_heading_or_total_before_the_row_is_quoted(between):
     assert _UNCONFIRMED in f.flags
 
 
-def test_a_deposits_row_before_the_cash_row_is_quoted():
+def test_a_deposits_row_before_the_cash_row_with_no_current_assets_heading_is_quoted():
     """Molecular Partners' 20-F for 2025 (0001745114-26-000009): its balance sheet through "Total current assets" and
     its cash-flow statement's heading and operating total, each cut verbatim from the cached document. Its IFRS current
-    section prints "Short-term time deposits" ABOVE the cash row, so the structural rule quotes it (CHF 93,058 thousand
+    section prints "Short-term time deposits" ABOVE the cash row, and the statement prints NO "Current assets"
+    heading (the block opens after "Total non-current assets"), so the structural rule quotes it (CHF 93,058 thousand
     was read before round 4; 82,653 thousand now)."""
     text = (
         "Consolidated Statement of Financial Position as of December 31, Note 2025 2024 in CHF thousands Assets "
@@ -372,6 +373,69 @@ def test_a_deposits_row_before_the_cash_row_is_quoted():
     )
     f = _run(text)
     assert f.cash_usd == 82_653_000
+    assert _UNCONFIRMED in f.flags
+    assert "it comes before the cash row with no “Current assets” heading above it" in f.note
+
+
+def test_a_deposits_row_above_cash_under_a_current_assets_heading_is_added():
+    """0001801198-26-000008 (20-F for 2025): its statement of financial position through "TOTAL ASSETS" and its
+    cash-flow statement's heading and operating total, each cut verbatim from the cached document. "Time deposits
+    46.7" sits under the "CURRENT ASSETS" heading, above the cash row, and "Total current assets" follows the cash
+    row: the statement shows it inside the cash row's current-assets block, so it is added (as at 4012a801).
+    """
+    text = (
+        "CONSOLIDATED STATEMENTS OF FINANCIAL POSITION AS AT DECEMBER 31, 2025 AND 2024 (Dollars in millions) "
+        "December 31, 2025 December 31, 2024 NON-CURRENT ASSETS Property, plant and equipment $ 116.3 $ 99.3 "
+        "Right-of-use assets 285.2 101.9 Collaboration prepaid leases 72.7 172.1 Other non-current assets* 12.4 13.0 "
+        "Total non-current assets 486.6 386.3 CURRENT ASSETS Collaboration inventories, net 32.0 23.9 Trade "
+        "receivables 13.1 6.4 Prepayments, other receivables and other assets^ 253.4 131.0 Time deposits 46.7 835.9 "
+        "Cash and cash equivalents 901.9 286.7 Total current assets 1,247.1 1,283.9 TOTAL ASSETS $ 1,733.7 $ 1,670.2 "
+        "CONSOLIDATED STATEMENTS OF CASH FLOWS FOR THE YEARS ENDED DECEMBER 31, 2025, 2024 AND 2023 (Dollars in "
+        "millions) 2025 2024 2023 Net cash used in operating activities $ ( 100.2 ) $ ( 144.0 ) $ ( 393.3 ) "
+    )
+    f = _run(text)
+    assert f.cash_usd == 948_600_000
+    assert _UNCONFIRMED not in f.flags
+
+
+_ABOVE = (
+    "Consolidated Statements of Financial Position As of December 31 2025 2024 Non-current assets Property 1,000 900 "
+    "Total non-current assets 3,000 3,000 {head}Trade receivables 900 800 {between}Time deposits 500 400 "
+    "{mid}Cash and cash equivalents 4,000 3,000 {after}Total current assets 6,000 5,000 Total assets 9,000 8,000 "
+    "Consolidated Statements of Cash Flows For the year ended December 31, 2025 2024 "
+    "Net loss (2,500) (2,000) Net cash used in operating activities (2,000) (1,800) "
+)
+
+
+@pytest.mark.parametrize(
+    "head", ["Current assets ", "Current assets: ", "CURRENT ASSETS ", "Assets Current assets "]
+)
+def test_a_deposits_row_above_cash_is_added_under_each_heading_spelling(head):
+    """CONTRACT (direct inputs, stated): a "Current assets" heading above the row, no total line or non-current
+    heading between it and the cash row, "Total current assets" after the cash row: added."""
+    f = _run(_ABOVE.format(head=head, between="", mid="", after=""))
+    assert f.cash_usd == 4_500 and f.investments_usd == 500, head
+    assert _UNCONFIRMED not in f.flags
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [
+        # no heading: "Other current assets" and "Total current assets" lines are never headings
+        {"head": "Other current assets 10 9 "},
+        {"head": "Non-current assets "},
+        # a total line or a non-current heading between the heading and the cash row
+        {"head": "Current assets ", "between": "Total receivables 900 800 "},
+        {"head": "Current assets ", "mid": "Total trade and other receivables 900 800 "},
+        {"head": "Current assets ", "mid": "Non-current assets "},
+        # the next block-ending line after the cash row is not "Total current assets"
+        {"head": "Current assets ", "after": "Total assets 9,000 8,000 "},
+        {"head": "Current assets ", "after": "Noncurrent assets: "},
+    ],
+)
+def test_a_deposits_row_above_cash_outside_a_headed_current_block_is_quoted(parts):
+    f = _run(_ABOVE.format(**{"head": "", "between": "", "mid": "", "after": "", **parts}))
+    assert f.cash_usd == 4_000, parts
     assert _UNCONFIRMED in f.flags and "it comes before the cash row" in f.note
 
 
