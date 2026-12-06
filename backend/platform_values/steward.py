@@ -29,7 +29,9 @@ THE ERRORS (``app.routers.admin_platform_values`` maps them to statuses):
   ``blocking`` row), ``not_shown``, ``wrong_candidate``, ``undo_of_undo``, ``already_undone``,
   ``already_pinned``, ``not_pinned``;
 - ``PlatformValueInvalid`` (a ``ValueError``) — the request cannot be stored (422): ``after_today``,
-  ``nothing`` (a "nothing" candidate has no value), ``no_value`` (a flag without the value), ``bad_ads``,
+  ``nothing`` (a "nothing" candidate has no value), ``no_value`` (a flag without the value), ``no_basis`` (a
+  share count held for its basis, ``platform_values.basis.BASIS_HOLDS``: only a Fix that sets the basis closes it),
+  ``bad_ads``,
   ``bad_values`` (also a currency that is not an ISO code, an investment part below zero or above the cash),
   ``blank_reason``;
 - ``db.write_lock.CompanyLockBusy`` — busy (409).
@@ -44,7 +46,7 @@ import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, TypeVar
 from uuid import UUID
@@ -292,6 +294,7 @@ def _write_fact(
         shares = float(values["shares"])
         splits = basis.live_splits(conn, security_id)
         _refuse_a_basis_before_a_split(values, event_date, splits)
+        _refuse_a_split_ahead(values, event_date, splits)
         if filing_accession is None and filing_accepted is None:
             # F9 / S13: a filing that states this count on this date (a companyfacts cover row, or the cited filing's
             # own inline cover) and its acceptance; cache only; none = it counts from now (late, never early)
@@ -384,17 +387,23 @@ def _cited_accession(source_ref: str) -> str | None:
 
 
 def _on_or_before_filing(d: date, accepted: datetime) -> bool:
-    """Is ``d`` on or before the filing's own day? The filing's day is the ET date of its acceptance, or, for an
-    acceptance between 17:30 and 22:00 ET (EDGAR's close), the next SEC business day (Regulation S-T 13(a)(2): such
-    a filing is deemed filed then, and a reader stamps that date; one federal holiday between is allowed,
-    ``ingest.edgar.acceptance._rolls_to``). An instant after 22:00 ET is no real acceptance but the end-of-day bound
-    stored when only the filing date is known (``filing_date_bound``): its ET date IS the filing date.
+    """Is ``d`` on or before the filing's own day, computed STRICTLY? The filing's day is the ET date of its
+    acceptance, or, for an acceptance between 17:30 and 22:00 ET (EDGAR's close), the NEXT WEEKDAY (Regulation S-T
+    13(a)(2): such a filing is deemed filed the next business day). No holiday slack (unlike
+    ``ingest.edgar.acceptance._rolls_to``, which judges a stated filing date): a read or a basis one day later would
+    ride an earlier acceptance. A real holiday then only makes the version count from its save: late, never early.
+    An instant after 22:00 ET is no real acceptance but the end-of-day bound stored when only the filing date is
+    known (``filing_date_bound``): its ET date IS the filing date.
     """
-    from ingest.edgar.acceptance import EDGAR_CLOSES, EDGAR_TZ, FILING_DATE_ROLL, _rolls_to
+    from ingest.edgar.acceptance import EDGAR_CLOSES, EDGAR_TZ, FILING_DATE_ROLL
 
     et = accepted.astimezone(EDGAR_TZ)
-    rolled = FILING_DATE_ROLL <= et.time() <= EDGAR_CLOSES
-    return d <= et.date() or (rolled and _rolls_to(et.date(), d))
+    day = et.date()
+    if FILING_DATE_ROLL <= et.time() <= EDGAR_CLOSES:
+        day += timedelta(days=1)
+        while day.weekday() >= 5:
+            day += timedelta(days=1)
+    return d <= day
 
 
 def _read_by(
@@ -452,12 +461,33 @@ def _refuse_an_open_basis(values: Mapping[str, Any], event_date: date, splits: l
     the steward states after the split). The write is refused (``bad_values``) until the Fix sets the basis. The
     rule is ``platform_values.basis.open_basis_split``, the machine's too. Not refused: a count dated on or after
     the newest live split, a count with a basis, a write carrying a filing acceptance (the reader's own rule
-    withholds that cap until a basis is set), a company with no live split after the count's date. Never a save
-    time stored as an acceptance."""
+    withholds that cap when the filing came after the split; a split not yet in force is ``_refuse_a_split_ahead``'s,
+    acceptance or not), a company with no live split after the count's date. Never a save time stored as an
+    acceptance."""
     open_ = basis.open_basis_split(values, event_date, splits, _today())
     if open_ is not None:
         raise PlatformValueInvalid(
             "bad_values", BASIS_NEEDED.format(d=open_.effective_date.isoformat())
+        )
+
+
+BASIS_AHEAD = (
+    "a split listed on {d} (its first trading session) is not in force yet and falls after this count's date; stored "
+    "with no basis, the count would have that split applied once it takes effect, and a count already post-split "
+    "would read as pre-split. Set the count basis: the count's own date if the count is pre-split; a post-split "
+    "count waits until {d}, when {d} can be set"
+)
+
+
+def _refuse_a_split_ahead(values: Mapping[str, Any], event_date: date, splits: list) -> None:
+    """A share count with no basis while a live split not yet in force falls after its date is refused
+    (``bad_values``) WHATEVER its filing acceptance (``platform_values.basis.split_ahead``): the read side cannot tell
+    a held post-split count from a pre-split one, so the write names the basis or waits. Every steward write of a
+    share count passes here (Approve, Fix, the Workbench's ratify)."""
+    ahead = basis.split_ahead(values, event_date, splits, _today())
+    if ahead is not None:
+        raise PlatformValueInvalid(
+            "bad_values", BASIS_AHEAD.format(d=ahead.effective_date.isoformat())
         )
 
 
@@ -644,7 +674,9 @@ def approve(
     with the steward's email, plus an ``approve`` decision that closes the candidate. ``note`` is the fact's note
     (else the candidate's).
 
-    Refused: a "nothing" candidate or a flag missing its value (422); a candidate already decided, or one a newer
+    Refused: a "nothing" candidate or a flag missing its value (422); a share count held for its basis
+    (``no_basis``, 422, whatever its acceptance: ``platform_values.basis.BASIS_HOLDS``); a candidate already decided,
+    or one a newer
     value on file would still outrank (409, naming that value's date and filing); a date after today (422).
     """
     _require_email(by)
@@ -670,6 +702,20 @@ def approve(
             raise PlatformValueInvalid(
                 "no_value",
                 f"candidate {candidate_id} has no {', '.join(missing)}; correct the value instead",
+            )
+        held = (
+            basis.held_for_basis(current.get("flags"))
+            if fact_type == "shares_outstanding"
+            else None
+        )
+        if held is not None:
+            # stored as it stands (no basis), a post-split count would have its split applied again once in force,
+            # and the read side cannot tell it from a pre-split one: whatever its acceptance, a Fix names the basis
+            raise PlatformValueInvalid(
+                "no_basis",
+                f"candidate {candidate_id} is held for its share basis ({held}); set the count basis with a Fix "
+                "instead (the count's own date if the count is pre-split; the split's listed first session or later "
+                "if it is post-split)",
             )
         # the candidate's currency/investment part and ADS pairing, by the same rules as a correction
         if fact_type == "cash_burn":

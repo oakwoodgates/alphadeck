@@ -13,6 +13,11 @@ count against the company's split list before storing it, with the functions her
   sessions before a live split's listed first session names that split's legal date, not its first session; stored
   as is, ``count_scale`` would apply the split again (it withholds such a row on read). The steward's write is
   refused, naming the listed date; the machine stores the listed date instead and says so in the note.
+- ``split_ahead``: a count with NO basis while a live split NOT YET IN FORCE falls after its date. Once in force the
+  reader applies it, and a post-split count stated before the split's first session reads exactly like a pre-split
+  one, so the read side cannot catch it: the steward's write is refused, whatever its acceptance, until the basis is
+  named (the count's own date if pre-split; a post-split count waits for the first session).
+- ``BASIS_HOLDS``: a candidate the machine (or the extractor) holds for its basis is never approved as it stands.
 - ``named_split``: is there a live split within the window on either side of a date a reader named? The machine
   drops a reader's basis that matches none (``count-basis-unread``: the date is not a split the list knows).
 
@@ -47,8 +52,16 @@ COUNT_BASIS_OPEN = "count-basis-open"
 # The extractor's flag for a basis it could not read (``ingest.edgar.annual_shares.COUNT_BASIS_UNREAD``); the
 # machine raises it too for a named date no live split matches.
 COUNT_BASIS_UNREAD = "count-basis-unread"
+# The flags that hold a count for its share basis: a candidate carrying one is never approved as it stands (stored
+# with no basis, a post-split count would have its split applied again once in force); a Fix sets the basis.
+BASIS_HOLDS = frozenset({COUNT_BASIS_OPEN, COUNT_BASIS_UNREAD})
 
 _LIVE = (STATUS_CONFIRMED, STATUS_ANNOUNCED, STATUS_NEEDS_REVIEW)
+
+
+def held_for_basis(flags: Sequence[str] | None) -> str | None:
+    """The basis hold among a candidate's ``flags`` (``BASIS_HOLDS``), else None."""
+    return next((f for f in flags or () if f in BASIS_HOLDS), None)
 
 
 def live_splits_for(
@@ -102,6 +115,27 @@ def open_basis_split(
     return None
 
 
+def split_ahead(
+    values: Mapping[str, Any], event_date: date, splits: Sequence[ListedSplit], today: date
+) -> ListedSplit | None:
+    """The first live split NOT YET IN FORCE that would land on a count with no basis: its first session after
+    ``event_date`` and after ``today``. Once in force, ``count_scale`` puts it on the count, and nothing on the read
+    side tells a post-split count (a filing that states the count after the split's legal date, before its first
+    session) from a pre-split one, whatever the count's filing acceptance. The steward's write is refused until it
+    names the basis. The row's own stated ADS ratio change is exempt (as ``open_basis_split``). None when the values
+    carry a basis."""
+    if values.get("count_basis_date") is not None:
+        return None
+    own = _own_change(values)
+    for s in splits:
+        if s.effective_date <= max(event_date, today):
+            continue
+        if own is not None and abs(session_distance(s.effective_date, own)) <= SESSION_TOLERANCE:
+            continue
+        return s
+    return None
+
+
 def split_after_basis(
     values: Mapping[str, Any], event_date: date, splits: Sequence[ListedSplit]
 ) -> ListedSplit | None:
@@ -127,6 +161,9 @@ __all__ = [
     "live_splits",
     "live_splits_for",
     "named_split",
+    "BASIS_HOLDS",
+    "held_for_basis",
     "open_basis_split",
     "split_after_basis",
+    "split_ahead",
 ]

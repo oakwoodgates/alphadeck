@@ -1780,6 +1780,55 @@ def test_ratify_shares_persists_ads_ratio_metadata(client, db, security_id):
     assert row["ads_ratio"] == 5 and row["ads_ratio_status"] == "known"
 
 
+def test_ratify_shares_with_no_basis_before_a_split_not_yet_in_force_is_422(
+    client, db, security_id
+):
+    """The ratify path writes through the steward's writer: a count with no share basis while an announced split
+    is not yet in force is refused (stored, the split would be put on it once in force, and a post-split count would
+    read as pre-split). With the basis set to the count's own date (pre-split) it is written."""
+    from datetime import timedelta
+
+    from repositories import split_repo
+
+    ahead = market_today() + timedelta(days=10)
+    split_repo.append_version(
+        db,
+        tenant_id=DEFAULT_TENANT_ID,
+        security_id=security_id,
+        key_date=ahead,
+        values={
+            "effective_date": ahead,
+            "ratio_from": 10,
+            "ratio_to": 1,
+            "status": "announced",
+            "value_source": "sec",
+            "valid_from": ahead,
+        },
+        action=split_repo.ACTION_DETECT,
+        author=split_repo.AUTHOR_DETECT,
+    )
+    db.commit()
+    body = {
+        "fact_type": "shares_outstanding",
+        "security_id": str(security_id),
+        "source": "annual-cover",
+        "source_ref": "https://www.sec.gov/Archives/edgar/data/7/0002-20f.htm",
+        "event_date": "2026-06-30",
+        "shares": 30_000_000,
+    }
+    r = client.post("/workbench/facts", json=body)
+    assert r.status_code == 422, r.text
+    assert ahead.isoformat() in r.text
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) AS n FROM fact_shares_outstanding WHERE security_id=%s", (security_id,)
+        )
+        assert cur.fetchone()["n"] == 0
+    db.rollback()
+    ok = client.post("/workbench/facts", json={**body, "count_basis_date": "2026-06-30"})
+    assert ok.status_code == 200, ok.text
+
+
 def test_ratify_rejects_security_not_in_tenant(client):
     """Write-side tenant discipline: a security_id not in THIS tenant's master fails closed (no junk fact)."""
     r = client.post(

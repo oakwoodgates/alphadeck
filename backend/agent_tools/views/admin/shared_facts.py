@@ -162,10 +162,23 @@ FACT_LEVELS = (
 NO_VALUE_OFFERED = "No value offered: enter one with Fix…"
 
 
+# A share count held for its basis (``platform_values.basis.BASIS_HOLDS``) is never approved as it stands (the
+# approve route refuses it, 422 ``no_basis``, whatever its filing acceptance): a Fix sets the count basis.
+BASIS_NOT_SETTLED = "Share basis not settled: set the count basis with Fix…"
+# the hold flags, as ``platform_values.basis.BASIS_HOLDS`` names them (the view imports no writer module; a test
+# holds the two equal)
+BASIS_HOLDS = frozenset({"count-basis-open", "count-basis-unread"})
+
+
 def _put_offered(out: dict[str, Any], row: dict[str, Any], slot: str) -> None:
-    """``no_value_offered`` (the Admin page's sentence) only on a flagged candidate missing a figure."""
-    if row.get("outcome", "flag") == "flag" and any(row.get(k) is None for k in FIGURES[slot]):
+    """``no_value_offered`` (the Admin page's sentence) only on a flagged candidate missing a figure;
+    ``basis_not_settled`` only on a flagged share count held for its basis."""
+    if row.get("outcome", "flag") != "flag":
+        return
+    if any(row.get(k) is None for k in FIGURES[slot]):
         out["no_value_offered"] = NO_VALUE_OFFERED
+    elif slot == "shares" and BASIS_HOLDS.intersection(row.get("flags") or ()):
+        out["basis_not_settled"] = BASIS_NOT_SETTLED
 
 
 def _figures(row: dict[str, Any], slot: str) -> dict[str, Any]:

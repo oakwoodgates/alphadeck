@@ -334,7 +334,7 @@ def _would_now(
     pinned or nothing found) or ``skip`` (with its reason)."""
     if p.kind == "nothing":
         return {"action": "candidate", "reason": "nothing_found"}
-    if p.kind == "flag":
+    if p.kind == "flag" and getattr(p, "held", None) != "auto":
         return {"action": "candidate", "reason": "flagged"}
     f = p.fact
     d = machine_action(
@@ -347,7 +347,8 @@ def _would_now(
         today=today,
     )
     if d.action == "apply" and getattr(p, "held", None):
-        # the share basis holds the count for the steward (``machine.settle``): a flagged candidate, as the writer
+        # the share basis holds the count for the steward (``machine.settle``): a flagged candidate, as the writer;
+        # one the machine skips anyway (already on file, older than shown) stays a skip, as the writer's does
         return {"action": "candidate", "reason": "flagged"}
     return {"action": d.action, "reason": d.reason}
 

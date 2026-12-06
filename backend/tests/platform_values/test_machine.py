@@ -10,7 +10,7 @@ DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). No ne
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -1278,3 +1278,98 @@ def test_a_basis_on_an_announced_split_after_today_is_never_stored(db):
     (cand,) = _candidates(db, sid, "shares_outstanding")
     assert cand["count_basis_date"] is None and "count-basis-unread" in cand["flags"]
     assert "after today" in cand["note"]
+
+
+# --- round 3: after the announced split takes effect, the machine revisits the count ------------------------------
+
+ANNOUNCED, NAMED = date(2026, 12, 1), date(2026, 11, 25)
+BEFORE, AFTER = date(2026, 11, 27), date(2026, 12, 3)
+
+
+def _versions(db, sid: UUID) -> list[dict]:
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT shares, valid_from, count_basis_date, filing_accepted, ratified_by FROM fact_shares_outstanding "
+            "WHERE security_id = %s ORDER BY recorded_at",
+            (sid,),
+        )
+        rows = list(cur.fetchall())
+    db.rollback()
+    return rows
+
+
+def test_a_held_count_is_written_with_the_listed_basis_once_its_split_is_in_force(db):
+    """Held while the split is ahead (no fact); once its first session has passed, the same reading settles to the
+    listed date and is applied."""
+    sid = _company(db, "BASC")
+    _list_split(db, sid, ANNOUNCED, status="announced")
+    result = ExtractionResult(facts=[_annual_post_split(NAMED)])
+    first = _record(db, sid, result, today=BEFORE)["shares_outstanding"]
+    assert (first.applied, first.reason) == (False, "flagged")
+    assert _versions(db, sid) == []
+    second = _record(db, sid, result, today=AFTER)["shares_outstanding"]
+    assert (second.applied, second.reason) == (True, "applied")
+    (row,) = _versions(db, sid)
+    assert row["count_basis_date"] == ANNOUNCED
+
+
+def test_a_stored_count_with_no_basis_is_restated_once_the_split_settles_it(db):
+    """The row an Approve of a held count stored before round 3 (a direct-input contract: the same filing, count and
+    date, no basis). Skipped as already on file, it would keep the split applied to a post-split count for good.
+    Same count and date with another basis is another statement: written as a new version, counting from its save
+    (late, never early), exactly as a steward's basis-only Fix would."""
+    sid = _company(db, "BASD")
+    _list_split(db, sid, ANNOUNCED, status="announced")
+    ingest_shares_outstanding(
+        db,
+        sid,
+        shares=30_000_000.0,
+        source="annual-cover",
+        source_ref=Q2_REF,
+        event_date=D2,
+        ratified_by="steward@example.test",
+        tenant_id=DATA_TENANT_ID,
+        filing_accession="0000000007-26-000002",
+        filing_accepted=datetime(2026, 11, 25, 15, 0, tzinfo=timezone.utc),
+    )
+    db.commit()
+    before = _counts(db, sid)
+    out = _record(db, sid, ExtractionResult(facts=[_annual_post_split(NAMED)]), today=AFTER)[
+        "shares_outstanding"
+    ]
+    assert (out.applied, out.reason) == (True, "applied")
+    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"] + 1
+    old, new = _versions(db, sid)
+    assert old["count_basis_date"] is None
+    assert (new["count_basis_date"], new["filing_accepted"]) == (ANNOUNCED, None)
+    # idempotent: the restated version is on file, so a re-run writes nothing
+    again = _record(db, sid, ExtractionResult(facts=[_annual_post_split(NAMED)]), today=AFTER)[
+        "shares_outstanding"
+    ]
+    assert (again.applied, again.reason) == (False, "already_on_file")
+    assert len(_versions(db, sid)) == 2
+
+
+def test_a_stored_basis_is_never_restated_by_the_machine(db):
+    """A basis on file is a statement (here the steward's "pre-split"): the machine never overrides it."""
+    sid = _company(db, "BASE")
+    _list_split(db, sid, ANNOUNCED, status="announced")
+    ingest_shares_outstanding(
+        db,
+        sid,
+        shares=30_000_000.0,
+        source="annual-cover",
+        source_ref=Q2_REF,
+        event_date=D2,
+        ratified_by="steward@example.test",
+        tenant_id=DATA_TENANT_ID,
+        count_basis_date=D2,
+    )
+    db.commit()
+    before = _counts(db, sid)
+    out = _record(db, sid, ExtractionResult(facts=[_annual_post_split(NAMED)]), today=AFTER)[
+        "shares_outstanding"
+    ]
+    assert (out.applied, out.reason) == (False, "already_on_file")
+    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]

@@ -1121,3 +1121,118 @@ def test_a_count_before_a_split_still_in_review_needs_a_basis(db, tmp_path):
     assert _counts(db) == before
     out = _fix(db, sid, tmp_path, 50_000_000, COUNT_DAY, count_basis_date=COUNT_DAY)
     assert _stored(db, out.fact_id)["count_basis_date"] == COUNT_DAY
+
+
+# --- round 3: a count the share basis holds is never approved as it stands ---------------------------------------
+#
+# The machine holds a count (``count-basis-unread`` / ``count-basis-open``) when it cannot say which share basis the
+# count is on. Approved as it stands, the count would be stored with no basis; once the split is in force the reader
+# applies it (it cannot tell a held post-split count from a pre-split one), the cap off by the ratio, no flag. The
+# refusal never depends on the candidate's filing acceptance.
+
+HELD_FILED = datetime(2026, 11, 25, 15, 0, tzinfo=timezone.utc)
+
+
+def _held(db, sid: UUID, flag: str, accepted: datetime | None) -> UUID:
+    cid = repo.append_candidate(
+        db,
+        security_id=sid,
+        fact_type="shares_outstanding",
+        outcome="flag",
+        flags=["annual-cover", flag],
+        source="annual-cover",
+        source_ref=NEW_REF,
+        event_date=D2,
+        shares=30_000_000,
+        filing_accession="0000000007-26-000002" if accepted is not None else None,
+        filing_accepted=accepted,
+    )
+    db.commit()
+    return cid
+
+
+@pytest.mark.parametrize("accepted", [HELD_FILED, None], ids=["with-acceptance", "no-acceptance"])
+@pytest.mark.parametrize("flag", ["count-basis-unread", "count-basis-open"])
+def test_approve_of_a_basis_held_candidate_is_refused(db, tmp_path, flag, accepted):
+    sid = _company(db)
+    cid = _held(db, sid, flag, accepted)
+    before = _counts(db)
+    with pytest.raises(PlatformValueInvalid) as exc:
+        steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+    assert exc.value.kind == "no_basis"
+    assert "count basis" in str(exc.value) and "Fix" in str(exc.value)
+    assert _counts(db) == before
+
+
+def test_approve_after_an_undone_fix_of_a_held_candidate_is_still_refused(db, tmp_path):
+    """WB#1: the Fix that settles the basis can be undone; the candidate reads as awaiting again, and its Approve is
+    refused exactly as before the Fix."""
+    sid = _company(db)
+    cid = _held(db, sid, "count-basis-unread", HELD_FILED)
+    fixed = steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": 30_000_000, "count_basis_date": D2},
+        source_ref=NEW_REF,
+        event_date=D2,
+        by=STEWARD,
+        candidate_id=cid,
+        cache_dir=tmp_path,
+    )
+    steward.undo(db, fixed.decision_id, by=STEWARD)
+    before = _counts(db)
+    with pytest.raises(PlatformValueInvalid) as exc:
+        steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+    assert exc.value.kind == "no_basis"
+    assert _counts(db) == before
+
+
+def _announced_ahead(db, sid: UUID) -> date:
+    """A split announced with its first session ten days after today: not in force yet."""
+    day = market_today() + timedelta(days=10)
+    _listed_split(db, sid, day, 10, 1, status="announced")
+    return day
+
+
+@pytest.mark.parametrize("action", ["approve", "fix"])
+def test_a_count_with_no_basis_before_a_split_not_yet_in_force_is_refused_with_an_acceptance(
+    db, tmp_path, action
+):
+    """A count stored now with no basis has every later split put on it once that split takes effect, and nothing
+    on the read side tells a post-split count from a pre-split one. The write is refused whatever its acceptance;
+    with the basis set (the count's own date: pre-split) it is written."""
+    sid = _company(db)
+    ahead = _announced_ahead(db, sid)
+    cid = _held(db, sid, "dual-class", HELD_FILED)
+    before = _counts(db)
+    with pytest.raises(PlatformValueInvalid) as exc:
+        if action == "approve":
+            steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+        else:
+            steward.correct(
+                db,
+                sid,
+                "shares_outstanding",
+                {"shares": 30_000_000},
+                source_ref=NEW_REF,
+                event_date=D2,
+                by=STEWARD,
+                candidate_id=cid,
+                cache_dir=tmp_path,
+            )
+    assert exc.value.kind == "bad_values"
+    assert ahead.isoformat() in str(exc.value) and "not in force yet" in str(exc.value)
+    assert _counts(db) == before
+    out = steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": 30_000_000, "count_basis_date": D2},
+        source_ref=NEW_REF,
+        event_date=D2,
+        by=STEWARD,
+        candidate_id=cid,
+        cache_dir=tmp_path,
+    )
+    assert _stored(db, out.fact_id)["count_basis_date"] == D2

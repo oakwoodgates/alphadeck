@@ -567,6 +567,24 @@ describe("CompanyFacts: the actions and their way back", () => {
     expect(mutate(h.approve)).not.toHaveBeenCalled();
   });
 
+  it.each(["count-basis-unread", "count-basis-open"])(
+    "a share count held for its basis (%s) has no Approve, says to set the basis with Fix, and Fix still opens",
+    async (flag) => {
+      // the server refuses its Approve (422 no_basis) whatever its filing acceptance
+      const c = cand({ flags: ["annual-cover", flag] });
+      serve(company({ state: "awaiting_steward", reason: null, awaiting: c, candidates: [c] }));
+      renderPage();
+      const block = sharesBlock();
+      expect(within(block).queryByRole("button", { name: "Approve" })).toBeNull();
+      expect(within(block).getByTestId("cf-no-value-offered")).toHaveTextContent(
+        "Share basis not settled: set the count basis with Fix…",
+      );
+      await userEvent.setup().click(within(block).getByRole("button", { name: "Fix…" }));
+      expect(within(block).getByRole("button", { name: "Save fix" })).toBeInTheDocument();
+      expect(mutate(h.approve)).not.toHaveBeenCalled();
+    },
+  );
+
   it("a cash candidate missing its burn has no Approve either", () => {
     const c = cand({ fact_type: "cash_burn", shares: null, cash_usd: 9_000_000, quarterly_burn_usd: null });
     serve(company({}, { state: "awaiting_steward", reason: null, awaiting: c, candidates: [c] }));
