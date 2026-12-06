@@ -29,7 +29,6 @@ from uuid import UUID
 
 import psycopg
 
-from domain import ads
 from domain.platform_values import DerivedState
 from domain.scopes import DATA_TENANT_ID
 from domain.splits import ListedSplit, listed_from_row
@@ -53,12 +52,18 @@ VENDOR_NAMES = {vendor_share_repo.VENDOR_MASSIVE: "Massive.com"}
 
 @dataclass(frozen=True)
 class Comparison:
-    """One comparison: ``check`` is ``vendor_check``'s answer; ``shares_per_ads`` the ordinary shares per ADS the
-    one ADS rule divided the count by, set only when the two were compared and the divisor is not 1 (the vendor's
-    count is then in ADS units)."""
+    """One comparison: ``check`` is ``vendor_check``'s answer, with the terms of its conversion (``count``,
+    ``ads_divisor``, ``split_factor``) when the two were compared. Nothing is computed a second time here.
+    """
 
     check: VendorCheck
-    shares_per_ads: Fraction | None = None
+
+    @property
+    def shares_per_ads(self) -> Fraction | None:
+        """The ordinary shares per ADS the count was divided by; ``None`` when not compared or not an ADS (a
+        divisor of 1), so a set value says the vendor's count is in ADS units."""
+        d = self.check.ads_divisor
+        return d if d is not None and d != 1 else None
 
 
 @dataclass(frozen=True)
@@ -82,20 +87,6 @@ def waiting_candidate(state: DerivedState) -> Mapping[str, Any] | None:
     return state.awaiting or state.pending
 
 
-def _comparison(
-    row: Mapping[str, Any] | None,
-    splits: Sequence[ListedSplit],
-    check: VendorCheck,
-    today: date,
-) -> Comparison:
-    if row is None or check.outcome not in (AGREES, DIFFERS):
-        return Comparison(check)
-    divisor = ads.ads_divisor(
-        row, list(splits), today
-    ).divisor  # the divisor ``compare_row`` applied
-    return Comparison(check, divisor if divisor is not None and divisor != 1 else None)
-
-
 def evidence(
     state: DerivedState,
     splits: Sequence[ListedSplit],
@@ -111,14 +102,12 @@ def evidence(
     cand = waiting_candidate(state)
     candidate: Comparison | None = None
     if cand is not None and cand.get("shares") is not None:
-        row = candidate_row(cand)
-        candidate = _comparison(
-            row,
-            splits,
-            compare_row(row, splits, reading, today=today, threshold_pct=threshold_pct),
-            today,
+        candidate = Comparison(
+            compare_row(
+                candidate_row(cand), splits, reading, today=today, threshold_pct=threshold_pct
+            )
         )
-    return Evidence(reading, _comparison(state.meter_value, splits, shown, today), candidate)
+    return Evidence(reading, Comparison(shown), candidate)
 
 
 def load(

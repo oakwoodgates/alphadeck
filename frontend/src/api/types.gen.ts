@@ -26323,11 +26323,14 @@ export interface components {
          * @description One comparison of a share count with the vendor's count. ``outcome``: ``agrees`` (the gap is at or under the
          *     threshold), ``differs`` (over it), ``not_comparable`` (no count to compare, or the ADS ratio or the share basis
          *     is not settled: ``kind`` and ``reason`` say which) or ``no_reading`` (the vendor does not list the symbol or
-         *     states no count). With ``agrees`` and ``differs``: ``stored_in_vendor_units`` the platform's count in the
-         *     vendor's units (divided by the ordinary shares per ADS and by the listed splits since its date), ``gap_pct``
-         *     that count minus the vendor's, in percent of the vendor's (positive = the platform's is higher), and
-         *     ``shares_per_ads`` the ordinary shares per ADS it was divided by (None = not an ADS: the vendor's count is in
-         *     shares). It never says which side is right.
+         *     states no count). With ``agrees`` and ``differs``: ``stored_shares`` the platform's count as stored (the
+         *     filing's own ordinary count, the number the page shows); ``shares_per_ads`` the ordinary shares per ADS it was
+         *     divided by (None = not an ADS: the vendor's count is in shares); ``split_factor`` the factor of the listed
+         *     splits since the count's share basis it was divided by (1 = none; under 1 = a forward split, so the count
+         *     grew); ``stored_in_vendor_units`` the result, ``stored_shares`` / ``shares_per_ads`` / ``split_factor``: a
+         *     CONVERTED count, equal to ``stored_shares`` only when neither factor applies; ``gap_pct`` that converted count
+         *     minus the vendor's, in percent of the vendor's (positive = the platform's is higher). It never says which
+         *     side is right.
          */
         VendorComparisonOut: {
             /**
@@ -26335,12 +26338,16 @@ export interface components {
              * @enum {string}
              */
             outcome: "agrees" | "differs" | "not_comparable" | "no_reading";
+            /** Stored Shares */
+            stored_shares?: number | null;
+            /** Shares Per Ads */
+            shares_per_ads?: number | null;
+            /** Split Factor */
+            split_factor?: number | null;
             /** Stored In Vendor Units */
             stored_in_vendor_units?: number | null;
             /** Gap Pct */
             gap_pct?: number | null;
-            /** Shares Per Ads */
-            shares_per_ads?: number | null;
             /** Kind */
             kind?: string | null;
             /** Reason */

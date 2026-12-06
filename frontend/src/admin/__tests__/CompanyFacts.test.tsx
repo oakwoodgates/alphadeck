@@ -232,7 +232,16 @@ describe("CompanyFacts: Massive.com's reference on the share count", () => {
     active: true,
     weighted_shares: 42113000,
     threshold_pct: 1,
-    shown: { outcome: "differs", stored_in_vendor_units: 52113000, gap_pct: 23.7456, shares_per_ads: null, kind: null, reason: null },
+    shown: {
+      outcome: "differs",
+      stored_shares: 52113000,
+      shares_per_ads: null,
+      split_factor: 1,
+      stored_in_vendor_units: 52113000,
+      gap_pct: 23.7456,
+      kind: null,
+      reason: null,
+    },
     candidate: null,
   };
 

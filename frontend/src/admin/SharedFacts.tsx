@@ -161,8 +161,11 @@ function Row({
   nav: RowNavProps;
 }) {
   const waits = rowWaits(item, section);
-  // the share-count sections and the mixed pen list; never a cash-and-burn or user-flag row (a count only)
-  const vendor = section === "cash_burn" || section === "user_flags" ? null : (item.vendor_check ?? null);
+  // the share-count sections and the mixed pen list; never a cash-and-burn or user-flag row (a count only). A HELD
+  // row (it left the page: decided just now, or moved) carries the item it last had, and so a comparison about a
+  // value that may no longer be shown: it shows no badge and no fold, never a stale "21.7% above"
+  const vendor =
+    left || section === "cash_burn" || section === "user_flags" ? null : (item.vendor_check ?? null);
   // a plain click opens the side panel (the row's click); a modified click opens the full page in a new tab
   const href = companyFactsPath(item.security_id, asof, back);
   return (

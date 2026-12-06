@@ -26,7 +26,7 @@ import pytest
 from domain.scopes import DATA_TENANT_ID
 from ingest.shares import ingest_shares_outstanding
 from repositories import platform_value_repo as repo
-from repositories import vendor_share_repo
+from repositories import split_repo, vendor_share_repo
 from tests.app.test_admin_platform_values_queue_api import (  # noqa: F401 — ``world`` is a fixture
     QUEUE,
     _card,
@@ -180,9 +180,11 @@ def test_every_queue_row_carries_the_reading_and_both_comparisons(world, db, sce
     assert agr["threshold_pct"] == 1.0
     assert agr["shown"] == {
         "outcome": "agrees",
+        "stored_shares": NKE,
+        "shares_per_ads": None,
+        "split_factor": 1.0,
         "stored_in_vendor_units": NKE,
         "gap_pct": 0.0,
-        "shares_per_ads": None,
         "kind": None,
         "reason": None,
     }
@@ -200,6 +202,9 @@ def test_every_queue_row_carries_the_reading_and_both_comparisons(world, db, sce
     assert (ads["weighted_shares"], ads["type"]) == (API_VENDOR_ADS, "ADRC")
     assert ads["shown"]["outcome"] == "agrees"
     assert ads["shown"]["stored_in_vendor_units"] == API_VENDOR_ADS  # 338,199,144 / 4
+    assert (
+        ads["shown"]["stored_shares"] == API_ORDINARY
+    )  # the count as stored, the number the page shows
     assert ads["shown"]["shares_per_ads"] == 4.0
     assert ads["candidate"]["outcome"] == "differs"  # the candidate states no ADS ratio: 1:1
     assert ads["candidate"]["shares_per_ads"] is None
@@ -209,6 +214,7 @@ def test_every_queue_row_carries_the_reading_and_both_comparisons(world, db, sce
     assert unr["shown"]["kind"] == "unread"
     assert unr["shown"]["reason"]
     assert unr["shown"]["stored_in_vendor_units"] is None and unr["shown"]["gap_pct"] is None
+    assert unr["shown"]["stored_shares"] is None and unr["shown"]["split_factor"] is None
     assert unr["candidate"]["outcome"] == "agrees"
 
     noc = rows["NOC"]["vendor_check"]
@@ -231,6 +237,98 @@ def test_every_queue_row_carries_the_reading_and_both_comparisons(world, db, sce
     assert (awt["shown"]["outcome"], awt["shown"]["kind"]) == ("not_comparable", "no_stored_count")
     assert awt["candidate"]["outcome"] == "agrees"
     assert _counts(db) == before  # a read: nothing written
+
+
+def _listed_split(db, sid: uuid.UUID, first_session: date, ratio_from: int, ratio_to: int) -> None:
+    """An announced split on the list, in force from its first session (``ratio_from`` old shares become ``ratio_to``)."""
+    split_repo.append_version(
+        db,
+        tenant_id=DATA_TENANT_ID,
+        security_id=sid,
+        key_date=first_session,
+        values={
+            "effective_date": first_session,
+            "ratio_from": ratio_from,
+            "ratio_to": ratio_to,
+            "status": "announced",
+            "value_source": "sec",
+            "sec_accession": f"0000000007-26-{first_session:%m%d}{ratio_from:02d}",
+            "sec_form": "8-K",
+            "sec_filed": first_session - timedelta(days=5),
+            "sec_effective_date": first_session,
+            "sec_date_kind": "trading",
+            "sec_ratio_from": ratio_from,
+            "sec_ratio_to": ratio_to,
+            "note": "a listed split",
+            "valid_from": first_session - timedelta(days=5),
+        },
+        action=split_repo.ACTION_DETECT,
+        author=split_repo.AUTHOR_DETECT,
+    )
+    db.commit()
+
+
+def test_a_converted_count_carries_the_count_as_stored_and_each_factor(world, db):
+    """The reviewer's scenarios. ``stored_in_vendor_units`` is a CONVERTED count; the count as stored and each
+    factor ride beside it, so the screen never labels the converted number as the value shown."""
+    asof = world["asof"]
+    counted, filed = asof - timedelta(days=60), asof - timedelta(days=45)
+    split_day, read = asof - timedelta(days=30), asof - timedelta(days=1)
+    accepted = datetime(filed.year, filed.month, filed.day, 21, 0, tzinfo=timezone.utc)
+    ids = {t: _company(db, t) for t in ("FMSX", "SPLD", "SPLE", "BOTH", "PLAIN", "LATE")}
+    _card(world, db, "a", [(sid, "Fuel") for sid in ids.values()])
+    ads_half = {"ads_ratio_status": "known", "ads_shares_per_ads": Decimal("0.5")}
+    # (i) an ADS of half a share, a candidate waiting
+    _shares(db, ids["FMSX"], 259_509_365, counted, **ads_half)
+    _candidate(db, ids["FMSX"], 500_000_000, asof - timedelta(days=20))
+    _reading(db, ids["FMSX"], "FMSX", read, 500_000_000, type="ADRC")
+    # (ii) and (iii): a 10-for-1 split listed since the count; the vendor's count differs, then equals
+    for t, vendor in (("SPLD", 990_000_000), ("SPLE", 1_000_000_000)):
+        _shares(db, ids[t], 100_000_000, counted, filing_accepted=accepted)
+        _listed_split(db, ids[t], split_day, 1, 10)
+        _reading(db, ids[t], t, read, vendor)
+    # an ADS ratio and a 1-for-10 reverse split together
+    _shares(db, ids["BOTH"], 2_595_093_650, counted, filing_accepted=accepted, **ads_half)
+    _listed_split(db, ids["BOTH"], split_day, 10, 1)
+    _reading(db, ids["BOTH"], "BOTH", read, 519_018_730, type="ADRC")
+    # no conversion
+    _shares(db, ids["PLAIN"], PCG_STORED, counted)
+    _reading(db, ids["PLAIN"], "PLAIN", read, PCG_VENDOR)
+    # a split whose first session is after the reading: not compared until the next read
+    _shares(db, ids["LATE"], 100_000_000, counted, filing_accepted=accepted)
+    _reading(db, ids["LATE"], "LATE", asof - timedelta(days=3), 100_000_000)
+    _listed_split(db, ids["LATE"], asof - timedelta(days=2), 10, 1)
+
+    got = {
+        t: world["s"].get(f"/admin/platform-values/{sid}").json()["shares"]["vendor_check"]
+        for t, sid in ids.items()
+    }
+
+    def terms(c: dict) -> tuple:
+        return (
+            c["outcome"],
+            c["stored_shares"],
+            c["shares_per_ads"],
+            c["split_factor"],
+            c["stored_in_vendor_units"],
+        )
+
+    assert terms(got["FMSX"]["shown"]) == ("differs", 259_509_365, 0.5, 1.0, 519_018_730)
+    assert got["FMSX"]["shown"]["gap_pct"] == pytest.approx(3.803746)
+    assert terms(got["FMSX"]["candidate"]) == ("agrees", 500_000_000, None, 1.0, 500_000_000)
+    assert terms(got["SPLD"]["shown"]) == ("differs", 100_000_000, None, 0.1, 1_000_000_000)
+    assert got["SPLD"]["shown"]["gap_pct"] == pytest.approx(1.010101)
+    assert terms(got["SPLE"]["shown"]) == ("agrees", 100_000_000, None, 0.1, 1_000_000_000)
+    assert terms(got["BOTH"]["shown"]) == ("agrees", 2_595_093_650, 0.5, 10.0, 519_018_730)
+    assert terms(got["PLAIN"]["shown"]) == ("differs", PCG_STORED, None, 1.0, PCG_STORED)
+    late = got["LATE"]["shown"]
+    assert (late["outcome"], late["kind"]) == ("not_comparable", "reading_predates_change")
+    assert late["reason"].startswith("a split or ADS ratio change took effect on or after the day")
+    assert terms(late)[1:] == (None, None, None, None)
+    # and it is not listed as a disagreement, nor counted as agreeing
+    body = world["s"].get(DISAGREES).json()
+    assert sorted(i["ticker"] for i in body["items"]) == ["FMSX", "PLAIN", "SPLD"]
+    assert (body["agrees"], body["differs"], body["not_comparable"]) == (2, 3, 1)
 
 
 def test_the_company_read_carries_it_on_the_share_count_only(world, db, scene):

@@ -31,13 +31,19 @@ const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 
 const cmp = (outcome: Comparison["outcome"], over: Partial<Comparison> = {}): Comparison => ({
   outcome,
+  stored_shares: null,
+  shares_per_ads: null,
+  split_factor: null,
   stored_in_vendor_units: null,
   gap_pct: null,
-  shares_per_ads: null,
   kind: null,
   reason: null,
   ...over,
 });
+
+/** A compared count with NO conversion: the count compared is the count as stored (factor 1, not an ADS). */
+const plain = (outcome: "agrees" | "differs", stored: number, gap_pct: number): Comparison =>
+  cmp(outcome, { stored_shares: stored, split_factor: 1, stored_in_vendor_units: stored, gap_pct });
 
 const check = (over: Partial<Check> = {}): Check => ({
   vendor: "Massive.com",
@@ -48,15 +54,16 @@ const check = (over: Partial<Check> = {}): Check => ({
   active: true,
   weighted_shares: 2202429703,
   threshold_pct: 1,
-  shown: cmp("differs", { stored_in_vendor_units: 2680110496, gap_pct: 21.688762774580423 }),
+  shown: plain("differs", 2680110496, 21.688762774580423),
   candidate: null,
   ...over,
 });
 
+const NO_DATE = "Massive.com gives no date for its count, so it may be older or newer than ours.";
 const lines = () => screen.queryAllByTestId("vendor-line").map((n) => n.textContent);
 const reading = () => screen.getByTestId("vendor-reading").textContent;
 
-describe("VendorEvidence: the fold and its wording", () => {
+describe("VendorEvidence: the fold and its wording, no conversion (the signed-off short wording)", () => {
   it("is titled, closed by default, and opens to quiet lines", async () => {
     render(<VendorEvidence v={check()} />);
     const fold = screen.getByTestId("adm-evidence") as HTMLDetailsElement;
@@ -77,71 +84,44 @@ describe("VendorEvidence: the fold and its wording", () => {
   it("the stored value differs: the count unrounded, the symbol and day read, the type code, the gap in shares", () => {
     render(<VendorEvidence v={check()} />);
     expect(reading()).toBe("Massive.com: 2,202,429,703 shares · read 2026-12-05 as PCG · CS, active");
-    expect(lines()).toEqual([
-      "Stored value is 477,680,793 higher.",
-      "Massive.com gives no date for its count, so it may be older or newer than ours.",
-    ]);
+    expect(lines()).toEqual(["Stored value is 477,680,793 higher.", NO_DATE]);
   });
 
   it("a stored value below the vendor's says lower", () => {
-    render(
-      <VendorEvidence
-        v={check({ shown: cmp("differs", { stored_in_vendor_units: 2000000000, gap_pct: -9.1912 }) })}
-      />,
-    );
+    render(<VendorEvidence v={check({ shown: plain("differs", 2000000000, -9.1912) })} />);
     expect(lines()[0]).toBe("Stored value is 202,429,703 lower.");
   });
 
-  it("ADS units: says so and converts at the stored ratio", () => {
-    render(
-      <VendorEvidence
-        v={check({
-          symbol: "API",
-          type: "ADRC",
-          weighted_shares: 84549786,
-          shown: cmp("agrees", { stored_in_vendor_units: 84549786, gap_pct: 0, shares_per_ads: 4 }),
-        })}
-      />,
-    );
-    expect(reading()).toBe("Massive.com: 84,549,786 in ADS units · read 2026-12-05 as API · ADRC, active");
-    expect(lines()).toEqual([
-      "At 4 shares per ADS that is 338,199,144 ordinary shares.",
-      "Equals the value shown today.",
-    ]);
-  });
-
-  it("the candidate agrees and the value shown differs", () => {
+  it("the candidate agrees and the value shown differs: the count in parentheses is the count on the page", () => {
     render(
       <VendorEvidence
         v={check({
           symbol: "OVID",
           weighted_shares: 50173642,
-          shown: cmp("differs", { stored_in_vendor_units: 49045623, gap_pct: -2.2482 }),
-          candidate: cmp("agrees", { stored_in_vendor_units: 50173642, gap_pct: 0 }),
+          shown: plain("differs", 49045623, -2.2482),
+          candidate: plain("agrees", 50173642, 0),
         })}
       />,
     );
     expect(lines()).toEqual([
       "Equals the candidate.",
       "Differs from the value shown today (49,045,623) by 2.2%.",
-      "Massive.com gives no date for its count, so it may be older or newer than ours.",
+      NO_DATE,
     ]);
   });
 
   it("agreement inside the threshold is quiet text, and a candidate that differs says by how much", () => {
     render(
       <VendorEvidence
-        v={check({
-          shown: cmp("agrees", { stored_in_vendor_units: 2209000000, gap_pct: 0.2983 }),
-          candidate: cmp("differs", { stored_in_vendor_units: 2500000000, gap_pct: 13.5110 }),
-        })}
+        v={check({ shown: plain("agrees", 2209000000, 0.2983), candidate: plain("differs", 2500000000, 13.511) })}
       />,
     );
-    expect(lines()).toEqual([
-      "Differs from the candidate by 13.5%.",
-      "Within 1% of the value shown today.",
-      "Massive.com gives no date for its count, so it may be older or newer than ours.",
-    ]);
+    expect(lines()).toEqual(["Differs from the candidate by 13.5%.", "Within 1% of the value shown today.", NO_DATE]);
+  });
+
+  it("equal counts", () => {
+    render(<VendorEvidence v={check({ shown: plain("agrees", 2202429703, 0) })} />);
+    expect(lines()).toEqual(["Equals the value shown today."]);
   });
 
   it("not comparable: the backend's reason, never an agreement", () => {
@@ -156,12 +136,23 @@ describe("VendorEvidence: the fold and its wording", () => {
     expect(screen.getByTestId("vendor-evidence").textContent).not.toMatch(/Equals|Within|agree/i);
   });
 
+  it("a reading taken before a split or ratio change: the backend's reason through the same line", () => {
+    const reason =
+      "a split or ADS ratio change took effect on or after the day this reading was taken; it is compared again " +
+      "after the next read";
+    render(
+      <VendorEvidence v={check({ shown: cmp("not_comparable", { kind: "reading_predates_change", reason }) })} />,
+    );
+    expect(lines()).toEqual([`Not compared: ${reason}.`]);
+    expect(screen.queryByTestId("vendor-gap")).toBeNull();
+  });
+
   it("no value shown and a candidate waiting: only the candidate is spoken of", () => {
     render(
       <VendorEvidence
         v={check({
           shown: cmp("not_comparable", { kind: "no_stored_count", reason: "there is no share count to compare" }),
-          candidate: cmp("agrees", { stored_in_vendor_units: 2202429703, gap_pct: 0 }),
+          candidate: plain("agrees", 2202429703, 0),
         })}
       />,
     );
@@ -201,24 +192,216 @@ describe("VendorEvidence: the fold and its wording", () => {
   });
 });
 
+describe("VendorEvidence: a converted count is shown as converted, never as the value on the page", () => {
+  const ads = (outcome: "agrees" | "differs", stored: number, ratio: number, gap_pct: number): Comparison =>
+    cmp(outcome, {
+      stored_shares: stored,
+      shares_per_ads: ratio,
+      split_factor: 1,
+      stored_in_vendor_units: stored / ratio,
+      gap_pct,
+    });
+
+  it("ADS units that agree: both conversions said, and what was compared", () => {
+    render(
+      <VendorEvidence
+        v={check({ symbol: "API", type: "ADRC", weighted_shares: 84549786, shown: ads("agrees", 338199144, 4, 0) })}
+      />,
+    );
+    expect(reading()).toBe("Massive.com: 84,549,786 in ADS units · read 2026-12-05 as API · ADRC, active");
+    expect(lines()).toEqual([
+      "At 4 shares per ADS that is 338,199,144 ordinary shares.",
+      "Value shown today: 338,199,144 ordinary shares. Divided by 4 shares per ADS, that is 84,549,786 in ADS units.",
+      "Converted, the value shown today equals Massive.com's count.",
+    ]);
+  });
+
+  it("an ADS ratio with a candidate waiting: 519,018,730 is never called the value shown", () => {
+    render(
+      <VendorEvidence
+        v={check({
+          symbol: "FMS",
+          type: "ADRC",
+          weighted_shares: 500000000,
+          shown: ads("differs", 259509365, 0.5, 3.803746),
+          candidate: plain("agrees", 500000000, 0),
+        })}
+      />,
+    );
+    expect(lines()).toEqual([
+      "At 0.5 shares per ADS that is 250,000,000 ordinary shares.",
+      "Equals the candidate.",
+      "Value shown today: 259,509,365 ordinary shares. Divided by 0.5 shares per ADS, that is 519,018,730 in ADS units.",
+      "Converted, the value shown today is 19,018,730 higher than Massive.com's count (3.8%).",
+      NO_DATE,
+    ]);
+    expect(screen.getByTestId("vendor-evidence").textContent).not.toContain("the value shown today (519,018,730)");
+  });
+
+  const split = (outcome: "agrees" | "differs", gap_pct: number): Comparison =>
+    cmp(outcome, { stored_shares: 100000000, split_factor: 0.1, stored_in_vendor_units: 1000000000, gap_pct });
+
+  it("a split-scaled count that differs: the stored count, the factor and the result, then the converted gap", () => {
+    render(<VendorEvidence v={check({ symbol: "SPL", weighted_shares: 990000000, shown: split("differs", 1.010101) })} />);
+    expect(reading()).toBe("Massive.com: 990,000,000 shares · read 2026-12-05 as SPL · CS, active");
+    expect(lines()).toEqual([
+      "Value shown today: 100,000,000 shares as filed. Multiplied by 10 for the splits listed since, that is " +
+        "1,000,000,000 on today's share basis.",
+      "Converted, the value shown today is 10,000,000 higher than Massive.com's count (1.01%).",
+      NO_DATE,
+    ]);
+    expect(screen.getByTestId("vendor-evidence").textContent).not.toContain("Stored value is");
+  });
+
+  it("a split-scaled count that equals: says what was compared, never a bare Equals beside 100,000,000", () => {
+    render(<VendorEvidence v={check({ symbol: "SPL", weighted_shares: 1000000000, shown: split("agrees", 0) })} />);
+    expect(lines()).toEqual([
+      "Value shown today: 100,000,000 shares as filed. Multiplied by 10 for the splits listed since, that is " +
+        "1,000,000,000 on today's share basis.",
+      "Converted, the value shown today equals Massive.com's count.",
+    ]);
+  });
+
+  it("a reverse split divides, and within the threshold says so of the converted count", () => {
+    render(
+      <VendorEvidence
+        v={check({
+          weighted_shares: 2202429703,
+          shown: cmp("agrees", {
+            stored_shares: 22090000000,
+            split_factor: 10,
+            stored_in_vendor_units: 2209000000,
+            gap_pct: 0.2983,
+          }),
+        })}
+      />,
+    );
+    expect(lines()).toEqual([
+      "Value shown today: 22,090,000,000 shares as filed. Divided by 10 for the splits listed since, that is " +
+        "2,209,000,000 on today's share basis.",
+      "Converted, the value shown today is within 1% of Massive.com's count.",
+    ]);
+  });
+
+  it("an ADS ratio and a split together: both factors in one line", () => {
+    render(
+      <VendorEvidence
+        v={check({
+          symbol: "FMS",
+          type: "ADRC",
+          weighted_shares: 519018730,
+          shown: cmp("agrees", {
+            stored_shares: 2595093650,
+            shares_per_ads: 0.5,
+            split_factor: 10,
+            stored_in_vendor_units: 519018730,
+            gap_pct: 0,
+          }),
+        })}
+      />,
+    );
+    expect(lines()).toEqual([
+      "At 0.5 shares per ADS that is 259,509,365 ordinary shares on today's share basis.",
+      "Value shown today: 2,595,093,650 ordinary shares as filed. Divided by 10 for the splits listed since and " +
+        "divided by 0.5 shares per ADS, that is 519,018,730 in ADS units on today's share basis.",
+      "Converted, the value shown today equals Massive.com's count.",
+    ]);
+  });
+
+  it("a converted candidate is labeled as the candidate, converted", () => {
+    render(
+      <VendorEvidence
+        v={check({
+          weighted_shares: 990000000,
+          shown: cmp("not_comparable", { kind: "no_stored_count", reason: "there is no share count to compare" }),
+          candidate: split("differs", 1.010101),
+        })}
+      />,
+    );
+    expect(lines()).toEqual([
+      "Candidate: 100,000,000 shares as filed. Multiplied by 10 for the splits listed since, that is 1,000,000,000 " +
+        "on today's share basis.",
+      "Converted, the candidate is 10,000,000 higher than Massive.com's count (1.01%).",
+      NO_DATE,
+    ]);
+  });
+});
+
+describe("VendorEvidence: small truths", () => {
+  it("an ADR whose ratio was not applied: the count is not called shares", () => {
+    render(
+      <VendorEvidence
+        v={check({
+          symbol: "ZZUR",
+          type: "ADRC",
+          weighted_shares: 84549786,
+          shown: cmp("not_comparable", { kind: "unread", reason: "the ADS ratio is unread" }),
+        })}
+      />,
+    );
+    expect(reading()).toBe(
+      "Massive.com: 84,549,786 (an ADR: this may be in ADS units, not shares) · read 2026-12-05 as ZZUR · ADRC, active",
+    );
+  });
+
+  it("a gap that differs never prints as the threshold or as zero", () => {
+    const { rerender } = render(
+      <VendorEvidence
+        v={check({ shown: plain("differs", 2225000000, 1.0248), candidate: plain("differs", 2224500000, 1.0021) })}
+      />,
+    );
+    expect(lines().slice(0, 2)).toEqual([
+      "Differs from the candidate by 1.002%.",
+      "Differs from the value shown today (2,225,000,000) by 1.02%.",
+    ]);
+    rerender(<GapBadge v={check({ shown: plain("differs", 2225000000, 1.0248) })} />);
+    expect(screen.getByTestId("vendor-gap").textContent).toBe("1.02% above Massive.com");
+    // a zero threshold: any gap differs, however small
+    rerender(<GapBadge v={check({ threshold_pct: 0, shown: plain("differs", 2202429800, 0.0000044) })} />);
+    expect(screen.getByTestId("vendor-gap").textContent).toBe("0.000004% above Massive.com");
+  });
+});
+
 describe("GapBadge: only on a count shown that differs (WB#3)", () => {
   it("above and below, one decimal", () => {
     const { rerender } = render(<GapBadge v={check()} />);
     expect(screen.getByTestId("vendor-gap").textContent).toBe("21.7% above Massive.com");
-    rerender(<GapBadge v={check({ shown: cmp("differs", { stored_in_vendor_units: 1, gap_pct: -3.249 }) })} />);
+    rerender(<GapBadge v={check({ shown: plain("differs", 2130870000, -3.249) })} />);
     expect(screen.getByTestId("vendor-gap").textContent).toBe("3.2% below Massive.com");
   });
 
+  it("is about the value shown, and says so in its title and accessible name, without growing", () => {
+    const { rerender } = render(<GapBadge v={check({ candidate: plain("agrees", 2202429703, 0) })} />);
+    const badge = screen.getByTestId("vendor-gap");
+    expect(badge.textContent).toBe("21.7% above Massive.com");
+    const full = "The value shown today is 21.7% above Massive.com's count. This is not about the candidate that waits.";
+    expect(badge.getAttribute("title")).toBe(full);
+    expect(badge.getAttribute("aria-label")).toBe(full);
+    rerender(
+      <GapBadge
+        v={check({
+          weighted_shares: 990000000,
+          shown: cmp("differs", {
+            stored_shares: 100000000,
+            split_factor: 0.1,
+            stored_in_vendor_units: 1000000000,
+            gap_pct: 1.010101,
+          }),
+        })}
+      />,
+    );
+    expect(screen.getByTestId("vendor-gap").getAttribute("title")).toBe(
+      "The value shown today, converted to Massive.com's units, is 1.01% above Massive.com's count.",
+    );
+  });
+
   it.each<[string, Check | null]>([
-    ["agrees", check({ shown: cmp("agrees", { stored_in_vendor_units: 2202429703, gap_pct: 0 }) })],
+    ["agrees", check({ shown: plain("agrees", 2202429703, 0) })],
     ["not comparable", check({ shown: cmp("not_comparable", { kind: "unread", reason: "x" }) })],
     ["no count", check({ weighted_shares: null, shown: cmp("no_reading", { kind: "no_count" }) })],
     [
       "the candidate differs but the value shown agrees",
-      check({
-        shown: cmp("agrees", { stored_in_vendor_units: 2202429703, gap_pct: 0 }),
-        candidate: cmp("differs", { stored_in_vendor_units: 1, gap_pct: -99.9 }),
-      }),
+      check({ shown: plain("agrees", 2202429703, 0), candidate: plain("differs", 2202429, -99.9) }),
     ],
     ["no reading", null],
   ])("no badge when %s", (_name, v) => {
@@ -270,7 +453,12 @@ describe("VendorDisagrees: the card", () => {
     serve(
       body({
         items: [
-          { security_id: ID(1), ticker: "LOW", name: "Low Corp", vendor_check: check({ symbol: "LOW", shown: cmp("differs", { stored_in_vendor_units: 50000000, gap_pct: -50 }), weighted_shares: 100000000 }) },
+          {
+            security_id: ID(1),
+            ticker: "LOW",
+            name: "Low Corp",
+            vendor_check: check({ symbol: "LOW", shown: plain("differs", 50000000, -50), weighted_shares: 100000000 }),
+          },
           { security_id: ID(2), ticker: "PCG", name: "PG&E Corp", vendor_check: check() },
         ],
         total: 2,
@@ -320,17 +508,56 @@ describe("VendorDisagrees: the card", () => {
     expect(screen.getByTestId("vd-summary").textContent).toMatch(/^1 value Massive\.com disagrees with/);
   });
 
-  it("empty with readings: says nothing differs, quietly, with what was checked", () => {
-    serve(body({ shown: 40, agrees: 38, never_read: 2, oldest_read_on: "2026-12-05", newest_read_on: "2026-12-05" }));
+  it("zero differing, every count compared: only then does it say none differs", () => {
+    serve(body({ shown: 40, agrees: 40, oldest_read_on: "2026-12-05", newest_read_on: "2026-12-05" }));
     renderCard();
     expect(screen.getByTestId("vd-summary").textContent).toBe(
-      "No stored share count differs from Massive.com by more than 1%",
+      "None of the 40 share counts shown differs from Massive.com by more than 1%",
     );
-    expect(screen.getByTestId("vd-header").textContent).toContain("40 share counts shown · 38 agree · 0 differ");
-    expect(screen.getByTestId("vd-header").textContent).toContain("2 never read · read 2026-12-05");
+    expect(screen.getByTestId("vd-header").textContent).toContain("40 share counts shown · 40 agree · 0 differ");
     expect(screen.queryByTestId("vd-list")).toBeNull();
     expect(screen.queryByTestId("vendor-gap")).toBeNull();
     expect(screen.getByTestId("sf-section-vendor").querySelector(".adm-loud")).toBeNull();
+  });
+
+  it("zero differing, partial coverage: the headline says how many were compared and how many were not checked", () => {
+    serve(
+      body({
+        shown: 1620,
+        agrees: 20,
+        never_read: 1570,
+        no_vendor_count: 12,
+        not_comparable: 18,
+        oldest_read_on: "2026-12-05",
+        newest_read_on: "2026-12-05",
+      }),
+    );
+    renderCard();
+    const headline = screen.getByTestId("vd-summary").textContent;
+    expect(headline).toBe(
+      "20 of the 1,620 share counts shown were compared and are within 1% of Massive.com's; 1,600 were not checked " +
+        "(1,570 never read, 12 with no Massive.com count, 18 not compared)",
+    );
+    expect(headline).not.toMatch(/^No |None /);
+  });
+
+  it("zero differing, only uncomparable readings: nothing is said to agree", () => {
+    serve(
+      body({
+        shown: 30,
+        no_vendor_count: 12,
+        not_comparable: 18,
+        oldest_read_on: "2026-12-05",
+        newest_read_on: "2026-12-05",
+      }),
+    );
+    renderCard();
+    const headline = screen.getByTestId("vd-summary").textContent;
+    expect(headline).toBe(
+      "None of the 30 share counts shown could be compared with Massive.com: 30 were not checked " +
+        "(12 with no Massive.com count, 18 not compared)",
+    );
+    expect(headline).not.toMatch(/differs|within/);
   });
 
   it("never read: one quiet line, never zero disagreements as if checked", () => {
