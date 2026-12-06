@@ -1579,46 +1579,6 @@ def _cued_dates(
 _Cued = tuple[date, int, tuple[int, int], int]
 
 
-# "... on <date>" right before a date: the date is the object of the word before "on" (a weekday may sit between)
-_ON_BEFORE_DATE = re.compile(r"\bon\s+(?:[A-Z][a-z]+,?\s+)?(?:the\s+)?$")
-# a clause boundary after a date: ", and" or ";"
-_CLAUSE_BREAK = re.compile(r",\s*and\b|;")
-
-
-def _trading_names_the_date(sent: str, d: date, nxt_at: int) -> bool:
-    """The one exception to the "next business day" rule (``_next_day_to_legal``): the trading verb's object is the
-    date itself and the phrase belongs to a later clause. Some statement of ``d`` before ``nxt_at`` must have
-    a trading word, a session cue or a start-of-trading phrase before it, with no other date and no semicolon
-    between, and "on" right before the date; then a clause boundary (``_CLAUSE_BREAK``) after the date, and no
-    trading word or session cue from that boundary to the phrase: "will begin trading on a split-adjusted basis on
-    Monday, October 5, 2026, and cash in lieu will be paid on the following business day"."""
-    for m in _DATE.finditer(sent, 0, nxt_at):
-        if _parse_date(m) != d:
-            continue
-        before = sent[: m.start()]
-        if not _ON_BEFORE_DATE.search(before):
-            continue
-        verbs = [
-            *_TRADING_WORD.finditer(before),
-            *_SESSION_CUE.finditer(before),
-            *_TRADING_START.finditer(before),
-        ]
-        if not verbs:
-            continue
-        between = before[max(v.end() for v in verbs) :]
-        if _DATE.search(between) or ";" in between:
-            continue
-        after = sent[m.end() : nxt_at]
-        brk = _CLAUSE_BREAK.search(after)
-        if brk is None:
-            continue
-        rest = after[brk.end() :]
-        if _TRADING_WORD.search(rest) or _SESSION_CUE.search(rest):
-            continue
-        return True
-    return False
-
-
 def _next_day_to_legal(
     docs: list[_Doc], legal: list[_Cued], trading: list[_Cued]
 ) -> tuple[list[_Cued], list[_Cued]]:
@@ -1626,8 +1586,8 @@ def _next_day_to_legal(
     / trading / market day phrase (``_NEXT_DAY``) after a statement of that date: the first session is then the
     day after the date it states, or the sentence leaves it unclear. LEGAL is the fail-closed label (2026-12-05,
     round 3): a date wrongly labeled trading can confirm a split one session early with no flag, a legal date
-    only waits for the tape or a person. The one exception, ``_trading_names_the_date``, is structural; rounds 1
-    and 2 narrowed the rule with word lists and each opened a new hole ("(the "Exchange")" read as a payment verb).
+    only waits for the tape or a person. The rule has no exception: rounds 1 to 3 narrowed it and each
+    narrowing opened a new hole ("(the "Exchange")" read as a payment verb), and no filing needed one.
     "... will be effective at 5 P.M. on October 29, 2024 ... begin trading ... when markets open on the next
     business trading day" (Nano Labs' 6-K of 2024-10-23) is the case.
     """
@@ -1636,8 +1596,7 @@ def _next_day_to_legal(
         s, e = c[2]
         sent = docs[c[1]].match[s:e]
         firsts = [m.start() for m in _DATE.finditer(sent) if _parse_date(m) == c[0]]
-        phrases = [n for n in _NEXT_DAY.finditer(sent) if firsts and n.start() > firsts[0]]
-        if any(not _trading_names_the_date(sent, c[0], n.start()) for n in phrases):
+        if firsts and any(n.start() > firsts[0] for n in _NEXT_DAY.finditer(sent)):
             legal = [*legal, c]
         else:
             keep.append(c)

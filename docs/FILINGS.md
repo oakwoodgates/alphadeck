@@ -241,8 +241,8 @@ submission, by the deterministic extractor `ingest/edgar/split_filing.py`, keepi
   read knowing the company's confirmed splits (`backfill_splits.known_for`): a ratio equal to one, stated as done,
   is that past split's.
 - **Uncertain dates read LEGAL.** A date wrongly read as the first session can confirm a split a session early;
-  a legal date only waits for the tape or a steward. A "next business day" phrase after a date makes it legal,
-  unless the trading verb names the date and the phrase sits in a later clause. A date after "held" or
+  a legal date only waits for the tape or a steward. A "next business day" phrase after a date always makes it
+  legal. A date after "held" or
   "convened" and a clock time is the meeting's. "N such shares shall become M" is a ratio only as a reverse
   split's stated basis. A share consolidation beside a subdivision of issued shares, in that sentence or the
   next, abstains.

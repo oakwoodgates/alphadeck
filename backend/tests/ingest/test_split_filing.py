@@ -3000,17 +3000,18 @@ def test_grfx_rights_shares_are_no_split_ratio():
     assert not y.has_ratio
 
 
-def test_a_following_business_day_after_the_trading_date_keeps_it():
-    """The date a trading verb points at stays the first session, whatever "the following business day" follows:
-    "will begin trading on a split-adjusted basis on Monday, October 5, 2026, and cash in lieu will be paid on the
-    following business day"."""
+def test_a_following_business_day_after_the_trading_date_reads_legal():
+    """Any "next/following business day" phrase after the date moves it to LEGAL, even where a person reads the
+    trading verb's date as the first session: "will begin trading on a split-adjusted basis on Monday, October 5,
+    2026, and cash in lieu will be paid on the following business day"."""
+    # legal is the fail-closed label: the split then waits for the tape or a person, never confirms early
     text = (
         "The reverse stock split of one-for-ten will begin trading on a split-adjusted basis on Monday, "
         "October 5, 2026, and cash in lieu will be paid on the following business day."
     )
     x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
     assert (x.ratio_from, x.ratio_to) == (Decimal(10), Decimal(1))
-    assert (x.effective_date, x.date_kind) == (date(2026, 10, 5), "trading")
+    assert (x.effective_date, x.date_kind) == (date(2026, 10, 5), "legal")
 
 
 # --- 2026-12-05: PR #767's three wording rules narrowed (split-reader follow-up) -----------------------------------
@@ -3020,22 +3021,23 @@ def test_a_following_business_day_after_the_trading_date_keeps_it():
 # ``pipeline.backfill_splits`` must not change from the pre-#767 reading.
 
 
-def test_a_next_business_day_after_a_later_clause_keeps_the_trading_date():
-    """Rule A: "the next business day" is the object of a payment, not of the trading verb, and the date the
-    sentence states is the first session itself. PR #767 moved it to the legal dates."""
+def test_a_next_business_day_after_a_later_clause_reads_legal():
+    """Rule A: "the next business day" is the object of a payment here, but any next-day phrase after the date
+    moves it to LEGAL, as PR #767 read it (round 1 kept it as trading)."""
+    # legal is the fail-closed label: the split then waits for the tape or a person, never confirms early
     text = (
         "The reverse stock split will become effective at 12:01 a.m. on March 3, 2025, and the common stock will "
         "begin trading on a split-adjusted basis on March 3, 2025; holders will receive cash in lieu of fractional "
         "shares on the next business day."
     )
     x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
-    assert (x.effective_date, x.date_kind) == (date(2025, 3, 3), "trading")
+    assert (x.effective_date, x.date_kind) == (date(2025, 3, 3), "legal")
 
 
 def test_a_next_business_day_with_trading_after_the_clause_break_is_legal():
-    """Rule A (round 3: LEGAL fails closed): the trading verb names the date, but a second trading clause ("and
-    trading under the old CUSIP will cease") sits between the clause break and the phrase, so the sentence leaves
-    the first session unclear: the date waits as LEGAL (round 1 and 2 read it as trading)."""
+    """Rule A (LEGAL fails closed): the trading verb names the date and a second trading clause ("and trading
+    under the old CUSIP will cease") follows; any next-day phrase after the date makes it LEGAL (rounds 1 and 2
+    read it as trading)."""
     text = (
         "Trading of the common stock on a split-adjusted basis under the 1-for-10 reverse stock split will begin on "
         "March 3, 2025, and trading under the old CUSIP will cease, with statements mailed on the next business day."
