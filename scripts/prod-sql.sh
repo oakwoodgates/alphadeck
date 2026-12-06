@@ -63,7 +63,7 @@ fi
 
 if [ "$STACK" = "prod" ]; then
   # "D HHMM": ISO weekday (1 = Monday) and the wall clock in New York, from Postgres's own zoneinfo
-  ny="$(docker exec "$PG" psql -X -q -U "$ROLE" -d "$DB" -tAc     "SELECT to_char(now() AT TIME ZONE 'America/New_York', 'ID HH24MI')" 2>/dev/null | tr -d '' || true)"
+  ny="$(docker exec "$PG" psql -X -q -U "$ROLE" -d "$DB" -tAc     "SELECT to_char(now() AT TIME ZONE 'America/New_York', 'ID HH24MI')" 2>/dev/null | tr -d '\r' || true)"
   if ! [[ "$ny" =~ ^[1-7]\ [0-9]{4}$ ]]; then
     echo "REFUSED: the New York clock could not be read from $PG, so the nightly window cannot be checked" >&2
     exit 3
