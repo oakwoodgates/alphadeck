@@ -1,0 +1,202 @@
+{
+ "API": {
+  "type": "ADRC",
+  "active": true,
+  "share_class_shares_outstanding": 65504801,
+  "weighted_shares_outstanding": 84549786,
+  "market_cap": 283241783.1,
+  "primary_exchange": "XNAS"
+ },
+ "MPU": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": null,
+  "weighted_shares_outstanding": 3399959,
+  "market_cap": 27641666.67,
+  "primary_exchange": "XASE"
+ },
+ "BOSC": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 7103434,
+  "weighted_shares_outstanding": 7103434,
+  "market_cap": 29337182.419999998,
+  "primary_exchange": "XNAS"
+ },
+ "GRSD": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 35097190,
+  "weighted_shares_outstanding": 35606844,
+  "market_cap": 11397750.7644,
+  "primary_exchange": "XNAS"
+ },
+ "TLSA": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 120507401,
+  "weighted_shares_outstanding": 128028624,
+  "market_cap": 131869482.72,
+  "primary_exchange": "XNAS"
+ },
+ "STLA": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": null,
+  "weighted_shares_outstanding": 2904596446,
+  "market_cap": 9991811774.24,
+  "primary_exchange": "XNYS"
+ },
+ "ATEYY": {
+  "type": "ADRC",
+  "active": true,
+  "share_class_shares_outstanding": null,
+  "weighted_shares_outstanding": null,
+  "market_cap": null,
+  "primary_exchange": "OTC Link"
+ },
+ "PHG": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 982884787,
+  "weighted_shares_outstanding": 977614000,
+  "market_cap": 29494614380.0,
+  "primary_exchange": "XNYS"
+ },
+ "PCG": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 2680173293,
+  "weighted_shares_outstanding": 2202429703,
+  "market_cap": 32089400772.71,
+  "primary_exchange": "XNYS"
+ },
+ "OVID": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 188731914,
+  "weighted_shares_outstanding": 188731914,
+  "market_cap": 515238125.21999997,
+  "primary_exchange": "XNAS"
+ },
+ "BETA": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": null,
+  "weighted_shares_outstanding": 234963092,
+  "market_cap": 4292775690.8399997,
+  "primary_exchange": "XNYS"
+ },
+ "CLOV": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 439707261,
+  "weighted_shares_outstanding": 535420758,
+  "market_cap": 2173808277.48,
+  "primary_exchange": "XNAS"
+ },
+ "RBRK": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 167367143,
+  "weighted_shares_outstanding": 209173762,
+  "market_cap": 25655161909.300003,
+  "primary_exchange": "XNYS"
+ },
+ "VIRT": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 88592399,
+  "weighted_shares_outstanding": 88592399,
+  "market_cap": 5402364491.0199995,
+  "primary_exchange": "XNYS"
+ },
+ "LEU": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 19899250,
+  "weighted_shares_outstanding": 20618450,
+  "market_cap": 1721640575.0,
+  "primary_exchange": "XNYS"
+ },
+ "LUNR": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 177394607,
+  "weighted_shares_outstanding": 177394607,
+  "market_cap": 1857321535.2900002,
+  "primary_exchange": "XNAS"
+ },
+ "MFI": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": null,
+  "weighted_shares_outstanding": 50176485,
+  "market_cap": 386358934.5,
+  "primary_exchange": "XNAS"
+ },
+ "FMS": {
+  "type": "ADRC",
+  "active": true,
+  "share_class_shares_outstanding": 519018730,
+  "weighted_shares_outstanding": 519018730,
+  "market_cap": 10754068085.599998,
+  "primary_exchange": "XNYS"
+ },
+ "ATCX": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 4417446,
+  "weighted_shares_outstanding": 5083336,
+  "market_cap": 8235004.32,
+  "primary_exchange": "XNAS"
+ },
+ "WTS": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 27462713,
+  "weighted_shares_outstanding": 33375353,
+  "market_cap": 12467363113.15,
+  "primary_exchange": "XNYS"
+ },
+ "OKTA": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 167139757,
+  "weighted_shares_outstanding": 174964734,
+  "market_cap": 39963694892.94,
+  "primary_exchange": "XNAS"
+ },
+ "CRCL": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": null,
+  "weighted_shares_outstanding": 256553104,
+  "market_cap": 11467923748.800001,
+  "primary_exchange": "XNYS"
+ },
+ "CURLF": {
+  "type": "OS",
+  "active": true,
+  "share_class_shares_outstanding": null,
+  "weighted_shares_outstanding": null,
+  "market_cap": null,
+  "primary_exchange": "OTC Link"
+ },
+ "NKE": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 1203921077,
+  "weighted_shares_outstanding": 1485308829,
+  "market_cap": 51599628719.46001,
+  "primary_exchange": "XNYS"
+ },
+ "ETR": {
+  "type": "CS",
+  "active": true,
+  "share_class_shares_outstanding": 477827121,
+  "weighted_shares_outstanding": 477827121,
+  "market_cap": 52546648496.37,
+  "primary_exchange": "XNYS"
+ }
+}

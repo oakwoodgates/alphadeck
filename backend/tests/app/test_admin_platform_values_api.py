@@ -203,6 +203,7 @@ def test_a_plain_user_gets_403_on_every_route_and_writes_nothing(world, db):
         ("get", f"{BASE}/awaiting", None),
         ("get", f"{BASE}/queue", None),
         ("get", f"{BASE}/coverage", None),
+        ("get", f"{BASE}/vendor-disagrees", None),
         ("get", f"{BASE}/{sid}", None),
         ("post", f"{BASE}/candidates/{cid}/approve", {}),
         ("post", f"{BASE}/{sid}/correct", _correct_body(asof)),

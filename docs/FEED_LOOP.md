@@ -41,12 +41,23 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 | h | Artifact finalized as `finished` | `cron_run_log.write_cron_run_log` | Fail-open |
 | i | The health page | `assess_health` | Fail-open |
 | j | Passenger legs: shell sweep, SPAC radar, fund radar | `radar/shell_sweep.py`, `radar/spac.py`, `radar/funds.py` | Fail-open |
-| k | Platform-value extraction, last | `pipeline/nightly_extraction.py` | Fail-open; its block is added to the finished artifact |
+| k | Platform-value extraction | `pipeline/nightly_extraction.py` | Fail-open; its block is added to the finished artifact |
+| l | Massive.com share counts for the steward's share-count queue, last | `pipeline/vendor_share_evidence.py` | Fail-open; one quiet report line |
 
-Legs a, j and k run on a live pass only. Each fail-open leg uses its own connection, so its fault cannot
+Legs a, j, k and l run on a live pass only. Each fail-open leg uses its own connection, so its fault cannot
 reach the per-thesis counters or the recording gate. Leg k budgets against what is left of the pass's time
 limit ([PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md), "The nightly step"); the fund radar is
 [FUND_RADAR](FUND_RADAR.md)'s.
+
+Leg l reads Massive.com's share count for companies in the steward's share-count queue that have no stored
+reading in the last `vendor_share_evidence_fresh_days` days (7), and stores each reading
+([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "When it runs"). It sits after leg k so a company whose share
+count leg k flagged tonight is in the queue it reads. It reads at most `vendor_share_evidence_max_names`
+companies a night (20): never-read companies first, then the oldest reading, then the ticker. Twenty reads
+at the vendor's pace, 13 seconds apart, add about 4.3 minutes. It starts no read once less than 600 seconds
+of the pass's time limit are left, and three failed reads in a row stop the night's reads. It is off without
+`MASSIVE_API_KEY`, on a `--no-live` pass and at a cap of 0. A reading is steward evidence: it is never a
+platform value, never on the artifact, never paged, and nothing on the call path reads it.
 
 #### The per-thesis loop
 
@@ -219,6 +230,7 @@ answers 409 while another process holds the call-of-record lock or another "Run 
 | `ALPHADECK_CRON_STATEMENT_TIMEOUT_S` | `domain/settings.py` | No |
 | `ALPHADECK_INGEST_LOCK_WAIT_S`, `ALPHADECK_INGEST_LOCK_REQUEST_WAIT_S`, `ALPHADECK_REPAIR_LOCK_WAIT_S` | `domain/settings.py` | No |
 | `SLACK_WEBHOOK_URL` | `domain/settings.py` | Yes |
+| `ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES`, `ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS` | `domain/settings.py` | Yes, and to the backend |
 
 ## Known gaps
 

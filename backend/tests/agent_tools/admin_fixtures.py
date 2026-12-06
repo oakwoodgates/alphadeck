@@ -793,6 +793,46 @@ def _queue_value(n: int, fact: str, **kw: Any) -> dict[str, Any]:
     }
 
 
+def vendor_check(*, candidate: bool = True) -> dict[str, Any]:
+    """A company's vendor evidence (``VendorShareCheckOut``): the count shown differs from the reading, the waiting
+    candidate agrees. Every field set, the reason at a real rule's length, so it is the object at its largest.
+    """
+    return {
+        "vendor": "Massive.com",
+        "symbol": "TKTKTK.WS",
+        "read_on": "2026-12-05",
+        "listed": True,
+        "type": "ADRC",
+        "active": True,
+        "weighted_shares": 2_202_429_703.0,
+        "threshold_pct": 1.0,
+        "shown": {
+            "outcome": "differs",
+            "stored_shares": 107_204_419_840.0,
+            "shares_per_ads": 4.0,
+            "split_factor": 10.0,
+            "stored_in_vendor_units": 2_680_110_496.0,
+            "gap_pct": 21.688762774580423,
+            "kind": None,
+            "reason": None,
+        },
+        "candidate": (
+            {
+                "outcome": "not_comparable",
+                "stored_shares": None,
+                "shares_per_ads": None,
+                "split_factor": None,
+                "stored_in_vendor_units": None,
+                "gap_pct": None,
+                "kind": "basis_unsettled",
+                "reason": text(240),
+            }
+            if candidate
+            else None
+        ),
+    }
+
+
 def queue_item(
     n: int,
     *,

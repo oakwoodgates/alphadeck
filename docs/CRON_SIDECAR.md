@@ -2,7 +2,7 @@
 
 `backend/scripts/daily_cron.sh` is the scheduler: a POSIX shell loop in the compose `cron` service that fires
 the nightly pass ([FEED_LOOP](FEED_LOOP.md)) after the close on every market session, runs the jobs that follow
-it, and runs three background schedules. It is the machine's; the operator changes it through compose settings
+it, and runs four background schedules. It is the machine's; the operator changes it through compose settings
 and a cron deploy. The full-stack `docker compose up` starts it; the DB-only dev loop
 (`infra/docker-compose.yml`), the dev override and the test suite never do. Read this doc before you change the
 schedule, the wake order, the catch-up rules or backup retention. The script's own comments carry the detailed
@@ -28,12 +28,21 @@ reasons.
 | Onboarding | `ONBOARD_EVERY_S` after the previous run ends | `pipeline.onboarding --run-kind cron` ([INGEST](INGEST.md), cold names) | `ONBOARD_EVERY_S=0` |
 | Company-list refresh | Weekly, `MASTER_REFRESH_DOW` at `MASTER_REFRESH_AT` | `pipeline.populate_master --live --apply --run-kind cron` ([DATA_SOURCES](DATA_SOURCES.md), the company list) | `MASTER_REFRESH=0` |
 | Term mentions | Weekly, `TERM_MENTIONS_DOW` at `TERM_MENTIONS_AT`, after the company-list refresh | `pipeline.term_mentions --weekly --apply --run-kind cron` (the module docstring; [narrative-adoption](dashboards/narrative-adoption.md)) | `TERM_MENTIONS=0` |
+| Vendor share sweep | Weekly, `VENDOR_SHARE_CHECK_DOW` at `VENDOR_SHARE_CHECK_AT` (Saturday 12:00), after the term-mentions count | `pipeline.vendor_share_check --apply` ([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md)) | `VENDOR_SHARE_CHECK=0` |
 
-The three background schedules start after the boot block, so a boot catch-up never shares the box with them,
+The four background schedules start after the boot block, so a boot catch-up never shares the box with them,
 and the nightly loop never waits for them. Each job refuses inside the nightly window and yields to a running
-pass on its own; the loop only fires it, bounds it with `timeout` and logs its exit. A weekly run refused with
-exit 75 is retried hourly a few times, then waits for the next week. The term-mentions count is a no-op until
-someone runs its first backfill by hand.
+pass on its own; the loop only fires it, bounds it with `timeout` and logs its exit. A company-list or
+term-mentions run refused with exit 75 is retried hourly a few times, then waits for the next week. The
+term-mentions count is a no-op until someone runs its first backfill by hand.
+
+The vendor share sweep reads Massive.com about once every 13 seconds, so every company (about 1,700) takes about
+6 hours; each run is bounded at 8 hours, which ends before the nightly window opens. It takes no lock, refuses
+inside the nightly window and checks the window again before every read. It has no retry and no run at boot: a
+run that is refused (exit 75), stops after three failed reads in a row (exit 1), fails or times out is one log line and
+waits for the next week. Why: a second run on a later market day would read every company again. The readings
+it stored are kept. It records no run kind and Admin shows no status line for it; its record is the readings
+and the CSV it writes under `data/vendor_share_check`.
 
 ### The nightly wake order
 
@@ -134,7 +143,8 @@ an earlier log already holds is rotated by the operator.
 
 ## Contracts
 
-- Every invocation passes `--run-kind cron`, and only this script may: the CLI defaults to `manual`, and a
+- Every invocation of a job that records a run kind passes `--run-kind cron` (the vendor share sweep records
+  none), and only this script may: the CLI defaults to `manual`, and a
   flag is the one thing that tells the nightly record from a hand run of the same command. Never turn it into
   an env var, or a `docker exec` into this container would stamp `cron` falsely.
 - The shell reads only the exit code of `pipeline.daily`: 0 means the night has a record, anything else is a
@@ -166,7 +176,8 @@ Script defaults are in `daily_cron.sh`; the compose names are in `docker-compose
 | `EDITIONS_NIGHTLY`, `EDITIONS_TIMEOUT_S` | `ALPHADECK_EDITIONS_NIGHTLY`, `ALPHADECK_EDITIONS_TIMEOUT_S` | Yes |
 | `ALPHADECK_WARM_DASHBOARDS`, `WARM_DASHBOARDS_TIMEOUT_S` | `ALPHADECK_WARM_DASHBOARDS`, `ALPHADECK_WARM_DASHBOARDS_TIMEOUT_S` | Yes |
 | `MASTER_REFRESH`, `_DOW`, `_AT`, `_TIMEOUT_S`; the same four for `TERM_MENTIONS` | The `ALPHADECK_`-prefixed names | Yes |
-| `SLICE_S`, `DB_POLL_S`, `BACKUP_MAX_AGE_H`, the two weekly jobs' `_RETRY_S` and `_RETRIES` | None | No (script defaults) |
+| `VENDOR_SHARE_CHECK`, `_DOW`, `_AT`, `_TIMEOUT_S` | The `ALPHADECK_`-prefixed names | Yes |
+| `SLICE_S`, `DB_POLL_S`, `BACKUP_MAX_AGE_H`; `_RETRY_S` and `_RETRIES` of the company-list and term-mentions jobs | None | No (script defaults) |
 | `backup_keep`, `backup_labeled_keep`, `backup_labeled_max_age_days` | `ALPHADECK_BACKUP_KEEP`, `ALPHADECK_BACKUP_LABELED_*` | No (`domain/settings.py`) |
 
 The editions nightly is on in prod.
@@ -184,4 +195,4 @@ The editions nightly is on in prod.
 ## Related
 
 [FEED_LOOP](FEED_LOOP.md), [FEED_MONITORS](FEED_MONITORS.md), [INGEST](INGEST.md), [ADMIN](ADMIN.md),
-[OPERATIONS](OPERATIONS.md). Restore: the `backup-restore` skill. Health checks: the `cron-health` skill.
+[OPERATIONS](OPERATIONS.md), [VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md). Restore: the `backup-restore` skill. Health checks: the `cron-health` skill.

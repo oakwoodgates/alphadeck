@@ -167,6 +167,15 @@
 #   dashboard. A no-op until the operator has run the first backfill by hand. The job refuses inside the nightly
 #   window, holds its own lock (advisory id 6), yields to a running pass and stops between terms when one starts;
 #   a refused / stopped run retries hourly a few times; fail-open (one log line). docs/CRON_SIDECAR.md §Schedules.
+# - RUNS A FIFTH SCHEDULE: THE WEEKLY VENDOR SHARE SWEEP (2026-12-06). `vendor_share_check_loop` fires
+#   `python -m pipeline.vendor_share_check --apply` every Saturday 12:00 (VENDOR_SHARE_CHECK_DOW /
+#   VENDOR_SHARE_CHECK_AT, container TZ — after the 10:00 term-mentions count, which is bounded at 3600 s), in the
+#   background like term_mentions_loop: Massive.com's share count for every company with a count shown or in the
+#   steward's share-count queue, stored as a reading (steward evidence only: it never writes a platform value).
+#   About 1,700 requests at the vendor's 13 s pace is about 6 hours, so each run is bounded at 8 hours. The sweep
+#   refuses inside the nightly window and re-checks it before every read, takes no lock, and stops after three
+#   failed reads in a row; a refused, stopped, failed or timed-out run is one log line and waits for the next week (no retry
+#   and no run at boot: the readings it stored are kept, and the vendor is read less). docs/CRON_SIDECAR.md §Schedules.
 # - The as-of dates come from this shell's `date` in the container TZ, which compose pins to the market TZ
 #   (the same "today" `market_today()` derives) — keep those two in step.
 # - Inherits the container env directly (DATABASE_URL / ALPHADECK_USER_AGENT / TZ), so unlike a cron daemon
@@ -274,6 +283,19 @@ TERM_MENTIONS_RETRY_S="${TERM_MENTIONS_RETRY_S:-3600}"
 [ "${TERM_MENTIONS_RETRY_S}" -ge 1 ] 2>/dev/null || TERM_MENTIONS_RETRY_S=3600
 TERM_MENTIONS_RETRIES="${TERM_MENTIONS_RETRIES:-6}"
 [ "${TERM_MENTIONS_RETRIES}" -ge 0 ] 2>/dev/null || TERM_MENTIONS_RETRIES=6
+# The vendor share sweep — the FIFTH schedule (`vendor_share_check_loop`, below): weekly, on day
+# VENDOR_SHARE_CHECK_DOW (`date +%u`; default 6 = Saturday) at VENDOR_SHARE_CHECK_AT in the container TZ (default
+# 12:00 — after the 10:00 term-mentions count, whose run is bounded at 3600 s), each run bounded by
+# VENDOR_SHARE_CHECK_TIMEOUT_S (default 8 hours: about 1,700 Massive.com requests at 13 s apart is about 6 hours,
+# and 12:00 + 8 h ends before the nightly window opens). No retry: a run that is refused, stops or fails waits for
+# the next week. VENDOR_SHARE_CHECK=0 turns it OFF (an env-only cron deploy). Same non-numeric guards as SLICE_S;
+# an out-of-range day reads as Saturday.
+VENDOR_SHARE_CHECK="${VENDOR_SHARE_CHECK:-1}"
+VENDOR_SHARE_CHECK_DOW="${VENDOR_SHARE_CHECK_DOW:-6}"
+case "${VENDOR_SHARE_CHECK_DOW}" in [1-7]) ;; *) VENDOR_SHARE_CHECK_DOW=6 ;; esac
+VENDOR_SHARE_CHECK_AT="${VENDOR_SHARE_CHECK_AT:-12:00}"
+VENDOR_SHARE_CHECK_TIMEOUT_S="${VENDOR_SHARE_CHECK_TIMEOUT_S:-28800}"
+[ "${VENDOR_SHARE_CHECK_TIMEOUT_S}" -ge 1 ] 2>/dev/null || VENDOR_SHARE_CHECK_TIMEOUT_S=28800
 
 # --- schedule math (over their arguments; GNU date + the one session calendar, asked of Python) ----------
 
@@ -729,6 +751,41 @@ term_mentions_loop() {
   done
 }
 
+# vendor_share_check_run -> ONE bounded `python -m pipeline.vendor_share_check --apply`. ALWAYS returns 0: the
+# loop below never acts on the status. The sweep prints its own summary; this adds one quiet line for each
+# outcome that is not "done". Exit 1 and exit 75 are EXPECTED outcomes (three vendor reads failed in a row and the run
+# stopped rather than go on against a vendor that is down; the nightly window), and every reading stored before the stop is kept
+# (one commit per company). Never a page: this is steward evidence, not an alarm.
+vendor_share_check_run() {
+  timeout -k 60 "${VENDOR_SHARE_CHECK_TIMEOUT_S}" python -m pipeline.vendor_share_check --apply
+  _vs_rc=$?
+  case "${_vs_rc}" in
+    0) ;;
+    1) echo "vendor-share-check: stopped early (exit 1: three vendor reads failed in a row, or the run itself did) — the readings already stored are kept; the next week reads the rest" ;;
+    75) echo "vendor-share-check: refused or stopped for the nightly window (exit 75) — the readings already stored are kept; the next week reads the rest" ;;
+    124) echo "vendor-share-check: TIMED OUT after ${VENDOR_SHARE_CHECK_TIMEOUT_S}s and was stopped (one commit per company: the readings already stored are kept)" ;;
+    *) echo "vendor-share-check: FAILED (exit ${_vs_rc}) (continuing; the next week runs again)" ;;
+  esac
+  return 0
+}
+
+# vendor_share_check_loop -> THE FIFTH SCHEDULE: the weekly vendor share sweep (`python -m pipeline.vendor_share_check
+# --apply`): Massive.com's share count for every company with a share count shown or in the steward's share-count
+# queue (the queue first), stored in `vendor_share_reading` — steward evidence only; nothing on the call path
+# reads a reading. In the background of this sidecar, like term_mentions_loop, and deliberately dumb: the sweep
+# refuses inside the nightly window and re-checks it before every read, takes no lock (it writes no fact), stops
+# after three failed reads in a row, and reads nothing without MASSIVE_API_KEY. Unlike the two weekly jobs above it has NO
+# run at start and NO retry: a missed, refused or stopped week waits for the next VENDOR_SHARE_CHECK_DOW at
+# VENDOR_SHARE_CHECK_AT (a re-run on a later market day would read every company again, about 6 hours of the
+# vendor's budget). Fail-open: a failed run is one log line, never the end of the loop.
+vendor_share_check_loop() {
+  echo "vendor-share-check: weekly on day ${VENDOR_SHARE_CHECK_DOW} (date +%u) at ${VENDOR_SHARE_CHECK_AT} (${TZ:-UTC}) — each run bounded at ${VENDOR_SHARE_CHECK_TIMEOUT_S}s"
+  while :; do
+    wait_until "$(next_weekly_epoch "$(date +%s)" "${VENDOR_SHARE_CHECK_DOW}" "${VENDOR_SHARE_CHECK_AT}")"
+    vendor_share_check_run
+  done
+}
+
 # --- the trigger ------------------------------------------------------------------------------------------
 
 echo "daily-cron: scheduled for ${RUN_AT} (${TZ:-UTC}), market sessions (Mon-Fri minus NYSE closures) — the daily CLI is idempotent + force-refreshes"
@@ -815,6 +872,12 @@ if [ "${TERM_MENTIONS}" != 0 ]; then
   term_mentions_loop &
 else
   echo "term-mentions: TERM_MENTIONS=0 — the weekly term-mentions count is OFF in this sidecar"
+fi
+# THE FIFTH SCHEDULE — the weekly vendor share sweep, likewise after the boot block and in the background.
+if [ "${VENDOR_SHARE_CHECK}" != 0 ]; then
+  vendor_share_check_loop &
+else
+  echo "vendor-share-check: VENDOR_SHARE_CHECK=0 — the weekly vendor share sweep is OFF in this sidecar"
 fi
 
 while :; do

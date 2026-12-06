@@ -264,7 +264,9 @@ when `ALPHADECK_PUBLIC_ORIGIN` is set. Each user reads only their own workspace.
 An MCP client keeps the tool schemas it loaded when it connected. After a tool changes (a new argument, a renamed
 field, a new tool), reconnect the server in the client (in Claude Code, `/mcp` then reconnect, or a new session).
 The advertised version (`server.VERSION`, pinned in `test_server.py`) changes with the contract: a tool or prompt
-added or removed, or a description whose meaning changes, bumps the MINOR.
+added or removed, or a description whose meaning changes, bumps the MINOR. 2.21.0: `get_shared_facts` carries
+`vendor_check`, Massive.com's stored share count beside the platform's
+([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "Where it shows").
 
 ## Who can do what
 

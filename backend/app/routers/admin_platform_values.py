@@ -5,6 +5,8 @@ one value per company for everyone, read and decided by the steward.
 - ``GET  /admin/platform-values/queue`` — the same, one row per company, with its card count, in queue order;
 - ``GET  /admin/platform-values/coverage`` — Fact Coverage: every company on a live card, with the state of each
   of its two values (a read of where the shared facts stand, not a queue);
+- ``GET  /admin/platform-values/vendor-disagrees`` — the companies whose share count shown differs from the
+  vendor's latest stored reading (steward evidence; computed on each read, nothing written);
 - ``GET  /admin/platform-values/{security_id}`` — the company's two values: state, versions, candidates, decisions;
 - ``POST /admin/platform-values/candidates/{candidate_id}/approve`` — apply a flagged candidate's own value;
 - ``POST /admin/platform-values/{security_id}/correct`` — set the value by hand, citing the filing;
@@ -80,7 +82,7 @@ from domain.text_types import (
     UrlText,
 )
 from ingest.edgar.client import EdgarClient
-from platform_values import extraction, flags, state, steward
+from platform_values import extraction, flags, state, steward, vendor_evidence
 from platform_values.cards import CardCount, card_counts, live_card_counts
 from platform_values.machine import MachineOutcome
 from platform_values.steward import (
@@ -262,12 +264,58 @@ class PlatformPinEventOut(BaseModel):
     recorded_at: datetime
 
 
+class VendorComparisonOut(BaseModel):
+    """One comparison of a share count with the vendor's count. ``outcome``: ``agrees`` (the gap is at or under the
+    threshold), ``differs`` (over it), ``not_comparable`` (no count to compare, or the ADS ratio or the share basis
+    is not settled: ``kind`` and ``reason`` say which) or ``no_reading`` (the vendor does not list the symbol or
+    states no count). With ``agrees`` and ``differs``: ``stored_shares`` the platform's count as stored (the
+    filing's own ordinary count, the number the page shows); ``shares_per_ads`` the ordinary shares per ADS it was
+    divided by (None = not an ADS: the vendor's count is in shares); ``split_factor`` the factor of the listed
+    splits since the count's share basis it was divided by (1 = none; under 1 = a forward split, so the count
+    grew); ``stored_in_vendor_units`` the result, ``stored_shares`` / ``shares_per_ads`` / ``split_factor``: a
+    CONVERTED count, equal to ``stored_shares`` only when neither factor applies; ``gap_pct`` that converted count
+    minus the vendor's, in percent of the vendor's (positive = the platform's is higher). It never says which
+    side is right."""
+
+    outcome: Literal["agrees", "differs", "not_comparable", "no_reading"]
+    stored_shares: float | None = None
+    shares_per_ads: float | None = None
+    split_factor: float | None = None
+    stored_in_vendor_units: float | None = None
+    gap_pct: float | None = None
+    kind: str | None = None
+    reason: str | None = None
+
+
+class VendorShareCheckOut(BaseModel):
+    """A second source's latest stored reading of a company's share count, beside the platform's. Steward evidence
+    only: it never saves, changes or approves a value. ``vendor`` the source's name; ``symbol`` the symbol read and
+    ``read_on`` the market day of the read (the vendor states no date for its count, so it may be older or newer
+    than the platform's); ``listed`` whether the vendor lists the symbol, with its ``type`` code and ``active``;
+    ``weighted_shares`` its count (None = it states none, never zero); ``threshold_pct`` the gap at or under which
+    two counts agree. ``shown`` compares the count shown; ``candidate`` the candidate awaiting the steward (None =
+    none waits with a count)."""
+
+    vendor: str
+    symbol: str
+    read_on: date
+    listed: bool
+    type: str | None = None
+    active: bool | None = None
+    weighted_shares: float | None = None
+    threshold_pct: float
+    shown: VendorComparisonOut
+    candidate: VendorComparisonOut | None = None
+
+
 class PlatformValueOut(BaseModel):
     """One value of a company. ``state``: ``no_value`` (``reason`` says why) / ``from_filing`` / ``awaiting_steward``
     / ``verified``; ``ratifier`` ``machine`` / ``carried`` / ``steward``; ``value`` the value the meters show;
     ``awaiting`` the flag waiting when there is no value; ``pending`` a newer flag beside a shown value; ``pinned``
     the steward reviews every future filing value by hand; ``pin`` the newest pin event (who pinned or unpinned,
     when and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.
+    ``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =
+    no reading is stored).
     """
 
     fact_type: str
@@ -282,6 +330,7 @@ class PlatformValueOut(BaseModel):
     candidates: list[PlatformCandidateOut] = Field(default_factory=list)
     decisions: list[PlatformDecisionOut] = Field(default_factory=list)
     pin: PlatformPinEventOut | None = None
+    vendor_check: VendorShareCheckOut | None = None
 
 
 class PlatformExtractionAttemptOut(BaseModel):
@@ -421,7 +470,8 @@ class PlatformQueueItemOut(BaseModel):
     open flags from users it has (W5c; a number only, never whose or what note); ``open_findings`` how many open
     share-count audit findings (0228; a number only); ``aged_shares`` its share count shown past the age limit
     (steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged
-    share count, has both values None.
+    share count, has both values None. ``vendor_check``: a second source's latest stored reading of its share count
+    and how it compares with the count shown and with the waiting candidate (None = no reading is stored).
     """
 
     security_id: UUID
@@ -435,6 +485,7 @@ class PlatformQueueItemOut(BaseModel):
     open_flags: int = 0
     open_findings: int = 0
     aged_shares: PlatformAgedValueOut | None = None
+    vendor_check: VendorShareCheckOut | None = None
 
 
 class PlatformQueueFlagCountOut(BaseModel):
@@ -552,6 +603,38 @@ class PlatformCoverageOut(BaseModel):
     items: list[PlatformCoverageItemOut] = Field(default_factory=list)
     total: int = 0
     totals: PlatformCoverageTotalsOut = Field(default_factory=PlatformCoverageTotalsOut)
+    market_day: date
+
+
+class VendorDisagreeItemOut(BaseModel):
+    """One company whose share count shown differs from the vendor's latest stored reading."""
+
+    security_id: UUID
+    ticker: str | None = None
+    name: str | None = None
+    vendor_check: VendorShareCheckOut
+
+
+class VendorDisagreesOut(BaseModel):
+    """The companies whose share count shown differs from the vendor's latest stored reading: ``items`` (one page,
+    largest absolute gap first) and ``total`` (all that differ). The header counts every company with a share count
+    shown (``shown``), and adds up to it: ``agrees``, ``differs``, ``not_comparable`` (the ADS ratio or the share
+    basis is not settled), ``no_vendor_count`` (the vendor does not list the symbol or states no count) and
+    ``never_read`` (no reading is stored). ``oldest_read_on`` / ``newest_read_on`` span those companies' latest
+    readings (None = none was ever read); ``threshold_pct`` the gap at or under which two counts agree;
+    ``market_day`` the day the counts are scaled to."""
+
+    items: list[VendorDisagreeItemOut] = Field(default_factory=list)
+    total: int = 0
+    shown: int = 0
+    agrees: int = 0
+    differs: int = 0
+    not_comparable: int = 0
+    no_vendor_count: int = 0
+    never_read: int = 0
+    oldest_read_on: date | None = None
+    newest_read_on: date | None = None
+    threshold_pct: float
     market_day: date
 
 
@@ -697,6 +780,45 @@ class PlatformFlagCloseIn(BaseModel):
 
 def _f(v: Any) -> float | None:
     return float(v) if v is not None else None
+
+
+def _vendor_comparison(c: vendor_evidence.Comparison) -> VendorComparisonOut:
+    k = c.check
+    return VendorComparisonOut(
+        outcome=k.outcome,
+        stored_shares=_f(k.count),
+        shares_per_ads=_f(c.shares_per_ads),
+        split_factor=_f(k.split_factor),
+        stored_in_vendor_units=_f(k.stored),
+        gap_pct=k.gap_pct,
+        kind=k.kind,
+        reason=k.reason,
+    )
+
+
+def _vendor_check(
+    ev: vendor_evidence.Evidence | None, threshold_pct: float
+) -> VendorShareCheckOut | None:
+    """A company's vendor evidence on the wire; no stored reading = None (never an object made up)."""
+    if ev is None:
+        return None
+    r = ev.reading
+    return VendorShareCheckOut(
+        vendor=ev.vendor_name,
+        symbol=r["symbol"],
+        read_on=r["read_on"],
+        listed=bool(r["listed"]),
+        type=r.get("type"),
+        active=r.get("active"),
+        weighted_shares=_f(r.get("weighted_shares")),
+        threshold_pct=threshold_pct,
+        shown=_vendor_comparison(ev.shown),
+        candidate=_vendor_comparison(ev.candidate) if ev.candidate is not None else None,
+    )
+
+
+def _threshold() -> float:
+    return float(get_settings().vendor_share_check_threshold_pct)
 
 
 def _decision(d: Mapping[str, Any]) -> PlatformDecisionOut:
@@ -957,13 +1079,20 @@ def _company_out(
     findings_offset: int = 0,
     findings_limit: int = FLAGS_CLOSED_LIMIT_DEFAULT,
 ) -> CompanyValuesOut:
-    cv = state.read_company(conn, security_id)
+    day = market_today()
+    cv = state.read_company(conn, security_id, asof=day)
     attempts = extraction_repo.latest_attempts(conn, [security_id], per_company=ATTEMPTS_SHOWN)
+    threshold = _threshold()
+    vendor = vendor_evidence.for_companies(
+        conn, {security_id: cv.shares.state}, today=day, threshold_pct=threshold
+    )
+    shares = _type_out(cv.shares, conn)
+    shares.vendor_check = _vendor_check(vendor.get(security_id), threshold)
     return CompanyValuesOut(
         security_id=cv.security_id,
         ticker=cv.ticker,
         name=cv.name,
-        shares=_type_out(cv.shares, conn),
+        shares=shares,
         cash_burn=_type_out(cv.cash_burn, conn),
         attempts=[_attempt(a) for a in attempts.get(security_id, [])],
         flags=_flags_out(
@@ -1402,6 +1531,13 @@ def list_queue(
             picked = [t for t in picked if t[1].pen_only]
         elif pen == "exclude":
             picked = [t for t in picked if not t[1].pen_only]
+        page = picked[offset : offset + limit]
+        # the page's vendor evidence: the share-count states (one batched read) and the splits and readings (two)
+        day = market_today()
+        threshold = _threshold()
+        vendor = vendor_evidence.for_page(
+            conn, [c.security_id for c, _n, _w in page], today=day, threshold_pct=threshold
+        )
         return PlatformQueueOut(
             items=[
                 PlatformQueueItemOut(
@@ -1418,8 +1554,9 @@ def list_queue(
                     open_flags=c.open_flags.count if c.open_flags is not None else 0,
                     open_findings=c.open_findings.count if c.open_findings is not None else 0,
                     aged_shares=_aged_out(c.aged),
+                    vendor_check=_vendor_check(vendor.get(c.security_id), threshold),
                 )
-                for c, n, since in picked[offset : offset + limit]
+                for c, n, since in page
             ],
             total=total,
             pen_only_total=pen_only_total,
@@ -1610,6 +1747,52 @@ def list_coverage(
             ],
             total=len(rows),
             totals=totals,
+            market_day=day,
+        )
+    finally:
+        conn.rollback()
+
+
+@router.get("/vendor-disagrees", response_model=VendorDisagreesOut)
+def list_vendor_disagrees(
+    limit: int = Query(QUEUE_LIMIT_DEFAULT, ge=1, le=QUEUE_LIMIT_MAX),
+    offset: int = Query(0, ge=0, le=QUEUE_OFFSET_MAX),
+    conn: psycopg.Connection = Depends(get_conn),
+) -> VendorDisagreesOut:
+    """MASSIVE.COM DISAGREES: every company whose share count shown differs from Massive.com's latest stored reading
+    by more than the threshold, largest absolute gap first (then ticker), each with the reading and both
+    comparisons (the count shown, and the candidate awaiting you when one waits with a count). Steward evidence
+    only: it never says which side is right (the vendor follows the same filings and can be the stale one), and it
+    never saves, changes or approves a value. The header counts every company with a share count shown: how many
+    agree, differ, are not comparable, have no vendor count and were never read, with the oldest and newest read
+    day and the threshold used. Computed on each read from the stored readings and the values shown: nothing is
+    cached and nothing is written, the vendor is not asked, and a company leaves the list the moment its value is
+    fixed. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset`` 0-100,000); ``total`` counts all that
+    differ. **422** a parameter out of bounds. Read-only."""
+    try:
+        day = market_today()
+        threshold = _threshold()
+        found = vendor_evidence.disagreements(conn, today=day, threshold_pct=threshold)
+        return VendorDisagreesOut(
+            items=[
+                VendorDisagreeItemOut(
+                    security_id=d.security_id,
+                    ticker=d.ticker,
+                    name=d.name,
+                    vendor_check=_vendor_check(d.evidence, threshold),
+                )
+                for d in found.rows[offset : offset + limit]
+            ],
+            total=len(found.rows),
+            shown=found.shown,
+            agrees=found.agrees,
+            differs=found.differs,
+            not_comparable=found.not_comparable,
+            no_vendor_count=found.no_vendor_count,
+            never_read=found.never_read,
+            oldest_read_on=found.oldest_read_on,
+            newest_read_on=found.newest_read_on,
+            threshold_pct=threshold,
             market_day=day,
         )
     finally:

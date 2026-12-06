@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("../../api/hooks", () => ({
+  // the "Massive.com disagrees" card is its own read (VendorCheck.test.tsx); here it never answers
+  useVendorDisagrees: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
   usePlatformQueue: (_o: number, pen: string, enabled = true, section = "all") => {
     if (!enabled) return { data: undefined, isLoading: false, isError: false, error: null };
     const section_counts = {

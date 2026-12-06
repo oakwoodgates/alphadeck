@@ -2192,6 +2192,9 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 .adm-input:focus { outline: none; border-color: var(--leader); }
 .adm-input:disabled { opacity: 0.55; }
 .adm-badge.b-labeled { display: inline-block; font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; border-radius: 5px; padding: 2px 7px; color: var(--leader); border: 1px solid color-mix(in srgb, var(--leader) 40%, transparent); background: color-mix(in srgb, var(--leader) 10%, transparent); }
+/* the vendor gap on a share count (VendorCheck.tsx): only on a count shown that DIFFERS from Massive.com's (WB#3) */
+.adm-badge.b-gap { display: inline-block; font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: 0.08em; border-radius: 5px; padding: 2px 7px; color: var(--armed); border: 1px solid color-mix(in srgb, var(--armed) 40%, transparent); }
+.cf-vendor { margin-top: 4px; }
 /* the run-history catch-up tag (a --catch-up pass: boot / late wake) — informational, deliberately quiet */
 .adm-badge.b-catchup { display: inline-block; margin-left: 6px; font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; border-radius: 5px; padding: 2px 7px; color: var(--txt-3); border: 1px solid var(--line-2); }
 /* the PRICE FEED REPAIRS panel (T2 + Q8): rows needing a decision carry their actions inline; the quiet

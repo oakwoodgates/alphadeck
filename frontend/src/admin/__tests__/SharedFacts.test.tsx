@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigationType } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { components } from "../../api/types.gen";
 import { SharedFacts, agedWords, flagPillLabel } from "../SharedFacts";
 
 // Shared facts on /admin/facts-flags over a mocked queue read: quiet single card when nothing waits (one calm line,
@@ -40,6 +41,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("../../api/hooks", () => ({
+  // the "Massive.com disagrees" card is its own read (VendorCheck.test.tsx); here it never answers
+  useVendorDisagrees: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
   usePlatformQueue: (
     offset: number,
     pen: string,
@@ -882,6 +885,60 @@ describe("SharedFacts: a share count shown past the age limit (steward W3)", () 
   });
 });
 
+const vendorCheck = (outcome: "agrees" | "differs"): components["schemas"]["VendorShareCheckOut"] => ({
+  vendor: "Massive.com",
+  symbol: "T1",
+  read_on: "2026-11-14",
+  listed: true,
+  type: "CS",
+  active: true,
+  weighted_shares: 10000000,
+  threshold_pct: 1,
+  shown: {
+    outcome,
+    stored_shares: outcome === "differs" ? 12345678 : 10000000,
+    shares_per_ads: null,
+    split_factor: 1,
+    stored_in_vendor_units: outcome === "differs" ? 12345678 : 10000000,
+    gap_pct: outcome === "differs" ? 23.45678 : 0,
+    kind: null,
+    reason: null,
+  },
+  candidate: null,
+});
+
+describe("SharedFacts: Massive.com's reference on a share-count row", () => {
+  it("folds it on the rows that have a reading, badges only the one that differs, and never a cash row", async () => {
+    const sc = { shares_outstanding: 3, cash_burn: 1 };
+    h.pages = (_o, pen, section) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      if (section === "shares_outstanding") {
+        return page(
+          [row(1, { vendor_check: vendorCheck("differs") }), row(2, { vendor_check: vendorCheck("agrees") }), row(3)],
+          3,
+          0,
+          sc,
+        );
+      }
+      if (section === "cash_burn") return page([cashRow(4, { vendor_check: vendorCheck("differs") })], 1, 0, sc);
+      return page([], 4, 0, sc);
+    };
+    renderCard();
+    const rows = within(screen.getByTestId("sf-section-shares")).getAllByTestId("sf-row");
+    expect(rows).toHaveLength(3); // nothing hidden or removed (WB#2)
+    expect(within(rows[0]).getByTestId("vendor-gap")).toHaveTextContent("23.5% above Massive.com");
+    expect(within(rows[1]).queryByTestId("vendor-gap")).toBeNull(); // agreement is quiet text in the fold (WB#3)
+    expect(within(rows[1]).getByTestId("vendor-line")).toHaveTextContent("Equals the value shown today.");
+    expect(within(rows[2]).queryByTestId("vendor-evidence")).toBeNull(); // never read: no fold
+    const fold = within(rows[0]).getByTestId("adm-evidence") as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    await userEvent.click(within(fold).getByText("Evidence · Massive.com's reference"));
+    expect(fold.open).toBe(true);
+    expect(search().get("company")).toBeNull(); // the fold's click is its own: the panel stays shut
+    expect(within(screen.getByTestId("sf-section-cash-burn")).queryByTestId("vendor-evidence")).toBeNull();
+  });
+});
+
 describe("SharedFacts: decided rows stay, grayed, until the view changes (WB#2)", () => {
   // the server's page: rows `ids` of the Share count section, its count `n`
   let shares: { ids: number[]; n: number };
@@ -927,6 +984,32 @@ describe("SharedFacts: decided rows stay, grayed, until the view changes (WB#2)"
     // the decided row is still clickable
     await user.click(decided);
     expect(search().get("company")).toBe(ID(2));
+  });
+
+  it("a held row drops Massive.com's badge and fold: they were about a value no longer shown", async () => {
+    h.pages = (_o, pen, section) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      const sc = { shares_outstanding: shares.n };
+      const items = shares.ids.map((n) => row(n, { vendor_check: vendorCheck("differs") }));
+      return section === "shares_outstanding" ? page(items, shares.n, 0, sc) : page([], shares.n, 0, sc);
+    };
+    renderCard();
+    const user = userEvent.setup();
+    expect(within(rows()[1]).getByTestId("vendor-gap")).toHaveTextContent("23.5% above Massive.com");
+    await user.click(rows()[1]);
+    // the steward fixes T2: it leaves the server's page and its row is held, grayed
+    h.recent = [{ securityId: ID(2), at: Date.now() }];
+    shares = { ids: [1, 3], n: 2 };
+    rows()[1].focus();
+    fireEvent.keyDown(rows()[1], { key: "ArrowDown" });
+    const held = rows()[1];
+    expect(held).toHaveAttribute("data-left", "decided");
+    expect(within(held).queryByTestId("vendor-gap")).toBeNull();
+    expect(within(held).queryByTestId("vendor-evidence")).toBeNull();
+    expect(held.querySelector(".adm-badge")).toBeNull();
+    // the rows still on the page keep theirs
+    expect(within(rows()[0]).getByTestId("vendor-gap")).toBeInTheDocument();
+    expect(within(rows()[2]).getByTestId("vendor-evidence")).toBeInTheDocument();
   });
 
   it("a row that left with no write on it says it moved off this page", async () => {

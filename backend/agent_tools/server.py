@@ -88,7 +88,7 @@ from .views.ticker import view_ticker
 from .window import NightlyState
 
 NAME = "alphadeck"
-VERSION = "2.20.0"
+VERSION = "2.21.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -1539,7 +1539,17 @@ def build_server(
         "length beside it), the newest versions, candidates, decisions and extraction attempts, the users' "
         "open flags and the open audit findings (findings: the share-count audit's, never a user's; an email "
         "is never shown); fact=shares_outstanding or cash_burn narrows it to one "
-        "value and reads that candidate's passages and every candidate in full. "
+        "value and reads that candidate's passages and every candidate in full. A queue row and the company "
+        "page's share count carry vendor_check when a reading is stored: Massive.com's latest stored share "
+        "count (weighted_shares; the symbol and market day read, whether it lists the symbol, its type code) "
+        "and two comparisons, shown (the count shown) and candidate (the waiting candidate, null when none "
+        "waits with a count), each agrees, differs, not_comparable or no_reading with stored_shares (the "
+        "count as stored and shown), shares_per_ads and split_factor (what it was divided by), "
+        "stored_in_vendor_units (the CONVERTED count: never quote it as the value shown), the signed gap_pct "
+        "of the converted count (positive = the platform's is higher) and the reason. It is "
+        "evidence only: Massive.com gives no date for its count and can be the stale side, so it never says "
+        "which is right and never changes a value; no vendor_check means the company was never read, not that "
+        "the counts agree. "
         + QUARTERLY_BURN_SIGN
         + ". A figure here is the extractor's, the filing's or the "
         "steward's, never the model's. Reads only: a value changes only on the company page (Approve, "

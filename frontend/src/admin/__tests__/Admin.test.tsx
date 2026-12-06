@@ -330,6 +330,8 @@ const h = vi.hoisted(() => ({
 vi.mock("../CompanyFacts", () => ({ CompanyFacts: () => <div data-testid="cf-panel-body" /> }));
 
 vi.mock("../../api/hooks", () => ({
+  // the "Massive.com disagrees" card is its own read (VendorCheck.test.tsx); here it never answers
+  useVendorDisagrees: () => ({ data: undefined, isLoading: true, isError: false, error: null }),
   useAdminStatus: () => h.status,
   useAdminRuns: () => h.runs,
   useStartDailyRun: () => h.start,
