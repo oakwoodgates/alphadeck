@@ -243,10 +243,12 @@ NOON = datetime(2026, 11, 9, 17, 0, tzinfo=timezone.utc)  # 12:00 ET
         ({"count_basis_date": date(2026, 11, 10)}, AFTER_HOURS, True),
         ({"count_basis_date": date(2026, 11, 10)}, NOON, False),
         ({**KNOWN, "ads_ratio_read_on": date(2026, 11, 10)}, AFTER_HOURS, True),
-        # two business days after: past the roll (one weekday between is allowed for a federal holiday, as
-        # ``ingest.edgar.acceptance._rolls_to``: no SEC holiday calendar exists)
+        # round 3: the roll is strict, the next weekday and no later (no holiday slack for a read): a Wednesday
+        # read never rides a Monday-evening acceptance
+        ({**KNOWN, "ads_ratio_read_on": date(2026, 11, 11)}, AFTER_HOURS, False),
         ({**KNOWN, "ads_ratio_read_on": date(2026, 11, 12)}, AFTER_HOURS, False),
         ({**KNOWN, "ads_ratio_read_on": date(2026, 11, 16)}, FRIDAY_LATE, True),
+        ({"count_basis_date": date(2026, 11, 17)}, FRIDAY_LATE, False),
         ({**KNOWN, "ads_ratio_read_on": date(2026, 11, 9)}, NOON, True),
         (
             {
@@ -262,8 +264,10 @@ NOON = datetime(2026, 11, 9, 17, 0, tzinfo=timezone.utc)  # 12:00 ET
         "basis-rolled-day",
         "basis-day-after-a-noon-filing",
         "read-rolled-day",
+        "read-one-day-past-the-roll",
         "read-two-days-after",
         "read-friday-evening-to-monday",
+        "basis-friday-evening-to-tuesday",
         "read-same-day",
         "future-change",
     ],
@@ -278,3 +282,28 @@ def test_a_known_ratio_with_no_read_day_is_the_cited_filings_only():
     """
     assert _read_by(dict(KNOWN), NOON, found=ACC, source_ref=REF) is True
     assert _read_by(dict(KNOWN), NOON, found="0009100001-26-000777", source_ref=REF) is False
+
+
+# --- round 3: a held plan reads as held to every consumer ---------------------------------------------------------
+
+
+def test_a_held_plan_reads_as_flagged_to_the_audit_and_the_snapshot():
+    """The reader names 2026-11-25 for a split announced for 2026-12-01, after today: the machine holds the count
+    (``count-basis-unread``). The plan itself says so, so the audit never reads it as a quiet CONFIRMED and the
+    snapshot shows a flagged reading with the hold's flag."""
+    from types import SimpleNamespace
+
+    fact = _fact(tier=Tier.AUTO, flags=[], count_basis_date=date(2026, 11, 25))
+    held = _plan(fact, [_split(date(2026, 12, 1), status="announced")])
+    assert held.kind == "flag"
+    assert "count-basis-unread" in held.fact.flags and held.fact.count_basis_date is None
+    summary = au.reading_summary(held)
+    assert summary["kind"] == "flag" and "count-basis-unread" in summary["fact"]["flags"]
+    got, finding, _ = au.steward_check(_steward_row(), summary)
+    assert got == au.CONFIRMED_FLAGGED, finding.detail
+    st = SimpleNamespace(value=None, pinned=False)
+    row = v._value_row(held, st, set(), TODAY)
+    assert row["machine_kind"] == "flag"
+    assert row["would_now"] == {"action": "candidate", "reason": "flagged"}
+    # a count the machine would skip anyway raises nothing: the snapshot says skip, as the writer does
+    assert v._would_now(held, st, {REF}, TODAY) == {"action": "skip", "reason": "already_on_file"}

@@ -238,6 +238,21 @@ export function offersValue(c: PlatformCandidateOut): boolean {
 
 export const NO_VALUE_OFFERED_WORDS = "No value offered: enter one with Fix…";
 
+/** The flags that hold a share count for its basis (`platform_values.basis.BASIS_HOLDS`): the server refuses its
+ *  Approve, 422 `no_basis`, whatever its filing acceptance; a Fix that sets the count basis is the way through. */
+const BASIS_HOLDS = new Set(["count-basis-unread", "count-basis-open"]);
+
+export const BASIS_NOT_SETTLED_WORDS = "Share basis not settled: set the count basis with Fix…";
+
+/** Why a candidate cannot be approved as it stands, in the page's words, else null (it can be). */
+export function approveRefusal(c: PlatformCandidateOut): string | null {
+  if (!offersValue(c)) return NO_VALUE_OFFERED_WORDS;
+  if (c.fact_type === "shares_outstanding" && (c.flags ?? []).some((f) => BASIS_HOLDS.has(f))) {
+    return BASIS_NOT_SETTLED_WORDS;
+  }
+  return null;
+}
+
 /** The candidate in the extractor's shape, for the explain route (which explains only a FLAG). `value` is the
  *  share count; the stored candidate's own basis rides as `source` ("extractor" when none was stored). */
 export function explainBody(c: PlatformCandidateOut) {

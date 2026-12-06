@@ -364,7 +364,14 @@ def count_scale(
     ``filing_accepted`` (the filing came after the split, so the count may already be on its basis); with a basis
     set, WITHHELD when it sits just before a split in force (``basis_before_split``). The row's own
     stated ADS ratio change is exempt (it is the ADS's split, not the ordinary count's). A row with no date scales by
-    1, as every reader did before."""
+    1, as every reader did before.
+
+    WHAT THIS RULE CANNOT SEE: a row with NO basis whose filing was accepted BEFORE a split's first session (after
+    its legal date, or while the split was only announced) but that states a POST-split count. Nothing stored tells
+    it from an ordinary pre-split count, so the split is applied to it, unwithheld. The writers close that door
+    instead: the machine holds such a count (``count-basis-unread`` / ``count-basis-open``, never a fact), Approve
+    refuses a held candidate whatever its acceptance, and every steward write of a count with no basis while a split
+    is not yet in force is refused (``platform_values.basis.split_ahead``)."""
     counted = _day(fact.get("valid_from"))
     basis = _day(fact.get("count_basis_date"))
     if basis is not None:
