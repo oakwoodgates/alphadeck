@@ -24,14 +24,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
 from domain import ads
 from domain.platform_values import DerivedState
-from domain.splits import ListedSplit
+from domain.splits import ListedSplit, applicable
 
 AGREES = "agrees"
 DIFFERS = "differs"
@@ -45,26 +45,67 @@ KIND_NOT_LISTED = "not_listed"
 KIND_NO_COUNT = "no_count"
 # why the two cannot be compared, beyond the cap rules' own kinds (``AdsDivisor.kind``, ``CountScale.kind``)
 KIND_NO_STORED_COUNT = "no_stored_count"
+# a split or an ADS ratio change took force between the day the reading was taken and today: the stored reading is
+# on the basis of its own day, and the platform's count is scaled to today's
+KIND_READING_PREDATES_CHANGE = "reading_predates_change"
 
 _REASONS = {
     KIND_NOT_READ: "no vendor reading is stored for this company",
     KIND_NOT_LISTED: "the vendor does not list the symbol",
     KIND_NO_COUNT: "the vendor lists the symbol and states no share count",
     KIND_NO_STORED_COUNT: "there is no share count to compare",
+    KIND_READING_PREDATES_CHANGE: (
+        "a split or ADS ratio change took effect on or after the day this reading was taken; it is compared again "
+        "after the next read"
+    ),
 }
+
+
+def _day(v: Any) -> date | None:
+    return v if isinstance(v, date) and not isinstance(v, datetime) else None
+
+
+def reading_predates_change(
+    row: Mapping[str, Any],
+    splits: Sequence[ListedSplit],
+    reading: Mapping[str, Any],
+    today: date,
+) -> bool:
+    """Whether the share basis or the ADS ratio changed between the reading and ``today``. A stored reading is the
+    vendor's count on the basis of the day it was read (``read_on``), while the platform's count is scaled to
+    ``today``. True when a split in force on ``today`` (``domain.splits.applicable``, the set the two cap rules
+    read) has its first session on or after ``read_on`` and on or before ``today``, or the row's stated ADS ratio
+    change (or ADR termination) falls in that span. ON the day counts: the vendor's count on a split's first day
+    may be on either basis. A split in force is counted whether or not the count's own basis already holds it: the
+    reading does not hold it either way. A reading with no read day is not judged (a stored one always has it).
+    The vendor's count is never rescaled. PURE."""
+    read_on = _day(reading.get("read_on"))
+    if read_on is None:
+        return False
+    if any(read_on <= s.effective_date <= today for s in applicable(splits, on=today)):
+        return True
+    changes_on = _day(row.get("ads_ratio_changes_on"))
+    return changes_on is not None and read_on <= changes_on <= today
 
 
 @dataclass(frozen=True)
 class VendorCheck:
     """``compare``'s answer. ``outcome`` is one of ``OUTCOMES``. ``stored`` (the count shown, converted to the
     vendor's units), ``vendor`` (the vendor's count) and ``gap_pct`` (signed: the stored count above the vendor's is
-    positive, as a percent of the vendor's) are set for ``agrees`` and ``differs`` only. ``kind`` / ``reason`` say
-    why for ``not_comparable`` and ``no_reading``."""
+    positive, as a percent of the vendor's) are set for ``agrees`` and ``differs`` only, and so are the three terms
+    ``stored`` was made from, so a reader can show the conversion and never label the converted count as the count
+    on file: ``count`` (the count as stored, the filing's own), ``ads_divisor`` (ordinary shares per ADS, 1 = not
+    an ADS) and ``split_factor`` (the listed splits since the count's basis, 1 = none);
+    ``stored == count / ads_divisor / split_factor``. ``kind`` / ``reason`` say why for ``not_comparable`` and
+    ``no_reading``."""
 
     outcome: str
     stored: Fraction | None = None
     vendor: Fraction | None = None
     gap_pct: float | None = None
+    count: Fraction | None = None
+    ads_divisor: Fraction | None = None
+    split_factor: Fraction | None = None
     kind: str | None = None
     reason: str | None = None
 
@@ -131,7 +172,8 @@ def compare_row(
     is scaled to; ``threshold_pct`` = the gap, in percent of the vendor's count, at or under which the two agree.
 
     Order: no usable reading -> ``no_reading``; no row, or a row with no count above zero, or a cap rule
-    withholds -> ``not_comparable``; else ``agrees`` when ``|gap| <= threshold_pct``, ``differs`` otherwise.
+    withholds, or the share basis or ADS ratio changed since the reading was taken (``reading_predates_change``)
+    -> ``not_comparable``; else ``agrees`` when ``|gap| <= threshold_pct``, ``differs`` otherwise.
     """
     if reading is None:
         return _without(KIND_NOT_READ)
@@ -158,10 +200,22 @@ def compare_row(
         return VendorCheck(
             NOT_COMPARABLE, kind="bad_scale", reason="the ADS ratio or split factor is not positive"
         )
+    if reading_predates_change(row, listed, reading, today):
+        return VendorCheck(
+            NOT_COMPARABLE,
+            kind=KIND_READING_PREDATES_CHANGE,
+            reason=_REASONS[KIND_READING_PREDATES_CHANGE],
+        )
     stored = count / divisor.divisor / scale.k
     gap = float((stored - vendor) / vendor * 100)
     return VendorCheck(
-        AGREES if abs(gap) <= threshold_pct else DIFFERS, stored=stored, vendor=vendor, gap_pct=gap
+        AGREES if abs(gap) <= threshold_pct else DIFFERS,
+        stored=stored,
+        vendor=vendor,
+        gap_pct=gap,
+        count=count,
+        ads_divisor=divisor.divisor,
+        split_factor=scale.k,
     )
 
 

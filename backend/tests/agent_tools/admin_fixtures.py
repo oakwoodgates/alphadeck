@@ -808,18 +808,22 @@ def vendor_check(*, candidate: bool = True) -> dict[str, Any]:
         "threshold_pct": 1.0,
         "shown": {
             "outcome": "differs",
+            "stored_shares": 107_204_419_840.0,
+            "shares_per_ads": 4.0,
+            "split_factor": 10.0,
             "stored_in_vendor_units": 2_680_110_496.0,
             "gap_pct": 21.688762774580423,
-            "shares_per_ads": 4.0,
             "kind": None,
             "reason": None,
         },
         "candidate": (
             {
                 "outcome": "not_comparable",
+                "stored_shares": None,
+                "shares_per_ads": None,
+                "split_factor": None,
                 "stored_in_vendor_units": None,
                 "gap_pct": None,
-                "shares_per_ads": None,
                 "kind": "basis_unsettled",
                 "reason": text(240),
             }

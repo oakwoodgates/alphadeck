@@ -10,9 +10,10 @@ import { offsetOf, pageAt, pageEntries, readPage, useAdminParams } from "./queue
 import {
   VENDOR_EVIDENCE_PART,
   comparisonLines,
-  disagreesWords,
   gapBadge,
+  gapBadgeTitle,
   headerWords,
+  headlineWords,
   neverRead,
   readingWords,
 } from "./vendorWords";
@@ -23,13 +24,16 @@ import {
 //   default like every Admin fold, holding quiet lines. No reading = no fold (never an agreement that was not
 //   computed).
 // - GapBadge: the one loud mark, only on a count shown that DIFFERS (WB#3); agreement is quiet text in the fold.
+//   The card's headline never claims more than what was compared (vendorWords.ts, headlineWords).
 // - VendorDisagrees: the "Massive.com disagrees" card on Facts & flags, its own read (the queue never waits for it).
 
-/** "21.7% above Massive.com", only when the count shown differs; nothing otherwise. */
+/** "21.7% above Massive.com", only when the count shown differs; nothing otherwise. It is always about the VALUE
+ *  SHOWN: its tooltip and accessible name say so in full, also on a row whose text describes a waiting candidate. */
 export function GapBadge({ v }: { v: VendorShareCheckOut | null | undefined }) {
   const words = gapBadge(v);
-  return words ? (
-    <span className="adm-badge b-gap" data-testid="vendor-gap">
+  const full = gapBadgeTitle(v);
+  return words && full ? (
+    <span className="adm-badge b-gap" data-testid="vendor-gap" title={full} aria-label={full}>
       {words}
     </span>
   ) : null;
@@ -131,9 +135,7 @@ export function VendorDisagrees() {
       ) : (
         <>
           <div className="adm-line" data-testid="vd-summary">
-            {total > 0
-              ? disagreesWords(total, d.threshold_pct)
-              : `No stored share count differs from Massive.com by more than ${d.threshold_pct}%`}
+            {headlineWords(d, total, d.threshold_pct)}
           </div>
           <div className="adm-sub" data-testid="vd-header">
             {headerWords(d)}. Evidence only: Massive.com gives no date for its count and can be the stale side.

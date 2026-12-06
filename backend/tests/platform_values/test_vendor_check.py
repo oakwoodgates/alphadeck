@@ -370,3 +370,156 @@ def test_a_candidate_with_no_value_is_not_comparable_never_an_error():
     # with no reading at all, that comes first
     none = vc.compare_row(vc.candidate_row(nothing), [], None, today=TODAY, threshold_pct=1.0)
     assert none.outcome == vc.NO_READING
+
+
+# --- the conversion's terms (what a reader needs to show a converted count as converted) ------------------------
+
+
+def test_a_compared_answer_carries_the_count_as_stored_and_both_factors():
+    """``stored`` is a CONVERTED count. The answer also carries the count as stored and the two factors it was
+    divided by, from the same rule results the comparison used, so no reader recomputes them or labels the
+    converted count as the count on file."""
+    plain = _check(_state(1_485_308_829), _reading("NKE"))
+    assert (plain.count, plain.ads_divisor, plain.split_factor) == (1_485_308_829, 1, 1)
+    assert plain.stored == plain.count
+
+    fms = _check(
+        _state(259_509_365, ads_ratio_status="known", ads_shares_per_ads=Decimal("0.5")),
+        _reading("FMS"),
+    )
+    assert (fms.count, fms.ads_divisor, fms.split_factor) == (259_509_365, Fraction(1, 2), 1)
+    assert fms.stored == 519_018_730 == fms.count / fms.ads_divisor / fms.split_factor
+
+    split = _split(date(2026, 10, 20), 10, 1)  # a 1-for-10 reverse split, before the reading
+    scaled = _check(
+        _state(22_024_297_030, filing_accepted=datetime(2026, 10, 5, 21, 0, tzinfo=timezone.utc)),
+        _reading("PCG"),
+        [split],
+    )
+    assert (scaled.count, scaled.ads_divisor, scaled.split_factor) == (22_024_297_030, 1, 10)
+    assert scaled.stored == 2_202_429_703
+
+    both = _check(
+        _state(
+            2_595_093_650,
+            ads_ratio_status="known",
+            ads_shares_per_ads=Decimal("0.5"),
+            filing_accepted=datetime(2026, 10, 5, 21, 0, tzinfo=timezone.utc),
+        ),
+        _reading("FMS"),
+        [split],
+    )
+    assert (both.count, both.ads_divisor, both.split_factor) == (2_595_093_650, Fraction(1, 2), 10)
+    assert (both.outcome, both.stored) == (vc.AGREES, 519_018_730)
+
+
+def test_an_answer_that_was_not_compared_carries_no_term():
+    for k in (
+        _check(_state(84_549_786, ads_ratio_status="unread"), _reading("API")),
+        _check(_state(50_000_000), _reading("ATEYY")),
+        _check(_state(50_000_000), None),
+    ):
+        assert (k.count, k.ads_divisor, k.split_factor, k.stored) == (None, None, None, None)
+
+
+# --- a reading is on the share basis of the day it was read ------------------------------------------------------
+
+
+def _read(shares: int, read_on: date) -> dict:
+    return {
+        "symbol": "ZZ",
+        "read_on": read_on,
+        "listed": True,
+        "type": "CS",
+        "active": True,
+        "weighted_shares": Decimal(shares),
+    }
+
+
+def _on(state, reading, splits, today):
+    return vc.compare(state, list(splits), reading, today=today, threshold_pct=THRESHOLD)
+
+
+def test_a_split_after_the_reading_is_not_comparable_until_the_next_read():
+    """Saturday's reading equals the count. A 1-for-10 reverse split has its first session the next Wednesday:
+    from that day the count scales to a tenth while the stored reading is still pre-split. Never "differs, 90%
+    below": both sources agree. The vendor's count is not rescaled."""
+    saturday, wednesday = date(2026, 12, 5), date(2026, 12, 9)
+    split = _split(wednesday, 10, 1)
+    state = _state(100_000_000, filing_accepted=datetime(2026, 11, 2, 21, 0, tzinfo=timezone.utc))
+    reading = _read(100_000_000, saturday)
+    for day in (saturday, date(2026, 12, 8)):  # the split is listed but not yet in force
+        assert _on(state, reading, [split], day).outcome == vc.AGREES
+    for day in (wednesday, date(2026, 12, 20)):
+        k = _on(state, reading, [split], day)
+        assert (k.outcome, k.kind) == (vc.NOT_COMPARABLE, vc.KIND_READING_PREDATES_CHANGE)
+        assert k.reason == (
+            "a split or ADS ratio change took effect on or after the day this reading was taken; it is compared "
+            "again after the next read"
+        )
+        assert (k.stored, k.gap_pct, k.split_factor) == (None, None, None)
+    # read again after the split: compared, on the new basis
+    again = _on(state, _read(10_000_000, date(2026, 12, 12)), [split], date(2026, 12, 20))
+    assert (again.outcome, again.split_factor, again.stored) == (vc.AGREES, 10, 10_000_000)
+
+
+def test_a_split_on_the_day_of_the_reading_is_not_comparable():
+    """On its first session the vendor's count may be on either basis."""
+    day = date(2026, 12, 9)
+    state = _state(100_000_000, filing_accepted=datetime(2026, 11, 2, 21, 0, tzinfo=timezone.utc))
+    for vendor in (100_000_000, 10_000_000):
+        k = _on(state, _read(vendor, day), [_split(day, 10, 1)], day)
+        assert (k.outcome, k.kind) == (vc.NOT_COMPARABLE, vc.KIND_READING_PREDATES_CHANGE)
+
+
+def test_a_split_before_the_reading_is_still_compared():
+    state = _state(100_000_000, filing_accepted=datetime(2026, 11, 2, 21, 0, tzinfo=timezone.utc))
+    split = _split(date(2026, 12, 4), 10, 1)  # the session before the read
+    k = _on(state, _read(10_000_000, date(2026, 12, 5)), [split], date(2026, 12, 20))
+    assert (k.outcome, k.stored) == (vc.AGREES, 10_000_000)
+    # a split the list holds but that is not in force (needs review) changes nothing
+    unsettled = ListedSplit(
+        key_date=date(2026, 12, 9),
+        effective_date=date(2026, 12, 9),
+        ratio_from=Decimal(10),
+        ratio_to=Decimal(1),
+        status="needs_review",
+    )
+    k = _on(state, _read(100_000_000, date(2026, 12, 5)), [unsettled], date(2026, 12, 20))
+    assert k.outcome == vc.AGREES
+
+
+def test_a_count_filed_after_the_split_is_not_compared_with_a_reading_from_before_it():
+    """The count already holds the split (its basis is the split's day), so no rule scales it; the reading from
+    before the split still does not hold it."""
+    split_day = date(2026, 12, 9)
+    state = _state(
+        10_000_000,
+        valid_from=date(2026, 12, 10),
+        filing_accepted=datetime(2026, 12, 11, 21, 0, tzinfo=timezone.utc),
+    )
+    k = _on(
+        state, _read(100_000_000, date(2026, 12, 5)), [_split(split_day, 10, 1)], date(2026, 12, 20)
+    )
+    assert (k.outcome, k.kind) == (vc.NOT_COMPARABLE, vc.KIND_READING_PREDATES_CHANGE)
+
+
+def test_an_ads_ratio_change_between_the_reading_and_today_is_not_comparable():
+    """The row states its ratio changes on a day after the reading: the vendor's ADS count was read under the old
+    ratio. Before that day it is compared; from that day it is not."""
+    change = date(2026, 12, 9)
+    state = _state(
+        400_000_000,
+        ads_ratio_status="known",
+        ads_shares_per_ads=Decimal("4"),
+        ads_ratio_changes_on=change,
+    )
+    reading = _read(100_000_000, date(2026, 12, 5))
+    assert _on(state, reading, [], date(2026, 12, 8)).outcome == vc.AGREES
+    k = _on(state, reading, [], date(2026, 12, 10))
+    assert k.outcome == vc.NOT_COMPARABLE
+    # the ADS rule's own withholding (the change is not on the split list) is said first when it applies; with the
+    # change listed, the reading's own reason is the one given
+    listed = [_split(change, 2, 1)]
+    k = _on(state, reading, listed, date(2026, 12, 10))
+    assert (k.outcome, k.kind) == (vc.NOT_COMPARABLE, vc.KIND_READING_PREDATES_CHANGE)

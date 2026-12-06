@@ -53,8 +53,14 @@ a cap is. No other conversion exists. The gap is the count shown minus the vendo
 |---|---|
 | `agrees` | the gap is at or under the threshold |
 | `differs` | the gap is over it; the answer carries both counts in the vendor's units and the signed gap |
-| `not_comparable` | there is no count to compare, or a cap rule withholds (an unread ADS ratio, an unsettled share basis) |
+| `not_comparable` | there is no count to compare, a cap rule withholds (an unread ADS ratio, an unsettled share basis), or the reading predates a change (below) |
 | `no_reading` | no reading is stored, the vendor does not list the symbol, or it states no count |
+
+**A reading is on the share basis of the day it was read.** The count shown is scaled to today; the stored
+reading is not rescaled. When a split in force today has its first session on or after the reading's `read_on`, or
+the row's stated ADS ratio change falls in that span, the answer is `not_comparable`
+(`reading_predates_change`) until the company is read again. A difference soon after a split can also be the
+vendor lagging.
 
 `differs` never says which side is right: the vendor follows the same filings and can be the stale one.
 `not_comparable` is never read as agreement, and `no_reading` never as zero.
@@ -106,20 +112,27 @@ Every surface reads stored readings. None asks the vendor, and none writes.
 `GET /admin/platform-values/{security_id}`. It holds the latest reading (the vendor's name, the symbol and market
 day read, whether the vendor lists the symbol, its type code, its count), the threshold, and two comparisons:
 `shown` against the count shown and `candidate` against the candidate that waits (null when none waits with a
-count). A comparison carries the outcome, the platform's count in the vendor's units, the signed gap, the ordinary
-shares per ADS it was divided by, and the kind and reason when it was not compared. A company with no stored
+count). A comparison carries the outcome, the count as stored (`stored_shares`, the number the page shows), the
+ordinary shares per ADS and the split factor it was divided by, the converted count (`stored_in_vendor_units`), the
+signed gap of the converted count, and the kind and reason when it was not compared. The factors come from the one
+comparison (`VendorCheck.count`, `ads_divisor`, `split_factor`); nothing recomputes them. A company with no stored
 reading has no object: nothing says "agrees" that was not computed. Cash and burn never carries one.
 
 **The fold.** On Facts & flags and the company page, a share-count row with a reading has a fold, closed by default,
 titled "Evidence · Massive.com's reference". It holds the reading and one line per comparison, in quiet text. The
-vendor's type code is shown as it is. A badge ("21.7% above Massive.com") appears only when the count shown differs
+vendor's type code is shown as it is. No number is labeled as something it is not: when an ADS ratio or a split
+factor was applied, one line shows the count as stored, each factor and the result, and each later statement says
+"Converted". An ADR's count is called shares only when its ratio was applied. A gap that differs never prints as
+zero or as the threshold. A row held on screen after it left the page shows no badge and no fold. A badge ("21.7% above Massive.com") appears only when the count shown differs
 (WB#3); agreement is text inside the fold. Nothing hides or removes a row (WB#2).
 
 **The card.** "Massive.com disagrees" sits after Audit findings. It reads
 `GET /admin/platform-values/vendor-disagrees`: every company whose count shown differs, largest absolute gap
 first, and how many counts shown agree, differ, were not compared, have no vendor count or were never read, with
 the oldest and newest read day and the threshold. A row opens the company in the side panel, where Fix lives. With
-no reading stored the card says so in one line; it never shows zero disagreements as if checked.
+no reading stored the card says so in one line; it never shows zero disagreements as if checked. With nothing
+differing, the headline says how many counts were compared and how many were not checked; it says none differs
+only when every count shown was compared.
 
 **Computed at request time.** The route reads the companies with a stored count, their states (one
 `read_states`), the latest readings and the splits, in a fixed number of statements. It keeps no cache and writes

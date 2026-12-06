@@ -62045,6 +62045,39 @@
             ],
             "title": "Outcome"
           },
+          "stored_shares": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored Shares"
+          },
+          "shares_per_ads": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares Per Ads"
+          },
+          "split_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split Factor"
+          },
           "stored_in_vendor_units": {
             "anyOf": [
               {
@@ -62066,17 +62099,6 @@
               }
             ],
             "title": "Gap Pct"
-          },
-          "shares_per_ads": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Shares Per Ads"
           },
           "kind": {
             "anyOf": [
@@ -62106,7 +62128,7 @@
           "outcome"
         ],
         "title": "VendorComparisonOut",
-        "description": "One comparison of a share count with the vendor's count. ``outcome``: ``agrees`` (the gap is at or under the\nthreshold), ``differs`` (over it), ``not_comparable`` (no count to compare, or the ADS ratio or the share basis\nis not settled: ``kind`` and ``reason`` say which) or ``no_reading`` (the vendor does not list the symbol or\nstates no count). With ``agrees`` and ``differs``: ``stored_in_vendor_units`` the platform's count in the\nvendor's units (divided by the ordinary shares per ADS and by the listed splits since its date), ``gap_pct``\nthat count minus the vendor's, in percent of the vendor's (positive = the platform's is higher), and\n``shares_per_ads`` the ordinary shares per ADS it was divided by (None = not an ADS: the vendor's count is in\nshares). It never says which side is right."
+        "description": "One comparison of a share count with the vendor's count. ``outcome``: ``agrees`` (the gap is at or under the\nthreshold), ``differs`` (over it), ``not_comparable`` (no count to compare, or the ADS ratio or the share basis\nis not settled: ``kind`` and ``reason`` say which) or ``no_reading`` (the vendor does not list the symbol or\nstates no count). With ``agrees`` and ``differs``: ``stored_shares`` the platform's count as stored (the\nfiling's own ordinary count, the number the page shows); ``shares_per_ads`` the ordinary shares per ADS it was\ndivided by (None = not an ADS: the vendor's count is in shares); ``split_factor`` the factor of the listed\nsplits since the count's share basis it was divided by (1 = none; under 1 = a forward split, so the count\ngrew); ``stored_in_vendor_units`` the result, ``stored_shares`` / ``shares_per_ads`` / ``split_factor``: a\nCONVERTED count, equal to ``stored_shares`` only when neither factor applies; ``gap_pct`` that converted count\nminus the vendor's, in percent of the vendor's (positive = the platform's is higher). It never says which\nside is right."
       },
       "VendorDisagreeItemOut": {
         "properties": {
