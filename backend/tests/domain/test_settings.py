@@ -1035,6 +1035,33 @@ def test_the_massive_reference_cap_defaults_to_five_and_compose_passes_it_to_bot
     assert Settings().massive_reference_max_names == 0
 
 
+def test_the_vendor_share_check_threshold_defaults_to_one_percent_and_compose_passes_it_to_both_services(
+    monkeypatch,
+):
+    """The vendor share check: the percent gap past which the share count shown and Massive.com's count differ
+    (``platform_values/vendor_check.py``). Compose lists the environment explicitly (no ``env_file``), so a
+    container reads the dial only if its service lists it, each at the Settings default.
+    """
+    import re
+    from pathlib import Path
+
+    var = "ALPHADECK_VENDOR_SHARE_CHECK_THRESHOLD_PCT"
+    monkeypatch.delenv(var, raising=False)
+    s = Settings()
+    assert s.vendor_share_check_threshold_pct == 1.0
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    for service in ("backend", "cron"):
+        block = _compose_service_block(compose, service)
+        found = re.findall(rf"^\s+{var}: \$\{{{var}:-([0-9.]+)\}}", block, re.M)
+        assert [float(v) for v in found] == [
+            s.vendor_share_check_threshold_pct
+        ], f"{service}: {found}"
+    monkeypatch.setenv(var, "0.5")
+    assert Settings().vendor_share_check_threshold_pct == 0.5
+
+
 def test_embedding_provider_and_voyage_key_defaults_and_compose_parity(monkeypatch):
     """Build Studio corpus embedder settings: blank provider auto-detects voyage -> openai -> none,
     VOYAGE_API_KEY is unprefixed (not captured by ALPHADECK_VOYAGE_API_KEY), and compose forwards

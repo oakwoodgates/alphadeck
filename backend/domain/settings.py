@@ -578,6 +578,12 @@ class Settings(BaseSettings):
     # ALPHADECK_MASSIVE_REFERENCE_MAX_NAMES, injected into the backend AND the cron by docker-compose at this
     # default (pinned by test).
     massive_reference_max_names: int = 5
+    # The vendor share check (``platform_values/vendor_check.py``) — the percent gap between the share count shown
+    # and Massive.com's ``weighted_shares_outstanding`` (both in the vendor's units) past which the two DIFFER; at
+    # or under it they agree. 1.0 is PROPOSED from 25 measured rows (2026-12-06) and is settled after the first
+    # full sweep. Steward evidence only: never a call input. ALPHADECK_VENDOR_SHARE_CHECK_THRESHOLD_PCT, injected
+    # into the backend AND the cron by docker-compose at this default (pinned by test).
+    vendor_share_check_threshold_pct: float = 1.0
     # W6-3a — THE TAPE CROSS-CHECK (``pipeline/tape_crosscheck.py``): one Massive.com grouped raw-bars read a night
     # (``ingest/massive_bars.py``) compared with the stored closes — a monitor (no tape write, never paged).
     # ``tape_crosscheck`` = False turns it off (so does no MASSIVE_API_KEY); ``tape_crosscheck_tolerance`` is the

@@ -19,6 +19,13 @@ delisted ticker's OVERVIEW answers the same fields was not read (UNVERIFIED).
 - **Cache.** One file per (symbol, market day) under ``data/polygon_cache/reference/``
   (``<SYMBOL>.<day>.json``: the fields kept, never the vendor body, never the key); files of days more than
   ``CACHE_KEEP_DAYS`` before the read are pruned on write. A failure is never cached.
+- **The share count** (``share_overview``, the vendor share check: ``platform_values/vendor_check.py``). The same
+  answer also carries ``weighted_shares_outstanding``; every cache file written since keeps it beside the four
+  fields (``null`` = Massive.com states no count). A file written before it was kept has no such key and reads,
+  for the share count only, as NOT READ YET (a live read, or ``CacheMiss`` cache-only), never as "no count";
+  ``overview`` reads either file as before. ``share_class_shares_outstanding`` is not kept: MEASURED 2026-12-06
+  on 25 tickers, it is one share class only. A missing, null, non-numeric or non-positive count is no count
+  (``None``), never zero. Steward evidence only: never a platform value, never a call input.
 - **The evidence** a stale row carries is ``MassiveRef``: the symbol read, the market day of the read, whether
   Massive.com lists it, its ``active`` / ``type`` / delisted date, and the session the pass's grouped day shows
   it traded (``traded_on``; no request). Display and steward evidence only: never a class, never a call input.
@@ -29,9 +36,10 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -112,13 +120,15 @@ def _day(v: object) -> date | None:
         return None
 
 
-def parse_overview(text: str) -> TickerOverview:
-    """One overview body. Raises ``ValueError`` on a body that is not a JSON object with a ``results`` object
-    naming a ticker."""
+def _results(text: str) -> dict[str, Any]:
     payload = json.loads(text)
     results = payload.get("results") if isinstance(payload, dict) else None
     if not isinstance(results, dict) or not isinstance(results.get("ticker"), str):
         raise ValueError("Massive.com ticker overview: no results object naming a ticker")
+    return results
+
+
+def _overview(results: Mapping[str, Any]) -> TickerOverview:
     return TickerOverview(
         ticker=results["ticker"],
         active=_bool(results.get("active")),
@@ -127,7 +137,54 @@ def parse_overview(text: str) -> TickerOverview:
     )
 
 
-def _compact(o: TickerOverview | None) -> str:
+def parse_overview(text: str) -> TickerOverview:
+    """One overview body. Raises ``ValueError`` on a body that is not a JSON object with a ``results`` object
+    naming a ticker."""
+    return _overview(_results(text))
+
+
+# --- the share count (the vendor share check) --------------------------------------------------------------------
+
+SHARES_KEY = "weighted_shares_outstanding"  # the vendor's field, and the cache file's key
+
+
+def share_count(v: object) -> Decimal | None:
+    """A share count as Massive.com states one: a finite JSON number above zero, exact. ``None`` for anything else
+    (missing, null, a string, a boolean, zero, a negative, NaN): "no count", never zero and never guessed.
+    """
+    if isinstance(v, bool) or not isinstance(v, (int, float, Decimal)):
+        return None
+    try:
+        d = v if isinstance(v, Decimal) else Decimal(str(v))
+    except (InvalidOperation, ValueError):
+        return None
+    return d if d.is_finite() and d > 0 else None
+
+
+@dataclass(frozen=True)
+class ShareOverview:
+    """One overview answer read for its share count. ``overview`` ``None`` = Massive.com does not list the symbol
+    (a 404); ``weighted_shares`` = its ``weighted_shares_outstanding`` (``None`` = no count stated).
+    """
+
+    overview: TickerOverview | None
+    weighted_shares: Decimal | None = None
+
+
+def parse_share_overview(text: str) -> ShareOverview:
+    """One overview body, with its share count. Raises ``ValueError`` as ``parse_overview`` does."""
+    results = _results(text)
+    return ShareOverview(_overview(results), share_count(results.get(SHARES_KEY)))
+
+
+def _json_number(d: Decimal | None) -> int | float | None:
+    if d is None:
+        return None
+    return int(d) if d == d.to_integral_value() else float(d)
+
+
+def _compact(read: ShareOverview) -> str:
+    o = read.overview
     if o is None:
         return json.dumps({"found": False})
     return json.dumps(
@@ -137,17 +194,25 @@ def _compact(o: TickerOverview | None) -> str:
             "active": o.active,
             "type": o.type,
             "delisted_utc": o.delisted_utc.isoformat() if o.delisted_utc else None,
+            SHARES_KEY: _json_number(read.weighted_shares),
         }
     )
 
 
-def _from_compact(text: str) -> TickerOverview | None:
+def _cached(text: str) -> tuple[ShareOverview, bool]:
+    """A cache file: ``(what it holds, whether it holds the share count)``. A file written before the count was
+    kept has no ``SHARES_KEY`` and answers ``False``: for the count it is not read yet. A cached 404 answers
+    ``True`` (a symbol Massive.com does not list has no count to read)."""
     payload = json.loads(text)
     if not isinstance(payload, dict) or "found" not in payload:
         raise ValueError("not a cached overview")
     if not payload["found"]:
-        return None
-    return parse_overview(json.dumps({"results": payload}))
+        return ShareOverview(None), True
+    results = _results(json.dumps({"results": payload}))
+    return (
+        ShareOverview(_overview(results), share_count(results.get(SHARES_KEY))),
+        SHARES_KEY in results,
+    )
 
 
 Fetch = Callable[[str], "str | None"]
@@ -220,26 +285,44 @@ class MassiveReferenceSource:
         """``symbol``'s overview as of the market ``day`` — cache-first per (symbol, day). ``None`` = Massive.com
         does not list it (a 404). Raises ``CacheMiss`` (cache-only and not cached), ``MassiveReferenceError`` or
         ``ValueError`` (not a symbol)."""
+        return self._read(symbol, day=day, allow_live=allow_live, shares=False).overview
+
+    def share_overview(self, symbol: str, *, day: date, allow_live: bool) -> ShareOverview:
+        """``symbol``'s overview WITH its share count as of the market ``day`` — the same request, limiter, cache
+        file and failures as ``overview``. A cache file written before the count was kept is not a read of the
+        count: it is read again (live), or raises ``CacheMiss`` cache-only; it never answers "no count".
+        """
+        return self._read(symbol, day=day, allow_live=allow_live, shares=True)
+
+    def _read(self, symbol: str, *, day: date, allow_live: bool, shares: bool) -> ShareOverview:
         clean = overview_url(symbol)
         path = self._cache_dir / f"{symbol}.{day.isoformat()}.json"
         if path.exists():
             try:
-                return _from_compact(path.read_text(encoding="utf-8"))
+                read, has_shares = _cached(path.read_text(encoding="utf-8"))
             except (ValueError, TypeError, AttributeError):
                 if not allow_live:
                     raise CacheMiss(
                         f"the cached Massive.com overview of {symbol} for {day} is unreadable"
                     ) from None
+            else:
+                if has_shares or not shares:
+                    return read
+                if not allow_live:
+                    raise CacheMiss(
+                        f"the cached Massive.com overview of {symbol} for {day} was written before the share "
+                        "count was kept (live pulls disabled)"
+                    )
         if not allow_live:
             raise CacheMiss(
                 f"no cached Massive.com overview of {symbol} for {day} (live pulls disabled)"
             )
         text = self._fetch(clean)
         if text is None:
-            found = None
+            found = ShareOverview(None)
         else:
             try:
-                found = parse_overview(text)
+                found = parse_share_overview(text)
             except ValueError as e:
                 raise MassiveReferenceError(
                     f"Massive.com ticker overview: unreadable body for {clean}: {self._scrub(str(e))}"

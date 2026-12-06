@@ -343,3 +343,10 @@ SCOPE_OF["draft_job"] = Scope.WORKSPACE
 # like ``user_action_count``.
 UNSCOPED_TABLES["account_audit"] = "user-keyed"
 # --- end Users tab block -------------------------------------------------------------------------------------
+
+
+# --- The vendor share check (migration 0230) -----------------------------------------------------------------
+# Additive block. ``vendor_share_reading`` (one append-only row per company, vendor and market day: a second
+# source's share count, steward evidence only, never a platform value or a call input) carries the data tenant's id.
+SCOPE_OF["vendor_share_reading"] = Scope.DATA
+# --- end vendor share check block ----------------------------------------------------------------------------

@@ -255,7 +255,7 @@ no announcement date. `UsaSpendingClient` is cache-first like the EDGAR client, 
 ## Massive.com
 
 Read with `MASSIVE_API_KEY`; without it nothing is sent. The adapters use the vendor's legacy host
-(`Settings.polygon_base`), as older file names do.
+(`Settings.polygon_base`).
 
 - **Fund shares outstanding by date** (`ingest/funds/polygon.py`): the primary `fact_fund_shares` source
   when keyed, with real history for `pipeline.backfill_fund_shares`. A sample takes the queried date; a
@@ -264,6 +264,8 @@ Read with `MASSIVE_API_KEY`; without it nothing is sent. The adapters use the ve
 - **The split reference** (`ingest/polygon_splits.py`): every split in the market from a date, one
   `/stocks/v1/splits` query, no ticker; the second source the split list confirms against
   ([FILINGS](FILINGS.md#split-filings)). Massive.com's `adjustment_type` label is stored as evidence, not content.
+- **Ticker overviews** (`ingest/massive_reference.py`): [FEED_MONITORS](FEED_MONITORS.md),
+  [VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md).
 - **Pacing.** The free tier allows about five requests a minute; every adapter shares one limiter and waits out
   a 429. No cached URL or raised message carries the key.
 

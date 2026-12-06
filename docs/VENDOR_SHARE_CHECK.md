@@ -1,0 +1,104 @@
+# Vendor share check
+
+A second source for a company's share count: Massive.com's count, read by hand and stored as a reading beside the
+count the platform shows. It is steward evidence. It never writes, changes or approves a platform value, and
+nothing on the call path, in replay or in editions reads it. The operator runs the sweep; no user, route, screen,
+schedule or agent tool reaches a reading. Read this before you change the reader's share count, the reading
+table, the comparison or the sweep. The values it checks: [PLATFORM_VALUES](PLATFORM_VALUES.md).
+
+## Code
+
+| Piece | Module |
+|---|---|
+| The vendor read (`share_overview`) | `ingest/massive_reference.py` |
+| The reading table and its store | migration 0230; `repositories/vendor_share_repo.py` |
+| The comparison (`compare`), pure | `platform_values/vendor_check.py` |
+| The sweep | `pipeline/vendor_share_check.py` |
+
+## How it works
+
+**The reading.** Massive.com's ticker overview states `weighted_shares_outstanding`; the reader keeps it beside the
+fields the stale-row evidence uses ([FEED_MONITORS](FEED_MONITORS.md)), from the same request and cache file. A
+missing, null, non-numeric or non-positive count is no count, never a zero. `share_class_shares_outstanding` is not
+kept: it counts one share class only. The vendor states no as-of date, so a reading cannot sit on the public clock
+(invariant 1); `read_on` is the market day of the read and nothing more.
+
+**An older cache file is not a read of the count.** A file written before the count was kept has no count key. The
+share read fetches it again (or reports a cache miss when live pulls are off); it never answers "no count" from
+such a file. The four-field read answers from either file as before.
+
+**The comparison** takes the company's state from `platform_values.state.read_states`, its listed splits, its
+latest reading, today's market day and the threshold. No database, network or clock inside. The count compared is
+the one the meters show; a candidate is never compared.
+
+**One units rule, the market cap's.** The vendor reports an ADS ticker in ADS units, on today's share basis. The
+count shown is the filing's ordinary count on its own date's basis, so it is divided by `domain.ads.ads_divisor`
+(ordinary shares per ADS) and by `domain.ads.count_scale` (the listed splits since the count's basis), exactly as
+a cap is. No other conversion exists. The gap is the count shown minus the vendor's, in percent of the vendor's.
+
+| Outcome | When |
+|---|---|
+| `agrees` | the gap is at or under the threshold |
+| `differs` | the gap is over it; the answer carries both counts in the vendor's units and the signed gap |
+| `not_comparable` | the platform shows no count, or a cap rule withholds (an unread ADS ratio, an unsettled share basis) |
+| `no_reading` | no reading is stored, the vendor does not list the symbol, or it states no count |
+
+`differs` never says which side is right: the vendor follows the same filings and can be the stale one.
+`not_comparable` is never read as agreement, and `no_reading` never as zero.
+
+**The sweep** covers every company whose share count the meters show, through one batched `read_states`. It asks
+for the company's own vendor price symbol, else its ticker, written as Massive.com writes it
+(`massive_bars.massive_symbol`, the price feed's resolution). Nothing is searched (invariant 11); a company with no
+symbol the reader can ask for is listed as skipped with the reason. One failed read stops the run with what it
+read, so the vendor is never hammered. The share counts are read once, at the start of a run.
+
+## Contracts
+
+- **`vendor_share_reading`** (DATA scope, `domain/scopes.py`): append-only, one row per company, vendor and read
+  day. A second reading the same day adds no row and the first stands. The writer refuses any tenant but the data
+  tenant. Guard: `tests/db/test_0230_vendor_share_reading.py`, which counts the table.
+- **A dry run reads the vendor too.** It performs the vendor reads and the comparison and writes the CSV on a
+  read-only connection. `--apply` stores each reading and commits per company, so a killed run keeps what it read
+  and the next run skips every company already read that market day.
+- **No lock, no journal.** The sweep writes no fact: it takes neither the call-of-record lock nor the fact-writer
+  gate, and appends no `data_repair` row (a row there would start an editions repair trial).
+- **The nightly window.** The sweep refuses to start inside it and stops on entering it. The vendor's request
+  budget is held per process, so a sweep beside the nightly would double the request rate.
+- **Exit codes:** 0 done; 1 a vendor read failed; 2 a refused argument; 75 the nightly window.
+- **The CSV** has one line per covered company. Its `read` column says whether the line's reading came from this
+  run, from a reading already stored that day, or was not read, and why.
+- **The cache file** keeps the count under the vendor's own field name; it never holds the vendor body or the key.
+
+Guards: `tests/platform_values/test_vendor_check.py`, `tests/pipeline/test_vendor_share_check.py`,
+`tests/ingest/test_massive_reference.py`.
+
+## Who can do what
+
+| Route, control or CLI | Who | Enforced by |
+|---|---|---|
+| `python -m pipeline.vendor_share_check` (dry run) | operator | shell access; the window refusal |
+| The same with `--apply`; on prod | operator | shell access; the window refusal |
+
+No route serves a reading.
+
+## Settings
+
+| Knob | Owner | Passed by compose? |
+|---|---|---|
+| `ALPHADECK_VENDOR_SHARE_CHECK_THRESHOLD_PCT` | `domain/settings.py` | yes, backend and cron (`tests/domain/test_settings.py`) |
+| `MASSIVE_API_KEY` (its absence is the off switch) | `domain/settings.py` | yes |
+
+## Known limits
+
+- The threshold is provisional: it rests on 25 companies and is settled after a sweep of every company.
+- A sweep of every company takes about six hours at the free tier's pace.
+- The vendor follows the same filings, so the check tests the platform's reader, not the filing.
+- A company with several share classes may show a count for one class while the vendor's count covers all.
+- A sweep beside an Admin "Run daily now" pass outside the window shares the vendor's per-minute limit; a refused
+  request waits a minute and retries.
+- A count that changes during a long run is compared as it was read at the start.
+
+## Related
+
+[PLATFORM_VALUES](PLATFORM_VALUES.md), [DATA_SOURCES](DATA_SOURCES.md#massivecom), [CLI](CLI.md),
+[TENANT_SCOPES](TENANT_SCOPES.md), [FEED_MONITORS](FEED_MONITORS.md).

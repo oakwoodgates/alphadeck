@@ -259,3 +259,157 @@ def test_the_evidence_round_trips_through_the_artifact_and_reads_fail_soft():
         {"symbol": "SNDK", "read_on": "nope", "listed": "yes", "type": "<b>", "active": 1}
     )
     assert odd == mr.MassiveRef("SNDK")
+
+
+# --- the share count (the vendor share check) -------------------------------------------------------------------
+
+SHARE_FIX = Path(__file__).resolve().parents[1] / "fixtures" / "massive" / "share_check"
+
+
+def test_the_measured_overviews_carry_their_weighted_share_count_and_the_four_fields_are_unchanged():
+    """SNDK and SCNI (the 2026-11-25 bodies, whole): ``weighted_shares_outstanding`` read exactly; the four-field
+    parse answers what it did before the count was kept."""
+    sndk = mr.parse_share_overview(_text("SNDK"))
+    assert sndk.overview == mr.parse_overview(_text("SNDK"))
+    assert sndk.weighted_shares == 1138314920
+    assert mr.parse_share_overview(_text("SCNI")).weighted_shares == 657606
+    # a warrant's overview states none: no count, never zero
+    assert mr.parse_share_overview(_text("ACLEW")).weighted_shares is None
+
+
+def test_a_count_is_a_positive_number_or_no_count_never_zero():
+    assert mr.share_count(84549786) == 84549786
+    assert mr.share_count(1.5e9) == 1500000000
+    for bad in (None, 0, -5, "84549786", True, float("nan"), float("inf"), [], {}):
+        assert mr.share_count(bad) is None, bad
+    body = json.loads(_text("SNDK"))
+    for bad in (None, 0, -1, "1138314920"):
+        body["results"]["weighted_shares_outstanding"] = bad
+        assert mr.parse_share_overview(json.dumps(body)).weighted_shares is None
+    del body["results"]["weighted_shares_outstanding"]
+    assert mr.parse_share_overview(json.dumps(body)).weighted_shares is None
+
+
+def test_the_other_share_field_is_never_the_count():
+    """``share_class_shares_outstanding`` is one class only (MEASURED 2026-12-06: NKE's is 1,203,921,077 against a
+    weighted 1,485,308,829): a body that states only it has no count."""
+    measured = json.loads((SHARE_FIX / "massive.json").read_text(encoding="utf-8"))["NKE"]
+    assert measured["share_class_shares_outstanding"] != measured["weighted_shares_outstanding"]
+    body = {"results": {"ticker": "NKE", **measured}}
+    assert mr.parse_share_overview(json.dumps(body)).weighted_shares == 1485308829
+    body["results"].pop("weighted_shares_outstanding")
+    assert mr.parse_share_overview(json.dumps(body)).weighted_shares is None
+    assert "share_class" not in mr._compact(mr.parse_share_overview(_text("SNDK")))
+
+
+def test_a_share_read_is_cached_with_its_count_and_one_request_serves_both_reads(tmp_path):
+    asked: list[str] = []
+
+    def fetch(url):
+        asked.append(url)
+        return _text("SNDK")
+
+    src = _source(tmp_path, fetch=fetch)
+    first = src.share_overview("SNDK", day=NOV25, allow_live=True)
+    assert first.weighted_shares == 1138314920 and first.overview.type == "CS"
+    assert src.share_overview("SNDK", day=NOV25, allow_live=False) == first  # cache-only hits
+    assert src.overview("SNDK", day=NOV25, allow_live=False) == first.overview
+    assert len(asked) == 1
+    stored = json.loads((tmp_path / "SNDK.2026-11-25.json").read_text(encoding="utf-8"))
+    assert stored["weighted_shares_outstanding"] == 1138314920
+    assert set(stored) == {
+        "found",
+        "ticker",
+        "active",
+        "type",
+        "delisted_utc",
+        "weighted_shares_outstanding",
+    }
+
+
+def test_the_four_field_read_writes_the_count_too_so_the_share_read_needs_no_second_request(
+    tmp_path,
+):
+    asked: list[str] = []
+
+    def fetch(url):
+        asked.append(url)
+        return _text("SCNI")
+
+    src = _source(tmp_path, fetch=fetch)
+    src.overview("SCNI", day=NOV25, allow_live=True)
+    assert src.share_overview("SCNI", day=NOV25, allow_live=False).weighted_shares == 657606
+    assert len(asked) == 1
+
+
+def test_a_cached_null_count_is_no_count_and_is_not_asked_again(tmp_path):
+    asked: list[str] = []
+
+    def fetch(url):
+        asked.append(url)
+        return _text("ACLEW")
+
+    src = _source(tmp_path, fetch=fetch)
+    assert src.share_overview("ACLEW", day=NOV25, allow_live=True).weighted_shares is None
+    again = src.share_overview("ACLEW", day=NOV25, allow_live=False)
+    assert again.weighted_shares is None and again.overview.type == "WARRANT"
+    assert len(asked) == 1
+
+
+_OLD_FORMAT = {  # a cache file exactly as the reader wrote it before the count was kept
+    "found": True,
+    "ticker": "SNDK",
+    "active": True,
+    "type": "CS",
+    "delisted_utc": None,
+}
+
+
+def test_an_old_format_cache_file_is_not_a_share_read_but_still_answers_the_four_fields(tmp_path):
+    """A file written before the count was kept has no count KEY. For the share count it is "not read yet": a
+    cache-only read is a ``CacheMiss`` (never "the vendor has no count"), a live read asks again and rewrites the
+    file. The four-field read answers from it as before, with no request."""
+    path = tmp_path / "SNDK.2026-11-25.json"
+    path.write_text(json.dumps(_OLD_FORMAT), encoding="utf-8")
+    asked: list[str] = []
+
+    def fetch(url):
+        asked.append(url)
+        return _text("SNDK")
+
+    src = _source(tmp_path, fetch=fetch)
+    assert src.overview("SNDK", day=NOV25, allow_live=False) == mr.TickerOverview(
+        ticker="SNDK", active=True, type="CS", delisted_utc=None
+    )
+    with pytest.raises(CacheMiss, match="before the share count was kept"):
+        src.share_overview("SNDK", day=NOV25, allow_live=False)
+    assert asked == [] and json.loads(path.read_text(encoding="utf-8")) == _OLD_FORMAT
+    assert src.share_overview("SNDK", day=NOV25, allow_live=True).weighted_shares == 1138314920
+    assert len(asked) == 1
+    assert src.share_overview("SNDK", day=NOV25, allow_live=False).weighted_shares == 1138314920
+    assert len(asked) == 1
+
+
+def test_a_cached_404_of_either_format_is_not_listed_for_the_share_read_too(tmp_path, monkeypatch):
+    (tmp_path / "TMRC.2026-11-25.json").write_text(json.dumps({"found": False}), encoding="utf-8")
+    src = _source(tmp_path, fetch=lambda url: pytest.fail("a cached 404 is the day's answer"))
+    assert src.share_overview("TMRC", day=NOV25, allow_live=True) == mr.ShareOverview(None)
+    asked = _answers(monkeypatch, (404, _text("not_found_TMRC")))
+    live = _source(tmp_path, api_key=KEY, limiter=_Limiter(), sleep=lambda s: None)
+    assert live.share_overview("NOTVQ", day=NOV25, allow_live=True) == mr.ShareOverview(None)
+    assert len(asked) == 1
+
+
+def test_a_share_read_shares_the_limiter_the_key_scrub_and_the_failure_rules(tmp_path, monkeypatch):
+    asked = _answers(monkeypatch, (429, {"status": "ERROR"}), (200, _text("SNDK")))
+    limiter, waits = _Limiter(), []
+    src = _source(tmp_path, api_key=KEY, limiter=limiter, sleep=waits.append)
+    assert src.share_overview("SNDK", day=NOV25, allow_live=True).weighted_shares == 1138314920
+    assert limiter.acquired == 2 and waits == [mr.RETRY_WAIT_S]
+    assert all(u.endswith(f"?apiKey={KEY}") for u in asked)
+    assert KEY not in (tmp_path / "SNDK.2026-11-25.json").read_text(encoding="utf-8")
+    _answers(monkeypatch, *[(500, {"status": "ERROR", "message": f"x {KEY}"})] * 4)
+    with pytest.raises(mr.MassiveReferenceError) as err:
+        src.share_overview("SCNI", day=NOV25, allow_live=True)
+    assert "HTTP 500" in str(err.value) and KEY not in str(err.value)
+    assert not (tmp_path / "SCNI.2026-11-25.json").exists()  # a failure is never cached
