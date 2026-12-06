@@ -164,18 +164,41 @@ def test_a_match_in_the_statement_currency_still_agrees():
 _ALC_TD = "Time deposits 17 80 153"
 
 
+_ALC_CASH = "Cash and cash equivalents 1,527 1,684"
+
+
+def _alc_below_cash(row: str) -> str:
+    """ALC's statement with its deposits row moved from above the cash row to just below it (inside the same
+    current-assets block). A direct-input variant of the real text, so the note-reference reading is still
+    exercised now that the real row, printed above cash, is quoted by the deposits block rule."""
+    text = _text("ALC")
+    assert f"{_ALC_TD} {_ALC_CASH}" in text
+    return text.replace(f"{_ALC_TD} {_ALC_CASH}", f"{_ALC_CASH} {row}")
+
+
 def test_alc_note_reference_then_two_values_reads_the_current_year():
-    """ALC. Before: cash 1,527,000,000, the time deposits dropped with a false "current-year cell is blank"
-    reason and ``investments-unconfirmed``. After: the row prints its note reference and then one figure per
-    column of the cash row, so 80 is read in the cash value's column: 1,607,000,000, the audit's total.
+    """ALC. Before round 4: cash 1,607,000,000 (80 read in the cash value's column, past the note reference).
+    Since the deposits block rule: ALC prints its time deposits ABOVE the cash row (IFRS order, inside the
+    "Current assets" block), and a deposits row before the cash row is quoted, never added: cash
+    1,527,000,000 and ``investments-unconfirmed``. The audit's total (1,607,000,000) is the cost.
     """
     f = _run("ALC")
     assert f.statement_currency == "USD"
-    assert f.cash_usd == 1_607_000_000.0  # was 1,527,000,000
-    assert f.investments_usd == 80_000_000.0  # was None
-    assert f.flags == ["annual-statements"]  # was ["annual-statements", "investments-unconfirmed"]
-    assert "time deposits 80,000,000 (from the balance sheet's “Time deposits” row)" in f.note
+    assert f.cash_usd == 1_527_000_000.0  # was 1,607,000,000 before the deposits block rule
+    assert f.investments_usd is None  # was 80,000,000
+    assert f.flags == ["annual-statements", "investments-unconfirmed"]
+    assert "it comes before the cash row" in f.note
     assert "blank" not in f.note
+
+
+def test_alc_note_reference_reads_the_current_year_below_cash():
+    """The same row placed below the cash row: the note reference is skipped and 80 is read in the cash
+    value's column."""
+    f = _run("ALC", text=_alc_below_cash(_ALC_TD))
+    assert f.cash_usd == 1_607_000_000.0
+    assert f.investments_usd == 80_000_000.0
+    assert f.flags == ["annual-statements"]
+    assert "time deposits 80,000,000 (from the balance sheet's “Time deposits” row)" in f.note
 
 
 @pytest.mark.parametrize(
@@ -190,8 +213,9 @@ def test_alc_note_reference_then_two_values_reads_the_current_year():
 def test_note_reference_shapes_side_by_side(row, cash, investments, unconfirmed, said):
     """In the same note-column table: "17 80 153" reads 80; "17 — 153" (WAVE's shape) is an empty current
     cell, nothing added and no flag; "17 153" cannot tell a blank cell from a value, so it is quoted and NOT
-    counted (the 17 is never a value)."""
-    f = _run("ALC", text=_text("ALC").replace(_ALC_TD, row))
+    counted (the 17 is never a value). The row is placed below the cash row (``_alc_below_cash``).
+    """
+    f = _run("ALC", text=_alc_below_cash(row))
     assert f.cash_usd == cash
     assert f.investments_usd == investments
     assert (_UNCONFIRMED in f.flags) is unconfirmed
