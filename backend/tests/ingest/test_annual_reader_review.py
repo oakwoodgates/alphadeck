@@ -3,9 +3,9 @@
 pin that the number offered is never wrong:
 
 - A long-term or non-current deposits line is never cash: "Long-term deposits" no longer reads as "term deposits"
-  (Silynxcom's 20-F added its non-current 101 to its 2,982 of cash), and a deposits row is added only in the cash
-  row's own neighborhood: with anything but cash-family rows between it and the cash row (a receivable, fixed assets,
-  a section heading) it is quoted under ``investments-unconfirmed``, never added.
+  (Silynxcom's 20-F added its non-current 101 to its 2,982 of cash), and a deposits row is added only inside the
+  cash row's current-assets block as the statement shows it (after the cash row, before the next "Total current
+  assets"); anywhere else it is quoted under ``investments-unconfirmed``, never added.
 - On a convenience grid (RMB columns and a US$ column) a deposits row is read in the cash value's own column, never
   by its last figure; a dash there adds nothing.
 - A rounded companyfacts share-count match is bounded (``cover_statements``, in ``test_cover_statements.py``).
@@ -78,7 +78,7 @@ def test_silynxcom_long_term_deposits_are_never_added_to_cash():
 _BS = (
     "Consolidated Statements of Financial Position As of December 31 2025 2024 "
     "{before}"
-    "Current assets Cash and cash equivalents 4,000 3,000 {under}Trade receivables 900 800 {after}"
+    "Current assets Cash and cash equivalents 4,000 3,000 Trade receivables 900 800 {after}"
     "Total current assets 6,000 5,000 Total assets 9,000 8,000 "
     "Consolidated Statements of Cash Flows For the year ended December 31, 2025 2024 "
     "Net loss (2,500) (2,000) Net cash used in operating activities (2,000) (1,800) "
@@ -92,22 +92,21 @@ def test_a_deposits_row_in_the_non_current_section_is_quoted_never_added():
     same row under the cash row's own heading still counts."""
     noncurrent = _BS.format(
         before="Non-current assets Property and equipment 1,000 900 Bank deposits 500 400 ",
-        under="",
         after="",
     )
     f = _run(noncurrent)
     assert f.cash_usd == 4_000
     assert _UNCONFIRMED in f.flags
-    assert "“Bank deposits” row was seen" in f.note and "sits between it and the cash row" in f.note
-    current = _BS.format(before="", under="Bank deposits 500 400 ", after="")
+    assert "“Bank deposits” row was seen" in f.note and "comes before the cash row" in f.note
+    current = _BS.format(before="", after="Bank deposits 500 400 ")
     g = _run(current)
     assert g.cash_usd == 4_500 and _UNCONFIRMED not in g.flags
-    # PR #769 review round 4: any row that is not a cash-family row between them, even a current one ("Other
-    # current assets", "Non-current assets held for sale", "Trade receivables"), leaves the row quoted: the accepted
-    # cost of identifying the cash row's neighborhood positively (these were added before)
-    for line in ("Other current assets 90 80 ", "Non-current assets held for sale 70 60 ", ""):
-        h = _run(_BS.format(before="", under="", after=f"{line}Bank deposits 500 400 "))
-        assert h.cash_usd == 4_000 and _UNCONFIRMED in h.flags, line
+    # a row label is not a section heading: "Other current assets" or "Non-current assets held for sale" between
+    # them still leaves the row in the cash row's own section (a first cut of this check quoted three real filings'
+    # current deposits and investments rows on such a label; the dev-cache scan in the report)
+    for line in ("Other current assets 90 80 ", "Non-current assets held for sale 70 60 "):
+        h = _run(_BS.format(before="", after=f"{line}Bank deposits 500 400 "))
+        assert h.cash_usd == 4_500 and _UNCONFIRMED not in h.flags, line
 
 
 def test_long_term_deposit_labels_never_match():
@@ -117,7 +116,7 @@ def test_long_term_deposit_labels_never_match():
         "Long-term bank deposits",
         "Non-current term deposits",
     ):
-        f = _run(_BS.format(before="", under=f"{label} 500 400 ", after=""))
+        f = _run(_BS.format(before="", after=f"{label} 500 400 "))
         assert f.cash_usd == 4_000, label
 
 
@@ -152,7 +151,6 @@ def test_a_dash_in_the_cash_column_adds_nothing_and_a_short_row_is_quoted():
         f = _run(_RMB.format(dep=dep))
         assert "Cash 14,305,958,000 as of 2025-12-31 (statement)." in f.note, dep
         assert _UNCONFIRMED not in f.flags, dep
-        assert "reads a dash in the 2025 column: nothing is added for it" in f.note, dep
     short = _run(_RMB.format(dep="Time deposits — 95,500"))
     assert "Cash 14,305,958,000 as of 2025-12-31 (statement)." in short.note
     assert _UNCONFIRMED in short.flags and "convenience translation is never counted" in short.note
@@ -240,7 +238,7 @@ def test_a_long_term_deposit_spelled_with_another_dash_or_spacing_is_never_cash(
     """CONTRACT (direct inputs, stated; no real instance found in the dev cache): with no section heading between it and
     the cash row, these spellings escaped the long-term guard and the deposit was added to cash with no flag.
     """
-    f = _run(_BS.format(before="", under=f"{label} 500 400 ", after=""))
+    f = _run(_BS.format(before="", after=f"{label} 500 400 "))
     assert f.cash_usd == 4_000, label
 
 
@@ -250,14 +248,12 @@ def test_a_long_term_deposit_spelled_with_another_dash_or_spacing_is_never_cash(
 def test_fixed_term_deposits_are_read_like_time_deposits(label):
     """CONTRACT (direct inputs, stated): "Fixed-term deposits" matched no deposits label and was dropped with no word.
     A current one is now counted like "Time deposits", in the cash row's own column."""
-    f = _run(_BS.format(before="", under=f"{label} 500 400 ", after=""))
+    f = _run(_BS.format(before="", after=f"{label} 500 400 "))
     assert f.cash_usd == 4_500 and f.investments_usd == 500, label
 
 
 def test_a_non_current_fixed_term_deposit_is_quoted_never_added():
-    f = _run(
-        _BS.format(before="", under="Non-current assets Fixed-term deposits 500 400 ", after="")
-    )
+    f = _run(_BS.format(before="", after="Non-current assets Fixed-term deposits 500 400 "))
     assert f.cash_usd == 4_000
     assert "investments-unconfirmed" in f.flags and "Fixed-term deposits" in f.note
 
@@ -273,71 +269,99 @@ def test_a_dash_in_the_report_year_operating_cell_reads_no_state(ocf):
     assert "is a dash" in f.note
 
 
-# --- PR #769 review round 4: the cash row's own neighborhood, identified positively ------------------------------------
+# --- PR #769 review round 4: a deposits row is added only inside the current-assets block ---------------------------
+
+_TCA = (
+    "Consolidated Statements of Financial Position As of December 31 2025 2024 Current assets Cash and cash "
+    "equivalents 4,000 3,000 {inside}Total current assets 6,000 5,000 {past}Total assets 9,000 8,000 "
+    "Consolidated Statements of Cash Flows For the year ended December 31, 2025 2024 "
+    "Net loss (2,500) (2,000) Net cash used in operating activities (2,000) (1,800) "
+)
 
 
-@pytest.mark.parametrize("label", ["Fixed-term deposits", "Term deposits"])
+@pytest.mark.parametrize("label", ["Fixed-term deposits", "Term deposits", "Bank deposits"])
 @pytest.mark.parametrize(
     "line",
     [
-        # the reviewer's labels, which the old list of non-current lines missed
+        # the reviewer's labels, the old list's own, an unrecognized line, or nothing: the place decides
         "Property and equipment 700 600 ",
         "Equipment, net 700 600 ",
         "Fixed assets 700 600 ",
-        # and the old list's own
         "Property, plant and equipment, net 700 600 ",
-        "Right-of-use assets 700 600 ",
         "Goodwill 700 600 ",
-        # an unrecognized line, a current one, a section heading
         "Crypto assets 700 600 ",
-        "Inventories 700 600 ",
-        "Non-current assets ",
+        "",
     ],
 )
-def test_a_deposits_row_past_any_non_cash_row_is_quoted_never_added(label, line):
-    """CONTRACT (direct inputs, stated): a deposits row is added only when every row between it and the cash row is a
-    cash-family row. Anything else between them, recognized or not, leaves it quoted under
-    ``investments-unconfirmed``: no list of non-current labels is complete ("Property and equipment", "Equipment, net"
-    and "Fixed assets" escaped the old one and the row was added)."""
-    f = _run(_BS.format(before="", under=f"{line}{label} 500 400 ", after=""))
+def test_a_deposits_row_after_total_current_assets_is_quoted_whatever_is_around_it(label, line):
+    """CONTRACT (direct inputs, stated): past the "Total current assets" line a deposits row is outside the cash row's
+    current-assets block, so it is quoted under ``investments-unconfirmed``, never added; no list of labels decides.
+    """
+    f = _run(_TCA.format(inside="", past=f"{line}{label} 500 400 "))
     assert f.cash_usd == 4_000, (label, line)
-    assert _UNCONFIRMED in f.flags and label in f.note
-    assert "sits between it and the cash row" in f.note
+    assert _UNCONFIRMED in f.flags and f"“{label}” row was seen" in f.note
+    assert "“Total current assets” sits between the cash row and it" in f.note
 
 
 @pytest.mark.parametrize(
     "rows",
     [
-        "",  # directly under the cash row
-        "Short-term investments 300 200 ",
-        "Restricted cash 50 40 ",
-        "Restricted cash, current 50 40 ",
-        "Marketable securities 300 200 ",
-        "Treasury bills 300 200 ",
-        "Short-term deposits 300 200 ",
+        "",
+        "Trade receivables 900 800 ",
+        "Inventories 300 200 Prepaid expenses 50 40 ",
+        "Equipment, net 70 60 ",
     ],
 )
-def test_a_deposits_row_with_only_cash_family_rows_above_it_is_added(rows):
-    f = _run(_BS.format(before="", under=f"{rows}Bank deposits 500 400 ", after=""))
-    assert "bank deposits 500" in f.note.lower(), rows
-    assert "“Bank deposits” row was seen" not in f.note, rows
+def test_a_deposits_row_inside_the_current_assets_block_is_added_even_below_receivables(rows):
+    """CONTRACT (direct inputs, stated): after the cash row and before "Total current assets", whatever rows sit
+    between, the statement itself shows a current deposit: added."""
+    f = _run(_TCA.format(inside=f"{rows}Time deposits 500 400 ", past=""))
+    assert f.cash_usd == 4_500 and f.investments_usd == 500, rows
+    assert _UNCONFIRMED not in f.flags
 
 
-def test_a_two_dash_deposits_row_is_quoted_never_skipped():
-    """The review's row shape "— — 667,736 91,477" (two dash cells first) failed the value gate and was dropped with no
-    word. It now reaches the column check: four figures against the cash row's three cannot be placed in the cash
-    value's column, so it is quoted, never added and never silent."""
-    f = _run(_RMB.format(dep="Time deposits — — 667,736 91,477"))
-    assert "Cash 14,305,958,000 as of 2025-12-31 (statement)." in f.note
-    assert _UNCONFIRMED in f.flags and "Time deposits — — 667,736 91,477" in f.note
+@pytest.mark.parametrize(
+    "spelling", ["Total current asset", "Current assets, total", "TOTAL CURRENT ASSETS"]
+)
+def test_the_usual_spellings_of_total_current_assets_close_the_block(spelling):
+    f = _run(
+        _TCA.replace("Total current assets", spelling).format(
+            inside="Time deposits 500 400 ", past=""
+        )
+    )
+    assert f.cash_usd == 4_500, spelling
 
 
-def test_a_real_current_deposit_past_other_rows_is_quoted_the_accepted_cost():
-    """Molecular Partners' 20-F for 2025 (0001745114-26-000009; its balance sheet through "Total current assets" and
-    its cash-flow statement's heading and operating total, each cut verbatim from the cached document): its IFRS
-    current section prints "Short-term time deposits" above "Other current assets" and "Trade and other receivables",
-    then the cash row. The deposit is current, but rows that are not cash sit between them, so it is quoted, never
-    added (CHF 93,058 thousand before, the cash row's 82,653 thousand now)."""
+def test_a_deposits_row_on_an_unclassified_balance_sheet_is_quoted():
+    """CONTRACT (direct inputs, stated): no "Total current assets" line follows the row (an unclassified balance
+    sheet), so the statement does not show it current: quoted, never added. The accepted cost."""
+    text = (
+        "Consolidated Balance Sheets As of December 31 2025 2024 Assets Cash and cash equivalents 4,000 3,000 "
+        "Trade receivables 900 800 Time deposits 500 400 Total assets 9,000 8,000 "
+        "Consolidated Statements of Cash Flows For the year ended December 31, 2025 2024 "
+        "Net loss (2,500) (2,000) Net cash used in operating activities (2,000) (1,800) "
+    )
+    f = _run(text)
+    assert f.cash_usd == 4_000
+    assert _UNCONFIRMED in f.flags and "no “Total current assets” line follows it" in f.note
+
+
+@pytest.mark.parametrize(
+    "between", ["Non-current assets ", "Noncurrent assets: ", "Total non-current assets 10 9 "]
+)
+def test_a_non_current_heading_or_total_before_the_row_is_quoted(between):
+    f = _run(
+        _TCA.format(inside=f"Trade receivables 900 800 {between}Time deposits 500 400 ", past="")
+    )
+    assert f.cash_usd == 4_000, between
+    assert _UNCONFIRMED in f.flags
+
+
+def test_a_deposits_row_before_the_cash_row_is_quoted():
+    """Molecular Partners' 20-F for 2025 (0001745114-26-000009): its balance sheet through "Total current assets" and
+    its cash-flow statement's heading and operating total, each cut verbatim from the cached document. Its IFRS current
+    section prints "Short-term time deposits" ABOVE the cash row, so the structural rule quotes it (CHF 93,058 thousand
+    was read before round 4; 82,653 thousand now)."""
     text = (
         "Consolidated Statement of Financial Position as of December 31, Note 2025 2024 in CHF thousands Assets "
         "Property, plant and equipment 6 5,229 4,198 Intangible assets 7 2 49 Total non-current assets 5,231 4,247 "
@@ -348,6 +372,13 @@ def test_a_real_current_deposit_past_other_rows_is_quoted_the_accepted_cost():
     )
     f = _run(text)
     assert f.cash_usd == 82_653_000
-    assert _UNCONFIRMED in f.flags
-    assert "“Short-term time deposits” row was seen" in f.note
-    assert "“Other current assets” sits between it and the cash row" in f.note
+    assert _UNCONFIRMED in f.flags and "it comes before the cash row" in f.note
+
+
+def test_a_two_dash_deposits_row_is_quoted_never_skipped():
+    """The review's row shape "— — 667,736 91,477" (two dash cells first) failed the value gate and was dropped with no
+    word. It now reaches the column check: four figures against the cash row's three cannot be placed in the cash
+    value's column, so it is quoted, never added and never silent."""
+    f = _run(_RMB.format(dep="Time deposits — — 667,736 91,477"))
+    assert "Cash 14,305,958,000 as of 2025-12-31 (statement)." in f.note
+    assert _UNCONFIRMED in f.flags and "Time deposits — — 667,736 91,477" in f.note

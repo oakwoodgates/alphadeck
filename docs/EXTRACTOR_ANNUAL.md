@@ -122,14 +122,14 @@ The tests are the oracle: `tests/ingest/test_annual_*.py`, `test_statement_sourc
   closing line is the fallback when no balance-sheet row was read. A statement row beats a note or MD&A table.
 - **Deposits (bank, term, time, fixed, fixed-term), short-term investments and marketable securities come only from the same
   statement**: a balance-sheet cash row, and the row its own current line on that column grid with a report-year
-  value (a dash is empty; a row opening with dash cells is read or quoted, never skipped), in the cash currency: beside a convenience column, the cell in
-  the cash value's own column, never another currency's figure. Otherwise quoted, not counted:
-  `investments-unconfirmed`; so is any other current investment line ("Other financial assets"), with its amount
-  and share of cash. **A row is added only in the cash row's own neighborhood**: every row between it and the cash row
-  must itself be cash, restricted cash, deposits, short-term investments, marketable securities or treasury bills.
-  Anything else between them (a receivable, fixed assets, a section heading, an unrecognized label) leaves the row
-  quoted, never added. Why: no list of non-current lines is complete. The cost: a real current deposit a few rows
-  below cash waits for the steward. Long-term or non-current deposits and investments never count ("Long-term deposits" is never "term
+  value (a dash is empty; a row opening with dash cells is read or quoted, never skipped), in the cash currency:
+  beside a convenience column, the cell in the cash value's own column, never another currency's figure. Otherwise
+  quoted, not counted: `investments-unconfirmed`; so is any other current investment line ("Other financial
+  assets"), with its amount and share of cash, and a short-term investments or securities row with a section heading
+  or a non-current line between it and the cash row. **A deposits row is added only inside the current-assets block
+  the statement shows**: after the cash row and before the next "Total current assets", with no "Total assets" or
+  non-current heading or total between. The cost: an unclassified balance sheet's deposits, and an IFRS sheet's
+  deposits printed above cash, are quoted for the steward. Long-term or non-current deposits and investments never count ("Long-term deposits" is never "term
   deposits", in any dash or spacing: "Long–term", "Long- term", "Long-term fixed"). An unmatched companyfacts deposits tag is stated neutrally.
 - **The cross-check**: companyfacts on the statement's date must match exactly at the printed precision; a same-date
   row that reproduces nothing is `figures-disagree`, with both numbers; a deposits figure agrees only in its currency

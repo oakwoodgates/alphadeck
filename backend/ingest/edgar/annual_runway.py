@@ -369,48 +369,31 @@ _OTHER_INV_VETO_RE = re.compile(
 _ASSET_SECTION_RE = re.compile(
     r"(?:non[-\s]?current|long[-\s]?term|current)\s+assets", re.IGNORECASE
 )
-# THE DEPOSITS ROW MUST SIT IN THE CASH ROW'S OWN NEIGHBORHOOD, POSITIVELY (PR #769 review round 4, the operator's
-# decision): a deposits row is added to cash only when every row between it and the cash row is itself a cash-family
-# row. A list of non-current lines was never complete ("Property and equipment", "Equipment, net", "Fixed assets"
-# escaped it), so nothing is listed as harmful: anything not recognized here (a receivable, inventory, a prepaid,
-# fixed assets, a section heading such as "Current assets" or "Non-current assets", an unknown label) between the two
-# rows leaves the deposits row quoted under ``investments-unconfirmed``, never added. The cost: a real current
-# deposit a few rows below cash, past a receivable, waits for the steward.
-_CASH_FAMILY_LABEL_RE = re.compile(
-    r"(?:(?:(?:short" + _JOIN + r"term\s+)?restricted\s+)?cash(?:\s+and\s+(?:cash\s+)?equivalents)?"
-    r"|cash\s+(?:at|in)\s+banks?(?:\s+and\s+(?:on|in)\s+hand)?|cash\s+and\s+bank\s+balances"
-    r"|(?:short"
+# PR #767 review: a balance-sheet SECTION heading between a deposits row and the cash row ("Non-current assets",
+# "Total non-current assets", a bare "Non-Current" heading, "Current assets" before an IFRS current section): the row
+# may sit in another section. A row label is not a heading: "Other current assets", "Prepaid expenses and other
+# current assets" and "Non-current assets held for sale" (a current line) never match.
+_DEPOSIT_SECTION_RE = re.compile(
+    r"(?<!other\s)(?<!["
+    + _DASHES
+    + r"\w])(?:non"
     + _JOIN
-    + r"term\s+)?(?:restricted\s+)?(?:(?:bank|time|term|fixed(?:"
+    + r"current|long"
     + _JOIN
-    + r"term)?)\s+)?"
-    r"deposits?"
-    r"|short"
-    + _JOIN
-    + r"term\s+investments?|(?:short"
-    + _JOIN
-    + r"term\s+)?marketable\s+securities"
-    r"|treasury\s+bills)"
-    r"(?:,?\s+current)?"
-    # a "(Note 4)" or "2(f)" reference beside a row
-    r"|notes?|[a-z]",
+    + r"term)\s+assets\b"
+    r"(?!\s+held\s+for)"
+    r"|(?<!other\s)(?<![" + _DASHES + r"\w])(?<!non\s)current\s+assets\b"
+    r"|(?<![" + _DASHES + r"\w])non" + _JOIN + r"current\b(?!\s+assets)",
     re.IGNORECASE,
 )
-# a row label: words joined by spaces, hyphens, dashes, commas, apostrophes, slashes or ampersands; figures, dash
-# cells, currency signs and parentheses end it
-_LABEL_CHUNK_RE = re.compile(r"[A-Za-z](?:[" + _DASHES + r"A-Za-z\s,'’/&]*[A-Za-z])?")
-
-
-def _outside_cash_family(between: str) -> str | None:
-    """The first row label in ``between`` that is not a cash-family row (``_CASH_FAMILY_LABEL_RE``), or None when
-    every label there is one."""
-    for m in _LABEL_CHUNK_RE.finditer(between):
-        label = re.sub(r"\s+", " ", m.group(0)).strip(" ,")
-        if not _CASH_FAMILY_LABEL_RE.fullmatch(label):
-            return label
-    return None
-
-
+# PR #769 review: a line that is always non-current (property, plant and equipment; right-of-use assets; intangible
+# assets; goodwill; deferred tax assets; investment property) between a deposits row and the cash row, with no section
+# heading: the row may be non-current too, so it is quoted, never added
+_NON_CURRENT_LINE_RE = re.compile(
+    r"\bproperty,?\s+plant\s+and\s+equipment\b|\bright[-\s]of[-\s]use\b|\bintangible\s+assets\b|\bgoodwill\b"
+    r"|\bdeferred\s+tax\s+assets\b|\binvestment\s+propert(?:y|ies)\b",
+    re.IGNORECASE,
+)
 _STI_PRE_VETO_RE = re.compile(
     r"(?:restricted|pledged|long[-\s]?term|non[-\s]?current"
     r"|(?:investments?|purchases?|proceeds|withdrawals?|placements?)\s+(?:in|of|from|to)"
@@ -421,6 +404,63 @@ _STI_BOUNDARY_RE = re.compile(
     r"total\s+(?:current\s+)?assets|statements?\s+of\s+cash\s+flows?", re.IGNORECASE
 )
 _STI_SPAN = 1_500  # how far from the cash row a same-balance-sheet deposits row may sit
+# A DEPOSITS ROW IS ADDED ONLY INSIDE THE CURRENT-ASSETS BLOCK, AS THE STATEMENT ITSELF SHOWS IT (PR #769 review round
+# 4, the operator's decision; no list of labels): after the cash row and before the first following "Total current
+# assets" line, with no "Total assets" and no non-current heading or total between the cash row and it. Anything else
+# (no total-current-assets line after it, as on an unclassified balance sheet; a row before the cash row; a
+# non-current heading or total between) is quoted under ``investments-unconfirmed``, never added. Short-term
+# investments and marketable securities keep their own rules (``_sti_judgement``).
+_DEPOSIT_LABEL_RE = re.compile(r"\bdeposits?\b", re.IGNORECASE)
+_TOTAL_CURRENT_ASSETS_RE = re.compile(
+    r"\btotal\s+current\s+assets?\b|\bcurrent\s+assets\s*,\s*total\b", re.IGNORECASE
+)
+# what ends the current-assets block without a "Total current assets" line: the total of all assets, a non-current
+# heading or total, the cash-flow statement
+_DEPOSIT_BLOCK_END_RE = re.compile(
+    r"\btotal\s+assets\b"
+    # "Non-current assets held for sale" is a current line, not a heading
+    r"|\bnon[-\s‐‑–—]?current\b(?!\s+assets\s+(?:classified\s+as\s+)?held\s+for\s+sale)"
+    r"|\bstatements?\s+of\s+cash\s+flows?\b",
+    re.IGNORECASE,
+)
+# a deposits row after the cash row may sit past "Total current assets" (a non-current deposit): it is SEEN and
+# quoted, never added; only "Total assets" or the cash-flow statement ends where a deposits row is looked for
+_DEPOSIT_BOUNDARY_RE = re.compile(
+    r"\btotal\s+assets\b|\bstatements?\s+of\s+cash\s+flows?\b", re.IGNORECASE
+)
+
+
+def _outside_current_block(text: str, cash: _Row, row: _Row) -> str | None:
+    """Why a deposits row is not shown inside the cash row's current-assets block, or None when it is."""
+    if row.start < cash.start:
+        return "it comes before the cash row, so the statement does not show it in the cash row's current-assets block"
+    between = text[cash.label_end : row.start]
+    for rx in (_TOTAL_CURRENT_ASSETS_RE, _DEPOSIT_BLOCK_END_RE):
+        m = rx.search(between)
+        if m is not None:
+            word = " ".join(m.group(0).split())
+            return (
+                f"“{word}” sits between the cash row and it, so it is outside the "
+                "current-assets block (a long-term or non-current deposit is never cash)"
+            )
+    end = min(len(text), cash.region + _REGION_SPAN)
+    after = [
+        m
+        for m in (
+            _TOTAL_CURRENT_ASSETS_RE.search(text, row.label_end, end),
+            _DEPOSIT_BLOCK_END_RE.search(text, row.label_end, end),
+        )
+        if m is not None
+    ]
+    first = min(after, key=lambda m: m.start(), default=None)
+    if first is None or first.re is not _TOTAL_CURRENT_ASSETS_RE:
+        return (
+            "no “Total current assets” line follows it on the statement (an unclassified balance sheet, or one whose "
+            "current assets are not totaled), so whether it is a current asset cannot be told"
+        )
+    return None
+
+
 # A deposits/investments row whose own row names a composition, a total or cash itself is a component of cash,
 # a summary or a reconciliation line — never its own current asset (the 2026-11-16 re-audit: QGEN's "deposits"
 # inside cash, CGNT's prior-year "Total cash, ..., time deposits" summary). Seen, quoted, NOT counted.
@@ -1619,7 +1659,8 @@ def _sti_rows(text: str, cash: _Row, report_year: int) -> list[_Row]:
     out: list[_Row] = []
     for m in _STI_LABEL_RE.finditer(text, lo, hi):
         a, b = sorted((m.start(), cash.start))
-        if _STI_BOUNDARY_RE.search(text, a, b):
+        deposit = _DEPOSIT_LABEL_RE.search(m.group(0)) is not None and m.start() > cash.start
+        if (_DEPOSIT_BOUNDARY_RE if deposit else _STI_BOUNDARY_RE).search(text, a, b):
             continue
         if m.group("securities") and (
             _ASSET_SECTION_RE.search(text, a, b) or _INV_SECTION_RE.search(text, a, b)
@@ -1642,7 +1683,6 @@ def _sti_rows(text: str, cash: _Row, report_year: int) -> list[_Row]:
 
 
 _LABEL_PAREN_RE = re.compile(r"\s*\((?=[^()]*[A-Za-z]{3})[^()]{0,220}\)")
-_LABEL_PAREN_TAIL_RE = re.compile(r"\s*\([^()]{0,220}\)\s*$")
 
 
 def _other_investment_rows(
@@ -1683,18 +1723,6 @@ def _cell_in_cash_column(cash: _Row, row: _Row) -> float | None:
     return cell if cell is not None and cell >= 0 else None
 
 
-def _outside_neighborhood(text: str, cash: _Row, row: _Row) -> str | None:
-    """The first label between a deposits row and the cash row that is not a cash-family row, or None when the row
-    sits in the cash row's own neighborhood (PR #769 review round 4). Read from the end of the earlier row's own
-    label (its "(Notes 4 and 17)" is its own) through the later row's matched words, so a qualifier printed before
-    them ("Short-term marketable securities") is read with them and a heading run into the label ("Non-current
-    assets Time deposits") is not a cash-family label; the later row's own parenthetical is its own too.
-    """
-    first, later = sorted((row, cash), key=lambda r: r.start)
-    later_label = _LABEL_PAREN_TAIL_RE.sub("", text[later.start : later.label_end])
-    return _outside_cash_family(text[first.label_end : later.start] + later_label)
-
-
 @dataclass(frozen=True)
 class _StiJudgement:
     """Whether one deposits/investments row is counted: its current-year value (None = not counted), why
@@ -1706,7 +1734,9 @@ class _StiJudgement:
     dash: bool = False
 
 
-def _sti_judgement(text: str, cash: _Row, row: _Row, report_year: int) -> _StiJudgement:
+def _sti_judgement(
+    text: str, cash: _Row, row: _Row, report_year: int, deposit: bool = False
+) -> _StiJudgement:
     """THE DEPOSITS / INVESTMENTS ADDITION IS ONLY EVER FROM THE SAME STATEMENT (the 2026-11-16 re-audit:
     QGEN, CGNT, WAVE). A row is counted only when (1) the cash row is a balance-sheet STATEMENT row (a
     title heading, no breakdown cue — never a note, an MD&A table or a summary, whose deposits may be a
@@ -1724,6 +1754,22 @@ def _sti_judgement(text: str, cash: _Row, row: _Row, report_year: int) -> _StiJu
             f"the cash row was read from {where} (“{_heading_snippet(text, cash.region)}”), not the "
             "balance-sheet statement, so a deposits or investments row beside it may be a component "
             "already inside cash, a total or another year",
+        )
+    a, b = sorted((row.start, cash.start))
+    # a deposits row's place is the structural test's call (``_outside_current_block``), not these
+    section = (
+        None
+        if deposit
+        else _DEPOSIT_SECTION_RE.search(text, a, b) or _NON_CURRENT_LINE_RE.search(text, a, b)
+    )
+    if section is not None:
+        # PR #767 review: a deposits row with an assets heading, a non-current or a long-term line between it and the
+        # cash row may sit in another section (an IFRS balance sheet lists non-current first); never added
+        between = re.sub(r"\s+", " ", section.group(0))
+        return _StiJudgement(
+            None,
+            f"“{between}” sits between it and the cash row, so whether it is a current "
+            "asset in the cash row's own section cannot be told (a long-term or non-current deposit is never cash)",
         )
     own = re.sub(r"\s+", " ", _own_row(text, row.start)).strip()
     if _STI_COMPONENT_RE.search(own):
@@ -2321,26 +2367,19 @@ def extract_annual_runway(
             []
         )  # (row, label, printed value, scaled part)
         sti_rows = _sti_rows(text, cash, report_year)
-        # rows read in the cash value's column but quoted for their place (round 4): still the owners of their own
+        # deposits rows read in the cash value's column but quoted for their place: still the owners of their own
         # figures, so a companyfacts concept reproducing one is never compared with another row
         placed_quoted: list[tuple[_Row, str, float]] = []
         for row in sti_rows:
             # the label as named: a worded parenthetical (INMD's amortized-cost note) is not repeated
             label = re.sub(r"\s+", " ", row.label).strip()
             label = re.sub(r"\s*\((?=[^()]*[A-Za-z]{3})[^()]{0,220}\)$", "", label)
-            verdict = _sti_judgement(text, cash, row, report_year)
-            between = _outside_neighborhood(text, cash, row)
-            if verdict.value is not None and between is not None:
+            deposit = _DEPOSIT_LABEL_RE.search(row.label) is not None
+            verdict = _sti_judgement(text, cash, row, report_year, deposit=deposit)
+            outside = _outside_current_block(text, cash, row) if deposit else None
+            if verdict.value is not None and outside is not None:
                 placed_quoted.append((row, label, verdict.value))
-                # PR #769 review round 4: only a row in the cash row's own neighborhood (nothing but cash-family
-                # rows between them) is added; anything else between them may be a section change (an IFRS
-                # balance sheet lists non-current first), so the row is quoted, never added
-                verdict = _StiJudgement(
-                    None,
-                    f"“{between}” sits between it and the cash row, and only a row with nothing but cash, "
-                    "restricted cash, deposits, short-term investments, marketable securities or treasury bills "
-                    "between it and the cash row is added (a long-term or non-current deposit is never cash)",
-                )
+                verdict = _StiJudgement(None, outside)
             if verdict.dash:
                 notes.append(
                     f"a “{label}” row reads a dash in the {report_year} column: nothing is added for it"
