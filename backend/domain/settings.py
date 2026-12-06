@@ -584,6 +584,15 @@ class Settings(BaseSettings):
     # full sweep. Steward evidence only: never a call input. ALPHADECK_VENDOR_SHARE_CHECK_THRESHOLD_PCT, injected
     # into the backend AND the cron by docker-compose at this default (pinned by test).
     vendor_share_check_threshold_pct: float = 1.0
+    # The nightly read for the steward's share-count queue (``pipeline/vendor_share_evidence.py``): at most this many
+    # Massive.com ticker-overview reads a night, for companies in that queue with no stored reading in the last
+    # ``vendor_share_evidence_fresh_days`` days (never-read first, then the oldest reading). 0 = no reads. 20 reads
+    # at the vendor's pace (>= 13 s apart) add about 4.3 minutes to a pass. No MASSIVE_API_KEY = none. Steward
+    # evidence only: never a call input. ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES /
+    # ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS, injected into the backend AND the cron by docker-compose at these
+    # defaults (pinned by test).
+    vendor_share_evidence_max_names: int = 20
+    vendor_share_evidence_fresh_days: int = 7
     # W6-3a — THE TAPE CROSS-CHECK (``pipeline/tape_crosscheck.py``): one Massive.com grouped raw-bars read a night
     # (``ingest/massive_bars.py``) compared with the stored closes — a monitor (no tape write, never paged).
     # ``tape_crosscheck`` = False turns it off (so does no MASSIVE_API_KEY); ``tape_crosscheck_tolerance`` is the

@@ -83,6 +83,12 @@ services:
       # (steward evidence only; backend/domain/settings.py). The SAME on both services; the fallback equals the
       # Settings default (pinned by test).
       ALPHADECK_VENDOR_SHARE_CHECK_THRESHOLD_PCT: ${ALPHADECK_VENDOR_SHARE_CHECK_THRESHOLD_PCT:-1.0}
+      # The nightly read for the steward's share-count queue (pipeline/vendor_share_evidence.py): the most
+      # Massive.com reads a night (0 = none) and the days a stored reading stays fresh. The SAME on both services
+      # (the nightly runs on the cron; the Admin "Run daily now" pass runs on the backend); the fallbacks equal the
+      # Settings defaults (pinned by test).
+      ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES: ${ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES:-20}
+      ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS: ${ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS:-7}
       # W6-3a — the nightly Massive.com tape cross-check (backend/domain/settings.py), the SAME two on the cron
       # sidecar below (the nightly runs there; the Admin "Run daily now" pass runs here). Fallbacks equal to the
       # Settings defaults (pinned by test). ALPHADECK_TAPE_CROSSCHECK=false = off (so is no MASSIVE_API_KEY).
@@ -355,6 +361,12 @@ services:
       # (steward evidence only; backend/domain/settings.py). The SAME on both services; the fallback equals the
       # Settings default (pinned by test).
       ALPHADECK_VENDOR_SHARE_CHECK_THRESHOLD_PCT: ${ALPHADECK_VENDOR_SHARE_CHECK_THRESHOLD_PCT:-1.0}
+      # The nightly read for the steward's share-count queue (pipeline/vendor_share_evidence.py): the most
+      # Massive.com reads a night (0 = none) and the days a stored reading stays fresh. The SAME on both services
+      # (the nightly runs on the cron; the Admin "Run daily now" pass runs on the backend); the fallbacks equal the
+      # Settings defaults (pinned by test).
+      ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES: ${ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES:-20}
+      ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS: ${ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS:-7}
       # W6-3a — the SAME two tape cross-check dials as the backend's (see there).
       ALPHADECK_TAPE_CROSSCHECK: ${ALPHADECK_TAPE_CROSSCHECK:-true}
       ALPHADECK_TAPE_CROSSCHECK_TOLERANCE: ${ALPHADECK_TAPE_CROSSCHECK_TOLERANCE:-0.02}
@@ -443,6 +455,17 @@ services:
       TERM_MENTIONS_DOW: ${ALPHADECK_TERM_MENTIONS_DOW:-6}
       TERM_MENTIONS_AT: ${ALPHADECK_TERM_MENTIONS_AT:-10:00}
       TERM_MENTIONS_TIMEOUT_S: ${ALPHADECK_TERM_MENTIONS_TIMEOUT_S:-3600}
+      # The sidecar's FIFTH schedule: the weekly vendor share sweep (`python -m pipeline.vendor_share_check --apply`;
+      # daily_cron.sh `vendor_share_check_loop`), Massive.com's share count for every company with a count shown or
+      # in the steward's share-count queue, steward evidence only: its kill switch (0 = off, an env-only cron
+      # deploy), the day (`date +%u`, 6 = Saturday) and time (market TZ; 12:00, after the two weekly jobs above)
+      # it fires, and the hard timeout around one run (8 hours: about 1,700 requests at 13 s is about 6 hours). The
+      # sweep refuses inside the nightly window and stops on entering it (docs/CRON_SIDECAR.md). Numeric fallbacks,
+      # the same reason as RETRY_DELAY_S above.
+      VENDOR_SHARE_CHECK: ${ALPHADECK_VENDOR_SHARE_CHECK:-1}
+      VENDOR_SHARE_CHECK_DOW: ${ALPHADECK_VENDOR_SHARE_CHECK_DOW:-6}
+      VENDOR_SHARE_CHECK_AT: ${ALPHADECK_VENDOR_SHARE_CHECK_AT:-12:00}
+      VENDOR_SHARE_CHECK_TIMEOUT_S: ${ALPHADECK_VENDOR_SHARE_CHECK_TIMEOUT_S:-28800}
       # No ANTHROPIC_API_KEY: ingest + the call engine are deterministic — no LLM on this path.
       # The notify delivery channel — this is the AUTOMATED path that fires the daily -> armed push, and (H3)
       # the shell's failure page (`python -m notify.page`) when a night or a backup fails for good. Unset ->

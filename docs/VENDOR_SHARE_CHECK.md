@@ -1,11 +1,13 @@
 # Vendor share check
 
-A second source for a company's share count: Massive.com's count, read by hand and stored as a reading beside the
-count the platform shows and the candidate awaiting the steward. It is steward evidence. It never writes, changes or
-approves a platform value, and nothing on the call path, in a data flag, in replay or in editions reads it. The
-operator runs the sweep; the steward's Admin screens and the steward's agent tool show the stored readings, and no
-plain user sees one. No schedule runs it. Read this before you change the reader's share count, the reading table,
-the comparison, the sweep or where a reading shows. The values it checks: [PLATFORM_VALUES](PLATFORM_VALUES.md).
+A second source for a company's share count: Massive.com's count, read on a schedule and stored as a reading
+beside the count the platform shows and the candidate awaiting the steward. It is steward evidence. It never
+writes, changes or approves a platform value, and nothing on the call path, in a data flag, in replay or in
+editions reads it. The cron sidecar runs the sweep weekly and the nightly pass reads the steward's queue; the
+operator can run the sweep by hand. The steward's Admin screens and the steward's agent tool show the stored
+readings, and no plain user sees one. Read this before you change the reader's share count, the reading table, the
+comparison, the sweep, its schedule or where a reading shows. The values it checks:
+[PLATFORM_VALUES](PLATFORM_VALUES.md).
 
 ## Code
 
@@ -18,6 +20,8 @@ the comparison, the sweep or where a reading shows. The values it checks: [PLATF
 | The steward's read: one company's evidence, the batched load, the disagreements | `platform_values/vendor_evidence.py` |
 | The routes that carry it | `app/routers/admin_platform_values.py` |
 | The fold, the badge, the card and their words | `frontend/src/admin/VendorCheck.tsx`, `vendorWords.ts` |
+| The nightly read for the steward's queue | `pipeline/vendor_share_evidence.py` |
+| The weekly schedule | `backend/scripts/daily_cron.sh` (`vendor_share_check_loop`) |
 
 ## How it works
 
@@ -73,6 +77,27 @@ The sweep asks for the company's own vendor price symbol, else its ticker, writt
 symbol the reader can ask for is listed as skipped with the reason. One failed read stops the run with what it
 read, so the vendor is never hammered. The share counts are read once, at the start of a run.
 
+## When it runs
+
+| Run | When | What it reads |
+|---|---|---|
+| The weekly sweep | Saturday 12:00 market time, on prod's cron sidecar ([CRON_SIDECAR](CRON_SIDECAR.md), "Schedules") | every covered company, the steward's queue first; about 6 hours, bounded at 8 |
+| The nightly read | last in each live nightly pass ([FEED_LOOP](FEED_LOOP.md), leg l) | at most 20 companies of the steward's queue with no reading in the last 7 days |
+| By hand | the operator, outside the nightly window | what the flags name |
+
+**The weekly sweep** is `python -m pipeline.vendor_share_check --apply`. A run that is refused, stops at a failed
+read or times out waits for the next week: it has no retry and no run at boot, because a run on a later market
+day reads every company again. Every other stack has no sidecar, so only prod runs it.
+
+**The nightly read** (`run_vendor_share_evidence`) runs after the pass's platform-value extraction, so a company
+whose share count was flagged that night gets its reading the same night instead of on Saturday. It reuses the
+sweep's queue (`covered(flagged=True)`), symbol resolution and store. Order: never-read companies first, then
+the oldest reading, then the ticker. A reading fewer than `vendor_share_evidence_fresh_days` days old spares its
+company, so Saturday's reading holds through Friday. The reading's `read_on` is the market day of the read,
+never the pass's as-of. One failed read stops the night's reads; the rest wait for a later pass. The unit never
+raises into the pass, starts no read once less than 600 seconds of the pass's time limit are left, pages nobody
+and prints one quiet line. It is off without `MASSIVE_API_KEY`, on a `--no-live` pass and at a cap of 0.
+
 ## Where it shows
 
 Every surface reads stored readings. None asks the vendor, and none writes.
@@ -115,7 +140,11 @@ count ([AGENT_STEWARD](AGENT_STEWARD.md)). It is steward scope.
 - **No lock, no journal.** The sweep writes no fact: it takes neither the call-of-record lock nor the fact-writer
   gate, and appends no `data_repair` row (a row there would start an editions repair trial).
 - **The nightly window.** The sweep refuses to start inside it and stops on entering it. The vendor's request
-  budget is held per process, so a sweep beside the nightly would double the request rate.
+  budget is held per process, so a sweep beside the nightly would double the request rate. The nightly read is
+  inside the pass's own process and shares its budget.
+- **Nothing that makes or scores a call imports a reading.** No module under `calls/`, `signals/`, `replay/`,
+  `editions/`, `backtest/`, `scoreboard/` or `dashboards/` imports the store, the comparison, the sweep or the
+  nightly read (`tests/pipeline/test_vendor_share_schedule.py`).
 - **Exit codes:** 0 done; 1 a vendor read failed; 2 a refused argument; 75 the nightly window.
 - **The CSV** has one line per covered company: whether and why it is in the steward's queue, and an outcome and
   signed gap for each of the two comparisons (the candidate's are blank when no candidate with a count waits). Its
@@ -127,6 +156,7 @@ count ([AGENT_STEWARD](AGENT_STEWARD.md)). It is steward scope.
   (`tests/app/test_admin_platform_values_vendor_api.py`).
 
 Guards: `tests/platform_values/test_vendor_check.py`, `tests/pipeline/test_vendor_share_check.py`,
+`tests/pipeline/test_vendor_share_evidence.py`, `tests/pipeline/test_vendor_share_schedule.py`,
 `tests/ingest/test_massive_reference.py`, `frontend/src/admin/__tests__/VendorCheck.test.tsx`.
 
 ## Who can do what
@@ -137,6 +167,7 @@ Guards: `tests/platform_values/test_vendor_check.py`, `tests/pipeline/test_vendo
 | The same with `--apply`; on prod | operator | shell access; the window refusal |
 | `GET /admin/platform-values/vendor-disagrees`; `vendor_check` on the queue and the company read | steward | `require_super_admin` (`tests/app/test_auth_gate.py`) |
 | `get_shared_facts` with `vendor_check` | steward, or an app the steward granted `steward` | the tool's scope ([AGENT_TOOLS](AGENT_TOOLS.md), "Scopes") |
+| The weekly sweep and the nightly read | machine | the compose `cron` service; `VENDOR_SHARE_CHECK=0` and a cap of 0 turn them off |
 
 No route a plain user can call serves a reading.
 
@@ -145,6 +176,8 @@ No route a plain user can call serves a reading.
 | Knob | Owner | Passed by compose? |
 |---|---|---|
 | `ALPHADECK_VENDOR_SHARE_CHECK_THRESHOLD_PCT` | `domain/settings.py` | yes, backend and cron (`tests/domain/test_settings.py`) |
+| `ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES` (20; 0 is off), `ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS` (7) | `domain/settings.py` | yes, backend and cron (`tests/domain/test_settings.py`) |
+| `ALPHADECK_VENDOR_SHARE_CHECK`, `_DOW`, `_AT`, `_TIMEOUT_S` (the weekly schedule) | `backend/scripts/daily_cron.sh` | yes, cron only |
 | `MASSIVE_API_KEY` (its absence is the off switch) | `domain/settings.py` | yes |
 
 ## Known limits
@@ -156,10 +189,15 @@ No route a plain user can call serves a reading.
 - A sweep beside an Admin "Run daily now" pass outside the window shares the vendor's per-minute limit; a refused
   request waits a minute and retries.
 - A count, a candidate or a queue that changes during a long run is compared as it was read at the start.
+- The weekly sweep leaves no run record Admin reads: a missed or stopped Saturday shows only in the sidecar's
+  log and in the readings' dates.
+- A sweep still running when a boot catch-up pass starts on a Saturday shares the vendor's limit with it.
+- An Admin "Run daily now" pass on a stack with a key runs the nightly read too, as it runs every other leg.
 - A candidate is compared with its own filing acceptance. Approving it can store the count without one, which
   can change how its share basis is read afterwards.
 
 ## Related
 
 [PLATFORM_VALUES](PLATFORM_VALUES.md), [ADMIN_FACTS](ADMIN_FACTS.md), [DATA_SOURCES](DATA_SOURCES.md#massivecom), [CLI](CLI.md),
-[TENANT_SCOPES](TENANT_SCOPES.md), [FEED_MONITORS](FEED_MONITORS.md).
+[TENANT_SCOPES](TENANT_SCOPES.md), [FEED_MONITORS](FEED_MONITORS.md), [CRON_SIDECAR](CRON_SIDECAR.md),
+[FEED_LOOP](FEED_LOOP.md).
