@@ -332,10 +332,16 @@ def basis_before_split(
     """The first of ``splits`` (the caller picks which: in force on the close for a reader, every live split for a
     writer) whose listed first session is strictly after the row's ``count_basis_date`` and at most
     ``BASIS_WINDOW_SESSIONS`` sessions after it, when that basis is later than the count's own date (``valid_from``);
-    else None. A basis on the count's own date says "pre-split" and never matches. The row's own stated ADS ratio
-    change is exempt (it is the ADS's split, ``basis_splits``)."""
+    else None. A basis on the count's own date says "pre-split" and never matches; neither does a basis ON a listed
+    split's first session (it names that split: a second split listed within the window after it is a separate
+    split, applied). The row's own stated ADS ratio change is exempt (it is the ADS's split, ``basis_splits``).
+
+    A NET, not a proof: a legal date more than ``BASIS_WINDOW_SESSIONS`` sessions before the listed first session
+    is not caught, and that split is then applied again."""
     basis, counted = _day(fact.get("count_basis_date")), _day(fact.get("valid_from"))
     if basis is None or counted is None or basis <= counted:
+        return None
+    if any(s.effective_date == basis for s in splits):
         return None
     own = _own_change(fact)
     for s in sorted(splits, key=lambda s: (s.effective_date, s.key_date)):

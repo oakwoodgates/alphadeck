@@ -104,7 +104,7 @@ anchors a person to a wrong number.
   an ADR line, a preferred class, warrants or exchangeable units, and a count equal to the others' sum is their total.
   Two or more classes: the weighted count, dated by the cover, `dual-class`; one count newer than companyfacts':
   `companyfacts-behind`; the passage is the printed counts. `newer-count-other-filing` and `cover-row-other-filing`
-  ride through the re-read, never AUTO, while that row is not older than the inline cover.
+  ride through the re-read, never AUTO, while that row is not older than the inline cover; the note names its accession.
 - **The EPS share base check** (basic weighted average, per-class facts first, a SPAC's doubled facts counted once):
   `eps-base-disagrees` over `cover_eps_tolerance`; `eps-base-unscaled` when the base is the count over 1,000 or
   1,000,000 (with no value, the note names that scale); `class-weight-unconfirmed` when another choice of whole

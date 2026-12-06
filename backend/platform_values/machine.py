@@ -49,7 +49,7 @@ spend a run's budget. No route calls it directly.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -73,6 +73,7 @@ from domain.platform_values import (
     machine_action,
 )
 from domain.scopes import DATA_TENANT_ID
+from domain.splits import ListedSplit
 from ingest.cash_burn import ingest_cash_burn
 from ingest.shares import cik_of_source_ref, ingest_shares_outstanding, shares_publication
 from platform_values import basis
@@ -122,6 +123,10 @@ class _Planned:
     filing_accepted: datetime | None = None
     # set when the annual share-count rule made a FLAG count appliable: the note the fact will carry if applied
     annual_note: str | None = None
+    # set by ``settle`` when the share basis keeps the count from the meter: (the flag, the note's sentence). The
+    # count then goes to the steward as a flagged candidate, but only where it would otherwise have been written
+    # (``_decide_and_write``): a count the machine skips anyway raises nothing new
+    held: tuple[str, str] | None = None
 
 
 def _finite(x: float | None) -> bool:
@@ -163,8 +168,13 @@ def plan(
     cik: str | int | None = None,
     today: date | None = None,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
+    splits: Sequence[ListedSplit] | None = None,
 ) -> _Planned:
-    """Map one value type of ``result`` to auto / flag / nothing (the W2 plan's Q6). No database. A share count's
+    """Map one value type of ``result`` to auto / flag / nothing (the W2 plan's Q6). No database.
+
+    ``splits``: the company's live split list (``platform_values.basis.live_splits``), when the caller read it: the
+    plan is then SETTLED against it (``settle``), exactly as the writer settles it under the lock, so a reader of the
+    plan (the verify kit, the audit) sees the basis the machine would store. A share count's
     filing and acceptance (F9, its public instant; ``ingest.shares.shares_publication``, on AUTO and FLAG alike) are
     read from the EDGAR cache on disk, never a request.
 
@@ -203,7 +213,10 @@ def plan(
             fact.event_date,
             cited=fact.source_ref,
         )
-    return _Planned(fact_type, kind, fact, None, accession, accepted, annual_note)
+    planned = _Planned(fact_type, kind, fact, None, accession, accepted, annual_note)
+    if splits is not None:
+        planned = settle(planned, splits, today or market_today())
+    return planned
 
 
 def _ads_ratio_columns(f: ExtractedFact) -> tuple[int | None, Decimal | None]:
@@ -363,34 +376,41 @@ def _apply(conn: psycopg.Connection, security_id: UUID, p: _Planned) -> UUID:
     )
 
 
-def _as_flag(p: _Planned, f: ExtractedFact, flag: str, sentence: str) -> _Planned:
-    """``p`` as a flagged candidate carrying ``flag`` and ``sentence`` (never a fact)."""
+def _held_flag(p: _Planned) -> _Planned:
+    """``p`` as the flagged candidate its ``held`` names (never a fact): the flag joins its flags, the sentence its
+    note."""
+    f = p.fact
+    assert f is not None and p.held is not None
+    flag, sentence = p.held
     flags = list(f.flags) + ([flag] if flag not in f.flags else [])
     return replace(
         p,
         kind="flag",
         fact=f.model_copy(update={"flags": flags, "note": f"{f.note}{sentence}"}),
         annual_note=None,
+        held=None,
     )
 
 
-def _settle_basis(
-    conn: psycopg.Connection, security_id: UUID, p: _Planned, today: date
-) -> _Planned:
-    """A share count's basis against the company's live split list, under the lock (``platform_values.basis``, the
-    steward's rules too):
+def settle(p: _Planned, splits: Sequence[ListedSplit], today: date) -> _Planned:
+    """A share count's basis against the company's live split list (``platform_values.basis``, the steward's rules
+    too). THE ONE PLACE: the writer calls it under the lock, ``plan`` when given the list (the verify kit, the audit),
+    so every consumer of a plan sees the same basis. Pure; idempotent.
 
     - a reader's basis sitting up to ``ads.BASIS_WINDOW_SESSIONS`` sessions before a live split's listed first
-      session is that split's legal date: the listed date is stored instead, and the note says so;
-    - a reader's basis no live split is near (either side) is not a split the list knows: none is stored, and the
-      count waits for the steward (``count-basis-unread``);
+      session is that split's legal date: the listed date is stored instead, and the note says so; a listed date
+      after ``today`` (an announced split) is never stored (a basis never lies after today): held,
+      ``count-basis-unread``;
+    - a reader's basis no live split is near (either side) is not a split the list knows: none is stored, held
+      (``count-basis-unread``);
     - a count with no filing acceptance and no basis while a live split falls after its date and on or before today
-      is not applied: ``count_scale`` would scale it from its own date, unwithheld (``count-basis-open``).
-    """
+      is held: ``count_scale`` would scale it from its own date, unwithheld (``count-basis-open``).
+
+    Held: ``p.held`` names the flag and the sentence; ``_decide_and_write`` turns it into a flagged candidate only
+    where the count would otherwise be written."""
     f = p.fact
-    if p.fact_type != "shares_outstanding" or f is None or not _finite(f.value):
+    if p.fact_type != "shares_outstanding" or f is None or not _finite(f.value) or p.held:
         return p
-    splits = basis.live_splits(conn, security_id)
     named = f.count_basis_date
     values = {
         "count_basis_date": named,
@@ -399,6 +419,17 @@ def _settle_basis(
     }
     if named is not None:
         after = basis.split_after_basis(values, f.event_date, splits)
+        if after is not None and after.effective_date > today:
+            d = after.effective_date.isoformat()
+            return replace(
+                p,
+                fact=f.model_copy(update={"count_basis_date": None}),
+                held=(
+                    basis.COUNT_BASIS_UNREAD,
+                    f" The filing names {named.isoformat()} for the split; the split list carries its first "
+                    f"trading session on {d}, after today, so no count basis is stored yet: the steward settles it.",
+                ),
+            )
         if after is not None:
             d = after.effective_date.isoformat()
             f = f.model_copy(
@@ -411,23 +442,27 @@ def _settle_basis(
             )
             p = replace(p, fact=f)
         elif basis.named_split(named, splits) is None:
-            f = f.model_copy(update={"count_basis_date": None})
-            return _as_flag(
+            return replace(
                 p,
-                f,
-                basis.COUNT_BASIS_UNREAD,
-                f" The filing names {named.isoformat()} for a split, but the split list has no live split within "
-                f"{ads.BASIS_WINDOW_SESSIONS} sessions of it, so no count basis is stored: the steward settles it.",
+                fact=f.model_copy(update={"count_basis_date": None}),
+                held=(
+                    basis.COUNT_BASIS_UNREAD,
+                    f" The filing names {named.isoformat()} for a split, but the split list has no live split "
+                    f"within {ads.BASIS_WINDOW_SESSIONS} sessions of it, so no count basis is stored: the steward "
+                    "settles it.",
+                ),
             )
     if p.filing_accepted is None and f.count_basis_date is None:
         open_ = basis.open_basis_split(values, f.event_date, splits, today)
         if open_ is not None:
-            return _as_flag(
+            return replace(
                 p,
-                f,
-                basis.COUNT_BASIS_OPEN,
-                f" No filing on file dates this count, and a split listed on {open_.effective_date.isoformat()} "
-                "falls after its date: which share basis the count is on is open, so it waits for the steward.",
+                held=(
+                    basis.COUNT_BASIS_OPEN,
+                    f" No filing on file dates this count, and a split listed on "
+                    f"{open_.effective_date.isoformat()} falls after its date: which share basis the count is on "
+                    "is open, so it waits for the steward.",
+                ),
             )
     return p
 
@@ -436,13 +471,19 @@ def _decide_and_write(
     conn: psycopg.Connection, security_id: UUID, p: _Planned, today: date
 ) -> MachineOutcome:
     """One type, under the lock: re-read what is on file, settle a share count's basis against the split list
-    (``_settle_basis``), decide, write (no commit)."""
-    p = _settle_basis(conn, security_id, p, today)
+    (``settle``), decide, write (no commit). A HELD count (``_Planned.held``) becomes a flagged candidate only where
+    it would otherwise be written: a FLAG reading (always a candidate), or an AUTO one the machine would apply or
+    queue (pinned); one it skips (already on file, older than shown, after today) raises nothing new.
+    """
+    if p.fact_type == "shares_outstanding" and p.fact is not None:
+        p = settle(p, basis.live_splits(conn, security_id), today)
     ft = p.fact_type
     if p.kind == "nothing":
         cid, written = _record_candidate(conn, security_id, ft, _candidate_columns(p, "nothing"))
         return MachineOutcome(ft, False, "nothing_found", candidate_id=cid, written=written)
     if p.kind == "flag":
+        if p.held is not None:
+            p = _held_flag(p)
         cid, written = _record_candidate(conn, security_id, ft, _candidate_columns(p, "flag"))
         return MachineOutcome(ft, False, "flagged", candidate_id=cid, written=written)
     f = p.fact
@@ -457,11 +498,17 @@ def _decide_and_write(
         pinned=st.pinned,
         today=today,
     )
+    if decision.action == "apply" and p.held is not None:
+        cid, written = _record_candidate(
+            conn, security_id, ft, _candidate_columns(_held_flag(p), "flag")
+        )
+        return MachineOutcome(ft, False, "flagged", candidate_id=cid, written=written)
     if decision.action == "apply":
         fid = _apply(conn, security_id, p)
         return MachineOutcome(ft, True, "applied", fact_id=fid, written=True)
     if decision.action == "candidate":
-        cols = _candidate_columns(p, "flag", decision.flags)
+        q = _held_flag(p) if p.held is not None else p
+        cols = _candidate_columns(q, "flag", decision.flags)
         cid, written = _record_candidate(conn, security_id, ft, cols)
         return MachineOutcome(ft, False, "pinned", candidate_id=cid, written=written)
     return MachineOutcome(ft, False, decision.reason)  # type: ignore[arg-type] — a skip reason
@@ -513,4 +560,5 @@ __all__ = [
     "MachineOutcome",
     "plan",
     "record_extraction",
+    "settle",
 ]

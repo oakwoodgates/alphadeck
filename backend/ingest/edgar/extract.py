@@ -777,6 +777,11 @@ def _inline_shares(
     # than the filing's own inline cover: a newer count elsewhere still blocks AUTO. Past it (companyfacts behind the
     # cover, the one-count path's only case), the row is older than the count read and the flag is stale.
     carried = [] if behind else [f for f in _OTHER_FILING_FLAGS if f in fact.flags]
+    cited = _cited_accession(ref)
+    # the other filing(s) the carried flag names: the newest rows' accessions that are not the cited filing's
+    carried_accns = sorted(
+        {str(r.get("accn")) for r in rows if r["end"] == latest_end and str(r.get("accn")) != cited}
+    )
     if cover.multi_class:
         return _multi_class(
             fact,
@@ -793,6 +798,7 @@ def _inline_shares(
             contexts,
             terms,
             carried=carried,
+            carried_accns=carried_accns,
         )
     gap = _eps_gap(cover.figure, eps)
     applied = _cover_applies(cover, gap, period_end, filed, tol)
@@ -839,9 +845,11 @@ def _multi_class(
     terms: ClassTerms | None = None,
     *,
     carried: list[str] | None = None,
+    carried_accns: list[str] | None = None,
 ) -> ExtractedFact:
     """The multi-class branch of ``_inline_shares``: weigh, check against the EPS share base, decide the tier.
-    ``carried``: the candidate's flags naming another filing's newer cover row; kept, and never AUTO beside them.
+    ``carried``: the candidate's flags naming another filing's newer cover row; kept, and never AUTO beside them, the
+    other filing named by its accession (``carried_accns``).
     """
     tol = cfg.cover_eps_tolerance
     classes = [
@@ -879,9 +887,10 @@ def _multi_class(
         and flags == ["dual-class"]
         and _cover_applies(cover, gap, period_end, filed, tol)
     )
+    named = f" ({', '.join(carried_accns)})" if carried_accns else ""
     other = (
-        " companyfacts has a cover count of another filing not older than this cover (the candidate's earlier "
-        "reading named it): confirm which count is current."
+        f" companyfacts has a cover count of another filing{named} not older than this cover (the candidate's "
+        "earlier reading named it): confirm which count is current."
         if carried
         else ""
     )
