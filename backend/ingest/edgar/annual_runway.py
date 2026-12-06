@@ -384,6 +384,14 @@ _DEPOSIT_SECTION_RE = re.compile(
     r"|(?<![" + _DASHES + r"\w])non" + _JOIN + r"current\b(?!\s+assets)",
     re.IGNORECASE,
 )
+# PR #769 review: a line that is always non-current (property, plant and equipment; right-of-use assets; intangible
+# assets; goodwill; deferred tax assets; investment property) between a deposits row and the cash row, with no section
+# heading: the row may be non-current too, so it is quoted, never added
+_NON_CURRENT_LINE_RE = re.compile(
+    r"\bproperty,?\s+plant\s+and\s+equipment\b|\bright[-\s]of[-\s]use\b|\bintangible\s+assets\b|\bgoodwill\b"
+    r"|\bdeferred\s+tax\s+assets\b|\binvestment\s+propert(?:y|ies)\b",
+    re.IGNORECASE,
+)
 _STI_PRE_VETO_RE = re.compile(
     r"(?:restricted|pledged|long[-\s]?term|non[-\s]?current"
     r"|(?:investments?|purchases?|proceeds|withdrawals?|placements?)\s+(?:in|of|from|to)"
@@ -1686,7 +1694,7 @@ def _sti_judgement(text: str, cash: _Row, row: _Row, report_year: int) -> _StiJu
             "already inside cash, a total or another year",
         )
     a, b = sorted((row.start, cash.start))
-    section = _DEPOSIT_SECTION_RE.search(text, a, b)
+    section = _DEPOSIT_SECTION_RE.search(text, a, b) or _NON_CURRENT_LINE_RE.search(text, a, b)
     if section is not None:
         # PR #767 review: a deposits row with an assets heading, a non-current or a long-term line between it and the
         # cash row may sit in another section (an IFRS balance sheet lists non-current first); never added
