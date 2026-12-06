@@ -173,6 +173,8 @@ from pipeline.tape_crosscheck import (
 )
 from pipeline.tape_crosscheck import report_lines as tape_crosscheck_report_lines
 from pipeline.tape_health import StaleTape, stale_fund_shares, stale_tapes
+from pipeline.vendor_share_evidence import ShareEvidenceRun, run_vendor_share_evidence
+from pipeline.vendor_share_evidence import report_lines as vendor_share_report_lines
 from repositories import calls_repo, price_feed_repo, thesis_repo, user_meta_repo
 from securities import master
 
@@ -1216,10 +1218,14 @@ class DailyPassOutcome:
     # evidence itself rides each row (``StaleTape.massive_ref``, in the artifact); this is the reads' count for
     # the one report line. Not an artifact field.
     massive_reference: ReferenceRun = field(default_factory=ReferenceRun)
-    # V2 W3c — the platform-extraction step's block (``pipeline/nightly_extraction.py``): the LAST thing in the pass,
+    # V2 W3c — the platform-extraction step's block (``pipeline/nightly_extraction.py``): LATE in the pass,
     # added to the FINISHED artifact afterwards (``cron_run_log.amend_run_block``). Not a ``payload_kwargs`` field:
     # it does not exist yet when the artifact is written. None = the step did not report (a direct caller).
     platform_extraction: dict | None = None
+    # The steward queue's Massive.com share reads (``pipeline/vendor_share_evidence.py``), after the extraction
+    # step: the readings themselves are rows of ``vendor_share_reading``; this is the reads' count for the one
+    # report line. Not an artifact field.
+    vendor_share_evidence: ShareEvidenceRun = field(default_factory=ShareEvidenceRun)
 
     def payload_kwargs(self) -> dict:
         """Every run-level field ``cron_run_log.build_run_payload`` / ``write_cron_run_log`` take, from this
@@ -2016,10 +2022,21 @@ def _run_daily_pass_locked(
                 print(f"  fund radar ERROR: {err}")
         except Exception as e:  # noqa: BLE001 — the radar is a passenger, never the driver
             print(f"WARNING: fund radar leg failed: {e}")
-    # V2 W3c — THE PLATFORM-EXTRACTION STEP, LAST (approved B2 (a)): every thesis's call of record was written and
-    # committed in `run_daily` above, the artifact is finished, the health page sent, the passenger legs done.
+    # V2 W3c — THE PLATFORM-EXTRACTION STEP, after everything above (approved B2 (a)): every thesis's call of
+    # record was written and committed in `run_daily` above, the artifact is finished, the health page sent, the
+    # passenger legs done.
     # Nothing it writes is read by the call path; it never raises; its block is added to the finished artifact.
     _platform_extraction_leg(outcome=outcome, allow_live=allow_live)
+    # MASSIVE.COM'S SHARE COUNT FOR THE STEWARD'S QUEUE (`pipeline/vendor_share_evidence.py`), AFTER the extraction
+    # step, so a company whose share-count candidate that step flagged tonight (committed on its own connections)
+    # is in the queue this read sees and gets its second-source reading the same night. Steward evidence only: it
+    # appends to `vendor_share_reading`, never a platform value, and nothing on the call path reads a reading. Its
+    # own connection, a commit per company, at most `vendor_share_evidence_max_names` reads (20 x 13 s, about 4.3
+    # minutes), and no read once less than its reserve of the pass's time bound is left. It never raises: every
+    # outcome is a status on the outcome and one quiet report line. Never paged.
+    outcome.vendor_share_evidence = timed("vendor_share_evidence")(run_vendor_share_evidence)(
+        allow_live=allow_live, connect=_pass_connect, pass_started_at=outcome.started_at
+    )
     return outcome
 
 
@@ -2591,6 +2608,10 @@ def main(argv: list[str] | None = None) -> None:
     # W6-4 — the Massive.com reference reads for the stale rows: one quiet line when any was read, failed or left
     # for a later pass (the evidence itself is on each stale row's line above)
     for line in massive_reference_report_lines(outcome.massive_reference):
+        print(line)
+    # The steward queue's Massive.com share reads: one quiet line when any was read, failed or left for a later
+    # pass. Never paged.
+    for line in vendor_share_report_lines(outcome.vendor_share_evidence):
         print(line)
     # X5 — ONE timings line: the total, the three slowest legs, the slowest thesis, the peak RSS
     timings_line = pass_timings.summary_line(outcome.timings)

@@ -28,7 +28,7 @@ dials (`ExtractorConfig` in `domain/config.py`) do.
 
 | Caller | `run_kind` | Who | Enforced by |
 |---|---|---|---|
-| The nightly step, last in the nightly pass | `nightly` | machine (cron sidecar) | the pass's lock |
+| The nightly step, late in the nightly pass | `nightly` | machine (cron sidecar) | the pass's lock |
 | The onboarding job's step | `onboarding` | machine (the sidecar's `onboard_loop`) | the job's lock |
 | `python -m pipeline.nightly_extraction --apply` | `nightly` | operator | refuses in the nightly window or during a pass (exit 75) |
 | `python -m pipeline.extract_values --apply` | `backfill` | operator | the same refusals; advisory lock 7 |
@@ -156,7 +156,7 @@ user's call. The pace caveat is the same either way.
 
 ## The nightly step
 
-`pipeline/nightly_extraction.run_nightly_extraction` is the last thing in the nightly pass
+`pipeline/nightly_extraction.run_nightly_extraction` runs late in the nightly pass
 (`pipeline.daily._run_daily_pass_locked`): after every thesis's call of record is committed, the run artifact is
 finished, the health page sent and the passenger legs run, so the call of record cannot move. It runs on live
 passes only (a `--no-live` pass records `skipped: no-live`) and never raises into the pass: a fault is a

@@ -1062,6 +1062,40 @@ def test_the_vendor_share_check_threshold_defaults_to_one_percent_and_compose_pa
     assert Settings().vendor_share_check_threshold_pct == 0.5
 
 
+def test_the_vendor_share_evidence_dials_default_to_20_and_7_and_compose_passes_them_to_both_services(
+    monkeypatch,
+):
+    """The nightly Massive.com share read for the steward's queue (``pipeline/vendor_share_evidence.py``): at most
+    ``vendor_share_evidence_max_names`` reads a night (0 = none), for companies with no reading in the last
+    ``vendor_share_evidence_fresh_days`` days. Compose lists the environment explicitly (no ``env_file``), so the
+    nightly (cron) and the Admin "Run daily now" pass (backend) read each dial only if both list it, each at the
+    Settings default.
+    """
+    import re
+    from pathlib import Path
+
+    dials = {
+        "ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES": ("vendor_share_evidence_max_names", 20),
+        "ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS": ("vendor_share_evidence_fresh_days", 7),
+    }
+    for var in dials:
+        monkeypatch.delenv(var, raising=False)
+    s = Settings()
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    for var, (field, default) in dials.items():
+        assert getattr(s, field) == default
+        for service in ("backend", "cron"):
+            block = _compose_service_block(compose, service)
+            found = re.findall(rf"^\s+{var}: \$\{{{var}:-([0-9]+)\}}", block, re.M)
+            assert found == [str(default)], f"{service} {var}: {found}"
+    monkeypatch.setenv("ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES", "0")
+    monkeypatch.setenv("ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS", "3")
+    off = Settings()
+    assert (off.vendor_share_evidence_max_names, off.vendor_share_evidence_fresh_days) == (0, 3)
+
+
 def test_embedding_provider_and_voyage_key_defaults_and_compose_parity(monkeypatch):
     """Build Studio corpus embedder settings: blank provider auto-detects voyage -> openai -> none,
     VOYAGE_API_KEY is unprefixed (not captured by ALPHADECK_VOYAGE_API_KEY), and compose forwards
