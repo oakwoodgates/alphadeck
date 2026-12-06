@@ -27,9 +27,12 @@ and who writes it: [PLATFORM_VALUES](PLATFORM_VALUES.md). How the cover is read:
 
 - **The evidence is the filing's own words**: the EPS note, the share-capital note, the cover. The company's own
   per-class basic EPS counts as evidence of equal weights when every class has its own figure, equal as reported.
-  An equal-looking sentence that negates it ("do not have equal rights to dividends"), carves it out ("until",
-  "unless", "in excess of") or excepts an economic right ("identical, except that Class B receives no dividends")
-  leaves the classes it names undecided, whatever another sentence says; a voting-only exception keeps them equal.
+  An equal-looking sentence that negates it ("do not have equal rights to dividends", "do not, in any respect,
+  have"), carves it out ("until", "unless", "in excess of") or excepts an economic right ("identical, except that
+  Class B receives no dividends"; "the same rights except for voting, transfer and dividends"; every exception in
+  the sentence is read) leaves the classes it names undecided, whatever another sentence says; a voting-only
+  exception keeps them equal. A "not" that governs another word, or a carve-out word in a clause about conversion
+  or voting alone, does not count.
   A 10-Q that leaves a class undecided is read beside the company's newest 10-K, which usually states the class
   rights a 10-Q does not repeat: one more document (cache-first, kept forever), only then; a weight from it quotes the
   10-K's sentence at the 10-K's link, and the note names its accession (`extract_for_security`).
@@ -70,6 +73,11 @@ and who writes it: [PLATFORM_VALUES](PLATFORM_VALUES.md). How the cover is read:
 | `token_class_max_shares`, `token_class_max_fraction`, `cover_eps_tolerance` | `ExtractorConfig` (`domain/config.py`) | no, a code default |
 
 ## Known limits
+
+- The equal guard fails closed: a carve-out word anywhere else in the sentence ("unless", "until") leaves real equal
+  classes undecided, and the steward enters the count.
+- Two classes with only a comma between them before a zero statement ("Unlike the Class A ..., the Class B ... has
+  no economic rights") are not read: the steward enters the count.
 
 - Exchangeable partnership units tagged on an inline cover (an Up-C) are set aside, never added, even when they
   share distributions one for one.

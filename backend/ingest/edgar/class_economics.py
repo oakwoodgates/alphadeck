@@ -439,10 +439,19 @@ _EQUAL_RE = re.compile(
     re.I,
 )
 # a negation governing the equal phrase ("do not have equal rights to dividends", "are not identical", "does not share
-# equally"): a negative at most three words before it, in the same clause
-_EQUAL_NEG_RE = re.compile(
-    r"(?:\b(?:not|never|nor|no longer|without)|n[’']t)\s+(?:[\w-]+\s+){0,3}$", re.I
+# equally", "do not, in any respect, have equal rights"): a negative right before it, or with at most three words
+# between that carry it (a verb, "in any respect", "necessarily"), in the same clause once a comma-bounded aside is set
+# aside. A "not" that governs another word ("not subject to vesting share equally") is not one (PR #769 review).
+_NEG_CARRY = (
+    r"(?:have|has|had|having|be|been|being|is|are|was|were|in|any|all|every|respects?|each|the|to|entitled|"
+    r"necessarily|always|fully|entirely|exactly|substantially|materially|treated|considered|deemed|share|"
+    r"participate|rank|receive)"
 )
+_EQUAL_NEG_RE = re.compile(
+    r"(?:\b(?:not|never|nor|no longer|without)|n[’']t)\s+(?:" + _NEG_CARRY + r"\s+){0,3}$", re.I
+)
+# a comma-bounded aside between a negation and what it governs (", in any respect,", ", however,")
+_ASIDE_RE = re.compile(r",[^,;]{0,40},")
 # a carve-out in an equal sentence: the classes are equal only for a time, in a case or up to an amount ("share
 # equally ... unless", "until the fifth anniversary", "in excess of"), like a denial's carve-outs (``_DENIAL_VETO_RE``).
 # "except" and "other than" are read by ``_economic_exception`` (VIK's "substantially identical, other than voting
@@ -459,12 +468,33 @@ def _equal_undecided(sent: str, q: re.Match[str]) -> bool:
     """An equal statement that does not say the classes are equal: negated ("do not have equal rights to dividends"),
     carved out, or excepting an economic right ("identical, except that Class B common stock receives no
     dividends")."""
-    clause = max(sent.rfind(";", 0, q.start()), sent.rfind(",", 0, q.start())) + 1
-    if _EQUAL_NEG_RE.search(sent[clause : q.start()]):
+    before = _ASIDE_RE.sub(" ", sent[sent.rfind(";", 0, q.start()) + 1 : q.start()])
+    if _EQUAL_NEG_RE.search(before[before.rfind(",") + 1 :]):
         return True
-    if _EQUAL_CARVE_RE.search(sent):
+    if _carved_equal(sent):
         return True
     return _economic_exception(sent)
+
+
+# a clause about conversion or voting alone: a carve-out word inside it ("convertible ... until the tenth anniversary",
+# "ten votes per share unless the sunset provision applies") limits that right, not the equal economics
+_CARVE_ELSEWHERE_RE = re.compile(
+    r"convert|exchang|\bvot(?:e|es|ing)\b|\belect|director|transfer|sunset", re.I
+)
+
+
+def _carved_equal(sent: str) -> bool:
+    """A carve-out word (``_EQUAL_CARVE_RE``) in the equal sentence, unless its clause (between commas or semicolons)
+    is about conversion or voting and names no economic right. Anything else, anywhere in the sentence, counts: the
+    guard stays broad where narrowing could read a carved-out pair as equal."""
+    for m in _EQUAL_CARVE_RE.finditer(sent):
+        lo = max(sent.rfind(",", 0, m.start()), sent.rfind(";", 0, m.start())) + 1
+        nxt = re.search(r"[,;]", sent[m.end() :])
+        clause = sent[lo : m.end() + nxt.start()] if nxt else sent[lo:]
+        if _CARVE_ELSEWHERE_RE.search(clause) and not _EXCEPT_ECON_RE.search(clause):
+            continue
+        return True
+    return False
 
 
 # an equal sentence must be about economics (or carve out what differs: "except with respect to voting")
@@ -779,20 +809,27 @@ _EXCEPT_ECON_RE = re.compile(
 
 
 _EQUAL_EXCEPT_RE = re.compile(
-    r"\b(?:except\s+(?:that|for|with respect to|as to|in respect of)|other than)\b(?P<what>.*)",
-    re.I | re.S,
+    r"\b(?:except\s+(?:that|for|with respect to|as to|in respect of)|other than)\b", re.I
+)
+# where an exception's words end: a semicolon, a closing parenthesis (a table heading's "(in thousands, except for
+# share and per share amounts)"), the sentence's end, or a comma that starts a new clause (", and the classes share
+# equally"); a comma inside the exception (", with respect to dividends,") does not end it
+_EXCEPT_END_RE = re.compile(
+    r";|\)|\.\s|,\s+(?:and|but|while|whereas|which|provided|however|including)\b", re.I
 )
 
 
 def _economic_exception(sent: str) -> bool:
     """Whether an equal statement names an exception about economics in its own words ("except that Class B ...
-    receives no dividends"); a voting-only exception ("except with respect to voting") keeps the classes equal. The
-    exception reaches to the end of its clause (a semicolon or the sentence's end)."""
-    named = _EQUAL_EXCEPT_RE.search(sent)
-    if named is None:
-        return False
-    what = re.split(r"[;,]|\.\s", named.group("what"), maxsplit=1)[0]
-    return bool(_EXCEPT_ECON_RE.search(what))
+    receives no dividends"); a voting-only exception ("except with respect to voting") keeps the classes equal. Every
+    exception in the sentence is read ("except with respect to voting, and except that Class B receives no
+    dividends"), each to the end of its clause (``_EXCEPT_END_RE``)."""
+    for named in _EQUAL_EXCEPT_RE.finditer(sent):
+        rest = sent[named.end() :]
+        end = _EXCEPT_END_RE.search(rest)
+        if _EXCEPT_ECON_RE.search(rest[: end.start()] if end else rest):
+            return True
+    return False
 
 
 def _deferred_exception(sent: str) -> bool:
@@ -892,8 +929,13 @@ def _zero_subject(sent: str, ms: list[_Mention], z: re.Match[str]) -> list[_Ment
             units = {("g", m.group) if m.group >= 0 else ("t", m.target) for m in inside}
             if len(units) == 1:
                 return [inside[0]]
-            joined = all(_JOIN_RE.match(sent[a.end : b.start]) for a, b in zip(inside, inside[1:]))
-            return inside if joined else []
+            joins = [sent[a.end : b.start] for a, b in zip(inside, inside[1:])]
+            joined = all(_JOIN_RE.match(j) for j in joins)
+            # a list has an "and" or "or" in it: two classes with only a comma between them are a contrast or a
+            # preamble ("Unlike the Class A common stock, the Class B common stock has no economic rights"), and
+            # which one the statement is about is not read (PR #769 review)
+            listed = any(re.search(r"\b(?:and|or)\b|&", j, re.I) for j in joins)
+            return inside if joined and listed else []
     nxt = _after(ms, z.end())
     return [nxt] if nxt is not None else []
 

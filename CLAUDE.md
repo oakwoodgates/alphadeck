@@ -8,7 +8,7 @@ Prod runs as the local Compose stack on the operator's machine. V2 is live on `m
 
 Stop and ask if one of these blocks you.
 
-- **No database connection outside pytest.** `backend/db/session.py` defaults `DATABASE_URL` to the PROD database (`localhost:5544/alphadeck`; dev is 5545). A CLI, script or REPL run with it unset reads and writes prod.
+- **No database connection outside pytest.** `backend/db/session.py` defaults `DATABASE_URL` to the PROD database (`localhost:5544/alphadeck`; dev is 5545). A CLI, script or REPL run with it unset reads and writes prod. The one exception is a read-only query through `bash scripts/prod-sql.sh "SELECT …"` (`--stack=dev` for dev): it signs in as `alphadeck_ro`, a login the database stops from writing. Never reach a real database any other way (no `psql` as the app's user, no `DATABASE_URL`), and never paste a result that holds a user's workspace into a PR, a commit or a tracked doc (`docs/OPERATIONS.md`, "The read-only login").
 - **Tests run on their own database.** pytest picks a per-worktree `alphadeck_test_<hash>` (hook in `backend/tests/conftest.py`, derivation and guard in `backend/db/testdb.py`) and refuses any other name. Never point `DATABASE_URL` at a real database to make tests run. Pin `ALPHADECK_TEST_DB` only for a serial run, never with `-n`.
 - **Skipped is not passed.** Database tests skip when Postgres is unreachable. A "tests pass" claim quotes the summary line and shows them executed (`test-verify` skill).
 - **One venv per checkout.** Run `bash scripts/ensure-venv.sh` (or `make venv`) in every worktree. Never borrow a sibling's or the main checkout's venv.

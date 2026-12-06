@@ -21,6 +21,8 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from domain.extraction import Tier
 from ingest.edgar.annual_runway import extract_annual_runway
 
@@ -215,3 +217,53 @@ def test_continuing_operations_in_companyfacts_are_not_compared_with_an_unread_u
     assert "currency-unread" in f.flags and "unit-scale-unread" in f.flags
     assert "discontinued-operations" not in f.flags
     assert "not compared: the statement's currency or unit scale is unread" in f.note
+
+
+# --- the PR #769 review: dash and spacing variants, "Fixed-term deposits", a state from an unread year ----------------
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Long–term deposits",  # an en dash
+        "Long—term deposits",  # an em dash
+        "Long- term deposits",  # a hyphen and a space
+        "Long -term deposits",
+        "Long  term deposits",
+        "Long-term fixed deposits",
+        "Long–term time deposits",
+    ],
+)
+def test_a_long_term_deposit_spelled_with_another_dash_or_spacing_is_never_cash(label):
+    """CONTRACT (direct inputs, stated; no real instance found in the dev cache): with no section heading between it and
+    the cash row, these spellings escaped the long-term guard and the deposit was added to cash with no flag.
+    """
+    f = _run(_BS.format(before="", after=f"{label} 500 400 "))
+    assert f.cash_usd == 4_000, label
+
+
+@pytest.mark.parametrize(
+    "label", ["Fixed-term deposits", "Short-term fixed-term deposits", "Fixed–term deposits"]
+)
+def test_fixed_term_deposits_are_read_like_time_deposits(label):
+    """CONTRACT (direct inputs, stated): "Fixed-term deposits" matched no deposits label and was dropped with no word.
+    A current one is now counted like "Time deposits", in the cash row's own column."""
+    f = _run(_BS.format(before="", after=f"{label} 500 400 "))
+    assert f.cash_usd == 4_500 and f.investments_usd == 500, label
+
+
+def test_a_non_current_fixed_term_deposit_is_quoted_never_added():
+    f = _run(_BS.format(before="", after="Non-current assets Fixed-term deposits 500 400 "))
+    assert f.cash_usd == 4_000
+    assert "investments-unconfirmed" in f.flags and "Fixed-term deposits" in f.note
+
+
+@pytest.mark.parametrize("ocf", ["(1,800) —", "1,800 —"], ids=["prior-negative", "prior-positive"])
+def test_a_dash_in_the_report_year_operating_cell_reads_no_state(ocf):
+    """CONTRACT (direct inputs, stated): after the dash fix the burn was None, but the state (BURNING or
+    CASH-GENERATIVE) still came from the prior year's sign. No state is read from a year the burn was not read from:
+    the fact keeps its cash, no state, and the note says why."""
+    f = _run(_ASC.format(ocf=ocf))
+    assert f.quarterly_burn_usd is None and f.cash_usd == 4_000
+    assert "BURNING" not in f.note and "CASH-GENERATIVE" not in f.note
+    assert "is a dash" in f.note
