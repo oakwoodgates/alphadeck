@@ -411,3 +411,11 @@ def test_basis_before_split_reads_the_list_it_is_given():
     assert ads.basis_before_split(_post_split(LEGAL_AUG), [held]) == held
     assert ads.basis_before_split(_post_split(FIRST_AUG), [held]) is None
     assert ads.basis_before_split(_post_split(COUNT_JUN), [reverse(date(2026, 7, 1), "10")]) is None
+
+
+def test_a_basis_on_one_splits_listed_day_is_not_withheld_by_a_second_split_close_after():
+    """Round 2: the basis names split A's first session (2026-08-03); split B is listed three sessions later. The
+    basis is A's, not B's legal date: B applies once, nothing withheld."""
+    a, b = reverse(date(2026, 8, 3), "10"), reverse(date(2026, 8, 6), "2")
+    s = ads.count_scale(_post_split(date(2026, 8, 3)), [a, b], CLOSE_NOV)
+    assert not s.withheld and s.k == 2

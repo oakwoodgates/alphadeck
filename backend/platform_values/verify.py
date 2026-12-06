@@ -54,6 +54,7 @@ from ingest.edgar.client import (
     InvalidBody,
 )
 from platform_values import machine
+from platform_values.basis import live_splits_for
 from platform_values.extraction import error_reason, extractable
 from platform_values.state import read_states
 from repositories import platform_extraction_repo as xrepo
@@ -345,6 +346,9 @@ def _would_now(
         pinned=st.pinned,
         today=today,
     )
+    if d.action == "apply" and getattr(p, "held", None):
+        # the share basis holds the count for the steward (``machine.settle``): a flagged candidate, as the writer
+        return {"action": "candidate", "reason": "flagged"}
     return {"action": d.action, "reason": d.reason}
 
 
@@ -385,6 +389,9 @@ def snapshot(
     ids = [c.security_id for c in uni.companies]
     states = {ft: read_states(conn, ids, ft, asof=today) for ft in FACT_TYPES}
     refs = {ft: repo.stored_source_refs_for(conn, ids, ft) for ft in FACT_TYPES}
+    splits = live_splits_for(
+        conn, ids
+    )  # the plan is settled against them, as the writer settles it
     conn.rollback()  # end the reads' transaction before the long extraction loop
     client = (make_client or (lambda d: RecordingClient(cache_dir=d)))(cache_dir)
     rows: list[dict[str, Any]] = []
@@ -422,7 +429,14 @@ def snapshot(
             entry["empty_reason"] = result.empty_reason
             entry["runway_empty_reason"] = result.runway_empty_reason
             for ft in FACT_TYPES:
-                p = machine.plan(result, ft, cache_dir=cache_dir, cik=c.cik, today=today)
+                p = machine.plan(
+                    result,
+                    ft,
+                    cache_dir=cache_dir,
+                    cik=c.cik,
+                    today=today,
+                    splits=splits.get(c.security_id, []),
+                )
                 st = states[ft][c.security_id]
                 entry["values"][ft] = _value_row(p, st, refs[ft].get(c.security_id, set()), today)
         entry["reads"] = list(client.reads)

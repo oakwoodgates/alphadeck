@@ -452,6 +452,28 @@ _SUCH_LEAD = re.compile(
 )
 # a rights offering is no split: "Three Rights Shares For Every One Consolidated Share Held on the Record Date" (GRFX)
 _RIGHTS_SHARES = re.compile(r"\brights?\s+(?:issue\s+)?shares?\b|\bnil[\s-]paid\b", re.I)
+# "the consolidation of every ten shares into one share and the subsequent subdivision of each share into ten
+# shares": a subdivision INTO a number beside a consolidation in the same sentence nets the two (often to no change)
+_SUBDIVIDED_INTO = re.compile(
+    rf"\bsubdivi\w*\b[^.;]{{0,120}}?\binto\s+(?:{_DIGNUM}|{_WORD})\b",
+    re.I,
+)
+_CONSOLIDATING = re.compile(r"\bconsolidat|\bcombin", re.I)
+# … but a subdivision of the AUTHORIZED BUT UNISSUED shares changes no holding ("each of the authorized but unissued
+# Consolidated Shares ... be subdivided ... into 4,800 shares", a Cayman capital reorganization): it nets nothing
+_UNISSUED_ONLY = re.compile(r"(?<!issued\sand\s)\bunissued\b", re.I)
+
+
+def _subdivides_back(sent: str) -> bool:
+    """Does ``sent`` subdivide ISSUED shares into a number beside a consolidation (``_SUBDIVIDED_INTO``)?"""
+    if not _CONSOLIDATING.search(sent):
+        return False
+    for m in _SUBDIVIDED_INTO.finditer(sent):
+        if not _UNISSUED_ONLY.search(sent[max(0, m.start() - 120) : m.end()]):
+            return True
+    return False
+
+
 _COMBINE_VERB = re.compile(r"combin|consolidat|reclassif|convert|chang|exchang|become", re.I)
 # "every two (2) TO two hundred and fifty (250) … into one (1)": the "every" number opens a RANGE
 _EVERY_RANGE = re.compile(rf"\s*(?:to|through|-)\s+(?:{_DIGNUM}|{_WORD})", re.I)
@@ -585,9 +607,15 @@ _MEETING_DATE = (
     rf"(?:{_MONTH}\s+\d{{1,2}}(?:\s?(?:st|nd|rd|th))?\s?,?\s+(?:19|20)\d\d|"
     rf"\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH},?\s+(?:19|20)\d\d)"
 )
+# … and a time ZONE may follow the time (2026-12-05, round 2; round 1 lost it): "held at 10:00 a.m. Eastern Time on",
+# "… a.m. ET on", "… local time", "… Hong Kong time", "(Eastern Time)"
+_ZONE = (
+    r"(?:,?\s*\(?\s*(?:(?:[A-Za-z.]+\s+){0,3}?time|"
+    r"(?-i:ET|EST|EDT|CT|CST|CDT|MT|PT|PST|PDT|GMT|UTC|BST|HKT|SGT|CET|CEST|JST))\s*\)?)?"
+)
 _MEETING_BEFORE = re.compile(
     rf"\b(?:meeting|EGM|AGM)\b{_MEETING_FILL}{{0,80}}?\b(?:held\s+|convened\s+)?on\s+(?:the\s+)?$|"
-    rf"\b(?:meeting|EGM|AGM)\b{_MEETING_FILL}{{0,60}}?\b(?:held|convened)\s+(?:at\s+)?{_CLOCK}\s*"
+    rf"\b(?:meeting|EGM|AGM)\b{_MEETING_FILL}{{0,60}}?\b(?:held|convened)\s+(?:at\s+)?{_CLOCK}{_ZONE}\s*"
     rf"(?:,?\s+on\s+(?:the\s+)?"
     rf"|,?\s+on\s+{_MEETING_DATE},?\s+(?:[A-Za-z.]+\s+){{0,4}}?time\s*\(\s*{_CLOCK},?\s*(?:on\s+)?)$",
     re.I,
@@ -1435,6 +1463,7 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                     found.append((m.start(), m.end(), a, b, "undirected", m.group(0)))
                 else:
                     found.append((m.start(), m.end(), o[0], o[1], "explicit", m.group(0)))
+            paired = _subdivides_back(sent)
             for start, _end, old, new, kind, raw in sorted(found, key=lambda f: f[0]):
                 if old is None or new is None or old == new:
                     continue  # unreadable, or "one-for-one" (an exchange, not a split)
@@ -1442,6 +1471,8 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                 if kind in ("explicit", "undirected") and _RANGE_CUE.search(look):
                     # a ceiling is one whichever way it points ("no more than 4.0:1.0")
                     kind = "range"
+                elif kind in ("explicit", "undirected") and paired:
+                    kind = "paired"  # read with its subdivision, never alone (``CONSOLIDATED_AND_SUBDIVIDED``)
                 elif kind == "explicit":
                     kind = "operative"
                 out.append(
@@ -1515,6 +1546,14 @@ _Cued = tuple[date, int, tuple[int, int], int]
 # How far a trading verb (or session cue) may sit before the "next business day" phrase it takes as its object, and
 # how far an effectiveness cue may sit before the date it governs
 _NEXT_DAY_OBJECT_REACH = 120
+# … and never through a coordinated clause or another verb (2026-12-05, round 2): "... begin trading on a split-adjusted
+# basis and certificates will be mailed on the next business day" puts the MAILING on that day
+_NEXT_DAY_OTHER_CLAUSE = re.compile(
+    r"\b(?:and|or|but|while|whereas|which|who|that|then)\b|"
+    r"\b(?:mail|pa(?:y|id)|deliver|distribut|issu|settl|credit|sen[dt]|receiv|transfer|deposit|"
+    r"exchang|round|cash|certificat)\w*",
+    re.I,
+)
 _NEXT_DAY_LEGAL_REACH = 60
 
 
@@ -1542,7 +1581,12 @@ def _next_day_is_the_session(sent: str, date_at: int, nxt: re.Match) -> bool:
         return False
     verb = max(cues, key=lambda m: m.end())
     gap = sent[verb.end() : nxt.start()]
-    if len(gap) > _NEXT_DAY_OBJECT_REACH or re.search(r"[,;]", gap) or _DATE.search(gap):
+    if (
+        len(gap) > _NEXT_DAY_OBJECT_REACH
+        or re.search(r"[,;]", gap)
+        or _DATE.search(gap)
+        or _NEXT_DAY_OTHER_CLAUSE.search(gap)
+    ):
         return False
     lead = sent[max(0, date_at - _NEXT_DAY_LEGAL_REACH) : date_at]
     legal = list(_LEGAL_CUE.finditer(lead))
@@ -1630,6 +1674,9 @@ RANGE_ONLY = "only an authorized range of ratios"
 # the start of the abstain reason for a filing whose every ratio is in a sentence calling a split off, or that states
 # a call-off and no ratio (F10, the module docstring): "called off: <kind> (<old->new> stated | no ratio stated)"
 CALLED_OFF = "called off"
+# the start of the abstain reason for a filing that consolidates AND subdivides in one sentence (a par-value
+# restructuring, 2026-12-05 round 2): the consolidation alone is never its ratio
+CONSOLIDATED_AND_SUBDIVIDED = "a consolidation and a subdivision are stated together"
 
 _Part = tuple[
     int, tuple[int, int], int
@@ -2122,6 +2169,13 @@ def _read(
             return abstain(
                 ADS_RATIO_CHANGE, [*distinct.values(), *conflicts, *undirected], first=first
             )
+    paired = [m for m in mentions if m.kind == "paired" and not called_off(m)]
+    if paired:
+        return abstain(
+            f"{CONSOLIDATED_AND_SUBDIVIDED}: "
+            + "; ".join(dict.fromkeys(m.raw for m in paired[:3])),
+            paired,
+        )
     if conflicts:
         return abstain(
             "a ratio's words and its digits disagree: " + "; ".join(m.raw for m in conflicts[:3]),

@@ -125,7 +125,10 @@ class ExtractedFact(DomainModel):
     #             | "ads-ratio-stale" (0229: the 6-K's own text states another ADS ratio, or one it cannot settle:
     #             the ratio is unread)
     #           | "count-basis-unread" (0229: the cover says post-split but names no readable split date; no
-    #             ``count_basis_date`` is set)
+    #             ``count_basis_date`` is set. The machine raises it too when the named date matches no live split
+    #             within five sessions, or the split's first session is after today: ``platform_values.basis``)
+    #           | "count-basis-open" (raised by the machine, ``platform_values.basis``: no filing dates the count and
+    #             it carries no basis while a live split falls after its date; a candidate, never applied)
     #           | "no-current-sec-count" (older than ``shares_max_age_days``: NO value, ``ingest.edgar.share_age``)
     # cash   ->"ytd-raw" | "possible-one-time" | "stale-cash"
     #           | "cash-tags-disagree" (two balance-sheet cash tags of one date contradict each other: a

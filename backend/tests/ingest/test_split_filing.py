@@ -3122,3 +3122,94 @@ def test_a_next_trading_day_in_a_warrant_term_moves_no_date():
         "more than one ratio stated"
     )
     assert (x.effective_date, x.date_kind) == (date(2024, 9, 12), "trading")
+
+
+# --- 2026-12-05, round 2: the review of the combined PR (#769) ------------------------------------------------------
+#
+# Written sentences (the reviewer's shapes); the harness replay of round 2 is in the commit message.
+
+
+@pytest.mark.parametrize(
+    "zone",
+    [
+        "Eastern Time",
+        "ET",
+        "local time",
+        "Hong Kong time",
+        "Beijing time",
+        "New York time",
+        "(Eastern Time)",
+    ],
+)
+def test_b_a_meeting_held_at_a_time_and_zone_dates_the_meeting(zone):
+    """N2: a time-zone phrase between the meeting's clock time and "on" still leaves the date the meeting's
+    ("held" governs it). Round 1 read it as the split's legal date; #767 dropped it."""
+    text = (
+        "Stockholders approved the 1-for-10 reverse stock split, which will be effective upon filing of the "
+        f"amendment, at the Special Meeting held at 10:00 a.m. {zone} on October 1, 2026."
+    )
+    x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
+    assert (x.ratio_from, x.ratio_to) == (Decimal(10), Decimal(1))
+    assert x.effective_date is None
+
+
+@pytest.mark.parametrize(
+    "verb", ["mailed", "paid", "delivered", "distributed", "issued", "settled", "credited"]
+)
+def test_a_next_business_day_of_a_coordinated_payment_clause_keeps_the_trading_date(verb):
+    """N1: "the next business day" is the object of a later coordinated verb ("and certificates will be mailed
+    on ..."), not of the trading verb; the date stays the first session."""
+    text = (
+        "The 1-for-10 reverse stock split will be effective at 12:01 a.m. on October 5, 2026 and the common stock "
+        f"will begin trading on a split-adjusted basis and certificates will be {verb} on the next business day."
+    )
+    x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
+    assert (x.effective_date, x.date_kind) == (date(2026, 10, 5), "trading")
+
+
+def test_a_consolidation_with_a_subdivision_back_is_no_reverse_split():
+    """Item 3: a consolidation and a subdivision stated together (a par-value restructuring: ten into one, then one
+    into ten) is never read as the consolidation alone."""
+    text = (
+        "The shareholders approved the consolidation of every ten shares into one share and the subsequent "
+        "subdivision of each share into ten shares, effective on March 3, 2026."
+    )
+    x = extract_split([FilingDocument(type="6-K", filename="x.htm", raw=text)])
+    assert not x.has_ratio
+    assert x.abstain_reason is not None and "subdivision" in x.abstain_reason
+
+
+def test_a_consolidation_with_a_subdivision_of_unissued_shares_keeps_its_ratio():
+    """A capital reorganization that subdivides only the AUTHORIZED BUT UNISSUED shares changes no holding: the
+    consolidation is the split (the subdivision clause is quoted from 0001213900-26-106384; the joined sentence is
+    written)."""
+    text = (
+        "Every forty (40) issued shares will be consolidated into one (1) share and each of the authorized but "
+        "unissued Consolidated Shares of a par value of US$4.8 each be subdivided into 4,800 shares of a par value of "
+        "US$0.001 each, effective on March 3, 2026."
+    )
+    x = extract_split([FilingDocument(type="6-K", filename="x.htm", raw=text)])
+    assert (x.ratio_from, x.ratio_to) == (Decimal(40), Decimal(1))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # singular "such share"
+        "To effect the reverse split on the basis that 4 (four) such share shall become 1 (one) share.",
+        # no basis before the number
+        "In the reverse split, 4 (four) such shares of common stock shall become 1 (one) share.",
+        # another verb and number between
+        "In the reverse split, on the basis that 4 such shares held for 2 years will become 1 share.",
+        # no share noun after the new number
+        "To effect the reverse split on the basis that 4 (four) such shares shall become 1 (one) vote.",
+        # new more than old
+        "To effect the reverse split on the basis that 1 (one) such shares shall become 4 (four) shares.",
+    ],
+)
+def test_c_such_shares_variants_without_a_basis_shape_read_no_ratio(text):
+    """N6: the "such shares" variants PR #767 read and the narrowed rule does not (fail closed: the filing waits for
+    review). None sits in the dev cache's split corpus (round-2 scan: the only matches are BHIC's three filings,
+    all still read 4 -> 1)."""
+    x = extract_split([FilingDocument(type="8-K", filename="x.htm", raw=text)])
+    assert not x.has_ratio

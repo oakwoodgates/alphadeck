@@ -306,7 +306,8 @@ def test_a_first_write_with_a_basis_keeps_the_filings_acceptance(db, tmp_path):
             {"ads_ratio": 2, "ads_ratio_status": "known", "ads_ratio_read_on": date(2026, 11, 20)},
             False,
         ),
-        ({"ads_ratio": 2, "ads_ratio_status": "known"}, False),
+        # no read day: read from the filing it cites, which IS the one found (round 2)
+        ({"ads_ratio": 2, "ads_ratio_status": "known"}, True),
         ({"count_basis_date": date(2026, 11, 10)}, False),
         (
             {
@@ -315,19 +316,20 @@ def test_a_first_write_with_a_basis_keeps_the_filings_acceptance(db, tmp_path):
                 "ads_ratio_read_on": date(2026, 11, 9),
                 "ads_ratio_changes_on": date(2026, 11, 16),
             },
-            False,
+            True,  # a filing states a change ahead: the read is what counts (round 2)
         ),
     ],
-    ids=["read-on-filing-day", "read-later", "known-no-read-day", "basis-later", "change-later"],
+    ids=["read-on-filing-day", "read-later", "known-no-read-day", "basis-later", "future-change"],
 )
 def test_a_first_write_keeps_the_found_acceptance_only_when_its_dates_are_on_or_before_it(
     db, tmp_path, values, kept
 ):
-    """Invariant #1 on a FIRST write: the cache's filing (accepted at the end of 2026-11-09) states the count on its
-    date, so it is found by count and date. A version carrying a date after that filing (the ratio read on a later
-    filing, a later basis, a later stated change) or a known ratio with no read day cannot be shown to be that
-    filing's statement: it takes no acceptance and counts from its save, so a history view before the save never
-    reads a ratio that was not public yet. The ADS values here are test values on CEG's real count (a direct-input
+    """Invariant #1 on a FIRST write: the cache's filing (accepted at the end of 2026-11-09, the bound stored when
+    only the filing date is known) states the count on its date, so it is found by count and date. A version read
+    after that filing (the ratio read on a later filing, a later basis) cannot be shown to be that filing's
+    statement: it takes no acceptance and counts from its save, so a history view before the save never reads a
+    ratio that was not public yet. A stated future ratio change, and a known ratio with no read day citing the very
+    filing found, keep it. The ADS values here are test values on CEG's real count (a direct-input
     contract: no real instance of this shape is on file)."""
     cache = fx.build(tmp_path, "CEG")
     sid = _company(db)
