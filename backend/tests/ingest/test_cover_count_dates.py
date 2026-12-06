@@ -276,7 +276,9 @@ def _annual(name: str, cf: dict | None = None):
         ("PRZO", 23_426_906, date(2026, 3, 25), None),
         # before: the classes at 2025-12-31
         ("SGBAF", 445_749_120, date(2026, 3, 19), None),
-        ("XNDU", 298_511_364, date(2026, 4, 2), None),
+        # the broad equal guard leaves XNDU's classes undecided (it offered 298,511,364): no value, but the
+        # reading is still dated by its own sentence
+        ("XNDU", None, date(2026, 4, 2), "class-economics-unread"),
     ],
 )
 def test_the_annual_candidate_is_the_newest_reading_at_its_own_date(name, value, asof, flag):
@@ -304,7 +306,9 @@ def test_scag_companyfacts_pairing_is_refused_for_the_cover_pairing():
     assert "the cover prints that count as of 2025-06-30" in fact.note
 
 
-@pytest.mark.parametrize(("name", "value"), [("LAES", 199_024_129), ("GRFS", 687_554_908)])
+# GRFS left this list: the broad equal guard leaves its classes undecided (it offered 687,554,908), so it has no value
+# and no ``count-undated`` (``test_an_undated_cover_with_no_value_is_not_flagged_undated``)
+@pytest.mark.parametrize(("name", "value"), [("LAES", 199_024_129)])
 def test_an_undated_cover_without_statements_is_flagged_count_undated(name, value):
     """Rule zero (operator decision on Q1): a cover count with no date of its own, and no statement count at the
     period end that agrees (W1's text fixtures carry no statements), is ``count-undated``; the period end is its
@@ -315,10 +319,12 @@ def test_an_undated_cover_without_statements_is_flagged_count_undated(name, valu
     assert "provisional" in fact.note
 
 
-def test_an_undated_cover_with_no_value_is_not_flagged_undated():
-    """SRAD's bare count offers no value (its class terms are not in this cut), so there is no date to confirm: the
-    note says the cover prints no date, and no ``count-undated``."""
-    fact = _annual("SRAD")
+@pytest.mark.parametrize("name", ["SRAD", "GRFS"])
+def test_an_undated_cover_with_no_value_is_not_flagged_undated(name):
+    """SRAD's bare count offers no value (its class terms are not in this cut), nor does GRFS's (the broad equal guard
+    leaves its classes undecided), so there is no date to confirm: the note says the cover prints no date, and no
+    ``count-undated``."""
+    fact = _annual(name)
     assert fact.value is None
     assert COUNT_UNDATED not in fact.flags
     assert "The cover prints no date beside its count (no value is offered" in fact.note

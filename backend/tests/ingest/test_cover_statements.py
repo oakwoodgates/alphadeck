@@ -344,14 +344,16 @@ def _candidate(name: str, asof: date = date(2025, 12, 31), cf: dict | None = Non
 @pytest.mark.parametrize(
     "name,asof,value,flags",
     [
-        ("GRFS", None, 680_575_312, [cs.STATEMENT_NET_OFFERED]),
+        # the broad equal guard leaves the classes of GRFS, ETOR, XP, PRE, VNET and XNDU undecided: no value (GRFS
+        # offered 680,575,312, ETOR 82,851,422, XP 518,744,049, PRE 16,874,089, XNDU 298,511,364)
+        ("GRFS", None, None, ["class-economics-unread", cs.STATEMENT_NET_OFFERED]),
         # its classes at 1 only by "Each Webull Class B Ordinary Share is convertible into one ... Class A": as converted
         ("BULL", None, 523_450_709, ["class-weighted", cs.STATEMENT_NET_OFFERED]),
         ("TOYO", None, 36_712_040, [cs.STATEMENT_NET_OFFERED, cs.COVER_INCLUDES_NONOUTSTANDING]),
         ("VIK", None, 445_678_425, [cs.STATEMENTS_AGREE]),
         # W4: ZEPP's ratio (16) is read from its dated 2024-09-16 change, so it carries ``ads-ratio-changed``
         ("ZEPP", None, 234_886_003, [cs.STATEMENTS_AGREE, "ads-ratio-changed"]),
-        ("ETOR", None, 82_851_422, [cs.COVER_UNCONFIRMED]),
+        ("ETOR", None, None, ["class-economics-unread", cs.COVER_UNCONFIRMED]),
         (
             "SRAD",
             None,
@@ -359,7 +361,7 @@ def _candidate(name: str, asof: date = date(2025, 12, 31), cf: dict | None = Non
             ["class-weighted", cs.STATEMENTS_AGREE, cs.COVER_INCLUDES_NONOUTSTANDING],
         ),
         ("TIGR", None, None, [cs.STATEMENTS_DISAGREE]),
-        ("XP", None, 518_744_049, [cs.COVER_UNCONFIRMED]),
+        ("XP", None, None, ["class-economics-unread", cs.COVER_UNCONFIRMED]),
         ("TM", _TM_ASOF, None, [cs.STATEMENTS_DISAGREE]),
         (
             "ASND",
@@ -368,13 +370,13 @@ def _candidate(name: str, asof: date = date(2025, 12, 31), cf: dict | None = Non
             [cs.COVER_UNCONFIRMED, cs.OWN_SHARES_HELD, cs.COVER_INCLUDES_NONOUTSTANDING],
         ),
         ("LZM", None, None, [cs.COVER_UNCONFIRMED, cs.COVER_INCLUDES_NONOUTSTANDING]),
-        ("PRE", None, 16_874_089, [cs.COVER_UNCONFIRMED]),
+        ("PRE", None, None, ["class-economics-unread", cs.COVER_UNCONFIRMED]),
         # the dev compare's statements-disagree review (2026-11-30)
         ("FUTU", None, 1_121_341_021, [cs.COVER_UNCONFIRMED]),
-        ("VNET", None, None, [cs.STATEMENTS_DISAGREE]),
+        ("VNET", None, None, ["class-economics-unread", cs.STATEMENTS_DISAGREE]),
         ("DCX", None, 19_560_821, [cs.STATEMENT_NET_OFFERED, cs.STATEMENT_CLASS_NOT_ON_COVER]),
         ("WSHP", None, 10_963_783, [cs.STATEMENTS_AGREE]),
-        ("XNDU", None, 298_511_364, [cs.COVER_UNCONFIRMED]),
+        ("XNDU", None, None, ["class-economics-unread", cs.COVER_UNCONFIRMED]),
         ("FUFU", None, 166_613_948, [cs.STATEMENTS_AGREE]),
     ],
     ids=lambda v: v if isinstance(v, str) else "",
@@ -389,12 +391,20 @@ def test_the_annual_candidate_offers_what_the_statements_support(name, asof, val
     assert f.flags == [*_BASE, *flags]
 
 
-def test_grfs_net_is_weighed_by_the_same_words_as_its_cover():
-    """W1 weighs GRFS's Class A and B at 1 ("share pari passu"), 687,554,908 on the cover; the same weights on the
-    statements' outstanding counts give 680,575,312, every figure cited."""
+def test_grfs_net_is_not_offered_when_its_classes_are_undecided():
+    """GRFS's Class A and B "share pari passu", but each of its equal sentences carries a negation or carve-out word
+    (its liquidation sentence: "Upon our winding-up", "after the payment of our debts"): the broad equal guard leaves
+    them undecided, so neither the cover's 687,554,908 nor the statements' 680,575,312 is
+    offered (680,575,312 was). The statements' outstanding counts are still cited beside the cover's.
+    """
     f = _candidate("GRFS")
-    assert "Weighted count 687,554,908" in f.note
-    assert "Offered: the statements' outstanding count, 680,575,312." in f.note
+    assert f.value is None
+    assert "raw sum of the classes 687,554,908, not offered" in f.note
+    assert "statements outstanding 422,351,576 (issued 426,129,798)" in f.note
+    assert (
+        "No value offered: the outstanding counts could not be weighed like the cover's classes."
+        in f.note
+    )
     kinds = [p.kind for p in f.located_passages]
     assert kinds[0] == "cover" and "class-economics" in kinds and "statements" in kinds
     assert any("Balance at 31 December 2025" in p.excerpt for p in f.located_passages)
@@ -414,7 +424,8 @@ def test_pre_offers_its_printed_total_and_never_the_mistagged_statement():
     W1 reads the total beside its parts (their sum, 16,874,089, the cover's own tag); the statements tag last year's
     Class A count at this year's date, so nothing confirms it: the cover is offered, unconfirmed."""
     f = _candidate("PRE")
-    assert f.value == 16_874_089
+    # the broad equal guard leaves its classes undecided: no value (16,874,089 was offered)
+    assert f.value is None and "class-economics-unread" in f.flags
     # the statements' classes include a treasury member, so they are never summed into a total to compare
     assert "No financial-statement outstanding count to confirm the cover" in f.note
 
