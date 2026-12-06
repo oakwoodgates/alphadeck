@@ -50,7 +50,7 @@ _REASONS = {
     KIND_NOT_READ: "no vendor reading is stored for this company",
     KIND_NOT_LISTED: "the vendor does not list the symbol",
     KIND_NO_COUNT: "the vendor lists the symbol and states no share count",
-    KIND_NO_STORED_COUNT: "the platform shows no share count for this company",
+    KIND_NO_STORED_COUNT: "there is no share count to compare",
 }
 
 
@@ -84,22 +84,55 @@ def _without(kind: str) -> VendorCheck:
     return VendorCheck(NO_READING, kind=kind, reason=_REASONS[kind])
 
 
-def compare(
-    state: DerivedState,
+# The keys ``domain.ads.ads_divisor`` and ``domain.ads.count_scale`` read off a share-count row (``ads.SHARE_KEYS``),
+# and where ``candidate_row`` takes each from on a candidate. ``valid_from`` (the count's date) is the one key a
+# candidate names differently: ``event_date``.
+_CANDIDATE_KEY = {key: ("event_date" if key == "valid_from" else key) for key in ads.SHARE_KEYS}
+
+
+def candidate_row(candidate: Mapping[str, Any]) -> dict[str, Any]:
+    """A share-count CANDIDATE (an ``extraction_candidate`` row, as ``platform_value_repo`` and
+    ``platform_values.state`` return it) shaped like a ``fact_shares_outstanding`` row for ``compare_row``. PURE.
+
+    The keys the two ``domain.ads`` rules read off a row, and the candidate key each is mapped from:
+
+    =========================  ==========================  ====================================================
+    row key (a fact's)         candidate key               read by
+    =========================  ==========================  ====================================================
+    ``shares``                 ``shares``                  ``compare_row`` (the count)
+    ``valid_from``             ``event_date``              ``ads_divisor``, ``count_scale`` (the count's date)
+    ``ads_ratio``              ``ads_ratio``               ``ads_divisor`` (``ratio_of``: the integer fallback)
+    ``ads_shares_per_ads``     ``ads_shares_per_ads``      ``ads_divisor`` (``ratio_of``: the exact ratio)
+    ``ads_ratio_status``       ``ads_ratio_status``        ``ads_divisor``, ``count_scale``
+    ``ads_ratio_changes_on``   ``ads_ratio_changes_on``    ``ads_divisor``, ``count_scale``
+    ``ads_ratio_read_on``      ``ads_ratio_read_on``       ``ads_divisor``
+    ``count_basis_date``       ``count_basis_date``        ``ads_divisor`` (a terminated program), ``count_scale``
+    ``filing_accepted``        ``filing_accepted``         ``count_scale``
+    =========================  ==========================  ====================================================
+
+    Exactly ``domain.ads.SHARE_KEYS`` (pinned by test); a key the candidate lacks reads ``None``, as on a fact. A
+    candidate with no ``shares`` maps to a row with none, which ``compare_row`` answers ``not_comparable``
+    (``no_stored_count``). Nothing else of the candidate (its flags, passages, note) is carried."""
+    return {key: candidate.get(source) for key, source in _CANDIDATE_KEY.items()}
+
+
+def compare_row(
+    row: Mapping[str, Any] | None,
     splits: Sequence[ListedSplit],
     reading: Mapping[str, Any] | None,
     *,
     today: date,
     threshold_pct: float,
 ) -> VendorCheck:
-    """One company's check. ``state`` = its share-count state as ``platform_values.state.read_states`` gives it
-    (the count compared is ``meter_value``, the one the meters show; a candidate is never compared); ``splits`` =
-    its listed splits; ``reading`` = its latest stored reading (a ``vendor_share_reading`` row: ``listed``,
-    ``weighted_shares``) or ``None``; ``today`` = the market day the count is scaled to; ``threshold_pct`` = the
-    gap, in percent of the vendor's count, at or under which the two agree.
+    """One share-count ROW against a reading. ``row`` = a row carrying the keys the two ``domain.ads`` rules read
+    (``ads.SHARE_KEYS``: a ``fact_shares_outstanding`` row, or a candidate through ``candidate_row``), or ``None``
+    for no count; ``splits`` = the company's listed splits; ``reading`` = its latest stored reading (a
+    ``vendor_share_reading`` row: ``listed``, ``weighted_shares``) or ``None``; ``today`` = the market day the count
+    is scaled to; ``threshold_pct`` = the gap, in percent of the vendor's count, at or under which the two agree.
 
-    Order: no usable reading -> ``no_reading``; no count shown, or a cap rule withholds -> ``not_comparable``; else
-    ``agrees`` when ``|gap| <= threshold_pct``, ``differs`` otherwise."""
+    Order: no usable reading -> ``no_reading``; no row, or a row with no count above zero, or a cap rule
+    withholds -> ``not_comparable``; else ``agrees`` when ``|gap| <= threshold_pct``, ``differs`` otherwise.
+    """
     if reading is None:
         return _without(KIND_NOT_READ)
     if reading.get("listed") is not True:
@@ -107,17 +140,16 @@ def compare(
     vendor = _count(reading.get("weighted_shares"))
     if vendor is None:
         return _without(KIND_NO_COUNT)
-    shown = state.meter_value
-    count = _count(shown.get("shares")) if shown is not None else None
-    if shown is None or count is None:
+    count = _count(row.get("shares")) if row is not None else None
+    if row is None or count is None:
         return VendorCheck(
             NOT_COMPARABLE, kind=KIND_NO_STORED_COUNT, reason=_REASONS[KIND_NO_STORED_COUNT]
         )
     listed = list(splits)
-    divisor = ads.ads_divisor(shown, listed, today)  # THE one ADS rule (the market cap's)
+    divisor = ads.ads_divisor(row, listed, today)  # THE one ADS rule (the market cap's)
     if divisor.divisor is None:
         return VendorCheck(NOT_COMPARABLE, kind=divisor.kind, reason=divisor.reason)
-    scale = ads.count_scale(shown, listed, today)  # THE one basis rule (the market cap's)
+    scale = ads.count_scale(row, listed, today)  # THE one basis rule (the market cap's)
     if scale.k is None:
         return VendorCheck(NOT_COMPARABLE, kind=scale.kind, reason=scale.reason)
     if (
@@ -131,3 +163,18 @@ def compare(
     return VendorCheck(
         AGREES if abs(gap) <= threshold_pct else DIFFERS, stored=stored, vendor=vendor, gap_pct=gap
     )
+
+
+def compare(
+    state: DerivedState,
+    splits: Sequence[ListedSplit],
+    reading: Mapping[str, Any] | None,
+    *,
+    today: date,
+    threshold_pct: float,
+) -> VendorCheck:
+    """One company's check against the count SHOWN: ``compare_row`` over ``state.meter_value``, the count the
+    meters show (``state`` as ``platform_values.state.read_states`` gives it). A candidate is never compared here
+    (a caller that wants one passes ``candidate_row(candidate)`` to ``compare_row``); a company showing no count is
+    ``not_comparable`` (``no_stored_count``)."""
+    return compare_row(state.meter_value, splits, reading, today=today, threshold_pct=threshold_pct)

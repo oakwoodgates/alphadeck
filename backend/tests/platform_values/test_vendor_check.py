@@ -231,3 +231,142 @@ def test_the_threshold_is_inclusive_and_signed_gaps_are_judged_by_size():
     bosc = _state(7_067_917)
     assert _check(bosc, _reading("BOSC")).outcome == vc.AGREES
     assert _check(bosc, _reading("BOSC"), threshold=0.25).outcome == vc.DIFFERS
+
+
+# --- a row, and a candidate through the adapter --------------------------------------------------------------------
+
+
+def test_compare_is_compare_row_over_the_count_shown():
+    state = _state(2_680_110_496)
+    assert _check(state, _reading("PCG")) == vc.compare_row(
+        state.meter_value, [], _reading("PCG"), today=TODAY, threshold_pct=THRESHOLD
+    )
+    none = vc.compare_row(None, [], _reading("PCG"), today=TODAY, threshold_pct=THRESHOLD)
+    assert (none.outcome, none.kind) == (vc.NOT_COMPARABLE, vc.KIND_NO_STORED_COUNT)
+
+
+def test_candidate_row_maps_exactly_the_keys_the_cap_rules_read():
+    """Every key ``ads_divisor`` and ``count_scale`` read (``ads.SHARE_KEYS``), each from the candidate column of
+    the same name except the count's date: a candidate's ``event_date`` is a fact's ``valid_from``. Every source
+    is a real candidate column (``CANDIDATE_COLUMNS``)."""
+    from domain import ads
+    from repositories.platform_value_repo import CANDIDATE_COLUMNS
+
+    assert set(vc._CANDIDATE_KEY) == set(ads.SHARE_KEYS)
+    assert vc._CANDIDATE_KEY["valid_from"] == "event_date"
+    assert {k: v for k, v in vc._CANDIDATE_KEY.items() if k != v} == {"valid_from": "event_date"}
+    assert set(vc._CANDIDATE_KEY.values()) <= set(CANDIDATE_COLUMNS)
+    candidate = (
+        {  # shaped as ``extraction_candidate`` returns one (the columns a share-count flag carries)
+            "id": "c-1",
+            "security_id": "s-1",
+            "fact_type": "shares_outstanding",
+            "outcome": "flag",
+            "flags": ["dual-class"],
+            "source": "cover",
+            "source_ref": "https://www.sec.gov/Archives/edgar/data/7/0001.htm",
+            "event_date": COUNTED,
+            "shares": Decimal(349_264_771),
+            "ads_ratio": 4,
+            "ads_ratio_status": "known",
+            "ads_shares_per_ads": Decimal("4"),
+            "ads_ratio_changes_on": None,
+            "ads_ratio_read_on": date(2026, 4, 1),
+            "count_basis_date": None,
+            "filing_accession": "0001-26-000001",
+            "filing_accepted": datetime(2026, 10, 5, 21, 0, tzinfo=timezone.utc),
+            "note": None,
+            "located_passages": [],
+            "recorded_at": datetime(2026, 10, 6, tzinfo=timezone.utc),
+        }
+    )
+    assert vc.candidate_row(candidate) == {
+        "shares": Decimal(349_264_771),
+        "valid_from": COUNTED,
+        "ads_ratio": 4,
+        "ads_ratio_status": "known",
+        "ads_shares_per_ads": Decimal("4"),
+        "ads_ratio_changes_on": None,
+        "ads_ratio_read_on": date(2026, 4, 1),
+        "count_basis_date": None,
+        "filing_accepted": datetime(2026, 10, 5, 21, 0, tzinfo=timezone.utc),
+    }
+    assert set(vc.candidate_row({})) == set(
+        ads.SHARE_KEYS
+    )  # a missing key reads None, never a KeyError
+
+
+def _both_shapes(shares, **cols):
+    """The same count as a fact row (``valid_from``) and as a candidate (``event_date``)."""
+    fact = {"shares": shares, "valid_from": COUNTED, "ratified_by": "auto", **cols}
+    candidate = {
+        "shares": shares,
+        "event_date": COUNTED,
+        "outcome": "flag",
+        "fact_type": "shares_outstanding",
+        **cols,
+    }
+    return fact, candidate
+
+
+@pytest.mark.parametrize(
+    "ticker,shares,cols,splits,outcome",
+    [
+        ("NKE", 1_485_308_829, {}, [], vc.AGREES),
+        ("PCG", 2_680_110_496, {}, [], vc.DIFFERS),
+        (
+            "FMS",
+            259_509_365,
+            {"ads_ratio_status": "known", "ads_shares_per_ads": Decimal("0.5")},
+            [],
+            vc.AGREES,
+        ),
+        (
+            "API",
+            349_264_771,
+            {"ads_ratio_status": "known", "ads_shares_per_ads": Decimal("4")},
+            [],
+            vc.DIFFERS,
+        ),
+        ("API", 84_549_786, {"ads_ratio_status": "unread"}, [], vc.NOT_COMPARABLE),
+        (  # the count's DATE matters here: a split after it, the filing accepted before the split
+            "PCG",
+            22_024_297_030,
+            {"filing_accepted": datetime(2026, 10, 5, 21, 0, tzinfo=timezone.utc)},
+            "split",
+            vc.AGREES,
+        ),
+        (  # ... and the filing accepted after it: the basis is unsettled
+            "PCG",
+            22_024_297_030,
+            {"filing_accepted": datetime(2026, 11, 5, 21, 0, tzinfo=timezone.utc)},
+            "split",
+            vc.NOT_COMPARABLE,
+        ),
+        ("ATEYY", 50_000_000, {}, [], vc.NO_READING),
+    ],
+)
+def test_a_candidate_through_the_adapter_answers_exactly_as_a_fact_row_with_the_same_count(
+    ticker, shares, cols, splits, outcome
+):
+    listed = [_split(date(2026, 10, 20), 10, 1)] if splits == "split" else []
+    fact, candidate = _both_shapes(shares, **cols)
+    kw = dict(today=TODAY, threshold_pct=THRESHOLD)
+    as_fact = vc.compare_row(fact, listed, _reading(ticker), **kw)
+    as_candidate = vc.compare_row(vc.candidate_row(candidate), listed, _reading(ticker), **kw)
+    assert as_candidate == as_fact and as_fact.outcome == outcome
+    # a raw candidate, unadapted, has no ``valid_from``: the split would not be applied (why the adapter exists)
+    if splits == "split" and outcome == vc.AGREES:
+        assert vc.compare_row(candidate, listed, _reading(ticker), **kw).outcome == vc.DIFFERS
+
+
+def test_a_candidate_with_no_value_is_not_comparable_never_an_error():
+    nothing = {"outcome": "nothing", "reason": "nothing_found", "event_date": None, "shares": None}
+    for candidate in (nothing, {}, {"shares": 0, "event_date": COUNTED}):
+        k = vc.compare_row(
+            vc.candidate_row(candidate), [], _reading("NKE"), today=TODAY, threshold_pct=THRESHOLD
+        )
+        assert (k.outcome, k.kind) == (vc.NOT_COMPARABLE, vc.KIND_NO_STORED_COUNT)
+    # with no reading at all, that comes first
+    none = vc.compare_row(vc.candidate_row(nothing), [], None, today=TODAY, threshold_pct=1.0)
+    assert none.outcome == vc.NO_READING

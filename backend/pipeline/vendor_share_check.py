@@ -1,5 +1,6 @@
 """``pipeline.vendor_share_check`` — THE VENDOR SHARE SWEEP: read Massive.com's share count for every company
-with a share count shown, and put it beside that count. Run by hand. DRY RUN by default.
+with a share count shown or in the steward's share-count queue, and put it beside the platform's. Run by hand.
+DRY RUN by default.
 
 Every platform share count is read from SEC filings by one reader. Massive.com's ticker overview states a count of
 its own (``ingest/massive_reference.py``, ``weighted_shares_outstanding``). This CLI reads it per company, stores
@@ -10,12 +11,23 @@ path, in replay or in editions reads a reading.
     python -m pipeline.vendor_share_check --limit 25                 # dry run: 25 vendor reads, the CSV, no row
     python -m pipeline.vendor_share_check --tickers PCG,NKE --apply  # store those companies' readings
     python -m pipeline.vendor_share_check --apply                    # every company (about 6 hours; resumable)
+    python -m pipeline.vendor_share_check --flagged --apply          # the steward's queue only (about 1.7 hours)
     python -m pipeline.vendor_share_check --no-live                  # the cache only, no vendor request
 
 THE RULES (this docstring is the tool's contract):
 
-- **Who is covered.** Every company whose share count the meters show today, read through
-  ``platform_values.state.read_states`` (one batched read, never a per-company loop).
+- **Who is covered.** Every company whose share count the meters show today, AND every company in the steward's
+  share-count queue whether or not a count shows. All states come from ``platform_values.state.read_states`` (one
+  batched read, never a per-company loop).
+- **The queue is the steward's own** (``steward_queue``): the three batched reads ``GET
+  /admin/platform-values/queue`` unions, kept to the share count: an undecided share-count candidate that still
+  waits (``state.awaiting``), an open user flag or audit finding on the share count (``flags.open_by_company``)
+  and a count shown past the age limit (``state.aged_share_counts``). No second definition lives here.
+- **The queue is read FIRST.** The queue's companies are read in ticker order, then everyone else in ticker order,
+  so a killed or ``--limit``ed run has served the queue before anything else. ``--flagged`` reads the queue only.
+- **Two comparisons a company.** Against the count SHOWN (``not_comparable`` / ``no_stored_count`` when none
+  shows), and against the AWAITING CANDIDATE when the company has one with a count
+  (``vendor_check.candidate_row``; blank otherwise). Each has its own outcome and signed gap.
 - **The symbol asked for is the company's own** (invariant 11): its vendor price symbol, else its ticker, written
   as Massive.com writes it (``massive_bars.massive_symbol``: the resolution the price feed uses). Nothing is
   searched or guessed; a company with no symbol the reader can ask for is listed as skipped, with the reason.
@@ -33,10 +45,12 @@ THE RULES (this docstring is the tool's contract):
   trial). The share counts are read ONCE, at the start; a count that changes during a long run is compared as read.
 - **No MASSIVE_API_KEY = nothing read** (the key's absence is the off switch).
 
-The CSV (``--csv``, default ``data/vendor_share_check/``) has one line per covered company: the count shown, its
-date, source and ADS fields, the vendor's count and read day, how the line was read (``this_run`` · ``stored_today``
-· ``not_read`` · ``not_cached`` · ``skipped``), the outcome and the gap. The gap is signed: the count shown above
-the vendor's is positive, in percent of the vendor's, both in the vendor's units. It never says which is right.
+The CSV (``--csv``, default ``data/vendor_share_check/``) has one line per covered company: whether and why it is
+in the steward's queue, the count shown, its date, source and ADS fields, the awaiting candidate's count and date,
+the vendor's count and read day, how the line was read (``this_run`` · ``stored_today`` · ``not_read`` ·
+``not_cached`` · ``skipped``), and an outcome and gap for each of the two comparisons. A gap is signed: the
+platform's count above the vendor's is positive, in percent of the vendor's, both in the vendor's units. It never
+says which is right.
 
 Exit codes: 0 done; 1 a vendor read failed (stopped; what was read is kept); 2 refused (a bad argument; nothing
 read); 75 the nightly window (refused, or stopped on entering it).
@@ -72,8 +86,17 @@ from ingest.massive_reference import (
 )
 from pipeline.onboarding import window_bounds
 from pipeline.schedule import parse_run_at
+from platform_values import flags as value_flags
 from platform_values import state as value_state
-from platform_values.vendor_check import AGREES, DIFFERS, OUTCOMES, VendorCheck, compare
+from platform_values.vendor_check import (
+    AGREES,
+    DIFFERS,
+    OUTCOMES,
+    VendorCheck,
+    candidate_row,
+    compare,
+    compare_row,
+)
 from repositories import platform_value_repo, split_repo, vendor_share_repo
 
 NAME = "vendor_share_check"
@@ -96,10 +119,20 @@ READS = (READ_THIS_RUN, READ_STORED_TODAY, READ_NOT_READ, READ_NOT_CACHED, READ_
 SKIP_NO_SYMBOL = "no ticker or vendor price symbol on the security master"
 SKIP_BAD_SYMBOL = "its symbol {s!r} is not one the Massive.com reader can ask for"
 
+# why a company is in the steward's share-count queue (the CSV's ``queue_reasons`` column)
+QUEUE_CANDIDATE = (
+    "candidate"  # an undecided share-count candidate still waits (awaiting, or pending)
+)
+QUEUE_USER_FLAG = "user_flag"  # an open flag from a user on the share count
+QUEUE_AUDIT_FINDING = "audit_finding"  # an open audit finding on the share count
+QUEUE_PAST_AGE_LIMIT = "past_age_limit"  # the count shown is past the age limit
+
 CSV_FIELDS = (
     "ticker",
     "security_id",
     "symbol",
+    "in_queue",
+    "queue_reasons",
     "stored_shares",
     "as_of",
     "source",
@@ -109,6 +142,8 @@ CSV_FIELDS = (
     "ads_shares_per_ads",
     "ads_ratio_changes_on",
     "count_basis_date",
+    "candidate_shares",
+    "candidate_as_of",
     "vendor_shares",
     "vendor_listed",
     "vendor_type",
@@ -118,6 +153,9 @@ CSV_FIELDS = (
     "outcome",
     "stored_in_vendor_units",
     "gap_pct",
+    "candidate_outcome",
+    "candidate_in_vendor_units",
+    "candidate_gap_pct",
     "note",
 )
 
@@ -128,8 +166,10 @@ class ShareSource(Protocol):
 
 @dataclass
 class Company:
-    """One covered company: its master symbols, its share-count state and listed splits (read once), its latest
-    stored reading, and what this run made of it."""
+    """One covered company: its master symbols, its share-count state and listed splits (read once), why it is in
+    the steward's queue (``queue``; empty = it is not), the share-count candidate waiting for the steward
+    (``candidate``), its latest stored reading, and what this run made of it: ``check`` against the count shown,
+    ``candidate_check`` against the candidate (``None`` = no candidate with a count)."""
 
     security_id: UUID
     ticker: str | None
@@ -140,6 +180,13 @@ class Company:
     read: str = READ_NOT_READ
     note: str | None = None
     check: VendorCheck | None = None
+    queue: tuple[str, ...] = ()
+    candidate: Mapping[str, Any] | None = None
+    candidate_check: VendorCheck | None = None
+
+    @property
+    def in_queue(self) -> bool:
+        return bool(self.queue)
 
     @property
     def label(self) -> str:
@@ -171,13 +218,53 @@ def resolve_symbol(ticker: str | None, price_symbol: str | None) -> tuple[str | 
     return sym, None
 
 
-def covered(conn: psycopg.Connection, day: date) -> list[Company]:
-    """Every company whose share count the meters show on ``day``, by ticker: a fixed number of reads (the
-    companies with a stored count on or before ``day``, their states through ``read_states``, their master rows,
-    their split lists, their latest readings). Read-only."""
-    ids = platform_value_repo.share_counts_dated_before(conn, day + timedelta(days=1), asof=day)
+@dataclass(frozen=True)
+class QueueEntry:
+    """One company of the steward's share-count queue: why it is there, and its waiting candidate (None = it is
+    there for a flag, a finding or its count's age only)."""
+
+    reasons: tuple[str, ...]
+    candidate: Mapping[str, Any] | None = None
+
+
+def steward_queue(conn: psycopg.Connection, day: date) -> dict[UUID, QueueEntry]:
+    """The steward's SHARE-COUNT queue, by company. The three batched reads ``GET /admin/platform-values/queue``
+    unions (``app/routers/admin_platform_values._queue_rows``), each kept to the share count: the candidates that
+    still wait (``state.awaiting``: awaiting with no value, or pending beside an older one), the open flags and
+    audit findings (``flags.open_by_company``) and the counts shown past the age limit
+    (``state.aged_share_counts``). A company in the queue for its cash only is not listed. Read-only; a fixed
+    number of reads."""
+    reasons: dict[UUID, list[str]] = {}
+    candidates: dict[UUID, Mapping[str, Any]] = {}
+    for item in value_state.awaiting(conn, limit=None, asof=day):
+        if item.fact_type == "shares_outstanding":
+            reasons.setdefault(item.security_id, []).append(QUEUE_CANDIDATE)
+            candidates[item.security_id] = item.candidate
+    for sid, by_origin in value_flags.open_by_company(conn).items():
+        if by_origin.user is not None and by_origin.user.shares > 0:
+            reasons.setdefault(sid, []).append(QUEUE_USER_FLAG)
+        if by_origin.audit is not None and by_origin.audit.shares > 0:
+            reasons.setdefault(sid, []).append(QUEUE_AUDIT_FINDING)
+    for sid in value_state.aged_share_counts(conn, asof=day):
+        reasons.setdefault(sid, []).append(QUEUE_PAST_AGE_LIMIT)
+    return {sid: QueueEntry(tuple(why), candidates.get(sid)) for sid, why in reasons.items()}
+
+
+def covered(conn: psycopg.Connection, day: date, *, flagged: bool = False) -> list[Company]:
+    """Every company the sweep covers on ``day``: the steward's share-count queue (``steward_queue``; a count
+    showing or not) FIRST, by ticker, then every other company whose share count the meters show, by ticker.
+    ``flagged`` = the queue only. A fixed number of reads (the queue, the companies with a stored count on or
+    before ``day``, the states of all of them through ONE ``read_states``, their master rows, their split lists,
+    their latest readings). Read-only."""
+    queue = steward_queue(conn, day)
+    stored = (
+        []
+        if flagged
+        else platform_value_repo.share_counts_dated_before(conn, day + timedelta(days=1), asof=day)
+    )
+    ids = list(dict.fromkeys([*queue, *stored]))
     states = value_state.read_states(conn, ids, "shares_outstanding", asof=day)
-    shown = [sid for sid in ids if states[sid].meter_value is not None]
+    shown = [sid for sid in ids if sid in queue or states[sid].meter_value is not None]
     if not shown:
         return []
     with conn.cursor() as cur:
@@ -203,10 +290,13 @@ def covered(conn: psycopg.Connection, day: date) -> list[Company]:
             splits=splits.get(sid, []),
             reading=readings.get(sid),
         )
+        entry = queue.get(sid)
+        if entry is not None:
+            c.queue, c.candidate = entry.reasons, entry.candidate
         if symbol is None:
             c.read, c.note = READ_SKIPPED, why
         out.append(c)
-    out.sort(key=lambda c: (c.ticker or "", str(c.security_id)))
+    out.sort(key=lambda c: (not c.in_queue, c.ticker or "", str(c.security_id)))  # the queue first
     return out
 
 
@@ -242,9 +332,10 @@ def run(
     threshold_pct: float,
     window: Callable[[], str | None] = lambda: None,
 ) -> Report:
-    """Read what is owed and compare every company. A company with a reading for ``day`` is not read again; at
-    most ``limit`` companies are read; ``window()`` (why the run must stop now, or None) is asked before every
-    read. With ``apply`` each reading is appended and COMMITTED before the next read. Never raises for a failed
+    """Read what is owed, in the order given (``covered``: the steward's queue first), and compare every
+    company, against its count shown and against its waiting candidate. A company with a reading for ``day`` is not
+    read again; at most ``limit`` companies are read; ``window()`` (why the run must stop now, or None) is asked
+    before every read. With ``apply`` each reading is appended and COMMITTED before the next read. Never raises for a failed
     read: the first one stops the reads (``Report.failed``)."""
     report = Report(day=day, apply=apply, companies=list(companies))
     reads = 0
@@ -284,6 +375,14 @@ def run(
             report.stored += int(wrote)
     for c in report.companies:
         c.check = compare(c.state, c.splits, c.reading, today=day, threshold_pct=threshold_pct)
+        if c.candidate is not None and c.candidate.get("shares") is not None:
+            c.candidate_check = compare_row(
+                candidate_row(c.candidate),
+                c.splits,
+                c.reading,
+                today=day,
+                threshold_pct=threshold_pct,
+            )
     return report
 
 
@@ -316,18 +415,25 @@ def _cell(v: Any) -> str:
     return str(v)
 
 
+def _gap(k: VendorCheck | None) -> str:
+    return f"{k.gap_pct:.4f}" if k is not None and k.gap_pct is not None else ""
+
+
 def csv_rows(report: Report) -> list[dict[str, str]]:
     """The CSV's lines, one per covered company. PURE."""
     rows = []
     for c in report.companies:
         shown = c.state.meter_value or {}
-        r, k = c.reading or {}, c.check
+        r, k, ck = c.reading or {}, c.check, c.candidate_check
+        cand = c.candidate or {}
         note = c.note or (k.reason if k is not None else None)
         rows.append(
             {
                 "ticker": _cell(c.ticker),
                 "security_id": str(c.security_id),
                 "symbol": _cell(c.symbol),
+                "in_queue": _cell(c.in_queue),
+                "queue_reasons": ";".join(c.queue),
                 "stored_shares": _plain(shown.get("shares")),
                 "as_of": _cell(shown.get("valid_from")),
                 "source": _cell(shown.get("source")),
@@ -341,6 +447,8 @@ def csv_rows(report: Report) -> list[dict[str, str]]:
                 ),
                 "ads_ratio_changes_on": _cell(shown.get("ads_ratio_changes_on")),
                 "count_basis_date": _cell(shown.get("count_basis_date")),
+                "candidate_shares": _plain(cand.get("shares")),
+                "candidate_as_of": _cell(cand.get("event_date")),
                 "vendor_shares": _plain(r.get("weighted_shares")),
                 "vendor_listed": _cell(r.get("listed")),
                 "vendor_type": _cell(r.get("type")),
@@ -349,7 +457,10 @@ def csv_rows(report: Report) -> list[dict[str, str]]:
                 "read": c.read,
                 "outcome": k.outcome if k is not None else "",
                 "stored_in_vendor_units": _plain(k.stored) if k is not None else "",
-                "gap_pct": f"{k.gap_pct:.4f}" if k is not None and k.gap_pct is not None else "",
+                "gap_pct": _gap(k),
+                "candidate_outcome": ck.outcome if ck is not None else "",
+                "candidate_in_vendor_units": _plain(ck.stored) if ck is not None else "",
+                "candidate_gap_pct": _gap(ck),
                 "note": " ".join((note or "").split()),
             }
         )
@@ -364,43 +475,69 @@ def write_csv(report: Report, path: Path) -> None:
         w.writerows(csv_rows(report))
 
 
+def _outcomes(checks: Sequence[VendorCheck]) -> str:
+    by = Counter(k.outcome for k in checks)
+    return " · ".join(f"{o} {by[o]}" for o in OUTCOMES if by[o]) or "none"
+
+
+def _kinds(checks: Sequence[VendorCheck]) -> list[str]:
+    kinds = Counter(f"{k.outcome}: {k.kind}" for k in checks if k.outcome not in (AGREES, DIFFERS))
+    return [f"    {k} {n}" for k, n in sorted(kinds.items())]
+
+
+def _gap_lines(title: str, pairs: Sequence[tuple[Company, VendorCheck]]) -> list[str]:
+    differs = sorted(
+        ((c, k) for c, k in pairs if k.outcome == DIFFERS), key=lambda p: -abs(p[1].gap_pct or 0.0)
+    )
+    if not differs:
+        return []
+    lines = [
+        f"  largest gaps, {title} vs Massive.com (the vendor's units; neither is called right), "
+        f"{min(len(differs), _GAPS_SHOWN)} of {len(differs)}:"
+    ]
+    for c, k in differs[:_GAPS_SHOWN]:
+        assert k.gap_pct is not None
+        lines.append(
+            f"    {c.label:<8} {k.gap_pct:+9.2f}%  {title} {_n(k.stored)}  vendor {_n(k.vendor)}"
+        )
+    return lines
+
+
 def summary_lines(report: Report, *, threshold_pct: float) -> list[str]:
-    """The printed summary: how each company was read, the outcomes of those with a reading in hand, the largest
-    gaps. PURE."""
+    """The printed summary: how each company was read, how many of the steward's queue were read and remain, the
+    outcomes of those with a reading in hand (against the count shown, then against the waiting candidate), the
+    largest gaps of each. PURE."""
     cs = report.companies
     by_read = Counter(c.read for c in cs)
+    queue = [c for c in cs if c.in_queue]
+    read_today = [
+        c for c in queue if c.reading is not None and c.reading.get("read_on") == report.day
+    ]
+    unasked = sum(1 for c in queue if c.read == READ_SKIPPED)
     lines = [
-        f"{NAME}: {len(cs)} companies with a share count shown · market day {report.day.isoformat()}",
+        f"{NAME}: {len(cs)} companies covered · market day {report.day.isoformat()}",
+        f"  steward's queue: {len(queue)} companies · read {len(read_today)} · "
+        f"remain {len(queue) - len(read_today) - unasked} · no symbol to ask for {unasked}",
         "  read: " + " · ".join(f"{k} {by_read[k]}" for k in READS if by_read[k]),
     ]
-    judged = [c for c in cs if c.reading is not None and c.check is not None]
-    by_outcome = Counter(c.check.outcome for c in judged)  # type: ignore[union-attr]
+    shown = [(c, c.check) for c in cs if c.reading is not None and c.check is not None]
     lines.append(
-        f"  outcomes of the {len(judged)} with a reading (threshold {threshold_pct:g}%): "
-        + (" · ".join(f"{k} {by_outcome[k]}" for k in OUTCOMES if by_outcome[k]) or "none")
+        f"  count shown, outcomes of the {len(shown)} with a reading (threshold {threshold_pct:g}%): "
+        + _outcomes([k for _, k in shown])
     )
-    kinds = Counter(
-        f"{c.check.outcome}: {c.check.kind}"  # type: ignore[union-attr]
-        for c in judged
-        if c.check.outcome not in (AGREES, DIFFERS)  # type: ignore[union-attr]
+    lines += _kinds([k for _, k in shown])
+    cands = [
+        (c, c.candidate_check)
+        for c in cs
+        if c.reading is not None and c.candidate_check is not None
+    ]
+    lines.append(
+        f"  awaiting candidate, outcomes of the {len(cands)} with a reading: "
+        + _outcomes([k for _, k in cands])
     )
-    for k, n in sorted(kinds.items()):
-        lines.append(f"    {k} {n}")
-    differs = sorted(
-        (c for c in judged if c.check.outcome == DIFFERS),  # type: ignore[union-attr]
-        key=lambda c: -abs(c.check.gap_pct or 0.0),  # type: ignore[union-attr]
-    )
-    if differs:
-        lines.append(
-            f"  largest gaps (shown vs Massive.com, the vendor's units; neither is called right), "
-            f"{min(len(differs), _GAPS_SHOWN)} of {len(differs)}:"
-        )
-        for c in differs[:_GAPS_SHOWN]:
-            k = c.check
-            assert k is not None and k.gap_pct is not None
-            lines.append(
-                f"    {c.label:<8} {k.gap_pct:+9.2f}%  shown {_n(k.stored)}  vendor {_n(k.vendor)}"
-            )
+    lines += _kinds([k for _, k in cands])
+    lines += _gap_lines("shown", shown)
+    lines += _gap_lines("candidate", cands)
     skipped = [c for c in cs if c.read == READ_SKIPPED]
     if skipped:
         lines.append(f"  skipped (no symbol to ask for), {len(skipped)}:")
@@ -449,15 +586,26 @@ def main(argv: list[str] | None = None, *, out: TextIO | None = None) -> int:
     out = out or sys.stdout
     p = argparse.ArgumentParser(
         prog=f"python -m pipeline.{NAME}",
-        description="Read Massive.com's share count for every company with a share count shown and compare the "
-        "two (steward evidence only: it never changes a platform value). Dry run by default: the vendor is "
+        description="Read Massive.com's share count for every company with a share count shown or in the "
+        "steward's share-count queue, and compare it with the count shown and with the candidate awaiting the "
+        "steward (steward evidence only: it never changes a platform value). Dry run by default: the vendor is "
         "read and the CSV written, but no database row. The vendor allows about one request every 13 seconds, so "
-        "the full list (about 1,700 companies) takes about 6 hours; a run is resumable, and --limit or "
-        "--tickers bounds it. Refuses inside the nightly window.",
+        "the full list (about 1,700 companies) takes about 6 hours; the steward's queue is read FIRST, then the "
+        "rest by ticker, so a killed or --limit run has served the queue before anything else. A run is "
+        "resumable, and --flagged, --limit or --tickers bounds it. Refuses inside the nightly window.",
     )
     p.add_argument("--apply", action="store_true", help="store the readings (default: dry run)")
     p.add_argument(
-        "--limit", type=int, default=None, help="read at most N companies this run (by ticker)"
+        "--flagged",
+        action="store_true",
+        help="only the companies in the steward's share-count queue: a waiting candidate, an open flag or audit "
+        "finding, a count past the age limit (about 480 companies, about 1.7 hours)",
+    )
+    p.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="read at most N companies this run (the steward's queue first, then by ticker)",
     )
     p.add_argument(
         "--tickers", default=None, help="only these companies: master tickers, comma-separated"
@@ -495,14 +643,15 @@ def main(argv: list[str] | None = None, *, out: TextIO | None = None) -> int:
     conn = connect()
     try:
         conn.read_only = not args.apply  # a dry run PHYSICALLY cannot write
-        companies = covered(conn, day)
+        companies = covered(conn, day, flagged=args.flagged)
         conn.rollback()  # the reads are done: no transaction is held across the vendor reads
         if want is not None:
             known = {c.ticker for c in companies}
             unknown = [t for t in want if t not in known]
             if unknown:
                 print(
-                    f"{NAME}: REFUSED: no company with a share count shown has the ticker "
+                    f"{NAME}: REFUSED: no covered company"
+                    f"{' in the steward queue' if args.flagged else ''} has the ticker "
                     f"{', '.join(unknown)} (an exact master ticker; nothing was read)",
                     file=out,
                 )

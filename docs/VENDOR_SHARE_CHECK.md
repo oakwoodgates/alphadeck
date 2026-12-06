@@ -1,7 +1,7 @@
 # Vendor share check
 
 A second source for a company's share count: Massive.com's count, read by hand and stored as a reading beside the
-count the platform shows. It is steward evidence. It never writes, changes or approves a platform value, and
+count the platform shows and the candidate awaiting the steward. It is steward evidence. It never writes, changes or approves a platform value, and
 nothing on the call path, in replay or in editions reads it. The operator runs the sweep; no user, route, screen,
 schedule or agent tool reaches a reading. Read this before you change the reader's share count, the reading
 table, the comparison or the sweep. The values it checks: [PLATFORM_VALUES](PLATFORM_VALUES.md).
@@ -12,7 +12,7 @@ table, the comparison or the sweep. The values it checks: [PLATFORM_VALUES](PLAT
 |---|---|
 | The vendor read (`share_overview`) | `ingest/massive_reference.py` |
 | The reading table and its store | migration 0230; `repositories/vendor_share_repo.py` |
-| The comparison (`compare`), pure | `platform_values/vendor_check.py` |
+| The comparison (`compare_row`, `compare`, `candidate_row`), pure | `platform_values/vendor_check.py` |
 | The sweep | `pipeline/vendor_share_check.py` |
 
 ## How it works
@@ -27,9 +27,14 @@ kept: it counts one share class only. The vendor states no as-of date, so a read
 share read fetches it again (or reports a cache miss when live pulls are off); it never answers "no count" from
 such a file. The four-field read answers from either file as before.
 
-**The comparison** takes the company's state from `platform_values.state.read_states`, its listed splits, its
-latest reading, today's market day and the threshold. No database, network or clock inside. The count compared is
-the one the meters show; a candidate is never compared.
+**The comparison** is `compare_row`: one share-count row, the company's listed splits, its latest reading, today's
+market day and the threshold. No database, network or clock inside. `compare` is `compare_row` over the count the
+meters show (`DerivedState.meter_value`, from `platform_values.state.read_states`).
+
+**A candidate goes through `candidate_row`.** A candidate names the count's date `event_date` where a fact names it
+`valid_from`; the other keys the two cap rules read (`domain.ads.SHARE_KEYS`) carry the same names. The adapter
+maps exactly those keys, so a candidate and a fact with the same count get the same answer. A candidate with no
+count is `not_comparable`.
 
 **One units rule, the market cap's.** The vendor reports an ADS ticker in ADS units, on today's share basis. The
 count shown is the filing's ordinary count on its own date's basis, so it is divided by `domain.ads.ads_divisor`
@@ -40,14 +45,26 @@ a cap is. No other conversion exists. The gap is the count shown minus the vendo
 |---|---|
 | `agrees` | the gap is at or under the threshold |
 | `differs` | the gap is over it; the answer carries both counts in the vendor's units and the signed gap |
-| `not_comparable` | the platform shows no count, or a cap rule withholds (an unread ADS ratio, an unsettled share basis) |
+| `not_comparable` | there is no count to compare, or a cap rule withholds (an unread ADS ratio, an unsettled share basis) |
 | `no_reading` | no reading is stored, the vendor does not list the symbol, or it states no count |
 
 `differs` never says which side is right: the vendor follows the same filings and can be the stale one.
 `not_comparable` is never read as agreement, and `no_reading` never as zero.
 
-**The sweep** covers every company whose share count the meters show, through one batched `read_states`. It asks
-for the company's own vendor price symbol, else its ticker, written as Massive.com writes it
+**The sweep** covers every company whose share count the meters show, and every company in the steward's
+share-count queue whether or not a count shows, through one batched `read_states`. Each company gets two
+comparisons: against the count shown, and against its waiting candidate when it has one with a count.
+
+**The queue is the steward's own.** `steward_queue` reuses the three batched reads the Admin queue route unions
+([ADMIN_FACTS](ADMIN_FACTS.md)), kept to the share count: a candidate that still waits
+(`platform_values.state.awaiting`), an open user flag or audit finding (`platform_values.flags.open_by_company`)
+and a count shown past the age limit (`platform_values.state.aged_share_counts`). A company queued for its cash
+only is not in it. `tests/pipeline/test_vendor_share_check.py` pins it against the route's own rows.
+
+**The queue is read first,** by ticker, then everyone else by ticker, so a killed or limited run has served the
+queue before anything else. `--flagged` reads the queue only.
+
+The sweep asks for the company's own vendor price symbol, else its ticker, written as Massive.com writes it
 (`massive_bars.massive_symbol`, the price feed's resolution). Nothing is searched (invariant 11); a company with no
 symbol the reader can ask for is listed as skipped with the reason. One failed read stops the run with what it
 read, so the vendor is never hammered. The share counts are read once, at the start of a run.
@@ -65,8 +82,10 @@ read, so the vendor is never hammered. The share counts are read once, at the st
 - **The nightly window.** The sweep refuses to start inside it and stops on entering it. The vendor's request
   budget is held per process, so a sweep beside the nightly would double the request rate.
 - **Exit codes:** 0 done; 1 a vendor read failed; 2 a refused argument; 75 the nightly window.
-- **The CSV** has one line per covered company. Its `read` column says whether the line's reading came from this
-  run, from a reading already stored that day, or was not read, and why.
+- **The CSV** has one line per covered company: whether and why it is in the steward's queue, and an outcome and
+  signed gap for each of the two comparisons (the candidate's are blank when no candidate with a count waits). Its
+  `read` column says whether the line's reading came from this run, from a reading already stored that day, or was
+  not read, and why.
 - **The cache file** keeps the count under the vendor's own field name; it never holds the vendor body or the key.
 
 Guards: `tests/platform_values/test_vendor_check.py`, `tests/pipeline/test_vendor_share_check.py`,
@@ -96,7 +115,9 @@ No route serves a reading.
 - A company with several share classes may show a count for one class while the vendor's count covers all.
 - A sweep beside an Admin "Run daily now" pass outside the window shares the vendor's per-minute limit; a refused
   request waits a minute and retries.
-- A count that changes during a long run is compared as it was read at the start.
+- A count, a candidate or a queue that changes during a long run is compared as it was read at the start.
+- A candidate is compared with its own filing acceptance. Approving it can store the count without one, which
+  can change how its share basis is read afterwards.
 
 ## Related
 

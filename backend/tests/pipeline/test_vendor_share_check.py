@@ -415,3 +415,227 @@ def test_help_states_the_six_hours(capsys):
     assert stop.value.code == 0
     text = " ".join(capsys.readouterr().out.split())
     assert "about 6 hours" in text and "Dry run by default" in text
+
+
+# --- the steward's queue: covered whether or not a count shows, and read first ------------------------------------
+
+
+def _user(db, role: str = "user") -> uuid.UUID:
+    from tests.workspaces import new_workspace
+
+    uid = uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO app_user (id, email, display_name, password_hash, role, workspace_id) "
+            "VALUES (%s, %s, 'u', 'x', %s, %s)",
+            (uid, f"{uid.hex}@example.test", role, new_workspace(db, "vendor-share-queue")),
+        )
+    return uid
+
+
+def _candidate(db, sid: uuid.UUID, shares: int, counted: date, **cols) -> uuid.UUID:
+    from repositories import platform_value_repo
+
+    return platform_value_repo.append_candidate(
+        db,
+        security_id=sid,
+        fact_type="shares_outstanding",
+        outcome="flag",
+        flags=["dual-class"],
+        source="cover",
+        source_ref=f"https://www.sec.gov/Archives/edgar/data/7/{sid}-cand.htm",
+        event_date=counted,
+        shares=shares,
+        located_passages=[],
+        **cols,
+    )
+
+
+@pytest.fixture
+def queue_world(db, world):
+    """``world`` plus the steward's share-count queue. Tickers sort AFTER the world's, so "the queue first" is not
+    an accident of the alphabet.
+
+    - ``ZQCAND``: no count shown, a share-count candidate awaiting the steward. The candidate is OVID's measured
+      vendor count (the pilot found the vendor equal to OVID's newer candidate): it agrees.
+    - ``ZQPEND``: a count shown (PCG's, which differs) and a NEWER candidate pending beside it, equal to the
+      vendor's count: the shown count differs, the candidate agrees.
+    - ``ZQFLAG``: a count shown (NKE's, which agrees) with an open flag from a user on the share count.
+    - ``ZQAUD``: a count shown with an open audit finding on it.
+    - ``ZQOLD``: a count shown dated past the age limit.
+    - ``ZQNOSY``: awaiting, with a ticker the reader cannot ask for.
+    - ``ZZCASH``: a count shown and an open user flag on its CASH only: not in the share-count queue.
+    """
+    from platform_values import flags
+
+    ids, vendor, path, today = world
+    counted = today - timedelta(days=60)
+    for t in ("ZQCAND", "ZQPEND", "ZQFLAG", "ZQAUD", "ZQOLD", "ZQ NOSY", "ZZCASH"):
+        ids[t] = _company(db, t)
+    _candidate(db, ids["ZQCAND"], 188_731_914, counted)
+    _shares(db, ids["ZQPEND"], 2_680_110_496, counted)
+    _candidate(db, ids["ZQPEND"], 2_202_429_703, counted + timedelta(days=30))
+    _shares(db, ids["ZQFLAG"], 1_485_308_829, counted)
+    _shares(db, ids["ZQAUD"], 1_485_308_829, counted)
+    _shares(db, ids["ZQOLD"], 1_485_308_829, today - timedelta(days=700))
+    _candidate(db, ids["ZQ NOSY"], 5_000_000, counted)
+    _shares(db, ids["ZZCASH"], 1_485_308_829, counted)
+    user, steward = _user(db), _user(db, "super_admin")
+    for ticker, value_type in (("ZQFLAG", "shares_outstanding"), ("ZZCASH", "cash_burn")):
+        flags.raise_flag(
+            db,
+            user_id=user,
+            security_id=ids[ticker],
+            value_type=value_type,
+            note=None,
+            charge=lambda: True,
+        )
+    flags.raise_audit_finding(
+        db,
+        steward_user_id=steward,
+        security_id=ids["ZQAUD"],
+        value_type="shares_outstanding",
+        note="Audit: [key ab] a test finding",
+    )
+    db.commit()
+    vendor.answers.update(
+        {
+            "ZQCAND": _answer("ZQCAND", measured="OVID"),
+            "ZQPEND": _answer("ZQPEND", measured="PCG"),
+            "ZQFLAG": _answer("ZQFLAG", measured="NKE"),
+            "ZQAUD": _answer("ZQAUD", measured="NKE"),
+            "ZQOLD": _answer("ZQOLD", measured="NKE"),
+            "ZZCASH": _answer("ZZCASH", measured="NKE"),
+        }
+    )
+    return ids, vendor, path, today
+
+
+QUEUE = ["ZQAUD", "ZQCAND", "ZQFLAG", "ZQOLD", "ZQPEND"]  # the askable queue companies, by ticker
+REST = ["ATEYY", "FMS", "NKE", "PCG", "ZZCASH", "ZZUR"]
+
+
+def test_the_queue_is_covered_with_or_without_a_count_and_read_before_everyone_else(
+    db, queue_world
+):
+    ids, vendor, path, today = queue_world
+    before = _counts(db)
+    code, out = _main(path)
+    assert code == 0 and _counts(db) == before  # a dry run: nothing stored
+    assert vendor.symbols == QUEUE + REST  # the queue first, then the rest by ticker
+    rows = _csv(path)
+    assert set(rows) == {"ZQ NOSY", *QUEUE, *REST}
+    assert {t: r["queue_reasons"] for t, r in rows.items() if r["in_queue"] == "true"} == {
+        "ZQ NOSY": "candidate",
+        "ZQAUD": "audit_finding",
+        "ZQCAND": "candidate",
+        "ZQFLAG": "user_flag",
+        "ZQOLD": "past_age_limit",
+        "ZQPEND": "candidate",
+    }
+    assert all(rows[t]["in_queue"] == "false" and rows[t]["queue_reasons"] == "" for t in REST)
+    # no count shown: the company is still read; the shown comparison says so, the candidate is compared
+    cand = rows["ZQCAND"]
+    assert (cand["read"], cand["stored_shares"], cand["value_state"]) == (
+        "this_run",
+        "",
+        "awaiting_steward",
+    )
+    assert (cand["outcome"], cand["gap_pct"]) == ("not_comparable", "")
+    assert (cand["vendor_shares"], cand["candidate_shares"]) == ("188731914", "188731914")
+    assert (cand["candidate_outcome"], float(cand["candidate_gap_pct"])) == ("agrees", 0.0)
+    assert cand["candidate_as_of"] == (today - timedelta(days=60)).isoformat()
+    # a count shown AND a newer candidate: two comparisons, each with its own outcome and gap
+    pend = rows["ZQPEND"]
+    assert (pend["outcome"], pend["candidate_outcome"]) == ("differs", "agrees")
+    assert float(pend["gap_pct"]) == pytest.approx(21.69, abs=0.01)
+    assert (pend["candidate_in_vendor_units"], float(pend["candidate_gap_pct"])) == (
+        "2202429703",
+        0.0,
+    )
+    # no candidate: the candidate comparison is blank, never an outcome
+    for t in ("ZQFLAG", "ZQAUD", "ZQOLD", "PCG", "ZZCASH"):
+        assert (rows[t]["candidate_outcome"], rows[t]["candidate_gap_pct"]) == ("", ""), t
+        assert rows[t]["candidate_shares"] == ""
+    assert (
+        rows["ZQ NOSY"]["read"] == "skipped"
+        and rows["ZQ NOSY"]["candidate_outcome"] == "no_reading"
+    )
+    assert "steward's queue: 6 companies · read 5 · remain 0 · no symbol to ask for 1" in out
+    assert "awaiting candidate, outcomes of the 2 with a reading: agrees 2" in out
+    assert (
+        "count shown, outcomes of the 11 with a reading (threshold 1%): "
+        "agrees 6 · differs 2 · not_comparable 2 · no_reading 1"
+    ) in out
+    assert "not_comparable: no_stored_count 1" in out
+
+
+def test_flagged_reads_only_the_queue_and_a_rerun_adds_no_row(db, queue_world):
+    ids, vendor, path, today = queue_world
+    code, out = _main(path, "--flagged", "--apply")
+    assert code == 0 and vendor.symbols == QUEUE
+    assert set(_csv(path)) == {"ZQ NOSY", *QUEUE}  # nobody outside the queue is even listed
+    assert _counts(db) == (5, 10) and "stored: 5 reading(s) written" in out
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT weighted_shares FROM vendor_share_reading WHERE security_id = %s",
+            (ids["ZQCAND"],),
+        )
+        assert [r["weighted_shares"] for r in cur.fetchall()] == [
+            188_731_914
+        ]  # no count shown, read
+    db.rollback()
+    code, out = _main(path, "--flagged", "--apply")
+    assert code == 0 and vendor.symbols == QUEUE  # resumed: no second vendor read
+    assert _counts(db) == (5, 10)  # COUNTED: the re-run added no row; no share count changed
+    assert "steward's queue: 6 companies · read 5 · remain 0" in out
+    rows = _csv(path)
+    assert all(rows[t]["read"] == "stored_today" for t in QUEUE)
+    assert rows["ZQCAND"]["candidate_outcome"] == "agrees"  # compared from the stored reading
+
+
+def test_a_limited_run_serves_the_queue_first_and_the_summary_says_what_remains(db, queue_world):
+    ids, vendor, path, today = queue_world
+    code, out = _main(path, "--apply", "--limit", "3")
+    assert code == 0 and vendor.symbols == QUEUE[:3]
+    assert "steward's queue: 6 companies · read 3 · remain 2 · no symbol to ask for 1" in out
+    code, out = _main(path, "--apply", "--limit", "3")
+    assert vendor.symbols == QUEUE + REST[:1]  # the queue is finished before anyone else is read
+    assert "steward's queue: 6 companies · read 5 · remain 0" in out
+    assert _counts(db) == (6, 10)
+
+
+def test_flagged_with_tickers_refuses_a_company_outside_the_queue(db, queue_world):
+    ids, vendor, path, today = queue_world
+    code, out = _main(path, "--flagged", "--tickers", "PCG")
+    assert code == vsc.EXIT_REFUSED and "in the steward queue" in out and vendor.asked == []
+    code, _ = _main(path, "--flagged", "--tickers", "ZQCAND")
+    assert code == 0 and vendor.symbols == ["ZQCAND"]
+    # without --flagged, a queue company with no count shown is a known ticker too
+    code, _ = _main(path, "--tickers", "ZQCAND,PCG")
+    assert code == 0 and vendor.symbols == ["ZQCAND", "ZQCAND", "PCG"]
+
+
+def test_the_queue_is_the_stewards_own_reads(db, queue_world):
+    """``steward_queue`` against the route's own union (``admin_platform_values._queue_rows``): every company the
+    route lists with a share-count reason is in the sweep's queue, and nobody else."""
+    from app.routers import admin_platform_values as route
+
+    ids, vendor, path, today = queue_world
+    mine = vsc.steward_queue(db, today)
+    theirs = {
+        r.security_id
+        for r in route._queue_rows(db)
+        if r.shares is not None
+        or r.aged is not None
+        or (r.open_flags is not None and r.open_flags.shares > 0)
+        or (r.open_findings is not None and r.open_findings.shares > 0)
+    }
+    db.rollback()
+    assert set(mine) == theirs == {ids[t] for t in ("ZQ NOSY", *QUEUE)}
+    assert ids["ZZCASH"] in {
+        r.security_id for r in route._queue_rows(db)
+    }  # the cash flag: not ours
+    db.rollback()
+    assert mine[ids["ZQCAND"]].candidate["shares"] == 188_731_914
+    assert mine[ids["ZQFLAG"]].candidate is None
