@@ -424,6 +424,10 @@ def test_a_deposits_row_above_cash_is_added_under_each_heading_spelling(head):
         # no heading: "Other current assets" and "Total current assets" lines are never headings
         {"head": "Other current assets 10 9 "},
         {"head": "Non-current assets "},
+        # review of round 4: "Non" joined by an en dash, an em dash or a non-breaking hyphen is still non-current
+        {"head": "Non–current assets "},
+        {"head": "NON—CURRENT ASSETS: "},
+        {"head": "Non‑current assets "},
         # a total line or a non-current heading between the heading and the cash row
         {"head": "Current assets ", "between": "Total receivables 900 800 "},
         {"head": "Current assets ", "mid": "Total trade and other receivables 900 800 "},

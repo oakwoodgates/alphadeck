@@ -433,11 +433,13 @@ _DEPOSIT_BOUNDARY_RE = re.compile(
 
 
 # a "Current assets" heading ("Current assets", "Current assets:", "CURRENT ASSETS"), opening its block: it starts a
-# line (after a figure, a bracket or dash, or an "Assets" heading), and is not a line with figures of its own ("Current
+# line (after a figure, a bracket or punctuation, or an "Assets" heading; never after a dash), and is not a line with figures of its own ("Current
 # assets 6,857", a total), "Current assets, total" or "Current assets held for sale"; "Non-current assets", "Total
 # current assets" and "Other current assets" are never headings (a word or a hyphen right before "current")
 _CURRENT_ASSETS_HEADING_RE = re.compile(r"\bcurrent\s+assets\b", re.IGNORECASE)
-_HEADING_BEFORE_RE = re.compile(r"(?:^|[\d)\]%—–:.]|\bassets)\s*$", re.IGNORECASE)
+# never a dash of any kind before "current": "Non–current assets" (en dash), "NON—CURRENT ASSETS" (em dash) and the
+# non-breaking hyphen are non-current headings, so a heading that follows a dash cell is not recognized (quoted)
+_HEADING_BEFORE_RE = re.compile(r"(?:^|[\d)\]%:.]|\bassets)\s*$", re.IGNORECASE)
 _HEADING_AFTER_VETO_RE = re.compile(
     r"\s*,\s*total\b|\s+(?:classified\s+as\s+)?held\s+for\s+sale\b|[\s:]*[-–—(\d$€£¥₹]",
     re.IGNORECASE,
