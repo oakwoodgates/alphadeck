@@ -267,3 +267,23 @@ def test_a_dash_in_the_report_year_operating_cell_reads_no_state(ocf):
     assert f.quarterly_burn_usd is None and f.cash_usd == 4_000
     assert "BURNING" not in f.note and "CASH-GENERATIVE" not in f.note
     assert "is a dash" in f.note
+
+
+@pytest.mark.parametrize("label", ["Fixed-term deposits", "Term deposits"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Property, plant and equipment, net 700 600 ",
+        "Right-of-use assets 700 600 ",
+        "Intangible assets 700 600 ",
+        "Goodwill 700 600 ",
+        "Deferred tax assets 700 600 ",
+    ],
+)
+def test_a_deposits_row_after_a_non_current_line_is_quoted_never_added(label, line):
+    """CONTRACT (direct inputs, stated; the review's nit): with no section heading, a deposits row printed after a
+    non-current line (PP&E) was added to cash. Whether it is current cannot be told, so it is quoted under
+    ``investments-unconfirmed``, never added."""
+    f = _run(_BS.format(before="", after=f"{line}{label} 500 400 "))
+    assert f.cash_usd == 4_000, (label, line)
+    assert "investments-unconfirmed" in f.flags and label in f.note

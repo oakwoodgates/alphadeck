@@ -985,3 +985,18 @@ def test_held_shares_stop_a_companyfacts_agreement(cover_value):
     # a contradicting row still disagrees
     off = cs.CompanyfactsRow(row.concept, 120_000_000, row.accession)
     assert cs.by_companyfacts(blind, off).outcome == "disagree"
+
+
+def test_a_disagreeing_companyfacts_row_keeps_the_held_evidence():
+    """CONTRACT (direct inputs, stated; the review's nit): a companyfacts row that contradicts the cover dropped the
+    held counts the document tags, so the steward saw the disagreement without them. They stay quoted.
+    """
+    blind = cs.cross_check(_ONE, _counts({}, held=(("", 5_000_000),)))
+    row = cs.CompanyfactsRow(
+        "us-gaap:CommonStockSharesOutstanding", 120_000_000, "0000000000-26-000001"
+    )
+    checked = cs.by_companyfacts(blind, row)
+    verdict = cs.decide(checked, ())
+    assert checked.outcome == "disagree" and verdict.offer is None
+    assert "5,000,000" in verdict.note
+    assert any("5,000,000" in p.excerpt for p in verdict.passages)
