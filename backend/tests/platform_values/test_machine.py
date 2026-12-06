@@ -10,7 +10,7 @@ DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable). No ne
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -1028,6 +1028,7 @@ def test_a_candidate_carries_the_0229_basis_and_read_day_and_a_repeat_writes_not
     again writes no second candidate (the TABLE's rows, not the read), and a changed basis is a new candidate.
     """
     sid = _company(db, "BAS1")
+    _list_split(db, sid, date(2026, 5, 4))  # the split the basis names, listed on the same day
     fact = _shares(
         tier=Tier.FLAG,
         flags=["annual-cover"],
@@ -1054,10 +1055,157 @@ def test_a_candidate_carries_the_0229_basis_and_read_day_and_a_repeat_writes_not
 
 def test_an_applied_value_carries_the_0229_fields(db):
     sid = _company(db, "BAS2")
+    _list_split(db, sid, date(2026, 7, 6))
     fact = _shares(count_basis_date=date(2026, 7, 6))
     _record(db, sid, ExtractionResult(facts=[fact]))
     (row,) = _facts(db, "fact_shares_outstanding", sid)
     assert row["count_basis_date"] == date(2026, 7, 6) and row["ads_ratio_read_on"] is None
+
+
+# --- the basis against the split list (``platform_values.basis``): the listed first session, never the legal date --
+#
+# Real shapes, modeled with test counts and test factors (the rules read only the dates): a filing that says the split
+# "effected on August 17, 2026" (a Monday) with the split listed 2026-08-20 (a Thursday); a Friday legal date
+# 2026-09-11 listed Monday 2026-09-14.
+
+
+def _list_split(
+    db, sid: UUID, day: date, old: int = 10, new: int = 1, status: str = "confirmed"
+) -> None:
+    from repositories import split_repo
+
+    split_repo.append_version(
+        db,
+        tenant_id=DATA_TENANT_ID,
+        security_id=sid,
+        key_date=day,
+        values={
+            "effective_date": day,
+            "ratio_from": old,
+            "ratio_to": new,
+            "status": status,
+            "confirmed_via": "auto:sec+polygon" if status == "confirmed" else None,
+            "value_source": "sec",
+            "valid_from": day,
+        },
+        action=split_repo.ACTION_DETECT,
+        author=split_repo.AUTHOR_DETECT,
+    )
+    db.commit()
+
+
+def _annual_post_split(named: date, **kw):
+    """An annual cover count the annual rule applies (statements-agree), stated post-split as of ``named``."""
+    d = kw.pop("d", D2)
+    return ExtractedFact(
+        fact_type="shares_outstanding",
+        tier=Tier.FLAG,
+        source="annual-cover",
+        source_ref=Q2_REF,
+        event_date=d,
+        value=30_000_000.0,
+        note="Annual cover count.",
+        flags=["annual-cover", "statements-agree"],
+        count_basis_date=named,
+        **kw,
+    )
+
+
+def test_a_basis_on_the_legal_date_is_stored_as_the_listed_first_session(db):
+    """The reader read 2026-08-17 (the legal date); the list carries 2026-08-20. Stored as is, ``count_scale`` would
+    apply the 1-for-10 again (the cap ten times too low). The listed date is stored, and the note says so.
+    """
+    from domain import ads
+    from platform_values.basis import live_splits
+
+    sid = _company(db, "BAS3")
+    _list_split(db, sid, date(2026, 8, 20))
+    today = date(2026, 11, 27)
+    out = _record(
+        db,
+        sid,
+        ExtractionResult(facts=[_annual_post_split(date(2026, 8, 17))]),
+        today=today,
+    )["shares_outstanding"]
+    assert out.applied
+    (row,) = _facts(db, "fact_shares_outstanding", sid)
+    assert row["count_basis_date"] == date(2026, 8, 20)
+    assert "2026-08-17" in row["note"] and "stored as 2026-08-20" in row["note"]
+    splits = live_splits(db, sid)
+    db.rollback()
+    assert ads.count_scale(row, splits, today).k == 1  # the split is in the count, applied once
+
+
+def test_a_friday_legal_date_moves_to_the_monday_session_on_a_candidate_too(db):
+    sid = _company(db, "BAS4")
+    _list_split(db, sid, date(2026, 9, 14))
+    fact = _annual_post_split(date(2026, 9, 11), ads_ratio=20, ads_ratio_status="known")
+    fact = fact.model_copy(update={"flags": ["annual-cover"]})  # not statements-agree: a candidate
+    _record(db, sid, ExtractionResult(facts=[fact]), today=date(2026, 11, 27))
+    (cand,) = _candidates(db, sid, "shares_outstanding")
+    assert cand["count_basis_date"] == date(2026, 9, 14)
+
+
+def test_a_named_date_no_listed_split_is_near_stores_no_basis_and_waits(db):
+    """The reader's date (an approval date weeks before the split, say) matches no live split within five sessions:
+    no basis is stored, and the count is a flagged candidate, never applied."""
+    sid = _company(db, "BAS5")
+    _list_split(db, sid, date(2026, 9, 14))
+    before = _counts(db, sid)
+    out = _record(
+        db,
+        sid,
+        ExtractionResult(facts=[_annual_post_split(date(2026, 8, 3))]),
+        today=date(2026, 11, 27),
+    )["shares_outstanding"]
+    assert (out.applied, out.reason) == (False, "flagged")
+    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
+    (cand,) = _candidates(db, sid, "shares_outstanding")
+    assert cand["count_basis_date"] is None and "count-basis-unread" in cand["flags"]
+
+
+def test_a_basis_the_list_carries_on_the_same_day_is_stored_as_read(db):
+    """SMX's shape: "(post-4.8828125:1 reverse stock split effective February 17, 2026)", listed 2026-02-17."""
+    sid = _company(db, "BAS6")
+    _list_split(db, sid, date(2026, 2, 17))
+    out = _record(
+        db,
+        sid,
+        ExtractionResult(facts=[_annual_post_split(date(2026, 2, 17), d=date(2025, 12, 31))]),
+        today=date(2026, 4, 30),
+    )["shares_outstanding"]
+    assert out.applied
+    (row,) = _facts(db, "fact_shares_outstanding", sid)
+    assert row["count_basis_date"] == date(2026, 2, 17)
+
+
+@pytest.mark.parametrize("status", ["confirmed", "needs_review"])
+def test_a_count_with_no_filing_and_no_basis_before_a_live_split_is_not_applied(db, status):
+    """No filing on file dates the count (no cache), it carries no basis, and a live split (in force, or in review:
+    once confirmed it would be applied) falls after its date: ``count_scale`` would put the split on it unwithheld.
+    A flagged candidate (``count-basis-open``), never a fact."""
+    sid = _company(db, "BAS7")
+    _list_split(db, sid, date(2026, 8, 20), status=status)
+    before = _counts(db, sid)
+    out = _record(db, sid, ExtractionResult(facts=[_shares()]), today=date(2026, 11, 27))[
+        "shares_outstanding"
+    ]
+    assert (out.applied, out.reason) == (False, "flagged")
+    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
+    (cand,) = _candidates(db, sid, "shares_outstanding")
+    assert "count-basis-open" in cand["flags"] and "2026-08-20" in cand["note"]
+
+
+def test_a_count_dated_after_the_split_or_with_no_split_is_applied_as_before(db):
+    sid = _company(db, "BAS8")
+    _list_split(db, sid, date(2026, 5, 4))  # before the count's date (2026-06-30)
+    assert _record(db, sid, ExtractionResult(facts=[_shares()]), today=date(2026, 11, 27))[
+        "shares_outstanding"
+    ].applied
+    other = _company(db, "BAS9")
+    assert _record(db, other, ExtractionResult(facts=[_shares()]), today=date(2026, 11, 27))[
+        "shares_outstanding"
+    ].applied
 
 
 # --- S40: a 40-F's own printed cover dates the applied count -----------------------------------------------------
@@ -1096,3 +1244,168 @@ def test_an_applied_40f_count_stores_its_filing_and_listed_acceptance(db, tmp_pa
         c.accession,
         c.accepted_at,
     )
+
+
+def test_a_count_already_on_file_raises_no_new_basis_candidate(db):
+    """Round 2: the basis hold runs only where the count would be written. A count applied before a split was listed,
+    read again after it (no filing on file dates it, no basis): it is already on file, so nothing new is raised.
+    """
+    sid = _company(db, "BASA")
+    assert _record(db, sid, ExtractionResult(facts=[_shares()]), today=date(2026, 11, 27))[
+        "shares_outstanding"
+    ].applied
+    _list_split(db, sid, date(2026, 8, 20))
+    before = _counts(db, sid)
+    out = _record(db, sid, ExtractionResult(facts=[_shares()]), today=date(2026, 11, 27))[
+        "shares_outstanding"
+    ]
+    assert (out.applied, out.reason) == (False, "already_on_file")
+    assert _counts(db, sid) == before
+
+
+def test_a_basis_on_an_announced_split_after_today_is_never_stored(db):
+    """Round 2: the listed first session is after today (an announced split): a basis never lies after today, so none
+    is stored and the count waits for the steward."""
+    sid = _company(db, "BASB")
+    _list_split(db, sid, date(2026, 12, 1), status="announced")
+    out = _record(
+        db,
+        sid,
+        ExtractionResult(facts=[_annual_post_split(date(2026, 11, 25))]),
+        today=date(2026, 11, 27),
+    )["shares_outstanding"]
+    assert (out.applied, out.reason) == (False, "flagged")
+    (cand,) = _candidates(db, sid, "shares_outstanding")
+    assert cand["count_basis_date"] is None and "count-basis-unread" in cand["flags"]
+    assert "after today" in cand["note"]
+
+
+# --- round 3: after the announced split takes effect, the machine revisits the count ------------------------------
+
+ANNOUNCED, NAMED = date(2026, 12, 1), date(2026, 11, 25)
+BEFORE, AFTER = date(2026, 11, 27), date(2026, 12, 3)
+
+
+def _versions(db, sid: UUID) -> list[dict]:
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT shares, valid_from, count_basis_date, filing_accepted, ratified_by FROM fact_shares_outstanding "
+            "WHERE security_id = %s ORDER BY recorded_at",
+            (sid,),
+        )
+        rows = list(cur.fetchall())
+    db.rollback()
+    return rows
+
+
+def test_a_held_count_is_written_with_the_listed_basis_once_its_split_is_in_force(db):
+    """Held while the split is ahead (no fact); once its first session has passed, the same reading settles to the
+    listed date and is applied."""
+    sid = _company(db, "BASC")
+    _list_split(db, sid, ANNOUNCED, status="announced")
+    result = ExtractionResult(facts=[_annual_post_split(NAMED)])
+    first = _record(db, sid, result, today=BEFORE)["shares_outstanding"]
+    assert (first.applied, first.reason) == (False, "flagged")
+    assert _versions(db, sid) == []
+    second = _record(db, sid, result, today=AFTER)["shares_outstanding"]
+    assert (second.applied, second.reason) == (True, "applied")
+    (row,) = _versions(db, sid)
+    assert row["count_basis_date"] == ANNOUNCED
+
+
+def _stored_no_basis(db, sid: UUID, by: str) -> None:
+    """The filing's count on file with no basis, as a write before round 3 left it (a direct-input contract: the
+    same filing, count and date)."""
+    ingest_shares_outstanding(
+        db,
+        sid,
+        shares=30_000_000.0,
+        source="annual-cover",
+        source_ref=Q2_REF,
+        event_date=D2,
+        ratified_by=by,
+        tenant_id=DATA_TENANT_ID,
+        filing_accession="0000000007-26-000002",
+        filing_accepted=datetime(2026, 11, 25, 15, 0, tzinfo=timezone.utc),
+    )
+    db.commit()
+
+
+@pytest.mark.parametrize(
+    "by",
+    ["auto", "steward@example.test", "operator"],
+    ids=["machine", "steward-approved", "carried"],
+)
+def test_a_count_on_file_with_no_basis_is_never_written_again_but_flagged_once(db, by):
+    """The operator's rule: the machine re-saves nothing; a person fixes it. Whoever wrote the stored no-basis count,
+    the fact table is unchanged and one flagged candidate (``count-basis-open``) asks for the steward's Fix; a re-run
+    writes nothing."""
+    sid = _company(db, "BASF")
+    _list_split(db, sid, ANNOUNCED, status="announced")
+    _stored_no_basis(db, sid, by)
+    before = _counts(db, sid)
+    result = ExtractionResult(facts=[_annual_post_split(NAMED)])
+    out = _record(db, sid, result, today=AFTER)["shares_outstanding"]
+    assert (out.applied, out.reason, out.written) == (False, "flagged", True)
+    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
+    (cand,) = _candidates(db, sid, "shares_outstanding")
+    assert "count-basis-open" in cand["flags"]
+    assert "no share basis" in cand["note"] and "Fix" in cand["note"]
+    again = _record(db, sid, result, today=AFTER)["shares_outstanding"]
+    assert (again.reason, again.written) == ("flagged", False)
+    assert len(_candidates(db, sid, "shares_outstanding")) == 1
+    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
+
+
+def test_a_stewards_value_of_the_same_date_from_another_filing_stays_shown(db):
+    """The review's case: the machine's own no-basis count of this filing, and a steward's value of the same date
+    from ANOTHER filing, shown. The machine runs after the split: nothing is written, so the steward's value is
+    still the one shown."""
+    sid = _company(db, "BASG")
+    _list_split(db, sid, ANNOUNCED, status="announced")
+    _stored_no_basis(db, sid, "auto")
+    shown = ingest_shares_outstanding(
+        db,
+        sid,
+        shares=3_000_000.0,
+        source="ratified",
+        source_ref="https://www.sec.gov/Archives/edgar/data/7/0009-other.htm",
+        event_date=D2,
+        ratified_by="steward@example.test",
+        tenant_id=DATA_TENANT_ID,
+        count_basis_date=ANNOUNCED,
+    )
+    db.commit()
+    assert state.read_state(db, sid, "shares_outstanding", asof=AFTER).value["id"] == shown
+    db.rollback()
+    before = _counts(db, sid)
+    _record(db, sid, ExtractionResult(facts=[_annual_post_split(NAMED)]), today=AFTER)
+    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
+    assert state.read_state(db, sid, "shares_outstanding", asof=AFTER).value["id"] == shown
+    db.rollback()
+
+
+def test_a_stored_basis_is_never_restated_by_the_machine(db):
+    """A basis on file is a statement (here the steward's "pre-split"): the machine never overrides it."""
+    sid = _company(db, "BASE")
+    _list_split(db, sid, ANNOUNCED, status="announced")
+    ingest_shares_outstanding(
+        db,
+        sid,
+        shares=30_000_000.0,
+        source="annual-cover",
+        source_ref=Q2_REF,
+        event_date=D2,
+        ratified_by="steward@example.test",
+        tenant_id=DATA_TENANT_ID,
+        count_basis_date=D2,
+    )
+    db.commit()
+    before = _counts(db, sid)
+    out = _record(db, sid, ExtractionResult(facts=[_annual_post_split(NAMED)]), today=AFTER)[
+        "shares_outstanding"
+    ]
+    assert (out.applied, out.reason) == (False, "already_on_file")
+    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
+    assert _candidates(db, sid, "shares_outstanding") == []  # already on file, nothing to say

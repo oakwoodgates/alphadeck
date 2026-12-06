@@ -27,6 +27,19 @@ and who writes it: [PLATFORM_VALUES](PLATFORM_VALUES.md). How the cover is read:
 
 - **The evidence is the filing's own words**: the EPS note, the share-capital note, the cover. The company's own
   per-class basic EPS counts as evidence of equal weights when every class has its own figure, equal as reported.
+  **The equal guard is deliberately broad and fails closed.** Any negation word (not, n't, no, never, nor, neither,
+  without, cannot, no longer) or carve-out word (until, unless, upon, when, provided, only, solely, after,
+  following, except, save for, subject to, other than, so long as, in excess of) anywhere in an equal-looking
+  sentence leaves the classes it names undecided, whatever another sentence says, even when the word governs
+  something else. Why: an equal reading lets the machine sum the classes, and three rounds of narrowing each
+  reopened a way for a negated sentence to read equal. The only exemptions are four whole phrases, each from a real
+  filing and pinned by a test: an EPS table heading "(Amounts in thousands, except for share and per share
+  amounts)", and TEM's "upon any liquidation, dissolution, or winding-up,", "remaining after the payment of any
+  liabilities" and "unless a different treatment is approved by the affirmative vote of the holders of a majority
+  of the outstanding shares of such affected class". An exception is set aside only when, read to the sentence's
+  end, it names voting and no economic word (dividend, distribution, liquidation, earnings, redemption, assets and
+  the like) and no other negation or carve-out word: "identical, except with respect to voting" keeps the classes
+  equal. The held-back sentence is still quoted on each class.
   A 10-Q that leaves a class undecided is read beside the company's newest 10-K, which usually states the class
   rights a 10-Q does not repeat: one more document (cache-first, kept forever), only then; a weight from it quotes the
   10-K's sentence at the 10-K's link, and the note names its accession (`extract_for_security`).
@@ -67,6 +80,15 @@ and who writes it: [PLATFORM_VALUES](PLATFORM_VALUES.md). How the cover is read:
 | `token_class_max_shares`, `token_class_max_fraction`, `cover_eps_tolerance` | `ExtractorConfig` (`domain/config.py`) | no, a code default |
 
 ## Known limits
+
+- The equal guard is broad on purpose, so ordinary dividend and liquidation boilerplate ("when and if declared",
+  "upon liquidation", "after payment of liabilities", "subject to the preferential rights") leaves real equal
+  classes undecided, and the steward enters the count. A sentence window that runs on from a cover check box ("Yes
+  ☐ No ☒"), a contents header ("Page No.") or a table heading ("The following tables summarize") does the same.
+  Over the 237 equal-rights sentences in the dev cache's annual reports, about 35 real equal stock-class sentences
+  now read undecided. Two 10-Q covers the machine applied before (META, HOOD) now wait for the steward.
+- Two classes with only a comma between them before a zero statement ("Unlike the Class A ..., the Class B ... has
+  no economic rights") are not read: the steward enters the count.
 
 - Exchangeable partnership units tagged on an inline cover (an Up-C) are set aside, never added, even when they
   share distributions one for one.

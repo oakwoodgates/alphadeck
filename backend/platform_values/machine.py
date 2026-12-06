@@ -11,7 +11,10 @@ returns; already fetched — no network here) and, for EACH value type, does exa
   set-aside ones included, so an undone approve is never re-applied; ``older_than_on_file`` — a date on or before
   the value shown, except an ``annual-cover`` count dated the same day as a machine ``10-q-cover`` value, which is
   applied (the same-day annual tie, PR D1); ``after_today`` — a value dated after today could never be shown, D1). A
-  strictly newer filing is applied over a verified value unless the company is pinned (D3 (a)).
+  strictly newer filing is applied over a verified value unless the company is pinned (D3 (a)). A filing whose
+  count and date are on file is never written again, whoever wrote it: when the share basis the reading settles
+  (``settle``) is missing from that stored count, a flagged candidate (``count-basis-open``) asks the steward for a
+  Fix instead, once; until then the stored count's cap is shown and can be off by the split ratio.
 - an annual foreign filer's **FLAG share count that its financial statements confirm** (``statements-agree``) **and
   whose other flags are the annual ones** (``annual-cover``, ``stale-cover``), no older than ``ExtractorConfig.annual_shares_auto_max_age_days`` (400) on today's market date
   → treated as AUTO (``domain.platform_values.annual_shares_auto_eligible``, the extractor plan's PR 5): the same
@@ -49,8 +52,8 @@ spend a run's budget. No route calls it directly.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -73,8 +76,10 @@ from domain.platform_values import (
     machine_action,
 )
 from domain.scopes import DATA_TENANT_ID
+from domain.splits import ListedSplit
 from ingest.cash_burn import ingest_cash_burn
 from ingest.shares import cik_of_source_ref, ingest_shares_outstanding, shares_publication
+from platform_values import basis
 from platform_values.state import read_state
 from repositories import platform_value_repo as repo
 
@@ -121,6 +126,11 @@ class _Planned:
     filing_accepted: datetime | None = None
     # set when the annual share-count rule made a FLAG count appliable: the note the fact will carry if applied
     annual_note: str | None = None
+    # set by ``settle`` when the share basis keeps the count from the meter: the kind the plan had BEFORE the hold.
+    # A held plan already reads as one (``kind`` "flag", the hold's flag in the fact's flags and its sentence in the
+    # note), for every consumer of the plan; the writer still knows an AUTO reading it would have skipped anyway
+    # (already on file, older than shown, after today) and raises nothing new for it (``_decide_and_write``)
+    held: Literal["auto", "flag"] | None = None
 
 
 def _finite(x: float | None) -> bool:
@@ -162,8 +172,13 @@ def plan(
     cik: str | int | None = None,
     today: date | None = None,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
+    splits: Sequence[ListedSplit] | None = None,
 ) -> _Planned:
-    """Map one value type of ``result`` to auto / flag / nothing (the W2 plan's Q6). No database. A share count's
+    """Map one value type of ``result`` to auto / flag / nothing (the W2 plan's Q6). No database.
+
+    ``splits``: the company's live split list (``platform_values.basis.live_splits``), when the caller read it: the
+    plan is then SETTLED against it (``settle``), exactly as the writer settles it under the lock, so a reader of the
+    plan (the verify kit, the audit) sees the basis the machine would store. A share count's
     filing and acceptance (F9, its public instant; ``ingest.shares.shares_publication``, on AUTO and FLAG alike) are
     read from the EDGAR cache on disk, never a request.
 
@@ -202,7 +217,10 @@ def plan(
             fact.event_date,
             cited=fact.source_ref,
         )
-    return _Planned(fact_type, kind, fact, None, accession, accepted, annual_note)
+    planned = _Planned(fact_type, kind, fact, None, accession, accepted, annual_note)
+    if splits is not None:
+        planned = settle(planned, splits, today or market_today())
+    return planned
 
 
 def _ads_ratio_columns(f: ExtractedFact) -> tuple[int | None, Decimal | None]:
@@ -362,15 +380,109 @@ def _apply(conn: psycopg.Connection, security_id: UUID, p: _Planned) -> UUID:
     )
 
 
+def _hold(p: _Planned, f: ExtractedFact, flag: str, sentence: str) -> _Planned:
+    """``p`` HELD for its share basis: a flagged reading (never a fact), the flag in its flags, the sentence in its
+    note, the annual rule's note dropped (nothing is applied), ``held`` the kind it had."""
+    flags = list(f.flags) + ([flag] if flag not in f.flags else [])
+    return replace(
+        p,
+        kind="flag",
+        fact=f.model_copy(update={"flags": flags, "note": f"{f.note}{sentence}"}),
+        annual_note=None,
+        held="auto" if p.kind == "auto" else "flag",
+    )
+
+
+def settle(p: _Planned, splits: Sequence[ListedSplit], today: date) -> _Planned:
+    """A share count's basis against the company's live split list (``platform_values.basis``, the steward's rules
+    too). THE ONE PLACE: the writer calls it under the lock, ``plan`` when given the list (the verify kit, the audit),
+    so every consumer of a plan sees the same basis. Pure; idempotent.
+
+    - a reader's basis sitting up to ``ads.BASIS_WINDOW_SESSIONS`` sessions before a live split's listed first
+      session is that split's legal date: the listed date is stored instead, and the note says so; a listed date
+      after ``today`` (an announced split) is never stored (a basis never lies after today): held,
+      ``count-basis-unread``;
+    - a reader's basis no live split is near (either side) is not a split the list knows: none is stored, held
+      (``count-basis-unread``);
+    - a count with no filing acceptance and no basis while a live split falls after its date and on or before today
+      is held: ``count_scale`` would scale it from its own date, unwithheld (``count-basis-open``).
+
+    Held (``_hold``): the plan reads as a flagged reading at once, so the verify kit and the audit see the hold the
+    writer acts on; ``held`` keeps the kind it had, and ``_decide_and_write`` writes an AUTO reading's hold only where
+    the count would otherwise be written."""
+    f = p.fact
+    if p.fact_type != "shares_outstanding" or f is None or not _finite(f.value) or p.held:
+        return p
+    named = f.count_basis_date
+    values = {
+        "count_basis_date": named,
+        "ads_ratio_status": f.ads_ratio_status,
+        "ads_ratio_changes_on": f.ads_ratio_changes_on,
+    }
+    if named is not None:
+        after = basis.split_after_basis(values, f.event_date, splits)
+        if after is not None and after.effective_date > today:
+            d = after.effective_date.isoformat()
+            return _hold(
+                p,
+                f.model_copy(update={"count_basis_date": None}),
+                basis.COUNT_BASIS_UNREAD,
+                f" The filing names {named.isoformat()} for the split; the split list carries its first trading "
+                f"session on {d}, after today, so no count basis is stored yet: the steward settles it with a Fix "
+                f"(Approve is refused), or the machine once {d} has passed.",
+            )
+        if after is not None:
+            d = after.effective_date.isoformat()
+            f = f.model_copy(
+                update={
+                    "count_basis_date": after.effective_date,
+                    "note": f"{f.note} The filing names {named.isoformat()} for the split; the split list carries "
+                    f"its first trading session on {d}, so the count basis is stored as {d} (never applying that "
+                    "split twice).",
+                }
+            )
+            p = replace(p, fact=f)
+        elif basis.named_split(named, splits) is None:
+            return _hold(
+                p,
+                f.model_copy(update={"count_basis_date": None}),
+                basis.COUNT_BASIS_UNREAD,
+                f" The filing names {named.isoformat()} for a split, but the split list has no live split within "
+                f"{ads.BASIS_WINDOW_SESSIONS} sessions of it, so no count basis is stored: the steward settles it "
+                "with a Fix.",
+            )
+    if p.filing_accepted is None and f.count_basis_date is None:
+        open_ = basis.open_basis_split(values, f.event_date, splits, today)
+        if open_ is not None:
+            return _hold(
+                p,
+                f,
+                basis.COUNT_BASIS_OPEN,
+                f" No filing on file dates this count, and a split listed on {open_.effective_date.isoformat()} "
+                "falls after its date: which share basis the count is on is open, so it waits for the steward's Fix.",
+            )
+    return p
+
+
 def _decide_and_write(
     conn: psycopg.Connection, security_id: UUID, p: _Planned, today: date
 ) -> MachineOutcome:
-    """One type, under the lock: re-read what is on file, decide, write (no commit)."""
+    """One type, under the lock: re-read what is on file, settle a share count's basis against the split list
+    (``settle``), decide, write (no commit). A HELD count (``_Planned.held``) becomes a flagged candidate only where
+    it would otherwise be written: a FLAG reading (always a candidate), or an AUTO one the machine would apply or
+    queue (pinned); one it skips (already on file, older than shown, after today) raises nothing new.
+
+    A FILING ALREADY ON FILE is never written again, whoever wrote it. One exception to "raises nothing": when the
+    skip is ``already_on_file`` and the settled reading names a basis this filing's count and date are stored without
+    (``_on_file_without_basis``), a flagged candidate (``count-basis-open``) asks the steward for a Fix, once.
+    """
+    if p.fact_type == "shares_outstanding" and p.fact is not None:
+        p = settle(p, basis.live_splits(conn, security_id), today)
     ft = p.fact_type
     if p.kind == "nothing":
         cid, written = _record_candidate(conn, security_id, ft, _candidate_columns(p, "nothing"))
         return MachineOutcome(ft, False, "nothing_found", candidate_id=cid, written=written)
-    if p.kind == "flag":
+    if p.kind == "flag" and p.held != "auto":
         cid, written = _record_candidate(conn, security_id, ft, _candidate_columns(p, "flag"))
         return MachineOutcome(ft, False, "flagged", candidate_id=cid, written=written)
     f = p.fact
@@ -385,6 +497,9 @@ def _decide_and_write(
         pinned=st.pinned,
         today=today,
     )
+    if decision.action == "apply" and p.held is not None:
+        cid, written = _record_candidate(conn, security_id, ft, _candidate_columns(p, "flag"))
+        return MachineOutcome(ft, False, "flagged", candidate_id=cid, written=written)
     if decision.action == "apply":
         fid = _apply(conn, security_id, p)
         return MachineOutcome(ft, True, "applied", fact_id=fid, written=True)
@@ -392,7 +507,46 @@ def _decide_and_write(
         cols = _candidate_columns(p, "flag", decision.flags)
         cid, written = _record_candidate(conn, security_id, ft, cols)
         return MachineOutcome(ft, False, "pinned", candidate_id=cid, written=written)
+    if (
+        decision.reason == "already_on_file"
+        and p.held is None
+        and _on_file_without_basis(conn, security_id, f)
+    ):
+        # never written again (a person fixes it): the steward settles the basis with a Fix
+        cols = _candidate_columns(
+            _hold(p, f, basis.COUNT_BASIS_OPEN, _no_basis_sentence(f)), "flag"
+        )
+        cid, written = _record_candidate(conn, security_id, ft, cols)
+        return MachineOutcome(ft, False, "flagged", candidate_id=cid, written=written)
     return MachineOutcome(ft, False, decision.reason)  # type: ignore[arg-type] — a skip reason
+
+
+def _no_basis_sentence(f: ExtractedFact) -> str:
+    assert f.count_basis_date is not None
+    return (
+        f" This filing's count on {f.event_date.isoformat()} is on file with no share basis, and a split listed on "
+        f"{f.count_basis_date.isoformat()} has since taken effect: the filing states the count on that split's "
+        "basis, so the stored count may have the split applied twice. The machine never writes a filing on file "
+        "again: the steward settles the basis with a Fix."
+    )
+
+
+def _on_file_without_basis(conn: psycopg.Connection, security_id: UUID, f: ExtractedFact) -> bool:
+    """Is this filing's count on this date stored with NO share basis while the settled reading names one? True only
+    when the reading carries a basis and every stored version of the filing is active (an undone version raises
+    nothing), carries no basis (a stated basis is a statement, never questioned here), and one is this count on this
+    date. Whoever wrote it (machine, steward or carried), nothing is written over it. Share counts only.
+    """
+    if f.fact_type != "shares_outstanding" or f.count_basis_date is None:
+        return False
+    rows = repo.share_versions_of_filing(conn, security_id, f.source_ref)
+    return (
+        bool(rows)
+        and all(not r["set_aside"] and r["count_basis_date"] is None for r in rows)
+        and any(
+            float(r["shares"]) == float(f.value) and r["valid_from"] == f.event_date for r in rows
+        )
+    )
 
 
 def record_extraction(
@@ -441,4 +595,5 @@ __all__ = [
     "MachineOutcome",
     "plan",
     "record_extraction",
+    "settle",
 ]

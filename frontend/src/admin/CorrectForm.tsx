@@ -252,8 +252,8 @@ export function CorrectForm({
           )}
           <label className="cf-field">
             Share basis of (blank = the count&apos;s own date; required when a split falls after the count&apos;s date
-            and no filing on file dates the count: the count&apos;s own date if pre-split, the split&apos;s date or later
-            if post-split)
+            and no filing on file dates the count: the count&apos;s own date if pre-split, the split&apos;s listed date
+            on Splits (its first trading session, not the filing&apos;s legal date) or later if post-split)
             <input type="date" value={f.countBasis ?? ""} onChange={(e) => set("countBasis", e.target.value)} />
           </label>
         </>

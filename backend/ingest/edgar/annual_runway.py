@@ -194,10 +194,12 @@ _OCF_LABEL_RE = re.compile(
 _VALUE_GATE_RE = re.compile(
     r"^[\s:$€£¥₹]{0,6}(?:\(\s*Note\s*\d{1,3}\s*\)\s*)?[\s$€£¥₹(]{0,6}-?\d", re.IGNORECASE
 )
-# ...a deposits row may open with an empty (dash) cell before its figure (S37, GDS: "Time deposits — 667,736":
-# nothing for 2024, 667,736 for 2025); ``_cells`` keeps the dash as an empty column.
+# ...a deposits row may open with empty (dash) cells before its figures (S37, GDS: "Time deposits — 667,736":
+# nothing for 2024, 667,736 for 2025; PR #769 review round 4: "— — 667,736 91,477", two dashes first, was skipped
+# silently); ``_cells`` keeps each dash as an empty column, and the row is read in the cash value's own column or
+# quoted.
 _STI_VALUE_GATE_RE = re.compile(
-    r"^[\s:$€£¥₹]{0,6}(?:\(\s*Note\s*\d{1,3}\s*\)\s*)?(?:[-–—]\s+)?[\s$€£¥₹(]{0,6}-?\d",
+    r"^[\s:$€£¥₹]{0,6}(?:\(\s*Note\s*\d{1,3}\s*\)\s*)?(?:[-–—]\s+){0,3}[\s$€£¥₹(]{0,6}-?\d",
     re.IGNORECASE,
 )
 
@@ -322,12 +324,26 @@ _OCF_SPLIT_LABEL_RE = re.compile(
 # alone). Every OTHER current investment line (``_OTHER_INV_RE``: "Other financial assets", "Other
 # investments", a financial product) is quoted with its amount and share of cash under
 # ``investments-unconfirmed``, never added: whether it is as good as cash is the steward's call.
+# a hyphen, a dash or a minus sign, with or without spaces around it ("Long–term", "Long- term", "Fixed-term")
+_DASHES = "-‐‑‒–—−"
+_JOIN = r"\s*[" + _DASHES + r"]?\s*"
 _STI_LABEL_RE = re.compile(
-    r"short[-\s]?term\s+(?:bank\s+|time\s+|term\s+|fixed\s+)?(?:deposits?|investments?)\b"
-    r"|\b(?:bank|time|term|fixed)\s+deposits?\b"
+    r"short" + _JOIN + r"term\s+(?:bank\s+|time\s+|term\s+|fixed" + _JOIN + r"term\s+|fixed\s+)?"
+    r"(?:deposits?|investments?)\b"
+    # never inside "Long-term deposits" / "Long term deposits" (a long-term line, PR #767 review: Silynxcom's 20-F
+    # added its non-current "Long-term deposits 101" to cash as "term deposits"); every other spelling of "long-term"
+    # before the label is caught by ``_LONG_BEFORE_RE``. "Fixed-term deposits" is a deposits label (PR #769 review)
+    r"|(?<!["
+    + _DASHES
+    + r"\w])(?<!long\s)\b(?:fixed"
+    + _JOIN
+    + r"term|bank|time|term|fixed)\s+deposits?\b"
     r"|(?P<securities>\bmarketable\s+securities\b)",
     re.IGNORECASE,
 )
+# "long-term" in any spelling right before a deposits label ("Long–term", "Long- term", "Long  term", "Long-term
+# fixed"): a long-term line, never cash (PR #769 review: these escaped the label's own look-behind)
+_LONG_BEFORE_RE = re.compile(r"\blong" + _JOIN + r"(?:term\s+)?$", re.IGNORECASE)
 # Every other current investment line: short-term investments, marketable securities, financial investments,
 # financial assets at fair value or amortized cost, bank financial products, other investments. The label
 # runs from the keyword to its first figure, through a parenthetical that holds words ("(note 6)", INMD's
@@ -353,6 +369,31 @@ _OTHER_INV_VETO_RE = re.compile(
 _ASSET_SECTION_RE = re.compile(
     r"(?:non[-\s]?current|long[-\s]?term|current)\s+assets", re.IGNORECASE
 )
+# PR #767 review: a balance-sheet SECTION heading between a deposits row and the cash row ("Non-current assets",
+# "Total non-current assets", a bare "Non-Current" heading, "Current assets" before an IFRS current section): the row
+# may sit in another section. A row label is not a heading: "Other current assets", "Prepaid expenses and other
+# current assets" and "Non-current assets held for sale" (a current line) never match.
+_DEPOSIT_SECTION_RE = re.compile(
+    r"(?<!other\s)(?<!["
+    + _DASHES
+    + r"\w])(?:non"
+    + _JOIN
+    + r"current|long"
+    + _JOIN
+    + r"term)\s+assets\b"
+    r"(?!\s+held\s+for)"
+    r"|(?<!other\s)(?<![" + _DASHES + r"\w])(?<!non\s)current\s+assets\b"
+    r"|(?<![" + _DASHES + r"\w])non" + _JOIN + r"current\b(?!\s+assets)",
+    re.IGNORECASE,
+)
+# PR #769 review: a line that is always non-current (property, plant and equipment; right-of-use assets; intangible
+# assets; goodwill; deferred tax assets; investment property) between a deposits row and the cash row, with no section
+# heading: the row may be non-current too, so it is quoted, never added
+_NON_CURRENT_LINE_RE = re.compile(
+    r"\bproperty,?\s+plant\s+and\s+equipment\b|\bright[-\s]of[-\s]use\b|\bintangible\s+assets\b|\bgoodwill\b"
+    r"|\bdeferred\s+tax\s+assets\b|\binvestment\s+propert(?:y|ies)\b",
+    re.IGNORECASE,
+)
 _STI_PRE_VETO_RE = re.compile(
     r"(?:restricted|pledged|long[-\s]?term|non[-\s]?current"
     r"|(?:investments?|purchases?|proceeds|withdrawals?|placements?)\s+(?:in|of|from|to)"
@@ -363,6 +404,119 @@ _STI_BOUNDARY_RE = re.compile(
     r"total\s+(?:current\s+)?assets|statements?\s+of\s+cash\s+flows?", re.IGNORECASE
 )
 _STI_SPAN = 1_500  # how far from the cash row a same-balance-sheet deposits row may sit
+# A DEPOSITS ROW IS ADDED ONLY INSIDE THE CURRENT-ASSETS BLOCK, AS THE STATEMENT ITSELF SHOWS IT (PR #769 review round
+# 4, the operator's decision; no list of labels): after the cash row and before the first following "Total current
+# assets" line, with no "Total assets" and no non-current heading or total between the cash row and it; or (IFRS order)
+# before the cash row under a "Current assets" heading, with no total line and no non-current heading between that
+# heading and the cash row, and the next "Total current assets" line after the cash row. Anything else (no
+# total-current-assets line after it, as on an unclassified balance sheet; a row before the cash row with no such
+# heading; a non-current heading or total between) is quoted under ``investments-unconfirmed``, never added. Short-term
+# investments and marketable securities keep their own rules (``_sti_judgement``).
+_DEPOSIT_LABEL_RE = re.compile(r"\bdeposits?\b", re.IGNORECASE)
+_TOTAL_CURRENT_ASSETS_RE = re.compile(
+    r"\btotal\s+current\s+assets?\b|\bcurrent\s+assets\s*,\s*total\b", re.IGNORECASE
+)
+# what ends the current-assets block without a "Total current assets" line: the total of all assets, a non-current
+# heading or total, the cash-flow statement
+_DEPOSIT_BLOCK_END_RE = re.compile(
+    r"\btotal\s+assets\b"
+    # "Non-current assets held for sale" is a current line, not a heading
+    r"|\bnon[-\s‐‑–—]?current\b(?!\s+assets\s+(?:classified\s+as\s+)?held\s+for\s+sale)"
+    r"|\bstatements?\s+of\s+cash\s+flows?\b",
+    re.IGNORECASE,
+)
+# a deposits row after the cash row may sit past "Total current assets" (a non-current deposit): it is SEEN and
+# quoted, never added; only "Total assets" or the cash-flow statement ends where a deposits row is looked for
+_DEPOSIT_BOUNDARY_RE = re.compile(
+    r"\btotal\s+assets\b|\bstatements?\s+of\s+cash\s+flows?\b", re.IGNORECASE
+)
+
+
+# a "Current assets" heading ("Current assets", "Current assets:", "CURRENT ASSETS"), opening its block: it starts a
+# line (after a figure, a bracket or punctuation, or an "Assets" heading; never after a dash), and is not a line with figures of its own ("Current
+# assets 6,857", a total), "Current assets, total" or "Current assets held for sale"; "Non-current assets", "Total
+# current assets" and "Other current assets" are never headings (a word or a hyphen right before "current")
+_CURRENT_ASSETS_HEADING_RE = re.compile(r"\bcurrent\s+assets\b", re.IGNORECASE)
+# never a dash of any kind before "current": "Non–current assets" (en dash), "NON—CURRENT ASSETS" (em dash) and the
+# non-breaking hyphen are non-current headings, so a heading that follows a dash cell is not recognized (quoted)
+_HEADING_BEFORE_RE = re.compile(r"(?:^|[\d)\]%:.]|\bassets)\s*$", re.IGNORECASE)
+_HEADING_AFTER_VETO_RE = re.compile(
+    r"\s*,\s*total\b|\s+(?:classified\s+as\s+)?held\s+for\s+sale\b|[\s:]*[-–—(\d$€£¥₹]",
+    re.IGNORECASE,
+)
+_ANY_TOTAL_RE = re.compile(r"\btotal\b", re.IGNORECASE)
+
+
+def _current_assets_heading(text: str, lo: int, hi: int) -> re.Match[str] | None:
+    """The last "Current assets" heading in ``text[lo:hi]``, or None."""
+    last = None
+    for m in _CURRENT_ASSETS_HEADING_RE.finditer(text, lo, hi):
+        if not _HEADING_BEFORE_RE.search(text[max(0, m.start() - 12) : m.start()]):
+            continue
+        if _HEADING_AFTER_VETO_RE.match(text, m.end()):
+            continue
+        last = m
+    return last
+
+
+def _total_current_assets_follows(text: str, cash: _Row, start: int) -> bool:
+    """Whether the first block-ending line after ``start`` is a "Total current assets" line."""
+    end = min(len(text), cash.region + _REGION_SPAN)
+    after = [
+        m
+        for m in (
+            _TOTAL_CURRENT_ASSETS_RE.search(text, start, end),
+            _DEPOSIT_BLOCK_END_RE.search(text, start, end),
+        )
+        if m is not None
+    ]
+    first = min(after, key=lambda m: m.start(), default=None)
+    return first is not None and first.re is _TOTAL_CURRENT_ASSETS_RE
+
+
+def _outside_current_block(text: str, cash: _Row, row: _Row) -> str | None:
+    """Why a deposits row is not shown inside the cash row's current-assets block, or None when it is. The block is
+    the statement's own lines, in either order: below the cash row up to "Total current assets", or above it under
+    a "Current assets" heading whose block runs on through the cash row to "Total current assets".
+    """
+    if row.start < cash.start:
+        head = _current_assets_heading(text, cash.region, row.start)
+        if head is None:
+            return (
+                "it comes before the cash row with no “Current assets” heading above it, so the statement does not "
+                "show it in the cash row's current-assets block"
+            )
+        between = text[head.end() : cash.start]
+        m = _ANY_TOTAL_RE.search(between) or _DEPOSIT_BLOCK_END_RE.search(between)
+        if m is not None:
+            word = " ".join(m.group(0).split())
+            return (
+                f"it comes before the cash row and “{word}” sits between the “Current assets” heading and the "
+                "cash row, so the statement does not show it in the cash row's current-assets block"
+            )
+        if not _total_current_assets_follows(text, cash, cash.label_end):
+            return (
+                "it comes before the cash row and no “Total current assets” line follows the cash row, so whether "
+                "it is a current asset cannot be told"
+            )
+        return None
+    between = text[cash.label_end : row.start]
+    for rx in (_TOTAL_CURRENT_ASSETS_RE, _DEPOSIT_BLOCK_END_RE):
+        m = rx.search(between)
+        if m is not None:
+            word = " ".join(m.group(0).split())
+            return (
+                f"“{word}” sits between the cash row and it, so it is outside the "
+                "current-assets block (a long-term or non-current deposit is never cash)"
+            )
+    if not _total_current_assets_follows(text, cash, row.label_end):
+        return (
+            "no “Total current assets” line follows it on the statement (an unclassified balance sheet, or one whose "
+            "current assets are not totaled), so whether it is a current asset cannot be told"
+        )
+    return None
+
+
 # A deposits/investments row whose own row names a composition, a total or cash itself is a component of cash,
 # a summary or a reconciliation line — never its own current asset (the 2026-11-16 re-audit: QGEN's "deposits"
 # inside cash, CGNT's prior-year "Total cash, ..., time deposits" summary). Seen, quoted, NOT counted.
@@ -761,6 +915,8 @@ class _Row:
     statement: bool = False
     note_col: bool = False
     cells: tuple[float | None, ...] = ()
+    # the report-year cell is a printed dash (``_dash_in_report_cell``): no value and no sign for that year
+    dashed: bool = False
 
 
 def _is_statement_heading(text: str, region: int) -> bool:
@@ -831,9 +987,11 @@ def _read_row(
 
 
 def _dash_in_report_cell(row: _Row, report_year: int) -> _Row:
-    """S37 fourth review: a cash row whose REPORT-YEAR cell is a dash ("Cash and cash equivalents 10,000 —")
-    has no report-year value: never the prior-year figure. Its cells (dashes kept as empty columns) are
-    placed on the header years; a leading note reference is dropped first. Unread, not guessed."""
+    """S37 fourth review: a cash row (and, since the PR #767 review, an operating-total row) whose REPORT-YEAR cell
+    is a dash ("Cash and cash equivalents 10,000 —") has no report-year value: never the prior-year figure. Its cells
+    (dashes kept as empty columns) are placed on the header years; a leading note reference is dropped first. Unread,
+    not guessed: no value, and no sign either (the PR #769 review: a burning or cash-generative state is never read
+    from a year the burn was not read from)."""
     cells = list(row.cells)
     years = row.years
     if len(cells) == len(years) + 1 and cells[0] is not None and 0 < cells[0] < 100:
@@ -844,7 +1002,7 @@ def _dash_in_report_cell(row: _Row, report_year: int) -> _Row:
         and years.count(report_year) == 1
         and cells[years.index(report_year)] is None
     ):
-        return replace(row, raw=None, col_flag=None)
+        return replace(row, raw=None, col_flag=None, vals=[], dashed=True)
     return row
 
 
@@ -1557,7 +1715,8 @@ def _sti_rows(text: str, cash: _Row, report_year: int) -> list[_Row]:
     out: list[_Row] = []
     for m in _STI_LABEL_RE.finditer(text, lo, hi):
         a, b = sorted((m.start(), cash.start))
-        if _STI_BOUNDARY_RE.search(text, a, b):
+        deposit = _DEPOSIT_LABEL_RE.search(m.group(0)) is not None and m.start() > cash.start
+        if (_DEPOSIT_BOUNDARY_RE if deposit else _STI_BOUNDARY_RE).search(text, a, b):
             continue
         if m.group("securities") and (
             _ASSET_SECTION_RE.search(text, a, b) or _INV_SECTION_RE.search(text, a, b)
@@ -1566,6 +1725,8 @@ def _sti_rows(text: str, cash: _Row, report_year: int) -> list[_Row]:
             # bare "Non-Current" heading is a section change too
             continue
         if _STI_PRE_VETO_RE.search(text[max(0, m.start() - 40) : m.start()]):
+            continue
+        if _LONG_BEFORE_RE.search(text[max(0, m.start() - 20) : m.start()]):
             continue
         # S37 (INMD: "Marketable securities (amortized cost of $ 83,542 and $ 268,129 , as of ...) 83,632"):
         # a parenthetical that holds words belongs to the label, never to the figures
@@ -1629,7 +1790,9 @@ class _StiJudgement:
     dash: bool = False
 
 
-def _sti_judgement(text: str, cash: _Row, row: _Row, report_year: int) -> _StiJudgement:
+def _sti_judgement(
+    text: str, cash: _Row, row: _Row, report_year: int, deposit: bool = False
+) -> _StiJudgement:
     """THE DEPOSITS / INVESTMENTS ADDITION IS ONLY EVER FROM THE SAME STATEMENT (the 2026-11-16 re-audit:
     QGEN, CGNT, WAVE). A row is counted only when (1) the cash row is a balance-sheet STATEMENT row (a
     title heading, no breakdown cue — never a note, an MD&A table or a summary, whose deposits may be a
@@ -1647,6 +1810,22 @@ def _sti_judgement(text: str, cash: _Row, row: _Row, report_year: int) -> _StiJu
             f"the cash row was read from {where} (“{_heading_snippet(text, cash.region)}”), not the "
             "balance-sheet statement, so a deposits or investments row beside it may be a component "
             "already inside cash, a total or another year",
+        )
+    a, b = sorted((row.start, cash.start))
+    # a deposits row's place is the structural test's call (``_outside_current_block``), not these
+    section = (
+        None
+        if deposit
+        else _DEPOSIT_SECTION_RE.search(text, a, b) or _NON_CURRENT_LINE_RE.search(text, a, b)
+    )
+    if section is not None:
+        # PR #767 review: a deposits row with an assets heading, a non-current or a long-term line between it and the
+        # cash row may sit in another section (an IFRS balance sheet lists non-current first); never added
+        between = re.sub(r"\s+", " ", section.group(0))
+        return _StiJudgement(
+            None,
+            f"“{between}” sits between it and the cash row, so whether it is a current "
+            "asset in the cash row's own section cannot be told (a long-term or non-current deposit is never cash)",
         )
     own = re.sub(r"\s+", " ", _own_row(text, row.start)).strip()
     if _STI_COMPONENT_RE.search(own):
@@ -1702,7 +1881,7 @@ def _sti_judgement(text: str, cash: _Row, row: _Row, report_year: int) -> _StiJu
     # the two years, so the US$ 54,225 was counted as CNY). When the cash row prints more figures than
     # year headers (a convenience-translation column), a row that prints fewer than the cash row cannot be
     # placed on that grid: never counted.
-    if len(cash_cells) > len(years) >= 1 and len(cells) < len(cash_cells):
+    if len(cash_cells) > len(years) >= 1 and len(cells) != len(cash_cells):
         return _StiJudgement(
             None,
             f"it prints {len(cells)} figure(s) where the cash row prints {len(cash_cells)} (the "
@@ -1710,6 +1889,23 @@ def _sti_judgement(text: str, cash: _Row, row: _Row, report_year: int) -> _StiJu
             f"is the {report_year} column in the cash row's currency cannot be told; a convenience "
             "translation is never counted",
         )
+    if len(cash_cells) > len(years) >= 1:
+        # PR #767 review: on a convenience grid the row is read in the cash value's OWN column, never by its
+        # first or last figure ("Time deposits — 667,736 95,500": a dash-first row's last figure is the US$
+        # translation, once added to RMB cash). A dash there is an empty cell; a cash value that sits in two
+        # columns cannot place it.
+        if cash.raw is None or cash_cells.count(cash.raw) != 1:
+            return _StiJudgement(
+                None,
+                "the cash row prints a convenience-translation column and its own value cannot be placed in "
+                "one column, so the row's figure in the cash row's currency cannot be told",
+            )
+        cell = cells[cash_cells.index(cash.raw)]
+        if cell is None:
+            return _StiJudgement(None, None, dash=True)
+        if cell >= 0:
+            return _StiJudgement(cell, None)
+        return _StiJudgement(None, "its current value could not be read")
     if years.count(report_year) == 1 and len(cells) == len(years):
         cell = cells[years.index(report_year)]
         if cell is None:
@@ -1768,9 +1964,19 @@ def _note_discontinued(
             seen.append(
                 f"the statement prints {kind} operations {_fmt(val)} (“{_row_quote(text, row)} …”)"
             )
-    for r in _cf_rows(
+    # companyfacts' rows are compared only in the statement's own currency and scale (PR #767 review): with either
+    # unread, every unit was compared with a figure as printed and differed, a spurious ``discontinued-operations``
+    split_rows = _cf_rows(
         companyfacts, _CF_OCF_SPLIT_CONCEPTS, duration=True, end=report_date, unit=currency
-    ):
+    )
+    if currency is None or scale is None:
+        if split_rows:
+            notes.append(
+                "companyfacts tags continuing- or discontinued-operations operating cash flows, not compared: the "
+                "statement's currency or unit scale is unread"
+            )
+        split_rows = []
+    for r in split_rows:
         if r.start is None or abs(_inclusive_days(r.start, r.end) - doc_span) > 31:
             continue
         if abs(r.val - doc_ocf) > 0.5 * (scale or 1.0):
@@ -1834,10 +2040,20 @@ def extract_annual_runway(
         burning: bool | None = None
         if ocf_site is not None:
             s_start, s_end, s_region = ocf_site
-            burning = _sign_of(
-                _read_row_values(
-                    _value_window(text, s_end), _column_years(text, s_region, s_start), report_year
-                )[2]
+            dashed = _dash_in_report_cell(
+                _read_row(text, s_start, s_end, s_region, report_year), report_year
+            ).dashed
+            # a dash in the report-year cell: no sign from the other years (companyfacts may still give one)
+            burning = (
+                None
+                if dashed
+                else _sign_of(
+                    _read_row_values(
+                        _value_window(text, s_end),
+                        _column_years(text, s_region, s_start),
+                        report_year,
+                    )[2]
+                )
             )
         if burning is None:
             unit = _cf_unit_for(companyfacts, _OCF_CONCEPT, None)
@@ -1867,7 +2083,11 @@ def extract_annual_runway(
         _dash_in_report_cell(_read_row(text, s, e, r, report_year, k), report_year)
         for s, e, r, k in all_cash_sites
     ]
-    ocf_rows = [_read_row(text, s, e, r, report_year) for s, e, r in _ocf_sites(text)]
+    # a dash in the operating total's report-year cell is no value, never the prior year (PR #767 review), as for cash
+    ocf_rows = [
+        _dash_in_report_cell(_read_row(text, s, e, r, report_year), report_year)
+        for s, e, r in _ocf_sites(text)
+    ]
     ocf_starts = [r.start for r in ocf_rows]
     cash, cash_how, cash_valued = _choose_cash(cash_rows, cf_cash_rows, ocf_starts)
     # a closing balance sits AFTER its own statement's operating total: the statement set starts at its
@@ -2154,8 +2374,20 @@ def extract_annual_runway(
             flag,
             notes,
         )
-    if ocf_value is None and doc_ocf_raw is None and uniform_sign is None and not rivals:
-        # a located row whose value AND sign are unreadable — unread, not empty
+    if ocf.dashed and ocf_value is None:
+        notes.append(
+            f"OPERATING TOTAL UNREAD: its {report_year} cell is a dash, so no burn is offered and no burning or "
+            "cash-generative state is read from another year; author it from the passages"
+        )
+    if (
+        ocf_value is None
+        and doc_ocf_raw is None
+        and uniform_sign is None
+        and not rivals
+        and not ocf.dashed
+    ):
+        # a located row whose value AND sign are unreadable — unread, not empty (a dash in the report-year cell is
+        # read: the cash is still offered, with no burn and no state)
         return [], "statements-not-located"
 
     # ---- the cash side: the cash row plus short-term deposits and investments (D1) -----------------
@@ -2191,11 +2423,19 @@ def extract_annual_runway(
             []
         )  # (row, label, printed value, scaled part)
         sti_rows = _sti_rows(text, cash, report_year)
+        # deposits rows read in the cash value's column but quoted for their place: still the owners of their own
+        # figures, so a companyfacts concept reproducing one is never compared with another row
+        placed_quoted: list[tuple[_Row, str, float]] = []
         for row in sti_rows:
             # the label as named: a worded parenthetical (INMD's amortized-cost note) is not repeated
             label = re.sub(r"\s+", " ", row.label).strip()
             label = re.sub(r"\s*\((?=[^()]*[A-Za-z]{3})[^()]{0,220}\)$", "", label)
-            verdict = _sti_judgement(text, cash, row, report_year)
+            deposit = _DEPOSIT_LABEL_RE.search(row.label) is not None
+            verdict = _sti_judgement(text, cash, row, report_year, deposit=deposit)
+            outside = _outside_current_block(text, cash, row) if deposit else None
+            if verdict.value is not None and outside is not None:
+                placed_quoted.append((row, label, verdict.value))
+                verdict = _StiJudgement(None, outside)
             if verdict.dash:
                 notes.append(
                     f"a “{label}” row reads a dash in the {report_year} column: nothing is added for it"
@@ -2228,9 +2468,11 @@ def extract_annual_runway(
         ]
         # the lines on the same statement whose figures a companyfacts concept may reproduce: the counted
         # deposits rows and the quoted investment lines
-        owners = [(r, lbl, p) for r, lbl, p, _ in counted] + [
-            (r, own, v.value) for r, own, v in others if v.value is not None
-        ]
+        owners = (
+            [(r, lbl, p) for r, lbl, p, _ in counted]
+            + placed_quoted
+            + [(r, own, v.value) for r, own, v in others if v.value is not None]
+        )
         for row, label, printed, part in counted:
             # E (the 2026-11-16 guard): compare within the row's concept family, and never with a concept
             # that reproduces ANOTHER row of the same statement (NTES: its "Short-term investments" row

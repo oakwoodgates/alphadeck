@@ -4,20 +4,21 @@ steward's value; and the keep rule (a value the steward kept after an audit flag
 or a finding changes).
 
 Real filings only. Each filing text and companyfacts is a committed cut of a SEC EDGAR document (the READMEs beside
-them): META's 10-Q and companyfacts (``inline/``), TIGR's, SGBAF's, GLAS's and LAES's annual covers
+them): GOOGL's and META's 10-Qs and companyfacts (``inline/``), TIGR's, SGBAF's, GLAS's and LAES's annual covers
 (``annual/steward-2026-11-30/``), LAES's submissions index and half-year 6-K exhibit (``steward_w3/interim/``).
-For META, TIGR, SGBAF and GLAS no submissions index is committed: each gets the minimal stub index the snapshot test
-uses (one row naming the real document; TIGR's, SGBAF's and META's real accessions, GLAS's the snapshot test's
+For GOOGL, META, TIGR, SGBAF and GLAS no submissions index is committed: each gets the minimal stub index the snapshot
+test uses (one row naming the real document; GOOGL's, TIGR's, SGBAF's and META's real accessions, GLAS's the snapshot test's
 stand-in), an empty exhibit listing, and a cached companyfacts 404 where none is committed (the cover-only path).
 The steward values are the test's inputs, each a value an early build would have stored: the filing's own reading
-(META, TIGR, LAES), an unweighted class sum (SGBAF's 371,457,600 A + 185,728,800 B; GLAS's 75,282,908 + 4,754,979;
+(GOOGL, META, TIGR, LAES), an unweighted class sum (SGBAF's 371,457,600 A + 185,728,800 B; GLAS's 75,282,908 + 4,754,979;
 LAES's 191,525,129 + 1,499,800), or the first class alone (SGBAF's 371,457,600).
 
 What is pinned:
 
-- the classes on the real readings: CONFIRMED (META, planned auto), CONFIRMED-FLAGGED (TIGR: the same count, the
-  extractor still flags it), DIFFERS (SGBAF, HIGH), UNCONFIRMED (GLAS: no value, ``class-economics-unread``; and a
-  steward document newer than the extractor's reading), NEWER (LAES's 6-K, no candidate) and NEWER-IN-QUEUE (the
+- the classes on the real readings: CONFIRMED (GOOGL, planned auto; META was, until the broad equal guard left its
+  classes undecided), CONFIRMED-FLAGGED (TIGR: the same count, the extractor still flags it), DIFFERS (SGBAF, HIGH),
+  UNCONFIRMED (GLAS and META: no value, ``class-economics-unread``; and a steward document newer than the extractor's
+  reading), NEWER (LAES's 6-K, no candidate) and NEWER-IN-QUEUE (the
   machine writer's candidate of that 6-K pending), UNCHECKED (nothing cached: listed UNAUDITED, never confirmed);
 - the audit stays read-only (every table counted) and makes no live fetch;
 - ``--apply`` raises one flag per loud steward value, once (the table counted); a flag closed ``kept`` stops the
@@ -53,6 +54,8 @@ STEWARD = "steward@example.test"
 
 # (ticker, cik, form, accession, document, fixture, companyfacts fixture or None for a cached 404, period, filed)
 STUBBED: list[tuple[str, int, str, str, str, Path, Path | None, str, str]] = [
+    ("GOOGL", 1652044, "10-Q", "0001652044-26-000084", "goog-20260930.htm", _SEC / "inline" / "GOOGL-10q.htm",
+     _SEC / "inline" / "GOOGL-cf.json", "2026-09-30", "2026-10-29"),
     ("META", 1326801, "10-Q", "0001628280-26-066773", "meta-20260930.htm", _SEC / "inline" / "META-10q.htm",
      _SEC / "inline" / "META-cf.json", "2026-09-30", "2026-10-22"),
     ("TIGR", 9000007, "20-F", "0001193125-26-174855", "tigr-20251231.htm", _STEWARD_FX / "TIGR-20f.txt", None,
@@ -170,20 +173,30 @@ def test_the_real_readings_today(readings):
         for t, r in readings.items()
     }
     assert got == {
-        "META": ("auto", 2_556_241_253, "2026-10-16"),
+        "GOOGL": ("auto", 12_294_000_000, "2026-10-21"),
+        # the broad equal guard: META's equal sentence runs on from "The following tables summarize ...", so its
+        # classes are undecided and no value is read (it was AUTO 2,556,241,253)
+        "META": ("flag", None, "2026-10-16"),
         "TIGR": ("flag", 2_845_490_043, "2025-12-31"),
         "SGBAF": ("flag", 445_749_120, "2026-03-19"),  # 371,457,600 A + 185,728,800 B x 0.4
         "GLAS": ("flag", None, "2025-12-31"),  # the cover alone states no class's economics
         "LAES": ("flag", 230_929_764, "2026-06-30"),  # the half-year 6-K replaces the 20-F's count
     }
     assert "class-economics-unread" in readings["GLAS"]["fact"]["flags"]
+    assert "class-economics-unread" in readings["META"]["fact"]["flags"]
     assert readings["LAES"]["fact"]["flags"] == ["interim-6k", "class-weighted"]
 
 
 def test_the_classes(readings):
+    googl = _steward(12_294_000_000, date(2026, 10, 21), _stubbed_ref("GOOGL"))
+    cls, f, _ = au.steward_check(googl, readings["GOOGL"])
+    assert (cls, f.severity) == (au.CONFIRMED, au.INFO) and "matched by accession" in f.detail
+
+    # META's own reading, once CONFIRMED: today's extractor reaches no value
     meta = _steward(2_556_241_253, date(2026, 10, 16), _stubbed_ref("META"))
     cls, f, _ = au.steward_check(meta, readings["META"])
-    assert (cls, f.severity) == (au.CONFIRMED, au.INFO) and "matched by accession" in f.detail
+    assert (cls, f.severity) == (au.UNCONFIRMED, au.NORMAL)
+    assert "reaches no value" in f.detail and "class-economics-unread" in f.detail
 
     tigr = _steward(2_845_490_043, date(2025, 12, 31), _stubbed_ref("TIGR"))
     cls, f, _ = au.steward_check(tigr, readings["TIGR"])
@@ -218,23 +231,35 @@ def test_the_classes(readings):
 
 
 def test_a_steward_document_newer_than_the_extractor_reads_is_unconfirmed_and_says_so(readings):
-    """The steward set META's count from a document dated after the 10-Q cover the extractor reads: not confirmed,
+    """The steward set GOOGL's count from a document dated after the 10-Q cover the extractor reads: not confirmed,
     and the detail names why."""
-    later = _steward(2_556_241_253, date(2026, 11, 5), "https://example.test/meta-release")
-    cls, f, _ = au.steward_check(later, readings["META"])
+    later = _steward(12_294_000_000, date(2026, 11, 5), "https://example.test/googl-release")
+    cls, f, _ = au.steward_check(later, readings["GOOGL"])
     assert (cls, f.severity) == (au.UNCONFIRMED, au.NORMAL)
     assert "the steward's cited document is newer than what today's extractor reads" in f.detail
 
 
 def test_the_divisor_must_match_too(readings):
-    meta = _steward(
-        2_556_241_253,
-        date(2026, 10, 16),
-        _stubbed_ref("META"),
+    googl = _steward(
+        12_294_000_000,
+        date(2026, 10, 21),
+        _stubbed_ref("GOOGL"),
         ads_ratio=5,
         ads_ratio_status="known",
     )
-    assert au.steward_check(meta, readings["META"])[0] == au.DIFFERS
+    assert au.steward_check(googl, readings["GOOGL"])[0] == au.DIFFERS
+
+
+def test_the_share_basis_must_match_too_and_keeps_its_old_key_when_unset(readings):
+    """0229: a steward value on another share basis than the reading is not confirmed; a value and a reading with no
+    basis keep the material key they had before the basis existed (a keep still covers them)."""
+    googl = _steward(12_294_000_000, date(2026, 10, 21), _stubbed_ref("GOOGL"))
+    cls, _, key = au.steward_check(googl, readings["GOOGL"])
+    assert (
+        cls == au.CONFIRMED and key.count("|") == 3
+    )  # CONFIRMED|accession|count|divisor, as before
+    based = {**googl, "count_basis_date": date(2026, 10, 20)}
+    assert au.steward_check(based, readings["GOOGL"])[0] == au.DIFFERS
 
 
 def test_the_key_in_the_note_and_a_note_from_before_it():
@@ -321,6 +346,7 @@ def test_the_audit_judges_every_steward_value_and_writes_nothing(db, tmp_path):
     ids = {t: _company(db, t, cik) for t, cik, *_ in STUBBED}
     ids["LAES"] = _company(db, "LAES", LAES_CIK)
     ids["NOCACHE"] = _company(db, "NOCACHE", 9000008)  # nothing of it is cached
+    _set(db, ids["GOOGL"], 12_294_000_000, _stubbed_ref("GOOGL"), date(2026, 10, 21), cache)
     _set(db, ids["META"], 2_556_241_253, _stubbed_ref("META"), date(2026, 10, 16), cache)
     _set(db, ids["TIGR"], 2_845_490_043, _stubbed_ref("TIGR"), date(2025, 12, 31), cache)
     _set(db, ids["SGBAF"], 557_186_400, _stubbed_ref("SGBAF"), date(2026, 3, 19), cache)
@@ -342,22 +368,23 @@ def test_the_audit_judges_every_steward_value_and_writes_nothing(db, tmp_path):
     assert rep.counts["live_fetches"] == 0
     rows = {r.ticker: r for r in rep.rows}
     assert {t: r.steward_check for t, r in rows.items()} == {
-        "META": au.CONFIRMED,
+        "GOOGL": au.CONFIRMED,
+        "META": au.UNCONFIRMED,  # CONFIRMED until the broad equal guard
         "TIGR": au.CONFIRMED_FLAGGED,
         "SGBAF": au.DIFFERS,
         "GLAS": au.UNCONFIRMED,
         "LAES": au.NEWER,
         "NOCACHE": au.UNCHECKED,
     }
-    assert {r.ticker for r in rep.loud} == {"SGBAF", "GLAS", "LAES"}
+    assert {r.ticker for r in rep.loud} == {"SGBAF", "GLAS", "LAES", "META"}
     assert rows["SGBAF"].high and rep.loud[0].ticker == "SGBAF"  # HIGH first
     # TIGR's structural finding is quiet under the extractor's confirmation; it is listed, flags and all
     assert rows["TIGR"].reviewed and not rows["TIGR"].loud
     assert "today's extractor: not cached" in rows["NOCACHE"].unaudited and not rows["NOCACHE"].loud
-    assert rep.counts["steward_values"] == 6 and rep.counts[f"steward:{au.UNCHECKED}"] == 1
+    assert rep.counts["steward_values"] == 7 and rep.counts[f"steward:{au.UNCHECKED}"] == 1
     md = au.render_markdown(rep)
     assert (
-        "## Steward values today's extractor does not confirm (each also LOUD unless kept) (3)"
+        "## Steward values today's extractor does not confirm (each also LOUD unless kept) (4)"
         in md
     )
     flagged = md.split("## Confirmed by the extractor, which still flags it (1)")[1].split(

@@ -38,7 +38,8 @@ THE STEWARD CHECK (``steward-check``; rule zero: a steward-set value is not prov
 STEWARD-set count is read again by today's extractor, exactly as the snapshot reads it
 (``extract_with_annual_fallback`` then ``machine.plan``, on the same cache-only client), and the reading is judged
 against the steward's value with the compare's own rules (``verify._same_filing``: the accession, else the date;
-``verify.fact_values``: the count and its ADS divisor, EXACT). One class per value (``STEWARD_CLASSES``):
+``verify.fact_values``: the count, its ADS divisor and its share basis, EXACT, and the day the ratio was read when the
+steward's value records one). One class per value (``STEWARD_CLASSES``):
 
 - ``CONFIRMED``: the same filing (or the same as-of date), the same count and divisor, planned ``auto``. Quiet.
 - ``CONFIRMED-FLAGGED``: the same, but the extractor still flags it (planned ``flag``). Not loud; listed in its own
@@ -103,10 +104,12 @@ from ingest.edgar import cover_statements as cs
 from ingest.edgar.client import CachedNotFound, InvalidBody
 from ingest.edgar.converts import clean_filing_text
 from platform_values import machine
+from platform_values.basis import live_splits_for
 from platform_values.extraction import error_reason, extractable
 from platform_values.state import read_states
 from platform_values.verify import (
     RecordingClient,
+    _day_text,
     _default_extract,
     _divisor,
     _dump_fact,
@@ -655,6 +658,9 @@ def reading_summary(p: Any) -> dict[str, Any]:
                 "ads_ratio": d.get("ads_ratio"),
                 "ads_shares_per_ads": d.get("ads_shares_per_ads"),
                 "ads_ratio_status": d.get("ads_ratio_status"),
+                # 0229: ``steward_check`` compares the share basis and the ratio's read day too
+                "ads_ratio_read_on": d.get("ads_ratio_read_on"),
+                "count_basis_date": d.get("count_basis_date"),
                 "event_date": d.get("event_date"),
                 "source": d.get("source"),
                 "source_ref": d.get("source_ref"),
@@ -686,7 +692,10 @@ def steward_check(
     for the loud ones; the material part is what a steward's keep covers (the class, the reading's filing and value,
     or its no-value reason)."""
     shares = float(steward["shares"])
-    mine = (shares, _divisor(steward))
+    # 0229: the share basis moves the cap as much as the divisor (``verify.fact_values``); the day the ratio was read
+    # is judged only when the steward's value records one (``verify.answer_equals``)
+    mine = (shares, _divisor(steward), _day_text(steward.get("count_basis_date")))
+    st_read_on = _day_text(steward.get("ads_ratio_read_on"))
     st_acc = accession_of(steward.get("source_ref"))
     st_day = _iso(steward.get("valid_from"))
     st_text = f"{value_text('shares_outstanding', steward)} ({_filing_text(st_acc, st_day)})"
@@ -702,12 +711,15 @@ def steward_check(
     r_acc = accession_of(fact.get("source_ref"))
     r_day = _iso(fact.get("event_date"))
     r_text = f"{value_text('shares_outstanding', fact)} ({_filing_text(r_acc, r_day)})"
-    material = f"{r_acc or r_day}|{got[0]!r}|{got[1]!r}"
+    # the basis joins the key only when the reading has one, so a keep made before 0229 still covers its row
+    material = f"{r_acc or r_day}|{got[0]!r}|{got[1]!r}" + (f"|{got[2]}" if got[2] else "")
     how = _same_filing(st_acc, st_day, r_acc, r_day) or (
         "event_date" if r_day and st_day and r_day == st_day else None
     )
     if how is not None:
-        if got == mine:
+        if got == mine and (
+            st_read_on is None or _day_text(fact.get("ads_ratio_read_on")) == st_read_on
+        ):
             if reading.get("kind") == "auto":
                 detail = f"today's extractor reads the same {r_text} (matched by {how})"
                 return CONFIRMED, Finding(STEWARD_CHECK, INFO, detail), f"{CONFIRMED}|{material}"
@@ -815,6 +827,9 @@ def audit(
         for d in repo.closing_decisions_for_companies(conn, list(shown))
         if d["fact_id"] is not None and not d["undone"]
     }
+    splits = live_splits_for(
+        conn, list(shown)
+    )  # the plan is settled against them, as the writer settles it
     client = RecordingClient(cache_dir=cache_dir)
     rows: list[AuditRow] = []
     for sid, v in sorted(
@@ -901,7 +916,12 @@ def audit(
             try:
                 result = extract(client, cik, values_only=True, today=today)
                 p = machine.plan(
-                    result, "shares_outstanding", cache_dir=cache_dir, cik=cik, today=today
+                    result,
+                    "shares_outstanding",
+                    cache_dir=cache_dir,
+                    cik=cik,
+                    today=today,
+                    splits=splits.get(row.security_id, []),
                 )
             except Exception as exc:  # noqa: BLE001 — each company's fault is its own row, listed
                 reason = error_reason(exc)

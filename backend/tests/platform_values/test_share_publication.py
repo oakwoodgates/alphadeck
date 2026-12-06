@@ -17,6 +17,8 @@ from datetime import date, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+import pytest
+
 from db.bitemporal import as_of
 from domain.config import ExtractorConfig
 from domain.extraction import ExtractionResult
@@ -291,6 +293,92 @@ def test_a_first_write_with_a_basis_keeps_the_filings_acceptance(db, tmp_path):
     (v,) = _versions(db, sid)
     assert (v["filing_accession"], v["filing_accepted"]) == (CEG.accession, ACCEPTED)
     _visible_from(db, sid, ACCEPTED)
+
+
+@pytest.mark.parametrize(
+    ("values", "kept"),
+    [
+        (
+            {"ads_ratio": 2, "ads_ratio_status": "known", "ads_ratio_read_on": date(2026, 11, 9)},
+            True,
+        ),
+        (
+            {"ads_ratio": 2, "ads_ratio_status": "known", "ads_ratio_read_on": date(2026, 11, 20)},
+            False,
+        ),
+        # no read day: read from the filing it cites, which IS the one found (round 2)
+        ({"ads_ratio": 2, "ads_ratio_status": "known"}, True),
+        ({"count_basis_date": date(2026, 11, 10)}, False),
+        (
+            {
+                "ads_ratio": 2,
+                "ads_ratio_status": "known",
+                "ads_ratio_read_on": date(2026, 11, 9),
+                "ads_ratio_changes_on": date(2026, 11, 16),
+            },
+            True,  # a filing states a change ahead: the read is what counts (round 2)
+        ),
+    ],
+    ids=["read-on-filing-day", "read-later", "known-no-read-day", "basis-later", "future-change"],
+)
+def test_a_first_write_keeps_the_found_acceptance_only_when_its_dates_are_on_or_before_it(
+    db, tmp_path, values, kept
+):
+    """Invariant #1 on a FIRST write: the cache's filing (accepted at the end of 2026-11-09, the bound stored when
+    only the filing date is known) states the count on its date, so it is found by count and date. A version read
+    after that filing (the ratio read on a later filing, a later basis) cannot be shown to be that filing's
+    statement: it takes no acceptance and counts from its save, so a history view before the save never reads a
+    ratio that was not public yet. A stated future ratio change, and a known ratio with no read day citing the very
+    filing found, keep it. The ADS values here are test values on CEG's real count (a direct-input
+    contract: no real instance of this shape is on file)."""
+    cache = fx.build(tmp_path, "CEG")
+    sid = _company(db)
+    steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": SHARES, **values},
+        source_ref=CEG.url,
+        event_date=AS_OF,
+        by=STEWARD,
+        cache_dir=cache,
+    )
+    (v,) = _versions(db, sid)
+    if kept:
+        assert (v["filing_accession"], v["filing_accepted"]) == (CEG.accession, ACCEPTED)
+        _visible_from(db, sid, ACCEPTED)
+    else:
+        assert (v["filing_accession"], v["filing_accepted"]) == (None, None)
+        assert _public(db, sid, v["recorded_at"] - timedelta(seconds=1)) == []
+
+
+def test_approve_after_an_undone_fix_keeps_the_candidates_acceptance(db, tmp_path):
+    """WB#1: a Fix that closed the candidate with another ADS reading, then undone (set aside, invisible to every
+    read): approving the reopened candidate states exactly what its filing carries and keeps that acceptance.
+    """
+    cache = fx.build(tmp_path, "CEG")
+    sid = _company(db)
+    cid = _extract(db, sid, cache)
+    fixed = steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {
+            "shares": SHARES,
+            "ads_ratio": 2,
+            "ads_ratio_status": "known",
+            "ads_ratio_read_on": date(2026, 11, 9),
+        },
+        source_ref=CEG.url,
+        event_date=AS_OF,
+        by=STEWARD,
+        candidate_id=cid,
+        cache_dir=cache,
+    )
+    steward.undo(db, fixed.decision_id, by=STEWARD)
+    out = steward.approve(db, cid, by=STEWARD, cache_dir=cache)
+    v = next(r for r in _versions(db, sid) if r["id"] == out.fact_id)
+    assert (v["filing_accession"], v["filing_accepted"]) == (CEG.accession, ACCEPTED)
 
 
 def test_a_fix_with_another_count_counts_from_the_save(db, tmp_path):

@@ -54,6 +54,7 @@ from ingest.edgar.client import (
     InvalidBody,
 )
 from platform_values import machine
+from platform_values.basis import live_splits_for
 from platform_values.extraction import error_reason, extractable
 from platform_values.state import read_states
 from repositories import platform_extraction_repo as xrepo
@@ -333,7 +334,7 @@ def _would_now(
     pinned or nothing found) or ``skip`` (with its reason)."""
     if p.kind == "nothing":
         return {"action": "candidate", "reason": "nothing_found"}
-    if p.kind == "flag":
+    if p.kind == "flag" and getattr(p, "held", None) != "auto":
         return {"action": "candidate", "reason": "flagged"}
     f = p.fact
     d = machine_action(
@@ -345,6 +346,10 @@ def _would_now(
         pinned=st.pinned,
         today=today,
     )
+    if d.action == "apply" and getattr(p, "held", None):
+        # the share basis holds the count for the steward (``machine.settle``): a flagged candidate, as the writer;
+        # one the machine skips anyway (already on file, older than shown) stays a skip, as the writer's does
+        return {"action": "candidate", "reason": "flagged"}
     return {"action": d.action, "reason": d.reason}
 
 
@@ -385,6 +390,9 @@ def snapshot(
     ids = [c.security_id for c in uni.companies]
     states = {ft: read_states(conn, ids, ft, asof=today) for ft in FACT_TYPES}
     refs = {ft: repo.stored_source_refs_for(conn, ids, ft) for ft in FACT_TYPES}
+    splits = live_splits_for(
+        conn, ids
+    )  # the plan is settled against them, as the writer settles it
     conn.rollback()  # end the reads' transaction before the long extraction loop
     client = (make_client or (lambda d: RecordingClient(cache_dir=d)))(cache_dir)
     rows: list[dict[str, Any]] = []
@@ -422,7 +430,14 @@ def snapshot(
             entry["empty_reason"] = result.empty_reason
             entry["runway_empty_reason"] = result.runway_empty_reason
             for ft in FACT_TYPES:
-                p = machine.plan(result, ft, cache_dir=cache_dir, cik=c.cik, today=today)
+                p = machine.plan(
+                    result,
+                    ft,
+                    cache_dir=cache_dir,
+                    cik=c.cik,
+                    today=today,
+                    splits=splits.get(c.security_id, []),
+                )
                 st = states[ft][c.security_id]
                 entry["values"][ft] = _value_row(p, st, refs[ft].get(c.security_id, set()), today)
         entry["reads"] = list(client.reads)
@@ -686,15 +701,20 @@ def _divisor(row: Mapping[str, Any]) -> Any:
     return str(status)
 
 
+def _day_text(x: Any) -> str | None:
+    """A date as compared: its ISO text (a snapshot's JSON and an answer's values both carry it so), None unset."""
+    return None if x is None else str(_iso(x))[:10]
+
+
 def fact_values(ft: str, fact: Mapping[str, Any] | None) -> tuple | None:
-    """A reading's value, as compared: shares ``(count, ADS divisor)``; cash ``(cash, burn, currency)``. None with no
-    value."""
+    """A reading's value, as compared: shares ``(count, ADS divisor, share basis)`` (0229: ``count_basis_date`` moves
+    the cap as much as the divisor does); cash ``(cash, burn, currency)``. None with no value."""
     if fact is None:
         return None
     if ft == "shares_outstanding":
         if fact.get("value") is None:
             return None
-        return (_num(fact["value"]), _divisor(fact))
+        return (_num(fact["value"]), _divisor(fact), _day_text(fact.get("count_basis_date")))
     if fact.get("cash_usd") is None or fact.get("quarterly_burn_usd") is None:
         return None
     return (
@@ -705,14 +725,22 @@ def fact_values(ft: str, fact: Mapping[str, Any] | None) -> tuple | None:
 
 
 def answer_equals(ft: str, fact: Mapping[str, Any] | None, answer: Answer) -> bool:
-    """EXACT, no tolerance: the share count and its ADS divisor; the cash and the burn, and the currency when the
-    answer records one (None = not recorded, never assumed)."""
+    """EXACT, no tolerance: the share count, its ADS divisor and its share basis (0229), and the day the ratio was
+    read when the answer records one (it decides ``ratio_stale``; None = not recorded, an answer saved before 0229);
+    the cash and the burn, and the currency when the answer records one (None = not recorded, never assumed).
+    """
     got = fact_values(ft, fact)
     if got is None:
         return False
     v = answer.values
     if ft == "shares_outstanding":
-        return got == (_num(v.get("shares")), _divisor(v))
+        read_on = _day_text(v.get("ads_ratio_read_on"))
+        assert fact is not None
+        return got == (
+            _num(v.get("shares")),
+            _divisor(v),
+            _day_text(v.get("count_basis_date")),
+        ) and (read_on is None or _day_text(fact.get("ads_ratio_read_on")) == read_on)
     if got[:2] != (_num(v.get("cash_usd")), _num(v.get("quarterly_burn_usd"))):
         return False
     return v.get("currency") is None or got[2] == v.get("currency")

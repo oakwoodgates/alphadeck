@@ -325,3 +325,97 @@ def test_trib_a_ratio_read_after_the_change_is_in_force():
 
 def test_share_keys_carry_the_0229_columns():
     assert {"count_basis_date", "ads_ratio_read_on", "filing_accepted"} <= set(ads.SHARE_KEYS)
+
+
+# --- a basis just before a listed split (the legal date, not the first session) ----------------------------------
+#
+# The split list carries a split's FIRST TRADING SESSION; a filing's "post-split" words usually name its legal date.
+# Shapes from real filings (the counts and the 1-for-10 factor below are test values: the rule reads only the dates):
+# SMX's 20-F names 2026-02-17 and the list carries 2026-02-17 (equal: nothing withheld, ``test_smx_on_the_post_...``);
+# a filing that says the split "effected on August 17, 2026" (a Monday) is listed 2026-08-20 (a Thursday, three
+# sessions later); a 10-Q split legally effective Friday 2026-09-11 is listed Monday 2026-09-14.
+
+LEGAL_AUG, FIRST_AUG = date(2026, 8, 17), date(2026, 8, 20)
+COUNT_JUN = date(2026, 6, 30)
+CLOSE_NOV = date(2026, 11, 27)
+
+
+def _post_split(basis: date, counted: date = COUNT_JUN, **cols) -> dict:
+    return {
+        "shares": 1_000_000,
+        "valid_from": counted,
+        "count_basis_date": basis,
+        "filing_accepted": datetime(2026, 9, 30, 20, 0, tzinfo=timezone.utc),
+        **cols,
+    }
+
+
+def test_a_basis_on_the_legal_date_before_the_listed_first_session_is_withheld():
+    """Basis 2026-08-17 (the legal date), split listed 2026-08-20: before, scale_after applied the split AGAIN (the
+    cap ten times too low, shown). Now withheld, naming both dates."""
+    listed = [reverse(FIRST_AUG, "10")]
+    assert scale_after(listed, LEGAL_AUG, through=CLOSE_NOV) == 10  # what the old rule applied
+    s = ads.count_scale(_post_split(LEGAL_AUG), listed, CLOSE_NOV)
+    assert s.withheld and s.kind == "basis_unsettled"
+    assert "2026-08-17" in s.reason and "2026-08-20" in s.reason
+    # the listed date as the basis: the split is in the count, never applied again
+    ok = ads.count_scale(_post_split(FIRST_AUG), listed, CLOSE_NOV)
+    assert not ok.withheld and ok.k == 1
+
+
+def test_a_friday_legal_date_and_a_monday_first_session_is_withheld():
+    s = ads.count_scale(
+        _post_split(date(2026, 9, 11)), [reverse(date(2026, 9, 14), "10")], CLOSE_NOV
+    )
+    assert s.withheld and s.kind == "basis_unsettled"
+
+
+def test_a_basis_on_the_counts_own_date_is_never_withheld_by_the_window():
+    """The 10-Q shape: the count dated 2026-09-11 itself, split listed 2026-09-14. A basis equal to the count's date
+    is the documented "pre-split": the split applies, nothing withheld."""
+    counted = date(2026, 9, 11)
+    s = ads.count_scale(
+        _post_split(counted, counted), [reverse(date(2026, 9, 14), "10")], CLOSE_NOV
+    )
+    assert not s.withheld and s.k == 10
+
+
+def test_the_window_ends_five_sessions_out_and_reads_only_splits_in_force():
+    basis = date(2026, 8, 3)  # a Monday
+    far = [reverse(date(2026, 8, 11), "10")]  # six sessions later: a separate split, applied
+    assert ads.count_scale(_post_split(basis), far, CLOSE_NOV).k == 10
+    near = [reverse(date(2026, 8, 10), "10")]  # five sessions: inside the window
+    assert ads.count_scale(_post_split(basis), near, CLOSE_NOV).withheld
+    # a split in review is not applied, so it is not read either; a close before the split neither
+    held = [reverse(date(2026, 8, 10), "10", STATUS_NEEDS_REVIEW)]
+    assert ads.count_scale(_post_split(basis), held, CLOSE_NOV).k == 1
+    assert ads.count_scale(_post_split(basis), near, date(2026, 8, 7)).k == 1
+
+
+def test_the_rows_own_stated_ads_change_is_exempt_from_the_window():
+    row = _post_split(
+        date(2026, 3, 2),
+        COUNTED,
+        ads_ratio=2,
+        ads_shares_per_ads=Decimal(2),
+        ads_ratio_status="known",
+        ads_ratio_changes_on=date(2026, 3, 3),
+    )
+    s = ads.count_scale(row, [split(date(2026, 3, 3), 1, 2)], CLOSE_NOV)
+    assert not s.withheld and s.k == Fraction(1, 2)
+
+
+def test_basis_before_split_reads_the_list_it_is_given():
+    """A writer passes every live split (in review too); the function itself filters nothing by status."""
+    held = reverse(FIRST_AUG, "10", STATUS_NEEDS_REVIEW)
+    assert ads.basis_before_split(_post_split(LEGAL_AUG), [held]) == held
+    assert ads.basis_before_split(_post_split(FIRST_AUG), [held]) is None
+    assert ads.basis_before_split(_post_split(COUNT_JUN), [reverse(date(2026, 7, 1), "10")]) is None
+
+
+def test_a_basis_on_one_splits_listed_day_is_not_withheld_by_a_second_split_close_after():
+    """Round 2: the basis names split A's first session (2026-08-03); split B is listed three sessions later. The
+    basis is A's, not B's legal date: B applies once, nothing withheld."""
+    a, b = reverse(date(2026, 8, 3), "10"), reverse(date(2026, 8, 6), "2")
+    s = ads.count_scale(_post_split(date(2026, 8, 3)), [a, b], CLOSE_NOV)
+    assert not s.withheld and s.k == 2

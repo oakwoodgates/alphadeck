@@ -430,14 +430,83 @@ _EVERY_INTO = re.compile(
 # the NOUN before "every", not between "every" and "into"
 _CONSOLIDATION_OF = re.compile(r"\bconsolidation\s+of\s+$", re.I)
 # "on the basis that 4 (four) such shares of common stock shall become 1 (one) share" (BHIC's 8-K of 2025-10-16), read
-# only in a sentence carrying a reverse-split cue: OLD shares first, then NEW
+# only in a sentence carrying a reverse-split cue: OLD shares first, then NEW. Since 2026-12-05 the words between are
+# the shares' own class ("of common stock"; no number, no other verb), the verb is "shall / will become" or "be
+# converted / combined into", the NEW side names a share ("1 (one) share"), and it reads only as a REVERSE split
+# (old > new): "the holders of 10 such shares will become entitled to 2 votes" or "up to 5 such shares will become
+# exercisable for 20" is no ratio
 _SUCH_SHARES = re.compile(
-    rf"(?<![\w$.,]){_num('a')}(?![\w]|[.,]\d)(?:\s*\([A-Za-z][A-Za-z\s-]*\))?\s+such\s+shares?\b[^;.]{{0,100}}?"
-    rf"\b(?:shall\s+|will\s+)?(?:become|be\s+converted\s+into)\s+{_num('b')}(?![\w]|[.,]\d)",
+    rf"(?<![\w$.,]){_num('a')}(?![\w]|[.,]\d)(?:\s*\([A-Za-z][A-Za-z\s-]*\))?\s+such\s+shares\b"
+    r"(?:\s+of\s+(?:(?!shall\b|will\b|be\b)[A-Za-z][\w'-]*\s+){0,4}?(?:stock|shares?))?\s+"
+    rf"(?:(?:shall|will)\s+become|(?:shall|will)\s+be\s+(?:converted|combined|consolidated)\s+into)\s+"
+    rf"{_num('b')}(?![\w]|[.,]\d)(?:\s*\([A-Za-z][A-Za-z\s-]*\))?\s+(?:new\s+)?"
+    r"(?:(?:ordinary|common|class\s+\w+)\s+)?(?:shares?|stock)\b(?!\s+of\s+(?:\w+\s+){0,2}?preferred)",
+    re.I,
+)
+# … and only as the terms of a basis: "on the basis that 4 (four) such shares", "whereby every 10 such shares" —
+# never "the remaining 2,000 such shares will be converted into 400 shares" (a conversion of a holding)
+_SUCH_LEAD = re.compile(
+    r"\b(?:basis\s+(?:that|of|whereby)|such\s+that|so\s+that|whereby|pursuant\s+to\s+which)\s+"
+    r"(?:(?:each|every)\s+)?$",
     re.I,
 )
 # a rights offering is no split: "Three Rights Shares For Every One Consolidated Share Held on the Record Date" (GRFX)
 _RIGHTS_SHARES = re.compile(r"\brights?\s+(?:issue\s+)?shares?\b|\bnil[\s-]paid\b", re.I)
+# "the consolidation of every ten shares into one share and the subsequent subdivision of each share into ten
+# shares": a subdivision INTO a number beside a consolidation OF SHARES, in the same sentence or the next, nets the two
+# (often to no change), so neither is read alone (``CONSOLIDATED_AND_SUBDIVIDED``)
+_SUBDIVIDED_INTO = re.compile(
+    rf"\bsubdivi\w*\b[^.;]{{0,120}}?\binto\s+(?:{_DIGNUM}|{_WORD})\b",
+    re.I,
+)
+# … the consolidation a SHARE action (round 3): a consolidation or combination of shares, never the adjective in
+# "the consolidated financial statements"
+_SHARE_CONSOLIDATION = re.compile(
+    rf"{_CONSOLIDATION_OF_SHARES}|{_CONSOLIDATION_OF_ISSUED_SHARES}|{_COMBINATION_OF_SHARES}|"
+    r"\b(?:consolidat|combin)\w*\s+of\s+(?:each|every)\b",
+    re.I,
+)
+_STANDALONE_ISSUED = re.compile(r"\bissued\b", re.I)
+_UNISSUED = re.compile(r"\bunissued\b", re.I)
+# how far back the subject of "be subdivided" may start
+_SUBDIVIDED_SUBJECT_REACH = 150
+
+
+def _subdivides_issued(sent: str) -> bool:
+    """Does ``sent`` subdivide shares a holder HOLDS into a number (``_SUBDIVIDED_INTO``)? A subdivision of only the
+    AUTHORIZED BUT UNISSUED shares changes no holding ("each of the authorized but unissued Consolidated Shares ...
+    be subdivided ... into 4,800 shares", 0001213900-26-106384; "the subdivision of each authorized but unissued
+    Consolidated Share into 4,800 shares", 0001213900-26-116863): "unissued" must modify the subdivided shares
+    themselves (inside "subdivision of ... into", or in the subject of "subdivided" with no ", and" or ";" between),
+    and no share in that phrase may be plain "issued". In doubt, it subdivides issued shares."""
+    for m in _SUBDIVIDED_INTO.finditer(sent):
+        phrase = m.group(0)
+        if not phrase.lower().startswith("subdivision"):
+            subject = sent[max(0, m.start() - _SUBDIVIDED_SUBJECT_REACH) : m.start()]
+            cut = max(subject.rfind(";"), subject.lower().rfind(", and"))
+            phrase = subject[cut + 1 :] + phrase
+        if _UNISSUED.search(phrase) and not _STANDALONE_ISSUED.search(phrase):
+            continue
+        return True
+    return False
+
+
+def _paired_sentences(d: "_Doc") -> set[tuple[int, int]]:
+    """The sentences of ``d`` whose ratios are read with a subdivision (``CONSOLIDATED_AND_SUBDIVIDED``): a share
+    consolidation and a subdivision of issued shares in the same sentence, or in two sentences side by side.
+    """
+    sents = [d.match[s:e] for s, e in d.spans]
+    cons = [_SHARE_CONSOLIDATION.search(x) is not None for x in sents]
+    sub = [_SUBDIVIDED_INTO.search(x) is not None and _subdivides_issued(x) for x in sents]
+    out: set[tuple[int, int]] = set()
+    for i, span in enumerate(d.spans):
+        nxt = i + 1 < len(sents) and sub[i + 1]
+        prev = i > 0 and cons[i - 1]
+        if (cons[i] and (sub[i] or nxt)) or (sub[i] and prev):
+            out.add(span)
+    return out
+
+
 _COMBINE_VERB = re.compile(r"combin|consolidat|reclassif|convert|chang|exchang|become", re.I)
 # "every two (2) TO two hundred and fifty (250) … into one (1)": the "every" number opens a RANGE
 _EVERY_RANGE = re.compile(rf"\s*(?:to|through|-)\s+(?:{_DIGNUM}|{_WORD})", re.I)
@@ -559,10 +628,31 @@ _LEGAL_CUE = re.compile(
 # 2026-10-24), "Announcement of Notice Convening Extraordinary General Meeting on September 10, 2026". The words
 # between "meeting" and the date never name the split's own event (an effect, trading, the split itself): "at the
 # meeting, … the reverse split, which will become effective on March 2" keeps March 2.
+#
+# A CLOCK TIME ("A.M.", "p.m.": the periods end the plain form's reach) is passed only where the meeting noun
+# governs the date through "held" / "convened": "the Company's Annual General Meeting ("AGM") held at 10 A.M. on
+# October 23, 2024, Beijing time (10 P.M., October 22, 2024, U.S. Eastern time)" (Nano Labs' 6-K/A of 2024-11-04;
+# both dates are the meeting's). Never a time after any other verb: "Following the meeting, the change becomes
+# operative at 12:01 a.m. on March 3, 2025" keeps March 3 (2026-12-05; PR #767's broader form dropped it). Any words
+# may sit between "held" and the time, as between "meeting" and "held" (round 3): "held virtually at 10:00 a.m. on",
+# "held at the Company's offices at 10:00 a.m. on".
+_MEETING_FILL = r"(?:(?!\b(?:effect\w*|trad\w*|split\w*|consolidat\w*)\b)[^.;])"
+_CLOCK = r"\d{1,2}(?::\d\d)?\s*[ap]\.m\."
+_MEETING_DATE = (
+    rf"(?:{_MONTH}\s+\d{{1,2}}(?:\s?(?:st|nd|rd|th))?\s?,?\s+(?:19|20)\d\d|"
+    rf"\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH},?\s+(?:19|20)\d\d)"
+)
+# … and a time ZONE may follow the time (2026-12-05, round 2; round 1 lost it): "held at 10:00 a.m. Eastern Time on",
+# "… a.m. ET on", "… local time", "… Hong Kong time", "(Eastern Time)"
+_ZONE = (
+    r"(?:,?\s*\(?\s*(?:(?:[A-Za-z.]+\s+){0,3}?time|"
+    r"(?-i:ET|EST|EDT|CT|CST|CDT|MT|PT|PST|PDT|GMT|UTC|BST|HKT|SGT|CET|CEST|JST))\s*\)?)?"
+)
 _MEETING_BEFORE = re.compile(
-    r"\b(?:meeting|EGM|AGM)\b(?:(?!\b(?:effect\w*|trad\w*|split\w*|consolidat\w*)\b)"
-    r"(?:\d{1,2}(?::\d\d)?\s*[ap]\.m\.|[^.;])){0,80}?"
-    r"(?:\b(?:held\s+|convened\s+)?on\s+(?:the\s+)?|\(\s*\d{1,2}(?::\d\d)?\s*[ap]\.m\.,?\s*)$",
+    rf"\b(?:meeting|EGM|AGM)\b{_MEETING_FILL}{{0,80}}?\b(?:held\s+|convened\s+)?on\s+(?:the\s+)?$|"
+    rf"\b(?:meeting|EGM|AGM)\b{_MEETING_FILL}{{0,60}}?\b(?:held|convened)\b{_MEETING_FILL}{{0,60}}?{_CLOCK}{_ZONE}\s*"
+    rf"(?:,?\s+on\s+(?:the\s+)?"
+    rf"|,?\s+on\s+{_MEETING_DATE},?\s+(?:[A-Za-z.]+\s+){{0,4}}?time\s*\(\s*{_CLOCK},?\s*(?:on\s+)?)$",
     re.I,
 )
 _MEETING_LOOKBACK = 120
@@ -1317,6 +1407,7 @@ def _plausible(v: Decimal | None, *, no_year: bool) -> bool:
 def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
     out: list[_Mention] = []
     for di, d in enumerate(docs):
+        paired_spans = _paired_sentences(d)
         for s, e in d.spans:
             sent = d.match[s:e]
             about = _SPLIT_CUE.search(sent) is not None
@@ -1352,9 +1443,13 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                     kind = "range"
                 found.append((m.start(), m.end(), a, b, kind, m.group(0)))
             for m in _SUCH_SHARES.finditer(scan if _REVERSE_CUE.search(scan) else ""):
+                if not _SUCH_LEAD.search(scan[max(0, m.start() - 40) : m.start()]):
+                    continue
                 (a, ca), (b, cb) = _side(m, "a"), _side(m, "b")
                 if not (_plausible(a, no_year=False) and _plausible(b, no_year=False)):
                     continue
+                if not (ca or cb) and not a > b:  # type: ignore[operator]
+                    continue  # a reverse split's wording: more old shares than new
                 kind = "conflict" if ca or cb else "explicit"
                 found.append((m.start(), m.end(), a, b, kind, m.group(0)))
             for m in _FOR_EVERY.finditer(scan):
@@ -1404,6 +1499,7 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                     found.append((m.start(), m.end(), a, b, "undirected", m.group(0)))
                 else:
                     found.append((m.start(), m.end(), o[0], o[1], "explicit", m.group(0)))
+            paired = (s, e) in paired_spans
             for start, _end, old, new, kind, raw in sorted(found, key=lambda f: f[0]):
                 if old is None or new is None or old == new:
                     continue  # unreadable, or "one-for-one" (an exchange, not a split)
@@ -1411,6 +1507,8 @@ def _mentions(docs: list[_Doc], doc_direction: str | None) -> list[_Mention]:
                 if kind in ("explicit", "undirected") and _RANGE_CUE.search(look):
                     # a ceiling is one whichever way it points ("no more than 4.0:1.0")
                     kind = "range"
+                elif kind in ("explicit", "undirected") and paired:
+                    kind = "paired"  # read with its subdivision, never alone (``CONSOLIDATED_AND_SUBDIVIDED``)
                 elif kind == "explicit":
                     kind = "operative"
                 out.append(
@@ -1481,26 +1579,24 @@ def _cued_dates(
 _Cued = tuple[date, int, tuple[int, int], int]
 
 
-def _trading_between(sent: str, date_at: int, next_at: int) -> bool:
-    """Does the trading verb (or a session cue) sit AFTER the date and BEFORE the "next business day" phrase? Then
-    the phrase is what trading points at and the date belongs to the effectiveness clause. A date that is the
-    object of the trading verb ("begin trading ... on October 5, 2026, and cash ... on the following business day")
-    has its verb before it, so it stays the trading date."""
-    seg = sent[date_at:next_at]
-    return _TRADING_WORD.search(seg) is not None or _SESSION_CUE.search(seg) is not None
-
-
 def _next_day_to_legal(
     docs: list[_Doc], legal: list[_Cued], trading: list[_Cued]
 ) -> tuple[list[_Cued], list[_Cued]]:
-    """Move a trading sentence's date to the legal ones when the sentence puts the first session on the "next" or
-    "following" business / trading day AFTER it (``_NEXT_DAY``): the date it states is the day before.
+    """Move a trading sentence's date to the LEGAL ones when the sentence carries a "next" or "following" business
+    / trading / market day phrase (``_NEXT_DAY``) after a statement of that date: the first session is then the
+    day after the date it states, or the sentence leaves it unclear. LEGAL is the fail-closed label (2026-12-05,
+    round 3): a date wrongly labeled trading can confirm a split one session early with no flag, a legal date
+    only waits for the tape or a person. The rule has no exception: rounds 1 to 3 narrowed it and each
+    narrowing opened a new hole ("(the "Exchange")" read as a payment verb), and no filing needed one.
+    "... will be effective at 5 P.M. on October 29, 2024 ... begin trading ... when markets open on the next
+    business trading day" (Nano Labs' 6-K of 2024-10-23) is the case.
     """
     keep = []
     for c in trading:
         s, e = c[2]
-        nxt = _NEXT_DAY.search(docs[c[1]].match[s:e])
-        if nxt is not None and _trading_between(docs[c[1]].match[s:e], c[3] - s, nxt.start()):
+        sent = docs[c[1]].match[s:e]
+        firsts = [m.start() for m in _DATE.finditer(sent) if _parse_date(m) == c[0]]
+        if firsts and any(n.start() > firsts[0] for n in _NEXT_DAY.finditer(sent)):
             legal = [*legal, c]
         else:
             keep.append(c)
@@ -1567,6 +1663,9 @@ RANGE_ONLY = "only an authorized range of ratios"
 # the start of the abstain reason for a filing whose every ratio is in a sentence calling a split off, or that states
 # a call-off and no ratio (F10, the module docstring): "called off: <kind> (<old->new> stated | no ratio stated)"
 CALLED_OFF = "called off"
+# the start of the abstain reason for a filing that consolidates AND subdivides in one sentence (a par-value
+# restructuring, 2026-12-05 round 2): the consolidation alone is never its ratio
+CONSOLIDATED_AND_SUBDIVIDED = "a consolidation and a subdivision are stated together"
 
 _Part = tuple[
     int, tuple[int, int], int
@@ -2059,6 +2158,13 @@ def _read(
             return abstain(
                 ADS_RATIO_CHANGE, [*distinct.values(), *conflicts, *undirected], first=first
             )
+    paired = [m for m in mentions if m.kind == "paired" and not called_off(m)]
+    if paired:
+        return abstain(
+            f"{CONSOLIDATED_AND_SUBDIVIDED}: "
+            + "; ".join(dict.fromkeys(m.raw for m in paired[:3])),
+            paired,
+        )
     if conflicts:
         return abstain(
             "a ratio's words and its digits disagree: " + "; ".join(m.raw for m in conflicts[:3]),

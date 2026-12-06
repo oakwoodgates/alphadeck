@@ -29,7 +29,9 @@ THE ERRORS (``app.routers.admin_platform_values`` maps them to statuses):
   ``blocking`` row), ``not_shown``, ``wrong_candidate``, ``undo_of_undo``, ``already_undone``,
   ``already_pinned``, ``not_pinned``;
 - ``PlatformValueInvalid`` (a ``ValueError``) — the request cannot be stored (422): ``after_today``,
-  ``nothing`` (a "nothing" candidate has no value), ``no_value`` (a flag without the value), ``bad_ads``,
+  ``nothing`` (a "nothing" candidate has no value), ``no_value`` (a flag without the value), ``no_basis`` (a
+  share count held for its basis, ``platform_values.basis.BASIS_HOLDS``: only a Fix that sets the basis closes it),
+  ``bad_ads``,
   ``bad_values`` (also a currency that is not an ISO code, an investment part below zero or above the cash),
   ``blank_reason``;
 - ``db.write_lock.CompanyLockBusy`` — busy (409).
@@ -44,7 +46,7 @@ import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, TypeVar
 from uuid import UUID
@@ -65,10 +67,11 @@ from domain.platform_values import (
     pick_current,
 )
 from domain.scopes import DATA_TENANT_ID
+from domain.splits import session_distance
 from domain.text_types import CURRENCY_CODE_PATTERN
 from ingest.cash_burn import ingest_cash_burn
 from ingest.shares import cik_of_source_ref, ingest_shares_outstanding, shares_publication
-from platform_values import state
+from platform_values import basis, state
 from repositories import platform_value_repo as repo
 
 # A steward's correction carries this ``source`` unless its caller names the candidate's basis (the Workbench
@@ -289,6 +292,9 @@ def _write_fact(
     )
     if fact_type == "shares_outstanding":
         shares = float(values["shares"])
+        splits = basis.live_splits(conn, security_id)
+        _refuse_a_basis_before_a_split(values, event_date, splits)
+        _refuse_a_split_ahead(values, event_date, splits)
         if filing_accession is None and filing_accepted is None:
             # F9 / S13: a filing that states this count on this date (a companyfacts cover row, or the cited filing's
             # own inline cover) and its acceptance; cache only; none = it counts from now (late, never early)
@@ -302,13 +308,19 @@ def _write_fact(
                 event_date,
                 cited=source_ref,
             )
+            if filing_accepted is not None and not _read_by(
+                values, filing_accepted, found=filing_accession, source_ref=source_ref
+            ):
+                # invariant #1: the filing found by count and date was public before a date this version carries
+                # (or cannot be shown to state its ratio): it counts from its own save
+                filing_accession, filing_accepted = None, None
         on_file = _same_count_versions(conn, security_id, shares, event_date)
         if filing_accepted is not None and any(not _same_ads(row, values) for row in on_file):
             # invariant #1: this count on this date is already on file with other ADS or basis fields, so this
             # version is a new statement that no filing found here carries; it counts from its own save
             filing_accession, filing_accepted = None, None
-        if filing_accepted is None and values.get("count_basis_date") is None:
-            _refuse_an_open_basis(conn, security_id, event_date, values)
+        if filing_accepted is None:
+            _refuse_an_open_basis(values, event_date, splits)
         return ingest_shares_outstanding(
             conn,
             security_id,
@@ -340,57 +352,165 @@ def _write_fact(
 def _same_count_versions(
     conn: psycopg.Connection, security_id: UUID, shares: float, event_date: date
 ) -> list[dict[str, Any]]:
-    """Every stored version (any, set aside included) of this count on this date, with the fields the ADS and basis
-    rules read. If one differs from the new values in an ADS or basis field (``_same_ads``), the new version
+    """Every stored version of this count on this date that a read can see (a version an undo set aside is skipped,
+    ``db.set_aside``), with the fields the ADS and basis rules read. If one differs from the new values in an ADS or basis field (``_same_ads``), the new version
     changes only those fields: a filing found by its count and date (``shares_publication``) or a candidate's stored
     filing states the OLDER fields, not these, so the new version takes no inherited acceptance and counts from its
     own ``recorded_at`` (late, never early; invariant #1). A first write of a count and date keeps the filing's
     acceptance. Any differing version blocks it, so a Fix back to an earlier reading still counts from its save.
+
+    A set-aside version is skipped (WB#1): after an undone Fix, approving the original candidate states exactly what
+    its filing carries, and no read on either clock ever sees the undone version, so nothing stated before that
+    acceptance can change (invariant #1 holds); counting it would drop the acceptance and could then refuse the
+    Approve for an open basis.
     """
+    from psycopg import sql
+
+    from db.set_aside import exclusion_sql
+
+    query = sql.SQL(
+        "SELECT shares, valid_from, filing_accepted, ads_ratio, ads_shares_per_ads, ads_ratio_status, "
+        "ads_ratio_changes_on, ads_ratio_read_on, count_basis_date FROM fact_shares_outstanding "
+        "WHERE tenant_id = %s AND security_id = %s AND valid_from = %s AND shares = %s"
+    ) + exclusion_sql("fact_shares_outstanding")
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            "SELECT shares, valid_from, filing_accepted, ads_ratio, ads_shares_per_ads, ads_ratio_status, "
-            "ads_ratio_changes_on, ads_ratio_read_on, count_basis_date FROM fact_shares_outstanding "
-            "WHERE tenant_id = %s AND security_id = %s AND valid_from = %s AND shares = %s",
-            (DATA_TENANT_ID, security_id, event_date, shares),
-        )
+        cur.execute(query, (DATA_TENANT_ID, security_id, event_date, shares))
         return list(cur.fetchall())
 
 
+_ARCHIVE_ACCESSION = re.compile(r"/edgar/data/\d+/(\d{10})-?(\d{2})-?(\d{6})/")
+
+
+def _cited_accession(source_ref: str) -> str | None:
+    m = _ARCHIVE_ACCESSION.search(source_ref or "")
+    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
+
+
+def _on_or_before_filing(d: date, accepted: datetime) -> bool:
+    """Is ``d`` on or before the filing's own day, computed STRICTLY? The filing's day is the ET date of its
+    acceptance, or, for an acceptance between 17:30 and 22:00 ET (EDGAR's close), the NEXT WEEKDAY (Regulation S-T
+    13(a)(2): such a filing is deemed filed the next business day). No holiday slack (unlike
+    ``ingest.edgar.acceptance._rolls_to``, which judges a stated filing date): a read or a basis one day later would
+    ride an earlier acceptance. A real holiday then only makes the version count from its save: late, never early.
+    An instant after 22:00 ET is no real acceptance but the end-of-day bound stored when only the filing date is
+    known (``filing_date_bound``): its ET date IS the filing date.
+    """
+    from ingest.edgar.acceptance import EDGAR_CLOSES, EDGAR_TZ, FILING_DATE_ROLL
+
+    et = accepted.astimezone(EDGAR_TZ)
+    day = et.date()
+    if FILING_DATE_ROLL <= et.time() <= EDGAR_CLOSES:
+        day += timedelta(days=1)
+        while day.weekday() >= 5:
+            day += timedelta(days=1)
+    return d <= day
+
+
+def _read_by(
+    values: Mapping[str, Any], accepted: Any, *, found: str | None, source_ref: str
+) -> bool:
+    """Invariant #1 on a FIRST write: can this version's fields have been read from the filing found by count and
+    date (``found``, accepted ``accepted``)? The test is the READ, never the effective dates the filing states:
+
+    - ``ads_ratio_read_on`` and ``count_basis_date`` must be on or before that filing's own day
+      (``_on_or_before_filing``: the after-17:30 roll never misfires); a read day or a basis after it is a later
+      filing's statement;
+    - ``ads_ratio_changes_on`` is NOT judged: a filing states a ratio change ahead of it (a future date is normal);
+    - a ``known`` ratio with no read day (a candidate queued before 0229, or a Fix that leaves it blank) is read from
+      the filing it cites: kept only when the found filing IS the cited one (``source_ref``), else not provably
+      that filing's statement.
+
+    Otherwise the version takes no acceptance and counts from its own save: late, never early."""
+    if accepted is None:
+        return False
+    if isinstance(accepted, str):
+        accepted = datetime.fromisoformat(accepted)
+    if accepted.tzinfo is None:
+        accepted = accepted.replace(tzinfo=timezone.utc)
+    if (
+        values.get("ads_ratio_status") == ads.STATUS_KNOWN
+        and values.get("ads_ratio_read_on") is None
+    ):
+        if found is None or found != _cited_accession(source_ref):
+            return False
+    return all(
+        d is None or _on_or_before_filing(d, accepted)
+        for d in (values.get("ads_ratio_read_on"), values.get("count_basis_date"))
+    )
+
+
 BASIS_NEEDED = (
-    "a split dated {d} falls after this count's date; say which basis the count is on by setting the count basis "
-    "in the same Fix (the count's own date when the count is pre-split, the split's date or later when it is "
-    "already post-split)"
+    "a split listed on {d} (its first trading session) falls after this count's date; say which basis the count "
+    "is on by setting the count basis in the same Fix (the count's own date when the count is pre-split; {d} or "
+    "later when it is already post-split, even when the filing names an earlier legal date)"
+)
+BASIS_BEFORE_SPLIT = (
+    "the count basis {basis} sits {n} session(s) before the split the list carries on {d} (its first trading "
+    "session), so it reads as that split's legal date and the split would be applied to the count a second time. "
+    "Choose one: {d} (or later) if the count already includes this split (post-split: the split is not applied to "
+    "it), or {counted}, the count's own date, if the count is from before the split (pre-split: the split is "
+    "applied once)"
 )
 
 
-def _refuse_an_open_basis(
-    conn: psycopg.Connection, security_id: UUID, event_date: date, values: Mapping[str, Any]
-) -> None:
+def _refuse_an_open_basis(values: Mapping[str, Any], event_date: date, splits: list) -> None:
     """0229: a share count stored with NO filing acceptance and NO ``count_basis_date`` reads as a count on its own
-    date's basis, so ``domain.ads.count_scale`` puts every later split on it, unwithheld. When a live split (the
-    company's split list as the readers see it today, in force today) has its first session after the count's date
-    and on or before today, nothing says the count is pre-split: it may already be on the split's basis (a figure a
-    filing or the steward states after the split). The write is refused (``bad_values``) until the Fix sets the
-    basis. The row's own stated ADS ratio change is exempt (``domain.ads.basis_splits``, BWAY). Not refused: a count
-    dated on or after the newest live split, a count with a basis, a write carrying a filing acceptance (the
-    reader's own rule withholds that cap until a basis is set), a company with no live split after the count's
-    date. Never a save time stored as an acceptance."""
-    from domain.splits import listed_from_row
-    from repositories import split_repo
-
-    splits = [
-        listed_from_row(v.model_dump())
-        for v in split_repo.latest_versions(
-            conn, tenant_id=DATA_TENANT_ID, security_ids=[security_id]
-        )
-    ]
-    today = _today()
-    open_ = ads.basis_splits({**values, "valid_from": event_date}, splits, through=today, on=today)
-    if open_:
+    date's basis, so ``domain.ads.count_scale`` puts every later split on it, unwithheld. When a live split (in
+    force, or in review: once confirmed it would be applied) has its first session after the count's date and on or
+    before today, nothing says the count is pre-split: it may already be on the split's basis (a figure a filing or
+    the steward states after the split). The write is refused (``bad_values``) until the Fix sets the basis. The
+    rule is ``platform_values.basis.open_basis_split``, the machine's too. Not refused: a count dated on or after
+    the newest live split, a count with a basis, a write carrying a filing acceptance (the reader's own rule
+    withholds that cap when the filing came after the split; a split not yet in force is ``_refuse_a_split_ahead``'s,
+    acceptance or not), a company with no live split after the count's date. Never a save time stored as an
+    acceptance."""
+    open_ = basis.open_basis_split(values, event_date, splits, _today())
+    if open_ is not None:
         raise PlatformValueInvalid(
-            "bad_values", BASIS_NEEDED.format(d=open_[0].effective_date.isoformat())
+            "bad_values", BASIS_NEEDED.format(d=open_.effective_date.isoformat())
         )
+
+
+BASIS_AHEAD = (
+    "a split listed on {d} (its first trading session) is not in force yet and falls after this count's date; stored "
+    "with no basis, the count would have that split applied once it takes effect, and a count already post-split "
+    "would read as pre-split. Set the count basis: the count's own date if the count is pre-split; a post-split "
+    "count waits until {d}, when {d} can be set"
+)
+
+
+def _refuse_a_split_ahead(values: Mapping[str, Any], event_date: date, splits: list) -> None:
+    """A share count with no basis while a live split not yet in force falls after its date is refused
+    (``bad_values``) WHATEVER its filing acceptance (``platform_values.basis.split_ahead``): the read side cannot tell
+    a held post-split count from a pre-split one, so the write names the basis or waits. Every steward write of a
+    share count passes here (Approve, Fix, the Workbench's ratify)."""
+    ahead = basis.split_ahead(values, event_date, splits, _today())
+    if ahead is not None:
+        raise PlatformValueInvalid(
+            "bad_values", BASIS_AHEAD.format(d=ahead.effective_date.isoformat())
+        )
+
+
+def _refuse_a_basis_before_a_split(
+    values: Mapping[str, Any], event_date: date, splits: list
+) -> None:
+    """A ``count_basis_date`` later than the count's own date and up to ``ads.BASIS_WINDOW_SESSIONS`` sessions
+    before a live split's listed first session is that split's legal date: stored, ``count_scale`` would apply the
+    split again (it withholds such a row). Refused (``bad_values``) with the listed date to use
+    (``platform_values.basis.split_after_basis``)."""
+    near = basis.split_after_basis(values, event_date, splits)
+    if near is None:
+        return
+    b = values["count_basis_date"]
+    raise PlatformValueInvalid(
+        "bad_values",
+        BASIS_BEFORE_SPLIT.format(
+            basis=b.isoformat(),
+            n=session_distance(b, near.effective_date),
+            d=near.effective_date.isoformat(),
+            counted=event_date.isoformat(),
+        ),
+    )
 
 
 def _same_ads(cand: Mapping[str, Any], values: Mapping[str, Any]) -> bool:
@@ -554,7 +674,9 @@ def approve(
     with the steward's email, plus an ``approve`` decision that closes the candidate. ``note`` is the fact's note
     (else the candidate's).
 
-    Refused: a "nothing" candidate or a flag missing its value (422); a candidate already decided, or one a newer
+    Refused: a "nothing" candidate or a flag missing its value (422); a share count held for its basis
+    (``no_basis``, 422, whatever its acceptance: ``platform_values.basis.BASIS_HOLDS``); a candidate already decided,
+    or one a newer
     value on file would still outrank (409, naming that value's date and filing); a date after today (422).
     """
     _require_email(by)
@@ -580,6 +702,20 @@ def approve(
             raise PlatformValueInvalid(
                 "no_value",
                 f"candidate {candidate_id} has no {', '.join(missing)}; correct the value instead",
+            )
+        held = (
+            basis.held_for_basis(current.get("flags"))
+            if fact_type == "shares_outstanding"
+            else None
+        )
+        if held is not None:
+            # stored as it stands (no basis), a post-split count would have its split applied again once in force,
+            # and the read side cannot tell it from a pre-split one: whatever its acceptance, a Fix names the basis
+            raise PlatformValueInvalid(
+                "no_basis",
+                f"candidate {candidate_id} is held for its share basis ({held}); set the count basis with a Fix "
+                "instead (the count's own date if the count is pre-split; the split's listed first session or later "
+                "if it is post-split)",
             )
         # the candidate's currency/investment part and ADS pairing, by the same rules as a correction
         if fact_type == "cash_burn":

@@ -42,7 +42,10 @@ or company tags such as ``stvn:NumberOfTreasuryShares``; a unit of shares and a 
 which MATH, MOLN and HCM tag under outstanding-looking concepts). They never confirm a cover and never give a value:
 
 - ``own-shares-held``: held shares above zero beside a cover equal to an issued figure, or beside an outstanding tag
-  that is itself the issued figure (MOLN, whose ``statements-agree`` it withdraws). No value; nothing netted.
+  that is itself the issued figure (MOLN, whose ``statements-agree`` it withdraws). No value; nothing netted. A
+  one-count cover reads the held counts tagged on the sole class member it pairs with too, and an agreeing outstanding
+  figure with held shares on its own class and no issued count beside it is no confirmation either (ELVR's 20-F for
+  June 2025: 250,000,000 treasury shares on ``OrdinarySharesMember``, inside its 11,543,296,014 cover).
 - TIE-OUT: every class that differs equals a statement count less one held count EXACTLY (FUTU, XP): ``unconfirmed``
   with the arithmetic in the note, never ``statements-disagree``, and the difference is never offered.
 - An equity-statement issued count explains a gap only when the filing also tags the gap as held shares (PHG); RDY's
@@ -51,7 +54,8 @@ which MATH, MOLN and HCM tag under outstanding-looking concepts). They never con
 
 ``by_companyfacts`` gives companyfacts' row the printed-precision allowance a document figure gets, read from the
 row's trailing zeros (TECK's 488,500,000); a rounded match flags ``statements-agree-rounded``, never the
-confirmation.
+confirmation, and only within ``CF_ROUNDED_MAX_GAP`` (0.1%) of the cover: an exact round row (500,000,000) is not
+rounding at the hundred million, and a wider gap is a disagreement.
 
 THE COVER'S OWN WORDS (``cover_wording``): "inclusive of ... treasury" (SRAD), "including ... held by the registrant
 and its consolidated subsidiaries" (ASND), "including ... unvested restricted shares" (TOYO), "includes ... held in
@@ -237,8 +241,10 @@ class CrossCheck:
     tie_outs: tuple[TieOut, ...] = ()
     # companyfacts' row agreed only at the place it looks rounded at (``by_companyfacts``)
     rounded: float | None = None
-    # held and issued figures quoted for the steward when the cover equals neither (ASX), never used
+    # held and issued figures quoted for the steward when the cover equals neither (ASX), never used; the held ones
+    # among them, which stop a companyfacts row from confirming the cover (``by_companyfacts``)
     evidence: tuple[StatementCount, ...] = ()
+    evidence_held: tuple[StatementCount, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -554,12 +560,15 @@ def cross_check(cover: Sequence[CoverClass], counts: StatementCounts) -> CrossCh
     return replace(check, extra=extra) if extra else check
 
 
-def _held_for(counts: StatementCounts, key: str) -> list[StatementCount]:
-    """The held counts that may belong to a class: its own, then the undimensioned ones, each by concept name (XP
-    tags its 88,650 Class A treasury shares under two concepts; the one shown does not depend on document order).
-    """
-    own = sorted((h for h in counts.held if h.key == key), key=lambda h: h.concept)
-    return own + sorted((h for h in counts.held if h.key == "" != key), key=lambda h: h.concept)
+def _held_for(counts: StatementCounts, p: Pair) -> list[StatementCount]:
+    """The held counts that may belong to a class: its own (for a one-count cover, also its sole class member's,
+    ``_held_keys``), then the undimensioned ones, each by concept name (XP tags its 88,650 Class A treasury shares under
+    two concepts; the one shown does not depend on document order)."""
+    keys = _held_keys(p)
+    own = sorted((h for h in counts.held if h.key in keys), key=lambda h: (h.key, h.concept))
+    return own + sorted(
+        (h for h in counts.held if h.key == "" not in keys), key=lambda h: h.concept
+    )
 
 
 def _tie_out(p: Pair, counts: StatementCounts) -> TieOut | None:
@@ -568,7 +577,7 @@ def _tie_out(p: Pair, counts: StatementCounts) -> TieOut | None:
     for base in (p.outstanding, p.issued):
         if base is None or base.decimals is not None and base.decimals < 0:
             continue
-        for h in _held_for(counts, p.cover.key):
+        for h in _held_for(counts, p):
             if _TRUST_RE.search(h.concept) or (h.decimals is not None and h.decimals < 0):
                 continue
             if base.value - h.value == p.cover.value:
@@ -595,11 +604,9 @@ def _own_shares(check: CrossCheck, counts: StatementCounts) -> CrossCheck:
     if check.outcome == "reconciled" or check.tie_outs:
         return check
     for p in check.pairs:
-        # an undimensioned held count names no class: it is read beside a one-count cover only (TIGR's and SRAD's
-        # treasury shares sit beside class counts their statements show as issued and outstanding alike)
-        held = sorted(
-            (h for h in counts.held if h.key == p.cover.key), key=lambda h: (h.concept, h.value)
-        )
+        # the held counts on the pair's own class (for a one-count cover, also on the classes its figure is made of)
+        keys = _held_keys(p)
+        held = sorted((h for h in counts.held if h.key in keys), key=lambda h: (h.concept, h.value))
         if not held:
             continue
         issued = [s for s in (p.issued, counts.equity_issued) if s is not None]
@@ -607,19 +614,85 @@ def _own_shares(check: CrossCheck, counts: StatementCounts) -> CrossCheck:
             sole = _sole(counts.issued, counts.adr_line)
             issued = ([sole] if sole is not None else []) + issued
         hit = next((s for s in issued if same_at_precision(p.cover.value, s)), None)
-        if hit is None and p.outstanding is not None and p.outstanding.key == "":
+        if hit is None and p.outstanding is not None and p.outstanding.key in keys:
             hit = next((s for s in issued if s.value == p.outstanding.value), None)
-        if hit is None:
-            continue
         outcome: Outcome = "unconfirmed" if check.outcome == "agree" else check.outcome
-        return replace(check, outcome=outcome, held=tuple(held), issued_seen=hit)
+        if hit is not None:
+            return replace(check, outcome=outcome, held=tuple(held), issued_seen=hit)
+        # an equity statement's issued figure is the whole company's: it shows nothing about one class
+        proof = issued if p.cover.key == "" else [s for s in (p.issued,) if s is not None]
+        if (
+            check.outcome == "agree"
+            and p.outstanding is not None
+            and p.outstanding.key in keys
+            and not _net_shown(p.outstanding.value, proof)
+        ):
+            # ELVR's 20-F for June 2025: its one cover count 11,543,296,014 is the ordinary-shares outstanding tag,
+            # with 250,000,000 treasury shares tagged on the same member and no issued count; its own table sums the
+            # public's 11,293,296,014 and the treasury to the cover. Held shares on a class the agreeing figure counts
+            # (its own, or one of the classes a summed figure is made of) and no issued count showing that figure is
+            # net of them: no confirmation (a flag beats a wrong value marked correct)
+            return replace(check, outcome=outcome, held=tuple(held))
+    loose = sorted((h for h in counts.held if h.key == ""), key=lambda h: (h.concept, h.value))
+    if (
+        check.outcome == "agree"
+        and loose
+        and any(p.cover.key for p in check.pairs)
+        and not _held_outside(check, counts)
+    ):
+        # held shares tagged with no class beside a lettered cover: which class holds them is not said, and the
+        # agreeing class figures may include them (PR #769 review). TIGR's filing shows each class's issued count equal
+        # to its outstanding one, so its treasury sits in neither (``_held_outside``)
+        return replace(check, outcome="unconfirmed", held=tuple(loose))
     held = sorted(
         (h for h in counts.held if h.key != _OTHER_AXIS), key=lambda h: (h.key, h.concept, h.value)
     )
     if check.outcome in ("unconfirmed", "disagree") and held:
         issued = [s for s in (counts.equity_issued,) if s is not None]
-        return replace(check, evidence=tuple(issued + held))
+        return replace(check, evidence=tuple(issued + held), evidence_held=tuple(held))
     return check
+
+
+def _net_shown(out: float, issued: Sequence[StatementCount]) -> bool:
+    """Whether an issued count printed beside an agreeing outstanding figure shows it is a net count: the issued count
+    is above it, beyond the issued count's printed precision (CPA's balance sheet: Class A 34,229,801 issued, 30,200,428
+    outstanding, its 3,919,559 treasury shares tagged with no class). The difference need not equal the held count (a
+    company may hold shares in more than one place); an issued count equal to the outstanding one, or too coarse to
+    tell them apart, shows nothing."""
+    return any(s.value > out and not same_at_precision(out, s) for s in issued)
+
+
+def _held_outside(check: CrossCheck, counts: StatementCounts) -> bool:
+    """Whether the statements show that held shares tagged with no class sit outside a lettered cover's agreeing
+    figures: every class has an issued count, and each equals its outstanding count (TIGR's balance sheet: the held
+    shares are in neither) or is above it (``_net_shown``: the filer prints a net count). With no issued count for some
+    class, nothing shows it."""
+    if check.total is not None:
+        iss = counts.issued.get("")
+        return iss is not None and (
+            iss.value == check.total.value or _net_shown(check.total.value, [iss])
+        )
+    for p in check.pairs:
+        if p.outstanding is None or p.issued is None:
+            return False
+        if p.issued.value != p.outstanding.value and not _net_shown(
+            p.outstanding.value, [p.issued]
+        ):
+            return False
+    return True
+
+
+def _held_keys(p: Pair) -> set[str]:
+    """The class keys whose held counts are read beside a pair: its own; for a one-count cover (key "") also the class
+    member its figures came from (``_one_count_figures``: a sole class, whose held shares are tagged on that member),
+    and each class a summed figure is made of (cover 100M = Class A 90M + Class B 10M, treasury tagged on Class A).
+    """
+    keys = {p.cover.key}
+    if p.cover.key == "":
+        figures = [s for s in (p.outstanding, p.issued) if s is not None]
+        # a summed figure (``_letter_total``) is made of its classes: held shares on any of them count
+        keys |= {x.key for s in figures for x in (s, *s.parts)}
+    return keys - {_OTHER_AXIS}
 
 
 def _sole(counts: dict[str, StatementCount], adr_line: bool) -> StatementCount | None:
@@ -740,7 +813,8 @@ def companyfacts_outstanding(
 def by_companyfacts(check: CrossCheck, row: CompanyfactsRow | None) -> CrossCheck:
     """Confirm or contradict an ``unconfirmed`` cover that no statement figure was read for, with the filing's own
     companyfacts row (the cover's classes summed against its total). It only confirms or disagrees: a companyfacts
-    row is never offered, having no located passage."""
+    row is never offered, having no located passage. Held shares on file (``evidence_held``) stop a confirmation: a
+    matching row is then ``own-shares-held``, no value."""
     if (
         row is None
         or check.outcome != "unconfirmed"
@@ -750,8 +824,27 @@ def by_companyfacts(check: CrossCheck, row: CompanyfactsRow | None) -> CrossChec
         return check
     figure = sum(p.cover.value for p in check.pairs)
     unit = companyfacts_precision(row.value)
-    rounded = unit if figure != row.value and _rounds_to(figure, row.value, unit) else None
+    rounded = (
+        unit
+        if figure != row.value
+        and _rounds_to(figure, row.value, unit)
+        and abs(figure - row.value) <= CF_ROUNDED_MAX_GAP * row.value
+        else None
+    )
     outcome: Outcome = "agree" if figure == row.value or rounded else "disagree"
+    if outcome == "agree" and check.evidence_held:
+        # held shares on file (PR #769 review): the row is the filer's own outstanding tag, and nothing shows it is net
+        # of them, so it confirms nothing; the held counts are quoted (``own-shares-held``), no value
+        return CrossCheck(
+            "unconfirmed",
+            check.pairs,
+            None,
+            check.conflicts,
+            companyfacts=row,
+            extra=check.extra,
+            held=check.evidence_held,
+            rounded=rounded,
+        )
     return CrossCheck(
         outcome,
         check.pairs,
@@ -760,7 +853,18 @@ def by_companyfacts(check: CrossCheck, row: CompanyfactsRow | None) -> CrossChec
         companyfacts=row,
         extra=check.extra,
         rounded=rounded,
+        # the held and issued figures the document tags stay quoted beside a disagreeing row
+        evidence=check.evidence,
+        evidence_held=check.evidence_held,
     )
+
+
+# A rounded companyfacts match is also bounded in size (PR #767 review): the trailing zeros of an EXACT round figure
+# (500,000,000) read as rounding at the hundred million, which let a cover 9% away "agree, rounded". A row rounded
+# to the thousand, the hundred thousand or the million (TECK's 488,500,000 is 0.005% from its cover; a million on any
+# count of 500 million or more is within it) sits within 0.1% of the true count; a gap wider than that is a
+# disagreement whatever the zeros suggest. Proposed for the operator's sign-off (docs/EXTRACTOR_ANNUAL.md).
+CF_ROUNDED_MAX_GAP = 0.001
 
 
 def companyfacts_precision(value: float) -> float:
@@ -885,7 +989,7 @@ def describe(check: CrossCheck, wording: Sequence[WordingHit]) -> str:
     cf = check.companyfacts
     if cf is not None:
         figure = _n(sum(p.cover.value for p in check.pairs))
-        verb = "equals" if check.outcome == "agree" else "differs from"
+        verb = "equals" if check.outcome == "agree" or check.held else "differs from"
         if check.rounded:
             verb = f"looks rounded at {_n(check.rounded)} and equals at that precision"
         note = (
@@ -893,10 +997,16 @@ def describe(check: CrossCheck, wording: Sequence[WordingHit]) -> str:
             f"({cf.accession}), {_n(cf.value)}, {verb} the cover's {figure}"
             + (
                 "; a rounded match is not exact evidence."
-                if check.rounded
+                if check.rounded and not check.held
                 else "." if check.outcome == "agree" else "; no value is offered."
             )
         )
+        if check.held:
+            held = "; ".join(f"{_tag(h)} {_n(h.value)}" for h in check.held)
+            note += (
+                f" The filing tags shares the company holds itself ({held}) and nothing shows the row is net of them, "
+                f"so it does not confirm the cover; no net figure is computed."
+            )
     elif check.tie_outs:
         sums = "; ".join(
             f"{t.pair.cover.label if t.pair.cover.key else 'the cover count'}: cover {_n(t.pair.cover.value)} = "
@@ -929,6 +1039,13 @@ def describe(check: CrossCheck, wording: Sequence[WordingHit]) -> str:
         note = (
             f"The financial statements' outstanding count differs from the cover and the issued count does not "
             f"explain the gap ({parts}); no value is offered."
+        )
+    elif check.held and check.issued_seen is None:
+        held = "; ".join(f"{_tag(h)} {_n(h.value)}" for h in check.held)
+        note = (
+            f"The financial statements' outstanding count equals the cover, but the filing tags shares the company "
+            f"holds itself ({held}) on a class that count may include, and no issued count shows that figure is net "
+            f"of them, so it does not confirm the cover ({parts}); no net figure is computed."
         )
     elif check.held and all(p.outstanding is not None for p in check.pairs):
         note = (

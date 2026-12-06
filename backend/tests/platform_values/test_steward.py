@@ -829,7 +829,7 @@ def _split_1_for_10(db, sid: UUID) -> None:
     _listed_split(db, sid, SPLIT_DAY, 10, 1)
 
 
-def _listed_split(db, sid: UUID, day: date, old: int, new: int) -> None:
+def _listed_split(db, sid: UUID, day: date, old: int, new: int, status: str = "confirmed") -> None:
     from repositories import split_repo
 
     split_repo.append_version(
@@ -841,8 +841,8 @@ def _listed_split(db, sid: UUID, day: date, old: int, new: int) -> None:
             "effective_date": day,
             "ratio_from": old,
             "ratio_to": new,
-            "status": "confirmed",
-            "confirmed_via": "auto:sec+polygon",
+            "status": status,
+            "confirmed_via": "auto:sec+polygon" if status == "confirmed" else None,
             "value_source": "sec",
             "valid_from": day,
         },
@@ -1000,7 +1000,10 @@ def test_a_fix_near_a_filed_count_dated_before_a_live_split_is_refused(db, tmp_p
     with pytest.raises(PlatformValueInvalid) as exc:
         _fix(db, sid, tmp_path, shares, day)
     assert exc.value.kind == "bad_values"
-    assert f"a split dated {SPLIT_DAY.isoformat()} falls after this count's date" in str(exc.value)
+    assert (
+        f"a split listed on {SPLIT_DAY.isoformat()} (its first trading session) falls after"
+        in str(exc.value)
+    )
     assert _counts(db) == before
 
 
@@ -1048,3 +1051,188 @@ def test_a_bway_shaped_fix_is_not_refused(db, tmp_path):
     )
     row = _stored(db, out.fact_id)
     assert (row["filing_accepted"], row["count_basis_date"]) == (None, None)
+
+
+# --- a basis on a split's legal date, and a split still in review ------------------------------------------------
+#
+# Real shapes, modeled with test counts and a test 1-for-10 (the rules read only the dates): a split legally effective
+# Friday 2026-09-11, listed Monday 2026-09-14; a filing that says "effected on August 17, 2026", listed 2026-08-20.
+
+
+@pytest.mark.parametrize(
+    ("legal", "listed"),
+    [(date(2026, 9, 11), date(2026, 9, 14)), (date(2026, 8, 17), date(2026, 8, 20))],
+    ids=["friday-to-monday", "three-sessions"],
+)
+def test_a_basis_on_the_legal_date_before_the_listed_session_is_refused(
+    db, tmp_path, legal, listed
+):
+    """Stored, the reader would apply the split again (the cap ten times too low): refused, naming the listed date;
+    the same Fix with the listed date is written and scales by 1."""
+    from domain import ads
+
+    sid = _company(db)
+    _listed_split(db, sid, listed, 10, 1)
+    before = _counts(db)
+    with pytest.raises(PlatformValueInvalid) as exc:
+        _fix(db, sid, tmp_path, 5_000_000, date(2026, 6, 30), count_basis_date=legal)
+    assert exc.value.kind == "bad_values"
+    assert legal.isoformat() in str(exc.value) and f"Choose one: {listed.isoformat()}" in str(
+        exc.value
+    )
+    assert _counts(db) == before
+    out = _fix(db, sid, tmp_path, 5_000_000, date(2026, 6, 30), count_basis_date=listed)
+    assert ads.count_scale(_stored(db, out.fact_id), _live_splits(db, sid), market_today()).k == 1
+
+
+def test_a_basis_on_the_counts_own_date_before_the_listed_session_is_written(db, tmp_path):
+    """The 10-Q shape: the count dated 2026-09-11 (the legal date), split listed 2026-09-14. A basis equal to the
+    count's date is the documented "pre-split": written, the split applied once."""
+    from domain import ads
+
+    sid = _company(db)
+    _listed_split(db, sid, date(2026, 9, 14), 10, 1)
+    counted = date(2026, 9, 11)
+    out = _fix(db, sid, tmp_path, 50_000_000, counted, count_basis_date=counted)
+    assert ads.count_scale(_stored(db, out.fact_id), _live_splits(db, sid), market_today()).k == 10
+
+
+def test_approve_of_a_candidate_whose_basis_is_the_legal_date_is_refused(db, tmp_path):
+    """A candidate stored before the machine moved a basis to the listed date: Approve is refused the same way; the
+    Fix with the listed date is the way through."""
+    sid = _company(db)
+    _listed_split(db, sid, date(2026, 9, 14), 10, 1)
+    cid = _flag(db, sid, date(2026, 6, 30), shares=5_000_000, count_basis_date=date(2026, 9, 11))
+    with pytest.raises(PlatformValueInvalid) as exc:
+        steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+    assert "2026-09-14" in str(exc.value)
+
+
+def test_a_count_before_a_split_still_in_review_needs_a_basis(db, tmp_path):
+    """A split in review is not applied today, but once confirmed it is: a count stored with no acceptance and no
+    basis would then be scaled by it unasked. Refused until the Fix says which basis; with one, written.
+    """
+    sid = _company(db)
+    _listed_split(db, sid, SPLIT_DAY, 10, 1, status="needs_review")
+    before = _counts(db)
+    with pytest.raises(PlatformValueInvalid) as exc:
+        _fix(db, sid, tmp_path, 50_000_000, COUNT_DAY)
+    assert exc.value.kind == "bad_values" and SPLIT_DAY.isoformat() in str(exc.value)
+    assert _counts(db) == before
+    out = _fix(db, sid, tmp_path, 50_000_000, COUNT_DAY, count_basis_date=COUNT_DAY)
+    assert _stored(db, out.fact_id)["count_basis_date"] == COUNT_DAY
+
+
+# --- round 3: a count the share basis holds is never approved as it stands ---------------------------------------
+#
+# The machine holds a count (``count-basis-unread`` / ``count-basis-open``) when it cannot say which share basis the
+# count is on. Approved as it stands, the count would be stored with no basis; once the split is in force the reader
+# applies it (it cannot tell a held post-split count from a pre-split one), the cap off by the ratio, no flag. The
+# refusal never depends on the candidate's filing acceptance.
+
+HELD_FILED = datetime(2026, 11, 25, 15, 0, tzinfo=timezone.utc)
+
+
+def _held(db, sid: UUID, flag: str, accepted: datetime | None) -> UUID:
+    cid = repo.append_candidate(
+        db,
+        security_id=sid,
+        fact_type="shares_outstanding",
+        outcome="flag",
+        flags=["annual-cover", flag],
+        source="annual-cover",
+        source_ref=NEW_REF,
+        event_date=D2,
+        shares=30_000_000,
+        filing_accession="0000000007-26-000002" if accepted is not None else None,
+        filing_accepted=accepted,
+    )
+    db.commit()
+    return cid
+
+
+@pytest.mark.parametrize("accepted", [HELD_FILED, None], ids=["with-acceptance", "no-acceptance"])
+@pytest.mark.parametrize("flag", ["count-basis-unread", "count-basis-open"])
+def test_approve_of_a_basis_held_candidate_is_refused(db, tmp_path, flag, accepted):
+    sid = _company(db)
+    cid = _held(db, sid, flag, accepted)
+    before = _counts(db)
+    with pytest.raises(PlatformValueInvalid) as exc:
+        steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+    assert exc.value.kind == "no_basis"
+    assert "count basis" in str(exc.value) and "Fix" in str(exc.value)
+    assert _counts(db) == before
+
+
+def test_approve_after_an_undone_fix_of_a_held_candidate_is_still_refused(db, tmp_path):
+    """WB#1: the Fix that settles the basis can be undone; the candidate reads as awaiting again, and its Approve is
+    refused exactly as before the Fix."""
+    sid = _company(db)
+    cid = _held(db, sid, "count-basis-unread", HELD_FILED)
+    fixed = steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": 30_000_000, "count_basis_date": D2},
+        source_ref=NEW_REF,
+        event_date=D2,
+        by=STEWARD,
+        candidate_id=cid,
+        cache_dir=tmp_path,
+    )
+    steward.undo(db, fixed.decision_id, by=STEWARD)
+    before = _counts(db)
+    with pytest.raises(PlatformValueInvalid) as exc:
+        steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+    assert exc.value.kind == "no_basis"
+    assert _counts(db) == before
+
+
+def _announced_ahead(db, sid: UUID) -> date:
+    """A split announced with its first session ten days after today: not in force yet."""
+    day = market_today() + timedelta(days=10)
+    _listed_split(db, sid, day, 10, 1, status="announced")
+    return day
+
+
+@pytest.mark.parametrize("action", ["approve", "fix"])
+def test_a_count_with_no_basis_before_a_split_not_yet_in_force_is_refused_with_an_acceptance(
+    db, tmp_path, action
+):
+    """A count stored now with no basis has every later split put on it once that split takes effect, and nothing
+    on the read side tells a post-split count from a pre-split one. The write is refused whatever its acceptance;
+    with the basis set (the count's own date: pre-split) it is written."""
+    sid = _company(db)
+    ahead = _announced_ahead(db, sid)
+    cid = _held(db, sid, "dual-class", HELD_FILED)
+    before = _counts(db)
+    with pytest.raises(PlatformValueInvalid) as exc:
+        if action == "approve":
+            steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+        else:
+            steward.correct(
+                db,
+                sid,
+                "shares_outstanding",
+                {"shares": 30_000_000},
+                source_ref=NEW_REF,
+                event_date=D2,
+                by=STEWARD,
+                candidate_id=cid,
+                cache_dir=tmp_path,
+            )
+    assert exc.value.kind == "bad_values"
+    assert ahead.isoformat() in str(exc.value) and "not in force yet" in str(exc.value)
+    assert _counts(db) == before
+    out = steward.correct(
+        db,
+        sid,
+        "shares_outstanding",
+        {"shares": 30_000_000, "count_basis_date": D2},
+        source_ref=NEW_REF,
+        event_date=D2,
+        by=STEWARD,
+        candidate_id=cid,
+        cache_dir=tmp_path,
+    )
+    assert _stored(db, out.fact_id)["count_basis_date"] == D2

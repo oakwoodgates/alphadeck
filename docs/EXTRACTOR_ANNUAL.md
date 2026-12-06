@@ -51,9 +51,13 @@ from the annual cover; `annual_facts_for_security` fetches the annual document o
   classes (a one-count cover with an undimensioned figure, lettered classes summed or a sole class member; an omitted
   class: `statement-class-not-on-cover`). Equal at printed precision: `statements-agree`. Cover equals issued,
   outstanding lower: that outstanding count is offered (`statement-net-offered`). Cover equals a count less a tagged
-  held count, exactly: `cover-unconfirmed`, the arithmetic in the note. Held shares beside an issued cover:
-  `own-shares-held`, no value. Other gaps: `statements-disagree`. No figure: `cover-unconfirmed`, the cover offered;
-  companyfacts' same-accession row may confirm (rounded: `statements-agree-rounded`), never be offered. Equity
+  held count, exactly: `cover-unconfirmed`, the arithmetic in the note. Held shares beside an issued cover, or on
+  a class the agreeing figure counts (its own; a one-count cover's sole class member, ELVR's 2025 treasury; any class
+  a summed count is made of) with no issued count above that figure (a printed net count, CPA's 10-K):
+  `own-shares-held`, no value. Held shares tagged with no class beside a lettered cover do the same unless every
+  class has an issued count equal to its outstanding count (TIGR's shape) or above it. Other gaps: `statements-disagree`. No figure: `cover-unconfirmed`, the cover offered; companyfacts'
+  same-accession row may confirm (rounded, and within `CF_ROUNDED_MAX_GAP`, 0.1%: `statements-agree-rounded`; an
+  exact round row is not coarse rounding), never with held shares on file (`own-shares-held`), never be offered. Equity
   columns never confirm. Wording including treasury, own, unvested, escrow or reserved shares:
   `cover-includes-nonoutstanding`, no value unless the net is offered. Printed classes off the cover's tag:
   `cover-tags-disagree`, no value.
@@ -93,7 +97,8 @@ The tests are the oracle: `tests/ingest/test_annual_*.py`, `test_statement_sourc
 - **One operating total.** Two un-prefixed operating rows with different figures in one statement (ELVA): no burn,
   both quoted, `operating-total-ambiguous`; a shared sign keeps the state. A continuing- or
   discontinued-operations figure for the same period that differs: kept as read, both named,
-  `discontinued-operations`.
+  `discontinued-operations` (companyfacts' figures only with the statement's currency and scale read). A dash in the
+  operating total's report-year cell is no burn and no state, never the prior year's; the cash is still offered.
 - **Unit scale** is the nearest marker in the row's own table header (`EUR’000` too), shared by one filing's
   statements; none anywhere flags `unit-scale-unread`, figures as printed.
 - **The current column** matches the report year to the row's table header; a note-reference list ("17, 18",
@@ -115,11 +120,18 @@ The tests are the oracle: `tests/ingest/test_annual_*.py`, `test_statement_sourc
   `cash-unread`, never the prior year. Two unrestricted rows in one table, or a label that cannot be delimited (one
   dash before a one-column row): `cash-row-ambiguous`, no value. A movement, exchange-rate or opening-balance row is never valued. The cash-flow
   closing line is the fallback when no balance-sheet row was read. A statement row beats a note or MD&A table.
-- **Deposits (bank, term, time, fixed), short-term investments and marketable securities come only from the same
+- **Deposits (bank, term, time, fixed, fixed-term), short-term investments and marketable securities come only from the same
   statement**: a balance-sheet cash row, and the row its own current line on that column grid with a report-year
-  value (a dash is empty; a dash-first cell is read), in the cash currency. Otherwise quoted, not counted:
-  `investments-unconfirmed`; so is any other current investment line ("Other financial assets"), with its amount
-  and share of cash. Long-term investments never count. An unmatched companyfacts deposits tag is stated neutrally.
+  value (a dash is empty; a row opening with dash cells is read or quoted, never skipped), in the cash currency:
+  beside a convenience column, the cell in the cash value's own column, never another currency's figure. Otherwise
+  quoted, not counted: `investments-unconfirmed`; so is any other current investment line ("Other financial
+  assets"), with its amount and share of cash, and a short-term investments or securities row with a section heading
+  or a non-current line between it and the cash row. **A deposits row is added only inside the current-assets block
+  the statement shows**: after the cash row and before the next "Total current assets", or above the cash row under a
+  "Current assets" heading, with no "Total assets", total line or non-current heading inside the block and "Total
+  current assets" after the cash row. The cost: an unclassified balance sheet's deposits, and deposits printed above
+  cash with no "Current assets" heading (Molecular Partners' 2025 20-F), are quoted for the steward. Long-term or non-current deposits and investments never count ("Long-term deposits" is never "term
+  deposits", in any dash or spacing: "Long–term", "Long- term", "Long-term fixed"). An unmatched companyfacts deposits tag is stated neutrally.
 - **The cross-check**: companyfacts on the statement's date must match exactly at the printed precision; a same-date
   row that reproduces nothing is `figures-disagree`, with both numbers; a deposits figure agrees only in its currency
   and concept family. No same-date row is "not cross-checked", never a pass; a lag is stated, not flagged. companyfacts wins a
@@ -157,6 +169,9 @@ The tests are the oracle: `tests/ingest/test_annual_*.py`, `test_statement_sourc
 | Annual dials (ages, floors, `exhibit_scan_max`, `interim_scan_max`, the stale-runway age, the AUTO cases) | `ExtractorConfig` in `domain/config.py` | no |
 
 ## Known limits
+
+- Held shares withhold an agreeing count when no issued figure shows it is net of them, and when the issued figure is
+  printed too coarsely to tell the net from the gross: a correct net count then waits for the steward (fail closed).
 
 - An ADS ratio change is read at the next annual filing or a 6-K stating it.
 - An untagged 6-K is never read: its count is dated by a column header.
