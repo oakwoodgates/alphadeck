@@ -85,12 +85,14 @@ def test_ghrs_runway_full_year():
     f, reason = _one("GHRS-20f-fin.txt", cf=_cf("GHRS"), report_date=date(2025, 12, 31))
     assert reason is None and f is not None
     assert f.tier is Tier.FLAG and f.source == "annual-statements"
-    # 246,251 × 1,000 — the scale header applied. MOVED (S37, 2026-12-04): the sentence-case "statement of
-    # financial position" heading is now a statement title, so its own current "Marketable securities 10
-    # 34,457 29,146" row is added under D6 (on main it was quoted, the heading read as a note): 280,708,000
-    assert f.cash_usd - f.investments_usd == 246_251_000.0
-    assert f.investments_usd == 34_457_000.0 and f.cash_usd == 280_708_000.0  # was 246,251,000
-    assert 76.5 < _months(f) < 78.0  # ≈ 77.3 months (was ≈ 67.6)
+    # 246,251 × 1,000 — the scale header applied. MOVED twice: S37 (2026-12-04) added its current "Marketable
+    # securities 10 34,457 29,146" row (280,708,000); PR #769 review round 4 quotes it again, because "Other
+    # financial assets 8 - 19,387" sits between it and the cash row (only cash-family rows may)
+    assert f.cash_usd == 246_251_000.0 and f.investments_usd is None  # was 280,708,000
+    assert (
+        "investments-unconfirmed" in f.flags and "“Other financial assets” sits between" in f.note
+    )
+    assert 67.0 < _months(f) < 68.5  # ≈ 67.8 months (≈ 77.3 with the securities added)
     kinds = {p.kind for p in f.located_passages}
     assert kinds == {"cash-flow", "balance-sheet"}  # BOTH rows — the passage contract
     assert "$’000" in f.note  # the scale marker rides the note
@@ -118,9 +120,7 @@ def test_thousands_unit_scale_applied():
     """F4 — a `$'000` statement value is ×1,000: GHRS's printed 246,251 emerges as $246,251,000, and
     the burn side scales identically (a mixed-scale ratio would corrupt the runway silently)."""
     f, _ = _one("GHRS-20f-fin.txt", cf=_cf("GHRS"), report_date=date(2025, 12, 31))
-    assert (
-        f.cash_usd - f.investments_usd == 246_251_000.0
-    )  # the cash row (S37: + marketable securities)
+    assert f.cash_usd == 246_251_000.0  # the cash row (its marketable securities quoted, round 4)
     assert (
         f.quarterly_burn_usd is not None and f.quarterly_burn_usd > 10_000_000
     )  # K-scaled, not raw

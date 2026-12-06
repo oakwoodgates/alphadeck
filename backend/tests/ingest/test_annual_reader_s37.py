@@ -168,11 +168,14 @@ def test_invz_bank_deposits_count_beside_the_marketable_securities():
 def test_inmd_marketable_securities_with_a_worded_parenthetical_count():
     """INMD: "Marketable securities (amortized cost of $ 83,542 and $ 268,129 , as of December 31, 2025 and
     2024, respectively) 83,632 267,688" is its own current line, but the parenthetical kept the figure out
-    of reach, so it was silently left out. After: added like any marketable securities line (D6)."""
+    of reach, so it was silently left out. After: added like any marketable securities line (D6). PR #769 review
+    round 4: its "Short-term bank deposits 169,159" row sits below the securities row's worded parenthetical, which
+    is not a cash-family label, so the deposits are quoted, never added (they were)."""
     f = _run("INMD")
-    assert f.investments_usd == 169_159_000.0 + 83_632_000.0
-    assert f.cash_usd == 302_543_000.0 + 169_159_000.0 + 83_632_000.0  # was 471,702,000
-    assert f.flags == ["annual-statements"]
+    assert f.investments_usd == 83_632_000.0  # was 169,159,000 + 83,632,000
+    assert f.cash_usd == 302_543_000.0 + 83_632_000.0  # was 555,334,000
+    assert f.flags == ["annual-statements", "investments-unconfirmed"]
+    assert "“Short-term bank deposits” row was seen" in f.note
     assert (
         "marketable securities 83,632,000 (from the balance sheet's “Marketable securities” row)"
         in (f.note)
@@ -189,12 +192,15 @@ def test_gds_dash_first_time_deposits_count():
     assert _UNCONFIRMED not in f.flags
 
 
-def test_tigr_term_deposits_count():
-    """TIGR: "Term deposits 1,075,260 2,061,474" was not a deposits label. After: counted."""
+def test_tigr_term_deposits_are_read_but_quoted_past_segregated_cash():
+    """TIGR: "Term deposits 1,075,260 2,061,474" was not a deposits label; S37 counted it. PR #769 review round 4:
+    "Cash-segregated for regulatory purpose" sits between it and the cash row and is not a cash-family row, so the
+    deposits are quoted, never added (791,016,893 + 2,061,474 before)."""
     f = _run("TIGR")
-    assert f.investments_usd == 2_061_474.0
-    assert f.cash_usd == 791_016_893.0 + 2_061_474.0  # was 791,016,893
-    assert f.flags == ["annual-statements"]
+    assert f.investments_usd is None
+    assert f.cash_usd == 791_016_893.0
+    assert f.flags == ["annual-statements", "investments-unconfirmed"]
+    assert "“Cash-segregated for regulatory purpose” sits between" in f.note
 
 
 @pytest.mark.parametrize(
@@ -213,7 +219,7 @@ def test_tigr_term_deposits_count():
         ("HIMX", 257_504_000.0, "“Financial assets at amortized cost” line of 2,714,000"),
         (
             "API",
-            75_446_000.0 + 84_460_000.0 + 4_583_000.0,
+            75_446_000.0 + 84_460_000.0,  # its short-term investments quoted (round 4)
             "“Short-term financial products issued by banks” line of 55,000,000",
         ),
         (
@@ -239,13 +245,14 @@ def test_other_current_investments_are_quoted_never_added(name, cash, line):
     )
 
 
-def test_api_short_term_investments_still_count():
-    """API: 89,043k added as before (84,460k short-term bank deposits + 4,583k short-term investments);
-    the bank financial products line (55,000k) is quoted, and companyfacts gives no false
-    ``figures-disagree``."""
+def test_api_bank_deposits_count_and_its_short_term_investments_are_quoted():
+    """API: the 84,460k short-term bank deposits sit right under cash and count; the bank financial products line
+    (55,000k) is quoted. PR #769 review round 4: the 4,583k short-term investments row sits below that line, which is
+    not a cash-family row, so it is quoted too (89,043k was added). companyfacts' ShortTermInvestments still owns
+    that row's figure, so it raises no false ``figures-disagree`` against the bank deposits."""
     f = _run("API")
-    assert f.investments_usd == 84_460_000.0 + 4_583_000.0  # unchanged
-    assert "short-term investments 4,583,000" in f.note
+    assert f.investments_usd == 84_460_000.0  # was 84,460,000 + 4,583,000
+    assert "“Short-term investments” row was seen" in f.note
     assert "figures-disagree" not in f.flags
 
 
@@ -504,7 +511,9 @@ def test_a_dash_inside_a_restricted_label_is_punctuation(dash):
 
 def test_investments_never_attach_to_a_restricted_row():
     """The same with a following "Marketable securities 3,000 4,000" row: the securities attach to the
-    "Cash" row, never to the restricted row (the second fix-up read 5,500,000)."""
+    "Cash" row, never to the restricted row (the second fix-up read 5,500,000). PR #769 review round 4: the
+    restricted row's label, "Restricted cash – cash and cash equivalents", is not one cash-family label, so the
+    securities below it are quoted, never added (they were added to the "Cash" row)."""
     f = _run_text(
         _usd_statements(
             "Cash 10,000 12,345 Restricted cash – cash and cash equivalents 1,400 1,500 "
@@ -512,8 +521,9 @@ def test_investments_never_attach_to_a_restricted_row():
         ),
         _NO_FACTS,
     )
-    assert f.investments_usd == 4_000_000.0
-    assert f.cash_usd == 12_345_000.0 + 4_000_000.0
+    assert f.investments_usd is None
+    assert f.cash_usd == 12_345_000.0  # never 16,345,000 or 5,500,000
+    assert "investments-unconfirmed" in f.flags
 
 
 def test_a_dashed_restricted_label_beside_a_plain_cash_row_is_not_ambiguous():

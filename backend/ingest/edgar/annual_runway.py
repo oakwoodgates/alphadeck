@@ -2321,6 +2321,9 @@ def extract_annual_runway(
             []
         )  # (row, label, printed value, scaled part)
         sti_rows = _sti_rows(text, cash, report_year)
+        # rows read in the cash value's column but quoted for their place (round 4): still the owners of their own
+        # figures, so a companyfacts concept reproducing one is never compared with another row
+        placed_quoted: list[tuple[_Row, str, float]] = []
         for row in sti_rows:
             # the label as named: a worded parenthetical (INMD's amortized-cost note) is not repeated
             label = re.sub(r"\s+", " ", row.label).strip()
@@ -2328,6 +2331,7 @@ def extract_annual_runway(
             verdict = _sti_judgement(text, cash, row, report_year)
             between = _outside_neighborhood(text, cash, row)
             if verdict.value is not None and between is not None:
+                placed_quoted.append((row, label, verdict.value))
                 # PR #769 review round 4: only a row in the cash row's own neighborhood (nothing but cash-family
                 # rows between them) is added; anything else between them may be a section change (an IFRS
                 # balance sheet lists non-current first), so the row is quoted, never added
@@ -2369,9 +2373,11 @@ def extract_annual_runway(
         ]
         # the lines on the same statement whose figures a companyfacts concept may reproduce: the counted
         # deposits rows and the quoted investment lines
-        owners = [(r, lbl, p) for r, lbl, p, _ in counted] + [
-            (r, own, v.value) for r, own, v in others if v.value is not None
-        ]
+        owners = (
+            [(r, lbl, p) for r, lbl, p, _ in counted]
+            + placed_quoted
+            + [(r, own, v.value) for r, own, v in others if v.value is not None]
+        )
         for row, label, printed, part in counted:
             # E (the 2026-11-16 guard): compare within the row's concept family, and never with a concept
             # that reproduces ANOTHER row of the same statement (NTES: its "Short-term investments" row
