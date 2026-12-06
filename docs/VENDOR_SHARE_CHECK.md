@@ -134,8 +134,9 @@ titled "Evidence · Massive.com's reference". It holds the reading and one line 
 vendor's type code is shown as it is. No number is labeled as something it is not: when an ADS ratio or a split
 factor was applied, one line shows the count as stored, each factor and the result, and each later statement says
 "Converted". An ADR's count is called shares only when its ratio was applied. A gap that differs never prints as
-zero or as the threshold. A row held on screen after it left the page shows no badge and no fold. A badge ("21.7% above Massive.com") appears only when the count shown differs
-(WB#3); agreement is text inside the fold. Nothing hides or removes a row (WB#2).
+zero or as the threshold. A row held on screen after it left the page shows no badge and no fold. A badge
+("21.7% above Massive.com") appears only when the count shown differs (WB#3); agreement is text inside the fold.
+Nothing hides or removes a row (WB#2).
 
 **The card.** "Massive.com disagrees" sits after Audit findings. It reads
 `GET /admin/platform-values/vendor-disagrees`: every company whose count shown differs, largest absolute gap
