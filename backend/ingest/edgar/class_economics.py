@@ -438,63 +438,62 @@ _EQUAL_RE = re.compile(
     r"|\b(?:substantially )?(?:similar|equal|equivalent) (?:dividend and other )?economic rights\b",
     re.I,
 )
-# a negation governing the equal phrase ("do not have equal rights to dividends", "are not identical", "does not share
-# equally", "do not, in any respect, have equal rights"): a negative right before it, or with at most three words
-# between that carry it (a verb, "in any respect", "necessarily"), in the same clause once a comma-bounded aside is set
-# aside. A "not" that governs another word ("not subject to vesting share equally") is not one (PR #769 review).
-_NEG_CARRY = (
-    r"(?:have|has|had|having|be|been|being|is|are|was|were|in|any|all|every|respects?|each|the|to|entitled|"
-    r"necessarily|always|fully|entirely|exactly|substantially|materially|treated|considered|deemed|share|"
-    r"participate|rank|receive)"
+# THE EQUAL GUARDS ARE BROAD AND FAIL CLOSED (the operator's standing rule, PR #769 review round 3). An "equal" reading
+# lets the machine apply a summed multi-class count with no person looking, so ANY negation, exception or carve-out
+# word anywhere in the equal sentence, before or after the equal phrase, leaves the classes it names undecided: a real
+# equal pair left undecided costs the steward one entry, a wrong "equal" costs a wrong count. Three rounds of narrowing
+# (a carry-word list, a clause-only carve-out check) each reopened a hole; there is no per-word allow-list.
+_EQUAL_BLOCK_RE = re.compile(
+    r"\b(?:not|no|never|nor|neither|without|cannot|until|unless|upon|when|provided|only|solely|after|following"
+    r"|except|save\s+for|subject\s+to|other\s+than|no\s+longer|(?:for\s+)?so\s+long\s+as|in\s+excess\s+of)\b"
+    r"|n[’']t\b",
+    re.I,
 )
-_EQUAL_NEG_RE = re.compile(
-    r"(?:\b(?:not|never|nor|no longer|without)|n[’']t)\s+(?:" + _NEG_CARRY + r"\s+){0,3}$", re.I
+# The ONLY exemptions: whole phrases, each shown harmless by a real filing and pinned by a test with its verbatim
+# sentence (``tests/ingest/test_class_economics.py``, "the broad equal guard"). Never a list of single words.
+_EQUAL_HARMLESS_RE = re.compile(
+    # an EPS table's heading that runs into the equal sentence (0001628280-26-017747)
+    r"\(\s*amounts\s+in\s+thousands\s*,\s*except\s+for\s+share\s+and\s+per\s+share\s+amounts\s*\)"
+    # TEM's liquidation sentence: its opening, the creditors and preferred paid first, and the class-vote proviso
+    r"|\bupon\s+any\s+liquidation\s*,\s*dissolution\s*,\s*or\s+winding-up\s*,"
+    r"|\bremaining\s+after\s+the\s+payment\s+of\s+any\s+liabilities\b"
+    r"|\bunless\s+a\s+different\s+treatment\s+is\s+approved\s+by\s+the\s+affirmative\s+vote\s+of\s+the\s+holders\s+of"
+    r"\s+a\s+majority\s+of\s+the\s+outstanding\s+shares\s+of\s+such\s+affected\s+class\b",
+    re.I,
 )
-# a comma-bounded aside between a negation and what it governs (", in any respect,", ", however,")
-_ASIDE_RE = re.compile(r",[^,;]{0,40},")
-# a carve-out in an equal sentence: the classes are equal only for a time, in a case or up to an amount ("share
-# equally ... unless", "until the fifth anniversary", "in excess of"), like a denial's carve-outs (``_DENIAL_VETO_RE``).
-# "except" and "other than" are read by ``_economic_exception`` (VIK's "substantially identical, other than voting
-# rights" keeps its classes equal). "unless" a different treatment is approved by the affected class's own vote (TEM's
-# liquidation sentence) is the charter's protective provision, not a carve-out.
-_EQUAL_CARVE_RE = re.compile(
-    r"\b(?:unless(?![^.;]{0,80}\b(?:approv|consent)\w*[^.;]{0,80}\b(?:vote|holders)\b)|until|in excess of"
-    r"|for so long as|provided,? however|only upon|solely)\b",
+# A voting-only exception ("identical, except with respect to voting, conversion, and transferability", ETOR; "other
+# than voting rights", VIK): exempt only when the exception, read to the sentence's end, names voting, no economic
+# word and no other negation or carve-out word. ", which carries ten votes," never ends it.
+_EXCEPTION_RE = re.compile(
+    r"\b(?:except(?:\s+(?:that|for|with\s+respect\s+to|as\s+to|in\s+respect\s+of))?|other\s+than)\b", re.I
+)
+_EXCEPTION_ECON_RE = re.compile(
+    r"dividend|distribut|liquidat|econom|proceeds|earnings|conversion\s+ratio|redemption|redeem|trust|assets"
+    r"|surplus|winding",
     re.I,
 )
 
 
+def _without_voting_exception(sent: str) -> str:
+    """The sentence with its voting-only exception cut off (to the sentence's end), or unchanged."""
+    m = _EXCEPTION_RE.search(sent)
+    if m is None:
+        return sent
+    tail = sent[m.end() :]
+    if (
+        re.search(r"\bvot", tail, re.I)
+        and not _EXCEPTION_ECON_RE.search(tail)
+        and not _EQUAL_BLOCK_RE.search(tail)
+    ):
+        return sent[: m.start()]
+    return sent
+
+
 def _equal_undecided(sent: str, q: re.Match[str]) -> bool:
-    """An equal statement that does not say the classes are equal: negated ("do not have equal rights to dividends"),
-    carved out, or excepting an economic right ("identical, except that Class B common stock receives no
-    dividends")."""
-    before = _ASIDE_RE.sub(" ", sent[sent.rfind(";", 0, q.start()) + 1 : q.start()])
-    if _EQUAL_NEG_RE.search(before[before.rfind(",") + 1 :]):
-        return True
-    if _carved_equal(sent):
-        return True
-    return _economic_exception(sent)
-
-
-# a clause about conversion or voting alone: a carve-out word inside it ("convertible ... until the tenth anniversary",
-# "ten votes per share unless the sunset provision applies") limits that right, not the equal economics
-_CARVE_ELSEWHERE_RE = re.compile(
-    r"convert|exchang|\bvot(?:e|es|ing)\b|\belect|director|transfer|sunset", re.I
-)
-
-
-def _carved_equal(sent: str) -> bool:
-    """A carve-out word (``_EQUAL_CARVE_RE``) in the equal sentence, unless its clause (between commas or semicolons)
-    is about conversion or voting and names no economic right. Anything else, anywhere in the sentence, counts: the
-    guard stays broad where narrowing could read a carved-out pair as equal."""
-    for m in _EQUAL_CARVE_RE.finditer(sent):
-        lo = max(sent.rfind(",", 0, m.start()), sent.rfind(";", 0, m.start())) + 1
-        nxt = re.search(r"[,;]", sent[m.end() :])
-        clause = sent[lo : m.end() + nxt.start()] if nxt else sent[lo:]
-        if _CARVE_ELSEWHERE_RE.search(clause) and not _EXCEPT_ECON_RE.search(clause):
-            continue
-        return True
-    return False
+    """An equal statement the guard does not let stand (``_EQUAL_BLOCK_RE``): any negation, exception or carve-out
+    word anywhere in its sentence, after the pinned harmless phrases and a voting-only exception are set aside."""
+    rest = _without_voting_exception(_EQUAL_HARMLESS_RE.sub(" ", sent))
+    return bool(_EQUAL_BLOCK_RE.search(rest))
 
 
 # an equal sentence must be about economics (or carve out what differs: "except with respect to voting")
@@ -806,30 +805,6 @@ _NAMED_EXCEPT_RE = re.compile(
 _EXCEPT_ECON_RE = re.compile(
     r"dividend|distribut|liquidat|econom|earnings|redemption|redeem|trust|assets", re.I
 )
-
-
-_EQUAL_EXCEPT_RE = re.compile(
-    r"\b(?:except\s+(?:that|for|with respect to|as to|in respect of)|other than)\b", re.I
-)
-# where an exception's words end: a semicolon, a closing parenthesis (a table heading's "(in thousands, except for
-# share and per share amounts)"), the sentence's end, or a comma that starts a new clause (", and the classes share
-# equally"); a comma inside the exception (", with respect to dividends,") does not end it
-_EXCEPT_END_RE = re.compile(
-    r";|\)|\.\s|,\s+(?:and|but|while|whereas|which|provided|however|including)\b", re.I
-)
-
-
-def _economic_exception(sent: str) -> bool:
-    """Whether an equal statement names an exception about economics in its own words ("except that Class B ...
-    receives no dividends"); a voting-only exception ("except with respect to voting") keeps the classes equal. Every
-    exception in the sentence is read ("except with respect to voting, and except that Class B receives no
-    dividends"), each to the end of its clause (``_EXCEPT_END_RE``)."""
-    for named in _EQUAL_EXCEPT_RE.finditer(sent):
-        rest = sent[named.end() :]
-        end = _EXCEPT_END_RE.search(rest)
-        if _EXCEPT_ECON_RE.search(rest[: end.start()] if end else rest):
-            return True
-    return False
 
 
 def _deferred_exception(sent: str) -> bool:
