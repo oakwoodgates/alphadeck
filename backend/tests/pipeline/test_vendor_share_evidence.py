@@ -99,6 +99,17 @@ def failed_reads(monkeypatch, tmp_path):
     return path
 
 
+@pytest.fixture(autouse=True)
+def no_sec_client(monkeypatch):
+    """The filing search that ends a run (``pipeline/vendor_share_filing_search.py``) builds an SEC client only
+    when a search is owed for a company WITH a CIK. No company here has one, so none may be built.
+    """
+    built: list[dict] = []
+    monkeypatch.setattr(vse, "EdgarClient", lambda **kw: built.append(kw))
+    yield built
+    assert built == []
+
+
 def _run(vendor, today, **kw) -> vse.ShareEvidenceRun:
     return vse.run_vendor_share_evidence(
         allow_live=kw.pop("allow_live", True), connect=connect, source=vendor, day=today, **kw

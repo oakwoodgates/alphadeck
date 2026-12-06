@@ -1,6 +1,7 @@
 import { Link, useLocation, useSearchParams } from "react-router";
 
 import { useVendorDisagrees, type VendorDisagreeItemOut, type VendorShareCheckOut } from "../api/hooks";
+import { ExternalLink } from "../components/ExternalLink";
 import { ASOF, companyFactsPath, validAsof } from "../nav";
 import { errText } from "../workbench/format";
 import { Evidence, evidenceSummary } from "./fold";
@@ -10,6 +11,7 @@ import { offsetOf, pageAt, pageEntries, readPage, useAdminParams } from "./queue
 import {
   VENDOR_EVIDENCE_PART,
   comparisonLines,
+  filingSearchWords,
   gapBadge,
   gapBadgeTitle,
   headerWords,
@@ -22,7 +24,8 @@ import {
 // it shows"). Evidence only: nothing here writes, hides or removes a row (WB#2), and nothing is decided by it.
 // - VendorEvidence: the fold "Evidence · Massive.com's reference" on a share-count row that has a reading, closed by
 //   default like every Admin fold, holding quiet lines. No reading = no fold (never an agreement that was not
-//   computed).
+//   computed). After the comparison lines, FilingSearch: the filings the vendor's exact number appears in, as
+//   links, in the same quiet text and with no badge (WB#3). Nothing when that number was never searched.
 // - GapBadge: the one loud mark, only on a count shown that DIFFERS (WB#3); agreement is quiet text in the fold.
 //   The card's headline never claims more than what was compared (vendorWords.ts, headlineWords).
 // - VendorDisagrees: the "Massive.com disagrees" card on Facts & flags, its own read (the queue never waits for it).
@@ -39,6 +42,28 @@ export function GapBadge({ v }: { v: VendorShareCheckOut | null | undefined }) {
   ) : null;
 }
 
+/** Where Massive.com's exact number appears in the company's own SEC filings: one quiet line, and for a number that
+ *  was found, a link to each filing (through ExternalLink, as every data-fed link). It says the number appears
+ *  there, never that it is a share count. Nothing when the number was never searched. */
+function FilingSearch({ v }: { v: VendorShareCheckOut }) {
+  const words = filingSearchWords(v);
+  if (!words) return null;
+  return (
+    <div className="adm-sub" data-testid="vendor-filings" title={`Searched ${v.filing_search?.searched_on ?? ""}`}>
+      {words.line}
+      {words.links.map((link, i) => (
+        <span key={link.key}>
+          {i === 0 ? " " : " · "}
+          <ExternalLink href={link.href} testId="vendor-filing">
+            {link.label}
+          </ExternalLink>
+        </span>
+      ))}
+      {words.more ? ` ${words.more}` : ""}
+    </div>
+  );
+}
+
 /** The fold. Inside a clickable list row its clicks stay its own (`inRow`), so opening it does not open the panel. */
 export function VendorEvidence({ v, inRow = false }: { v: VendorShareCheckOut | null | undefined; inRow?: boolean }) {
   if (!v) return null;
@@ -52,6 +77,7 @@ export function VendorEvidence({ v, inRow = false }: { v: VendorShareCheckOut | 
           {line}
         </div>
       ))}
+      <FilingSearch v={v} />
     </Evidence>
   );
   return inRow ? (

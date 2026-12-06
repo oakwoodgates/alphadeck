@@ -41,7 +41,8 @@ The vendor share sweep reads Massive.com about once every 13 seconds, so every c
 inside the nightly window and checks the window again before every read. It has no retry and no run at boot: a
 run that is refused (exit 75), stops after three failed reads in a row (exit 1), fails or times out is one log line and
 waits for the next week. Why: a second run on a later market day would read every company again. The readings
-it stored are kept. It records no run kind and Admin shows no status line for it; its record is the readings
+it stored are kept. A run ends with the filing search for the counts that differ
+([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "When it runs"), which never changes the exit code. It records no run kind and Admin shows no status line for it; its record is the readings
 and the CSV it writes under `data/vendor_share_check`.
 
 ### The nightly wake order

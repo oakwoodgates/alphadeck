@@ -4,9 +4,10 @@
   bounded at 8 hours, with a kill switch, fail-open. Read from the script's text and from compose (no shell), then
   exercised in a real shell with a stub ``python`` (those tests skip where no POSIX shell can be launched; CI runs
   them).
-- THE FENCE: a vendor reading is steward evidence. No module on the call path, in replay, editions, the backtest,
-  the Scoreboard or a dashboard imports the reading store, the comparison, the sweep or the nightly unit (AST, the
-  ``tests/calls/test_layering.py`` pattern).
+- THE FENCE: a vendor reading is steward evidence, and so is the search of the vendor's number in SEC filings. No
+  module on the call path, in replay, editions, the backtest, the Scoreboard or a dashboard imports the store of
+  either (one module, ``repositories/vendor_share_repo.py``), the comparison, the steward's read, the sweep, the
+  nightly unit or the filing search unit (AST, the ``tests/calls/test_layering.py`` pattern).
 """
 
 from __future__ import annotations
@@ -205,6 +206,8 @@ _FORBIDDEN = (
     "platform_values.vendor_check",
     "pipeline.vendor_share_evidence",
     "pipeline.vendor_share_check",
+    "pipeline.vendor_share_filing_search",
+    "platform_values.vendor_evidence",  # the steward's read, which carries the stored filing search
 )
 
 
@@ -264,6 +267,9 @@ def test_the_fence_actually_detects_each_import_form(tmp_path):
         "def f():\n"
         "    from pipeline.vendor_share_evidence import run_vendor_share_evidence\n"
         "    from pipeline import vendor_share_check as sweep\n"
+        "    from pipeline import vendor_share_filing_search\n"
+        "    from repositories.vendor_share_repo import filing_searches\n"
+        "import platform_values.vendor_evidence as ev\n"
         "from repositories import calls_repo  # another store: fine\n",
         encoding="utf-8",
     )
@@ -271,6 +277,23 @@ def test_the_fence_actually_detects_each_import_form(tmp_path):
         "pipeline.vendor_share_check",
         "pipeline.vendor_share_evidence",
         "pipeline.vendor_share_evidence.run_vendor_share_evidence",
+        "pipeline.vendor_share_filing_search",
         "platform_values.vendor_check",
+        "platform_values.vendor_evidence",
         "repositories.vendor_share_repo",
+        "repositories.vendor_share_repo.filing_searches",
     ]
+
+
+def test_the_filing_search_table_is_touched_only_by_the_fenced_store_module():
+    """The search's table has one writer and one reader, both in ``repositories/vendor_share_repo.py``, which the
+    fence names: no second module can hand a stored search to the call path."""
+    touching = [
+        p.relative_to(_BACKEND).as_posix()
+        for p in sorted(_BACKEND.rglob("*.py"))
+        if not {".venv", "tests"} & set(p.relative_to(_BACKEND).parts)
+        and re.search(
+            r"(INTO|FROM|UPDATE|JOIN)\s+vendor_share_filing_search\b", p.read_text(encoding="utf-8")
+        )
+    ]
+    assert touching == ["repositories/vendor_share_repo.py"]

@@ -65,7 +65,7 @@ from domain.burn_pace import stored_pace
 from domain.cash_currency import currency_symbol
 from domain.extraction import LocatedPassage
 from domain.links import HttpUrlOut
-from domain.market_time import market_today
+from domain.market_time import market_today, market_tz
 from domain.platform_values import FACT_TYPES, DerivedState, ValueState
 from domain.scopes import DATA_TENANT_ID
 from domain.security import Security
@@ -287,6 +287,34 @@ class VendorComparisonOut(BaseModel):
     reason: str | None = None
 
 
+class VendorFilingHitOut(BaseModel):
+    """One SEC document the vendor's number appears in: the filing's ``form``, the day it was ``filed``, its
+    ``accession`` and the ``url`` of the document. It says the digits appear there, not what they count.
+    """
+
+    form: str | None = None
+    filed: date | None = None
+    accession: str
+    url: HttpUrlOut = None
+
+
+class VendorFilingSearchOut(BaseModel):
+    """The search of the company's own SEC filings (EDGAR full-text search) for the vendor's exact number.
+    Steward evidence only: a hit says the number APPEARS in a filing, never that it is a share count, and nothing
+    is saved, changed or approved by it. ``searched_text`` the phrase searched (the vendor's count with thousands
+    commas); ``status``: ``found`` (it appears in at least one filing), ``not_found`` (the search answered with no
+    hit) or ``not_searched`` (no search was made; ``reason`` says why, in one line); ``total_hits`` the search's
+    own total (one hit is one document; None when not searched); ``searched_on`` the market day it was stored;
+    ``hits`` the newest filings it appears in (at most 5, newest first)."""
+
+    searched_text: str
+    status: Literal["found", "not_found", "not_searched"]
+    reason: str | None = None
+    total_hits: int | None = None
+    searched_on: date
+    hits: list[VendorFilingHitOut] = Field(default_factory=list)
+
+
 class VendorShareCheckOut(BaseModel):
     """A second source's latest stored reading of a company's share count, beside the platform's. Steward evidence
     only: it never saves, changes or approves a value. ``vendor`` the source's name; ``symbol`` the symbol read and
@@ -294,7 +322,9 @@ class VendorShareCheckOut(BaseModel):
     than the platform's); ``listed`` whether the vendor lists the symbol, with its ``type`` code and ``active``;
     ``weighted_shares`` its count (None = it states none, never zero); ``threshold_pct`` the gap at or under which
     two counts agree. ``shown`` compares the count shown; ``candidate`` the candidate awaiting the steward (None =
-    none waits with a count)."""
+    none waits with a count). ``filing_search``: where the vendor's exact number appears in the company's own SEC
+    filings (None = this count was never searched: it does not differ, or the search has not run yet).
+    """
 
     vendor: str
     symbol: str
@@ -306,6 +336,7 @@ class VendorShareCheckOut(BaseModel):
     threshold_pct: float
     shown: VendorComparisonOut
     candidate: VendorComparisonOut | None = None
+    filing_search: VendorFilingSearchOut | None = None
 
 
 class PlatformValueOut(BaseModel):
@@ -796,6 +827,31 @@ def _vendor_comparison(c: vendor_evidence.Comparison) -> VendorComparisonOut:
     )
 
 
+def _filed(v: Any) -> date | None:
+    """A stored filing day (``YYYY-MM-DD`` text) as a date; anything else is no date."""
+    try:
+        return date.fromisoformat(v) if isinstance(v, str) else None
+    except ValueError:
+        return None
+
+
+def _filing_search(row: Mapping[str, Any] | None) -> VendorFilingSearchOut | None:
+    """A stored filing search on the wire; no stored search of the reading's count = None."""
+    if row is None:
+        return None
+    return VendorFilingSearchOut(
+        searched_text=row["searched_text"],
+        status=row["status"],
+        reason=row.get("reason"),
+        total_hits=row.get("total_hits"),
+        searched_on=row["recorded_at"].astimezone(market_tz()).date(),
+        hits=[
+            VendorFilingHitOut(form=h.form, filed=_filed(h.filed), accession=h.accession, url=h.url)
+            for h in vendor_evidence.filing_hits(row)
+        ],
+    )
+
+
 def _vendor_check(
     ev: vendor_evidence.Evidence | None, threshold_pct: float
 ) -> VendorShareCheckOut | None:
@@ -814,6 +870,7 @@ def _vendor_check(
         threshold_pct=threshold_pct,
         shown=_vendor_comparison(ev.shown),
         candidate=_vendor_comparison(ev.candidate) if ev.candidate is not None else None,
+        filing_search=_filing_search(ev.filing_search),
     )
 
 
@@ -1532,7 +1589,8 @@ def list_queue(
         elif pen == "exclude":
             picked = [t for t in picked if not t[1].pen_only]
         page = picked[offset : offset + limit]
-        # the page's vendor evidence: the share-count states (one batched read) and the splits and readings (two)
+        # the page's vendor evidence: the share-count states (one batched read) and the splits, readings and
+        # filing searches (three)
         day = market_today()
         threshold = _threshold()
         vendor = vendor_evidence.for_page(

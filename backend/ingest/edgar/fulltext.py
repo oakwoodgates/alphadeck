@@ -686,3 +686,105 @@ def classify(
         elif f.keywords & brd:  # broad-only (any count, LLM-driven) -> VERIFY, never auto-placed
             verify[cik] = sid
     return Discovery(placed=placed, verify=verify)
+
+
+# --- one phrase in ONE company's filings (the vendor filing search) ---------------------------------------------
+# Not discovery: nothing above calls this and it places, ranks and resolves nothing. It asks EFTS where an exact
+# phrase appears in the filings of one CIK the caller already holds (``pipeline/vendor_share_filing_search.py``:
+# a vendor's share count, as steward evidence). It reuses the page check and the hit reader above, so an error
+# reply is a FAILED search here too, never "no hit".
+
+# A document name as EDGAR writes one: no path separator, nothing that could leave the filing's folder in a URL.
+_DOCUMENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_PHRASE_HITS_KEPT = 5
+
+
+@dataclass(frozen=True)
+class PhraseHit:
+    """One document the phrase appears in: its filing's ``accession``, the ``document`` (file name) inside it,
+    the filing's ``form`` and the day it was ``filed`` (``YYYY-MM-DD``; either may be ``None`` when EFTS states
+    none)."""
+
+    accession: str
+    document: str | None
+    form: str | None
+    filed: str | None
+
+
+@dataclass(frozen=True)
+class PhraseSearch:
+    """EFTS's answer for one phrase in one company's filings: its own ``total`` (one hit is one document) and the
+    newest ``hits`` kept (the filing day descending, then the accession)."""
+
+    total: int
+    hits: tuple[PhraseHit, ...]
+
+
+def padded_cik(cik: str | None) -> str | None:
+    """``cik`` as EFTS wants it (ten digits, zero-padded), or ``None`` for a missing or non-numeric one."""
+    digits = (cik or "").strip()
+    if not digits.isdigit() or len(digits) > 10 or int(digits) == 0:
+        return None
+    return digits.zfill(10)
+
+
+def phrase_cache_key(cik10: str, phrase: str) -> str:
+    """The cache key of one company-and-phrase search: its own namespace, never discovery's ``efts/`` keys."""
+    return f"efts_phrase/{cik10}_{re.sub(r'[^A-Za-z0-9_-]', '_', phrase)}.json"
+
+
+def _phrase_hit(hit: Any) -> PhraseHit | None:
+    """One EFTS hit as a ``PhraseHit``. ``_id`` is ``"<accession>:<file name>"``; the accession is ``_source.adsh``
+    when stated, else the ``_id``'s. A hit that names no accession cannot be linked and is dropped; a file name
+    that is not a plain document name is kept as ``None`` (the link then goes to the filing's index).
+    """
+    if not isinstance(hit, dict):
+        return None
+    src = hit.get("_source") if isinstance(hit.get("_source"), dict) else {}
+    form, filed, accession = _extract_hit_meta(src)
+    head, _, tail = str(hit.get("_id") or "").partition(":")
+    accession = accession or head.strip() or None
+    if accession is None or not re.fullmatch(r"\d{10}-\d{2}-\d{6}", accession):
+        return None
+    if form is None and isinstance(src.get("file_type"), str) and src["file_type"].strip():
+        form = src["file_type"].strip()
+    document = tail.strip() if _DOCUMENT_RE.fullmatch(tail.strip()) else None
+    return PhraseHit(accession=accession, document=document, form=form, filed=filed)
+
+
+def search_company_phrase(
+    client: _JsonClient, phrase: str, cik: str, *, keep: int = _PHRASE_HITS_KEPT
+) -> PhraseSearch:
+    """Where the exact ``phrase`` appears in the filings of the company ``cik``: ONE EFTS request (the first page
+    only), through ``client`` (the one ``EdgarClient``: its declared User-Agent, its cache, the shared SEC
+    budget). No date filter: each hit carries its filing day and the caller shows it.
+
+    Raises ``ValueError`` for a ``cik`` that is not a number; ``EftsErrorBody`` for a reply that is not a
+    search-results page, or one that reports hits and lists none that can be linked. Any raise means the search
+    FAILED: the caller stores nothing and asks again later, and never reads it as "not found"."""
+    cik10 = padded_cik(cik)
+    if cik10 is None:
+        raise ValueError(f"not a CIK: {cik!r}")
+    q = urllib.parse.quote(f'"{phrase}"', safe=",")
+    data = client.get_json(
+        f"{_EFTS_URL}?q={q}&ciks={cik10}",
+        phrase_cache_key(cik10, phrase),
+        validate=_check_efts_page,
+    )
+    _check_efts_page(data)
+    total = data["hits"]["total"]["value"]
+    found = {
+        (h.accession, h.document): h
+        for h in (_phrase_hit(raw) for raw in data["hits"]["hits"])
+        if h is not None
+    }
+    if total < 0 or (total > 0) != bool(found):
+        raise EftsErrorBody(
+            f"EFTS reply reports {total} hit(s) and lists {len(found)} that can be linked"
+        )
+    newest = sorted(
+        found.values(),
+        key=lambda h: (h.filed or "", h.accession, h.document or ""),
+        reverse=True,
+    )
+    return PhraseSearch(total=total, hits=tuple(newest[: max(0, keep)]))

@@ -349,4 +349,8 @@ UNSCOPED_TABLES["account_audit"] = "user-keyed"
 # Additive block. ``vendor_share_reading`` (one append-only row per company, vendor and market day: a second
 # source's share count, steward evidence only, never a platform value or a call input) carries the data tenant's id.
 SCOPE_OF["vendor_share_reading"] = Scope.DATA
+# The vendor filing search (migration 0231): ``vendor_share_filing_search`` (one append-only row per company,
+# vendor and vendor count: where that number appears in the company's own SEC filings; steward evidence only)
+# carries the data tenant's id.
+SCOPE_OF["vendor_share_filing_search"] = Scope.DATA
 # --- end vendor share check block ----------------------------------------------------------------------------

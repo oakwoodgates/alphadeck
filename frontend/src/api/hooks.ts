@@ -2448,6 +2448,7 @@ export function usePlatformQueue(
 
 export type VendorShareCheckOut = components["schemas"]["VendorShareCheckOut"];
 export type VendorComparisonOut = components["schemas"]["VendorComparisonOut"];
+export type VendorFilingSearchOut = components["schemas"]["VendorFilingSearchOut"];
 export type VendorDisagreesOut = components["schemas"]["VendorDisagreesOut"];
 export type VendorDisagreeItemOut = components["schemas"]["VendorDisagreeItemOut"];
 

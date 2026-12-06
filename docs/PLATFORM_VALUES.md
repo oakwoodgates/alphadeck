@@ -31,7 +31,7 @@ cap, the runway meter and the Peer Table; neither is a call input. Read this bef
 | `platform_value_decision` | 0205 | the steward's approve, correct, dismiss and undo |
 | `platform_extraction_attempt` | 0207 | one row per extraction attempt |
 | `value_flag` | 0202, 0210, 0211, 0228 | users' flags, audit findings |
-| `vendor_share_reading` | 0230 | a second source's share count; evidence |
+| `vendor_share_reading`, `vendor_share_filing_search` | 0230, 0231 | [VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md): evidence |
 
 All but `value_flag` are in the DATA scope (`domain/scopes.py`); `value_flag` is user-keyed (`UNSCOPED_TABLES`). The
 Admin status counts share or cash rows left under a workspace (`platform_rows_in_workspaces`): nothing reads them,

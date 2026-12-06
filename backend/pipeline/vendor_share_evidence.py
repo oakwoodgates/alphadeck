@@ -26,6 +26,13 @@ WHAT THIS MODULE IS, AND IS NOT:
   ``vendor_share_check.MAX_FAILURES_IN_A_ROW`` (3) in a row stop the night's reads. What was read is kept.
 - **Off** without ``MASSIVE_API_KEY``, on a ``--no-live`` pass, or at a cap of 0: nothing read, nothing written,
   no connection opened.
+- **The filing search follows the reads** (``pipeline/vendor_share_filing_search.py``): for every company of
+  the queue whose LATEST stored reading differs (from the count shown or from the waiting candidate) and whose
+  vendor count was not searched yet, one EDGAR full-text search for that exact number in the company's own
+  filings, stored as steward evidence. Under this unit's guards: its own cap
+  (``Settings.vendor_share_filing_search_max_names``), the same time-bound check before every request, a
+  recurring SEC client on the shared SEC budget, its own fault a status and one quiet line. It runs only when
+  the reads ran (not on a ``--no-live`` pass, with no key or at a read cap of 0).
 - **Fail-open.** Every outcome is a status on ``ShareEvidenceRun``; nothing here raises into the pass or changes
   its exit status. Its own short connection (``connect``), never the pass's transaction, and no transaction held
   across a vendor read.
@@ -42,7 +49,7 @@ also asks the clock before every read and stops, leaving the rest for a later pa
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -51,8 +58,10 @@ import psycopg
 from domain.market_time import market_today
 from domain.settings import get_settings
 from domain.splits import ListedSplit, applicable
+from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.massive_reference import default_reference_source
 from pipeline import vendor_share_check as sweep
+from pipeline import vendor_share_filing_search as fsearch
 
 STATUS_ON = "on"
 STATUS_OFF = "off"
@@ -76,7 +85,8 @@ class ShareEvidenceRun:
     tonight (labels), ``not_listed`` = those of them Massive.com does not list, ``stored`` = the rows written,
     ``failures`` = the companies whose read failed tonight (labels; nothing stored), ``deferred`` = owed
     companies not asked tonight (the cap, a stop), ``failed`` = why failed reads stopped tonight's reads
-    (key-free), ``stopped`` = why the reads stopped for the time bound.
+    (key-free), ``stopped`` = why the reads stopped for the time bound. ``filing_search`` = the filing search
+    that followed the reads (``not_run`` when the reads did not run).
     """
 
     status: str = STATUS_NOT_RUN
@@ -93,6 +103,12 @@ class ShareEvidenceRun:
     deferred: int = 0
     failed: str | None = None
     stopped: str | None = None
+    filing_search: fsearch.FilingSearchRun = field(default_factory=fsearch.FilingSearchRun)
+
+
+def _recurring_client() -> EdgarClient:
+    """The filing search's SEC client: the nightly legs' recurring one (the recurring lane of the shared budget)."""
+    return EdgarClient(allow_live=True, cache_ttl_s=RECURRING_CACHE_TTL_S)
 
 
 def _fault(e: BaseException) -> str:
@@ -148,13 +164,16 @@ def run_vendor_share_evidence(
     pass_started_at: datetime | None = None,
     source: Any = None,
     day: date | None = None,
+    edgar: Callable[[], Any] | None = None,
 ) -> ShareEvidenceRun:
     """The nightly unit, after the pass's platform-value extraction: read the steward's share-count queue
     (``vendor_share_check.covered``), plan the night's reads (``plan_reads``) and read and store them
     (``vendor_share_check.run``). ``connect`` opens the unit's own connection; ``pass_started_at`` is the pass's
     start, for the time-bound check (``None`` = no check: a direct caller); ``source`` = the overview reader
     (``None`` = ``default_reference_source()``; still ``None`` = no key); ``day`` = the market day of the read
-    (``None`` = today: a reading is stamped with the day it was read, never the pass's as-of). Never raises.
+    (``None`` = today: a reading is stamped with the day it was read, never the pass's as-of); ``edgar`` builds
+    the filing search's SEC client (``None`` = the recurring client). The filing search runs last, over the whole
+    queue (``fsearch.run_filing_search``). Never raises.
     """
     if not allow_live:
         return ShareEvidenceRun(note="a --no-live pass")
@@ -197,6 +216,16 @@ def run_vendor_share_evidence(
                 threshold_pct=float(s.vendor_share_check_threshold_pct),
                 window=no_time,
             )
+            # the filing search, LAST: every queue company on its latest reading (tonight's or an earlier one)
+            threshold = float(s.vendor_share_check_threshold_pct)
+            sweep.compare_all(queue, day=today, threshold_pct=threshold)
+            run.filing_search = fsearch.run_filing_search(
+                conn,
+                queue,
+                apply=True,
+                client_factory=edgar or _recurring_client,
+                window=no_time,
+            )
         finally:
             try:
                 conn.rollback()
@@ -220,7 +249,7 @@ def run_vendor_share_evidence(
 
 
 def report_lines(run: ShareEvidenceRun) -> list[str]:
-    """The cron's printed line (``pipeline.daily.main``): one quiet line when anything was read, failed or left
+    """The cron's printed lines (``pipeline.daily.main``): one quiet line when anything was read, failed or left
     for a later pass — "Massive.com share counts · 3 companies of the steward's queue read (20-a-night cap); 2
     wait for a later pass"; the unit's own fault on one line; nothing on a quiet night. Never a page.
     """
@@ -247,4 +276,5 @@ def report_lines(run: ShareEvidenceRun) -> list[str]:
         parts.append(f"stopped ({run.stopped})")
     if run.deferred:
         parts.append(f"{run.deferred} wait for a later pass")
-    return ["Massive.com share counts · " + "; ".join(parts)] if parts else []
+    lines = ["Massive.com share counts · " + "; ".join(parts)] if parts else []
+    return lines + fsearch.report_lines(run.filing_search)

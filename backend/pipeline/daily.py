@@ -2030,7 +2030,9 @@ def _run_daily_pass_locked(
     # MASSIVE.COM'S SHARE COUNT FOR THE STEWARD'S QUEUE (`pipeline/vendor_share_evidence.py`), AFTER the extraction
     # step, so a company whose share-count candidate that step flagged tonight (committed on its own connections)
     # is in the queue this read sees and gets its second-source reading the same night. Steward evidence only: it
-    # appends to `vendor_share_reading`, never a platform value, and nothing on the call path reads a reading. Its
+    # appends to `vendor_share_reading`, never a platform value, and nothing on the call path reads a reading. It
+    # ends with the filing search (`pipeline/vendor_share_filing_search.py`): for a queue company whose latest
+    # reading differs, one EDGAR full-text search for the vendor's number, stored as evidence the same way. Its
     # own connection, a commit per company, at most `vendor_share_evidence_max_names` reads (20 x 13 s, about 4.3
     # minutes), and no read once less than its reserve of the pass's time bound is left. It never raises: every
     # outcome is a status on the outcome and one quiet report line. Never paged.

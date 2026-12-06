@@ -15,8 +15,10 @@ the queue — optionally narrowed by `section` (`user_flags`, `audit_findings`, 
 `audit_findings` and `company`) — and `section=company` with `t` for
 the company page, its users' flags and its audit findings (`findings`) apart, `fact` narrowing it to one value;
 a queue row and the company page's share count carry `vendor_check`, Massive.com's latest stored share count and
-how the count shown and the waiting candidate compare with it, when a reading is stored: evidence only, never a
-verdict on which side is right, [VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "Where it shows"),
+how the count shown and the waiting candidate compare with it, when a reading is stored, with `filing_search`,
+the SEC filings that number appears in, when it was searched: evidence only, never a verdict on which side is
+right and never a statement that a number in a filing is a share count,
+[VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "Where it shows"),
 `get_insider_holds` (Admin > Held insider rows, bucketed as the panel is; `section=one` with `t` reads a ticker's
 rows in full) and `get_admin_onboarding` (Admin > Onboarding, failed names first: `get_onboarding`'s view of the
 whole queue). Each view copies the API's values and its order, cuts a long string with its full length beside it and
