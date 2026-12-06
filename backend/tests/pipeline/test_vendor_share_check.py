@@ -149,6 +149,17 @@ def failed_reads(monkeypatch, tmp_path) -> Path:
     return path
 
 
+@pytest.fixture(autouse=True)
+def no_sec_client(monkeypatch):
+    """The filing search that ends a run (``pipeline/vendor_share_filing_search.py``) builds an SEC client only
+    when a search is owed for a company WITH a CIK. No company here has one, so none may be built.
+    """
+    built: list[dict] = []
+    monkeypatch.setattr(vsc, "EdgarClient", lambda **kw: built.append(kw))
+    yield built
+    assert built == []
+
+
 def _main(csv_path: Path, *args: str) -> tuple[int, str]:
     out = io.StringIO()
     code = vsc.main([*args, "--csv", str(csv_path)], out=out)

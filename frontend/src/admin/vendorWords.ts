@@ -9,7 +9,7 @@
 // parentheses after "the value shown today" is always the count as the page shows it. A share count is never
 // rounded. Massive.com's type code is shown as it is, never paraphrased (the price-feed screen's rule).
 
-import type { VendorComparisonOut, VendorShareCheckOut } from "../api/hooks";
+import type { VendorComparisonOut, VendorFilingSearchOut, VendorShareCheckOut } from "../api/hooks";
 
 /** The fold's title on every share-count row that has a reading. */
 export const VENDOR_EVIDENCE_PART = "Massive.com's reference";
@@ -178,6 +178,43 @@ export function comparisonLines(v: VendorShareCheckOut): string[] {
   }
   if (differs) lines.push(NO_DATE);
   return lines;
+}
+
+/** One filing the vendor's number appears in: "6-K filed 2026-09-16" and the document's link. */
+export type FilingLink = { label: string; href: string | null; key: string };
+
+/** The filing search, in words: one quiet line, and for a number that was found the filings it appears in.
+ *  `more` is "and 3 more" when the search counted more documents than are listed. */
+export type FilingSearchWords = { line: string; links: FilingLink[]; more: string | null };
+
+/** Where the vendor's exact number appears in the company's own SEC filings (the stored EDGAR full-text search of
+ *  the reading's count), or null when that count was never searched. It only ever says the number APPEARS in a
+ *  filing: a hit proves the digits are there, not that they are a share count, so no line calls it one. */
+export function filingSearchWords(v: VendorShareCheckOut): FilingSearchWords | null {
+  const s: VendorFilingSearchOut | null | undefined = v.filing_search;
+  if (!s) return null;
+  if (s.status === "not_found") {
+    return { line: `${v.vendor}'s number was not found in the company's SEC filings.`, links: [], more: null };
+  }
+  if (s.status === "not_searched") {
+    return {
+      line: `${v.vendor}'s number was not searched for in the company's SEC filings: ${sentence(s.reason)}.`,
+      links: [],
+      more: null,
+    };
+  }
+  const hits = s.hits ?? [];
+  const links = hits.map((h) => ({
+    label: `${h.form ?? "A filing"}${h.filed ? ` filed ${h.filed}` : ""}`,
+    href: h.url ?? null,
+    key: `${h.accession}:${h.url ?? ""}`,
+  }));
+  const rest = (s.total_hits ?? 0) - links.length;
+  return {
+    line: `${v.vendor}'s number ${s.searched_text} appears in:`,
+    links,
+    more: rest > 0 ? `and ${fmtCount(rest)} more` : null,
+  };
 }
 
 /** "21.7% above Massive.com" / "3.2% below Massive.com": only for a count shown that DIFFERS, else null. It is

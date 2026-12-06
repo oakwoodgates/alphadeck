@@ -18,6 +18,8 @@ A queue row and the company page's share count carry ``vendor_check`` when the A
 stored reading of the company's share count (its count, the symbol and market day read, whether it lists the symbol,
 its type code) and how the count shown and the waiting candidate each compare with it. It is steward evidence only:
 it never says which side is right and decides nothing. A company never read has no such key, never an agreement.
+Inside it, ``filing_search`` (when the API states one) is the stored search of the company's own SEC filings for
+the vendor's exact number: the filings the number appears in, never a statement that it is a share count.
 
 Every value is copied from the API's JSON: the view never sorts, derives or reads a figure. An optional figure (the ADS
 ratio and its status, the investments inside a cash) rides only when the row states one. A user's flag note is a

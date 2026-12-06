@@ -7,6 +7,8 @@ with REAL sign-ins (the ``world`` of ``test_admin_platform_values_queue_api.py``
 - ``GET /admin/platform-values/vendor-disagrees``: the companies whose count shown differs, largest absolute gap
   first; the header numbers add up; a plain user gets the siblings' refusal; nothing is written; a company leaves
   the list the moment its value is fixed.
+- ``filing_search`` inside ``vendor_check``: the stored search of the reading's own count in the company's SEC
+  filings (found with a link to each document, not found, not searched), null when that count was never searched.
 - The number of SQL statements per request does not grow with the number of companies (both routes).
 
 The counts are the pilot's measured pairs (PCG, NKE, API; ``tests/platform_values/test_vendor_check.py``), given as
@@ -23,6 +25,7 @@ from decimal import Decimal
 
 import pytest
 
+from domain.market_time import market_tz
 from domain.scopes import DATA_TENANT_ID
 from ingest.shares import ingest_shares_outstanding
 from repositories import platform_value_repo as repo
@@ -38,6 +41,7 @@ from tests.app.test_admin_platform_values_queue_api import (  # noqa: F401 — `
 DISAGREES = "/admin/platform-values/vendor-disagrees"
 TABLES = (
     "vendor_share_reading",
+    "vendor_share_filing_search",
     "fact_shares_outstanding",
     "extraction_candidate",
     "platform_value_decision",
@@ -331,6 +335,104 @@ def test_a_converted_count_carries_the_count_as_stored_and_each_factor(world, db
     assert (body["agrees"], body["differs"], body["not_comparable"]) == (2, 3, 1)
 
 
+HITS = [
+    {
+        "accession": "0000000007-26-000123",
+        "document": "ex99-1.htm",
+        "form": "6-K",
+        "filed": "2026-09-16",
+    },
+    {"accession": "0000000007-26-000050", "document": None, "form": "20-F", "filed": None},
+]
+
+
+def _search(db, sid: uuid.UUID, count: int, status: str, **cols) -> None:
+    assert vendor_share_repo.append_filing_search(
+        db,
+        security_id=sid,
+        searched_count=count,
+        searched_text=f"{count:,}",
+        status=status,
+        **cols,
+    )
+    db.commit()
+
+
+def test_the_filing_search_of_the_readings_own_count_rides_the_vendor_check(world, db, scene):
+    """DIF's count was found in two documents (7 hits in all), ADS's was not found, UNR's was not searched, and
+    AWT's stored search is of an EARLIER count, so it is not shown. Every other company was never searched.
+    """
+    ids = scene["ids"]
+    _search(db, ids["DIF"], PCG_VENDOR, "found", cik="0000000007", total_hits=7, hits=HITS)
+    _search(db, ids["DIF"], 1, "not_searched", reason="an earlier count")  # the older reading's
+    _search(db, ids["ADS"], API_VENDOR_ADS, "not_found", cik="0000000007", total_hits=0)
+    _search(
+        db,
+        ids["UNR"],
+        84_549_786,
+        "not_searched",
+        reason="the company has no CIK on the security master",
+    )
+    _search(db, ids["AWT"], PCG_VENDOR + 1, "not_found", cik="0000000007", total_hits=0)
+    before = _counts(db)
+    rows = _queue(world)
+
+    dif = rows["DIF"]["vendor_check"]["filing_search"]
+    assert (dif["searched_text"], dif["status"], dif["reason"], dif["total_hits"]) == (
+        "2,202,429,703",
+        "found",
+        None,
+        7,
+    )
+    # the market day the search was stored (transaction time, which the pinned market day does not move)
+    stored = vendor_share_repo.filing_searches(db, [ids["DIF"]])[ids["DIF"]][0]["recorded_at"]
+    db.rollback()
+    assert dif["searched_on"] == stored.astimezone(market_tz()).date().isoformat()
+    assert dif["hits"] == [
+        {
+            "form": "6-K",
+            "filed": "2026-09-16",
+            "accession": "0000000007-26-000123",
+            # the document itself
+            "url": "https://www.sec.gov/Archives/edgar/data/7/000000000726000123/ex99-1.htm",
+        },
+        {
+            "form": "20-F",
+            "filed": None,
+            "accession": "0000000007-26-000050",
+            # no document named: the filing's index
+            "url": "https://www.sec.gov/Archives/edgar/data/7/000000000726000050/"
+            "0000000007-26-000050-index.htm",
+        },
+    ]
+    ads = rows["ADS"]["vendor_check"]["filing_search"]
+    assert (ads["searched_text"], ads["status"], ads["total_hits"], ads["hits"]) == (
+        "84,549,786",
+        "not_found",
+        0,
+        [],
+    )
+    unr = rows["UNR"]["vendor_check"]["filing_search"]
+    assert (unr["status"], unr["reason"], unr["total_hits"], unr["hits"]) == (
+        "not_searched",
+        "the company has no CIK on the security master",
+        None,
+        [],
+    )
+    assert (
+        rows["AWT"]["vendor_check"]["filing_search"] is None
+    )  # only an earlier count was searched
+    for t in ("AGR", "NOC", "NOL"):
+        assert rows[t]["vendor_check"]["filing_search"] is None, t
+    assert rows["NEV"]["vendor_check"] is None
+    # the same object on the company read and on the disagreements card
+    company = world["s"].get(f"/admin/platform-values/{ids['DIF']}").json()
+    assert company["shares"]["vendor_check"]["filing_search"] == dif
+    listed = world["s"].get(DISAGREES).json()["items"]
+    assert [i["vendor_check"]["filing_search"] for i in listed] == [dif]
+    assert _counts(db) == before  # a read: nothing written, and no search is made by a request
+
+
 def test_the_company_read_carries_it_on_the_share_count_only(world, db, scene):
     ids = scene["ids"]
     queue = _queue(world)
@@ -463,6 +565,7 @@ def test_the_statement_count_does_not_grow_with_the_companies(world, db, scene, 
         _shares(db, sid, 120_000_000 + n, counted)
         _candidate(db, sid, 100_000_000, world["asof"] - timedelta(days=20))
         _reading(db, sid, f"MORE{n}", read, 100_000_000)
+        _search(db, sid, 100_000_000, "found", cik="0000000007", total_hits=2, hits=HITS)
     for path in (QUEUE, DISAGREES, company):
         seen.clear()
         r = s.get(path, params={"limit": 200} if path != company else None)

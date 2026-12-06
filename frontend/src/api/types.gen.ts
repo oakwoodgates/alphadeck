@@ -26430,6 +26430,51 @@ export interface components {
             market_day: string;
         };
         /**
+         * VendorFilingHitOut
+         * @description One SEC document the vendor's number appears in: the filing's ``form``, the day it was ``filed``, its
+         *     ``accession`` and the ``url`` of the document. It says the digits appear there, not what they count.
+         */
+        VendorFilingHitOut: {
+            /** Form */
+            form?: string | null;
+            /** Filed */
+            filed?: string | null;
+            /** Accession */
+            accession: string;
+            /** Url */
+            url?: string | null;
+        };
+        /**
+         * VendorFilingSearchOut
+         * @description The search of the company's own SEC filings (EDGAR full-text search) for the vendor's exact number.
+         *     Steward evidence only: a hit says the number APPEARS in a filing, never that it is a share count, and nothing
+         *     is saved, changed or approved by it. ``searched_text`` the phrase searched (the vendor's count with thousands
+         *     commas); ``status``: ``found`` (it appears in at least one filing), ``not_found`` (the search answered with no
+         *     hit) or ``not_searched`` (no search was made; ``reason`` says why, in one line); ``total_hits`` the search's
+         *     own total (one hit is one document; None when not searched); ``searched_on`` the market day it was stored;
+         *     ``hits`` the newest filings it appears in (at most 5, newest first).
+         */
+        VendorFilingSearchOut: {
+            /** Searched Text */
+            searched_text: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "found" | "not_found" | "not_searched";
+            /** Reason */
+            reason?: string | null;
+            /** Total Hits */
+            total_hits?: number | null;
+            /**
+             * Searched On
+             * Format: date
+             */
+            searched_on: string;
+            /** Hits */
+            hits?: components["schemas"]["VendorFilingHitOut"][];
+        };
+        /**
          * VendorShareCheckOut
          * @description A second source's latest stored reading of a company's share count, beside the platform's. Steward evidence
          *     only: it never saves, changes or approves a value. ``vendor`` the source's name; ``symbol`` the symbol read and
@@ -26437,7 +26482,8 @@ export interface components {
          *     than the platform's); ``listed`` whether the vendor lists the symbol, with its ``type`` code and ``active``;
          *     ``weighted_shares`` its count (None = it states none, never zero); ``threshold_pct`` the gap at or under which
          *     two counts agree. ``shown`` compares the count shown; ``candidate`` the candidate awaiting the steward (None =
-         *     none waits with a count).
+         *     none waits with a count). ``filing_search``: where the vendor's exact number appears in the company's own SEC
+         *     filings (None = this count was never searched: it does not differ, or the search has not run yet).
          */
         VendorShareCheckOut: {
             /** Vendor */
@@ -26461,6 +26507,7 @@ export interface components {
             threshold_pct: number;
             shown: components["schemas"]["VendorComparisonOut"];
             candidate?: components["schemas"]["VendorComparisonOut"] | null;
+            filing_search?: components["schemas"]["VendorFilingSearchOut"] | null;
         };
         /**
          * Verdict

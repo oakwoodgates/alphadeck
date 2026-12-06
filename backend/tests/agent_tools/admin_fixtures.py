@@ -793,9 +793,34 @@ def _queue_value(n: int, fact: str, **kw: Any) -> dict[str, Any]:
     }
 
 
+def vendor_filing_search() -> dict[str, Any]:
+    """A stored filing search (``VendorFilingSearchOut``) at its largest: found, the five hits the API keeps, each
+    with a document link of a real length."""
+    return {
+        "searched_text": "2,202,429,703",
+        "status": "found",
+        "reason": None,
+        "total_hits": 1207,
+        "searched_on": "2026-12-06",
+        "hits": [
+            {
+                "form": "424B5",
+                "filed": f"2026-09-{16 - n:02d}",
+                "accession": f"0000012345-26-{123 - n:06d}",
+                "url": (
+                    "https://www.sec.gov/Archives/edgar/data/12345/"
+                    f"00000123452600{123 - n:04d}/a-long-exhibit-document-name-ex99-{n}.htm"
+                ),
+            }
+            for n in range(5)
+        ],
+    }
+
+
 def vendor_check(*, candidate: bool = True) -> dict[str, Any]:
     """A company's vendor evidence (``VendorShareCheckOut``): the count shown differs from the reading, the waiting
-    candidate agrees. Every field set, the reason at a real rule's length, so it is the object at its largest.
+    candidate agrees, and the vendor's number was found in the company's filings. Every field set, the reason at a
+    real rule's length, so it is the object at its largest.
     """
     return {
         "vendor": "Massive.com",
@@ -830,6 +855,7 @@ def vendor_check(*, candidate: bool = True) -> dict[str, Any]:
             if candidate
             else None
         ),
+        "filing_search": vendor_filing_search(),
     }
 
 

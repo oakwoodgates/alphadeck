@@ -593,6 +593,13 @@ class Settings(BaseSettings):
     # defaults (pinned by test).
     vendor_share_evidence_max_names: int = 20
     vendor_share_evidence_fresh_days: int = 7
+    # The vendor filing search (``pipeline/vendor_share_filing_search.py``): at most this many EDGAR full-text
+    # searches a run (the weekly sweep, the nightly read, ``--filings-only``), one per company whose latest
+    # Massive.com count differs from ours and was not searched yet; the steward's queue first, then the largest
+    # gap. 0 = no search. One request each, on the shared SEC budget. Steward evidence only: never a call input.
+    # ALPHADECK_VENDOR_SHARE_FILING_SEARCH_MAX_NAMES, injected into the backend AND the cron by docker-compose at
+    # this default (pinned by test).
+    vendor_share_filing_search_max_names: int = 150
     # W6-3a — THE TAPE CROSS-CHECK (``pipeline/tape_crosscheck.py``): one Massive.com grouped raw-bars read a night
     # (``ingest/massive_bars.py``) compared with the stored closes — a monitor (no tape write, never paged).
     # ``tape_crosscheck`` = False turns it off (so does no MASSIVE_API_KEY); ``tape_crosscheck_tolerance`` is the

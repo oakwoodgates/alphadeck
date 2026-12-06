@@ -13,6 +13,8 @@ path, in replay or in editions reads a reading.
     python -m pipeline.vendor_share_check --apply                    # every company (about 6 hours; resumable)
     python -m pipeline.vendor_share_check --flagged --apply          # the steward's queue only (about 1.7 hours)
     python -m pipeline.vendor_share_check --no-live                  # the cache only, no vendor request
+    python -m pipeline.vendor_share_check --filings-only             # dry run: list the filing searches owed
+    python -m pipeline.vendor_share_check --filings-only --apply     # no vendor read; search SEC filings, store
 
 THE RULES (this docstring is the tool's contract):
 
@@ -52,6 +54,13 @@ THE RULES (this docstring is the tool's contract):
   gate (a 6-hour hold would block a pass) and appends no ``data_repair`` row (that would start an editions repair
   trial). The share counts are read ONCE, at the start; a count that changes during a long run is compared as read.
 - **No MASSIVE_API_KEY = nothing read** (the key's absence is the off switch).
+- **The filing search runs last** (``pipeline/vendor_share_filing_search.py``). After an ``--apply`` run stored
+  its readings, each covered company whose latest reading DIFFERS (from the count shown or from the waiting
+  candidate) and whose vendor count was not searched yet gets ONE EDGAR full-text search for that exact number in
+  its own filings; the answer is stored as steward evidence. It never changes this run's exit code. A dry run
+  only counts what is owed. ``--filings-only`` reads NO vendor data (no key needed) and runs the search alone
+  over the stored readings: without ``--apply`` it lists what it would search and makes no request and no
+  write. ``--limit`` then bounds the searches. Same window refusal.
 
 The CSV (``--csv``, default ``data/vendor_share_check/``) has one line per covered company: whether and why it is
 in the steward's queue, the count shown, its date, source and ADS fields, the awaiting candidate's count and date,
@@ -62,7 +71,8 @@ says which is right.
 
 Exit codes: 0 done (a company whose read failed is listed); 1 three vendor reads failed in a row (stopped; what
 was read is kept); 2 refused (a bad argument; nothing
-read); 75 the nightly window (refused, or stopped on entering it).
+read); 75 the nightly window (refused, or stopped on entering it). With ``--filings-only`` the codes are the
+search's: 1 three searches failed in a row or the unit faulted, 75 it stopped on entering the window.
 """
 
 from __future__ import annotations
@@ -88,6 +98,7 @@ from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from domain.splits import ListedSplit, listed_from_row
 from ingest import CacheMiss
+from ingest.edgar.client import EdgarClient
 from ingest.massive_bars import massive_symbol
 from ingest.massive_reference import (
     MassiveReferenceError,
@@ -95,6 +106,7 @@ from ingest.massive_reference import (
     default_reference_source,
     is_massive_symbol,
 )
+from pipeline import vendor_share_filing_search as filing_search
 from pipeline.onboarding import window_bounds
 from pipeline.schedule import parse_run_at
 from platform_values import flags as value_flags
@@ -463,7 +475,16 @@ def run(
             report.stored += int(wrote)
             if memory.pop(str(c.security_id), None) is not None:
                 save_failed_reads(memory)
-    for c in report.companies:
+    compare_all(report.companies, day=day, threshold_pct=threshold_pct)
+    return report
+
+
+def compare_all(companies: Sequence[Company], *, day: date, threshold_pct: float) -> None:
+    """Compare every company with the reading it holds (its latest stored one, or this run's): ``check`` against
+    the count shown and ``candidate_check`` against the waiting candidate when it has one with a count. No
+    vendor read, no database. ``run`` ends with it; a caller that reads no vendor (``--filings-only``, the nightly
+    read's filing search over the whole queue) calls it alone."""
+    for c in companies:
         c.check = compare(c.state, c.splits, c.reading, today=day, threshold_pct=threshold_pct)
         if c.candidate is not None and c.candidate.get("shares") is not None:
             c.candidate_check = compare_row(
@@ -473,7 +494,6 @@ def run(
                 today=day,
                 threshold_pct=threshold_pct,
             )
-    return report
 
 
 # --- the words ------------------------------------------------------------------------------------------------
@@ -694,7 +714,10 @@ def main(argv: list[str] | None = None, *, out: TextIO | None = None) -> int:
         "run has served the queue before anything else and the next run starts with the longest wait. A failed "
         "read is listed for its company and the run goes on (that company is read last next time); 3 failed "
         "reads in a row stop the run (exit 1). A run is resumable, and --flagged, --limit or --tickers bounds "
-        "it. Refuses inside the nightly window.",
+        "it. Refuses inside the nightly window. An --apply run ends with the filing search: for each company "
+        "whose latest Massive.com count differs and was not searched yet, one EDGAR full-text search for that "
+        "exact number in the company's own SEC filings, stored as steward evidence (--filings-only runs that "
+        "search alone).",
     )
     p.add_argument("--apply", action="store_true", help="store the readings (default: dry run)")
     p.add_argument(
@@ -712,7 +735,16 @@ def main(argv: list[str] | None = None, *, out: TextIO | None = None) -> int:
     p.add_argument(
         "--tickers", default=None, help="only these companies: master tickers, comma-separated"
     )
-    p.add_argument("--no-live", action="store_true", help="the cache only (no Massive.com request)")
+    p.add_argument(
+        "--no-live", action="store_true", help="the cache only (no Massive.com or SEC request)"
+    )
+    p.add_argument(
+        "--filings-only",
+        action="store_true",
+        help="read NO vendor data: only search SEC filings for Massive.com's number, for the stored readings "
+        "that differ and were not searched yet. Without --apply it lists what it would search and makes no "
+        "request and no write; --limit bounds the searches",
+    )
     p.add_argument(
         "--csv",
         type=Path,
@@ -731,8 +763,8 @@ def main(argv: list[str] | None = None, *, out: TextIO | None = None) -> int:
     if why is not None:
         print(f"{NAME}: REFUSED, {why}. Nothing was read or written (exit {EXIT_BUSY})", file=out)
         return EXIT_BUSY
-    source = default_reference_source()
-    if source is None:
+    source = None if args.filings_only else default_reference_source()
+    if source is None and not args.filings_only:
         print(
             f"{NAME}: no MASSIVE_API_KEY — nothing to read. Nothing was read or written.", file=out
         )
@@ -741,7 +773,17 @@ def main(argv: list[str] | None = None, *, out: TextIO | None = None) -> int:
     threshold = float(s.vendor_share_check_threshold_pct)
     day = market_today()
     mode = "APPLY" if args.apply else "DRY-RUN (read-only connection; no reading stored)"
+    if args.filings_only:
+        mode = (
+            "FILINGS ONLY · APPLY (no vendor read)"
+            if args.apply
+            else "FILINGS ONLY · DRY-RUN (no vendor read, no SEC request, nothing stored)"
+        )
     print(f"{NAME} · {mode} · market day {day.isoformat()}", file=out)
+
+    def edgar() -> EdgarClient:
+        return EdgarClient(allow_live=not args.no_live)
+
     conn = connect()
     try:
         conn.read_only = not args.apply  # a dry run PHYSICALLY cannot write
@@ -759,6 +801,22 @@ def main(argv: list[str] | None = None, *, out: TextIO | None = None) -> int:
                 )
                 return EXIT_REFUSED
             companies = [c for c in companies if c.ticker in set(want)]
+        if args.filings_only:
+            compare_all(companies, day=day, threshold_pct=threshold)
+            searched = filing_search.run_filing_search(
+                conn,
+                companies,
+                apply=args.apply,
+                client_factory=edgar,
+                limit=args.limit,
+                window=_inside_the_window,
+            )
+            for line in filing_search.summary_lines(searched, listing=True):
+                print(line, file=out)
+            if searched.status == filing_search.STATUS_FAILED or searched.failed:
+                return EXIT_FAILED
+            return EXIT_BUSY if searched.stopped else 0
+        assert source is not None
         report = run(
             conn,
             companies,
@@ -770,6 +828,14 @@ def main(argv: list[str] | None = None, *, out: TextIO | None = None) -> int:
             threshold_pct=threshold,
             window=_inside_the_window,
         )
+        # the filing search, LAST: the readings are stored. It never raises and never changes the exit code.
+        searched = filing_search.run_filing_search(
+            conn,
+            report.companies,
+            apply=args.apply,
+            client_factory=edgar,
+            window=_inside_the_window,
+        )
     finally:
         conn.rollback()
         conn.close()
@@ -778,6 +844,8 @@ def main(argv: list[str] | None = None, *, out: TextIO | None = None) -> int:
     )
     write_csv(report, path)
     for line in summary_lines(report, threshold_pct=threshold):
+        print(line, file=out)
+    for line in filing_search.summary_lines(searched):
         print(line, file=out)
     print(f"  CSV: {path}", file=out)
     if report.failed:

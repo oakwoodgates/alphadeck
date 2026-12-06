@@ -1096,6 +1096,32 @@ def test_the_vendor_share_evidence_dials_default_to_20_and_7_and_compose_passes_
     assert (off.vendor_share_evidence_max_names, off.vendor_share_evidence_fresh_days) == (0, 3)
 
 
+def test_the_vendor_filing_search_cap_defaults_to_150_and_compose_passes_it_to_both_services(
+    monkeypatch,
+):
+    """The vendor filing search (``pipeline/vendor_share_filing_search.py``): at most
+    ``vendor_share_filing_search_max_names`` EDGAR full-text searches a run (0 = none). The weekly sweep runs on
+    the cron and the Admin "Run daily now" pass on the backend, so both services list the dial, each at the
+    Settings default.
+    """
+    import re
+    from pathlib import Path
+
+    var = "ALPHADECK_VENDOR_SHARE_FILING_SEARCH_MAX_NAMES"
+    monkeypatch.delenv(var, raising=False)
+    s = Settings()
+    assert s.vendor_share_filing_search_max_names == 150
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    for service in ("backend", "cron"):
+        block = _compose_service_block(compose, service)
+        found = re.findall(rf"^\s+{var}: \$\{{{var}:-([0-9]+)\}}", block, re.M)
+        assert [int(v) for v in found] == [150], f"{service}: {found}"
+    monkeypatch.setenv(var, "0")
+    assert Settings().vendor_share_filing_search_max_names == 0
+
+
 def test_embedding_provider_and_voyage_key_defaults_and_compose_parity(monkeypatch):
     """Build Studio corpus embedder settings: blank provider auto-detects voyage -> openai -> none,
     VOYAGE_API_KEY is unprefixed (not captured by ALPHADECK_VOYAGE_API_KEY), and compose forwards

@@ -88,7 +88,7 @@ from .views.ticker import view_ticker
 from .window import NightlyState
 
 NAME = "alphadeck"
-VERSION = "2.21.0"
+VERSION = "2.22.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -1549,7 +1549,11 @@ def build_server(
         "of the converted count (positive = the platform's is higher) and the reason. It is "
         "evidence only: Massive.com gives no date for its count and can be the stale side, so it never says "
         "which is right and never changes a value; no vendor_check means the company was never read, not that "
-        "the counts agree. "
+        "the counts agree. vendor_check.filing_search, when set, is the stored search of the company's own SEC "
+        "filings for Massive.com's exact number (searched_text): status found, not_found or not_searched (with "
+        "the reason), total_hits, and hits, the newest filings it appears in (form, filed, accession, url). A "
+        "hit says the number APPEARS in that filing, never that it is a share count: read the filing before "
+        "saying what it counts. null means that count was never searched. "
         + QUARTERLY_BURN_SIGN
         + ". A figure here is the extractor's, the filing's or the "
         "steward's, never the model's. Reads only: a value changes only on the company page (Approve, "

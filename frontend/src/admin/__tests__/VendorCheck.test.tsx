@@ -14,6 +14,7 @@ import { GapBadge, VendorDisagrees, VendorEvidence } from "../VendorCheck";
 type Check = components["schemas"]["VendorShareCheckOut"];
 type Comparison = components["schemas"]["VendorComparisonOut"];
 type Disagrees = components["schemas"]["VendorDisagreesOut"];
+type FilingSearch = components["schemas"]["VendorFilingSearchOut"];
 
 const h = vi.hoisted(() => ({
   q: { data: undefined, isError: false, error: null, isPlaceholderData: false } as Record<string, unknown>,
@@ -359,6 +360,93 @@ describe("VendorEvidence: small truths", () => {
     // a zero threshold: any gap differs, however small
     rerender(<GapBadge v={check({ threshold_pct: 0, shown: plain("differs", 2202429800, 0.0000044) })} />);
     expect(screen.getByTestId("vendor-gap").textContent).toBe("0.000004% above Massive.com");
+  });
+});
+
+describe("VendorEvidence: the filings Massive.com's number appears in", () => {
+  const DOC = "https://www.sec.gov/Archives/edgar/data/12345/000001234526000123/ex99-1.htm";
+  const search = (over: Partial<FilingSearch> = {}): FilingSearch => ({
+    searched_text: "45,278,499",
+    status: "found",
+    reason: null,
+    total_hits: 2,
+    searched_on: "2026-12-06",
+    hits: [
+      { form: "6-K", filed: "2026-09-16", accession: "0000012345-26-000123", url: DOC },
+      { form: "20-F", filed: "2026-03-30", accession: "0000012345-26-000050", url: DOC.replace("ex99-1", "f20f") },
+    ],
+    ...over,
+  });
+  const filings = () => screen.queryByTestId("vendor-filings");
+  const links = () => screen.queryAllByTestId("vendor-filing") as HTMLAnchorElement[];
+
+  it("shows nothing when the number was never searched", () => {
+    render(<VendorEvidence v={check()} />);
+    expect(filings()).toBeNull();
+    render(<VendorEvidence v={check({ filing_search: null })} />);
+    expect(filings()).toBeNull();
+  });
+
+  it("found: says the number appears in each filing, as links, after the comparison lines", () => {
+    render(<VendorEvidence v={check({ filing_search: search() })} />);
+    const block = filings() as HTMLElement;
+    expect(block.textContent).toBe(
+      "Massive.com's number 45,278,499 appears in: 6-K filed 2026-09-16 · 20-F filed 2026-03-30",
+    );
+    expect(links().map((a) => [a.textContent, a.getAttribute("href"), a.target, a.rel])).toEqual([
+      ["6-K filed 2026-09-16", DOC, "_blank", "noopener noreferrer"],
+      ["20-F filed 2026-03-30", DOC.replace("ex99-1", "f20f"), "_blank", "noopener noreferrer"],
+    ]);
+    // quiet text like every other line of the fold, after them, and no badge of its own (WB#3)
+    expect(block.className).toBe("adm-sub");
+    expect(block.querySelector(".adm-badge")).toBeNull();
+    const fold = screen.getByTestId("adm-evidence");
+    const order = Array.from(fold.querySelectorAll("[data-testid]")).map((n) => n.getAttribute("data-testid"));
+    expect(order.indexOf("vendor-filings")).toBeGreaterThan(order.lastIndexOf("vendor-line"));
+    // a number in a filing is never called a share count
+    expect(block.textContent).not.toMatch(/share count|shares/i);
+  });
+
+  it("more hits than are listed: says how many more", () => {
+    render(<VendorEvidence v={check({ filing_search: search({ total_hits: 1207 }) })} />);
+    expect(filings()?.textContent).toMatch(/20-F filed 2026-03-30 and 1,205 more$/);
+  });
+
+  it("a hit with no form, no filing day or no usable link still reads true", () => {
+    const hits: FilingSearch["hits"] = [
+      { form: null, filed: "2026-09-16", accession: "a", url: DOC },
+      { form: "8-K", filed: null, accession: "b", url: null },
+      { form: "S-1", filed: "2026-01-02", accession: "c", url: "javascript:alert(1)" },
+    ];
+    render(<VendorEvidence v={check({ filing_search: search({ hits, total_hits: 3 }) })} />);
+    expect(filings()?.textContent).toBe(
+      "Massive.com's number 45,278,499 appears in: A filing filed 2026-09-16 · 8-K · S-1 filed 2026-01-02",
+    );
+    expect(links().map((a) => a.textContent)).toEqual(["A filing filed 2026-09-16"]); // only a safe URL is a link
+  });
+
+  it("not found", () => {
+    render(<VendorEvidence v={check({ filing_search: search({ status: "not_found", total_hits: 0, hits: [] }) })} />);
+    expect(filings()?.textContent).toBe("Massive.com's number was not found in the company's SEC filings.");
+    expect(links()).toEqual([]);
+  });
+
+  it("not searched: the reason", () => {
+    const reason = "the count is under 100,000, too short to be distinctive";
+    render(
+      <VendorEvidence
+        v={check({ filing_search: search({ status: "not_searched", reason, total_hits: null, hits: [] }) })}
+      />,
+    );
+    expect(filings()?.textContent).toBe(
+      `Massive.com's number was not searched for in the company's SEC filings: ${reason}.`,
+    );
+  });
+
+  it("adds no badge to the row: the gap badge is the count's, with or without a search", () => {
+    const { container } = render(<GapBadge v={check({ filing_search: search() })} />);
+    expect(container.querySelectorAll(".adm-badge").length).toBe(1);
+    expect(container.textContent).toBe("21.7% above Massive.com");
   });
 });
 

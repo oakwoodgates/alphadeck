@@ -27,7 +27,7 @@ this before you add a vendor call, a fetch client or a cache. What each SEC fili
 | SEC submissions JSON (`data.sec.gov`) | A company's filing list: forms, dates, acceptance times, 8-K items | Every filing leg, the filing index, the companyfacts gate |
 | SEC filing documents (`Archives`) | Form 4 and 4/A XML, 13D/G covers, split filings, 10-Q and 10-K text, filing headers | Filing legs, the extractor, the acceptance rule |
 | SEC companyfacts (XBRL) | Reported financials and cover share counts | Fundamentals, platform values |
-| SEC full-text search (EFTS) | Filings that mention a term | Discovery, term mentions |
+| SEC full-text search (EFTS) | Filings containing a term or number | Discovery, term mentions, [VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md) |
 | SEC daily index | Every filing of a day | The SPAC radar, the fund launch radar |
 | SEC ticker files | `company_tickers_exchange.json` (companies), `company_tickers_mf.json` (funds) | The company list, fund resolution, the successor-CIK scan |
 | SEC browse-edgar feed | N-PORT filings of one fund series | ETF holdings |
@@ -57,7 +57,7 @@ silently. Every SEC request goes through `EdgarClient` or one of the two ticker-
   are at least one interval apart whichever process sent them. The rate is `sec_global_rate_per_sec`, under
   SEC's ceiling with headroom; each client also keeps a local cap, `edgar_rate_per_sec`. A static split per
   process or a file lock cannot cover a host-side CLI; Postgres is shared by every writer already.
-- **Fair share by lane.** A recurring client (below) takes the recurring lane, anything else the interactive
+- **Fair share by lane.** A recurring client takes the recurring lane, anything else the interactive
   lane. Each lane holds at most `LANE_DEPTH` reservations not yet due, so two busy lanes alternate and each gets
   half the budget whatever its thread count; a lane alone gets all of it.
 - **A 429 or 503 pauses everyone.** `polite_get` retries with jittered backoff, and the client's `on_throttle`
@@ -97,7 +97,7 @@ milliseconds apart; at zero each read refetches, tripling the per-company cost f
 keeps those re-reads free and still closes the daytime gap, since EDGAR accepts filings only 06:00-22:00 market
 time and the pass starts after that.
 
-**Offline** (`allow_live` off: tests, `--no-live`), a stale cached copy is still served.
+**Offline** (`allow_live` off: tests, `--no-live`), a stale cached copy is served.
 
 **The error-body guard.** SEC sometimes answers 2xx with an error body (a JSON object carrying `errorType`).
 `get_text` checks every body, fresh or cached, against that guard and the caller's `validate`; a rejected body

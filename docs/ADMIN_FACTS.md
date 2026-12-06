@@ -40,8 +40,8 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`).
 - "Massive.com disagrees", after Audit findings, is its own read (`GET /admin/platform-values/vendor-disagrees`):
   the companies whose share count shown differs from Massive.com's latest stored reading, largest gap first. A
-  share-count row with a reading carries a closed fold, "Evidence · Massive.com's reference". Steward evidence
-  only; it decides nothing ([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "Where it shows").
+  share-count row with a reading carries a closed fold, "Evidence · Massive.com's reference", which also links
+  the SEC filings the vendor's number appears in when it was searched. Steward evidence only; it decides nothing ([VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "Where it shows").
 - Fact coverage, under the queue, lists every live-card company with each value's state. It is quiet and asked for
   only when opened ([PLATFORM_VALUES](PLATFORM_VALUES.md), "Fact Coverage").
 

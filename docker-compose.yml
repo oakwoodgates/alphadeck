@@ -89,6 +89,9 @@ services:
       # Settings defaults (pinned by test).
       ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES: ${ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES:-20}
       ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS: ${ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS:-7}
+      # The vendor filing search (pipeline/vendor_share_filing_search.py): the most EDGAR full-text searches a
+      # run (0 = none). The SAME on both services; the fallback equals the Settings default (pinned by test).
+      ALPHADECK_VENDOR_SHARE_FILING_SEARCH_MAX_NAMES: ${ALPHADECK_VENDOR_SHARE_FILING_SEARCH_MAX_NAMES:-150}
       # W6-3a — the nightly Massive.com tape cross-check (backend/domain/settings.py), the SAME two on the cron
       # sidecar below (the nightly runs there; the Admin "Run daily now" pass runs here). Fallbacks equal to the
       # Settings defaults (pinned by test). ALPHADECK_TAPE_CROSSCHECK=false = off (so is no MASSIVE_API_KEY).
@@ -367,6 +370,9 @@ services:
       # Settings defaults (pinned by test).
       ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES: ${ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES:-20}
       ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS: ${ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS:-7}
+      # The vendor filing search (pipeline/vendor_share_filing_search.py): the most EDGAR full-text searches a
+      # run (0 = none). The SAME on both services; the fallback equals the Settings default (pinned by test).
+      ALPHADECK_VENDOR_SHARE_FILING_SEARCH_MAX_NAMES: ${ALPHADECK_VENDOR_SHARE_FILING_SEARCH_MAX_NAMES:-150}
       # W6-3a — the SAME two tape cross-check dials as the backend's (see there).
       ALPHADECK_TAPE_CROSSCHECK: ${ALPHADECK_TAPE_CROSSCHECK:-true}
       ALPHADECK_TAPE_CROSSCHECK_TOLERANCE: ${ALPHADECK_TAPE_CROSSCHECK_TOLERANCE:-0.02}
