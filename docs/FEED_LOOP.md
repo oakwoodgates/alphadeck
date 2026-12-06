@@ -55,7 +55,7 @@ reading in the last `vendor_share_evidence_fresh_days` days (7), and stores each
 count leg k flagged tonight is in the queue it reads. It reads at most `vendor_share_evidence_max_names`
 companies a night (20): never-read companies first, then the oldest reading, then the ticker. Twenty reads
 at the vendor's pace, 13 seconds apart, add about 4.3 minutes. It starts no read once less than 600 seconds
-of the pass's time limit are left, and one failed read stops the night's reads. It is off without
+of the pass's time limit are left, and three failed reads in a row stop the night's reads. It is off without
 `MASSIVE_API_KEY`, on a `--no-live` pass and at a cap of 0. A reading is steward evidence: it is never a
 platform value, never on the artifact, never paged, and nothing on the call path reads it.
 

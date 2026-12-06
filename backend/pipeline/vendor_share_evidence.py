@@ -18,9 +18,12 @@ WHAT THIS MODULE IS, AND IS NOT:
   stored reading. The reads and the store are the sweep's too (``vendor_share_check.run`` with ``apply``): one
   reading per company and market day, a commit per company.
 - **Few requests.** At most ``Settings.vendor_share_evidence_max_names`` (20) a night: never-read companies first,
-  then the oldest reading first, ticker as the tiebreak (``plan_reads``). A company read inside the freshness
-  window is not read again; the rest wait for a later pass or the weekly sweep. ONE failed read stops the night's
-  reads; what was read before it is kept.
+  then the oldest reading first, ticker as the tiebreak, and a company whose last read failed after all of them
+  (``plan_reads``, the sweep's ``read_order`` and failed-reads memory). A company read inside the freshness
+  window is not read again, unless a listed split came into force since that reading (it is on the old share
+  basis); the rest wait for a later pass or the weekly sweep.
+- **A failed read is its company's alone.** Nothing is stored for it, it is counted, and the reads go on;
+  ``vendor_share_check.MAX_FAILURES_IN_A_ROW`` (3) in a row stop the night's reads. What was read is kept.
 - **Off** without ``MASSIVE_API_KEY``, on a ``--no-live`` pass, or at a cap of 0: nothing read, nothing written,
   no connection opened.
 - **Fail-open.** Every outcome is a status on ``ShareEvidenceRun``; nothing here raises into the pass or changes
@@ -47,6 +50,7 @@ import psycopg
 
 from domain.market_time import market_today
 from domain.settings import get_settings
+from domain.splits import ListedSplit, applicable
 from ingest.massive_reference import default_reference_source
 from pipeline import vendor_share_check as sweep
 
@@ -70,8 +74,9 @@ class ShareEvidenceRun:
     ``not_run``) and ``note``; ``error`` = the unit's own fault. ``queue`` = the companies in the steward's
     share-count queue, ``no_symbol`` = those with no symbol the reader can ask for, ``read`` = the companies read
     tonight (labels), ``not_listed`` = those of them Massive.com does not list, ``stored`` = the rows written,
-    ``deferred`` = owed companies left for a later pass (the cap, a failed read, the time bound), ``failed`` = the
-    read failure that stopped tonight's reads (key-free), ``stopped`` = why the reads stopped for the time bound.
+    ``failures`` = the companies whose read failed tonight (labels; nothing stored), ``deferred`` = owed
+    companies not asked tonight (the cap, a stop), ``failed`` = why failed reads stopped tonight's reads
+    (key-free), ``stopped`` = why the reads stopped for the time bound.
     """
 
     status: str = STATUS_NOT_RUN
@@ -84,6 +89,7 @@ class ShareEvidenceRun:
     read: tuple[str, ...] = ()
     not_listed: tuple[str, ...] = ()
     stored: int = 0
+    failures: tuple[str, ...] = ()
     deferred: int = 0
     failed: str | None = None
     stopped: str | None = None
@@ -99,35 +105,38 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def is_fresh(reading: Any, *, day: date, fresh_days: int) -> bool:
+def is_fresh(
+    reading: Any, splits: Sequence[ListedSplit] = (), *, day: date, fresh_days: int
+) -> bool:
     """Does the company's latest ``reading`` spare it a read on ``day``? A reading of ``day`` itself always does
-    (one reading per company and day); otherwise one read fewer than ``fresh_days`` days ago does. PURE.
+    (one reading per company and day). Otherwise one read fewer than ``fresh_days`` days ago does, UNLESS a listed
+    split in force on ``day`` (``domain.splits.applicable``) had its first session on or after the reading's
+    day: that reading is on the old share basis. PURE.
     """
     if reading is None:
         return False
     read_on = reading["read_on"]
-    return read_on >= day or read_on > day - timedelta(days=max(0, fresh_days))
+    if read_on >= day:
+        return True
+    if any(s.effective_date >= read_on for s in applicable(splits, on=day)):
+        return False
+    return read_on > day - timedelta(days=max(0, fresh_days))
 
 
 def plan_reads(
     companies: Sequence[sweep.Company], *, day: date, fresh_days: int, cap: int
 ) -> tuple[list[sweep.Company], list[sweep.Company]]:
     """``(to read tonight, left for a later pass)``: the companies with a symbol the reader can ask for and no
-    fresh reading (``is_fresh``), never-read first, then the oldest reading first, ticker (then id) as the
-    tiebreak; the first ``cap`` are read. PURE."""
+    fresh reading (``is_fresh``), in the sweep's order (``read_order``): never-read first, then the oldest reading
+    first, ticker (then id) as the tiebreak, a company whose last read failed after all of them; the first
+    ``cap`` are read. PURE."""
     owed = [
         c
         for c in companies
-        if c.symbol is not None and not is_fresh(c.reading, day=day, fresh_days=fresh_days)
+        if c.symbol is not None
+        and not is_fresh(c.reading, c.splits, day=day, fresh_days=fresh_days)
     ]
-    owed.sort(
-        key=lambda c: (
-            c.reading is not None,
-            c.reading["read_on"] if c.reading is not None else date.min,
-            c.ticker or "",
-            str(c.security_id),
-        )
-    )
+    owed.sort(key=sweep.read_order)
     cap = max(0, cap)
     return owed[:cap], owed[cap:]
 
@@ -199,8 +208,9 @@ def run_vendor_share_evidence(
             c.label for c in done if c.reading is not None and not c.reading["listed"]
         )
         run.stored = report.stored
+        run.failures = tuple(c.label for c in report.failures)
         run.failed, run.stopped = report.failed, report.stopped
-        run.deferred = len(todo) - len(done) + len(later)
+        run.deferred = len(todo) - len(done) - len(run.failures) + len(later)
     except Exception as e:  # noqa: BLE001 — the unit's fault is reported, never a failed pass
         return ShareEvidenceRun(status=STATUS_FAILED, error=_fault(e))
     return run
@@ -228,8 +238,11 @@ def report_lines(run: ShareEvidenceRun) -> list[str]:
         if run.not_listed:
             part += f", {len(run.not_listed)} not listed"
         parts.append(part)
+    if run.failures:
+        n = len(run.failures)
+        parts.append(f"{n} read{'' if n == 1 else 's'} failed (read last next time)")
     if run.failed:
-        parts.append(f"the read failed ({run.failed})")
+        parts.append(f"stopped: {run.failed}")
     if run.stopped:
         parts.append(f"stopped ({run.stopped})")
     if run.deferred:

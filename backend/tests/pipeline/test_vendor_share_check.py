@@ -141,6 +141,14 @@ def world(db, pinned_today, monkeypatch, tmp_path):
     return ids, vendor, tmp_path / "out.csv", pinned_today
 
 
+@pytest.fixture(autouse=True)
+def failed_reads(monkeypatch, tmp_path) -> Path:
+    """The failed-reads memory, in tmp for every test here (never the checkout's ``data/``)."""
+    path = tmp_path / "memory" / "failed_reads.json"
+    monkeypatch.setattr(vsc, "FAILED_READS_PATH", path)
+    return path
+
+
 def _main(csv_path: Path, *args: str) -> tuple[int, str]:
     out = io.StringIO()
     code = vsc.main([*args, "--csv", str(csv_path)], out=out)
@@ -278,27 +286,124 @@ def test_an_earlier_days_reading_is_read_again_today_as_a_new_row(db, world):
 # --- failures and the window -----------------------------------------------------------------------------------
 
 
-def test_one_failed_read_stops_the_run_and_keeps_what_was_read(db, world):
+def _boom(what: str = "HTTP 500 for x") -> MassiveReferenceError:
+    return MassiveReferenceError(f"Massive.com ticker overview: {what}")
+
+
+def test_a_failed_read_is_its_companys_alone_and_the_run_goes_on(db, world, failed_reads):
+    """A symbol that fails in the middle: the company is listed ``failed`` with the failure's words, nothing is
+    stored for it, every later company is read, and the run ends 0. Its next read is last."""
     ids, vendor, path, today = world
-    vendor.answers["NKE"] = MassiveReferenceError("Massive.com ticker overview: HTTP 500 for x")
+    vendor.answers["NKE"] = _boom()
     code, out = _main(path, "--apply")
-    assert code == vsc.EXIT_FAILED
-    assert vendor.symbols == ["ATEYY", "FMS", "NKE"]  # PCG and ZZUR never asked: no retry storm
-    assert _counts(db) == (2, 5)  # committed per company: what was read is kept
-    assert "STOPPED: a vendor read failed (Massive.com ticker overview: HTTP 500 for x)" in out
+    assert code == 0
+    assert vendor.symbols == ["ATEYY", "FMS", "NKE", "PCG", "ZZUR"]
+    assert _counts(db) == (4, 5)  # one row per company read; none for NKE
     rows = _csv(path)
-    assert rows["FMS"]["outcome"] == "agrees"
-    assert [rows[t]["read"] for t in ("NKE", "PCG", "ZZUR")] == ["not_read"] * 3
-    assert "the read failed" in rows["NKE"]["note"]
+    assert {t: r["read"] for t, r in rows.items()} == {
+        "ATEYY": "this_run",
+        "FMS": "this_run",
+        "NKE": "failed",
+        "PCG": "this_run",
+        "ZZUR": "this_run",
+    }
+    assert rows["NKE"]["note"] == "the read failed: Massive.com ticker overview: HTTP 500 for x"
+    assert rows["NKE"]["vendor_shares"] == "" and rows["NKE"]["outcome"] == "no_reading"
+    assert "failed reads (nothing stored for them; read last next time), 1:" in out
+    assert "STOPPED" not in out
+    assert list(json.loads(failed_reads.read_text(encoding="utf-8"))) == [str(ids["NKE"])]
+    order = [c.ticker for c in vsc.covered(db, today)]
+    db.rollback()
+    assert order[-1] == "NKE"  # its last read failed: read last, whatever its ticker
+    # the same day again, the vendor answering: only NKE is asked, and it leaves the memory
+    vendor.answers["NKE"] = _answer("NKE")
+    code, _ = _main(path, "--apply")
+    assert code == 0 and vendor.symbols[5:] == ["NKE"]
+    assert _counts(db) == (5, 5)
+    assert json.loads(failed_reads.read_text(encoding="utf-8")) == {}
+
+
+def test_three_failed_reads_in_a_row_stop_the_run_and_keep_what_was_read(db, world):
+    ids, vendor, path, today = world
+    for t in ("FMS", "NKE", "PCG"):
+        vendor.answers[t] = _boom()
+    code, out = _main(path, "--apply")
+    assert code == vsc.EXIT_FAILED and vsc.MAX_FAILURES_IN_A_ROW == 3
+    assert vendor.symbols == ["ATEYY", "FMS", "NKE", "PCG"]  # ZZUR never asked: no retry storm
+    assert _counts(db) == (1, 5)  # committed per company: what was read is kept
+    assert (
+        "STOPPED: 3 vendor reads failed in a row (the last: Massive.com ticker overview: "
+        "HTTP 500 for x); the rest were not read" in out
+    )
+    rows = _csv(path)
+    assert [rows[t]["read"] for t in ("FMS", "NKE", "PCG", "ZZUR")] == [
+        "failed",
+        "failed",
+        "failed",
+        "not_read",
+    ]
+
+
+def test_a_read_that_succeeds_between_failures_keeps_the_run_going(db, world):
+    ids, vendor, path, today = world
+    for t in ("ATEYY", "FMS", "PCG"):
+        vendor.answers[t] = _boom()
+    code, out = _main(path, "--apply")
+    assert code == 0 and "STOPPED" not in out  # never three IN A ROW
+    assert vendor.symbols == ["ATEYY", "FMS", "NKE", "PCG", "ZZUR"]
+    assert _counts(db) == (2, 5)
+
+
+def test_a_dry_run_keeps_no_memory_of_a_failed_read(db, world, failed_reads):
+    ids, vendor, path, today = world
+    vendor.answers["NKE"] = _boom()
+    code, _ = _main(path)
+    assert code == 0 and _csv(path)["NKE"]["read"] == "failed"
+    assert not failed_reads.exists() and _counts(db) == (0, 5)
+
+
+def test_an_unreadable_memory_holds_no_company_back(db, world, failed_reads):
+    ids, vendor, path, today = world
+    failed_reads.parent.mkdir(parents=True)
+    failed_reads.write_text("not json", encoding="utf-8")
+    assert vsc.load_failed_reads() == {}
+    code, _ = _main(path, "--apply")
+    assert code == 0 and vendor.symbols == ["ATEYY", "FMS", "NKE", "PCG", "ZZUR"]
 
 
 def test_an_unexpected_failure_is_reported_by_its_type_only_never_its_text(db, world):
     ids, vendor, path, today = world
     vendor.answers["ATEYY"] = RuntimeError(f"connection failed for https://x?apiKey={KEY}")
     code, out = _main(path)
-    assert code == vsc.EXIT_FAILED and "RuntimeError" in out
+    assert code == 0 and "ATEYY: the read failed: RuntimeError" in out
     assert KEY not in out and KEY not in path.read_text(encoding="utf-8")
-    assert vendor.symbols == ["ATEYY"] and _counts(db) == (0, 5)
+    assert vendor.symbols == ["ATEYY", "FMS", "NKE", "PCG", "ZZUR"] and _counts(db) == (0, 5)
+
+
+def test_the_longest_wait_is_read_first_never_read_then_the_oldest_reading(db, world):
+    """Not plain ticker order: a run cut short resumes with the companies that have waited longest."""
+    from repositories import vendor_share_repo
+
+    ids, vendor, path, today = world
+    for ticker, age in (("ATEYY", 3), ("FMS", 10), ("PCG", 10)):
+        vendor_share_repo.append_reading(
+            db,
+            security_id=ids[ticker],
+            symbol=ticker,
+            read_on=today - timedelta(days=age),
+            listed=True,
+            weighted_shares=Decimal(1_000),
+        )
+    db.commit()
+    code, _ = _main(path, "--apply", "--limit", "3")
+    assert code == 0 and vendor.symbols == [
+        "NKE",
+        "ZZUR",
+        "FMS",
+    ]  # never read; then the oldest, by ticker
+    assert _counts(db) == (6, 5)
+    code, _ = _main(path, "--apply")
+    assert vendor.symbols[3:] == ["PCG", "ATEYY"]
 
 
 @pytest.mark.parametrize("args", [(), ("--apply",)])
@@ -639,3 +744,24 @@ def test_the_queue_is_the_stewards_own_reads(db, queue_world):
     db.rollback()
     assert mine[ids["ZQCAND"]].candidate["shares"] == 188_731_914
     assert mine[ids["ZQFLAG"]].candidate is None
+
+
+def test_inside_the_queue_too_the_longest_wait_is_first_and_the_queue_still_precedes_the_rest(
+    db, queue_world
+):
+    from repositories import vendor_share_repo
+
+    ids, vendor, path, today = queue_world
+    vendor_share_repo.append_reading(
+        db,
+        security_id=ids["ZQAUD"],
+        symbol="ZQAUD",
+        read_on=today - timedelta(days=5),
+        listed=True,
+        weighted_shares=Decimal(1_000),
+    )
+    db.commit()
+    code, _ = _main(path, "--apply")
+    assert code == 0
+    # ZQAUD has a reading, so it follows the never-read queue companies, and still precedes every other company
+    assert vendor.symbols == [*QUEUE[1:], "ZQAUD", *REST]

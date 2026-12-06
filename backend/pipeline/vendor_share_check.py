@@ -23,8 +23,14 @@ THE RULES (this docstring is the tool's contract):
   /admin/platform-values/queue`` unions, kept to the share count: an undecided share-count candidate that still
   waits (``state.awaiting``), an open user flag or audit finding on the share count (``flags.open_by_company``)
   and a count shown past the age limit (``state.aged_share_counts``). No second definition lives here.
-- **The queue is read FIRST.** The queue's companies are read in ticker order, then everyone else in ticker order,
-  so a killed or ``--limit``ed run has served the queue before anything else. ``--flagged`` reads the queue only.
+- **The queue is read FIRST, the longest wait first.** The queue's companies, then everyone else; inside each
+  group the companies never read, then the oldest reading, the ticker as the tiebreak. A killed, stopped or
+  ``--limit``ed run has served the queue before anything else, and the next run starts with the companies that
+  have waited longest. ``--flagged`` reads the queue only.
+- **A company whose last read failed is read LAST** (``FAILED_READS_PATH``, a small file beside the CSVs that an
+  ``--apply`` run and the nightly read keep: the company is listed when its read fails and dropped when a read
+  succeeds). A symbol that fails every time therefore never stands in front of the others. A missing or
+  unreadable file means no company is held back.
 - **Two comparisons a company.** Against the count SHOWN (``not_comparable`` / ``no_stored_count`` when none
   shows), and against the AWAITING CANDIDATE when the company has one with a count
   (``vendor_check.candidate_row``; blank otherwise). Each has its own outcome and signed gap.
@@ -38,8 +44,10 @@ THE RULES (this docstring is the tool's contract):
 - **Polite.** The one Massive.com budget (>= 13 s between live requests, a 429 waits a minute): the full list is
   about 1,700 requests, about 6 hours. It REFUSES to start inside the nightly window (exit 75, nothing read) and
   re-checks before every read: on entering the window it stops cleanly (exit 75; what was read is kept).
-- **One failed read stops the run** (exit 1) with what was read so far, as the stale-price evidence unit does:
-  never a retry storm against the vendor. ``--no-live``: a company not in the cache is listed ``not_cached``.
+- **A failed read is that company's alone.** It is listed ``failed`` with the failure's words, nothing is stored
+  for it, and the run goes on with the next company. ``MAX_FAILURES_IN_A_ROW`` (3) failed reads in a row mean
+  the vendor or the network is down: the run stops (exit 1) with what was read so far, never a retry storm
+  against the vendor. ``--no-live``: a company not in the cache is listed ``not_cached``.
 - **No lock, no journal row.** It writes no fact, so it never takes the call-of-record lock or the fact-writer
   gate (a 6-hour hold would block a pass) and appends no ``data_repair`` row (that would start an editions repair
   trial). The share counts are read ONCE, at the start; a count that changes during a long run is compared as read.
@@ -48,11 +56,12 @@ THE RULES (this docstring is the tool's contract):
 The CSV (``--csv``, default ``data/vendor_share_check/``) has one line per covered company: whether and why it is
 in the steward's queue, the count shown, its date, source and ADS fields, the awaiting candidate's count and date,
 the vendor's count and read day, how the line was read (``this_run`` · ``stored_today`` · ``not_read`` ·
-``not_cached`` · ``skipped``), and an outcome and gap for each of the two comparisons. A gap is signed: the
+``not_cached`` · ``failed`` · ``skipped``), and an outcome and gap for each of the two comparisons. A gap is signed: the
 platform's count above the vendor's is positive, in percent of the vendor's, both in the vendor's units. It never
 says which is right.
 
-Exit codes: 0 done; 1 a vendor read failed (stopped; what was read is kept); 2 refused (a bad argument; nothing
+Exit codes: 0 done (a company whose read failed is listed); 1 three vendor reads failed in a row (stopped; what
+was read is kept); 2 refused (a bad argument; nothing
 read); 75 the nightly window (refused, or stopped on entering it).
 """
 
@@ -60,6 +69,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
+import os
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -107,14 +118,28 @@ EXIT_BUSY = 75
 _DEFAULT_DIR = Path(__file__).resolve().parents[2] / "data" / "vendor_share_check"
 _ERROR_CLIP = 200
 _GAPS_SHOWN = 20
+# Failed reads IN A ROW that stop a run: the vendor or the network is down, and going on would only spend the
+# vendor's budget on failures. A lone failure is its company's alone and the run goes on.
+MAX_FAILURES_IN_A_ROW = 3
+# The companies whose LAST read failed (``{security_id: {symbol, failed_on, error}}``), kept by an ``--apply``
+# run and the nightly read (``pipeline/vendor_share_evidence.py``); ``covered`` reads them last.
+FAILED_READS_PATH = _DEFAULT_DIR / "failed_reads.json"
 
 # how one company's line was read (the CSV's ``read`` column)
 READ_THIS_RUN = "this_run"
 READ_STORED_TODAY = "stored_today"
 READ_NOT_READ = "not_read"  # past --limit, or after the run stopped
 READ_NOT_CACHED = "not_cached"  # --no-live and no cached answer
+READ_FAILED = "failed"  # the vendor read failed (the note says how); nothing stored
 READ_SKIPPED = "skipped"  # no symbol the reader can ask for
-READS = (READ_THIS_RUN, READ_STORED_TODAY, READ_NOT_READ, READ_NOT_CACHED, READ_SKIPPED)
+READS = (
+    READ_THIS_RUN,
+    READ_STORED_TODAY,
+    READ_NOT_READ,
+    READ_NOT_CACHED,
+    READ_FAILED,
+    READ_SKIPPED,
+)
 
 SKIP_NO_SYMBOL = "no ticker or vendor price symbol on the security master"
 SKIP_BAD_SYMBOL = "its symbol {s!r} is not one the Massive.com reader can ask for"
@@ -183,6 +208,7 @@ class Company:
     queue: tuple[str, ...] = ()
     candidate: Mapping[str, Any] | None = None
     candidate_check: VendorCheck | None = None
+    failed_before: bool = False  # its last read failed (``FAILED_READS_PATH``): read last
 
     @property
     def in_queue(self) -> bool:
@@ -195,8 +221,9 @@ class Company:
 
 @dataclass
 class Report:
-    """One run. ``failed`` = the read failure that stopped it (key-free); ``stopped`` = why it stopped early for
-    the nightly window; ``stored`` = rows written (``--apply``)."""
+    """One run. ``failed`` = why it stopped for failed reads (``MAX_FAILURES_IN_A_ROW`` in a row; key-free);
+    ``stopped`` = why it stopped early for the nightly window; ``stored`` = rows written (``--apply``). The
+    companies whose read failed are the ones with ``read == READ_FAILED``."""
 
     day: date
     apply: bool
@@ -204,6 +231,48 @@ class Report:
     failed: str | None = None
     stopped: str | None = None
     stored: int = 0
+
+    @property
+    def failures(self) -> list[Company]:
+        return [c for c in self.companies if c.read == READ_FAILED]
+
+
+def load_failed_reads(path: Path | None = None) -> dict[str, dict[str, Any]]:
+    """The companies whose last read failed, by security id (text). A missing, unreadable or malformed file is
+    no company: the memory only orders the reads, so it fails open."""
+    try:
+        doc = json.loads((path or FAILED_READS_PATH).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    return {str(k): v for k, v in doc.items() if isinstance(v, dict)}
+
+
+def save_failed_reads(failed: Mapping[str, Mapping[str, Any]], path: Path | None = None) -> None:
+    """Write the memory whole (a temp file, then a rename). A write that fails is dropped: it never costs a run."""
+    target = path or FAILED_READS_PATH
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(failed, indent=0, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, target)
+    except OSError:
+        return
+
+
+def read_order(c: Company) -> tuple:
+    """The sort key of the reads: a company whose last read failed LAST; before those the steward's queue first;
+    inside each group never-read first, then the oldest reading; the ticker (then the id) as the tiebreak. PURE.
+    """
+    return (
+        c.failed_before,
+        not c.in_queue,
+        c.reading is not None,
+        c.reading["read_on"] if c.reading is not None else date.min,
+        c.ticker or "",
+        str(c.security_id),
+    )
 
 
 def resolve_symbol(ticker: str | None, price_symbol: str | None) -> tuple[str | None, str | None]:
@@ -251,8 +320,10 @@ def steward_queue(conn: psycopg.Connection, day: date) -> dict[UUID, QueueEntry]
 
 
 def covered(conn: psycopg.Connection, day: date, *, flagged: bool = False) -> list[Company]:
-    """Every company the sweep covers on ``day``: the steward's share-count queue (``steward_queue``; a count
-    showing or not) FIRST, by ticker, then every other company whose share count the meters show, by ticker.
+    """Every company the sweep covers on ``day``, in the order it reads them (``read_order``): the steward's
+    share-count queue (``steward_queue``; a count showing or not) FIRST, then every other company whose share
+    count the meters show; inside each group never-read first, then the oldest reading, then the ticker; a
+    company whose last read failed (``load_failed_reads``) after all of them.
     ``flagged`` = the queue only. A fixed number of reads (the queue, the companies with a stored count on or
     before ``day``, the states of all of them through ONE ``read_states``, their master rows, their split lists,
     their latest readings). Read-only."""
@@ -276,6 +347,7 @@ def covered(conn: psycopg.Connection, day: date, *, flagged: bool = False) -> li
     for v in split_repo.latest_versions(conn, tenant_id=DATA_TENANT_ID, security_ids=shown):
         splits.setdefault(v.security_id, []).append(listed_from_row(v.model_dump()))
     readings = vendor_share_repo.latest_readings(conn, shown)
+    failed = load_failed_reads()
     out: list[Company] = []
     for sid in shown:
         m = master.get(sid)
@@ -289,6 +361,7 @@ def covered(conn: psycopg.Connection, day: date, *, flagged: bool = False) -> li
             state=states[sid],
             splits=splits.get(sid, []),
             reading=readings.get(sid),
+            failed_before=str(sid) in failed,
         )
         entry = queue.get(sid)
         if entry is not None:
@@ -296,7 +369,7 @@ def covered(conn: psycopg.Connection, day: date, *, flagged: bool = False) -> li
         if symbol is None:
             c.read, c.note = READ_SKIPPED, why
         out.append(c)
-    out.sort(key=lambda c: (not c.in_queue, c.ticker or "", str(c.security_id)))  # the queue first
+    out.sort(key=read_order)
     return out
 
 
@@ -335,10 +408,14 @@ def run(
     """Read what is owed, in the order given (``covered``: the steward's queue first), and compare every
     company, against its count shown and against its waiting candidate. A company with a reading for ``day`` is not
     read again; at most ``limit`` companies are read; ``window()`` (why the run must stop now, or None) is asked
-    before every read. With ``apply`` each reading is appended and COMMITTED before the next read. Never raises for a failed
-    read: the first one stops the reads (``Report.failed``)."""
+    before every read. With ``apply`` each reading is appended and COMMITTED before the next read. Never raises
+    for a failed read: the company is marked ``READ_FAILED`` and the reads go on; ``MAX_FAILURES_IN_A_ROW`` in a
+    row stop them (``Report.failed``). With ``apply`` the failed-reads memory is kept: a company is listed when
+    its read fails and dropped when its read succeeds."""
     report = Report(day=day, apply=apply, companies=list(companies))
     reads = 0
+    in_a_row = 0
+    memory = load_failed_reads() if apply else {}
     for c in report.companies:
         if c.symbol is None:
             continue
@@ -365,14 +442,27 @@ def run(
         except (
             Exception
         ) as e:  # noqa: BLE001 — one failed read stops the reads, never a retry storm
-            report.failed = _failure(e)
-            c.note = f"the read failed: {report.failed}"
+            why_failed = _failure(e)
+            c.read, c.note = READ_FAILED, f"the read failed: {why_failed}"
+            in_a_row += 1
+            if in_a_row >= MAX_FAILURES_IN_A_ROW:
+                report.failed = f"{in_a_row} vendor reads failed in a row (the last: {why_failed})"
+            if apply:
+                memory[str(c.security_id)] = {
+                    "symbol": c.symbol,
+                    "failed_on": day.isoformat(),
+                    "error": why_failed,
+                }
+                save_failed_reads(memory)
             continue
+        in_a_row = 0
         c.reading, c.read = _reading(c.symbol, day, found), READ_THIS_RUN
         if apply:
             wrote = vendor_share_repo.append_reading(conn, security_id=c.security_id, **c.reading)
             conn.commit()  # per company: a killed run keeps what it read
             report.stored += int(wrote)
+            if memory.pop(str(c.security_id), None) is not None:
+                save_failed_reads(memory)
     for c in report.companies:
         c.check = compare(c.state, c.splits, c.reading, today=day, threshold_pct=threshold_pct)
         if c.candidate is not None and c.candidate.get("shares") is not None:
@@ -549,8 +639,17 @@ def summary_lines(report: Report, *, threshold_pct: float) -> list[str]:
         lines.append(f"  stored: {report.stored} reading(s) written")
     else:
         lines.append("  DRY RUN: no reading was stored (--apply stores them)")
+    failures = report.failures
+    if failures:
+        lines.append(
+            f"  failed reads (nothing stored for them; read last next time), {len(failures)}:"
+        )
+        for c in failures[:_GAPS_SHOWN]:
+            lines.append(f"    {c.label}: {c.note}")
+        if len(failures) > _GAPS_SHOWN:
+            lines.append(f"    +{len(failures) - _GAPS_SHOWN} more (see the CSV)")
     if report.failed:
-        lines.append(f"  STOPPED: a vendor read failed ({report.failed}); the rest were not read")
+        lines.append(f"  STOPPED: {report.failed}; the rest were not read")
     if report.stopped:
         lines.append(f"  STOPPED: {report.stopped}; the rest were not read")
     return lines
@@ -591,8 +690,11 @@ def main(argv: list[str] | None = None, *, out: TextIO | None = None) -> int:
         "steward (steward evidence only: it never changes a platform value). Dry run by default: the vendor is "
         "read and the CSV written, but no database row. The vendor allows about one request every 13 seconds, so "
         "the full list (about 1,700 companies) takes about 6 hours; the steward's queue is read FIRST, then the "
-        "rest by ticker, so a killed or --limit run has served the queue before anything else. A run is "
-        "resumable, and --flagged, --limit or --tickers bounds it. Refuses inside the nightly window.",
+        "rest, in each group the companies never read and then the oldest reading first, so a killed or --limit "
+        "run has served the queue before anything else and the next run starts with the longest wait. A failed "
+        "read is listed for its company and the run goes on (that company is read last next time); 3 failed "
+        "reads in a row stop the run (exit 1). A run is resumable, and --flagged, --limit or --tickers bounds "
+        "it. Refuses inside the nightly window.",
     )
     p.add_argument("--apply", action="store_true", help="store the readings (default: dry run)")
     p.add_argument(
@@ -605,7 +707,7 @@ def main(argv: list[str] | None = None, *, out: TextIO | None = None) -> int:
         "--limit",
         type=int,
         default=None,
-        help="read at most N companies this run (the steward's queue first, then by ticker)",
+        help="read at most N companies this run (the steward's queue first, the longest wait first)",
     )
     p.add_argument(
         "--tickers", default=None, help="only these companies: master tickers, comma-separated"
