@@ -19,8 +19,8 @@ import type {
 // REPLACES the history entry (a view dial like the Cockpit's ?name= and ?rail=): each one has its inverse on screen
 // (WB#1), and Back still walks pages. Pure parsing here, plus the one hook that writes.
 
-export type CardKey = "sc" | "uf" | "af" | "cb" | "pen" | "fc";
-export const CARD_KEYS: readonly CardKey[] = ["sc", "uf", "af", "cb", "pen", "fc"];
+export type CardKey = "sc" | "uf" | "af" | "vd" | "cb" | "pen" | "fc";
+export const CARD_KEYS: readonly CardKey[] = ["sc", "uf", "af", "vd", "cb", "pen", "fc"];
 export const isCardKey = (raw: string | null): raw is CardKey => CARD_KEYS.includes(raw as CardKey);
 
 export const PAGE_SIZES = [25, 50, 100] as const;
@@ -64,7 +64,7 @@ export function lastPage(total: number, size: number): number {
   return total > 0 ? Math.ceil(total / size) : 1;
 }
 
-function pageEntries(card: CardKey, v: PageView): ParamEntries {
+export function pageEntries(card: CardKey, v: PageView): ParamEntries {
   return [
     [param(card, "page"), v.page > 1 ? String(v.page) : null],
     [param(card, "size"), v.size !== DEFAULT_PAGE_SIZE ? String(v.size) : null],

@@ -1,10 +1,11 @@
 # Vendor share check
 
 A second source for a company's share count: Massive.com's count, read by hand and stored as a reading beside the
-count the platform shows and the candidate awaiting the steward. It is steward evidence. It never writes, changes or approves a platform value, and
-nothing on the call path, in replay or in editions reads it. The operator runs the sweep; no user, route, screen,
-schedule or agent tool reaches a reading. Read this before you change the reader's share count, the reading
-table, the comparison or the sweep. The values it checks: [PLATFORM_VALUES](PLATFORM_VALUES.md).
+count the platform shows and the candidate awaiting the steward. It is steward evidence. It never writes, changes or
+approves a platform value, and nothing on the call path, in a data flag, in replay or in editions reads it. The
+operator runs the sweep; the steward's Admin screens and the steward's agent tool show the stored readings, and no
+plain user sees one. No schedule runs it. Read this before you change the reader's share count, the reading table,
+the comparison, the sweep or where a reading shows. The values it checks: [PLATFORM_VALUES](PLATFORM_VALUES.md).
 
 ## Code
 
@@ -14,6 +15,9 @@ table, the comparison or the sweep. The values it checks: [PLATFORM_VALUES](PLAT
 | The reading table and its store | migration 0230; `repositories/vendor_share_repo.py` |
 | The comparison (`compare_row`, `compare`, `candidate_row`), pure | `platform_values/vendor_check.py` |
 | The sweep | `pipeline/vendor_share_check.py` |
+| The steward's read: one company's evidence, the batched load, the disagreements | `platform_values/vendor_evidence.py` |
+| The routes that carry it | `app/routers/admin_platform_values.py` |
+| The fold, the badge, the card and their words | `frontend/src/admin/VendorCheck.tsx`, `vendorWords.ts` |
 
 ## How it works
 
@@ -69,6 +73,37 @@ The sweep asks for the company's own vendor price symbol, else its ticker, writt
 symbol the reader can ask for is listed as skipped with the reason. One failed read stops the run with what it
 read, so the vendor is never hammered. The share counts are read once, at the start of a run.
 
+## Where it shows
+
+Every surface reads stored readings. None asks the vendor, and none writes.
+
+**The object.** `vendor_check` rides each row of `GET /admin/platform-values/queue` and the share count of
+`GET /admin/platform-values/{security_id}`. It holds the latest reading (the vendor's name, the symbol and market
+day read, whether the vendor lists the symbol, its type code, its count), the threshold, and two comparisons:
+`shown` against the count shown and `candidate` against the candidate that waits (null when none waits with a
+count). A comparison carries the outcome, the platform's count in the vendor's units, the signed gap, the ordinary
+shares per ADS it was divided by, and the kind and reason when it was not compared. A company with no stored
+reading has no object: nothing says "agrees" that was not computed. Cash and burn never carries one.
+
+**The fold.** On Facts & flags and the company page, a share-count row with a reading has a fold, closed by default,
+titled "Evidence · Massive.com's reference". It holds the reading and one line per comparison, in quiet text. The
+vendor's type code is shown as it is. A badge ("21.7% above Massive.com") appears only when the count shown differs
+(WB#3); agreement is text inside the fold. Nothing hides or removes a row (WB#2).
+
+**The card.** "Massive.com disagrees" sits after Audit findings. It reads
+`GET /admin/platform-values/vendor-disagrees`: every company whose count shown differs, largest absolute gap
+first, and how many counts shown agree, differ, were not compared, have no vendor count or were never read, with
+the oldest and newest read day and the threshold. A row opens the company in the side panel, where Fix lives. With
+no reading stored the card says so in one line; it never shows zero disagreements as if checked.
+
+**Computed at request time.** The route reads the companies with a stored count, their states (one
+`read_states`), the latest readings and the splits, in a fixed number of statements. It keeps no cache and writes
+no flag row, so a company leaves the list when its value is fixed. It is its own request: the queue does not wait
+for it.
+
+**The agent tool.** `get_shared_facts` copies `vendor_check` whole onto a queue row and the company page's share
+count ([AGENT_STEWARD](AGENT_STEWARD.md)). It is steward scope.
+
 ## Contracts
 
 - **`vendor_share_reading`** (DATA scope, `domain/scopes.py`): append-only, one row per company, vendor and read
@@ -88,8 +123,11 @@ read, so the vendor is never hammered. The share counts are read once, at the st
   not read, and why.
 - **The cache file** keeps the count under the vendor's own field name; it never holds the vendor body or the key.
 
+- **The steward's reads take a fixed number of statements** whatever the number of companies, and write nothing
+  (`tests/app/test_admin_platform_values_vendor_api.py`).
+
 Guards: `tests/platform_values/test_vendor_check.py`, `tests/pipeline/test_vendor_share_check.py`,
-`tests/ingest/test_massive_reference.py`.
+`tests/ingest/test_massive_reference.py`, `frontend/src/admin/__tests__/VendorCheck.test.tsx`.
 
 ## Who can do what
 
@@ -97,8 +135,10 @@ Guards: `tests/platform_values/test_vendor_check.py`, `tests/pipeline/test_vendo
 |---|---|---|
 | `python -m pipeline.vendor_share_check` (dry run) | operator | shell access; the window refusal |
 | The same with `--apply`; on prod | operator | shell access; the window refusal |
+| `GET /admin/platform-values/vendor-disagrees`; `vendor_check` on the queue and the company read | steward | `require_super_admin` (`tests/app/test_auth_gate.py`) |
+| `get_shared_facts` with `vendor_check` | steward, or an app the steward granted `steward` | the tool's scope ([AGENT_TOOLS](AGENT_TOOLS.md), "Scopes") |
 
-No route serves a reading.
+No route a plain user can call serves a reading.
 
 ## Settings
 
@@ -121,5 +161,5 @@ No route serves a reading.
 
 ## Related
 
-[PLATFORM_VALUES](PLATFORM_VALUES.md), [DATA_SOURCES](DATA_SOURCES.md#massivecom), [CLI](CLI.md),
+[PLATFORM_VALUES](PLATFORM_VALUES.md), [ADMIN_FACTS](ADMIN_FACTS.md), [DATA_SOURCES](DATA_SOURCES.md#massivecom), [CLI](CLI.md),
 [TENANT_SCOPES](TENANT_SCOPES.md), [FEED_MONITORS](FEED_MONITORS.md).

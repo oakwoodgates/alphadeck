@@ -20,6 +20,7 @@ import { leftWords, useHeldRows, type LeftReason } from "./heldRows";
 import { FACT_TITLE, PINNED_FLAG, day, findingCountWords, flagCountWords, valueWords } from "./factWords";
 import { Pager } from "./Pager";
 import { panelLinkClick, usePanel, useRowNav, type RowNavProps } from "./panelRows";
+import { GapBadge, VendorDisagrees, VendorEvidence } from "./VendorCheck";
 import {
   lastPage,
   offsetOf,
@@ -36,7 +37,8 @@ import {
 
 // The Shared facts section on Admin /admin/facts-flags (V2 W4c): which companies' share count, user flags, audit
 // findings (0228) or cash/burn await the steward, rendered as separate `.adm-card` queue cards in order (Share count,
-// User flags, Audit findings, Cash and burn)
+// User flags, Audit findings, Cash and burn); the "Massive.com disagrees" card (VendorCheck.tsx, its own read, steward
+// evidence) sits after Audit findings
 // with sortable 5-column tables, independent paging, and server-side flag filter pills, plus a company search bar above
 // the cards. A READ only: it writes nothing (the writes live on the company page, and they refresh every queue slice).
 // Each card's sort, order, flag, page and page size live in the URL (queueView.ts), so Back, a reload and a shared
@@ -159,6 +161,8 @@ function Row({
   nav: RowNavProps;
 }) {
   const waits = rowWaits(item, section);
+  // the share-count sections and the mixed pen list; never a cash-and-burn or user-flag row (a count only)
+  const vendor = section === "cash_burn" || section === "user_flags" ? null : (item.vendor_check ?? null);
   // a plain click opens the side panel (the row's click); a modified click opens the full page in a new tab
   const href = companyFactsPath(item.security_id, asof, back);
   return (
@@ -184,6 +188,15 @@ function Row({
       </td>
       <td className="sf-col-details">
         <span className="sf-what">{waits.join(" · ")}</span>
+        {/* Massive.com's reference, on a share-count row that has a reading: quiet and folded; the badge only when
+            the count shown differs (WB#3) */}
+        {vendor && (
+          <>
+            {" "}
+            <GapBadge v={vendor} />
+            <VendorEvidence v={vendor} inRow />
+          </>
+        )}
       </td>
       <td className="sf-col-wait" title={`since ${day(item.waiting_since)}`}>
         {/* quiet, like the row: the gray says it left; the words say why (WB#2, WB#3) */}
@@ -544,6 +557,7 @@ export function SharedFacts() {
               asof={asof}
             />
           )}
+          <VendorDisagrees />
           {shows("cash_burn", cashBurnCount) && (
             <QueueSectionCard
               card="cb"
@@ -582,6 +596,8 @@ export function SharedFacts() {
           {search}
         </section>
       )}
+      {/* with no queue card on screen the card still shows, under the calm one: it is its own read */}
+      {!showSectionCards && <VendorDisagrees />}
 
       {penTotal > 0 && (
         <section className="adm-card" data-testid="sf-pen-card">

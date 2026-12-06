@@ -7150,6 +7150,64 @@
         }
       }
     },
+    "/admin/platform-values/vendor-disagrees": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Vendor Disagrees",
+        "description": "MASSIVE.COM DISAGREES: every company whose share count shown differs from Massive.com's latest stored reading\nby more than the threshold, largest absolute gap first (then ticker), each with the reading and both\ncomparisons (the count shown, and the candidate awaiting you when one waits with a count). Steward evidence\nonly: it never says which side is right (the vendor follows the same filings and can be the stale one), and it\nnever saves, changes or approves a value. The header counts every company with a share count shown: how many\nagree, differ, are not comparable, have no vendor count and were never read, with the oldest and newest read\nday and the threshold used. Computed on each read from the stored readings and the values shown: nothing is\ncached and nothing is written, the vendor is not asked, and a company leaves the list the moment its value is\nfixed. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset`` 0-100,000); ``total`` counts all that\ndiffer. **422** a parameter out of bounds. Read-only.",
+        "operationId": "list_vendor_disagrees_admin_platform_values_vendor_disagrees_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorDisagreesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/platform-values/flags/{flag_id}/close": {
       "post": {
         "tags": [
@@ -48863,6 +48921,16 @@
                 "type": "null"
               }
             ]
+          },
+          "vendor_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VendorShareCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -48871,7 +48939,7 @@
           "waiting_since"
         ],
         "title": "PlatformQueueItemOut",
-        "description": "One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every\nworkspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``\nthe oldest of its waiting candidates, its open flags from users, its open audit findings and its aged share\ncount; ``shares`` / ``cash_burn`` the candidate that waits (None = none for that value); ``open_flags`` how many\nopen flags from users it has (W5c; a number only, never whose or what note); ``open_findings`` how many open\nshare-count audit findings (0228; a number only); ``aged_shares`` its share count shown past the age limit\n(steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged\nshare count, has both values None."
+        "description": "One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every\nworkspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``\nthe oldest of its waiting candidates, its open flags from users, its open audit findings and its aged share\ncount; ``shares`` / ``cash_burn`` the candidate that waits (None = none for that value); ``open_flags`` how many\nopen flags from users it has (W5c; a number only, never whose or what note); ``open_findings`` how many open\nshare-count audit findings (0228; a number only); ``aged_shares`` its share count shown past the age limit\n(steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged\nshare count, has both values None. ``vendor_check``: a second source's latest stored reading of its share count\nand how it compares with the count shown and with the waiting candidate (None = no reading is stored)."
       },
       "PlatformQueueOut": {
         "properties": {
@@ -49308,6 +49376,16 @@
                 "type": "null"
               }
             ]
+          },
+          "vendor_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VendorShareCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -49316,7 +49394,7 @@
           "state"
         ],
         "title": "PlatformValueOut",
-        "description": "One value of a company. ``state``: ``no_value`` (``reason`` says why) / ``from_filing`` / ``awaiting_steward``\n/ ``verified``; ``ratifier`` ``machine`` / ``carried`` / ``steward``; ``value`` the value the meters show;\n``awaiting`` the flag waiting when there is no value; ``pending`` a newer flag beside a shown value; ``pinned``\nthe steward reviews every future filing value by hand; ``pin`` the newest pin event (who pinned or unpinned,\nwhen and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first."
+        "description": "One value of a company. ``state``: ``no_value`` (``reason`` says why) / ``from_filing`` / ``awaiting_steward``\n/ ``verified``; ``ratifier`` ``machine`` / ``carried`` / ``steward``; ``value`` the value the meters show;\n``awaiting`` the flag waiting when there is no value; ``pending`` a newer flag beside a shown value; ``pinned``\nthe steward reviews every future filing value by hand; ``pin`` the newest pin event (who pinned or unpinned,\nwhen and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.\n``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =\nno reading is stored)."
       },
       "PlatformVersionOut": {
         "properties": {
@@ -61954,6 +62032,290 @@
         ],
         "title": "ValueFlagOut",
         "description": "One of the caller's flags, from the stored row. ``current_when_flagged``: what the server recorded as current\nwhen it was raised (``value`` = the value shown, ``awaiting`` = a value awaiting the steward, ``none`` = no value\nyet). ``outcome``: ``fixed`` / ``kept`` (the steward, with ``outcome_note`` for the user) or ``withdrawn``\n(the user); null while open. ``reopens``: the closed flag of yours the steward reopened as this one. Never who\nclosed it. ``note`` and ``outcome_note`` are plain text, exactly as stored."
+      },
+      "VendorComparisonOut": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "agrees",
+              "differs",
+              "not_comparable",
+              "no_reading"
+            ],
+            "title": "Outcome"
+          },
+          "stored_in_vendor_units": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored In Vendor Units"
+          },
+          "gap_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Pct"
+          },
+          "shares_per_ads": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares Per Ads"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome"
+        ],
+        "title": "VendorComparisonOut",
+        "description": "One comparison of a share count with the vendor's count. ``outcome``: ``agrees`` (the gap is at or under the\nthreshold), ``differs`` (over it), ``not_comparable`` (no count to compare, or the ADS ratio or the share basis\nis not settled: ``kind`` and ``reason`` say which) or ``no_reading`` (the vendor does not list the symbol or\nstates no count). With ``agrees`` and ``differs``: ``stored_in_vendor_units`` the platform's count in the\nvendor's units (divided by the ordinary shares per ADS and by the listed splits since its date), ``gap_pct``\nthat count minus the vendor's, in percent of the vendor's (positive = the platform's is higher), and\n``shares_per_ads`` the ordinary shares per ADS it was divided by (None = not an ADS: the vendor's count is in\nshares). It never says which side is right."
+      },
+      "VendorDisagreeItemOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "vendor_check": {
+            "$ref": "#/components/schemas/VendorShareCheckOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "vendor_check"
+        ],
+        "title": "VendorDisagreeItemOut",
+        "description": "One company whose share count shown differs from the vendor's latest stored reading."
+      },
+      "VendorDisagreesOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VendorDisagreeItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "shown": {
+            "type": "integer",
+            "title": "Shown",
+            "default": 0
+          },
+          "agrees": {
+            "type": "integer",
+            "title": "Agrees",
+            "default": 0
+          },
+          "differs": {
+            "type": "integer",
+            "title": "Differs",
+            "default": 0
+          },
+          "not_comparable": {
+            "type": "integer",
+            "title": "Not Comparable",
+            "default": 0
+          },
+          "no_vendor_count": {
+            "type": "integer",
+            "title": "No Vendor Count",
+            "default": 0
+          },
+          "never_read": {
+            "type": "integer",
+            "title": "Never Read",
+            "default": 0
+          },
+          "oldest_read_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Read On"
+          },
+          "newest_read_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Read On"
+          },
+          "threshold_pct": {
+            "type": "number",
+            "title": "Threshold Pct"
+          },
+          "market_day": {
+            "type": "string",
+            "format": "date",
+            "title": "Market Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "threshold_pct",
+          "market_day"
+        ],
+        "title": "VendorDisagreesOut",
+        "description": "The companies whose share count shown differs from the vendor's latest stored reading: ``items`` (one page,\nlargest absolute gap first) and ``total`` (all that differ). The header counts every company with a share count\nshown (``shown``), and adds up to it: ``agrees``, ``differs``, ``not_comparable`` (the ADS ratio or the share\nbasis is not settled), ``no_vendor_count`` (the vendor does not list the symbol or states no count) and\n``never_read`` (no reading is stored). ``oldest_read_on`` / ``newest_read_on`` span those companies' latest\nreadings (None = none was ever read); ``threshold_pct`` the gap at or under which two counts agree;\n``market_day`` the day the counts are scaled to."
+      },
+      "VendorShareCheckOut": {
+        "properties": {
+          "vendor": {
+            "type": "string",
+            "title": "Vendor"
+          },
+          "symbol": {
+            "type": "string",
+            "title": "Symbol"
+          },
+          "read_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Read On"
+          },
+          "listed": {
+            "type": "boolean",
+            "title": "Listed"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          },
+          "weighted_shares": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weighted Shares"
+          },
+          "threshold_pct": {
+            "type": "number",
+            "title": "Threshold Pct"
+          },
+          "shown": {
+            "$ref": "#/components/schemas/VendorComparisonOut"
+          },
+          "candidate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VendorComparisonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "vendor",
+          "symbol",
+          "read_on",
+          "listed",
+          "threshold_pct",
+          "shown"
+        ],
+        "title": "VendorShareCheckOut",
+        "description": "A second source's latest stored reading of a company's share count, beside the platform's. Steward evidence\nonly: it never saves, changes or approves a value. ``vendor`` the source's name; ``symbol`` the symbol read and\n``read_on`` the market day of the read (the vendor states no date for its count, so it may be older or newer\nthan the platform's); ``listed`` whether the vendor lists the symbol, with its ``type`` code and ``active``;\n``weighted_shares`` its count (None = it states none, never zero); ``threshold_pct`` the gap at or under which\ntwo counts agree. ``shown`` compares the count shown; ``candidate`` the candidate awaiting the steward (None =\nnone waits with a count)."
       },
       "Verdict": {
         "type": "string",
