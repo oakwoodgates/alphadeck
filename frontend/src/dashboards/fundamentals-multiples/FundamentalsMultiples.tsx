@@ -795,7 +795,7 @@ export default function FundamentalsMultiples({ asof, onSelectThesis }: Dashboar
             </span>
           </div>
           <Body
-            key={data.thesis_id}
+            key={`${data.thesis_id}:${data.asof}`}
             data={data}
             showSilent={showSilent}
             tileSort={tileSort}

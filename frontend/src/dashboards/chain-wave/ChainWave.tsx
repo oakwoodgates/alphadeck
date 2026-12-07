@@ -106,6 +106,7 @@ function lineName(l: Line): string {
 /** The hover / keyboard-focus readout's words for one cell. */
 function focusWords(d: ChainWaveOut, l: Line, col: number): string {
   const week = d.week_columns[col];
+  if (!week) return "";
   const spy = d.spy[col];
   const shortWk = !week.to_date && week.sessions > 0 && week.sessions < 5 ? `${week.sessions}-session week` : null;
   if (l.kind === "spy") {
@@ -143,6 +144,7 @@ function Cell({
   label,
   onHover,
   onFocusCell,
+  onBlurCell,
 }: {
   cell: ChainWaveCellOut | undefined;
   thin: boolean;
@@ -155,6 +157,7 @@ function Cell({
   label: string;
   onHover: (on: boolean) => void;
   onFocusCell: () => void;
+  onBlurCell: () => void;
 }) {
   const common = {
     id,
@@ -165,6 +168,7 @@ function Cell({
     onMouseEnter: () => onHover(true),
     onMouseLeave: () => onHover(false),
     onFocus: onFocusCell,
+    onBlur: onBlurCell,
   };
   const extra = `${colHi ? " col-hi" : ""}${monthStart ? " month-start" : ""}`;
   if (spy) {
@@ -310,7 +314,10 @@ function Grid({
   const showNums = data.weeks <= 13;
   const [hover, setHover] = useState<Spot | null>(null);
   const [active, setActive] = useState<Spot>({ line: 0, col: Math.max(0, cols - 1) });
-  const at = { line: Math.min(active.line, lines.length - 1), col: Math.min(active.col, cols - 1) };
+  const at = {
+    line: Math.max(0, Math.min(active.line, lines.length - 1)),
+    col: Math.max(0, Math.min(active.col, cols - 1)),
+  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const moves: Record<string, [number, number]> = {
@@ -330,12 +337,16 @@ function Grid({
     document.getElementById(cellId(next.line, next.col))?.focus();
   };
 
-  const focusLine = hover ? lines[hover.line] : null;
+  const validHover =
+    hover != null && hover.line >= 0 && hover.line < lines.length && hover.col >= 0 && hover.col < cols
+      ? hover
+      : null;
+  const focusLine = validHover ? lines[validHover.line] : null;
   return (
     <>
       <div className="cw-focus" data-testid="cw-focus" aria-live="polite">
-        {hover && focusLine
-          ? focusWords(data, focusLine, hover.col)
+        {validHover && focusLine
+          ? focusWords(data, focusLine, validHover.col)
           : "Hover a cell (or focus one and use the arrow keys) for its numbers."}
       </div>
       <div className="cw-scroll">
@@ -354,7 +365,7 @@ function Grid({
               <div
                 key={w.monday}
                 role="columnheader"
-                className={`cw-week${i === cols - 1 && w.to_date ? " to-date" : ""}${hover?.col === i ? " col-hi" : ""}${mStarts.has(i) ? " month-start" : ""}`}
+                className={`cw-week${i === cols - 1 && w.to_date ? " to-date" : ""}${validHover?.col === i ? " col-hi" : ""}${mStarts.has(i) ? " month-start" : ""}`}
                 title={weekWords(w)}
               >
                 {headers[i]}
@@ -366,7 +377,7 @@ function Grid({
           </div>
           {lines.map((l, li) => {
             const thin = l.kind === "row" ? l.row.thin : false;
-            const rowHi = hover?.line === li;
+            const rowHi = validHover?.line === li;
             const rowClass =
               l.kind === "spy"
                 ? "cw-line-spy"
@@ -402,7 +413,7 @@ function Grid({
                           spy={l.kind === "spy"}
                           id={cellId(li, ci)}
                           active={at.line === li && at.col === ci}
-                          colHi={hover?.col === ci}
+                          colHi={validHover?.col === ci}
                           monthStart={mStarts.has(ci)}
                           showNum={showNums && l.kind !== "member"}
                           label={focusWords(data, l, ci)}
@@ -411,6 +422,7 @@ function Grid({
                             setActive({ line: li, col: ci });
                             setHover({ line: li, col: ci });
                           }}
+                          onBlurCell={() => setHover(null)}
                         />
                       );
                     })}
@@ -479,6 +491,7 @@ function playbookLineName(l: PlaybookLine): string {
 
 function playbookFocusWords(d: ChainWavePlaybookOut, l: PlaybookLine, col: number): string {
   const week = d.week_columns[col];
+  if (!week) return "";
   const spy = d.spy[col];
   const shortWk = !week.to_date && week.sessions > 0 && week.sessions < 5 ? `${week.sessions}-session week` : null;
   if (l.kind === "spy") {
@@ -639,7 +652,10 @@ function PlaybookGrid({
   const showNums = data.weeks <= 13;
   const [hover, setHover] = useState<Spot | null>(null);
   const [active, setActive] = useState<Spot>({ line: 0, col: Math.max(0, cols - 1) });
-  const at = { line: Math.min(active.line, lines.length - 1), col: Math.min(active.col, cols - 1) };
+  const at = {
+    line: Math.max(0, Math.min(active.line, lines.length - 1)),
+    col: Math.max(0, Math.min(active.col, cols - 1)),
+  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const moves: Record<string, [number, number]> = {
@@ -659,12 +675,16 @@ function PlaybookGrid({
     document.getElementById(cellId(next.line, next.col))?.focus();
   };
 
-  const focusLine = hover ? lines[hover.line] : null;
+  const validHover =
+    hover != null && hover.line >= 0 && hover.line < lines.length && hover.col >= 0 && hover.col < cols
+      ? hover
+      : null;
+  const focusLine = validHover ? lines[validHover.line] : null;
   return (
     <>
       <div className="cw-focus" data-testid="cw-focus" aria-live="polite">
-        {hover && focusLine
-          ? playbookFocusWords(data, focusLine, hover.col)
+        {validHover && focusLine
+          ? playbookFocusWords(data, focusLine, validHover.col)
           : "Hover a cell (or focus one and use the arrow keys) for its numbers."}
       </div>
       <div className="cw-scroll">
@@ -683,7 +703,7 @@ function PlaybookGrid({
               <div
                 key={w.monday}
                 role="columnheader"
-                className={`cw-week${i === cols - 1 && w.to_date ? " to-date" : ""}${hover?.col === i ? " col-hi" : ""}${mStarts.has(i) ? " month-start" : ""}`}
+                className={`cw-week${i === cols - 1 && w.to_date ? " to-date" : ""}${validHover?.col === i ? " col-hi" : ""}${mStarts.has(i) ? " month-start" : ""}`}
                 title={weekWords(w)}
               >
                 {headers[i]}
@@ -695,7 +715,7 @@ function PlaybookGrid({
           </div>
           {lines.map((l, li) => {
             const thin = l.kind === "row" ? l.row.thin : false;
-            const rowHi = hover?.line === li;
+            const rowHi = validHover?.line === li;
             const rowClass =
               l.kind === "spy"
                 ? "cw-line-spy"
@@ -729,7 +749,7 @@ function PlaybookGrid({
                           spy={l.kind === "spy"}
                           id={cellId(li, ci)}
                           active={at.line === li && at.col === ci}
-                          colHi={hover?.col === ci}
+                          colHi={validHover?.col === ci}
                           monthStart={mStarts.has(ci)}
                           showNum={showNums && l.kind !== "member"}
                           label={playbookFocusWords(data, l, ci)}
@@ -738,6 +758,7 @@ function PlaybookGrid({
                             setActive({ line: li, col: ci });
                             setHover({ line: li, col: ci });
                           }}
+                          onBlurCell={() => setHover(null)}
                         />
                       );
                     })}
@@ -789,11 +810,11 @@ export default function ChainWave({ asof, onSelectThesis }: DashboardProps) {
   // a new card or playbook starts with every row closed
   useEffect(() => setOpen(new Set()), [thesisId, playbookId, effectiveMode]);
 
+  const hits = useMemo(() => filterCards(cards, query), [cards, query]);
   const options = useMemo(() => {
-    const hits = filterCards(cards, query);
     const current = cards.find((c) => c.thesis_id === thesisId);
     return current && !hits.includes(current) ? [current, ...hits] : hits;
-  }, [cards, query, thesisId]);
+  }, [cards, hits, thesisId]);
 
   if (effectiveMode === "card") {
     if (cardsQ.isLoading) return <div className="dash-note">Loading the cards…</div>;
@@ -860,7 +881,7 @@ export default function ChainWave({ asof, onSelectThesis }: DashboardProps) {
             </select>
             {query.trim() && (
               <span className="cw-n">
-                {plural(options.length, "match", "matches")} of {cards.length}
+                {plural(hits.length, "match", "matches")} of {cards.length}
               </span>
             )}
           </div>

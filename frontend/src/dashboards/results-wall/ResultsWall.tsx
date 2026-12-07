@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 
 import type { ScoreboardThesisOut } from "../../api/hooks";
@@ -77,6 +77,10 @@ export default function ResultsWall({ asof, onSelectThesis }: DashboardProps) {
   const [sort, setSort] = useState<WallSort>("recent");
   const [openKey, setOpenKey] = useState<{ thesisId: string; securityId: string; armDate: string } | null>(null);
   const [companySel, setCompanySel] = useState<CompanyDrawerSelection | null>(null);
+
+  useEffect(() => {
+    setOpenKey(null);
+  }, [asof]);
 
   const theses = data?.theses ?? NO_THESES;
   const groups = useMemo(() => buildGroups(theses, sort), [theses, sort]);
@@ -194,7 +198,7 @@ export default function ResultsWall({ asof, onSelectThesis }: DashboardProps) {
       >
         {openEp && (
           <EpisodeScorecard
-            key={`${openEp.thesis_id}-${openEp.security_id}-${openEp.arm_date}-${served}`}
+            key={`${openEp.thesis_id}-${openEp.security_id}-${openEp.arm_date}-${asof}-${served}`}
             ep={openEp}
             thesisName={openThesisName}
             asof={asof}

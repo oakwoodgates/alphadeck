@@ -3,7 +3,7 @@ import type { DashboardEntry } from "./registry";
 // Navigation groups for the 31 dashboards (Dashboards ▾ menu and /dashboards index).
 // Each dashboard's own `<slug>/entry.ts` declares its `group`; cutting a folder removes it cleanly.
 
-export type DashboardGroup = "daily" | "rotation" | "chain" | "fundamentals" | "filings";
+export type DashboardGroup = "daily" | "rotation" | "chain" | "fundamentals" | "filings" | "scoreboard";
 
 export const DASHBOARD_GROUPS: readonly { key: DashboardGroup; label: string }[] = [
   { key: "daily", label: "Daily & Calls" },
@@ -11,6 +11,7 @@ export const DASHBOARD_GROUPS: readonly { key: DashboardGroup; label: string }[]
   { key: "chain", label: "Chain & Overlap" },
   { key: "fundamentals", label: "Fundamentals & Peers" },
   { key: "filings", label: "Filings & Events" },
+  { key: "scoreboard", label: "Scoreboard Labs" },
 ];
 
 export type GroupedDashboards<T extends DashboardEntry> = {

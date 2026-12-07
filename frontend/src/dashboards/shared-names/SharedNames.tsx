@@ -163,12 +163,15 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
     return <div className="dash-note">Could not load Shared Names.</div>;
   }
 
+  const effectiveCardFilter =
+    cardOptions.length > 1 && cardOptions.some((c) => c.id === cardFilter) ? cardFilter : "";
+
   const qNorm = query.trim().toLowerCase();
   const oppositeCount = data.names.filter((r) => r.opposite_sides).length;
   const filteredRows = data.names.filter((r) => {
     if (oppositeOnly && !r.opposite_sides) return false;
     if (pairIds && !pairIds.has(r.security_id)) return false;
-    if (cardFilter && !r.cards.some((c) => c.thesis_id === cardFilter)) return false;
+    if (effectiveCardFilter && !r.cards.some((c) => c.thesis_id === effectiveCardFilter)) return false;
     if (pb.cardIds && !r.cards.some((c) => pb.cardIds!.has(c.thesis_id))) return false;
     if (hasPlaybooks && overlapScope !== "all") {
       const ov = companyOvMap.get(r.security_id);
@@ -200,7 +203,7 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
   });
 
   const filteredPairs = data.pairs.filter((p) => {
-    if (cardFilter && p.card_a.thesis_id !== cardFilter && p.card_b.thesis_id !== cardFilter) return false;
+    if (effectiveCardFilter && p.card_a.thesis_id !== effectiveCardFilter && p.card_b.thesis_id !== effectiveCardFilter) return false;
     if (pb.cardIds && !pb.cardIds.has(p.card_a.thesis_id) && !pb.cardIds.has(p.card_b.thesis_id)) return false;
     if (hasPlaybooks && overlapScope !== "all") {
       const ov = pairOverlap(p.card_a.thesis_id, p.card_b.thesis_id, pb.byThesis);
@@ -307,7 +310,7 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
           <select
             className="sn-select"
             aria-label="Filter by card"
-            value={cardFilter}
+            value={effectiveCardFilter}
             onChange={(e) => setCardFilter(e.target.value)}
           >
             <option value="">all cards</option>
@@ -318,7 +321,7 @@ export default function SharedNames({ onSelectThesis }: DashboardProps) {
             ))}
           </select>
         )}
-        {(query.trim() || cardFilter || pb.selectedId || overlapScope !== "all") && (
+        {(query.trim() || effectiveCardFilter || pb.selectedId || overlapScope !== "all") && (
           <button
             type="button"
             className="sn-clear"

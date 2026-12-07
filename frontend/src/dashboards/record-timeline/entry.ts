@@ -8,9 +8,10 @@ export const entry: DashboardEntry = {
   order: 320,
   label: "Record Timeline",
   description: "Every arm episode as a bar on one calendar: what is still in play crosses the as-of line.",
-  group: "daily",
-  status: "experimental",
+  group: "scoreboard",
+  status: "scoreboard-lab",
   asofAware: true,
   readsRecord: true,
+  openCompanyInCockpit: true,
   component: lazy(() => import("./RecordTimeline")),
 };

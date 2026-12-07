@@ -8,9 +8,10 @@ export const entry: DashboardEntry = {
   order: 340,
   label: "Results Wall",
   description: "Every finished arm as one small tile on a shared scale: the path from entry to exit, the realized return, the dates. Counts only.",
-  group: "daily",
-  status: "experimental",
+  group: "scoreboard",
+  status: "scoreboard-lab",
   asofAware: true,
   readsRecord: true,
+  openCompanyInCockpit: true,
   component: lazy(() => import("./ResultsWall")),
 };

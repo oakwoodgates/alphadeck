@@ -9,9 +9,10 @@ export const entry: DashboardEntry = {
   order: 310,
   label: "Record Lanes",
   description: "The Scoreboard's episodes regrouped by lifecycle phase: armed now on top, cooling next, finished and not-scored rows folded and counted.",
-  group: "daily",
-  status: "experimental",
+  group: "scoreboard",
+  status: "scoreboard-lab",
   asofAware: true,
   readsRecord: true,
+  openCompanyInCockpit: true,
   component: lazy(() => import("./RecordLanes")),
 };

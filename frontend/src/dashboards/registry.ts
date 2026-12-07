@@ -32,9 +32,9 @@ export type DashboardEntry = {
   description: string;
   /** Navigation section in the Dashboards menu and on /dashboards. */
   group?: DashboardGroup;
-  /** "core" = a standing page of the app (the Board); "experimental" = a brainstorm view that may be cut.
-   *  Both show as the same quiet tag. */
-  status: "core" | "experimental";
+  /** "core" = a standing page of the app (the Board, Cockpit); "experimental" = a brainstorm view that may be cut;
+   *  "scoreboard-lab" = an experimental Scoreboard companion view. All show as the same quiet tag. */
+  status: "core" | "experimental" | "scoreboard-lab";
   /** true = the page follows the app's as-of dial (the dial shows); false = a "now" view (no dial). */
   asofAware: boolean;
   /** "page" (the default) = the title row over a padded body that grows with its content. "fill" = no title
@@ -46,7 +46,7 @@ export type DashboardEntry = {
   readsRecord?: true;
   /** true = company clicks (`onSelectThesis(id, nameKey)`) navigate straight to the Cockpit instead of opening
    *  the dashboard company overlay. Used where jumping to the Cockpit IS the action (the Board's Decision Queue,
-   *  and Ticker Lookup, which is already a full-page company dossier). */
+   *  Ticker Lookup, and Scoreboard Labs pages that host their own Scorecard and Company drawers). */
   openCompanyInCockpit?: true;
   /** React.lazy(() => import("./<Component>")) — the component file default-exports its body. */
   component: LazyExoticComponent<ComponentType<DashboardProps>>;

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
-import { adminTabPath } from "../../nav";
+import { ASOF, adminTabPath, validAsof } from "../../nav";
 import { CONTEXT_ROLE_DESCRIPTION, CONTEXT_ROLE_LABEL, contextRoleTag } from "../../workbench/format";
 import type { DashboardProps } from "../registry";
 import "./filing-stream.css";
@@ -50,6 +50,12 @@ import { ExternalLink, isSecLink } from "../../components/ExternalLink";
 // badges and no color by kind: loudness marks the exception only (#7 / WB#3).
 
 const SLOW = "Reading this card's filings — the first load after a run or a basket edit can take a moment.";
+
+function AdminInsidersLink() {
+  const [searchParams] = useSearchParams();
+  const asofParam = validAsof(searchParams.get(ASOF));
+  return <Link to={adminTabPath("insiders", asofParam)}>Admin › Insider amendments</Link>;
+}
 
 /** One stream row: a ticker chip (opens the Cockpit on that name), the form, the headline (opens the detail), its
  *  quiet tags, the dollar hint and the link to the filing. */
@@ -132,7 +138,7 @@ function StreamLine({
             ))}
             {row.kind === "form4a" && (
               <li>
-                Its standing (applied, kept, pending) is on <Link to={adminTabPath("insiders", null)}>Admin › Insider amendments</Link>.
+                Its standing (applied, kept, pending) is on <AdminInsidersLink />.
               </li>
             )}
           </ul>

@@ -391,10 +391,15 @@ export default function WhatChanged({ onSelectThesis }: DashboardProps) {
   const routineCount = useMemo(() => allItems.filter(isRoutineItem).length, [allItems]);
   const foldRoutine = foldOverride ?? routineCount >= AUTO_FOLD_THRESHOLD;
 
+  const effectiveSectionFilter = useMemo(
+    () => (sectionFilter && allItems.some((i) => i.section === sectionFilter) ? sectionFilter : null),
+    [allItems, sectionFilter],
+  );
+
   const visibleItems = useMemo(() => {
     const t = search.trim().toLocaleLowerCase();
     return allItems.filter((i) => {
-      if (sectionFilter && i.section !== sectionFilter) return false;
+      if (effectiveSectionFilter && i.section !== effectiveSectionFilter) return false;
       if (foldRoutine && isRoutineItem(i)) return false;
       if (t) {
         const hay = `${i.thesis_name} ${i.ticker ?? ""} ${i.label ?? ""} ${i.signal_kind ?? ""} ${i.from_state ?? ""} ${i.to_state ?? ""}`.toLocaleLowerCase();
@@ -402,9 +407,9 @@ export default function WhatChanged({ onSelectThesis }: DashboardProps) {
       }
       return true;
     });
-  }, [allItems, sectionFilter, foldRoutine, search]);
+  }, [allItems, effectiveSectionFilter, foldRoutine, search]);
 
-  const hasFilters = sectionFilter !== null || search.trim() !== "";
+  const hasFilters = effectiveSectionFilter !== null || search.trim() !== "";
 
   const choose = (m: Mode) => {
     if (m === "date") {
@@ -520,7 +525,7 @@ export default function WhatChanged({ onSelectThesis }: DashboardProps) {
         <>
           <RecordStartNote empty={data.latest === null} />
           <WorkLine data={data} />
-          <SummaryStrip items={allItems} activeSection={sectionFilter} onPickSection={setSectionFilter} />
+          <SummaryStrip items={allItems} activeSection={effectiveSectionFilter} onPickSection={setSectionFilter} />
           {data.items.length === 0 ? (
             <div className="wch-quiet">{quietNote(data)}</div>
           ) : visibleItems.length === 0 ? (
