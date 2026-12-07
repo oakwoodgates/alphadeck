@@ -50,6 +50,7 @@ function Bar({
   onDetail: (t: string | null) => void;
 }) {
   const g = geometry(e, axis);
+  if (g.segs.length === 0) return null;
   const left = xOf(axis, g.segs[0].from);
   const right = xOf(axis, g.segs[g.segs.length - 1].to);
   const title = episodeTitle(e);
@@ -70,10 +71,10 @@ function Bar({
         onMouseLeave={() => onDetail(null)}
         onBlur={() => onDetail(null)}
       >
-        {g.segs.map((s) => (
+        {g.segs.map((s, idx) => (
           <span
             key={s.kind}
-            className={`rtl-seg rtl-${s.kind}${s.kind === "armed" && g.openLeft ? " rtl-openleft" : ""}`}
+            className={`rtl-seg rtl-${s.kind}${idx === 0 && g.openLeft ? " rtl-openleft" : ""}`}
             style={{ left: (s.from - g.segs[0].from) * PX_PER_DAY, width: Math.max(s.kind === "armed" ? 4 : 0, (s.to - s.from) * PX_PER_DAY) }}
           />
         ))}

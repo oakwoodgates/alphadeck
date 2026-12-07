@@ -397,7 +397,7 @@ export function sortValue(r: HotRowOut, key: SortKey, heat: Heat | undefined): s
     case "keys":
       return r.triggers.length ? keysWords(r).toLocaleLowerCase() : null;
     case "risk":
-      return r.risk_kinds.length;
+      return r.risk_kinds.length === 0 ? null : r.risk_kinds.length;
     case "arm":
       return c.arm_night;
     case "since":

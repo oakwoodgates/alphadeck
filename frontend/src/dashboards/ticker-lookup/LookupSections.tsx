@@ -943,6 +943,7 @@ export function ChartPanel({
       )}
       {showControls && (
         <IndicatorNumbers
+          key={securityId ?? d.identity.security_id}
           rows={rows}
           labels={rowLabel}
           nums={cur.nums}

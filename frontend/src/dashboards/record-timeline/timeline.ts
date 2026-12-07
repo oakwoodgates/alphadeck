@@ -180,18 +180,26 @@ export function geometry(e: TimelineEpisode, axis: Axis): Geometry {
   const from = Math.max(armDay, axis.startDay);
   const dearm = e.status === "open" || !e.dearm_date ? axis.asofDay : dayNum(e.dearm_date);
   const armedEnd = Math.min(dearm, axis.asofDay);
-  const segs: Seg[] = [{ kind: "armed", from, to: Math.max(armedEnd, from) }];
+  const segs: Seg[] = [];
+  if (armedEnd >= axis.startDay) {
+    segs.push({ kind: "armed", from, to: Math.max(armedEnd, from) });
+  }
   const exit = e.exit_by ? dayNum(e.exit_by) : null;
   if (exit !== null && exit > armedEnd) {
-    if (exit <= axis.asofDay) segs.push({ kind: "window", from: armedEnd, to: exit });
-    else {
-      if (armedEnd < axis.asofDay) segs.push({ kind: "window", from: armedEnd, to: axis.asofDay });
-      segs.push({ kind: "horizon", from: Math.max(armedEnd, axis.asofDay), to: exit });
+    const windowFrom = Math.max(armedEnd, axis.startDay);
+    if (exit <= axis.asofDay) {
+      if (exit > windowFrom || (segs.length === 0 && exit >= windowFrom)) {
+        segs.push({ kind: "window", from: windowFrom, to: exit });
+      }
+    } else {
+      if (windowFrom < axis.asofDay) segs.push({ kind: "window", from: windowFrom, to: axis.asofDay });
+      segs.push({ kind: "horizon", from: Math.max(windowFrom, axis.asofDay), to: exit });
     }
   }
+  const rawArmUntil = e.arm_until ? dayNum(e.arm_until) : null;
   return {
     segs,
-    armUntil: e.arm_until ? dayNum(e.arm_until) : null,
+    armUntil: rawArmUntil !== null && rawArmUntil >= axis.startDay ? rawArmUntil : null,
     openLeft: e.censored_start || clipped,
     openReason: e.censored_start ? "censored" : clipped ? "range" : null,
   };

@@ -124,6 +124,9 @@ export default function CockpitDashboard({ asof }: DashboardProps) {
 
   if (creating) return <Navigate to={newThesisPath(asofParam)} replace />;
   if (thesesQ.isLoading) return <div className="dash-note">Loading theses…</div>;
+  if ((thesesQ.isError || Boolean(thesesQ.error)) && !rawThesis) {
+    return <div className="dash-note">Could not load theses.</div>;
+  }
   if (!activeThesisId) {
     return (
       <BlueprintWizard

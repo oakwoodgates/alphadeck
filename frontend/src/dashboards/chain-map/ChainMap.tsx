@@ -461,11 +461,11 @@ export default function ChainMap({ asof, onSelectThesis }: DashboardProps) {
     [data, narrow, showUntagged],
   );
 
+  const hits = useMemo(() => filterCards(cards, query), [cards, query]);
   const options = useMemo(() => {
-    const hits = filterCards(cards, query);
     const current = cards.find((c) => c.thesis_id === thesisId);
     return current && !hits.includes(current) ? [current, ...hits] : hits;
-  }, [cards, query, thesisId]);
+  }, [cards, hits, thesisId]);
 
   if (cardsQ.isLoading) return <div className="dash-note">Loading the cards…</div>;
   if (cardsQ.error || !cardsQ.data) return <div className="dash-note">Could not load the Chain Map's cards.</div>;
@@ -501,7 +501,7 @@ export default function ChainMap({ asof, onSelectThesis }: DashboardProps) {
           </select>
           {query.trim() && (
             <span className="cm-n">
-              {plural(options.length, "match", "matches")} of {cards.length}
+              {plural(hits.length, "match", "matches")} of {cards.length}
             </span>
           )}
         </div>

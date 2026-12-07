@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 
 import { Drawer } from "../../components/Drawer";
 import { EpisodeScorecard } from "../../scoreboard/EpisodeScorecard";
@@ -157,14 +157,27 @@ function Section({
 export default function YourCalls({ asof, onSelectThesis }: DashboardProps) {
   const { data, isLoading, error } = useYourCalls(asof);
   const view = useMemo(() => (data ? buildView(data) : null), [data]);
-  const [openRow, setOpenRow] = useState<CallRow | null>(null);
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const [companySel, setCompanySel] = useState<CompanyDrawerSelection | null>(null);
+
+  useEffect(() => {
+    setOpenKey(null);
+  }, [asof]);
+
+  const openRow = useMemo(() => {
+    if (!openKey || !view) return null;
+    for (const s of SECTIONS) {
+      const hit = view.rows[s.id].find((r) => r.key === openKey);
+      if (hit) return hit;
+    }
+    return null;
+  }, [openKey, view]);
 
   if (error && !data) return <div className="dash-note">Could not load the record.</div>;
   if (!view || !data) return <div className="dash-note">{isLoading ? "Loading…" : "No record."}</div>;
 
   const jump = (r: CallRow) => onSelectThesis(r.thesisId, r.ticker ?? undefined);
-  const onOpen = (r: CallRow) => (r.episode ? setOpenRow(r) : jump(r));
+  const onOpen = (r: CallRow) => (r.episode ? setOpenKey(r.key) : jump(r));
   const empty = view.total === 0;
 
   return (
@@ -194,7 +207,7 @@ export default function YourCalls({ asof, onSelectThesis }: DashboardProps) {
       ))}
       <Drawer
         open={openRow != null}
-        onClose={() => setOpenRow(null)}
+        onClose={() => setOpenKey(null)}
         title={openRow ? `${openRow.ticker ?? "Name"} · ${openRow.thesisName}` : undefined}
         actions={
           openRow ? (
@@ -206,7 +219,7 @@ export default function YourCalls({ asof, onSelectThesis }: DashboardProps) {
                   title="Open the full Company View dossier"
                   onClick={() => {
                     const ep = openRow.episode!;
-                    setOpenRow(null);
+                    setOpenKey(null);
                     setCompanySel({ thesisId: ep.thesis_id, nameKey: ep.security_id });
                   }}
                 >
@@ -218,7 +231,7 @@ export default function YourCalls({ asof, onSelectThesis }: DashboardProps) {
                 className="yc-cockpit"
                 onClick={() => {
                   const r = openRow;
-                  setOpenRow(null);
+                  setOpenKey(null);
                   jump(r);
                 }}
               >
@@ -230,7 +243,7 @@ export default function YourCalls({ asof, onSelectThesis }: DashboardProps) {
       >
         {openRow?.episode && (
           <EpisodeScorecard
-            key={openRow.key}
+            key={`${openRow.key}-${asof}`}
             ep={openRow.episode}
             thesisName={openRow.thesisName}
             asof={asof}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Drawer } from "../../components/Drawer";
 import { EpisodeScorecard } from "../../scoreboard/EpisodeScorecard";
@@ -86,12 +86,25 @@ function Section({
 export default function RecordWeek({ asof, onSelectThesis }: DashboardProps) {
   const { data, error } = useRecordWeek(asof);
   const [days, setDays] = useState<WindowDays>(7);
-  const [open, setOpen] = useState<WeekRow | null>(null);
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const [companySel, setCompanySel] = useState<CompanyDrawerSelection | null>(null);
   const week = useMemo(() => (data ? buildWeek(data, asof, days) : null), [data, asof, days]);
 
+  useEffect(() => {
+    setOpenKey(null);
+  }, [asof]);
+
+  const open = useMemo(() => {
+    if (!openKey || !week) return null;
+    for (const k of [...BACK_SECTIONS, ...AHEAD_SECTIONS]) {
+      const hit = week[k].find((r) => r.key === openKey);
+      if (hit) return hit;
+    }
+    return null;
+  }, [openKey, week]);
+
   const onOpen = (r: WeekRow) => {
-    if (r.ep) setOpen(r);
+    if (r.ep) setOpenKey(r.key);
     else onSelectThesis(r.thesisId, r.securityId ?? undefined);
   };
 
@@ -126,7 +139,7 @@ export default function RecordWeek({ asof, onSelectThesis }: DashboardProps) {
 
       <Drawer
         open={ep != null}
-        onClose={() => setOpen(null)}
+        onClose={() => setOpenKey(null)}
         title={
           ep ? (
             <>
@@ -144,7 +157,7 @@ export default function RecordWeek({ asof, onSelectThesis }: DashboardProps) {
                   title="Open full Company View dossier (thesis fit, scoring meters, catalysts, and cards)"
                   onClick={() => {
                     const sel = { thesisId: ep.thesis_id, nameKey: ep.security_id };
-                    setOpen(null);
+                    setOpenKey(null);
                     setCompanySel(sel);
                   }}
                 >
@@ -156,7 +169,7 @@ export default function RecordWeek({ asof, onSelectThesis }: DashboardProps) {
                 className="cd-cockpit"
                 title="Open this company in the Cockpit"
                 onClick={() => {
-                  setOpen(null);
+                  setOpenKey(null);
                   onSelectThesis(ep.thesis_id, ep.ticker ?? ep.security_id ?? undefined);
                 }}
               >
@@ -168,7 +181,7 @@ export default function RecordWeek({ asof, onSelectThesis }: DashboardProps) {
       >
         {ep && open && (
           <EpisodeScorecard
-            key={`${ep.thesis_id}-${ep.security_id}-${ep.arm_date}`}
+            key={`${ep.thesis_id}-${ep.security_id}-${ep.arm_date}-${asof}`}
             ep={ep}
             thesisName={open.thesisName}
             asof={asof}

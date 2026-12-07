@@ -18,7 +18,7 @@ export default function SectorsTab({
   onSelectThesis: DashboardProps["onSelectThesis"];
 }) {
   const [mode, setMode] = useState<SectorMode>("supersector");
-  const [cell, setCell] = useState<{ card: number; key: string } | null>(null);
+  const [cell, setCell] = useState<{ thesisId: string; key: string } | null>(null);
   const grid = useMemo(
     () =>
       buildSectorGrid(
@@ -32,7 +32,8 @@ export default function SectorsTab({
     () => grid.rows.reduce((m, r) => Math.max(m, ...Object.values(r.cells).map((v) => v.length), 0), 0),
     [grid],
   );
-  const open = cell && cell.card < d.cards.length ? cell : null;
+  const openCard = cell ? d.cards.findIndex((c) => c.thesis_id === cell.thesisId) : -1;
+  const open = cell && openCard >= 0 && openCard < d.cards.length ? { card: openCard, key: cell.key } : null;
   const openIds = open ? (grid.rows.find((r) => r.card === open.card)?.cells[open.key] ?? []) : [];
 
   return (
@@ -105,7 +106,7 @@ export default function SectorsTab({
                           data-testid={`om-cell-${r.card}-${c.key || "unclassified"}`}
                           title={`${d.cards[r.card].name} · ${c.label}: ${plural(n, "company", "companies")}`}
                           aria-label={`${d.cards[r.card].name}, ${c.label}: ${plural(n, "company", "companies")}`}
-                          onClick={() => setCell(on ? null : { card: r.card, key: c.key })}
+                          onClick={() => setCell(on ? null : { thesisId: d.cards[r.card].thesis_id, key: c.key })}
                         >
                           <svg width={2 * MAX_R + 2} height={2 * MAX_R + 2} aria-hidden="true">
                             <circle cx={MAX_R + 1} cy={MAX_R + 1} r={rad} />

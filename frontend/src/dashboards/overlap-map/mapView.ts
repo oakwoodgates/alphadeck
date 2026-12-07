@@ -1,5 +1,5 @@
 import { sectorLabel } from "./sectorGrid";
-import type { OverlapMapOut, OverlapPairOut } from "./useOverlapMap";
+import type { OverlapCardOut, OverlapCompanyOut, OverlapMapOut, OverlapPairOut } from "./useOverlapMap";
 
 // The Overlap Map's pure view helpers (docs/dashboards/overlap-map.md): the threshold's lines, the hover words, the
 // groups line, the shared-company dots, the click panel, keyboard moves between bubbles, the Venn's pickable sets
@@ -217,7 +217,7 @@ export type ArrowKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
  *  distance counts double); `from` stays when none lies that way. */
 export function moveFocus(d: OverlapMapOut, from: number, key: ArrowKey): number {
   const a = d.cards[from];
-  if (a.x == null || a.y == null) return from;
+  if (!a || a.x == null || a.y == null) return from;
   const dir = key === "ArrowRight" ? [1, 0] : key === "ArrowLeft" ? [-1, 0] : key === "ArrowDown" ? [0, 1] : [0, -1];
   let best = from;
   let bestScore = Number.POSITIVE_INFINITY;
@@ -235,6 +235,34 @@ export function moveFocus(d: OverlapMapOut, from: number, key: ArrowKey): number
     }
   });
   return best;
+}
+
+/** Return a Playbook-scoped view of `d` with card indexes remapped cleanly across `cards`, `companies`, and `pairs`.
+ *  Returns `d` unchanged when no Playbook filter is active. */
+export function scopeOverlapData(d: OverlapMapOut, cardIds: ReadonlySet<string> | null): OverlapMapOut {
+  if (!cardIds) return d;
+  const cards: OverlapCardOut[] = [];
+  const indexMap = new Map<number, number>();
+  d.cards.forEach((c, oldIdx) => {
+    if (cardIds.has(c.thesis_id)) {
+      indexMap.set(oldIdx, cards.length);
+      cards.push(c);
+    }
+  });
+  const companies: OverlapCompanyOut[] = [];
+  for (const co of d.companies) {
+    const rows = co.rows
+      .filter((r) => indexMap.has(r.card))
+      .map((r) => ({ ...r, card: indexMap.get(r.card)! }));
+    if (rows.length > 0) companies.push({ ...co, rows });
+  }
+  const pairs: OverlapPairOut[] = [];
+  for (const p of d.pairs) {
+    const a = indexMap.get(p.a);
+    const b = indexMap.get(p.b);
+    if (a !== undefined && b !== undefined) pairs.push({ ...p, a, b });
+  }
+  return { ...d, cards, companies, pairs };
 }
 
 // --- the Venn's pickable sets ----------------------------------------------------------------------------------

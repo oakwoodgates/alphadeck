@@ -597,18 +597,6 @@ export default function NarrativeIndex({ asof, onSelectThesis }: DashboardProps)
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
-  const cards = useMemo(() => {
-    if (!data) return [];
-    const needle = query.trim().toLowerCase();
-    const filtered = data.cards.filter((c) => {
-      if (pb.cardIds && !pb.cardIds.has(c.thesis_id)) return false;
-      if (stateFilter != null && c.state !== stateFilter) return false;
-      if (needle && !c.thesis_name.toLowerCase().includes(needle)) return false;
-      return true;
-    });
-    return sortCards(filtered, sort);
-  }, [data, sort, pb.cardIds, stateFilter, query]);
-
   const presentStates = useMemo(() => {
     if (!data) return [];
     const counts = new Map<string, number>();
@@ -621,6 +609,23 @@ export default function NarrativeIndex({ asof, onSelectThesis }: DashboardProps)
       n: counts.get(s) ?? 0,
     }));
   }, [data]);
+
+  const effectiveStateFilter =
+    presentStates.length > 1 && stateFilter != null && presentStates.some((s) => s.value === stateFilter)
+      ? stateFilter
+      : null;
+
+  const cards = useMemo(() => {
+    if (!data) return [];
+    const needle = query.trim().toLowerCase();
+    const filtered = data.cards.filter((c) => {
+      if (pb.cardIds && !pb.cardIds.has(c.thesis_id)) return false;
+      if (effectiveStateFilter != null && c.state !== effectiveStateFilter) return false;
+      if (needle && !c.thesis_name.toLowerCase().includes(needle)) return false;
+      return true;
+    });
+    return sortCards(filtered, sort);
+  }, [data, sort, pb.cardIds, effectiveStateFilter, query]);
 
   const sharedDomain = useMemo(() => {
     if (!data || scaleMode !== "shared") return null;
@@ -722,8 +727,8 @@ export default function NarrativeIndex({ asof, onSelectThesis }: DashboardProps)
             <span className="ni-seg-label">State</span>
             <button
               type="button"
-              className={`ni-seg-btn${stateFilter == null ? " on" : ""}`}
-              aria-pressed={stateFilter == null}
+              className={`ni-seg-btn${effectiveStateFilter == null ? " on" : ""}`}
+              aria-pressed={effectiveStateFilter == null}
               onClick={() => setStateFilter(null)}
             >
               All
@@ -732,9 +737,9 @@ export default function NarrativeIndex({ asof, onSelectThesis }: DashboardProps)
               <button
                 key={s.value}
                 type="button"
-                className={`ni-seg-btn${stateFilter === s.value ? " on" : ""}`}
-                aria-pressed={stateFilter === s.value}
-                onClick={() => setStateFilter((cur) => (cur === s.value ? null : s.value))}
+                className={`ni-seg-btn${effectiveStateFilter === s.value ? " on" : ""}`}
+                aria-pressed={effectiveStateFilter === s.value}
+                onClick={() => setStateFilter(() => (effectiveStateFilter === s.value ? null : s.value))}
               >
                 <span className={`ni-st ${STATE_CLASS[s.value] ?? ""}`}>{s.label}</span>{" "}
                 <span className="ni-chip-n">{s.n}</span>

@@ -476,19 +476,46 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
   const data: TriggerLogOut | undefined = q.data;
   const rows = useMemo(() => data?.rows ?? [], [data]);
 
-  const filtered = useMemo(() => filterRows(rows, filters), [rows, filters]);
+  const effectiveFilters = useMemo<Filters>(() => {
+    const roleVals = dimValues(rows, "role");
+    const kindVals = dimValues(rows, "kind");
+    const gradeVals = dimValues(rows, "grade");
+    const cardVals = dimValues(rows, "card");
+    const weekVals = new Set(rows.map((r) => r.week));
+    return {
+      roles:
+        roleVals.length >= 2
+          ? new Set([...filters.roles].filter((r) => roleVals.includes(r)))
+          : new Set(),
+      kinds:
+        kindVals.length >= 2
+          ? new Set([...filters.kinds].filter((k) => kindVals.includes(k)))
+          : new Set(),
+      grades:
+        gradeVals.length >= 2
+          ? new Set([...filters.grades].filter((g) => gradeVals.includes(g)))
+          : new Set(),
+      card: cardVals.length >= 2 && cardVals.includes(filters.card) ? filters.card : "",
+      text: rows.length > 1 ? (filters.text ?? "") : "",
+      week: weekVals.size >= 2 && filters.week && weekVals.has(filters.week) ? filters.week : "",
+      liveOnly: filters.liveOnly && toggleDiscriminates(rows, "liveOnly"),
+      changedOnly: filters.changedOnly && toggleDiscriminates(rows, "changedOnly"),
+    };
+  }, [rows, filters]);
+
+  const filtered = useMemo(() => filterRows(rows, effectiveFilters), [rows, effectiveFilters]);
   const groups = useMemo(
     () => groupRows(filtered, groupBy).map((g) => ({ ...g, rows: sortGroupRows(g.rows, sort) })),
     [filtered, groupBy, sort],
   );
-  const filtering = filtersActive(filters);
+  const filtering = filtersActive(effectiveFilters);
   const stale = data != null && (data.asof !== asof || data.window_days !== days || data.role !== role);
 
   const cards = useMemo(
     () => dimValues(rows, "card").map((id) => ({ id, name: rows.find((r) => r.thesis_id === id)?.thesis_name ?? id })),
     [rows],
   );
-  const cardCounts = useMemo(() => facetCounts(rows, filters, "card"), [rows, filters]);
+  const cardCounts = useMemo(() => facetCounts(rows, effectiveFilters, "card"), [rows, effectiveFilters]);
 
   const toggles: { key: Toggle; label: string; title: string }[] = [
     { key: "liveOnly", label: "Live only", title: "Only triggers still on the card in effect at the as-of" },
@@ -565,7 +592,7 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
           <RecordStartNote empty={data.rows.length === 0} />
           <WeeklyStrip
             rows={rows}
-            activeWeek={filters.week ?? ""}
+            activeWeek={effectiveFilters.week ?? ""}
             onPickWeek={(week) => setFilters((f) => ({ ...f, week }))}
           />
           <div className="tlog-filters">
@@ -577,7 +604,7 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
                   className="tlog-search"
                   aria-label="Find ticker or label"
                   placeholder="Ticker or label"
-                  value={filters.text ?? ""}
+                  value={effectiveFilters.text ?? ""}
                   onChange={(e) => setFilters((f) => ({ ...f, text: e.target.value }))}
                 />
               </label>
@@ -586,28 +613,28 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
               dim="role"
               label="Role"
               rows={rows}
-              filters={filters}
-              selected={filters.roles}
+              filters={effectiveFilters}
+              selected={effectiveFilters.roles}
               text={(v) => ROLE_LABEL[v as Role]}
-              onToggle={(v) => setFilters((f) => ({ ...f, roles: toggled(f.roles, v as Role) }))}
+              onToggle={(v) => setFilters((f) => ({ ...f, roles: toggled(effectiveFilters.roles, v as Role) }))}
             />
             <Chips
               dim="kind"
               label="Kind"
               rows={rows}
-              filters={filters}
-              selected={filters.kinds}
+              filters={effectiveFilters}
+              selected={effectiveFilters.kinds}
               text={kindWords}
-              onToggle={(v) => setFilters((f) => ({ ...f, kinds: toggled(f.kinds, v) }))}
+              onToggle={(v) => setFilters((f) => ({ ...f, kinds: toggled(effectiveFilters.kinds, v) }))}
             />
             <Chips
               dim="grade"
               label="Grade"
               rows={rows}
-              filters={filters}
-              selected={filters.grades}
+              filters={effectiveFilters}
+              selected={effectiveFilters.grades}
               text={(v) => GRADE_LABEL[v as GradeKey]}
-              onToggle={(v) => setFilters((f) => ({ ...f, grades: toggled(f.grades, v as GradeKey) }))}
+              onToggle={(v) => setFilters((f) => ({ ...f, grades: toggled(effectiveFilters.grades, v as GradeKey) }))}
             />
             {cards.length > 1 && (
               <label className="tlog-field">
@@ -615,7 +642,7 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
                 <select
                   className="tlog-select"
                   aria-label="Card"
-                  value={filters.card}
+                  value={effectiveFilters.card}
                   onChange={(e) => setFilters((f) => ({ ...f, card: e.target.value }))}
                 >
                   <option value="">All cards</option>
@@ -633,12 +660,12 @@ export default function TriggerLog({ asof, onSelectThesis }: DashboardProps) {
                   <button
                     key={t.key}
                     type="button"
-                    className={`tlog-chipbtn${filters[t.key] ? " on" : ""}`}
-                    aria-pressed={filters[t.key]}
+                    className={`tlog-chipbtn${effectiveFilters[t.key] ? " on" : ""}`}
+                    aria-pressed={effectiveFilters[t.key]}
                     title={t.title}
-                    onClick={() => setFilters((f) => ({ ...f, [t.key]: !f[t.key] }))}
+                    onClick={() => setFilters((f) => ({ ...f, [t.key]: !effectiveFilters[t.key] }))}
                   >
-                    {t.label} <span className="tlog-n">{toggleCount(rows, filters, t.key)}</span>
+                    {t.label} <span className="tlog-n">{toggleCount(rows, effectiveFilters, t.key)}</span>
                   </button>
                 ),
             )}

@@ -627,7 +627,30 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
   const cov = data.coverage;
   const covWithout = pb.cardIds ? cov.without.filter((c) => pb.cardIds!.has(c.thesis_id)) : cov.without;
   const covMulti = pb.cardIds ? cov.multi.filter((f) => f.cards.some((c) => pb.cardIds!.has(c.thesis_id))) : cov.multi;
-  const covPct = cov.cards_counted > 0 ? Math.round((cov.cards_with_fund / cov.cards_counted) * 100) : 0;
+  const scopedWithFundCardIds = new Set<string>();
+  const scopedFundIds = new Set<string>();
+  if (pb.cardIds) {
+    for (const r of data.compare) {
+      if (pb.cardIds.has(r.thesis_id)) {
+        scopedWithFundCardIds.add(r.thesis_id);
+        scopedFundIds.add(r.security_id);
+      }
+    }
+    for (const r of [...data.flows, ...data.sizes, ...data.trends, ...cov.multi]) {
+      let hit = false;
+      for (const c of r.cards) {
+        if (pb.cardIds.has(c.thesis_id)) {
+          scopedWithFundCardIds.add(c.thesis_id);
+          hit = true;
+        }
+      }
+      if (hit) scopedFundIds.add(r.security_id);
+    }
+  }
+  const cardsWithFund = pb.cardIds ? scopedWithFundCardIds.size : cov.cards_with_fund;
+  const cardsCounted = pb.cardIds ? cardsWithFund + covWithout.length : cov.cards_counted;
+  const fundsCount = pb.cardIds ? scopedFundIds.size : cov.funds;
+  const covPct = cardsCounted > 0 ? Math.round((cardsWithFund / cardsCounted) * 100) : 0;
   const flaggedRule1 = flaggedRule("they are left out of both lines and every number on this panel.");
 
   return (
@@ -716,7 +739,7 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
         </div>
         {compare.length === 0 ? (
           <Empty>
-            {qNorm
+            {qNorm || pb.selectedId != null
               ? "No fund or card matches that filter."
               : data.funds === 0
                 ? "No card has a fund at this as-of."
@@ -848,21 +871,21 @@ export default function Etfs({ asof, onSelectThesis }: DashboardProps) {
         <Panel
           id="coverage"
           title="Coverage"
-          count={`${cov.cards_with_fund} of ${cov.cards_counted} cards`}
+          count={`${cardsWithFund} of ${cardsCounted} cards`}
           note="A flagged price history leaves a fund out of the price panels, not out of this one."
         >
           <p className="et-line">
-            {cov.cards_with_fund} of {plural(cov.cards_counted, "card", "cards")} have a fund
-            {cov.funds > 0 ? ` (${plural(cov.funds, "fund", "funds")})` : ""}.
+            {cardsWithFund} of {plural(cardsCounted, "card", "cards")} have a fund
+            {fundsCount > 0 ? ` (${plural(fundsCount, "fund", "funds")})` : ""}.
           </p>
-          {cov.cards_counted > 0 && (
+          {cardsCounted > 0 && (
             <div className="et-cov-bar" aria-hidden="true" title={`${covPct}% of cards have a fund`}>
               <span className="et-cov-fill" style={{ width: `${covPct}%` }} />
             </div>
           )}
           <h3 className="et-sub">Cards with no fund</h3>
           {covWithout.length === 0 ? (
-            <Empty>Every card has a fund.</Empty>
+            <Empty>{cardsCounted === 0 ? "No card in view." : "Every card has a fund."}</Empty>
           ) : (
             <ul className="et-chips">
               {covWithout.map((c) => (

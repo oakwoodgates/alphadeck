@@ -9,9 +9,10 @@ export const entry: DashboardEntry = {
   order: 350,
   label: "This Week on the Record",
   description: "What armed, de-armed, finished and was decided on the record lately, and which entry windows close and scoring windows end next.",
-  group: "daily",
-  status: "experimental",
+  group: "scoreboard",
+  status: "scoreboard-lab",
   asofAware: true,
   readsRecord: true,
+  openCompanyInCockpit: true,
   component: lazy(() => import("./RecordWeek")),
 };

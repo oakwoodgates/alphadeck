@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { PlaybookFilter, usePlaybookFilter } from "../PlaybookFilter";
 import type { OverlapScope } from "../playbookUtils";
@@ -6,7 +6,7 @@ import type { DashboardProps } from "../registry";
 import MapTab from "./MapTab";
 import SectorsTab from "./SectorsTab";
 import VennTab from "./VennTab";
-import { DEFAULT_THRESHOLD, LIMITS_LINE, defaultVenn, pairVenn, workLine } from "./mapView";
+import { DEFAULT_THRESHOLD, LIMITS_LINE, defaultVenn, pairVenn, scopeOverlapData, workLine } from "./mapView";
 import "./overlap-map.css";
 import { useOverlapMap } from "./useOverlapMap";
 
@@ -32,13 +32,14 @@ export default function OverlapMap({ asof, onSelectThesis }: DashboardProps) {
   const pb = usePlaybookFilter(asof);
   const q = useOverlapMap(asof, includeSilent);
   const data = q.data;
+  const scopedData = useMemo(() => (data ? scopeOverlapData(data, pb.cardIds) : null), [data, pb.cardIds]);
 
   if (q.isLoading) {
     return <div className="dash-note">Reading the cards and laying out the map — the first load after a run or a basket edit can take a few seconds.</div>;
   }
-  if (q.error || !data) return <div className="dash-note">Could not load the Overlap Map.</div>;
+  if (q.error || !data || !scopedData) return <div className="dash-note">Could not load the Overlap Map.</div>;
 
-  const venn = picks ?? defaultVenn(data);
+  const venn = picks ?? defaultVenn(scopedData);
   const openVenn = (a: number, b: number) => {
     setPicks(pairVenn(data, a, b));
     setTab("venn");
@@ -86,8 +87,8 @@ export default function OverlapMap({ asof, onSelectThesis }: DashboardProps) {
             onOpenVenn={openVenn}
           />
         )}
-        {tab === "venn" && <VennTab d={data} picks={venn} onPicks={setPicks} onSelectThesis={onSelectThesis} />}
-        {tab === "sectors" && <SectorsTab d={data} onSelectThesis={onSelectThesis} />}
+        {tab === "venn" && <VennTab d={scopedData} picks={venn} onPicks={setPicks} onSelectThesis={onSelectThesis} />}
+        {tab === "sectors" && <SectorsTab d={scopedData} onSelectThesis={onSelectThesis} />}
       </div>
       <div className="om-quiet om-work" data-testid="om-work">
         {workLine(data)}

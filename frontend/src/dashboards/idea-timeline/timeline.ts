@@ -176,8 +176,11 @@ export function dailyStateCounts(rows: readonly IdeaTimelineRowOut[], v: View): 
       start: dayNum(s.start),
       end: dayNum(s.end),
       state: s.state,
+      current: s.current,
     })),
   );
+  const inSeg = (d: number, s: { start: number; end: number; current: boolean }) =>
+    s.current ? d >= s.start && d <= s.end : d >= s.start && d < s.end;
   const span = lastDay - v.start + 1;
   const step = Math.max(1, Math.ceil(span / 180));
   const out: DayStateCounts[] = [];
@@ -188,7 +191,7 @@ export function dailyStateCounts(rows: readonly IdeaTimelineRowOut[], v: View): 
     let incubating = 0;
     for (const segs of parsed) {
       for (const s of segs) {
-        if (d >= s.start && d <= s.end) {
+        if (inSeg(d, s)) {
           if (s.state === "armed") armed += 1;
           else if (s.state === "warming") warming += 1;
           else if (s.state === "managing") managing += 1;
@@ -207,7 +210,7 @@ export function dailyStateCounts(rows: readonly IdeaTimelineRowOut[], v: View): 
     let incubating = 0;
     for (const segs of parsed) {
       for (const s of segs) {
-        if (lastDay >= s.start && lastDay <= s.end) {
+        if (inSeg(lastDay, s)) {
           if (s.state === "armed") armed += 1;
           else if (s.state === "warming") warming += 1;
           else if (s.state === "managing") managing += 1;

@@ -220,10 +220,12 @@ export default function MapTab({
   onOpenVenn: (a: number, b: number) => void;
 }) {
   const [pick, setSelected] = useState<number | null>(null);
-  // a pick from an earlier as-of may name a card index this payload does not have
-  const selected = pick != null && pick < d.cards.length ? pick : null;
-  const [focus, setFocus] = useState<number | null>(null);
-  const [hoverCard, setHoverCard] = useState<number | null>(null);
+  // a pick/focus/hover from an earlier as-of may name a card index this payload does not have
+  const selected = pick != null && pick >= 0 && pick < d.cards.length ? pick : null;
+  const [rawFocus, setFocus] = useState<number | null>(null);
+  const focus = rawFocus != null && rawFocus >= 0 && rawFocus < d.cards.length ? rawFocus : null;
+  const [rawHoverCard, setHoverCard] = useState<number | null>(null);
+  const hoverCard = rawHoverCard != null && rawHoverCard >= 0 && rawHoverCard < d.cards.length ? rawHoverCard : null;
   const [hoverPair, setHoverPair] = useState<string | null>(null);
   const [hoverDot, setHoverDot] = useState<number | null>(null);
   const [pinned, setPinned] = useState<number | null>(null);
@@ -313,7 +315,7 @@ export default function MapTab({
     if (placed.length === 0) return;
     if (e.key.startsWith("Arrow")) {
       e.preventDefault();
-      setFocus((f) => (f == null ? firstFocus() : moveFocus(d, f, e.key as ArrowKey)));
+      setFocus((f) => (f == null || f < 0 || f >= d.cards.length ? firstFocus() : moveFocus(d, f, e.key as ArrowKey)));
     } else if ((e.key === "Enter" || e.key === " ") && focus != null) {
       e.preventDefault();
       setSelected(focus);
@@ -388,7 +390,7 @@ export default function MapTab({
               tabIndex={0}
               aria-label="Card overlap map. Arrow keys move between cards; Enter selects one."
               onKeyDown={onKey}
-              onFocus={() => setFocus((f) => f ?? firstFocus())}
+              onFocus={() => setFocus((f) => (f != null && f >= 0 && f < d.cards.length ? f : firstFocus()))}
               onBlur={() => setFocus(null)}
               onClick={() => {
                 setPinned(null);

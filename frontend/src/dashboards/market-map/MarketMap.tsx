@@ -635,10 +635,14 @@ function MapBody({
     setPinned(null);
   };
 
+  const activePlaybooks = useMemo(
+    () => (pb.activePlaybook ? [pb.activePlaybook] : pb.playbooks),
+    [pb.activePlaybook, pb.playbooks],
+  );
   const tree = useMemo(
-    () => buildTree(scopedData, opts, pb.playbooks),
+    () => buildTree(scopedData, opts, activePlaybooks),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scopedData, pb.playbooks, opts.groupBy, opts.window, opts.compare, opts.sizeBy, opts.tiles, opts.includeSilent],
+    [scopedData, activePlaybooks, opts.groupBy, opts.window, opts.compare, opts.sizeBy, opts.tiles, opts.includeSilent],
   );
   const zoomed = useMemo(() => resolveZoom(tree.roots, zoom), [tree, zoom]);
   const placed = useMemo(

@@ -85,6 +85,7 @@ export default function TickerLookup({ asof, onSelectThesis }: DashboardProps) {
   const [span, setSpan] = useState<ChartSpan>("1Y");
   const [activeN, setActiveN] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const resolveSeqRef = useRef(0);
 
   // the box follows the URL (a link, Back, or a pick)
   useEffect(() => setInput(t ?? ""), [t]);
@@ -111,6 +112,7 @@ export default function TickerLookup({ asof, onSelectThesis }: DashboardProps) {
   );
 
   const pick = (ticker: string) => {
+    resolveSeqRef.current += 1;
     setOpen(false);
     setActive(-1);
     setInput(clean(ticker) ?? "");
@@ -121,9 +123,11 @@ export default function TickerLookup({ asof, onSelectThesis }: DashboardProps) {
   const submit = async () => {
     const want = clean(typed);
     if (!want) return;
+    const seq = ++resolveSeqRef.current;
     setOpen(false);
     setActive(-1);
     const hit = await fetchResolve(want).catch(() => null);
+    if (seq !== resolveSeqRef.current) return;
     if (hit) return setT(clean(hit.ticker));
     const first = settled === typed ? suggestionsQ.data?.[0] : undefined;
     setT(first ? clean(first.ticker) : want);
@@ -156,7 +160,9 @@ export default function TickerLookup({ asof, onSelectThesis }: DashboardProps) {
 
   const searchFormer = async () => {
     if (!t) return;
+    const seq = ++resolveSeqRef.current;
     const hit = await fetchResolve(t, true).catch(() => null);
+    if (seq !== resolveSeqRef.current) return;
     if (hit) {
       setNote({ for: clean(hit.ticker) ?? hit.ticker, text: `${t} is a former ticker of ${hit.ticker}.` });
       setFormerMiss(null);
