@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import { describe, expect, it, vi } from "vitest";
 
-import { blankInit, correctBody } from "../CorrectForm";
+import { blankInit, correctBody, CorrectForm } from "../CorrectForm";
 import { valueWords } from "../factWords";
 
 // The ADS ratio in the steward's Correct form (W4): a fraction is a ratio (Genmab's ADS is one-tenth of a share), a
@@ -79,5 +81,89 @@ describe("the Correct form's ADS ratio", () => {
     expect(known).toMatchObject({ ads_ratio: 20, ads_ratio_read_on: "2026-04-30" });
     const unread = correctBody("shares_outstanding", { ...base, adsStatus: "unread", adsReadOn: "2026-04-30" });
     expect(unread).not.toHaveProperty("ads_ratio_read_on");
+  });
+});
+
+// The number fields are plain text inputs: a number input's stepper, wheel and arrow keys nudged a typed share count
+// by one (410568229 became 410568228). The form's own check is then the only one, so it takes a plain decimal only.
+describe("the Fix form's number fields", () => {
+  const cash = { ...blankInit, cash: "9000000", burn: "1500000", sourceRef: "https://www.sec.gov/x", eventDate: "2025-12-31" };
+  const form = (factType: "shares_outstanding" | "cash_burn", init: typeof blankInit, onSave = vi.fn()) => {
+    render(createElement(CorrectForm, { factType, init, busy: false, onSave, onCancel: vi.fn() }));
+    return onSave;
+  };
+
+  it("the share count and the ADS ratio are text inputs, never number inputs", () => {
+    form("shares_outstanding", { ...base, adsStatus: "known", adsRatio: "2" });
+    for (const label of ["Share count", "ADS ratio"]) {
+      const input = screen.getByLabelText(label);
+      expect(input).toHaveAttribute("type", "text");
+      expect(input).toHaveAttribute("inputmode", "decimal");
+      expect(input).not.toHaveAttribute("step");
+    }
+    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+  });
+
+  it("the cash fields are text inputs, never number inputs", () => {
+    form("cash_burn", cash);
+    for (const label of [/^Cash \(/, /^Quarterly burn/, /^Of which short-term investments/]) {
+      expect(screen.getByLabelText(label)).toHaveAttribute("type", "text");
+    }
+    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+  });
+
+  it("a valid count produces the same body, to the last digit", () => {
+    const want = {
+      fact_type: "shares_outstanding",
+      shares: 410568229,
+      source_ref: "https://www.sec.gov/x",
+      event_date: "2025-12-31",
+    };
+    expect(correctBody("shares_outstanding", { ...base, shares: "410568229" })).toEqual(want);
+    expect(correctBody("shares_outstanding", { ...base, shares: " 410568229 " })).toEqual(want);
+    expect(correctBody("cash_burn", { ...cash, burn: "-1500000.5", investments: ".5" })).toEqual({
+      fact_type: "cash_burn",
+      cash_usd: 9000000,
+      quarterly_burn_usd: -1500000.5,
+      investments_usd: 0.5,
+      source_ref: "https://www.sec.gov/x",
+      event_date: "2025-12-31",
+    });
+  });
+
+  it("typing a count sends that count and the arrow keys leave it alone", () => {
+    const onSave = form("shares_outstanding", base);
+    const input = screen.getByLabelText("Share count");
+    fireEvent.change(input, { target: { value: "410568229" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.wheel(input, { deltaY: 100 });
+    expect(input).toHaveValue("410568229");
+    fireEvent.click(screen.getByRole("button", { name: "Save fix" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ shares: 410568229 }));
+  });
+
+  it.each(["12abc", "0x10", "1,000", "410,568,229", "1e3", "+5", "5.", "1.2.3", "1 000", "Infinity", "-", ""])(
+    "refuses %j as a number in every number field",
+    (bad) => {
+      expect(correctBody("shares_outstanding", { ...base, shares: bad })).toBeNull();
+      expect(correctBody("cash_burn", { ...cash, cash: bad })).toBeNull();
+      expect(correctBody("cash_burn", { ...cash, burn: bad })).toBeNull();
+      if (bad !== "") {
+        expect(correctBody("shares_outstanding", { ...base, adsStatus: "known", adsRatio: bad })).toBeNull();
+        expect(correctBody("cash_burn", { ...cash, investments: bad })).toBeNull();
+      }
+    },
+  );
+
+  it("a count that is not a plain number leaves Save fix disabled", () => {
+    form("shares_outstanding", base);
+    const save = screen.getByRole("button", { name: "Save fix" });
+    expect(save).toBeEnabled();
+    for (const bad of ["12abc", "0x10", "1,000"]) {
+      fireEvent.change(screen.getByLabelText("Share count"), { target: { value: bad } });
+      expect(save).toBeDisabled();
+    }
+    fireEvent.change(screen.getByLabelText("Share count"), { target: { value: "1000" } });
+    expect(save).toBeEnabled();
   });
 });
