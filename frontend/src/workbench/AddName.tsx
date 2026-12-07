@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import type { BasketMember, SecurityMatchOut } from "../api/hooks";
 import { useResolveSecurities } from "../api/hooks";
+import { errText } from "./format";
 import { ETFS } from "./useChainDraft";
 import { LIMITS } from "../api/limits";
 
@@ -104,7 +105,10 @@ export function AddName({ existingKeys, onAdd }: Props) {
           })}
         </ul>
       )}
-      {q.trim().length > 0 && !results.isFetching && matches.length === 0 && (
+      {q.trim().length > 0 && !results.isFetching && results.isError && (
+        <div className="note err">Couldn't search — {errText(results.error)}.</div>
+      )}
+      {q.trim().length > 0 && !results.isFetching && !results.isError && matches.length === 0 && (
         <div className="note">
           No match — a name must be in the security master to place it (ingestion populates the master;
           that is a separate step from authoring).

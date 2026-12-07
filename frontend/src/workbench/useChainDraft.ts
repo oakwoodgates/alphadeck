@@ -463,8 +463,11 @@ export function useChainDraft(thesis: ThesisDetail, restored?: RestoredChainStat
   // every other move happens on the scored rail, so nothing legitimate is rerouted.
   // Returns the rows (pen-filed where needed) and ensures the pen segment exists so Save never orphans it.
   const fileOutOfSilent = (d: ChainDraft, rows: BasketMember[]): ChainDraft => {
+    const validSegs = new Set(d.segments.filter((s) => !isSilentLink(s.label)).map((s) => s.label));
     const filed = rows.map((r) =>
-      r.segment && reservedLinkName(r.segment) ? { ...r, segment: DISCOVERED } : r,
+      r.segment != null && (reservedLinkName(r.segment) || !validSegs.has(r.segment))
+        ? { ...r, segment: DISCOVERED }
+        : r,
     );
     const rerouted = filed.some((r, i) => r !== rows[i]);
     // two placements that both collapsed into the pen are ONE row (the same dedup `loadDraft` applies); a
@@ -479,7 +482,10 @@ export function useChainDraft(thesis: ThesisDetail, restored?: RestoredChainStat
         })
       : filed;
     let segments = d.segments;
-    if (rerouted && !segments.some((s) => s.label === DISCOVERED)) {
+    if (
+      unique.some((r) => r.segment === DISCOVERED) &&
+      !segments.some((s) => s.label === DISCOVERED)
+    ) {
       segments = withSilentLinks([
         ...segments.filter((s) => !isSilentLink(s.label)),
         { label: DISCOVERED, descriptor: null },

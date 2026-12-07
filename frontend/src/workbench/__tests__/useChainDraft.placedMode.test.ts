@@ -258,7 +258,11 @@ describe("useChainDraft — sign-off ⇒ selected (pick only)", () => {
 
 describe("useChainDraft — arrivals", () => {
   it("explicit adds SELECT (addMember / addMemberRows — a decision); loadDraft additions do NOT (undecided)", () => {
-    const { result } = renderHook(() => useChainDraft(thesis([])));
+    const { result } = renderHook(() =>
+      useChainDraft(
+        thesis([], [], [{ label: "reactors", descriptor: null }, { label: "fuel", descriptor: null }]),
+      ),
+    );
     act(() => result.current.setPlacedMode("pick"));
     act(() => result.current.addMember(member({ ticker: "H", signed_off: true }))); // the hand-add
     expect(result.current.selected.has("sid-h")).toBe(true);
