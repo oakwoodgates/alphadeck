@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 
 import {
   useArchivePlaybook,
@@ -290,6 +290,12 @@ export function PlaybooksPage({
   const listQ = usePlaybooks({ includeArchived, asof });
   const detailQ = usePlaybookDetail(activePlaybookId, asof);
   const archiveMut = useArchivePlaybook();
+
+  useEffect(() => {
+    setEditorMode(null);
+    archiveMut.reset?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePlaybookId]);
 
   const detail = detailQ.data?.id === activePlaybookId ? detailQ.data : undefined;
   const isDetailLoading =
@@ -649,6 +655,7 @@ export function PlaybooksPage({
 
         {editorMode === "edit" && (
           <PlaybookEditorModal
+            key={detail.id}
             mode="edit"
             initial={detail}
             onSaved={() => setEditorMode(null)}

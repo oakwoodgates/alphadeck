@@ -544,6 +544,8 @@ export function App() {
   useEffect(
     () =>
       onUnauthorized(() => {
+        if (here.current === "/login") return;
+        void qc.cancelQueries();
         qc.clear();
         navigate(loginPath(here.current), { replace: true });
       }),

@@ -173,7 +173,7 @@ export function useBuildStudio(thesisId: string, asof?: string | null) {
     queryKey: ["build-studio", thesisId, asof ?? null] as const,
     enabled: Boolean(thesisId),
     staleTime: 15_000,
-    placeholderData: keepPreviousData,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === thesisId ? prev : undefined),
     queryFn: async () => {
       const { data, error } = await api.GET("/build/theses/{thesis_id}/studio", {
         params: {

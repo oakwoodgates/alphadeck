@@ -477,11 +477,12 @@ export function PriceSparkline({
       applyLayout(); // a no-op without a pane layout
       scheduleAxis(); // a no-op without a pane layout
       const w = el.clientWidth || 320;
-      plotWRef.current = w;
+      const plotW = chart.timeScale().width?.() || w;
+      plotWRef.current = plotW;
       const height = w > EXPAND_WIDTH_THRESHOLD ? EXPAND_H : INLINE_H;
       const positioned = events
         .map((e) => ({ e, x: coordFor(e.date) }))
-        .filter((p): p is { e: OverlayEvent; x: number } => p.x != null); // R5: off-view chips are hidden
+        .filter((p): p is { e: OverlayEvent; x: number } => p.x != null && p.x >= 0 && p.x <= plotW); // R5: off-view chips are hidden
       const maxLevels = Math.max(2, Math.floor((height * 0.55) / CHIP_STEP));
       const { placed, overflow: spill } = stackChips(
         positioned.map((p) => ({ n: p.e.n, x: Math.round(p.x), family: p.e.family })),
@@ -489,7 +490,7 @@ export function PriceSparkline({
       );
       const byN = new Map(positioned.map((p) => [p.e.n, p.e]));
       // R5: clamp x so the whole chip stays on-screen at the edges (as the tooltip does).
-      const clampX = (x: number) => Math.min(Math.max(x, CHIP_HALF), w - CHIP_HALF);
+      const clampX = (x: number) => Math.min(Math.max(x, CHIP_HALF), plotW - CHIP_HALF);
       setChips(
         placed.map((pl) => ({ event: byN.get(pl.n)!, x: clampX(pl.x), y: TOP_PAD + pl.level * CHIP_STEP })),
       );
@@ -516,15 +517,15 @@ export function PriceSparkline({
           const spans = vis != null && b.from < String(vis.from) && b.to > String(vis.to);
           if (!spans) continue;
           left = 0;
-          right = w;
+          right = plotW;
         }
         left = Math.max(0, left ?? 0);
-        right = Math.min(w, right ?? w);
+        right = Math.min(plotW, right ?? plotW);
         // a one-bar band is a bar's width — at least BAND_MIN_W, so a zoomed-out single day stays findable
         if (right > left)
           rects.push({
             left,
-            width: Math.min(Math.max(right - left, BAND_MIN_W), w - left),
+            width: Math.min(Math.max(right - left, BAND_MIN_W), plotW - left),
             level: b.level,
             reason: b.reason,
           });

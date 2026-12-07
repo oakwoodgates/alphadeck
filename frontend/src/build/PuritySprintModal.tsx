@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   useExtractCandidatePurity,
@@ -27,13 +27,16 @@ export function PuritySprintModal({
   candidates,
   onClose,
 }: PuritySprintModalProps) {
+  const [confirmedIds, setConfirmedIds] = useState<Set<string>>(() => new Set());
+
   // Queue of voting members missing confirmed purity (captured on open, updated as confirmed)
   const queue = candidates.filter(
     (c) =>
       c.state === "voting" &&
       c.instrument_kind !== "etf" &&
       c.security_id != null &&
-      c.confirmed_purity_pct == null,
+      c.confirmed_purity_pct == null &&
+      !confirmedIds.has(c.id),
   );
 
   const [index, setIndex] = useState(0);
@@ -50,6 +53,8 @@ export function PuritySprintModal({
 
   const safeIndex = queue.length > 0 ? Math.min(index, queue.length - 1) : 0;
   const current = queue[safeIndex] ?? null;
+  const activeCidRef = useRef<string | null>(current?.id ?? null);
+  activeCidRef.current = current?.id ?? null;
 
   useEffect(() => {
     if (!current) return;
@@ -76,6 +81,7 @@ export function PuritySprintModal({
 
   const handleConfirm = async () => {
     if (!current || !current.security_id || !canConfirm) return;
+    const targetId = current.id;
     try {
       await ratify.mutateAsync({
         fact_type: "revenue_mix",
@@ -97,7 +103,13 @@ export function PuritySprintModal({
         note: note.trim() || null,
         estimate: current.est_purity_pct ?? extracted?.value ?? undefined,
       });
+      setConfirmedIds((prev) => {
+        const next = new Set(prev);
+        next.add(targetId);
+        return next;
+      });
       setConfirmedCount((n) => n + 1);
+      if (activeCidRef.current !== targetId) return;
       // Do not increment index here: once the confirmed item drops out of `queue`, the next item
       // shifts naturally into `safeIndex` (and `Math.min(index, queue.length - 1)` clamps the tail).
     } catch {
@@ -112,9 +124,11 @@ export function PuritySprintModal({
 
   const handleExtractNow = async () => {
     if (!current) return;
+    const targetId = current.id;
     setConfirmExtractPrompt(false);
     try {
-      const res = await extractPurity.mutateAsync(current.id);
+      const res = await extractPurity.mutateAsync(targetId);
+      if (activeCidRef.current !== targetId) return;
       const rev = (res.extraction.facts ?? []).find((f) => f.fact_type === "revenue_mix") ?? null;
       setExtracted(rev);
       if (res.candidate.est_purity_pct != null) setPct(String(res.candidate.est_purity_pct));
@@ -350,14 +364,8 @@ export function PuritySprintModal({
                   className="bs-btn"
                   disabled={queue.length <= 1}
                   onClick={handleSkip}
-                  onKeyDown={(e) => {
-                    if (e.key === "Tab" && !e.shiftKey) {
-                      e.preventDefault();
-                      handleSkip();
-                    }
-                  }}
                 >
-                  Skip (Tab)
+                  Skip
                 </button>
               </div>
             </form>

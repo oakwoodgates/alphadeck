@@ -161,7 +161,10 @@ export function useLogout() {
       const { error } = await api.POST("/auth/logout");
       if (error) throw error;
     },
-    onSettled: () => qc.clear(),
+    onSettled: async () => {
+      await qc.cancelQueries();
+      qc.clear();
+    },
   });
 }
 
@@ -283,6 +286,7 @@ export function useTokens() {
 export function useCreateToken() {
   const qc = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: async (name: string) => {
       const { data, error } = await api.POST("/account/tokens", { body: { name } });
       if (error) throw error;
@@ -463,7 +467,8 @@ function callQuery(thesisId: string, asof: string) {
     enabled: Boolean(thesisId) && Boolean(asof),
     staleTime: MONITOR_STALE_MS,
     retry: 1,
-    placeholderData: keepPreviousData,
+    placeholderData: (prev: CallCardResponse | undefined, prevQuery: { queryKey: readonly unknown[] } | undefined) =>
+      prevQuery?.queryKey[1] === thesisId ? prev : undefined,
     queryFn: async () => {
       const { data, error } = await api.GET("/theses/{thesis_id}/call", {
         params: { path: { thesis_id: thesisId }, query: { asof } },
@@ -592,7 +597,7 @@ export function useDisplaySignals(thesisId: string, asof: string) {
     // (dimmed) through an as-of scrub instead of emptying the table
     staleTime: MONITOR_STALE_MS,
     retry: 1,
-    placeholderData: keepPreviousData,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === thesisId ? prev : undefined),
     queryFn: async () => {
       const { data, error } = await api.GET("/theses/{thesis_id}/display-signals", {
         params: { path: { thesis_id: thesisId }, query: { asof } },
@@ -620,7 +625,7 @@ export function useThesisDataFlags(thesisId: string, asof: string) {
     enabled: Boolean(thesisId) && Boolean(asof),
     staleTime: MONITOR_STALE_MS,
     retry: 1,
-    placeholderData: keepPreviousData,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === thesisId ? prev : undefined),
     queryFn: async () => {
       const { data, error } = await api.GET("/theses/{thesis_id}/data-flags", {
         params: { path: { thesis_id: thesisId }, query: { asof } },
@@ -900,7 +905,7 @@ export function useWorkbenchScored(thesisId: string, asof: string) {
     // never hides the operator's own write.
     staleTime: MONITOR_STALE_MS,
     retry: 1,
-    placeholderData: keepPreviousData,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === thesisId ? prev : undefined),
     queryFn: async () => {
       const { data, error } = await api.GET("/workbench/theses/{thesis_id}/scored", {
         params: { path: { thesis_id: thesisId }, query: { asof } },
@@ -1288,10 +1293,11 @@ export function useThesisOnboarding(thesisId: string, enabled: boolean) {
     },
   });
   const qc = useQueryClient();
-  const done = q.data?.counts?.done ?? 0;
-  const seen = useRef<number | null>(null);
+  const done = q.data?.counts?.done;
+  const seen = useRef<{ thesisId: string; done: number } | null>(null);
   useEffect(() => {
-    if (seen.current !== null && done > seen.current) {
+    if (done === undefined) return;
+    if (seen.current?.thesisId === thesisId && done > seen.current.done) {
       for (const queryKey of [
         ["call", thesisId],
         ["display-signals", thesisId],
@@ -1301,7 +1307,7 @@ export function useThesisOnboarding(thesisId: string, enabled: boolean) {
       }
       invalidateDashboards(qc);
     }
-    seen.current = done;
+    seen.current = { thesisId, done };
   }, [done, thesisId, qc]);
   return q;
 }
@@ -1464,6 +1470,8 @@ export function usePutCatalysts(thesisId: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["thesis", thesisId] }); // the calendar re-reads
       qc.invalidateQueries({ queryKey: ["call", thesisId] }); // the catalyst surface rides the card
+      qc.invalidateQueries({ queryKey: ["build-studio", thesisId] });
+      qc.invalidateQueries({ queryKey: ["playbooks"] });
       invalidateDashboards(qc);
     },
   });
@@ -1644,7 +1652,7 @@ export function useRadarSendToInbox() {
       qc.invalidateQueries({ queryKey: ["fund-launches", v.thesis_id] });
       qc.invalidateQueries({ queryKey: ["radar-ipos"] });
       qc.invalidateQueries({ queryKey: ["build-studio", v.thesis_id] });
-      qc.invalidateQueries({ queryKey: ["inbox-counts"] });
+      qc.invalidateQueries({ queryKey: ["build-inbox-counts"] });
     },
   });
 }
@@ -1747,6 +1755,7 @@ export function usePutKillCriteria(thesisId: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["thesis", thesisId] });
       qc.invalidateQueries({ queryKey: ["call", thesisId] }); // the counter-case re-derives
+      qc.invalidateQueries({ queryKey: ["build-studio", thesisId] });
       invalidateDashboards(qc);
     },
   });
@@ -3229,6 +3238,7 @@ export function useBacktestSweep(
 ) {
   return useQuery({
     queryKey: ["backtest-sweep", sel?.pass_id ?? null, sel?.dial ?? null, sel?.metric_slice ?? null],
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data, error } = await api.GET("/backtest/sweep", {
         params: { query: sel ?? {} },

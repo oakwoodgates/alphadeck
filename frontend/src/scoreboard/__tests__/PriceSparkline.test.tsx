@@ -238,7 +238,8 @@ describe("PriceSparkline — the numbered-chip overlay", () => {
   });
 
   it("clamps a chip's x so the whole chip stays on-screen at the edge (R5)", () => {
-    lw.timeScale.timeToCoordinate.mockImplementation((t: string) => (t === "2026-06-03" ? 5000 : coord(t)));
+    // x = 315 is inside the 320px plot (visible) but within CHIP_HALF (11px) of the right edge → clamp to 309px
+    lw.timeScale.timeToCoordinate.mockImplementation((t: string) => (t === "2026-06-03" ? 315 : coord(t)));
     renderSpark({ insiderBuys: [buy("2026-06-03")] });
     const chip = screen.getByRole("button", { name: /A Buyer/ });
     // plot width falls back to 320 in jsdom → clamp to 320 − 11 = 309px (fully on-screen)

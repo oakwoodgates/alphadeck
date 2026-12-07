@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { BacktestRunSummaryOut } from "../api/hooks";
-import { type Arm, armLabel, defaultOpen, groupArms, groupLabel, groupRuns } from "./passes";
+import { type Arm, armLabel, defaultOpen, groupArms, groupLabel, groupRuns, STANDALONE } from "./passes";
 
 // The run picker — the registry, newest first, one row per completed run, GROUPED BY PASS and, within an
 // open pass, SUB-GROUPED BY POLICY ARM.
@@ -88,16 +88,20 @@ function ArmGroup({
 
 export function RunPicker({ runs, selected, onSelect }: Props) {
   const groups = groupRuns(runs);
-  // The pass holding the SELECTED run always opens, whatever the default would be: a shared link to a
-  // run inside a collapsed calibration pass must land on something visible.
-  const selectedPass = runs.find((r) => r.run_id === selected)?.pass_id ?? null;
+  // The pass holding the SELECTED run opens when selected changes (including standalone runs with
+  // null/empty pass_id), while remaining collapsible on click.
+  const selectedRun = runs.find((r) => r.run_id === selected);
+  const selectedPass = selectedRun ? selectedRun.pass_id || STANDALONE : null;
   const [open, setOpen] = useState<string | null>(() => selectedPass ?? defaultOpen(groups));
+  useEffect(() => {
+    if (selectedPass !== null) setOpen(selectedPass);
+  }, [selectedPass]);
   if (!runs.length) return null;
 
   return (
     <div className="bt-passes" role="group" aria-label="Runs">
       {groups.map((g) => {
-        const isOpen = g.passId === open || g.passId === selectedPass;
+        const isOpen = g.passId === open;
         return (
           <section key={g.passId} className={`bt-pass${g.calibration ? " cal" : ""}`}>
             <button

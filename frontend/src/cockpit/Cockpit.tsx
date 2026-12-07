@@ -470,11 +470,29 @@ export function Cockpit({
   // Reversible view-only basket filters (WB#1, WB#2, WB#3): off by default, cleared on thesis switch.
   const [filter, setFilter] = useState<BasketFilterState>(DEFAULT_BASKET_FILTER);
   const filterInputRef = useRef<HTMLInputElement>(null);
+  const [pendingScroll, setPendingScroll] = useState<{
+    selector: string;
+    block: ScrollLogicalPosition;
+    waitForRail?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     setFilter(DEFAULT_BASKET_FILTER);
     setClosedGroups(new Set());
+    setPendingScroll(null);
   }, [thesisId]);
+
+  useEffect(() => {
+    if (!pendingScroll) return;
+    if (pendingScroll.waitForRail && !railOpen) return;
+    const target = shellRef.current?.querySelector(pendingScroll.selector);
+    if (!target) return;
+    target.scrollIntoView?.({
+      behavior: "smooth",
+      block: pendingScroll.block,
+    });
+    setPendingScroll(null);
+  }, [pendingScroll, lensMode, closedGroups, railOpen]);
 
   const filterActive = isFilterActive(filter);
   const allRenderedRows = renderGroups.flatMap((g) => g.rows);
@@ -651,10 +669,7 @@ export function Cockpit({
       next.delete(key);
       return next;
     });
-    shellRef.current?.querySelector(`tr.grp[data-bucket="${key}"]`)?.scrollIntoView?.({
-      behavior: "smooth",
-      block: "start",
-    });
+    setPendingScroll({ selector: `tr.grp[data-bucket="${key}"]`, block: "start" });
   };
 
   const jumpToSection = (id: string) => {
@@ -818,6 +833,7 @@ export function Cockpit({
       {tab === "build" ? (
         <div className="cp-build-body">
           <BuildStudio
+            key={thesisId}
             thesisId={thesisId}
             asof={asof}
             onSelectThesis={(id, nextTab) => {
@@ -931,10 +947,7 @@ export function Cockpit({
                       title="Open the call rail to inspect active risk signals"
                       onClick={() => {
                         if (!railOpen) onRailChange(true);
-                        shellRef.current?.querySelector("#cp-rail")?.scrollIntoView?.({
-                          behavior: "smooth",
-                          block: "nearest",
-                        });
+                        setPendingScroll({ selector: "#cp-rail", block: "nearest", waitForRail: true });
                       }}
                     >
                       ▲ <b>{riskCount}</b> {riskCount === 1 ? "risk signal" : "risk signals"}
@@ -1647,7 +1660,7 @@ export function Cockpit({
                     </div>
                   );
                 })}
-                <CatalystEditor thesisId={thesisId} catalysts={catalysts} />
+                <CatalystEditor key={thesisId} thesisId={thesisId} catalysts={catalysts} />
               </section>
 
               <section id="cp-kills" className="sect vt-kills">
@@ -1657,7 +1670,7 @@ export function Cockpit({
                     {k.text}
                   </div>
                 ))}
-                <KillCriteriaEditor thesisId={thesisId} kills={killCriteria} />
+                <KillCriteriaEditor key={thesisId} thesisId={thesisId} kills={killCriteria} />
               </section>
             </>
           )}

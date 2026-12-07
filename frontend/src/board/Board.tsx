@@ -427,7 +427,10 @@ function BoardInner({
                       title="archive — off the board and out of the nightly cron; restorable below, nothing deleted"
                       aria-label={`archive ${thesis.name}`}
                       disabled={setArchived.isPending}
-                      onClick={() => setArchived.mutate({ thesisId: thesis.id, archived: true })}
+                      onClick={() => {
+                        setMetaIndex.reset?.();
+                        setArchived.mutate({ thesisId: thesis.id, archived: true });
+                      }}
                     >
                       ✕
                     </button>
@@ -449,9 +452,10 @@ function BoardInner({
                           : `mark ${thesis.name} as a meta index card`
                       }
                       disabled={setMetaIndex.isPending}
-                      onClick={() =>
-                        setMetaIndex.mutate({ thesisId: thesis.id, metaIndex: !thesis.meta_index })
-                      }
+                      onClick={() => {
+                        setArchived.reset?.();
+                        setMetaIndex.mutate({ thesisId: thesis.id, metaIndex: !thesis.meta_index });
+                      }}
                     >
                       meta
                     </button>
@@ -489,11 +493,10 @@ function BoardInner({
         </div>
       )}
 
-      {/* an archive or a restore the server refused (a restore past the workspace's caps answers 409 with a
-          sentence naming the count and the limit, V2 W7c): shown as worded, on its own line; nothing changed */}
-      {setArchived.error != null && (
+      {/* an archive, restore, or meta-index update the server refused: shown as worded, on its own line; nothing changed */}
+      {(setArchived.error != null || setMetaIndex.error != null) && (
         <div className="note err" role="alert">
-          {apiErrorText(setArchived.error) ?? "The card was not changed. Try again."}
+          {apiErrorText(setArchived.error ?? setMetaIndex.error) ?? "The card was not changed. Try again."}
         </div>
       )}
 

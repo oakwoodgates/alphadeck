@@ -231,7 +231,7 @@ function SpacTape({ allowedThesisIds }: { allowedThesisIds: Set<string> | null }
             fed nightly by the cron (backfill: <code>python -m pipeline.spac_radar --days 30</code>)
           </div>
         )}
-        {q.data && matchedCount > 0 && (
+        {q.data && (matchedCount > 0 || signalOnly) && (
           <div className="fl-toggles">
             <label>
               <input

@@ -95,6 +95,7 @@ export function EpisodeRow({
       // idiom as the Cockpit's basket rows: Enter/Space do what the click does, and preventDefault
       // stops Space from paging the ledger out from under the drawer it just opened.
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onOpenScorecard?.(ep);

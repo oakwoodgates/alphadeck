@@ -48,7 +48,7 @@ export function downloadJson(filename: string, data: unknown): void {
   anchor.href = url;
   anchor.download = filename;
   anchor.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Order rows alphabetically by ticker for a STABLE, diff-friendly export (the operator diffs successive
@@ -166,7 +166,7 @@ export function downloadText(filename: string, text: string): void {
   anchor.href = url;
   anchor.download = filename;
   anchor.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Download the thesis basket as a TradingView-importable watchlist (.txt) — the thesis name is the section. */

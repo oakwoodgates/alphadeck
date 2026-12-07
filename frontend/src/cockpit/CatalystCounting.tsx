@@ -50,10 +50,26 @@ function CountingForm({
   const [clientError, setClientError] = useState<string | null>(null);
 
   // the card's names: voting ones are pickable; a name in a silent link has no vote (shown, disabled, with the note).
-  const roster = members.filter((m) => m.ticker);
+  // Deduplicate by security_id (preferring a voting segment over a silent link when a security sits in both).
+  const voting = (m: BasketMember) => Boolean(m.security_id) && !isSilentLink(m.segment);
+  const roster: BasketMember[] = [];
+  const indexBySid = new Map<string, number>();
+  for (const m of members) {
+    if (!m.ticker) continue;
+    if (!m.security_id) {
+      roster.push(m);
+      continue;
+    }
+    const existingIdx = indexBySid.get(m.security_id);
+    if (existingIdx === undefined) {
+      indexBySid.set(m.security_id, roster.length);
+      roster.push(m);
+    } else if (voting(m) && !voting(roster[existingIdx])) {
+      roster[existingIdx] = m;
+    }
+  }
   const known = new Set(roster.map((m) => m.security_id));
   const extra = (counting?.members ?? []).filter((m) => !known.has(m.security_id)); // a stored name no longer on the card
-  const voting = (m: BasketMember) => Boolean(m.security_id) && !isSilentLink(m.segment);
 
   const toggle = (sid: string) => {
     const next = picked.includes(sid) ? picked.filter((x) => x !== sid) : [...picked, sid];
@@ -93,8 +109,8 @@ function CountingForm({
         <legend>Names</legend>
         <div className="cc-hint">Leave empty to count it for the whole card (the theme conviction).</div>
         <div className="cc-names">
-          {roster.map((m) => (
-            <span className="cc-name" key={`${m.ticker}-${m.security_id}`}>
+          {roster.map((m, idx) => (
+            <span className="cc-name" key={m.security_id ?? `${m.ticker}-${idx}`}>
               <label>
                 <input
                   type="checkbox"

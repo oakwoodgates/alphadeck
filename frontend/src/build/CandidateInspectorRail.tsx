@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   useExtractCandidatePurity,
@@ -104,6 +104,8 @@ export function CandidateInspectorRail({
   const ratifyPurity = useRatifyBuildPurity(thesisId);
 
   const cid = candidate?.id ?? null;
+  const activeCidRef = useRef<string | null>(cid);
+  activeCidRef.current = cid;
 
   useEffect(() => {
     if (!candidate) return;
@@ -191,9 +193,11 @@ export function CandidateInspectorRail({
   };
 
   const handleExtractPurity = async () => {
+    const targetId = candidate.id;
     setPurityConfirmedMsg(null);
     try {
-      const res = await extractPurity.mutateAsync(candidate.id);
+      const res = await extractPurity.mutateAsync(targetId);
+      if (activeCidRef.current !== targetId) return;
       const rev = (res.extraction.facts ?? []).find((f) => f.fact_type === "revenue_mix") ?? null;
       setExtractedFact(rev);
       setExtractEmptyReason(res.extraction.empty_reason ?? null);
@@ -220,6 +224,7 @@ export function CandidateInspectorRail({
 
   const confirmPurity = async (opts?: { useEstimate?: boolean }) => {
     if (!candidate.security_id) return;
+    const targetId = candidate.id;
     const pctNum = opts?.useEstimate && candidate.est_purity_pct != null
       ? candidate.est_purity_pct
       : Number(purityPct);
@@ -253,6 +258,7 @@ export function CandidateInspectorRail({
         note: purityNote.trim() || null,
         estimate: candidate.est_purity_pct ?? extractedFact?.value ?? undefined,
       });
+      if (activeCidRef.current !== targetId) return;
       setPurityConfirmedMsg(`Confirmed ${pctNum}% (${segLabel})`);
     } catch {
       // Mutation error is surfaced via ratifyPurity.error in the rail.

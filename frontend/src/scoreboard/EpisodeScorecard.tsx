@@ -3,7 +3,7 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import type { DisplaySignal, PriceBar, ScoreboardEpisodeOut } from "../api/hooks";
 import { useEpisodePriceWindow, useMemberPanel } from "../api/hooks";
 import { DataFlagsSection, FlagWrap } from "../cockpit/DataFlagMark";
-import { cellFlag, insiderHistoryCutoff, stoppedFeedReason } from "../cockpit/dataFlags";
+import { cellFlag, derivedCellFlag, insiderHistoryCutoff, stoppedFeedReason } from "../cockpit/dataFlags";
 import {
   AdvCell,
   DisplayHeadlineRow,
@@ -340,7 +340,7 @@ export function EpisodeScorecard({
                 <div className="cd-tcell">
                   <span className="k">Last</span>
                   <span className="v">
-                    <FlagWrap flag={cellFlag(memberFlags, "last")}>
+                    <FlagWrap flag={derivedCellFlag(memberFlags, "last")}>
                       <LastCell sig={smaSig} stopped={stopped} />
                     </FlagWrap>
                   </span>
@@ -369,7 +369,7 @@ export function EpisodeScorecard({
                 <div className="cd-tcell">
                   <span className="k">Off 52w</span>
                   <span className="v">
-                    <FlagWrap flag={cellFlag(memberFlags, "range_52w")}>
+                    <FlagWrap flag={derivedCellFlag(memberFlags, "off52w")}>
                       <Off52wCell sig={rangeSig} />
                     </FlagWrap>
                   </span>
@@ -379,7 +379,7 @@ export function EpisodeScorecard({
                 <div className="cd-tcell">
                   <span className="k">RVOL 8d</span>
                   <span className="v">
-                    <FlagWrap flag={cellFlag(memberFlags, "rvol")}>
+                    <FlagWrap flag={cellFlag(memberFlags, "rvol8")}>
                       <RvolCell sig={rvolSig} />
                     </FlagWrap>
                   </span>
@@ -389,7 +389,7 @@ export function EpisodeScorecard({
                 <div className="cd-tcell">
                   <span className="k">ADV 20d</span>
                   <span className="v">
-                    <FlagWrap flag={cellFlag(memberFlags, "adv_20d")}>
+                    <FlagWrap flag={derivedCellFlag(memberFlags, "adv")}>
                       <AdvCell sig={volSig} />
                     </FlagWrap>
                   </span>
@@ -552,7 +552,7 @@ export function EpisodeScorecard({
                     <div className="cell" key={cell.label}>
                       <div className="k">{cell.label}</div>
                       <div className="v">
-                        {cell.label === "Mkt cap" ? (
+                        {cell.label === "market cap" ? (
                           <FlagWrap flag={cellFlag(memberFlags, "mktcap")}>{cell.value}</FlagWrap>
                         ) : (
                           cell.value

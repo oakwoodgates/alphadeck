@@ -74,6 +74,12 @@ type Props = {
 
 // Beyond this many editions the segmented control would crowd the header — a plain list picker takes over.
 const SEGMENTED_MAX = 5;
+const TIMING_ONLY_SORT_COLS: ReadonlySet<LedgerSortColId> = new Set([
+  "peak_high",
+  "worst",
+  "worst_low",
+  "past_peak",
+]);
 
 function ScoreboardTickerLookupAction({ ticker, onClose }: { ticker: string; onClose: () => void }) {
   const navigate = useNavigate();
@@ -210,8 +216,16 @@ function SpanRow({
           <tr
             key={s.take_id}
             className="sb-row sb-span"
+            tabIndex={0}
             // a thesis-level span has no name — the click opens the bare Cockpit
             onClick={() => onSelect(t.thesis_id, s.ticker ?? s.security_id ?? undefined)}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onSelect(t.thesis_id, s.ticker ?? s.security_id ?? undefined);
+              }
+            }}
           >
             <td className="tk">{s.ticker ?? (s.thesis_level ? "◇" : "—")}</td>
             <td className="sb-armed">{fmtDate(s.take_date)}</td>
@@ -359,6 +373,12 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
   // move and no row is ever filtered out (see `sortLedger.ts`).
   const [sort, setSort] = useState<LedgerSort | null>(null);
   const onSort = (col: LedgerSortColId) => setSort((cur) => nextLedgerSort(cur, col));
+  const onViewChange = (next: LedgerView) => {
+    setView(next);
+    if (next === "summary") {
+      setSort((cur) => (cur && TIMING_ONLY_SORT_COLS.has(cur.col) ? null : cur));
+    }
+  };
   // the status filter chips — the ledger's first true hide-from-view control, so it starts EMPTY
   // (never the default) and `Clear` is one click back to the whole record. Local state like `view`
   // and `sort` above: no URL param this slice, and no browser storage (repo convention). See
@@ -518,7 +538,7 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
               type="button"
               className={view === "summary" ? "on" : ""}
               aria-pressed={view === "summary"}
-              onClick={() => setView("summary")}
+              onClick={() => onViewChange("summary")}
             >
               Summary
             </button>
@@ -526,7 +546,7 @@ export function Scoreboard({ header, asof, onSelect, edition = null, onEditionCh
               type="button"
               className={view === "timing" ? "on" : ""}
               aria-pressed={view === "timing"}
-              onClick={() => setView("timing")}
+              onClick={() => onViewChange("timing")}
             >
               Timing
             </button>

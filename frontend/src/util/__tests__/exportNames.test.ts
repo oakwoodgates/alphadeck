@@ -73,17 +73,24 @@ describe("exportNames", () => {
       vi.restoreAllMocks();
     });
 
-    it("stringifies data, triggers a download, and revokes the blob URL", () => {
-      const rows = [{ ticker: "URA", name: "Global X Uranium ETF" }];
-      const stringifySpy = vi.spyOn(JSON, "stringify");
-      downloadJson("uranium-board-2026-06-08.json", rows);
+    it("stringifies data, triggers a download, and revokes the blob URL after a short delay", () => {
+      vi.useFakeTimers();
+      try {
+        const rows = [{ ticker: "TST1", name: "Test Co" }];
+        const stringifySpy = vi.spyOn(JSON, "stringify");
+        downloadJson("example-board-2026-06-08.json", rows);
 
-      expect(stringifySpy).toHaveBeenCalledWith(rows, null, 2);
-      expect(createObjectURL).toHaveBeenCalledOnce();
-      expect(click).toHaveBeenCalledOnce();
-      expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock");
-      expect(capturedAnchor?.download).toBe("uranium-board-2026-06-08.json");
-      expect(capturedAnchor?.href).toBe("blob:mock");
+        expect(stringifySpy).toHaveBeenCalledWith(rows, null, 2);
+        expect(createObjectURL).toHaveBeenCalledOnce();
+        expect(click).toHaveBeenCalledOnce();
+        expect(revokeObjectURL).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1000);
+        expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock");
+        expect(capturedAnchor?.download).toBe("example-board-2026-06-08.json");
+        expect(capturedAnchor?.href).toBe("blob:mock");
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
