@@ -680,11 +680,11 @@ describe("CompanyFacts: the actions and their way back", () => {
     const user = userEvent.setup();
     await user.click(within(sharesBlock()).getByRole("button", { name: "Fix…" }));
     const b = sharesBlock();
-    expect(within(b).getByLabelText("Share count")).toHaveValue(12345678);
+    expect(within(b).getByLabelText("Share count")).toHaveValue("12345678");
     expect(within(b).getByLabelText("Filing URL")).toHaveValue(FILING);
     expect(within(b).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-09-30");
     expect(within(b).getByLabelText("ADS ratio status")).toHaveValue("known");
-    expect(within(b).getByLabelText("ADS ratio")).toHaveValue(2);
+    expect(within(b).getByLabelText("ADS ratio")).toHaveValue("2");
     fireEvent.change(within(b).getByLabelText("Share count"), { target: { value: "12400000" } });
     await user.type(within(b).getByLabelText("Note (optional)"), "from the cover");
     await user.click(within(b).getByRole("button", { name: "Save fix" }));
@@ -730,7 +730,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     const user = userEvent.setup();
     const b = sharesBlock();
     await user.click(within(b).getByRole("button", { name: "Fix…" }));
-    expect(within(b).getByLabelText("Share count")).toHaveValue(52113000);
+    expect(within(b).getByLabelText("Share count")).toHaveValue("52113000");
     expect(within(b).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-06-30");
     await user.click(within(b).getByRole("button", { name: "Save fix" }));
     const body = mutate(h.correct).mock.calls[0][0].body;
@@ -817,7 +817,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     await user.click(within(cashBlock()).getByRole("button", { name: "Fix…" }));
     const b = cashBlock();
     expect(within(b).getByLabelText("Currency (ISO code)")).toHaveValue("JPY");
-    expect(within(b).getByLabelText(/^Of which short-term investments/)).toHaveValue(2000000);
+    expect(within(b).getByLabelText(/^Of which short-term investments/)).toHaveValue("2000000");
     expect(within(b).getByLabelText(/^Cash/)).toBeInTheDocument();
     expect(b).toHaveTextContent("Cash (¥)");
     await user.click(within(b).getByRole("button", { name: "Save fix" }));
@@ -898,7 +898,7 @@ describe("CompanyFacts: the actions and their way back", () => {
     const note = within(sharesBlock()).getByTestId("cf-undone-note");
     expect(note).toHaveTextContent(`Fixed by ${STEWARD} on 2026-11-14 was undone`);
     await user.click(within(note).getByRole("button", { name: "Fix again" }));
-    expect(within(sharesBlock()).getByLabelText("Share count")).toHaveValue(7777777);
+    expect(within(sharesBlock()).getByLabelText("Share count")).toHaveValue("7777777");
     expect(within(sharesBlock()).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-09-01");
     await user.click(within(sharesBlock()).getByRole("button", { name: /History/ }));
     // the set-aside version is on the Versions list, gray and marked undone
@@ -946,13 +946,13 @@ describe("CompanyFacts: the actions and their way back", () => {
 
     // Open Fix… from the waiting candidate
     await user.click(within(b).getByRole("button", { name: "Fix…" }));
-    expect(within(b).getByLabelText("Share count")).toHaveValue(12345678);
+    expect(within(b).getByLabelText("Share count")).toHaveValue("12345678");
     expect(within(b).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-09-30");
     expect(within(b).getByLabelText("Filing URL")).toHaveValue(FILING);
 
     // While the form is already open, click Fix again on the undone Fix decision
     await user.click(within(within(b).getByTestId("cf-undone-note")).getByRole("button", { name: "Fix again" }));
-    expect(within(b).getByLabelText("Share count")).toHaveValue(7777777);
+    expect(within(b).getByLabelText("Share count")).toHaveValue("7777777");
     expect(within(b).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-09-01");
     expect(within(b).getByLabelText("Filing URL")).toHaveValue(otherFiling);
 
@@ -970,7 +970,7 @@ describe("CompanyFacts: the actions and their way back", () => {
 
     // Clicking Fix… on the waiting candidate while the form is still open restores the candidate's values & candidate_id
     await user.click(within(b).getByRole("button", { name: "Fix…" }));
-    expect(within(b).getByLabelText("Share count")).toHaveValue(12345678);
+    expect(within(b).getByLabelText("Share count")).toHaveValue("12345678");
     expect(within(b).getByLabelText("As of (the date the filing states)")).toHaveValue("2026-09-30");
     await user.click(within(b).getByRole("button", { name: "Save fix" }));
     expect(mutate(h.correct)).toHaveBeenLastCalledWith({

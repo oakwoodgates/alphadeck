@@ -133,8 +133,14 @@ export function initFromValue(v: {
 /** An ISO currency code: three capital letters (the server's rule, `domain/text_types.CURRENCY_CODE_PATTERN`). */
 export const CURRENCY_CODE = /^[A-Z]{3}$/;
 
-/** A typed number that is really one: blank is not zero. */
-const isNum = (s: string) => s.trim() !== "" && Number.isFinite(Number(s));
+/** A plain decimal number, as a number input would hold it: digits, at most one point with a digit after it, an
+ * optional leading minus. No exponent ("1e3"), hex ("0x10"), plus sign, thousands separator or stray letter. */
+const PLAIN_NUMBER = /^-?(\d+(\.\d+)?|\.\d+)$/;
+
+/** A typed number that is really one: blank is not zero, and space around it is ignored. The number fields are plain
+ * text inputs (a number input's stepper, wheel and arrow keys can nudge a typed share count by one), so this is the
+ * only check on what was typed. A pasted "410,568,229" is refused, never read with its commas dropped. */
+const isNum = (s: string) => PLAIN_NUMBER.test(s.trim());
 
 /** The request body for the value type, or null while the form is not ready to send. */
 export function correctBody(factType: PlatformFactType, f: CorrectInit): PlatformCorrectIn | null {
@@ -214,7 +220,7 @@ export function CorrectForm({
         <>
           <label className="cf-field">
             Share count
-            <input type="number" step="any" value={f.shares} onChange={(e) => set("shares", e.target.value)} />
+            <input type="text" inputMode="decimal" value={f.shares} onChange={(e) => set("shares", e.target.value)} />
           </label>
           <label className="cf-field">
             ADS ratio status
@@ -229,9 +235,8 @@ export function CorrectForm({
             <label className="cf-field">
               ADS ratio
               <input
-                type="number"
-                step="any"
-                min={0}
+                type="text"
+                inputMode="decimal"
                 placeholder="ordinary shares per ADS; 0.1 = one-tenth of a share"
                 value={f.adsRatio}
                 onChange={(e) => set("adsRatio", e.target.value)}
@@ -261,11 +266,11 @@ export function CorrectForm({
         <>
           <label className="cf-field">
             Cash ({sym})
-            <input type="number" step="any" value={f.cash} onChange={(e) => set("cash", e.target.value)} />
+            <input type="text" inputMode="decimal" value={f.cash} onChange={(e) => set("cash", e.target.value)} />
           </label>
           <label className="cf-field">
             Quarterly burn ({sym})
-            <input type="number" step="any" value={f.burn} onChange={(e) => set("burn", e.target.value)} />
+            <input type="text" inputMode="decimal" value={f.burn} onChange={(e) => set("burn", e.target.value)} />
           </label>
           <label className="cf-field">
             Currency (ISO code)
@@ -280,9 +285,8 @@ export function CorrectForm({
           <label className="cf-field">
             Of which short-term investments ({sym})
             <input
-              type="number"
-              step="any"
-              min={0}
+              type="text"
+              inputMode="decimal"
               placeholder="blank = no split"
               value={f.investments ?? ""}
               onChange={(e) => set("investments", e.target.value)}
