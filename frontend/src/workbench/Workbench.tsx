@@ -147,7 +147,7 @@ export function Workbench({ header, asof }: Props) {
   // saved Basket (that click's delete is the ONLY discard — the gate itself never destroys the prune).
   // Reset per thesis in switchThesis, like `dismissedIncompatible` (the sibling choice it mirrors).
   const [staleSessionChoice, setStaleSessionChoice] = useState<"" | "resume" | "fresh">("");
-  const scored = scoredQ.data;
+  const scored = scoredQ.data?.thesis_id === thesisId ? scoredQ.data : undefined;
   const segments = scored?.segments ?? [];
   const members = scored?.members ?? [];
   // TRIAGE: the scored members keyed by security_id — passed to the editor for the "fundamentals loaded" badge
@@ -162,6 +162,18 @@ export function Workbench({ header, asof }: Props) {
   // link editor's ETFs count reads `placedCount`, which counts the funds too.)
   const sleeveMembers = members.filter((m) => m.instrument_kind === "etf");
   const chainMembers = members.filter((m) => m.instrument_kind !== "etf");
+  // Multi-membership names appear once per link in `members`/`chainMembers`; deduplicate by security_id
+  // for basket-wide counts, fundamentals coverage, and shortlist export.
+  const dedupeBySecurityId = <T extends { security_id: string }>(list: T[]): T[] => {
+    const seen = new Set<string>();
+    return list.filter((m) => {
+      if (seen.has(m.security_id)) return false;
+      seen.add(m.security_id);
+      return true;
+    });
+  };
+  const distinctMembers = dedupeBySecurityId(members);
+  const distinctChainMembers = dedupeBySecurityId(chainMembers);
   // The seeded basket is FLAT until authored — when it has segments, names group under the selected
   // link; until then they render as one flat scored list so the meters always show.
   //
@@ -284,6 +296,10 @@ export function Workbench({ header, asof }: Props) {
     setEditing(false);
     setEditLinks(false); // the link-editor reveal is per thesis / per scored session
     setNewLink("");
+    setRefusedName(null);
+    setFormMode("");
+    setFormName("");
+    setFormNarrative("");
     setChainSaved(false);
     setDismissedIncompatible(false); // the incompatible-session choice is per thesis
     setCleared(false); // the cleared state is per thesis / per edit session
@@ -291,12 +307,15 @@ export function Workbench({ header, asof }: Props) {
     setStaleSessionChoice(""); // the stale-session choice is per thesis
     setIngestKick(null); // the ingest note refers to the previous thesis's save
     setOnboardingKick(null); // ...and so does the onboarding note (X1)
+    deleteSession.reset?.();
     promote.reset();
   };
 
   const startCreate = () => {
     setFormMode("create");
     setEditing(false);
+    setCleared(false);
+    setRescoping(false);
     setChainSaved(false);
     setFormName("");
     setFormNarrative("");
@@ -307,6 +326,8 @@ export function Workbench({ header, asof }: Props) {
     if (!thesis) return;
     setFormMode("edit");
     setEditing(false);
+    setCleared(false);
+    setRescoping(false);
     setChainSaved(false);
     setFormName(thesis.name);
     setFormNarrative(thesis.narrative);
@@ -443,6 +464,7 @@ export function Workbench({ header, asof }: Props) {
   // an operator placement, never a verdict. Reversible (WB#1): each checkbox is the other's inverse.
   const promoteChain = (next: { basket: BasketMember[]; segments: Segment[] }) => {
     if (!thesis) return;
+    if (next.basket === thesis.basket && next.segments === thesis.segments) return;
     const clean = sanitizeBasketForPromote(next.basket, next.segments);
     promote.mutate({
       id: thesis.id,
@@ -492,6 +514,23 @@ export function Workbench({ header, asof }: Props) {
   const removeLinkOnScore = (label: string) => {
     if (!thesis) return;
     promoteChain(removeLink(thesis.basket, thesis.segments, label));
+  };
+  const commitRenameLink = (input: HTMLInputElement, oldLabel: string) => {
+    if (promote.isPending) return;
+    const v = input.value.trim();
+    const reserved = reservedLinkName(v);
+    if (reserved) {
+      setRefusedName(reserved); // refused — say why, then revert
+      input.value = oldLabel;
+    } else if (
+      !v ||
+      v === oldLabel ||
+      (thesis?.segments ?? segments).some((x) => x.label === v)
+    ) {
+      input.value = oldLabel; // revert a blank / unchanged / duplicate edit
+    } else {
+      renameLinkOnScore(oldLabel, v);
+    }
   };
   // the `+ add link` commit (works flat — the bootstrap): append + clear the input. `addLink` rejects a
   // blank/dup, so a stray submit is a harmless no-op.
@@ -571,6 +610,9 @@ export function Workbench({ header, asof }: Props) {
         setEditing(false);
         setCleared(false); // the cleared state is one-shot — re-entry shows the real saved state
         setRescoping(false); // the re-scope one-shot too — re-entry never re-fires the draft
+        setStaleSessionChoice("");
+        setDismissedIncompatible(false);
+        deleteSession.reset?.();
         setChainSaved(saved); // a saved exit surfaces the re-entry note; a discard clears it
         // PR-4: a Save that ADDED members kicked their data fetch — the editor's mutation instance
         // unmounts with it, so the job ref rides up here for the scored view's IngestNote to poll.
@@ -627,9 +669,11 @@ export function Workbench({ header, asof }: Props) {
           <button
             type="button"
             className="wb-mini ghost"
+            disabled={deleteSession.isPending}
             onClick={() => {
-              deleteSession.mutate();
-              setDismissedIncompatible(true);
+              deleteSession.mutate(undefined, {
+                onSuccess: () => setDismissedIncompatible(true),
+              });
             }}
           >
             Discard saved session
@@ -662,9 +706,11 @@ export function Workbench({ header, asof }: Props) {
           <button
             type="button"
             className="wb-mini ghost"
+            disabled={deleteSession.isPending}
             onClick={() => {
-              deleteSession.mutate();
-              setStaleSessionChoice("fresh");
+              deleteSession.mutate(undefined, {
+                onSuccess: () => setStaleSessionChoice("fresh"),
+              });
             }}
           >
             Start from the saved Basket
@@ -783,6 +829,11 @@ export function Workbench({ header, asof }: Props) {
         ) : editing && thesis ? (
           <>
             <main className="wb-main">
+              {deleteSession.isError && (
+                <ErrorToast>
+                  Couldn't discard saved session — {errText(deleteSession.error)}.
+                </ErrorToast>
+              )}
               {renderEditor(thesis)}
             </main>
             <aside className="wb-rail">
@@ -869,19 +920,14 @@ export function Workbench({ header, asof }: Props) {
                             onKeyDown={(e) => {
                               if (e.key === "Enter") {
                                 e.preventDefault();
-                                const v = (e.target as HTMLInputElement).value.trim();
-                                if (reservedLinkName(v)) setRefusedName(reservedLinkName(v));
-                                else if (v && v !== s.label) renameLinkOnScore(s.label, v);
+                                if (document.activeElement === e.currentTarget) {
+                                  e.currentTarget.blur();
+                                } else {
+                                  commitRenameLink(e.currentTarget, s.label);
+                                }
                               }
                             }}
-                            onBlur={(e) => {
-                              const v = e.target.value.trim();
-                              if (reservedLinkName(v)) {
-                                setRefusedName(reservedLinkName(v)); // refused — say why, then revert
-                                e.target.value = s.label;
-                              } else if (v && v !== s.label) renameLinkOnScore(s.label, v);
-                              else e.target.value = s.label; // revert a blank / unchanged edit
-                            }}
+                            onBlur={(e) => commitRenameLink(e.currentTarget, s.label)}
                           />
                           <button
                             type="button"
@@ -1026,6 +1072,9 @@ export function Workbench({ header, asof }: Props) {
                     onClick={() => {
                       setChainSaved(false);
                       setEditLinks(false); // leave the link editor when opening the basket builder
+                      setStaleSessionChoice("");
+                      setDismissedIncompatible(false);
+                      deleteSession.reset?.();
                       setEditing(true);
                     }}
                     disabled={!thesis}
@@ -1065,26 +1114,26 @@ export function Workbench({ header, asof }: Props) {
                           basket (not the segment view) — the same memberHasFundamentals rule everywhere.
                           Over `chainMembers` (the scored equities): a `fund` sleeve carries no fundamentals
                           by nature, so counting it would peg the meter below 100% forever. */}
-                      {" · "}data confirmed on {chainMembers.filter(memberHasFundamentals).length} of{" "}
-                      {chainMembers.length} basket-wide
+                      {" · "}data confirmed on {distinctChainMembers.filter(memberHasFundamentals).length} of{" "}
+                      {distinctChainMembers.length} basket-wide
                     </em>
                     <button
                       type="button"
                       className="wb-mini ghost"
-                      disabled={members.length === 0}
-                      aria-label={`export ${members.length} shortlist names`}
+                      disabled={distinctMembers.length === 0}
+                      aria-label={`export ${distinctMembers.length} shortlist names`}
                       onClick={() =>
                         exportKeptNames({
                           thesisName: activeName,
                           stage: "shortlist",
                           asof,
-                          rows: members.map((m) =>
+                          rows: distinctMembers.map((m) =>
                             toExportedName({ ticker: m.ticker, name: m.name }),
                           ),
                         })
                       }
                     >
-                      Export ({members.length})
+                      Export ({distinctMembers.length})
                     </button>
                   </div>
                   {shownMembers.map((m) => (
@@ -1138,7 +1187,7 @@ export function Workbench({ header, asof }: Props) {
                 <div className="sect-h">
                   Basket{" "}
                   <em>
-                    — {members.length} {members.length === 1 ? "name" : "names"}
+                    — {distinctMembers.length} {distinctMembers.length === 1 ? "name" : "names"}
                     {linkCount > 0 ? ` across ${linkCount} ${linkCount === 1 ? "link" : "links"}` : ""}
                   </em>
                 </div>
@@ -1148,7 +1197,7 @@ export function Workbench({ header, asof }: Props) {
                       const auth = authoredByFor(m.security_id);
                       const mm = idMismatches.find((x) => x.securityId === m.security_id);
                       return (
-                        <span className="bchip" key={m.security_id}>
+                        <span className="bchip" key={`${m.security_id}:${m.segment ?? ""}`}>
                           <b>{m.ticker ?? "◇"}</b>
                           {/* the identity-mismatch flag (the misbind class): the stored member LABEL
                               disagrees with the BOUND master row this id points at. Rare by design —

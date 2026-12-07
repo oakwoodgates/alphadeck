@@ -36,6 +36,8 @@ export interface HookRuntime {
 // chip simply abstains (graceful-degrade; no SCHEMA_VERSION bump needed for an additive optional field).
 type Identity = {
   sector?: string | null;
+  businessType?: string | null;
+  royalty?: boolean | null;
   exchange?: string | null;
   category?: string | null;
   origin?: string | null;

@@ -61,21 +61,21 @@ export function FactsPanel({
             ALPHADECK_USER_AGENT.)
           </div>
         ))}
-      {facts.map((f) => (
-        // Key by securityId TOO (not fact_type alone): RatifyRow seeds its editable inputs from `candidate`
-        // via useState (once, on mount). The rail stays mounted when the operator clicks name→name (only
-        // `securityId` changes), so a fact_type-only key made React REUSE the row and keep the PRIOR name's
-        // values. The composite key remounts the row per member, re-seeding from the new candidate.
-        // On-file state is IN the key too: when a confirm lands and the scored read refreshes, the row
-        // remounts into the on-file state showing the just-ratified value — the save visibly took.
-        <RatifyRow
-          key={`${securityId}:${f.fact_type}:${onFile?.[f.fact_type] ? "onfile" : "new"}`}
-          candidate={f}
-          securityId={securityId}
-          onFile={onFile?.[f.fact_type]}
-          estimateAttempted={thesisId != null}
-        />
-      ))}
+      {facts.map((f) => {
+        const filed = onFile?.[f.fact_type];
+        // Key by securityId + thesisId + fact_type + on-file values: RatifyRow seeds its editable inputs
+        // from `candidate` / `onFile` via useState (once, on mount). Composite key remounts across member,
+        // thesis, and asof/re-ratification changes so stale values never carry over.
+        return (
+          <RatifyRow
+            key={`${securityId}:${thesisId ?? ""}:${f.fact_type}:${filed ? `onfile:${filed.mix_pct ?? ""}:${filed.segment_label ?? ""}` : "new"}`}
+            candidate={f}
+            securityId={securityId}
+            onFile={filed}
+            estimateAttempted={thesisId != null}
+          />
+        );
+      })}
       {/* honest-loudness: an extract that came back EMPTY isn't a silent blank rail. "Nothing on EDGAR" is true
           absence: no filing to read a purity from. */}
       {settled && facts.length === 0 && extract.data?.empty_reason === "no-annual-filing" && (

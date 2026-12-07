@@ -886,16 +886,30 @@ export function ChainEditor({
   const [fTerm, setFTerm] = useState("");
   const [fOffUniv, setFOffUniv] = useState(false);
   const [compact, setCompact] = useState(false);
+  // The term-filter dropdown universe — every discovery term that surfaced ≥1 PLACED name, tier-grouped
+  // (SEED / BROAD) off the working term set. Read from the persisted `surfaced_terms` on the whole placed
+  // basket (not the ephemeral draft-run matches), so it's the same whenever the thesis is opened. The
+  // control renders ONLY when this can discriminate (a fully off-universe basket → no terms → no control, #3).
+  const termOptions = termUniverse(d.draft.basket, termSet);
+  const termFilterActive = hasTermUniverse(termOptions);
+  // Derive effective segment/term filters so a renamed/removed link or vanishing term never traps the view.
+  const effSeg =
+    fSeg === "__unplaced__" || (fSeg !== "" && segLabels.includes(fSeg)) ? fSeg : "";
+  const validTerms = new Set([
+    ...termOptions.signal.map((o) => o.value),
+    ...termOptions.broad.map((o) => o.value),
+  ]);
+  const effTerm = fTerm !== "" && validTerms.has(fTerm) ? fTerm : "";
   const filtersActive =
     sortBy !== "draft" ||
-    !!fSeg ||
+    !!effSeg ||
     !!fFund ||
     !!fSign ||
     !!fInc ||
     !!fCountry ||
     !!fExch ||
     !!fSpac ||
-    !!fTerm ||
+    !!effTerm ||
     fOffUniv;
   const clearFilters = () => {
     setSortBy("draft");
@@ -909,12 +923,6 @@ export function ChainEditor({
     setFTerm("");
     setFOffUniv(false);
   };
-  // The term-filter dropdown universe — every discovery term that surfaced ≥1 PLACED name, tier-grouped
-  // (SEED / BROAD) off the working term set. Read from the persisted `surfaced_terms` on the whole placed
-  // basket (not the ephemeral draft-run matches), so it's the same whenever the thesis is opened. The
-  // control renders ONLY when this can discriminate (a fully off-universe basket → no terms → no control, #3).
-  const termOptions = termUniverse(d.draft.basket, termSet);
-  const termFilterActive = hasTermUniverse(termOptions);
   const sec = (m: BasketMember) => idFor(m.security_id)?.sector ?? "";
   // Country + Exchange + Type filters classify a name's stored IDENTITY (origin / exchange / sector) and
   // span the Basket panel, the working Placed list, AND the To-Review candidates (like INCLUDE) — the
@@ -937,7 +945,7 @@ export function ChainEditor({
     const m = g.first; // per-name fields are uniform across a name's rows (co-mutated)
     const loaded = hasFundamentals(m.security_id, scoredById);
     // segment: a multi-membership name matches when ANY of its links matches; unplaced = no link at all
-    if (fSeg && (fSeg === "__unplaced__" ? g.segments.length > 0 : !g.segments.includes(fSeg))) {
+    if (effSeg && (effSeg === "__unplaced__" ? g.segments.length > 0 : !g.segments.includes(effSeg))) {
       return false;
     }
     if (fFund && (fFund === "loaded" ? !loaded : loaded)) return false;
@@ -948,7 +956,7 @@ export function ChainEditor({
     // term: a name matches when ANY of its rows' surfaced (discovery) terms include the pick. Union across
     // the group's rows (recall-safe #9 — provenance is per-CIK so the rows are uniform, but a union never
     // drops a match). An off-universe name (empty surfaced_terms) never matches a term pick — correct.
-    if (fTerm && !groupHasTerm(g.rows, fTerm)) return false;
+    if (effTerm && !groupHasTerm(g.rows, effTerm)) return false;
     if (fOffUniv && !(m.security_id && offUniverse.has(m.security_id))) return false;
     // the scored-join-baseline read (idFor) — so the filters work on a saved thesis opened with NO
     // draft/session (the #241-blocked scenario): the join alone classifies the placed members
@@ -1066,6 +1074,30 @@ export function ChainEditor({
   // parked) takes loadDraft's existing path byte-identically, and the segments ride through untouched.
   // "Start empty" is about NEW names only; a saved basket is never wiped or shrunk by a load (#9/WB#2).
   const applyDraft = (data: ChainDraftOut, pick: boolean) => {
+    // The run's honesty report -> the status strip + the ⚠/∅ chip markers. Populated even for a
+    // done-but-empty draft so the strip resolves "no hits vs failed enumeration" alongside the note.
+    const byStatus = (s: string) => data.placements.filter((p) => p.status === s).length;
+    setDraftStatus(
+      data.report
+        ? {
+            counts: {
+              placed: byStatus("placed"),
+              verify: byStatus("verify"),
+              ambiguous: byStatus("ambiguous"),
+              absent: byStatus("absent"),
+            },
+            report: data.report,
+          }
+        : null,
+    );
+    setCappedTerms(new Set((data.report?.capped_terms ?? []).map(norm)));
+    setEmptyTerms(new Set((data.report?.empty_terms ?? []).map(norm)));
+    // Fail-open empty draft (no key / model declined): show the quiet note without clobbering existing
+    // draft buckets, placements, or identity state.
+    if (data.placements.length === 0 && data.segments.length === 0) {
+      setDraftEmpty(true);
+      return;
+    }
     if (pick) {
       const have = new Set(d.draft.basket.map(memberKey));
       const diverted = data.placements.filter(
@@ -1115,16 +1147,24 @@ export function ChainEditor({
           .map((p) => p.security_id as string),
       ),
     );
-    setIdentity(
-      Object.fromEntries(
+    setIdentity((prev) => ({
+      ...prev,
+      ...Object.fromEntries(
         data.placements
           .filter((p) => p.security_id)
           .map((p) => [
             p.security_id as string,
-            { sector: p.sector, exchange: p.exchange, category: p.category, origin: p.origin },
+            {
+              sector: p.sector,
+              businessType: p.business_type,
+              royalty: p.royalty,
+              exchange: p.exchange,
+              category: p.category,
+              origin: p.origin,
+            },
           ]),
       ),
-    );
+    }));
     setNames((prev) => ({
       ...prev, // keep any names captured from manual adds
       ...Object.fromEntries(
@@ -1133,25 +1173,7 @@ export function ChainEditor({
           .map((p) => [p.security_id as string, p.name]),
       ),
     }));
-    setDraftEmpty(data.placements.length === 0 && data.segments.length === 0);
-    // The run's honesty report -> the status strip + the ⚠ capped chip markers. A pre-slice result (no
-    // report) renders no strip. Counts are client-derived from the placements' own statuses.
-    const byStatus = (s: string) => data.placements.filter((p) => p.status === s).length;
-    setDraftStatus(
-      data.report
-        ? {
-            counts: {
-              placed: byStatus("placed"),
-              verify: byStatus("verify"),
-              ambiguous: byStatus("ambiguous"),
-              absent: byStatus("absent"),
-            },
-            report: data.report,
-          }
-        : null,
-    );
-    setCappedTerms(new Set((data.report?.capped_terms ?? []).map(norm)));
-    setEmptyTerms(new Set((data.report?.empty_terms ?? []).map(norm)));
+    setDraftEmpty(false);
   };
 
   const clearPollTimeout = () => {
@@ -1403,6 +1425,11 @@ export function ChainEditor({
         reason: d.reasons.get(id) ?? priorReason.get(id) ?? null,
       });
     }
+    // Visible To-Review candidates were decided in this session: any still in `setAside` were already pushed
+    // above, while any the operator restored (`✕`) must be marked `seen` so prior exclusions aren't re-copied.
+    for (const p of verify) {
+      if (p.security_id && !keys.has(p.security_id)) seen.add(p.security_id);
+    }
     for (const e of thesis.exclusions ?? []) {
       if (seen.has(e.security_id)) continue; // re-decided this session (kept or withdrawn above)
       exclusions.push({ security_id: e.security_id, ticker: e.ticker ?? null, reason: e.reason ?? null });
@@ -1459,7 +1486,7 @@ export function ChainEditor({
     (p) =>
       matchesVerifyInclude(p) &&
       matchesIdentity(p.origin, p.exchange, p.sector) &&
-      termsInclude(p.matched_terms, fTerm),
+      termsInclude(p.matched_terms, effTerm),
   );
   // The off-thesis noise, split by keyword provenance so the flood is read at a glance (honest loudness #7):
   //   Low signal    = matched 2+ discovery terms (the stronger keyword evidence — more likely a missed keeper).
@@ -2024,8 +2051,13 @@ export function ChainEditor({
             </span>
           )}
           {d.dirty && <span className="wb-dirty">unsaved</span>}
-          <button type="button" className="promote" disabled={save.isPending} onClick={onSave}>
-            {save.isPending ? "Saving…" : "Save chain"}
+          <button
+            type="button"
+            className="promote"
+            disabled={save.isPending || putExclusions.isPending}
+            onClick={onSave}
+          >
+            {save.isPending || putExclusions.isPending ? "Saving…" : "Save chain"}
           </button>
           <button type="button" className="wb-mini ghost" onClick={() => onDone(false)}>
             {d.dirty ? "Discard" : "Done"}
@@ -2642,7 +2674,7 @@ export function ChainEditor({
           {/* TRIAGE PR-2 (the find) — sort + filter the placed list. VIEW-ONLY: it never changes what Save
               persists (that's basket − excluded, over the whole draft). Clear-filters is always one click away
               so a hidden-but-included name is never lost (#9). */}
-          {nameCount > 1 && (
+          {(nameCount > 1 || filtersActive) && (
             <div className="wb-triage-find">
               <label className="wb-find-ctl">
                 sort
@@ -2661,7 +2693,7 @@ export function ChainEditor({
                 segment
                 <select
                   aria-label="filter by segment"
-                  value={fSeg}
+                  value={effSeg}
                   onChange={(e) => setFSeg(e.target.value)}
                 >
                   <option value="">all</option>
@@ -2759,7 +2791,7 @@ export function ChainEditor({
                   term
                   <select
                     aria-label="filter by discovery term"
-                    value={fTerm}
+                    value={effTerm}
                     onChange={(e) => setFTerm(e.target.value)}
                   >
                     <option value="">all</option>
@@ -2810,7 +2842,7 @@ export function ChainEditor({
                 {/* whole-basket NAME count across BOTH lists (Basket panel + working) — the denominator
                     stays the full set of names, so a filter reads the same as before the split */}
                 showing {basketRows.length + triaged.length} of {nameCount} placed
-                {(fInc || fCountry || fExch || fSpac || fTerm) && verifyCandidates.length > 0
+                {(fInc || fCountry || fExch || fSpac || effTerm) && verifyCandidates.length > 0
                   ? ` · ${verifyVisible.length} of ${verifyCandidates.length} to review`
                   : ""}
               </span>

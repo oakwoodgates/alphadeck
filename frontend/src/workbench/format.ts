@@ -318,6 +318,8 @@ export function meterValueLabel(meter: string, figure: ScoredFigureOut): string 
     case "runway":
       // a company a runway means nothing for (V2 C1): a plain "n/a", the sentence on hover
       if (runwayNotApplicable(figure) != null) return "n/a";
+      // missing cash/burn data (no pips scored): honest "—", never "cash-generative last quarter"
+      if (figure.pips == null) return "—";
       // the runway is cash over LAST QUARTER'S burn (V2 extractor correctness PR 3): said on the label
       return v == null ? "cash-generative last quarter" : `${v} mo at last quarter's pace`;
     case "catalysts":
