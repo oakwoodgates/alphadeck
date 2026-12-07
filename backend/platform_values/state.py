@@ -6,7 +6,9 @@ The value is read EXACTLY as the meters read it: a point-in-time view on the dat
 today's market date, known now), the same accessor (``shares_outstanding_facts`` / ``cash_burn_facts``; set-aside
 versions already skipped), then the one pick (``domain.platform_values.pick_current``). The candidate, its standing
 decision and the pin come from ``repositories.platform_value_repo``; the state is ``derive_state``'s, nowhere
-else's. A candidate is never a value (``DerivedState.meter_value``).
+else's. A candidate is never a value (``DerivedState.meter_value``). A share count the steward withheld on the
+Stale companies tab (``platform_values.stale``) reads ``withheld``: still the picked ``value`` for the writers, but no
+``meter_value``, so no meter or user read shows it.
 
 Read-only, no lock: a writer (the machine, W2b; the steward, W2c) re-reads the state through ``read_state`` inside
 the company write lock before it writes. ``read_states`` is the same read for a set of companies in a fixed number
@@ -17,7 +19,7 @@ this package.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
@@ -34,7 +36,9 @@ from domain.platform_values import (
     pick_current,
 )
 from domain.scopes import DATA_TENANT_ID
+from platform_values import stale
 from repositories import platform_value_repo as repo
+from repositories import stale_company_repo as stale_repo
 
 # How many candidates and decisions a company read carries per type (newest first).
 CANDIDATES_SHOWN = 20
@@ -93,17 +97,24 @@ def read_states(
     cands = repo.latest_candidates(conn, ids, fact_type)
     standing = repo.standing_decisions_for_candidates(conn, [c["id"] for c in cands.values()])
     pins = repo.latest_pins(conn, ids, fact_type)
+    # a share count the steward withheld on the Stale companies tab (one more query, share counts only)
+    stale_rows = stale_repo.newest(conn, ids) if fact_type == "shares_outstanding" else {}
     out: dict[UUID, DerivedState] = {}
     for sid in ids:
         cand = cands.get(sid)
         decision = standing.get(cand["id"]) if cand is not None else None
         pin = pins.get(sid)
-        out[sid] = derive_state(
-            picked=pick_current(facts(sid), not_after=day),
+        picked = pick_current(facts(sid), not_after=day)
+        st = derive_state(
+            picked=picked,
             candidate=cand,
             candidate_decision=decision["action"] if decision is not None else None,
             pinned=pin is not None and pin["action"] == "pin",
         )
+        row = stale.applying(stale_rows.get(sid), picked) if picked is not None else None
+        if row is not None and row["action"] == "withhold":
+            st = replace(st, withheld=True)
+        out[sid] = st
     return out
 
 
@@ -273,6 +284,8 @@ class AgedValue:
     value: Mapping[str, Any]
     age_days: int
     limit_days: int
+    # the reason the steward recorded on the Stale companies tab for this count (``platform_values.stale``), else None
+    stale_reason: str | None = None
 
     @property
     def since(self) -> datetime:
@@ -288,20 +301,27 @@ def aged_share_counts(
 ) -> dict[UUID, AgedValue]:
     """Every company whose SHOWN share count (``read_states``, the meters' own pick) is dated more than the age limit
     (``ExtractorConfig.shares_max_age_days``, 18 months) before ``asof`` (today's market date): the steward's queue
-    lists it as ``past-age-limit`` for review; the value stays shown. Two reads: the stored rows' newest dates (a
-    prefilter) and the states of those companies. Read-only."""
+    lists it as ``past-age-limit`` for review; the value stays shown. A company the steward DECIDED on the Stale
+    companies tab (keep, withhold or successor, still applying to this count: ``platform_values.stale``) is left out;
+    one with only a recorded reason carries it (``stale_reason``). Three reads: the stored rows' newest dates (a
+    prefilter), the states of those companies and their stale-company rows. Read-only."""
     from domain.config import DEFAULT_EXTRACTOR_CONFIG
     from ingest.edgar.share_age import past_age_limit
 
     day = asof or market_today()
     limit = DEFAULT_EXTRACTOR_CONFIG.shares_max_age_days if limit_days is None else limit_days
     ids = repo.share_counts_dated_before(conn, day - timedelta(days=limit), asof=day)
+    stale_rows = stale_repo.newest(conn, ids)
     out: dict[UUID, AgedValue] = {}
     for sid, st in read_states(conn, ids, "shares_outstanding", asof=day).items():
         shown = st.meter_value
         if shown is None or not past_age_limit(shown["valid_from"], day, limit):
             continue
-        out[sid] = AgedValue(sid, shown, (day - shown["valid_from"]).days, limit)
+        row = stale.applying(stale_rows.get(sid), shown)
+        if stale.is_decided(row):
+            continue
+        reason = row["reason"] if row is not None else None
+        out[sid] = AgedValue(sid, shown, (day - shown["valid_from"]).days, limit, reason)
     return out
 
 

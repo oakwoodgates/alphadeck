@@ -40,7 +40,10 @@ NO_VALUE_WORDS: dict[str, str] = {
     "statements-not-located": "No value yet: the statements were not found in the filing",
     # defensive: a decision stands but the read returns no fact (the steward's page says "Report this")
     "not-shown": "No value yet",
+    # the steward withheld an old share count (the company stopped reporting; ``platform_values.stale``)
+    "withheld": "No count shown: the company's last share count is too old to use, so the steward withheld it",
 }
+WITHHELD = "withheld"
 NO_VALUE = "No value yet"
 
 _SET_BY_WORDS: dict[SetBy, str] = {
@@ -169,6 +172,7 @@ __all__ = [
     "NO_VALUE_WORDS",
     "RUNWAY_NOT_APPLICABLE",
     "SetBy",
+    "WITHHELD",
     "annual_line",
     "awaiting_line",
     "day_words",

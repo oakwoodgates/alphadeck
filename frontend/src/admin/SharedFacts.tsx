@@ -20,6 +20,7 @@ import { leftWords, useHeldRows, type LeftReason } from "./heldRows";
 import { FACT_TITLE, PINNED_FLAG, day, findingCountWords, flagCountWords, valueWords } from "./factWords";
 import { Pager } from "./Pager";
 import { panelLinkClick, usePanel, useRowNav, type RowNavProps } from "./panelRows";
+import { reasonWords } from "./staleWords";
 import { GapBadge, VendorDisagrees, VendorEvidence } from "./VendorCheck";
 import {
   lastPage,
@@ -76,9 +77,10 @@ export const flagPillLabel = (f: string): string =>
  *  shown (never dropped) until a newer count arrives or you enter one. */
 export function agedWords(aged: PlatformAgedValueOut, withPrefix = true): string {
   const prefix = withPrefix ? `${FACT_TITLE.shares_outstanding.toLowerCase()}: ` : "";
+  const why = aged.stale_reason ? ` (reason: ${reasonWords(aged.stale_reason)})` : "";
   return (
     `${prefix}${valueWords("shares_outstanding", aged.value)}, dated ${day(aged.value.valid_from)}, is ` +
-    `${aged.age_days} days old, past the ${aged.limit_days}-day limit; it stays shown until a newer count`
+    `${aged.age_days} days old, past the ${aged.limit_days}-day limit; it stays shown until a newer count${why}`
   );
 }
 

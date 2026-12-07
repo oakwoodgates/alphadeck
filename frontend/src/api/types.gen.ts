@@ -3671,6 +3671,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/stale-companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Stale Companies
+         * @description THE STALE COMPANIES TAB: every company on a live card whose share count is past the age limit, or that shows
+         *     no count while its newest candidate carries ``no-current-sec-count``, plus every company with a stale-company row
+         *     still applying. ``to_decide``: a permanent reason, proposed from a Form 15 or Form 25 in the company's stored
+         *     filing index (the form, filing date and accession; a proposal changes nothing) or recorded by the steward.
+         *     ``decided``: keep, withhold or successor applies to the count it was made on. ``no_reason``: none, or a
+         *     temporary one (it stays in the share-count queue, labeled). A newer count ends any row by itself. Read-only.
+         */
+        get: operations["list_stale_companies_admin_stale_companies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/stale-companies/{security_id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Stale Company
+         * @description RECORD a reason (``reason``) or DECIDE on the share count picked now: ``keep`` (it stays shown and leaves the
+         *     share-count queue), ``withhold`` (no meter or user read shows it) or ``successor`` (names the successor: an exact
+         *     security-master match, else plain text; nothing is re-pointed). A decision needs a permanent reason and a note,
+         *     and closes as kept each open audit finding on this count that names only ``stale-18m``. Answers the whole tab.
+         *     **404** no such company; **409** the count is current, or a decision already stands (reopen it first); **422**
+         *     the request does not fit the action (see the sentence).
+         */
+        post: operations["decide_stale_company_admin_stale_companies__security_id__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/stale-companies/decisions/{decision_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen Stale Company
+         * @description REOPEN the company's standing row: a ``reopen`` row names it, and the company is back to normal handling (a
+         *     withheld count is shown again; the share-count queue lists it again). An audit finding the decision closed stays
+         *     closed (reopen it on the company page). Answers the whole tab. **404** no such row; **409** not the company's
+         *     standing row, or a reopen.
+         */
+        post: operations["reopen_stale_company_admin_stale_companies_decisions__decision_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users": {
         parameters: {
             query?: never;
@@ -20361,6 +20434,8 @@ export interface components {
          * PlatformAgedValueOut
          * @description A share count shown past the age limit (steward W3): the value (it stays shown), its age in days and the
          *     limit (``ExtractorConfig.shares_max_age_days``). It waits for review: a newer count (Fix, or a newer filing).
+         *     ``stale_reason``: the reason the steward recorded for it on the Stale companies tab (``late_filer``,
+         *     ``rare_reporter``, or a permanent one not yet decided), else None. A decided company is not listed.
          */
         PlatformAgedValueOut: {
             value: components["schemas"]["PlatformAppliedValueOut"];
@@ -20368,6 +20443,8 @@ export interface components {
             age_days: number;
             /** Limit Days */
             limit_days: number;
+            /** Stale Reason */
+            stale_reason?: string | null;
         };
         /**
          * PlatformAppliedValueOut
@@ -21230,7 +21307,8 @@ export interface components {
          *     the steward reviews every future filing value by hand; ``pin`` the newest pin event (who pinned or unpinned,
          *     when and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.
          *     ``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =
-         *     no reading is stored).
+         *     no reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale
+         *     companies tab; ``value`` is the count withheld, which no meter or user read shows.
          */
         PlatformValueOut: {
             /** Fact Type */
@@ -21246,6 +21324,11 @@ export interface components {
              * @default false
              */
             pinned: boolean;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
             value?: components["schemas"]["PlatformAppliedValueOut"] | null;
             awaiting?: components["schemas"]["PlatformCandidateOut"] | null;
             pending?: components["schemas"]["PlatformCandidateOut"] | null;
@@ -24265,6 +24348,156 @@ export interface components {
         SplitTableInfo: {
             /** Rows */
             rows: number;
+        };
+        /**
+         * StaleCompaniesOut
+         * @description The tab: ``to_decide`` (most cards first), ``decided`` and ``no_reason`` (ticker order).
+         */
+        StaleCompaniesOut: {
+            /** To Decide */
+            to_decide?: components["schemas"]["StaleCompanyOut"][];
+            /** Decided */
+            decided?: components["schemas"]["StaleCompanyOut"][];
+            /** No Reason */
+            no_reason?: components["schemas"]["StaleCompanyOut"][];
+        };
+        /**
+         * StaleCompanyOut
+         * @description One company on the tab. ``shares`` / ``shares_date`` / ``age_days``: the share count picked (shown, or withheld
+         *     when ``withheld``), its date and age; all None with ``no_count``. ``cash_date`` / ``cash_age_days``: the cash
+         *     figure's date and age (None = none). ``standing``: the row that applies now; ``history`` every row, newest
+         *     first. ``kind``: ``to_decide`` / ``decided`` / ``no_reason``.
+         */
+        StaleCompanyOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Cards */
+            cards: number;
+            /** Pen Only */
+            pen_only: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "to_decide" | "decided" | "no_reason";
+            /** Shares */
+            shares?: number | null;
+            /** Shares Date */
+            shares_date?: string | null;
+            /** Shares Source Ref */
+            shares_source_ref?: string | null;
+            /** Age Days */
+            age_days?: number | null;
+            /** Limit Days */
+            limit_days: number;
+            /** No Count */
+            no_count: boolean;
+            /** Withheld */
+            withheld: boolean;
+            /** Cash Date */
+            cash_date?: string | null;
+            /** Cash Age Days */
+            cash_age_days?: number | null;
+            proposal?: components["schemas"]["StaleProposalOut"] | null;
+            standing?: components["schemas"]["StaleRowOut"] | null;
+            /** History */
+            history?: components["schemas"]["StaleRowOut"][];
+        };
+        /**
+         * StaleDecideIn
+         * @description A reason, or a decision. ``note`` is required for keep, withhold and successor; ``successor_ticker`` and/or
+         *     ``successor_cik`` only with ``successor`` (reason ``succeeded``).
+         */
+        StaleDecideIn: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "reason" | "keep" | "withhold" | "successor";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "deregistered" | "delisted" | "wound_down" | "succeeded" | "late_filer" | "rare_reporter";
+            /** Note */
+            note?: string | null;
+            /** Successor Ticker */
+            successor_ticker?: string | null;
+            /** Successor Cik */
+            successor_cik?: string | null;
+        };
+        /**
+         * StaleProposalOut
+         * @description The machine's proposed reason and its evidence: the form, its filing date, accession and EDGAR index link.
+         */
+        StaleProposalOut: {
+            /** Reason */
+            reason: string;
+            /** Form */
+            form: string;
+            /**
+             * Filed
+             * Format: date
+             */
+            filed: string;
+            /** Accession */
+            accession: string;
+            /** Url */
+            url?: string | null;
+        };
+        /** StaleReopenIn */
+        StaleReopenIn: {
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * StaleRowOut
+         * @description One stale-company row: what the steward did, why, on which count, with what evidence, and who.
+         */
+        StaleRowOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Action */
+            action: string;
+            /** Reason */
+            reason?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Decided By */
+            decided_by: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Count Valid From */
+            count_valid_from?: string | null;
+            /** Evidence Form */
+            evidence_form?: string | null;
+            /** Evidence Filed */
+            evidence_filed?: string | null;
+            /** Evidence Accession */
+            evidence_accession?: string | null;
+            /** Evidence Url */
+            evidence_url?: string | null;
+            /** Successor Security Id */
+            successor_security_id?: string | null;
+            /** Successor Ticker */
+            successor_ticker?: string | null;
+            /** Successor Cik */
+            successor_cik?: string | null;
+            /** Revokes */
+            revokes?: string | null;
         };
         /**
          * Stat
@@ -31514,6 +31747,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlatformExtractOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_stale_companies_admin_stale_companies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaleCompaniesOut"];
+                };
+            };
+        };
+    };
+    decide_stale_company_admin_stale_companies__security_id__decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                security_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaleDecideIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaleCompaniesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_stale_company_admin_stale_companies_decisions__decision_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StaleReopenIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaleCompaniesOut"];
                 };
             };
             /** @description Validation Error */

@@ -144,6 +144,8 @@ audit found. It is never a user's flag, and nothing user-side reads it.
   audit shows it and raises that value again only when the value or a finding changes. A reopen keeps the origin and
   refuses when a newer finding is open on the value (`newer_finding_open`). A closed finding stays in the block's
   History, gray (WB#2).
+- **A stale-company decision** closes, as `kept`, an open finding on the same count whose only check is
+  `stale-18m`, keeping its key ([STALE_COMPANIES](STALE_COMPANIES.md)).
 
 **Deploying 0228.** The migration stamps an existing row `audit` only when its note starts with `Audit:` and its
 raiser is a steward; a row where only one holds RAISEs, and a RAISE at boot keeps the backend down. Before the

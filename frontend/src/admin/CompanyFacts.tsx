@@ -363,6 +363,15 @@ function ValueBlock({
         </div>
       )}
 
+      {/* withheld on the Stale companies tab: the count above is kept on file, but no meter or user read shows it */}
+      {v.withheld && (
+        <div className="cf-pin">
+          <span className="cf-chip" data-testid="cf-withheld-chip">
+            Withheld: no user sees this count (Stale companies tab)
+          </span>
+        </div>
+      )}
+
       {v.pinned && (
         <div className="cf-pin">
           <span className="cf-chip" data-testid="cf-pin-chip">

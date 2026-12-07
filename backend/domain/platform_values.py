@@ -138,7 +138,9 @@ class DerivedState:
     ``value`` is the picked fact (or None); ``ratifier`` who set it (None with no value). ``awaiting`` is the
     flagged candidate waiting for the steward when there is no value; ``pending`` a NEWER undecided flagged
     candidate beside a shown value. ``reason`` is set only for ``no_value``. ``pinned``: the steward asked to
-    review every future filing value of this company."""
+    review every future filing value of this company. ``withheld``: the steward withheld this old share count on the
+    Stale companies tab (``platform_values.state`` sets it): ``value`` is still the picked fact, for the writers, but
+    no meter shows it."""
 
     state: ValueState
     reason: str | None
@@ -147,12 +149,16 @@ class DerivedState:
     awaiting: Mapping[str, Any] | None
     pending: Mapping[str, Any] | None
     pinned: bool
+    withheld: bool = False
 
     @property
     def meter_value(self) -> Mapping[str, Any] | None:
         """The only value a meter may use: the picked fact. A candidate (``awaiting`` / ``pending``) is never
-        returned here — "awaiting the steward" is not used by meters, and this is where that is enforced.
+        returned here — "awaiting the steward" is not used by meters, and this is where that is enforced. A withheld
+        count is not returned either.
         """
+        if self.withheld:
+            return None
         if self.state in (ValueState.FROM_FILING, ValueState.VERIFIED):
             return self.value
         return None

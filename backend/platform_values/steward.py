@@ -1,5 +1,6 @@
 """THE STEWARD'S ACTIONS on a platform value (V2 W2c): approve a candidate, correct a value, dismiss a candidate,
-undo a decision, pin, unpin (``docs/PLATFORM_VALUES.md``).
+undo a decision, pin, unpin; and a stale company's reason or decision and its reopen (``stale_decide``,
+``stale_reopen``, migration 0232) (``docs/PLATFORM_VALUES.md``).
 
 ONE MODULE, ONE SHAPE. Every action:
 
@@ -1011,12 +1012,231 @@ def unpin(
     return _pin_event(conn, security_id, fact_type, action="unpin", by=by, note=note, wait_s=wait_s)
 
 
+# --- stale companies (migration 0232; ``platform_values.stale``) -------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StaleOutcome:
+    """What one stale-company action wrote: the company, its new row and the audit findings it closed."""
+
+    security_id: UUID
+    decision_id: UUID
+    closed_findings: tuple[UUID, ...] = ()
+
+
+def _successor_cik(raw: str | None) -> str | None:
+    digits = (raw or "").strip()
+    if not digits:
+        return None
+    if not (digits.isascii() and digits.isdigit() and 0 < int(digits) and len(digits) <= 10):
+        raise PlatformValueInvalid("stale_bad_cik", f"a CIK is 1 to 10 digits, got {raw!r}")
+    return digits.zfill(10)
+
+
+def _resolve_successor(
+    conn: psycopg.Connection, ticker: str | None, cik: str | None
+) -> UUID | None:
+    """The successor's security id when the master holds EXACTLY one company for what was typed (the ticker, the
+    CIK, or both agreeing), else None: kept as plain text, unresolved. Never a fuzzy match (invariant 11).
+    """
+    from repositories import stale_company_repo as stale_repo
+
+    by_ticker, by_cik = stale_repo.master_matches(conn, ticker=ticker, cik=cik)
+    pools = [set(ids) for given, ids in ((ticker, by_ticker), (cik, by_cik)) if given]
+    pool = set.intersection(*pools) if pools else set()
+    return next(iter(pool)) if len(pool) == 1 else None
+
+
+def _is_stale(
+    conn: psycopg.Connection, security_id: UUID, picked: Mapping[str, Any] | None
+) -> bool:
+    """Is the company stale now: its picked share count past the age limit, or no count picked while its newest
+    candidate carries ``no-current-sec-count``?"""
+    from domain.config import DEFAULT_EXTRACTOR_CONFIG
+    from ingest.edgar.share_age import NO_CURRENT_SEC_COUNT, past_age_limit
+
+    if picked is not None:
+        return past_age_limit(
+            picked["valid_from"], _today(), DEFAULT_EXTRACTOR_CONFIG.shares_max_age_days
+        )
+    cand = repo.latest_candidate(conn, security_id, "shares_outstanding")
+    return cand is not None and NO_CURRENT_SEC_COUNT in (cand.get("flags") or ())
+
+
+def stale_decide(
+    conn: psycopg.Connection,
+    security_id: UUID,
+    *,
+    action: str,
+    reason: str,
+    by: str,
+    note: str | None = None,
+    successor_ticker: str | None = None,
+    successor_cik: str | None = None,
+    wait_s: float | None = None,
+) -> StaleOutcome:
+    """Record a STALE COMPANY row for the share count picked now (``platform_values.stale``): ``reason`` (a reason
+    only), or a decision: ``keep`` (the count stays shown; the company leaves the queue), ``withhold`` (no meter
+    shows it) or ``successor`` (names the successor: an exact master match, else plain text; nothing is re-pointed).
+    A decision needs a permanent reason and a note. When the reason matches the machine's proposal, its evidence is
+    stored with the row. A decision closes, as ``kept`` with its note, each open audit finding on this count that
+    names only ``stale-18m``. Under the company lock, appended, stamped and committed.
+
+    422 (``PlatformValueInvalid``): ``stale_bad_action``, ``stale_bad_reason``, ``stale_needs_permanent``,
+    ``stale_blank_note``, ``stale_successor_reason``, ``stale_no_successor``, ``stale_bad_cik``,
+    ``stale_self_successor``, ``stale_nothing_to_withhold``. 409 (``PlatformValueConflict``): ``stale_not_stale``
+    (the count is current), ``stale_already_decided`` (reopen first). 404: no such company."""
+    from platform_values import flags, stale
+    from repositories import stale_company_repo as stale_repo
+    from repositories import value_flag_repo as flag_repo
+
+    _require_email(by)
+    if action not in stale.ACTIONS:
+        raise PlatformValueInvalid("stale_bad_action", f"not a stale-company action: {action!r}")
+    if reason not in stale.REASONS:
+        raise PlatformValueInvalid("stale_bad_reason", f"not a stale-company reason: {reason!r}")
+    text = (note or "").strip() or None
+    ticker = (successor_ticker or "").strip().upper() or None
+    cik = _successor_cik(successor_cik)
+    if action in stale.DECIDING_ACTIONS:
+        if not stale.is_permanent(reason):
+            raise PlatformValueInvalid(
+                "stale_needs_permanent", f"{action} needs a permanent reason, not {reason}"
+            )
+        if text is None:
+            raise PlatformValueInvalid("stale_blank_note", f"{action} needs a note")
+    if (action == "successor" and reason != "succeeded") or (
+        action != "successor" and (ticker or cik)
+    ):
+        raise PlatformValueInvalid(
+            "stale_successor_reason",
+            "a successor is named only by the successor action, with the reason succeeded",
+        )
+    if action == "successor" and not (ticker or cik):
+        raise PlatformValueInvalid("stale_no_successor", "name the successor's ticker or CIK")
+    _require_idle(conn)
+    _company_exists(conn, security_id)
+    conn.rollback()
+
+    def body() -> StaleOutcome:
+        today = _today()
+        picked = state.read_state(conn, security_id, "shares_outstanding", asof=today).value
+        if not _is_stale(conn, security_id, picked):
+            raise PlatformValueConflict(
+                "stale_not_stale", "this company's share count is not past the age limit"
+            )
+        if action == "withhold" and picked is None:
+            raise PlatformValueInvalid(
+                "stale_nothing_to_withhold",
+                "no share count is shown, so there is nothing to withhold",
+            )
+        current = stale.applying(stale_repo.newest(conn, [security_id]).get(security_id), picked)
+        if stale.is_decided(current):
+            raise PlatformValueConflict(
+                "stale_already_decided",
+                f"a {current['action']} stands on this count (row {current['id']}); reopen it first",
+            )
+        count_date = picked["valid_from"] if picked is not None else None
+        filings = stale_repo.ending_filings(conn, [security_id], stale.ENDING_FORMS, today=today)
+        proposal = stale.propose(filings.get(security_id, []), count_date)
+        evidence = proposal if proposal is not None and proposal.reason == reason else None
+        successor_id = _resolve_successor(conn, ticker, cik) if action == "successor" else None
+        if successor_id == security_id:
+            raise PlatformValueInvalid("stale_self_successor", "a company cannot succeed itself")
+        new = stale_repo.append(
+            conn,
+            security_id=security_id,
+            action=action,
+            reason=reason,
+            count_fact_id=picked["id"] if picked is not None else None,
+            count_valid_from=count_date,
+            evidence_form=evidence.form if evidence else None,
+            evidence_filed=evidence.filed if evidence else None,
+            evidence_accession=evidence.accession if evidence else None,
+            evidence_url=evidence.url if evidence else None,
+            successor_security_id=successor_id,
+            successor_ticker=ticker,
+            successor_cik=cik,
+            note=text,
+            decided_by=by,
+        )
+        closed: list[UUID] = []
+        if action in stale.DECIDING_ACTIONS and picked is not None:
+            for f in flag_repo.company_open(conn, security_id):
+                if f["origin"] != "audit" or f["value_type"] != "shares_outstanding":
+                    continue
+                key = stale.stale_only_key(f.get("note"))
+                if key is None or f.get("seen_fact_id") != picked["id"]:
+                    continue
+                flags.close(
+                    conn,
+                    f["id"],
+                    outcome="kept",
+                    note=stale.finding_close_note(key, action, reason, text or ""),
+                    decision_id=None,
+                    closed_by=by,
+                )
+                closed.append(f["id"])
+        return StaleOutcome(security_id, new["id"], tuple(closed))
+
+    return _locked(conn, security_id, wait_s, body)
+
+
+def stale_reopen(
+    conn: psycopg.Connection,
+    decision_id: UUID,
+    *,
+    by: str,
+    note: str | None = None,
+    wait_s: float | None = None,
+) -> StaleOutcome:
+    """REOPEN a stale-company row: a ``reopen`` row names it, and the company is back to its normal handling (a
+    withheld count is shown again; the queue lists the count again). Only the company's standing row can be
+    reopened. A closed audit finding is not reopened here (the company page's Reopen does that). 404 no such row;
+    409 ``stale_reopen_of_reopen``, ``stale_not_standing``."""
+    from platform_values import stale
+    from repositories import stale_company_repo as stale_repo
+
+    _require_email(by)
+    _require_idle(conn)
+    target = stale_repo.row(conn, decision_id)
+    if target is None:
+        raise LookupError(f"no stale-company row with id {decision_id}")
+    conn.rollback()
+    sid = target["security_id"]
+
+    def body() -> StaleOutcome:
+        if target["action"] == stale.REOPEN:
+            raise PlatformValueConflict(
+                "stale_reopen_of_reopen", "a reopen cannot be reopened; record a new row instead"
+            )
+        newest = stale_repo.newest(conn, [sid]).get(sid)
+        if newest is None or newest["id"] != decision_id:
+            raise PlatformValueConflict(
+                "stale_not_standing", f"row {decision_id} is not the company's standing row"
+            )
+        new = stale_repo.append(
+            conn,
+            security_id=sid,
+            action=stale.REOPEN,
+            revokes=decision_id,
+            note=(note or "").strip() or None,
+            decided_by=by,
+        )
+        return StaleOutcome(sid, new["id"])
+
+    return _locked(conn, sid, wait_s, body)
+
+
 __all__ = [
     "CORRECTED_SOURCE",
     "CANDIDATE_SOURCE_FALLBACK",
     "PlatformValueConflict",
     "PlatformValueInvalid",
+    "StaleOutcome",
     "StewardOutcome",
+    "stale_decide",
+    "stale_reopen",
     "approve",
     "correct",
     "dismiss",
