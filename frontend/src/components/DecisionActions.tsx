@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   useDecisions,
@@ -54,17 +54,25 @@ export function DecisionActions({
   ].filter((m, i, all) => all.findIndex((x) => x.security_id === m.security_id) === i);
   const [secId, setSecId] = useState(card.armed_security_id ?? "");
 
+  useEffect(() => {
+    if (form !== "take") {
+      setSecId(card.armed_security_id ?? "");
+    }
+  }, [card.armed_security_id, form]);
+
   const armed = card.state === "armed";
   const managing = card.state === "managing";
   // the v1 gate: taking against a withheld go-signal is fine — it's logged as an override
   const against = !armed && !managing;
 
   const open = (f: "take" | "close" | "pass") => {
+    post.reset?.();
     setForm(form === f ? null : f);
     setDate(today);
     setShares("");
     setPrice("");
     setReason("");
+    setSecId(card.armed_security_id ?? "");
   };
 
   const submit = (action: "take" | "close" | "pass") =>
@@ -192,7 +200,6 @@ export function DecisionActions({
               onChange={(e) => setReason(e.target.value)}
             />
           </label>
-          {post.isError && <div className="note err">Couldn't log — {errText(post.error)}.</div>}
           <button
             type="button"
             className="wb-mini"
@@ -203,6 +210,8 @@ export function DecisionActions({
           </button>
         </div>
       )}
+
+      {post.isError && <div className="note err">Couldn't log — {errText(post.error)}.</div>}
 
       {/* the decision history — the record itself, quiet; voided rows gray, never vanish */}
       {(decisions.data ?? []).length > 0 && (

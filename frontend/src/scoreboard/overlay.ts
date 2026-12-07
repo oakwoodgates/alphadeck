@@ -435,6 +435,7 @@ export function buildOverlayEvents(
   // S3: a split sits on the FIRST BAR AT THE NEW PRICE (its first session, or the next loaded bar when that
   // session has none); a split whose first session is past the last drawn bar has not printed — no chip.
   for (const sp of wire?.splits ?? []) {
+    if (sp.effective_date < bars[0].d) continue;
     const at = firstBarOnOrAfter(bars, sp.effective_date);
     if (at == null) continue;
     raw.push({ family: "split", date: at, split: sp, closeThatDay: closeAt(at) });
@@ -548,6 +549,7 @@ export function buildMemberOverlayEvents(opts: {
   for (const st of opts.stakes ?? [])
     raw.push({ family: "activist", date: st.d, stake: st, closeThatDay: closeAt(st.d) });
   for (const sp of opts.splits ?? []) {
+    if (sp.effective_date < first) continue;
     const at = firstBarOnOrAfter(bars, sp.effective_date);
     if (at == null) continue;
     raw.push({ family: "split", date: at, split: sp, closeThatDay: closeAt(at) });

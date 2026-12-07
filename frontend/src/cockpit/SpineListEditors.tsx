@@ -36,6 +36,7 @@ export function CatalystEditor({
   const [rows, setRows] = useState<CatDraft[]>([]);
 
   const open = () => {
+    put.reset?.();
     setRows(
       catalysts.length
         ? catalysts.map((c) => ({
@@ -149,6 +150,7 @@ export function KillCriteriaEditor({
   const [rows, setRows] = useState<string[]>([]);
 
   const open = () => {
+    put.reset?.();
     setRows(kills.length ? kills.map((k) => k.text) : [""]);
     setEditing(true);
   };

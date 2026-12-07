@@ -140,6 +140,7 @@ export function BlueprintWizard({
   const canGenerate = name.trim().length > 0 && narrative.trim().length > 0 && !generate.isPending;
 
   const handleGenerate = async () => {
+    commit.reset?.();
     try {
       const res = await generate.mutateAsync({
         name: name.trim(),
@@ -150,6 +151,8 @@ export function BlueprintWizard({
         web_search: webSearch,
       });
       setBlueprint(res);
+      setNewTermByLink({});
+      setNewUmbrellaTerm("");
       setLinks(
         (res.links ?? []).map((l) => ({
           label: l.label,
@@ -228,6 +231,9 @@ export function BlueprintWizard({
     });
   })();
 
+  const effectiveMode =
+    mode === "upgrade" || includedLinks.length < 2 ? "single_card" : commitMode;
+
   const handleCommit = async () => {
     const commitLinks: CommitBlueprintLinkIn[] = includedLinks.map((l) => ({
       label: l.label.trim(),
@@ -287,9 +293,6 @@ export function BlueprintWizard({
     const draftKillCriteria = killCriteria
       .filter((k) => k.included && k.text.trim())
       .map((k) => k.text.trim());
-
-    const effectiveMode =
-      mode === "upgrade" || includedLinks.length < 2 ? "single_card" : commitMode;
 
     try {
       const out = await commit.mutateAsync({
@@ -856,7 +859,7 @@ export function BlueprintWizard({
                       type="radio"
                       name="bp-commit-mode"
                       value="single_card"
-                      checked={commitMode === "single_card"}
+                      checked={effectiveMode === "single_card"}
                       onChange={() => setCommitMode("single_card")}
                     />
                     <span>
@@ -869,7 +872,7 @@ export function BlueprintWizard({
                       name="bp-commit-mode"
                       value="playbook"
                       disabled={includedLinks.length < 2}
-                      checked={commitMode === "playbook"}
+                      checked={effectiveMode === "playbook"}
                       onChange={() => setCommitMode("playbook")}
                     />
                     <span>
@@ -878,7 +881,7 @@ export function BlueprintWizard({
                   </label>
                 </div>
 
-                {commitMode === "playbook" && includedLinks.length >= 2 && (
+                {effectiveMode === "playbook" && (
                   <label style={{ display: "flex", flexDirection: "column", gap: 3, maxWidth: 420 }}>
                     <span className="bs-metric-k">Playbook name</span>
                     <input

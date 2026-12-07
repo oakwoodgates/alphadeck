@@ -24,20 +24,37 @@ import { errorDetail } from "../../auth/me";
 const COPIED_MS = 2000;
 
 function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (timer.current) clearTimeout(timer.current);
+    };
   }, []);
-  const copy = () => {
-    void navigator.clipboard?.writeText(text).catch(() => undefined);
-    setCopied(true);
+  const setTransient = (next: "copied" | "failed") => {
+    if (!mounted.current) return;
+    setStatus(next);
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCopied(false), COPIED_MS);
+    timer.current = setTimeout(() => {
+      if (mounted.current) setStatus("idle");
+    }, COPIED_MS);
+  };
+  const copy = () => {
+    if (!navigator.clipboard?.writeText) {
+      setTransient("failed");
+      return;
+    }
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => setTransient("copied"))
+      .catch(() => setTransient("failed"));
   };
   return (
     <button className="btn" type="button" onClick={copy}>
-      {copied ? "Copied" : label}
+      {status === "copied" ? "Copied" : status === "failed" ? "Copy failed" : label}
     </button>
   );
 }
@@ -251,7 +268,14 @@ function TokensSection() {
             <code>Authorization: Bearer &lt;token&gt;</code>; the local server reads <code>ALPHADECK_MCP_TOKEN</code>.
           </p>
           <div className="settings-actions">
-            <button className="btn" type="button" onClick={() => setCreated(null)}>
+            <button
+              className="btn"
+              type="button"
+              onClick={() => {
+                create.reset?.();
+                setCreated(null);
+              }}
+            >
               Done
             </button>
           </div>

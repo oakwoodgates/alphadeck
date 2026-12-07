@@ -119,7 +119,7 @@ export function BuildStudio({
   onUpgradeBlueprint,
 }: BuildStudioProps) {
   const studioQ = useBuildStudio(thesisId, asof);
-  const studio = studioQ.data;
+  const studio = studioQ.data?.thesis?.id === thesisId ? studioQ.data : undefined;
   const runsQ = useBuildRuns(thesisId);
   const savedRuns = runsQ.data ?? [];
 
@@ -150,6 +150,7 @@ export function BuildStudio({
   const [segmentFilter, setSegmentFilter] = useState<string | null>(null);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const [bulkMoveLink, setBulkMoveLink] = useState("");
+  const [exposureIncludeSilent, setExposureIncludeSilent] = useState(false);
   const [newLinkLabel, setNewLinkLabel] = useState("");
   const [newLinkDesc, setNewLinkDesc] = useState("");
   const [renamingLink, setRenamingLink] = useState<string | null>(null);
@@ -238,6 +239,9 @@ export function BuildStudio({
     () => segments.filter((s) => !isSilentLink(s.label) && s.label !== DISCOVERED),
     [segments],
   );
+  const realLinkLabels = useMemo(() => new Set(realLinks.map((l) => l.label)), [realLinks]);
+  const effectiveBulkMoveLink = realLinkLabels.has(bulkMoveLink) ? bulkMoveLink : "";
+  const effectiveBulkTermScope = realLinkLabels.has(bulkTermScope) ? bulkTermScope : "";
 
   // Partition Inbox candidates cleanly using the 8-tier Decision Matrix (docs/BUILD_STUDIO.md).
   const resolveSubTier = useCallback((c: CandidateOut): "1a" | "1b" | "2a" | "2b" | "3a" | "3b" | "3c" => {
@@ -324,6 +328,19 @@ export function BuildStudio({
     });
   }, [basketList, segmentFilter]);
 
+  const visibleCheckedIds = useMemo(
+    () => filteredBasket.filter((c) => checkedIds.has(c.id)).map((c) => c.id),
+    [filteredBasket, checkedIds],
+  );
+
+  const exposureList = useMemo(
+    () =>
+      candidates.filter((c) =>
+        exposureIncludeSilent ? c.state === "voting" || c.state === "silent" : c.state === "voting",
+      ),
+    [candidates, exposureIncludeSilent],
+  );
+
   const unconfirmedPurityCount = useMemo(
     () =>
       candidates.filter(
@@ -354,7 +371,7 @@ export function BuildStudio({
       ];
     }
     if (tab === "chain") return filteredBasket;
-    if (tab === "exposure") return basketList;
+    if (tab === "exposure") return exposureList;
     return [];
   }, [
     tab,
@@ -381,7 +398,7 @@ export function BuildStudio({
     excludedList,
     retiredList,
     filteredBasket,
-    basketList,
+    exposureList,
   ]);
 
   const selectedCandidate = useMemo(
@@ -576,7 +593,7 @@ export function BuildStudio({
       .map((s) => s.trim())
       .filter(Boolean);
     if (raw.length === 0) return;
-    const scope = bulkTermScope || null;
+    const scope = effectiveBulkTermScope || null;
     setTermDrafts((prev) => {
       const existing = new Set(
         prev.map((t) => `${(t.scope_segment ?? "").toLowerCase()}::${t.term.toLowerCase()}`),
@@ -773,7 +790,11 @@ export function BuildStudio({
     );
   };
 
-  if (studioQ.isLoading && !studio) {
+  if (
+    !studio &&
+    !studioQ.isError &&
+    (studioQ.isLoading || studioQ.isFetching || studioQ.isPlaceholderData)
+  ) {
     return (
       <div className="bs-wrap">
         <div className="bs-tier-sub">Loading Build Studio…</div>
@@ -1925,7 +1946,7 @@ export function BuildStudio({
                         <button
                           type="button"
                           className={`bs-btn sm ${thin ? "warn" : "ghost"}`}
-                          disabled={startDiscovery.isPending}
+                          disabled={discovering}
                           onClick={() => triggerDiscover(seg.label)}
                         >
                           Discover for link
@@ -2164,15 +2185,15 @@ export function BuildStudio({
               )}
 
               {/* Multi-Select Bulk Bar */}
-              {checkedIds.size > 0 && (
+              {visibleCheckedIds.length > 0 && (
                 <div className="bs-bulk-bar" data-testid="basket-bulk-bar">
-                  <b>{checkedIds.size} selected</b>
+                  <b>{visibleCheckedIds.length} selected</b>
                   {realLinks.length > 0 && (
                     <>
                       <select
                         className="bs-select"
                         aria-label="Bulk move link"
-                        value={bulkMoveLink}
+                        value={effectiveBulkMoveLink}
                         onChange={(e) => setBulkMoveLink(e.target.value)}
                       >
                         <option value="">Move to link…</option>
@@ -2185,13 +2206,13 @@ export function BuildStudio({
                       <button
                         type="button"
                         className="bs-btn sm"
-                        disabled={!bulkMoveLink || bulkTransition.isPending}
+                        disabled={!effectiveBulkMoveLink || bulkTransition.isPending}
                         onClick={async () => {
                           try {
                             await bulkTransition.mutateAsync({
-                              candidate_ids: Array.from(checkedIds),
+                              candidate_ids: visibleCheckedIds,
                               target_state: "voting",
-                              segments: [bulkMoveLink],
+                              segments: [effectiveBulkMoveLink],
                               route_etfs_to_etfs_rail: true,
                             });
                             setCheckedIds(new Set());
@@ -2200,7 +2221,7 @@ export function BuildStudio({
                           }
                         }}
                       >
-                        Move {checkedIds.size} to link
+                        Move {visibleCheckedIds.length} to link
                       </button>
                     </>
                   )}
@@ -2211,7 +2232,7 @@ export function BuildStudio({
                     onClick={async () => {
                       try {
                         await bulkTransition.mutateAsync({
-                          candidate_ids: Array.from(checkedIds),
+                          candidate_ids: visibleCheckedIds,
                           target_state: "silent",
                           segments: [CONTEXT],
                           route_etfs_to_etfs_rail: true,
@@ -2231,7 +2252,7 @@ export function BuildStudio({
                     onClick={async () => {
                       try {
                         await bulkTransition.mutateAsync({
-                          candidate_ids: Array.from(checkedIds),
+                          candidate_ids: visibleCheckedIds,
                           target_state: "silent",
                           segments: [BENCH],
                           route_etfs_to_etfs_rail: true,
@@ -2411,6 +2432,8 @@ export function BuildStudio({
               selectedCandidateId={selectedCandidate?.id ?? null}
               onSelectCandidate={(id) => setSelectedCandidateId(id)}
               onOpenPuritySprint={() => setPuritySprintOpen(true)}
+              includeSilent={exposureIncludeSilent}
+              onIncludeSilentChange={setExposureIncludeSilent}
             />
           )}
 
@@ -2455,7 +2478,7 @@ export function BuildStudio({
                   <select
                     className="bs-select"
                     aria-label="New terms scope"
-                    value={bulkTermScope}
+                    value={effectiveBulkTermScope}
                     onChange={(e) => setBulkTermScope(e.target.value)}
                   >
                     <option value="">Card-wide Umbrella</option>
@@ -2582,7 +2605,7 @@ export function BuildStudio({
                     ))}
                   </ul>
                 )}
-                <CatalystEditor thesisId={thesisId} catalysts={thesis.catalysts ?? []} />
+                <CatalystEditor key={thesisId} thesisId={thesisId} catalysts={thesis.catalysts ?? []} />
               </section>
 
               <section className="bs-terms-sec">
@@ -2596,7 +2619,7 @@ export function BuildStudio({
                     ))}
                   </ul>
                 )}
-                <KillCriteriaEditor thesisId={thesisId} kills={thesis.kill_criteria ?? []} />
+                <KillCriteriaEditor key={thesisId} thesisId={thesisId} kills={thesis.kill_criteria ?? []} />
               </section>
             </>
           )}
@@ -2627,6 +2650,7 @@ export function BuildStudio({
       {/* Upgrade Existing Card to Blueprint Modal (fallback when onUpgradeBlueprint not provided) */}
       {upgradeOpen && (
         <BlueprintWizard
+          key={thesisId}
           layout="modal"
           mode="upgrade"
           existingThesisId={thesisId}

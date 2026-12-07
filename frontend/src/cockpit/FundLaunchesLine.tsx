@@ -39,7 +39,7 @@ export function FundLaunchesLine({
   const q = useFundLaunches(thesisId, asof);
   const d = q.data;
   if (!d || d.counts.filings === 0) return null;
-  return <FundLaunchesBody thesisId={thesisId} d={d} readOnly={readOnly} />;
+  return <FundLaunchesBody key={thesisId} thesisId={thesisId} d={d} readOnly={readOnly} />;
 }
 
 function FundLaunchesBody({

@@ -33,8 +33,20 @@ import {
 // not. Said here because a reader comparing this curve to one they saw last week deserves to know it
 // is not the same artifact.
 
-export function SweepCurve({ sweep }: { sweep: unknown }) {
-  const [open, setOpen] = useState(false);
+export function SweepCurve({
+  sweep,
+  open: controlledOpen,
+  onToggle,
+  isHistorical = false,
+}: {
+  sweep: unknown;
+  open?: boolean;
+  onToggle?: () => void;
+  isHistorical?: boolean;
+}) {
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : localOpen;
+  const toggleOpen = onToggle ?? (() => setLocalOpen((x) => !x));
   // The methodology is a SECOND, independent fold, default collapsed — the caveats are guardrails, so
   // they are folded rather than deleted, and never in the reader's way of the verdict and the table.
   const [howOpen, setHowOpen] = useState(false);
@@ -48,13 +60,13 @@ export function SweepCurve({ sweep }: { sweep: unknown }) {
         type="button"
         className="grp-h rp-head"
         aria-expanded={open}
-        onClick={() => setOpen((x) => !x)}
+        onClick={toggleOpen}
       >
         <span className="chev">{open ? "▾" : "▸"}</span>
         <span className="lbl">Dial sweep — the curve</span>
         {/* Slimmed: the chip row below carries the dial/slice/windows/clock, so the hint keeps only the
-            one caveat that lives nowhere else — the store holds a single, overwritable sweep. */}
-        <em className="hint"> · latest sweep only</em>
+            one caveat that lives nowhere else — the store holds a single, overwritable sweep unless viewing a kept pass curve. */}
+        <em className="hint">{isHistorical ? " · kept pass curve" : " · latest sweep only"}</em>
       </button>
 
       {open && (
@@ -189,9 +201,9 @@ export function SweepCurve({ sweep }: { sweep: unknown }) {
                 </tr>
               </thead>
               <tbody>
-                {v.points.map((p) => (
+                {v.points.map((p, i) => (
                   <tr
-                    key={p.runIds.join("-") || p.configShort}
+                    key={`${i}-${p.configShort}`}
                     className={p.inPlateau ? "bt-row inband" : "bt-row"}
                   >
                     <td title={`runs: ${p.runIds.join(", ") || "—"} · policy ${p.configShort}`}>

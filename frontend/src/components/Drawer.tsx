@@ -61,11 +61,13 @@ export function Drawer({
 
   // Escape closes (only while open — no dangling global listener otherwise). Capture phase +
   // stopPropagation keeps underlying pages with their own Escape handler (e.g. MarketMap unzoom)
-  // untouched when closing the drawer.
+  // untouched when closing the drawer. A non-modal drawer yields to an open menu (e.g. Dashboards ▾)
+  // so Escape closes the menu first.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (!isModal && document.querySelector('[role="menu"]')) return;
         e.stopPropagation();
         const active = document.activeElement;
         if (escapeLeavesFields && isField(active) && panelRef.current?.contains(active)) {
@@ -77,7 +79,7 @@ export function Drawer({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, onClose, escapeLeavesFields]);
+  }, [open, onClose, escapeLeavesFields, isModal]);
 
   if (!open) return null;
 

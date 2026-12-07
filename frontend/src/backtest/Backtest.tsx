@@ -42,6 +42,11 @@ export function Backtest({ header, runId, onSelectRun, onSelect }: Props) {
   // curve's points each cite their run), and adding a second query parameter would make two controls
   // fight over one link. Unselected, the sweep is the latest-only file — exactly as before.
   const [curve, setCurve] = useState<CurveSelection | null>(null);
+  const [sweepOpen, setSweepOpen] = useState(false);
+  const handleSelectCurve = (next: CurveSelection | null) => {
+    setCurve(next);
+    if (next) setSweepOpen(true);
+  };
   const sweepsQ = useBacktestSweeps();
   const sweepQ = useBacktestSweep(curve);
   const runs = runsQ.data?.runs ?? [];
@@ -119,6 +124,7 @@ export function Backtest({ header, runId, onSelectRun, onSelect }: Props) {
 
         {run?.available && run.ledger && (
           <RunLedger
+            key={selected ?? ""}
             ledger={run.ledger}
             episodes={run.episodes ?? []}
             onSelect={onSelect}
@@ -132,10 +138,17 @@ export function Backtest({ header, runId, onSelectRun, onSelect }: Props) {
           <SweepPicker
             sweeps={sweepsQ.data?.sweeps ?? []}
             selected={curve}
-            onSelect={setCurve}
+            onSelect={handleSelectCurve}
           />
         )}
-        {sweepQ.data?.available && <SweepCurve sweep={sweepQ.data.sweep} />}
+        {sweepQ.data?.available && (
+          <SweepCurve
+            sweep={sweepQ.data.sweep}
+            open={sweepOpen}
+            onToggle={() => setSweepOpen((o) => !o)}
+            isHistorical={curve !== null}
+          />
+        )}
         {curve != null && sweepQ.data?.available === false && (
           <p className="bt-quiet">
             That curve is not on this stack — it may have been written somewhere else, or the pass may

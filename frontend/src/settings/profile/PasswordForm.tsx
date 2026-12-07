@@ -19,6 +19,7 @@ export function PasswordForm() {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setLocal(null);
+    change.reset?.();
     if (next.length < MIN_LEN) return setLocal(`The new password needs at least ${MIN_LEN} characters.`);
     if (next !== again) return setLocal("The two new passwords differ.");
     change.mutate(
@@ -81,7 +82,7 @@ export function PasswordForm() {
           {errorDetail(change.error, "The password was not changed.")}
         </div>
       )}
-      {change.isSuccess && (
+      {!local && change.isSuccess && (
         <div className="muted" role="status">
           Password changed. Your other sessions are signed out.
         </div>

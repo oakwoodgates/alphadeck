@@ -9,6 +9,8 @@ export interface ExposureMatrixProps {
   selectedCandidateId: string | null;
   onSelectCandidate: (candidateId: string) => void;
   onOpenPuritySprint?: () => void;
+  includeSilent?: boolean;
+  onIncludeSilentChange?: (next: boolean) => void;
 }
 
 type XAxis = "market_cap" | "adv_20d";
@@ -36,9 +38,17 @@ export function ExposureMatrix({
   selectedCandidateId,
   onSelectCandidate,
   onOpenPuritySprint,
+  includeSilent: controlledIncludeSilent,
+  onIncludeSilentChange,
 }: ExposureMatrixProps) {
   const [xAxis, setXAxis] = useState<XAxis>("market_cap");
-  const [includeSilent, setIncludeSilent] = useState(false);
+  const [localIncludeSilent, setLocalIncludeSilent] = useState(false);
+  const includeSilent =
+    controlledIncludeSilent !== undefined ? controlledIncludeSilent : localIncludeSilent;
+  const setIncludeSilent = (next: boolean) => {
+    if (onIncludeSilentChange) onIncludeSilentChange(next);
+    else setLocalIncludeSilent(next);
+  };
 
   const pool = useMemo(
     () =>
