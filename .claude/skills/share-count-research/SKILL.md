@@ -13,15 +13,15 @@ Agents research flagged share counts; the steward clicks in Admin, Facts & flags
 ## Guardrails
 
 - Read-only. Prod rows only through `bash scripts/prod-sql.sh "SELECT …"`, run from the main checkout. It
-  refuses from 22:15 New York time on a weekday until 00:05 (the nightly pass): wait. No CLI, no writes, no
-  Admin action button, no browser unless asked.
+  refuses from 22:15 New York time on a weekday until the nightly work finishes: wait
+  (`--operator-override` is the operator's). No CLI, no writes, no Admin button, no browser unless asked.
 - A flag beats a wrong value marked correct: thin evidence means leave flagged, with the numbers.
 - Massive.com is evidence, never the decider ([VENDOR_SHARE_CHECK]).
 - The filing's words, quoted, decide which classes count ([SHARE_CLASSES]); knowledge of the company
   never does.
 - No card or thesis name in a report.
 - One ticker, one agent. A second reader gets the filing, not the first verdict. Resume an agent a
-  transient API error stopped; never re-brief a new one.
+  transient API error stopped.
 
 ## Steps
 
@@ -89,6 +89,7 @@ Agents research flagged share counts; the steward clicks in Admin, Facts & flags
 - A verdict needs a rule [SHARE_CLASSES] does not state.
 - A filing's cover and notes disagree, or a count moved several times over unexplained.
 - The reader looks wrong on a pattern of filings: report it; a reader fix is a separate change.
+- The price symbol looks wrong (a warrant or unit for a common share).
 
 ## Model
 
