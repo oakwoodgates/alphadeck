@@ -177,11 +177,15 @@ def test_a_plain_confirm_is_refused_only_where_the_price_stays_put():
     assert warning is None
 
 
-def test_a_plain_confirm_whose_price_stepped_by_another_ratio_goes_ahead_with_a_warning():
-    """A 1-for-5 that served x12 (above the band x8.24, no no-step): allowed, with the words."""
+def test_a_plain_confirm_whose_price_stepped_by_another_ratio_is_refused():
+    """A 1-for-5 that served x12 (above the band x8.24): the tape contradicts the ratio, so a plain Confirm is
+    refused and points to the cited-values form (a flag beats a wrong value confirmed with one click).
+    """
     why, warning = _plain(_tape(AIRI_SESSION, 1.0, 12.0), AIRI_SESSION, Decimal(5), Decimal(1))
-    assert why is None and warning is not None
-    assert "stepped, but not by the listed ratio" in warning and "x12" in warning
+    assert warning is None and why is not None
+    assert (
+        "x12" in why and "or the ratio is different" in why and '"Confirm with other values"' in why
+    )
 
 
 def test_a_plain_confirm_works_as_before_where_no_step_is_readable_or_the_factor_is_near_1():

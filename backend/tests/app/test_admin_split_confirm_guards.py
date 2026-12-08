@@ -55,10 +55,10 @@ def _confirm(client, version_id: str, source: str):
     return client.post(f"{BASE}/{version_id}/confirm", json={"source": source})
 
 
-def test_poms_plain_confirm_of_the_sec_values_goes_ahead_with_the_tapes_words(client, db, pinned):
+def test_poms_plain_confirm_of_the_sec_values_is_refused_by_its_tape(client, db, pinned):
     """POM's 6-K reads 10 -> 1 (x10); its first-served price moved x4.36 across the window (1.04 on 10-15 to 4.53
-    on 10-26): it clearly stepped, by another ratio (the ADSs' 10/3), so a plain Confirm is no refusal: it goes
-    ahead with the warning, and the steward's own values belong in "Confirm with other values"."""
+    on 10-26): it clearly stepped, by ANOTHER ratio (the ADSs' 10/3). A plain Confirm is refused, nothing written:
+    the steward's own values belong in "Confirm with other values"."""
     sid = _seed_pom(db)
     # the rest of the window around 10-21 (three sessions either side), flat, each served on its own night
     # (SYNTHETIC closes beside POM's)
@@ -68,10 +68,11 @@ def test_poms_plain_confirm_of_the_sec_values_goes_ahead_with_the_tapes_words(cl
     assert [o["source"] for o in card["confirm_options"]] == ["sec"]
     n = split_repo.count_rows(db)
     r = _confirm(client, card["version_id"], "sec")
-    assert r.status_code == 200, r.text
-    warning = r.json()["tape_warning"]
-    assert "stepped, but not by the listed ratio" in warning and "x4.36" in warning
-    assert split_repo.count_rows(db) == n + 1
+    assert r.status_code == 409, r.text
+    detail = r.json()["detail"]
+    assert "The stored tape contradicts these values" in detail and "x4.36" in detail
+    assert '"Confirm with other values"' in detail
+    assert split_repo.count_rows(db) == n
 
 
 def test_airis_plain_confirm_is_refused_by_its_tape(client, db, pinned):
@@ -249,11 +250,9 @@ def test_a_steward_confirmed_split_massive_withdrew_after_the_decision_needs_att
     assert listed["status"] == "confirmed" and listed["author"] == split_repo.AUTHOR_OPERATOR
 
 
-def test_a_plain_confirm_whose_price_stepped_by_another_ratio_confirms_with_a_warning(
-    client, db, pinned
-):
-    """A 1-for-5 whose first-served price stepped x12 (above the band, not staying put): confirmed, and the reply
-    carries the words the panel shows. SYNTHETIC closes."""
+def test_a_plain_confirm_whose_price_stepped_by_another_ratio_is_refused(client, db, pinned):
+    """A 1-for-5 whose first-served price stepped x12 (above the band): the tape contradicts the ratio, so the
+    plain Confirm is refused (409), nothing written. SYNTHETIC closes."""
     session = date(2026, 9, 14)
     rows = [
         (date(2026, 9, 11), 1.0, 1_000_000, _served(date(2026, 9, 11))),
@@ -265,15 +264,11 @@ def test_a_plain_confirm_whose_price_stepped_by_another_ratio_confirms_with_a_wa
     _, card = _find(client.get(BASE).json(), "STEP", session.isoformat())
     n = split_repo.count_rows(db)
     r = _confirm(client, card["version_id"], "polygon")
-    assert r.status_code == 200, r.text
-    c = r.json()
-    assert c["status"] == "confirmed" and split_repo.count_rows(db) == n + 1
-    assert (
-        "stepped, but not by the listed ratio" in c["tape_warning"] and "x12" in c["tape_warning"]
-    )
-    # the list read carries no warning: it is the confirm's own reply
+    assert r.status_code == 409, r.text
+    assert "x12" in r.json()["detail"] and "or the ratio is different" in r.json()["detail"]
+    assert split_repo.count_rows(db) == n
     _, listed = _find(client.get(BASE).json(), "STEP", session.isoformat())
-    assert listed.get("tape_warning") is None
+    assert listed["status"] == "needs_review"
 
 
 def test_mdcx_plain_confirm_whose_step_came_a_session_early_confirms_with_the_date_in_words(

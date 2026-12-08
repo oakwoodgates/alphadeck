@@ -646,10 +646,6 @@ def tape_why(
     return None
 
 
-# a plain Confirm's step that moved, but not by the confirmed ratio: allowed, with these words beside the result
-STEPPED_OTHER = "stepped, but not by the listed ratio"
-
-
 def plain_confirm_why(
     tapes: Mapping[date, TapeEvidence | None],
     first_session: date,
@@ -673,7 +669,8 @@ def plain_confirm_why(
     - REFUSED when nothing matched and the cumulative move is less than halfway to the factor on a log scale (AIRI:
       x0.86 where a 1-for-5 needs x5). The refusal points to "Confirm with other values", whose cited document and
       tape override record the steward's reason;
-    - a WARNING (``STEPPED_OTHER``) when it moved, but by another ratio.
+    - REFUSED too when it clearly moved, but by ANOTHER ratio (POM's 10 -> 1 against x4.36): a flag beats a wrong
+      value confirmed with one click.
     """
     k = price_factor(ratio_from, ratio_to)
     if not tape_can_tell(k):
@@ -706,9 +703,12 @@ def plain_confirm_why(
             "recorded there); otherwise reject it",
             None,
         )
-    return None, (
-        f"The price {STEPPED_OTHER}: it moved {moved} around {first_session.isoformat()}, where a "
-        f"{ratio_label(ratio_from, ratio_to)} moves it x{kf:.3g} (a real move, or another ratio)"
+    return (
+        f"The stored tape contradicts these values: the price moved {moved} around "
+        f"{first_session.isoformat()}, where a {ratio_label(ratio_from, ratio_to)} moves it x{kf:.3g}. If the "
+        'split is real as stated, or the ratio is different, use "Confirm with other values" with the document '
+        "that states it (the tape override is recorded there); otherwise reject it",
+        None,
     )
 
 
