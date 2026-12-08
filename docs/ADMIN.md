@@ -202,7 +202,7 @@ steward's split newer evidence goes against (a call-off, a Massive.com withdrawa
   note. Unless overridden, the server refuses a factor outside the tape tolerance of the session's first-served step
   (never a Massive.com fill), a tape that stays put, no bar, or a factor near 1 (`tape_why`), recording URL and
   override. A plain Confirm is refused only when no session within `STEP_WINDOW_SESSIONS` stepped by the ratio and
-  its own stays put; a step on a nearby session, or by another ratio, warns (`plain_confirm_why`).
+  the move across them is under halfway to it; a nearby or other step warns (`plain_confirm_why`).
 - **Auto-confirmed, announced and set aside** (quiet; set-aside ones grayed). Revoke any confirmed split; Restore
   undoes a reject or revoke. An automatic set-aside (a distribution, [FILINGS](FILINGS.md)) restores to
   review; no run touches it after.

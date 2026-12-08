@@ -960,6 +960,44 @@ def step_near(
     return NearStep(None, readable)
 
 
+@dataclass(frozen=True)
+class Bracket:
+    """The CUMULATIVE first-served move across the window around a listed first session (``bracket``), read when
+    no single session in it matched: a split night is often held, so the bar on the first session is first served
+    a session late, beside the next one, and that session's own step cannot be read. ``start`` / ``end`` = the two
+    bars read (``None`` = none usable), ``ratio`` = end close / start close, ``too_soon`` = the window has not
+    closed by the as-of."""
+
+    start: date | None
+    end: date | None
+    ratio: float | None
+    too_soon: bool = False
+
+
+def bracket(
+    rows: Mapping[date, tuple[float, date]],
+    listed: date,
+    *,
+    through: date,
+    n: int = STEP_WINDOW_SESSIONS,
+) -> Bracket:
+    """``rows`` = each stored bar's FIRST-SERVED close and the market day it was first served. The start bar is the
+    newest one dated before the window's first session (``n`` sessions before ``listed``) and first served before
+    ``listed`` itself (as traded, served on time, before any split in the window could restate it); the end bar is
+    the first one dated on or after the window's last session (``n`` sessions after), no later than ``through``.
+    A window whose last session is after ``through`` is ``too_soon``. PURE."""
+    days = window_sessions(listed, n, through=date.max)
+    lo, hi = min(days), max(days)
+    if through < hi:
+        return Bracket(None, None, None, too_soon=True)
+    starts = [d for d, (c, served) in rows.items() if d < lo and served < listed and c > 0]
+    ends = [d for d, (c, _) in rows.items() if hi <= d <= through and c > 0]
+    if not starts or not ends:
+        return Bracket(max(starts, default=None), min(ends, default=None), None)
+    a, b = max(starts), min(ends)
+    return Bracket(a, b, rows[b][0] / rows[a][0])
+
+
 def no_step(tape: TapeEvidence | None, session: date, k: Fraction | float) -> bool:
     """The tape at ``session`` stays put next to a factor ``k``: both bars read, and the step is nearer 1 than
     the band ``tape_agreement`` would accept for ``k`` (|ln step| <= |ln k| - ``TAPE_TOLERANCE``: x0.82 .. x1.21

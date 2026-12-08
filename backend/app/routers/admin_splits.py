@@ -111,6 +111,7 @@ from domain.splits import (
     STEP_WINDOW_SESSIONS,
     TAPE_CANNOT_PROVE,
     TAPE_TOLERANCE,
+    Bracket,
     ListedSplit,
     SecEvidence,
     TapeEvidence,
@@ -128,6 +129,7 @@ from pipeline.backfill_splits import MATCH_WINDOW_DAYS, calloff_demote_forms
 from pipeline.detect_splits import (
     TAPE_PRIOR_MAX_DAYS,
     VENDOR_WITHDRAWN_PULLS,
+    bracket_at,
     calloff_rule,
     calloff_warn,
     listed_calloffs,
@@ -655,21 +657,23 @@ def plain_confirm_why(
     ratio_to: Decimal,
     *,
     through: date,
+    bracket: Bracket | None = None,
 ) -> tuple[str | None, str | None]:
     """What the stored tape says to a PLAIN Confirm (one source's values, no cited document, no override):
     ``(refusal, warning)``, each ``None`` when it does not apply. ``tapes`` = the first-served step at each session
     within ``domain.splits.STEP_WINDOW_SESSIONS`` of the first session (``pipeline.detect_splits.tapes_near``), none
-    after ``through``; a factor the tape cannot tell (``tape_can_tell``) is never judged:
+    after ``through``; ``bracket`` = the cumulative first-served move across that window (``bracket_at``). A factor
+    the tape cannot tell (``tape_can_tell``) is never judged:
 
     - nothing when the price stepped by the ratio on the first session;
     - a WARNING when it stepped by the ratio on a session nearby ("the price stepped on <date>, not the listed
-      <date>": the confirm goes ahead, the date may be off);
-    - nothing when no step by the ratio is found but some session in the window cannot be read (a missing bar, a
-      history loaded after the split): the tape neither proves nor contradicts the values;
-    - REFUSED when every session in the window was read, none stepped by the ratio and the first session's own step
-      stays put by the machine's rule (``domain.splits.no_step``: AIRI's x0.94 for a 1-for-5). The refusal points to
-      "Confirm with other values", whose cited document and tape override record the steward's reason;
-    - a WARNING (``STEPPED_OTHER``) when the first session stepped clearly, but by another ratio.
+      <date>"), or when no single session matched but the cumulative move did (it stepped somewhere in the window);
+    - nothing when no session matched and the bracket cannot be read (the window not closed yet, a history loaded
+      after the split): the tape neither proves nor contradicts the values;
+    - REFUSED when nothing matched and the cumulative move is less than halfway to the factor on a log scale (AIRI:
+      x0.86 where a 1-for-5 needs x5). The refusal points to "Confirm with other values", whose cited document and
+      tape override record the steward's reason;
+    - a WARNING (``STEPPED_OTHER``) when it moved, but by another ratio.
     """
     k = price_factor(ratio_from, ratio_to)
     if not tape_can_tell(k):
@@ -684,21 +688,27 @@ def plain_confirm_why(
             f"({abs(gap)} session(s) {'after' if gap > 0 else 'before'}): the split is on the tape, its first "
             "session may be off"
         )
-    tape = tapes.get(first_session)
-    if not near.readable or tape is None:
+    if bracket is None or bracket.too_soon or bracket.ratio is None or bracket.ratio <= 0:
         return None, None
-    if no_step(tape, first_session, k):
+    r, kf = bracket.ratio, float(k)
+    moved = f"x{r:.3g} as first served from {bracket.start.isoformat()} to {bracket.end.isoformat()}"  # type: ignore[union-attr]
+    if abs(math.log(r / kf)) <= TAPE_TOLERANCE:
+        return None, (
+            f"The price stepped within {STEP_WINDOW_SESSIONS} sessions of the listed {first_session.isoformat()} "
+            f"({moved}), on a session that could not be read on its own: the first session may be off"
+        )
+    if abs(math.log(r)) <= abs(math.log(kf)) / 2:
         return (
-            f"The stored tape contradicts these values: it stays put on {first_session.isoformat()} "
-            f"(x{tape.step:.3g} as first served), where a {ratio_label(ratio_from, ratio_to)} moves it "
-            f"x{float(k):.3g}, and no session within {STEP_WINDOW_SESSIONS} either side stepped by it. If the split "
-            'is real as stated, use "Confirm with other values" with the document that states it (the tape override '
-            "is recorded there); otherwise reject it",
+            f"The stored tape contradicts these values: the price moved {moved}, where a "
+            f"{ratio_label(ratio_from, ratio_to)} moves it x{kf:.3g}, and no session within "
+            f"{STEP_WINDOW_SESSIONS} either side of {first_session.isoformat()} stepped by it. If the split is real "
+            'as stated, use "Confirm with other values" with the document that states it (the tape override is '
+            "recorded there); otherwise reject it",
             None,
         )
     return None, (
-        f"The price {STEPPED_OTHER}: x{tape.step:.3g} as first served on {first_session.isoformat()}, where a "
-        f"{ratio_label(ratio_from, ratio_to)} moves it x{float(k):.3g} (a real move on the day, or another ratio)"
+        f"The price {STEPPED_OTHER}: it moved {moved} around {first_session.isoformat()}, where a "
+        f"{ratio_label(ratio_from, ratio_to)} moves it x{kf:.3g} (a real move, or another ratio)"
     )
 
 
@@ -1498,6 +1508,13 @@ def confirm_split(
                 rf,
                 rt,
                 through=max(first, today),
+                bracket=bracket_at(
+                    conn,
+                    tenant_id=DATA_TENANT_ID,
+                    security_id=seen.security_id,
+                    session=first,
+                    through=today,
+                ),
             )
         return split_repo.confirm(
             conn,

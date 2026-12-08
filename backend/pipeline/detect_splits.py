@@ -119,10 +119,12 @@ from domain.splits import (
     STATUS_NEEDS_REVIEW,
     STATUS_REJECTED,
     STEP_WINDOW_SESSIONS,
+    Bracket,
     PolygonEvidence,
     SecEvidence,
     SplitDecision,
     TapeEvidence,
+    bracket,
     cluster_sec,
     current,
     decide,
@@ -289,6 +291,37 @@ def tapes_near(
         max(days),
     )
     return {d: _tape_from(rows, d) for d in days}
+
+
+def bracket_at(
+    conn: psycopg.Connection,
+    *,
+    tenant_id: UUID,
+    security_id: UUID,
+    session: date,
+    through: date,
+    n: int = STEP_WINDOW_SESSIONS,
+) -> Bracket:
+    """``domain.splits.bracket`` over the stored bars around ``session``, each its FIRST-SERVED version (a
+    Massive.com fill skipped) and the market day it was first served. A READ, never a write."""
+    days = window_sessions(session, n, through=date.max)
+    rows = _first_served(
+        conn,
+        tenant_id,
+        security_id,
+        min(days) - timedelta(days=TAPE_PRIOR_MAX_DAYS),
+        max(days) + timedelta(days=TAPE_PRIOR_MAX_DAYS),
+    )
+    return bracket(
+        {
+            d: (float(r["close"]), r["recorded_at"].astimezone(market_tz()).date())
+            for d, r in rows.items()
+            if r["close"] is not None
+        },
+        session,
+        through=through,
+        n=n,
+    )
 
 
 @dataclass(frozen=True)

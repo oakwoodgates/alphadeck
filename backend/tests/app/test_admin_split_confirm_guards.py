@@ -33,6 +33,7 @@ from tests.app.test_admin_split_list_api import (
     _seed_pom,
     _served,
 )
+from tests.domain.test_split_confirm_guards import AIRI_ROWS
 
 DIV_SESSION = date(2026, 6, 1)
 DIV_CITED = "https://example.test/div/8-k"
@@ -54,23 +55,40 @@ def _confirm(client, version_id: str, source: str):
     return client.post(f"{BASE}/{version_id}/confirm", json={"source": source})
 
 
-def test_poms_plain_confirm_of_the_sec_values_is_refused_by_its_tape(client, db, pinned):
-    """POM's 6-K reads 10 -> 1 (x10) and the first-served tape steps x4.53 (the prior bar served before the
-    session): plain Confirm is refused, the reason in words, nothing written. The cited-values form still works.
-    """
+def test_poms_plain_confirm_of_the_sec_values_goes_ahead_with_the_tapes_words(client, db, pinned):
+    """POM's 6-K reads 10 -> 1 (x10); its first-served price moved x4.36 across the window (1.04 on 10-15 to 4.53
+    on 10-26): it clearly stepped, by another ratio (the ADSs' 10/3), so a plain Confirm is no refusal: it goes
+    ahead with the warning, and the steward's own values belong in "Confirm with other values"."""
     sid = _seed_pom(db)
-    # the rest of the window around 10-21 (three sessions either side), flat, each served on its own night: the
-    # refusal needs every session read (SYNTHETIC closes beside POM's)
+    # the rest of the window around 10-21 (three sessions either side), flat, each served on its own night
+    # (SYNTHETIC closes beside POM's)
     _bars(db, sid, {date(2026, 10, 15): 1.04, date(2026, 10, 19): 1.04})
     _bars(db, sid, {date(2026, 10, 22): 4.53, date(2026, 10, 23): 4.53, date(2026, 10, 26): 4.53})
     card = _pom_card(client)
     assert [o["source"] for o in card["confirm_options"]] == ["sec"]
     n = split_repo.count_rows(db)
     r = _confirm(client, card["version_id"], "sec")
+    assert r.status_code == 200, r.text
+    warning = r.json()["tape_warning"]
+    assert "stepped, but not by the listed ratio" in warning and "x4.36" in warning
+    assert split_repo.count_rows(db) == n + 1
+
+
+def test_airis_plain_confirm_is_refused_by_its_tape(client, db, pinned):
+    """AIRI's real first-served rows (DIRECT INPUT, from a copy of prod data), the split night held: 2.59 on 11-16
+    to 2.22 on 11-25 where a 1-for-5 needs x5. Refused, nothing written."""
+    rows = [(d, c, _served(served)) for d, (c, served) in AIRI_ROWS.items()]
+    listed = date(2026, 11, 20)
+    _seed_split(db, "AIRI", [(d, c, 300_000, at) for d, c, at in rows], _massive_only(listed, 5, 1))
+    _, card = _find(client.get(BASE).json(), "AIRI", listed.isoformat())
+    n = split_repo.count_rows(db)
+    r = _confirm(client, card["version_id"], "polygon")
     assert r.status_code == 409, r.text
     detail = r.json()["detail"]
-    assert "The stored tape contradicts these values" in detail and "x4.53" in detail
-    assert '"Confirm with other values"' in detail
+    assert (
+        "The stored tape contradicts these values" in detail
+        and '"Confirm with other values"' in detail
+    )
     assert split_repo.count_rows(db) == n
 
 
