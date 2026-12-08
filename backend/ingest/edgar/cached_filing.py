@@ -49,10 +49,11 @@ MARKUP_HEAD_CHARS = 4_096
 
 # Bounds (module constants, see the docstring):
 # - the largest document read: the largest in the local cache measured 25 MB (a 20-F); 40 MiB leaves room above
-#   that, and a worst-case 40 MiB strips in about 1.2 s (64 MiB of unclosed <style measured 1.9 s)
+#   that. Stripping is linear in the size; 40 MB measured 3.6 to 6.9 s on adversarial shapes (one loop pass per
+#   script or style block), far less on a real filing, which has few such blocks
 MAX_DOCUMENT_BYTES = 40 * 1024 * 1024
 # - matches counted: past this the reply says "at least" (``Found.capped``), so a short common term cannot build
-#   millions of objects; a page past it is refused (the route bounds ``offset``)
+#   millions of objects; the route bounds ``offset`` at the cap (a page starting there may still return matches)
 COUNT_CAP = 1_000
 # - the shortest term: three characters for words, four digits for a number
 TERM_MIN = 3
@@ -256,6 +257,9 @@ def term_pattern(term: str) -> re.Pattern[str]:
     strips to a space). A trailing decimal part the filing prints is included (``.00``; ``,00`` after period
     grouping); a decimal part in the term must be printed. A match is never part of a longer number: no digit, and
     no digit followed by a comma or period, just before it, and no digit, or comma or period and a digit, after it.
+    The guards do not look past a SPACE, so a spaced match can sit inside a longer space-grouped number or span two
+    table cells: ``grouping="spaced"`` marks it unconfirmed. Pass the bare number: a term with a currency sign or a
+    unit is not a number here and gets the plain search below, which has no number boundaries.
     Anything else (at least ``TERM_MIN`` characters) matches case-insensitively, a space matching any whitespace.
     """
     if not isinstance(term, str):
