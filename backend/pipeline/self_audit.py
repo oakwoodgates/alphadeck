@@ -74,7 +74,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from typing import TYPE_CHECKING, Any
@@ -434,35 +434,44 @@ STEP_MATCHED = "matched"
 STEP_NONE = "never stepped"
 STEP_CANNOT_CHECK = "cannot check"
 STEP_OTHER = "stepped, but not by the listed ratio"
+STEP_NEAR = "stepped near the listed first session"
 
 
-def stepped(tape: Any, s: Any) -> str:
-    """Did the price step by listed split ``s``'s factor on its first session, each bar AS FIRST SERVED
-    (``pipeline.detect_splits.tape_at``)? ``STEP_CANNOT_CHECK`` when the factor is one the tape cannot tell
-    (``domain.splits.tape_can_tell``), when either bar is missing, or when the prior bar was first served AFTER the
-    first session (the history was loaded after the split, already adjusted: no as-traded step to read);
-    ``STEP_MATCHED`` when the step sits within ``TAPE_TOLERANCE`` of the factor; ``STEP_NONE`` when the tape stays
-    put (the machine's ``domain.splits.no_step`` AND less than halfway to the factor), a named finding: we were tracking the company at the
-    split and its price did not move like one (AIRI's x0.94 where a 1-for-5 needs x5); else ``STEP_OTHER``: it
-    stepped, but not by the listed ratio, named and never a failure. PURE."""
-    from domain.splits import TAPE_TOLERANCE, no_step, tape_can_tell
+def stepped(tapes: Mapping[date, Any], s: Any, *, through: date) -> tuple[str, date | None]:
+    """Did the price step by listed split ``s``'s factor at or NEAR its first session, each bar AS FIRST SERVED?
+    ``tapes`` = the first-served step at each session within ``domain.splits.STEP_WINDOW_SESSIONS`` of the first
+    session (``pipeline.detect_splits.tapes_near``), none after ``through``. ``(verdict, session)``:
+
+    - ``STEP_MATCHED``: the step sits within ``TAPE_TOLERANCE`` of the factor on the first session itself;
+    - ``STEP_NEAR`` with the session it did: a matching step a session or a few away (MDCX one early, AXG two late):
+      the listed date may be off, named, never a failure;
+    - ``STEP_CANNOT_CHECK``: a factor the tape cannot tell (``tape_can_tell``), or no match and some session in the
+      window unreadable (a missing bar, a prior bar first served after the session: a history loaded after the
+      split) — "no step anywhere near" cannot be said;
+    - ``STEP_NONE``: no match anywhere in the window, every session read, and the first session's own step stays
+      put (the machine's ``no_step`` AND less than halfway to the factor): a named failure (AIRI's x0.94 where a
+      1-for-5 needs x5);
+    - ``STEP_OTHER``: no match, every session read, and it stepped by some other amount: named, never a failure.
+    PURE."""
+    from domain.splits import no_step, step_near, tape_can_tell
 
     k = float(s.factor)
     if not tape_can_tell(k):
-        return STEP_CANNOT_CHECK
-    if tape is None or tape.session != s.effective_date or not tape.prior_served_before:
-        return STEP_CANNOT_CHECK
-    if tape.step > 0 and abs(math.log(tape.step / k)) <= TAPE_TOLERANCE:
-        return STEP_MATCHED
-    # "Never stepped" is narrower here than the machine's ``no_step``, whose band runs right up to the tolerance
-    # band's edge (x6.07 for k = 10): a real 1-for-10 that fell 45% on its first day serves x5.5 and would fail
-    # this check every night with no way to clear it but revoking a real split. The audit fails only when the
-    # price moved LESS THAN HALFWAY to the factor on a log scale (|ln step| <= |ln k| / 2: under x3.16 for
-    # k = 10, under x2.24 for k = 5; AIRI's x0.94). Between that and the band it stepped by some other amount:
-    # named, never a failure.
+        return STEP_CANNOT_CHECK, None
+    near = step_near(tapes, s.effective_date, k, through=through)
+    if near.session == s.effective_date:
+        return STEP_MATCHED, near.session
+    if near.session is not None:
+        return STEP_NEAR, near.session
+    if not near.readable:
+        return STEP_CANNOT_CHECK, None
+    tape = tapes.get(s.effective_date)
+    # "Never stepped" is narrower than the machine's ``no_step``, whose band runs right up to the tolerance band's
+    # edge (x6.07 for k = 10): a real 1-for-10 that fell 45% on its first day serves x5.5. The audit fails only when
+    # the price moved LESS THAN HALFWAY to the factor on a log scale (|ln step| <= |ln k| / 2).
     if no_step(tape, s.effective_date, k) and abs(math.log(tape.step)) <= abs(math.log(k)) / 2:
-        return STEP_NONE
-    return STEP_OTHER
+        return STEP_NONE, None
+    return STEP_OTHER, None
 
 
 def check_splits_applied(ctx: AuditContext) -> AuditResult:
@@ -475,8 +484,9 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
       vendor revert); an older one passes. Either way each name carries its own repair command,
       ``python -m pipeline.repair_split_basis --ticker X`` (the dry run, then ``--apply``);
     - ``STORE_CONTINUOUS`` — applied, for a CONFIRMED split whose price stepped on its first session as first
-      served (``stepped``). One whose first-served price did NOT step while we were tracking the company FAILS the
-      check, named (a split that did not happen, applied to the tape: AIRI); one whose history was loaded after the
+      served (``stepped``); one that stepped a few sessions away is named with the date (the listed date may be
+      off), never a failure. One whose first-served price did NOT step anywhere near while we were tracking the
+      company FAILS the check, named (a split that did not happen, applied to the tape: AIRI); one whose history was loaded after the
       split, or whose factor the tape cannot tell, is named CANNOT CHECK, never counted as applied. For an announced
       one a flat tape is equally a split that never happened (postponed), so it is named NOT VERIFIED (B7);
     - ``STORE_UNREADABLE`` — named NOT VERIFIED, never counted as applied (B1: it used to read "on scale").
@@ -484,9 +494,15 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
     Not verified passes (the tape cannot say; paging on it would page ATRO's x0.83 every night) but is always
     named. Not applicable to a ``--no-live`` pass."""
     from db.session import DEFAULT_TENANT_ID
-    from domain.splits import STATUS_CONFIRMED, applicable, listed_from_row, session_distance
+    from domain.splits import (
+        STATUS_CONFIRMED,
+        STEP_WINDOW_SESSIONS,
+        applicable,
+        listed_from_row,
+        session_distance,
+    )
     from ingest.prices.split_normalize import STORE_CONTINUOUS, STORE_RAW, boundary
-    from pipeline.detect_splits import tape_at
+    from pipeline.detect_splits import tapes_near
     from pipeline.split_basis import _UNION
     from repositories import split_repo
 
@@ -507,6 +523,7 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
     never_stepped: list[str] = []
     cannot_check: list[str] = []
     other_step: list[str] = []
+    near_step: list[str] = []
     for sid, splits in by_sid.items():
         for s in applicable(splits, on=ctx.asof):
             with conn.cursor() as cur:
@@ -529,16 +546,30 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
             tk = tickers.get(sid)
             label = f"{tk or str(sid)[:8]} {s.label} {s.effective_date.isoformat()}"
             if state == STORE_CONTINUOUS and s.status == STATUS_CONFIRMED:
-                # a smooth stored tape is "applied" only when the price really stepped as first served
-                tape = tape_at(
-                    conn, tenant_id=DEFAULT_TENANT_ID, security_id=sid, session=s.effective_date
+                # a smooth stored tape is "applied" only when the price really stepped as first served, on the
+                # first session or near it
+                tapes = tapes_near(
+                    conn,
+                    tenant_id=DEFAULT_TENANT_ID,
+                    security_id=sid,
+                    session=s.effective_date,
+                    through=ctx.asof,
                 )
-                verdict = stepped(tape, s)
+                verdict, on = stepped(tapes, s, through=ctx.asof)
+                tape = tapes.get(s.effective_date)
                 if verdict == STEP_NONE:
-                    k = float(s.factor)
                     never_stepped.append(
                         f"{label} — confirmed, but the price as first served stepped x{tape.step:.3g} "  # type: ignore[union-attr]
-                        f"where the split needs x{k:.3g}: revoke it on Admin Splits if it did not happen"
+                        f"where the split needs x{float(s.factor):.3g}, and no session within "
+                        f"{STEP_WINDOW_SESSIONS} either side did: look on Admin Splits, the price never moved "
+                        "like a split near that date"
+                    )
+                elif verdict == STEP_NEAR:
+                    gap = session_distance(s.effective_date, on)  # type: ignore[arg-type]
+                    side = "after" if gap > 0 else "before"
+                    near_step.append(
+                        f"{label}: stepped on {on.isoformat()}, {abs(gap)} session(s) {side} the listed first "  # type: ignore[union-attr]
+                        "session: the listed date may be off"
                     )
                 elif verdict == STEP_CANNOT_CHECK:
                     cannot_check.append(label)
@@ -572,6 +603,11 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
             f"; {len(cannot_check)} CANNOT CHECK — history loaded after the split (already adjusted) or a factor "
             f"the tape cannot tell: {_names(cannot_check)}"
         )
+    if near_step:
+        nv += (
+            f"; {len(near_step)} STEPPED NEAR, NOT ON, THE LISTED FIRST SESSION (the split is on the tape; check "
+            f"its date on Admin Splits): {'; '.join(near_step)}"
+        )
     if other_step:
         nv += (
             f"; {len(other_step)} STEPPED, BUT NOT BY THE LISTED RATIO (a real move on the day, or another "
@@ -586,7 +622,7 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
         return AuditResult(
             name,
             False,
-            f"{len(never_stepped)} CONFIRMED split(s) whose price NEVER STEPPED on the first session (we were "
+            f"{len(never_stepped)} CONFIRMED split(s) whose price NEVER STEPPED near the first session (we were "
             f"tracking the company then): {_names(never_stepped)}{unapplied}{nv}",
         )
     if recent:
@@ -603,8 +639,8 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
             f"{checked} split(s) in force checked; {len(backlog)} older one(s) not yet applied to the stored "
             f"tape: {_names(backlog)}{nv}",
         )
-    applied = checked - len(unverified) - len(cannot_check) - len(other_step)
-    if unverified or cannot_check or other_step:
+    applied = checked - len(unverified) - len(cannot_check) - len(other_step) - len(near_step)
+    if unverified or cannot_check or other_step or near_step:
         return AuditResult(
             name, True, f"{applied} of {checked} split(s) in force verified applied{nv}"
         )

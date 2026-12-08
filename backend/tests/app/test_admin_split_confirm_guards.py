@@ -58,7 +58,11 @@ def test_poms_plain_confirm_of_the_sec_values_is_refused_by_its_tape(client, db,
     """POM's 6-K reads 10 -> 1 (x10) and the first-served tape steps x4.53 (the prior bar served before the
     session): plain Confirm is refused, the reason in words, nothing written. The cited-values form still works.
     """
-    _seed_pom(db)
+    sid = _seed_pom(db)
+    # the rest of the window around 10-21 (three sessions either side), flat, each served on its own night: the
+    # refusal needs every session read (SYNTHETIC closes beside POM's)
+    _bars(db, sid, {date(2026, 10, 15): 1.04, date(2026, 10, 19): 1.04})
+    _bars(db, sid, {date(2026, 10, 22): 4.53, date(2026, 10, 23): 4.53, date(2026, 10, 26): 4.53})
     card = _pom_card(client)
     assert [o["source"] for o in card["confirm_options"]] == ["sec"]
     n = split_repo.count_rows(db)
@@ -68,6 +72,18 @@ def test_poms_plain_confirm_of_the_sec_values_is_refused_by_its_tape(client, db,
     assert "The stored tape contradicts these values" in detail and "x4.53" in detail
     assert '"Confirm with other values"' in detail
     assert split_repo.count_rows(db) == n
+
+
+def _bars(db, sid: uuid.UUID, closes: dict) -> None:
+    """Stored bars, each first served the evening of its own session."""
+    with db.cursor() as cur:
+        for d, close in closes.items():
+            cur.execute(
+                "INSERT INTO fact_price_eod (tenant_id, security_id, d, close, volume, valid_from, recorded_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (DEFAULT_TENANT_ID, sid, d, close, 500_000, d, _served(d)),
+            )
+    db.commit()
 
 
 def _seed_split(db, ticker: str, rows, values: dict) -> uuid.UUID:
@@ -225,7 +241,9 @@ def test_a_plain_confirm_whose_price_stepped_by_another_ratio_confirms_with_a_wa
         (date(2026, 9, 11), 1.0, 1_000_000, _served(date(2026, 9, 11))),
         (session, 12.0, 200_000, _served(session)),
     ]
-    _seed_split(db, "STEP", rows, _massive_only(session, 5, 1))
+    sid = _seed_split(db, "STEP", rows, _massive_only(session, 5, 1))
+    _bars(db, sid, {date(2026, 9, d): 1.0 for d in (8, 9, 10)})
+    _bars(db, sid, {date(2026, 9, d): 12.0 for d in (15, 16, 17)})
     _, card = _find(client.get(BASE).json(), "STEP", session.isoformat())
     n = split_repo.count_rows(db)
     r = _confirm(client, card["version_id"], "polygon")
@@ -238,3 +256,26 @@ def test_a_plain_confirm_whose_price_stepped_by_another_ratio_confirms_with_a_wa
     # the list read carries no warning: it is the confirm's own reply
     _, listed = _find(client.get(BASE).json(), "STEP", session.isoformat())
     assert listed.get("tape_warning") is None
+
+
+def test_mdcx_plain_confirm_whose_step_came_a_session_early_confirms_with_the_date_in_words(
+    client, db, pinned
+):
+    """MDCX's 1-for-50 listed 10-12 (first-served closes from a copy of prod data, DIRECT INPUT; the flat sessions
+    around them are stand-ins): 10-08 0.102, 10-09 4.60, 10-12 3.58. The x45 step is ONE session early: no
+    refusal, the warning names the date."""
+    listed = date(2026, 10, 12)
+    rows = [
+        (date(2026, 10, 8), 0.102, 1_000_000, _served(date(2026, 10, 8))),
+        (date(2026, 10, 9), 4.60, 30_000, _served(date(2026, 10, 9))),
+        (listed, 3.58, 30_000, _served(listed)),
+    ]
+    sid = _seed_split(db, "MDCX", rows, _massive_only(listed, 50, 1))
+    _bars(db, sid, {date(2026, 10, 6): 0.102, date(2026, 10, 7): 0.102})
+    _bars(db, sid, {date(2026, 10, d): 3.58 for d in (13, 14, 15)})
+    _, card = _find(client.get(BASE).json(), "MDCX", listed.isoformat())
+    r = _confirm(client, card["version_id"], "polygon")
+    assert r.status_code == 200, r.text
+    assert r.json()["tape_warning"].startswith(
+        "The price stepped on 2026-10-09, not the listed 2026-10-12 (1 session(s) before)"
+    )

@@ -272,6 +272,16 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "stand and are marked instead. Prices and share counts on a card can change where a split moves."
         ),
     ),
+    RuleEntry(
+        id="2026-12-split-step-window",
+        date=date(2026, 12, 8),
+        label="split checks look for the price step up to three sessions either side",
+        description=(
+            "The nightly self audit and the steward's plain Confirm look for a split's price step on each "
+            "session within three of its listed first session before calling it never stepped; a step on a "
+            "nearby session is named with its date and never fails. No call input changes."
+        ),
+    ),
 )
 
 

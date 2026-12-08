@@ -886,6 +886,80 @@ class AdrTerminationEvidence:
     passage: str
 
 
+# --- a step NEAR the listed first session (the audit and the steward's plain Confirm) ------------------------------
+#
+# Real splits often step a session or two away from the first session the list holds: the as-traded tape of MDCX's
+# 1-for-50 and SCAG's 1-for-15 stepped one session EARLY, GNS's 1-for-10 two early, AXG's 1-for-200 two LATE (the
+# vendor's or the filing's date off by a session or two). A reader that judges "did the price step like this split?"
+# reads every session within ``STEP_WINDOW_SESSIONS`` sessions either side before it calls one never stepped. Three:
+# the cases measured sit at most two sessions off; one more is slack, and a wider window lets an unrelated move of a
+# small factor pass for the split (the tape's null above: 0.45% of ordinary sessions at k = 1.8, ~0.002% at k >= 4).
+# The machine's own confirmation by the tape (``tape_agreement``) stays exact on the date.
+STEP_WINDOW_SESSIONS = 3
+
+
+def window_sessions(listed: date, n: int = STEP_WINDOW_SESSIONS, *, through: date) -> list[date]:
+    """The scheduled sessions within ``n`` sessions of ``listed`` either side, ``listed`` first, then nearest first
+    (the earlier of two at one distance first), none after ``through`` (a session not yet traded is no evidence).
+    """
+    before, after = [], []
+    d = listed
+    while len(before) < n:
+        d -= timedelta(days=1)
+        if is_scheduled_day(d):
+            before.append(d)
+    d = listed
+    while len(after) < n:
+        d += timedelta(days=1)
+        if is_scheduled_day(d):
+            after.append(d)
+    out = [listed]
+    for b, a in zip(before, after, strict=True):
+        out.extend([b, a])
+    return [x for x in out if x <= through]
+
+
+def _readable(tape: TapeEvidence | None, session: date) -> bool:
+    """A first-served step at ``session`` that can be read as the as-traded move: both bars, the prior one served
+    before the session (a history loaded later is on the new scale already)."""
+    return (
+        tape is not None and tape.session == session and tape.prior_served_before and tape.step > 0
+    )
+
+
+@dataclass(frozen=True)
+class NearStep:
+    """What the first-served tape says near a listed first session (``step_near``): ``session`` = the nearest
+    session whose step is the factor within ``TAPE_TOLERANCE`` (``None``: none), ``readable`` = every session in the
+    window could be read (``_readable``), so "no step anywhere near" is a finding, not a gap."""
+
+    session: date | None
+    readable: bool
+
+
+def step_near(
+    tapes: Mapping[date, TapeEvidence | None],
+    listed: date,
+    k: Fraction | float,
+    *,
+    through: date,
+    n: int = STEP_WINDOW_SESSIONS,
+) -> NearStep:
+    """Did the price step by factor ``k`` at ``listed`` or within ``n`` sessions of it (``window_sessions``), each
+    step as first served (``tapes``: session -> its ``TapeEvidence``, ``pipeline.detect_splits.tapes_near``)? The
+    nearest matching session wins, ``listed`` first. PURE."""
+    kf = float(k)
+    readable = True
+    for d in window_sessions(listed, n, through=through):
+        tape = tapes.get(d)
+        if not _readable(tape, d):
+            readable = False
+            continue
+        if abs(math.log(tape.step / kf)) <= TAPE_TOLERANCE:  # type: ignore[union-attr]
+            return NearStep(d, readable)
+    return NearStep(None, readable)
+
+
 def no_step(tape: TapeEvidence | None, session: date, k: Fraction | float) -> bool:
     """The tape at ``session`` stays put next to a factor ``k``: both bars read, and the step is nearer 1 than
     the band ``tape_agreement`` would accept for ``k`` (|ln step| <= |ln k| - ``TAPE_TOLERANCE``: x0.82 .. x1.21
