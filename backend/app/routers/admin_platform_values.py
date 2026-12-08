@@ -65,6 +65,7 @@ from domain.burn_pace import stored_pace
 from domain.cash_currency import currency_symbol
 from domain.extraction import LocatedPassage
 from domain.links import HttpUrlOut
+from domain.market_cap import CapTier
 from domain.market_time import market_today, market_tz
 from domain.platform_values import FACT_TYPES, DerivedState, ValueState
 from domain.scopes import DATA_TENANT_ID
@@ -86,6 +87,7 @@ from ingest.edgar.client import EdgarClient
 from platform_values import extraction, flags, state, steward, vendor_evidence
 from platform_values.cards import CardCount, card_counts, live_card_counts
 from platform_values.machine import MachineOutcome
+from platform_values.market_cap import CapCell, live_caps
 from platform_values.steward import (
     PlatformValueConflict,
     PlatformValueInvalid,
@@ -106,14 +108,22 @@ QUEUE_LIMIT_DEFAULT = 50
 QUEUE_LIMIT_MAX = 200
 QUEUE_OFFSET_MAX = 100_000
 NO_CARDS = CardCount(cards=0, pen_only=False)
-QueueSection = Literal["all", "user_flags", "audit_findings", "cash_burn", "shares_outstanding"]
-QueueSort = Literal["cards", "ticker", "name", "waiting"]
+QueueSection = Literal[
+    "all", "facts", "user_flags", "audit_findings", "cash_burn", "shares_outstanding"
+]
+QueueSort = Literal["cards", "ticker", "name", "waiting", "size"]
 QueueOrder = Literal["asc", "desc"]
+# the size groups of the queue (display only, never a call input: invariant 4): ``small_caps`` nano, micro, small
+# and every company whose cap is unknown (nothing unknown is folded away: recall over tidiness), ``rest`` mid and
+# large
+QueueSizeGroup = Literal["all", "small_caps", "rest"]
+_REST_TIERS = frozenset({CapTier.MID, CapTier.LARGE})
 _QUEUE_SORT_DEFAULT: dict[QueueSort, QueueOrder] = {
     "cards": "desc",
     "ticker": "asc",
     "name": "asc",
     "waiting": "desc",
+    "size": "asc",
 }
 # the queue's pseudo-flag: a newer filing waits beside the value shown (not an extractor flag)
 NEWER_FILING_FLAG = "newer-filing"
@@ -532,6 +542,12 @@ class PlatformQueueItemOut(BaseModel):
     (steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged
     share count, has both values None. ``vendor_check``: a second source's latest stored reading of its share count
     and how it compares with the count shown and with the waiting candidate (None = no reading is stored).
+    ``open_flags_cash_burn`` / ``open_findings_cash_burn``: how many of those open flags and findings are on its cash
+    and burn (the rest are on its share count). ``cap_usd`` its APPROXIMATE market cap (the latest close times the
+    share count shown, divided by the ADS ratio for an ADR, on the close's split basis: the dashboards' own rule,
+    ``platform_values.market_cap.live_caps``) and ``cap_tier`` its band (``domain.market_cap``); both None = unknown (no
+    count or no recent close, a count the steward withheld, an unread ADS ratio, an unsettled share basis, or a split
+    awaiting review). Display only: it orders and folds the queue, it decides nothing.
     """
 
     security_id: UUID
@@ -544,8 +560,12 @@ class PlatformQueueItemOut(BaseModel):
     cash_burn: PlatformQueueValueOut | None = None
     open_flags: int = 0
     open_findings: int = 0
+    open_flags_cash_burn: int = 0
+    open_findings_cash_burn: int = 0
     aged_shares: PlatformAgedValueOut | None = None
     vendor_check: VendorShareCheckOut | None = None
+    cap_usd: float | None = None
+    cap_tier: Literal["nano", "micro", "small", "mid", "large"] | None = None
 
 
 class PlatformQueueFlagCountOut(BaseModel):
@@ -558,12 +578,24 @@ class PlatformQueueFlagCountOut(BaseModel):
 
 class PlatformQueueSectionCountsOut(BaseModel):
     """Companies waiting per section (a company waiting on two sections counts in both): ``user_flags`` with an
-    open flag from a user, ``audit_findings`` with an open audit finding."""
+    open flag from a user on its share count, ``audit_findings`` with an open audit finding on its share count,
+    ``cash_burn`` with a cash and burn waiting or an open flag or finding on it, ``shares_outstanding`` with a share
+    count waiting; ``facts`` each company of the first two and the last ONCE (everything but cash and burn).
+    """
 
+    facts: int = 0
     user_flags: int = 0
     audit_findings: int = 0
     cash_burn: int = 0
     shares_outstanding: int = 0
+
+
+class PlatformQueueSizeCountsOut(BaseModel):
+    """Companies of the requested section and flag per size group, companies only in a Discovered pen left out:
+    ``small_caps`` nano, micro and small caps and every unknown cap; ``rest`` mid and large caps."""
+
+    small_caps: int = 0
+    rest: int = 0
 
 
 class PlatformQueueFlagCountsOut(BaseModel):
@@ -577,9 +609,10 @@ class PlatformQueueFlagCountsOut(BaseModel):
 class PlatformQueueOut(BaseModel):
     """The steward's queue page: ``items`` in queue order (pen-only last, then most cards, then the longest wait,
     then the id); ``total`` every company waiting and ``pen_only_total`` the pen-only ones, whatever the page and
-    ``pen`` (both follow the requested ``section`` and ``flag``, and each item's ``waiting_since`` is that
-    section's wait). ``section_counts`` and ``flag_counts`` always count the companies NOT only in a Discovered pen
-    across the whole queue, whatever the section, flag, pen and page asked for."""
+    ``pen`` (both follow the requested ``section``, ``flag`` and ``size_group``, and each item's ``waiting_since``
+    is that section's wait). ``section_counts`` and ``flag_counts`` always count the companies NOT only in a
+    Discovered pen across the whole queue, whatever the section, flag, size group, pen and page asked for;
+    ``size_counts`` counts them per size group within the requested section and flag."""
 
     items: list[PlatformQueueItemOut] = Field(default_factory=list)
     total: int = 0
@@ -588,6 +621,7 @@ class PlatformQueueOut(BaseModel):
         default_factory=PlatformQueueSectionCountsOut
     )
     flag_counts: PlatformQueueFlagCountsOut = Field(default_factory=PlatformQueueFlagCountsOut)
+    size_counts: PlatformQueueSizeCountsOut = Field(default_factory=PlatformQueueSizeCountsOut)
 
 
 class PlatformCoverageValueOut(BaseModel):
@@ -1414,11 +1448,22 @@ def _queue_sort_key(
     *,
     sort: QueueSort,
     order: QueueOrder,
+    cap: float | None = None,
 ) -> tuple[Any, ...]:
     """The queue's sort key: pen-only companies always last; then ``sort`` in ``order`` (blanks/nulls last for
-    ``ticker`` and ``name``; ``waiting`` ``desc`` = longest wait = oldest ``since`` first); then deterministic
-    tie-breakers ending in the security id."""
+    ``ticker`` and ``name``; ``waiting`` ``desc`` = longest wait = oldest ``since`` first; ``size`` by the
+    approximate market cap ``cap``, an unknown cap last either way); then deterministic tie-breakers ending in the
+    security id."""
     sid = str(row.security_id)
+    if sort == "size":
+        return (
+            cards.pen_only,
+            cap is None,
+            (cap if order == "asc" else _Desc(cap)) if cap is not None else 0,
+            -cards.cards,
+            since,
+            sid,
+        )
     if sort == "cards":
         return (cards.pen_only, -cards.cards if order == "desc" else cards.cards, since, sid)
     if sort == "ticker":
@@ -1456,13 +1501,22 @@ def _queue_order(
     *,
     sort: QueueSort = "cards",
     order: QueueOrder | None = None,
+    caps: Mapping[UUID, CapCell] | None = None,
 ) -> list[tuple[_QueueRow, CardCount, datetime]]:
     """Order queue rows: pen-only companies last (B5 (a)), then ``sort`` in ``order`` (or the sort's natural
-    default: ``cards`` desc, ``waiting`` desc = longest wait first, ``ticker`` asc, ``name`` asc), then total
-    tie-breakers ending in the security id. A company on no live card counts 0 cards, not pen-only.
+    default: ``cards`` desc, ``waiting`` desc = longest wait first, ``ticker`` asc, ``name`` asc, ``size`` asc =
+    smallest cap first), then total tie-breakers ending in the security id. A company on no live card counts 0
+    cards, not pen-only; a company not in ``caps`` has an unknown cap.
     """
     resolved = order or _QUEUE_SORT_DEFAULT[sort]
-    return sorted(rows, key=lambda t: _queue_sort_key(t[0], t[1], t[2], sort=sort, order=resolved))
+    caps = caps or {}
+
+    def key(t: tuple[_QueueRow, CardCount, datetime]) -> tuple[Any, ...]:
+        cell = caps.get(t[0].security_id)
+        cap = cell.value if cell is not None else None
+        return _queue_sort_key(t[0], t[1], t[2], sort=sort, order=resolved, cap=cap)
+
+    return sorted(rows, key=key)
 
 
 def _has_flag(item: state.AwaitingItem | None, flag: str) -> bool:
@@ -1481,46 +1535,75 @@ def _section_items(row: _QueueRow, section: QueueSection) -> list[state.Awaiting
     cash = aw.cash_burn if aw is not None else None
     if section == "cash_burn":
         return [cash]
-    if section == "shares_outstanding":
+    if section in ("shares_outstanding", "facts"):
         return [shares]
     return [shares, cash]
 
 
+ValueKey = Literal["shares", "cash_burn"]
+
+
+def _open_on(o: flags.OpenFlags | None, value: ValueKey) -> int:
+    """How many of the open flags ``o`` (users' or findings) are on one value."""
+    if o is None:
+        return 0
+    return o.shares if value == "shares" else o.cash_burn
+
+
+def _oldest_on(o: flags.OpenFlags | None, value: ValueKey) -> datetime | None:
+    """When the oldest of the open flags ``o`` on one value was raised; None when none is on it."""
+    if o is None or _open_on(o, value) == 0:
+        return None
+    return o.oldest_shares if value == "shares" else o.oldest_cash_burn
+
+
+def _flagged_on(row: _QueueRow, value: ValueKey) -> bool:
+    """An open flag from a user or an open audit finding on one value of the company."""
+    return _open_on(row.open_flags, value) > 0 or _open_on(row.open_findings, value) > 0
+
+
 def _in_section(row: _QueueRow, section: QueueSection, flag: str | None) -> bool:
+    """A flag from a user or an audit finding lists under the value it is about: ``user_flags`` and
+    ``audit_findings`` (and ``facts``) the share count's, ``cash_burn`` the cash and burn's."""
     if section == "user_flags":
-        return row.open_flags is not None and row.open_flags.count > 0
+        return _open_on(row.open_flags, "shares") > 0
     if section == "audit_findings":
-        return row.open_findings is not None and row.open_findings.count > 0
+        return _open_on(row.open_findings, "shares") > 0
     if section == "all" and flag is None:
         return True
-    aged = row.aged is not None and section in ("all", "shares_outstanding")
+    aged = row.aged is not None and section in ("all", "shares_outstanding", "facts")
     if flag == PAST_AGE_LIMIT:
         return aged
     items = _section_items(row, section)
     if flag is None:
+        if section == "facts" and _flagged_on(row, "shares"):
+            return True
+        if section == "cash_burn" and _flagged_on(row, "cash_burn"):
+            return True
         return aged or any(i is not None for i in items)
     return any(_has_flag(i, flag) for i in items)
 
 
 def _section_waiting_since(row: _QueueRow, section: QueueSection) -> datetime:
-    """The wait of one section: ``all`` the company's oldest of everything; else that section's own."""
+    """The wait of one section: ``all`` the company's oldest of everything; else that section's own (a flag or a
+    finding counts in the section of the value it is about)."""
     if section == "all":
         return row.waiting_since
     if section == "user_flags":
-        assert row.open_flags is not None
-        return row.open_flags.oldest_opened_at
-    if section == "audit_findings":
-        assert row.open_findings is not None
-        return row.open_findings.oldest_opened_at
-    (item,) = _section_items(row, section)
-    if section == "shares_outstanding":
-        since = [item.candidate["recorded_at"]] if item is not None else []
-        if row.aged is not None:
-            since.append(row.aged.since)
-        assert since
-        return min(since)
-    assert item is not None
-    return item.candidate["recorded_at"]
+        since = [_oldest_on(row.open_flags, "shares")]
+    elif section == "audit_findings":
+        since = [_oldest_on(row.open_findings, "shares")]
+    else:
+        (item,) = _section_items(row, section)
+        since = [item.candidate["recorded_at"] if item is not None else None]
+        if section != "cash_burn":
+            since.append(row.aged.since if row.aged is not None else None)
+        if section in ("facts", "cash_burn"):
+            value: ValueKey = "cash_burn" if section == "cash_burn" else "shares"
+            since += [_oldest_on(row.open_flags, value), _oldest_on(row.open_findings, value)]
+    known = [d for d in since if d is not None]
+    assert known
+    return min(known)
 
 
 def _flag_counts(
@@ -1548,22 +1631,30 @@ def _queue_counts(
 ) -> tuple[PlatformQueueSectionCountsOut, PlatformQueueFlagCountsOut]:
     """The sections' and flags' counts over the whole queue, companies only in a Discovered pen left out."""
     rows = [r for r, n in ordered if not n.pen_only]
+
+    def count(section: QueueSection) -> int:
+        return sum(1 for r in rows if _in_section(r, section, None))
+
     return (
         PlatformQueueSectionCountsOut(
-            user_flags=sum(1 for r in rows if r.open_flags is not None and r.open_flags.count > 0),
-            audit_findings=sum(
-                1 for r in rows if r.open_findings is not None and r.open_findings.count > 0
-            ),
-            cash_burn=sum(
-                1 for r in rows if r.awaiting is not None and r.awaiting.cash_burn is not None
-            ),
-            shares_outstanding=sum(1 for r in rows if r.shares is not None or r.aged is not None),
+            facts=count("facts"),
+            user_flags=count("user_flags"),
+            audit_findings=count("audit_findings"),
+            cash_burn=count("cash_burn"),
+            shares_outstanding=count("shares_outstanding"),
         ),
         PlatformQueueFlagCountsOut(
             cash_burn=_flag_counts(rows, "cash_burn"),
             shares_outstanding=_flag_counts(rows, "shares"),
         ),
     )
+
+
+def _cap_fields(cell: CapCell | None) -> dict[str, Any]:
+    """A queue item's ``cap_usd`` / ``cap_tier``: both None when the cap is unknown."""
+    if cell is None or cell.value is None or cell.tier is None:
+        return {"cap_usd": None, "cap_tier": None}
+    return {"cap_usd": cell.value, "cap_tier": cell.tier.value}
 
 
 @router.get("/queue", response_model=PlatformQueueOut)
@@ -1575,6 +1666,7 @@ def list_queue(
     flag: str | None = Query(None, min_length=1, max_length=64, pattern=r"^[a-z0-9-]+$"),
     sort: QueueSort = Query("cards"),
     order: QueueOrder | None = Query(None),
+    size_group: QueueSizeGroup = Query("all"),
     conn: psycopg.Connection = Depends(get_conn),
 ) -> PlatformQueueOut:
     """THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open
@@ -1583,20 +1675,26 @@ def list_queue(
     share count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays
     shown; it waits for a newer count), with how
     many live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always
-    last; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;
-    omitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait
-    first, ``ticker`` / ``name`` asc with blanks last). ``pen``: ``after`` (default) lists the pen-only companies
-    after the rest, ``only`` lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every
-    company, or only those waiting on ``user_flags``, ``audit_findings``, ``cash_burn`` or ``shares_outstanding``; a
-    company waiting on
-    two sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.
-    ``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a
-    newer filing waits beside the value shown; ``past-age-limit`` = the share count shown is past the age limit);
-    not with ``user_flags`` or ``audit_findings``. ``offset`` / ``limit`` cut the page
-    (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and
-    flag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a
-    pen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags`` or
-    ``section=audit_findings``. Read-only."""
+    last; then ``sort`` (``cards`` default, ``ticker``, ``name``, ``waiting`` or ``size``) in ``order`` (``asc`` /
+    ``desc``; omitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest
+    wait first, ``ticker`` / ``name`` asc with blanks last, ``size`` asc = smallest approximate market cap first, an
+    unknown cap last either way). ``pen``: ``after`` (default) lists the pen-only companies after the rest, ``only``
+    lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every company, ``facts`` every
+    company waiting on anything but cash and burn (each once), or only those waiting on ``user_flags``,
+    ``audit_findings``, ``cash_burn`` or ``shares_outstanding``; a company waiting on two sections is in both, and
+    its ``waiting_since`` (and the wait that orders it) is that section's own. A flag from a user or an audit
+    finding lists in the section of the value it is about: on a share count under ``user_flags`` /
+    ``audit_findings`` (and ``facts``), on cash and burn under ``cash_burn``. ``flag``: only the companies whose
+    waiting value in the section carries that flag slug (``newer-filing`` = a newer filing waits beside the value
+    shown; ``past-age-limit`` = the share count shown is past the age limit); not with ``user_flags`` or
+    ``audit_findings``. ``size_group``: ``all`` (default), ``small_caps`` (nano, micro and small caps and every
+    UNKNOWN cap, so nothing unknown is folded away) or ``rest`` (mid and large caps); each item carries ``cap_usd``
+    and ``cap_tier``, computed for the whole section in one batched read. ``offset`` / ``limit`` cut the page
+    (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section,
+    flag and size group, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies
+    not only in a pen across the whole queue; ``size_counts`` those of the section and flag per size group.
+    **422** a parameter out of bounds, or ``flag`` with ``section=user_flags`` or ``section=audit_findings``.
+    Read-only."""
     if section in ("user_flags", "audit_findings") and flag is not None:
         raise RequestValidationError(
             [
@@ -1620,15 +1718,30 @@ def list_queue(
             or c.security_id in counts
         ]
         section_counts, flag_counts = _queue_counts(pairs)
-        # (row, cards, the section's wait): the rows of the section and flag, in the requested order
+        in_section = [(r, n) for r, n in pairs if _in_section(r, section, flag)]
+        # the approximate market caps of the whole section and flag, in ONE batched read (a fixed number of
+        # statements): the size sort and the size groups need them before the page is cut
+        day = market_today()
+        caps = live_caps(conn, [r.security_id for r, _n in in_section], asof=day)
+
+        def rest(sid: UUID) -> bool:
+            cell = caps.get(sid)
+            return cell is not None and cell.tier in _REST_TIERS
+
+        size_counts = PlatformQueueSizeCountsOut(
+            small_caps=sum(1 for r, n in in_section if not n.pen_only and not rest(r.security_id)),
+            rest=sum(1 for r, n in in_section if not n.pen_only and rest(r.security_id)),
+        )
+        if size_group != "all":
+            in_section = [
+                (r, n) for r, n in in_section if rest(r.security_id) == (size_group == "rest")
+            ]
+        # (row, cards, the section's wait): the rows of the section, flag and size group, in the requested order
         picked = _queue_order(
-            [
-                (r, n, _section_waiting_since(r, section))
-                for r, n in pairs
-                if _in_section(r, section, flag)
-            ],
+            [(r, n, _section_waiting_since(r, section)) for r, n in in_section],
             sort=sort,
             order=order,
+            caps=caps,
         )
         pen_only_total = sum(1 for _, n, _w in picked if n.pen_only)
         total = len(picked)
@@ -1639,7 +1752,6 @@ def list_queue(
         page = picked[offset : offset + limit]
         # the page's vendor evidence: the share-count states (one batched read) and the splits, readings and
         # filing searches (three)
-        day = market_today()
         threshold = _threshold()
         vendor = vendor_evidence.for_page(
             conn, [c.security_id for c, _n, _w in page], today=day, threshold_pct=threshold
@@ -1659,8 +1771,11 @@ def list_queue(
                     ),
                     open_flags=c.open_flags.count if c.open_flags is not None else 0,
                     open_findings=c.open_findings.count if c.open_findings is not None else 0,
+                    open_flags_cash_burn=_open_on(c.open_flags, "cash_burn"),
+                    open_findings_cash_burn=_open_on(c.open_findings, "cash_burn"),
                     aged_shares=_aged_out(c.aged),
                     vendor_check=_vendor_check(vendor.get(c.security_id), threshold),
+                    **_cap_fields(caps.get(c.security_id)),
                 )
                 for c, n, since in page
             ],
@@ -1668,6 +1783,7 @@ def list_queue(
             pen_only_total=pen_only_total,
             section_counts=section_counts,
             flag_counts=flag_counts,
+            size_counts=size_counts,
         )
     finally:
         conn.rollback()

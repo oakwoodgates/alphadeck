@@ -2,7 +2,9 @@
 rule 7): ``CompanyReads`` (one company's raw readings), ``CapCell`` + ``cap_cell`` (the Workbench's market-cap
 rule, copied here, not imported: ``workbench/scoring`` pulls the call config), ``Gap`` (why a cell is blank) and
 ``metric_of``. Built with the Peer Table, shared by the Hot Board, Ticker Lookup, Market Map, Theme Leaderboard,
-Track Record and Insider Tracker. The cap BANDS stay in ``domain/market_cap.py`` (``CapTier``, ``cap_tier``). A
+Track Record and Insider Tracker. The rule itself (``cap_of``, ``CapCell``, ``Gap``, ``workbench_shares``,
+``live_caps``) lives in ``platform_values/market_cap.py``, re-exported here, so the steward's queue shares it. The
+cap BANDS stay in ``domain/market_cap.py`` (``CapTier``, ``cap_tier``). A
 cap tier is a slicing dimension, never a call input or sizing (#4); display only (rule 1).
 
 **Approximate market cap** = the latest close times the latest shares fact: an ``ads_ratio_status`` of ``known``
@@ -27,37 +29,23 @@ from datetime import date, datetime
 from typing import Any, Literal, NamedTuple
 
 from domain import ads
-from domain.market_cap import CapTier, cap_tier
 from domain.market_time import EDGAR_OPEN, edgar_night, market_tz
 from domain.platform_values import pick_current
 from domain.splits import ListedSplit
-from platform_values.stale import withholds
-from signals.display.base import DisplayMetric, DisplaySignal
 
-# Why a cell is blank. A stated cell has no gap.
-Gap = Literal[
-    "flagged",  # data flags reach the price readings: withheld, the reason in ``note``
-    "no_price",  # no price bars at the as-of
-    "no_reading",  # the display member gave no value (too few bars, no volume); ``note`` says why
-    "no_shares",  # a price but no shares fact
-    # the steward withheld the company's share count on the Stale companies tab (``platform_values.stale``): the
-    # count is treated as none, and no cover count stands in. Live views only
-    "withheld",
-    "ads_unread",  # an ADR whose ordinary-shares-per-ADS ratio could not be read: the cap is withheld
-    # a split falls between the count's date and its filing, and which share basis the count is stated on is not
-    # settled (0229, ``domain.ads.count_scale``): the cap is withheld, the reason in ``note``. Any company, ADR or not
-    "basis_unsettled",
-    "no_cap",  # a share count or close that is not positive
-    "no_revenue",  # no revenue facts
-    "no_prior_year",  # a revenue print but no row for the same period a year earlier in the read
-    "no_burn",  # no cash/burn fact
-    "not_applicable",  # a runway means nothing for this company (V2 C1, ``runway_applies``); not a missing value
-    "no_convert",  # no live convertible-note overhang on file
-    "no_mix",  # no revenue-mix fact
-    "no_form4",  # no Form 4 ingested for the name
-    "no_spy",  # SPY has no bars at the as-of
-    "ends_differ",  # the company's last close is not SPY's last close
-]
+# THE cap rule and its pieces live in ``platform_values.market_cap`` (shared with the steward's queue, which may not
+# import a dashboard); re-exported here, so every dashboard keeps importing them from this module
+from platform_values.market_cap import (  # noqa: F401 - re-exports
+    LIVE_CAP_PRICE_DAYS,
+    CapCell,
+    Gap,
+    cap_of,
+    day_of,
+    float_of,
+    live_caps,
+    workbench_shares,
+)
+from signals.display.base import DisplayMetric, DisplaySignal
 
 
 @dataclass(frozen=True)
@@ -88,39 +76,6 @@ class CompanyReads:
     insider: DisplaySignal | None = None
 
 
-@dataclass(frozen=True)
-class CapCell:
-    """The approximate market cap and its tier, with the inputs that made it (the hover shows the product)."""
-
-    value: float | None = None
-    tier: CapTier | None = None
-    gap: Gap | None = None
-    note: str | None = None
-    close: float | None = None
-    close_date: date | None = None
-    shares: float | None = (
-        None  # the ordinary count on file (before the ADS ratio and any split scaling)
-    )
-    shares_date: date | None = None
-    ads_ratio: int | float | None = (
-        None  # ordinary shares per ADS, applied when "known" (0.1 for Genmab, W4)
-    )
-    split_factor: float | None = None  # the multiplier put on the count to match the close's scale
-
-
-def day_of(v: Any) -> date | None:
-    return v if isinstance(v, date) else None
-
-
-def float_of(v: Any) -> float | None:
-    if v is None:
-        return None
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
-
-
 def metric_of(sig: DisplaySignal | None, key: str) -> DisplayMetric | None:
     """The named metric of a display member's output, or ``None``."""
     if sig is None:
@@ -129,55 +84,15 @@ def metric_of(sig: DisplaySignal | None, key: str) -> DisplayMetric | None:
 
 
 def cap_cell(reads: CompanyReads) -> CapCell:
-    """The approximate market cap, by ``workbench/scoring._market_cap``'s rule (copied; see the module note).
-
-    A flagged price history withholds it. A share count the steward withheld (``shares_withheld``) blanks it:
-    ``withheld``, the close kept, no count. No price bars: ``no_price`` ("awaiting price"). A price but no shares
-    fact: ``no_shares`` ("awaiting shares"). The ADS ratio by ``domain.ads.ads_divisor`` (W4, the one rule every cap
-    path shares): ``unread``, a corrupt ``known``, a ratio change after the count the split list does not carry, or
-    a close before an ADR termination withholds the cap (``ads_unread``, the reason in ``note``); ``known`` divides
-    the ordinary count by the ratio (a fraction allowed); a terminated programme and NULL count 1:1. A split in force
-    with a first session after the count's basis day (``domain.ads.count_scale``: ``count_basis_date``, else the
-    count's date) and on or before the close's puts the count on the close's scale; a basis not yet settled for a
-    filing made after such a split withholds the cap (``basis_unsettled``, the reason in ``note``).
-    """
-    if reads.flag is not None:
-        return CapCell(gap="flagged", note=reads.flag)
-    if reads.shares_withheld:
-        px = reads.close
-        return CapCell(
-            gap="withheld",
-            close=px[1] if px is not None else None,
-            close_date=px[0] if px is not None else None,
-        )
-    sh, px = reads.shares, reads.close
-    if px is None:
-        return CapCell(gap="no_price", shares=float_of(sh["shares"]) if sh else None)
-    close_date, close = px
-    if sh is None:
-        return CapCell(gap="no_shares", close=close, close_date=close_date)
-    count, shares_date = float(sh["shares"]), day_of(sh.get("valid_from"))
-    base = dict(close=close, close_date=close_date, shares=count, shares_date=shares_date)
-    read = ads.ads_divisor(sh, list(reads.splits), close_date)  # THE one ADS rule (W4)
-    if read.withheld:
-        # an unread ratio says it by its gap alone, as before W4; the new reasons (a change the split list does not
-        # carry, a close before an ADR termination) are named in the note
-        note = None if read.kind == "unread" else read.reason
-        return CapCell(gap="ads_unread", note=note, **base)
-    scale = ads.count_scale(sh, list(reads.splits), close_date)  # THE one basis rule (0229)
-    if scale.withheld:
-        return CapCell(gap="basis_unsettled", note=scale.reason, **base)
-    k = scale.k if shares_date else 1
-    cap = count / float(read.divisor) / float(k) * close  # type: ignore[arg-type]
-    if cap <= 0:
-        return CapCell(gap="no_cap", note="the share count or the close is not positive", **base)
-    known = sh.get("ads_ratio_status") == ads.STATUS_KNOWN
-    return CapCell(
-        value=float(round(cap)),
-        tier=cap_tier(cap),
-        ads_ratio=ads.ratio_float(sh) if known else None,
-        split_factor=float(1 / k) if k != 1 else None,
-        **base,
+    """The approximate market cap of a dashboard's readings: THE one rule, ``platform_values.market_cap.cap_of``
+    (a flagged price history, a withheld count, no price, no shares, an unread ADS ratio, an unsettled basis or a
+    cap that is not positive leaves it blank, with its ``Gap``)."""
+    return cap_of(
+        flag=reads.flag,
+        shares_withheld=reads.shares_withheld,
+        close=reads.close,
+        shares=reads.shares,
+        splits=reads.splits,
     )
 
 
@@ -259,22 +174,6 @@ class SharesPick(NamedTuple):
     shares: dict[str, Any] | None
     source: CapSource | None
     refused: str | None = None
-
-
-def workbench_shares(
-    facts: Sequence[Mapping[str, Any]], withhold: Mapping[str, Any] | None = None
-) -> tuple[dict[str, Any] | None, bool]:
-    """``(the cap's share count, withheld)`` from a company's Workbench share facts (the point-in-time view's rows):
-    THE one pick (``pick_current``) cut to ``ads.SHARE_KEYS``, or None with no fact. ``withhold`` = the company's
-    standing withhold row (``platform_values.stale.withhold_rows``, read once per request on a live view; None on a
-    history view): when it still applies to the picked count (``stale.withholds``) the count is treated as none and
-    ``withheld`` is True."""
-    if not facts:
-        return None, False
-    best = pick_current(facts)  # THE one pick (domain.platform_values, D1 a)
-    if withholds(withhold, best):
-        return None, True
-    return {k: best.get(k) for k in ads.SHARE_KEYS}, False
 
 
 def pick_shares(

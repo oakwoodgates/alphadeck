@@ -28,12 +28,21 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   findings), each rendered only when non-empty (invariant 7), carrying its loud owed count in the card title and
   paged independently. A card shown once stays while the tab is open: at 0 it reads a quiet "nothing owed now", so
   the steward's last decision does not pull the card out from under them. When nothing awaits, one quiet card holds
-  the calm line and search. While cash and burn waits, a quiet line counts it and links to Cash & burn.
-- Cash & burn: the search above the Cash and burn card alone (`section=cash_burn`, `SharedFacts scope="cash_burn"`),
-  the same table, pills, paging and panel, and its own pen-only fold. Its head read is the section's own.
-- A company waiting on several kinds appears in each matching card, on its tab. Each tab's badge sums its cards'
-  `section_counts`, so a company in two Facts & flags cards counts twice there; the API has no deduplicated count
-  without cash and burn.
+  the calm line ("Nothing awaits you here") and search. While cash and burn waits, a quiet line counts it and links
+  to Cash & burn. Its head read is `section=facts`: everything but cash and burn, each company once.
+- Cash & burn: the search above the Cash and burn card (`section=cash_burn`, `SharedFacts scope="cash_burn"`), the
+  same table, pills, paging and panel, then two quiet folds: the mid and large companies, then the pen-only ones.
+  The card lists `size_group=small_caps` (nano, micro, small and every unknown cap, so nothing unknown is folded
+  away), smallest first (`sort=size`), each row with a quiet tier chip and an approximate cap. The fold
+  (`size_group=rest`) reads "N mid and large companies: not needed for runway or cash-above-market-cap questions"
+  and holds the same rows and actions (WB#2). The cap is the dashboards' own rule (`platform_values.market_cap`,
+  which `dashboards.market_cap` re-exports: the latest close times the count shown, over the ADS ratio), one
+  batched read for the section (`live_caps`); a withheld count,
+  no close in 14 days, an unread ADS ratio, an unsettled basis or a split awaiting review leaves it unknown. Display
+  only, never a call input (invariant 4).
+- A company waiting on several kinds appears in each matching card, on its tab. A user's flag or an audit finding
+  lists under the value it is about: a cash and burn one on Cash & burn. Facts & flags' badge is
+  `section_counts.facts` (each company once); Cash & burn's is `section_counts.cash_burn`.
 - Old links: `/admin/facts-flags` with a `cb.*` param or `from=cb` redirects to `/admin/cash-burn`, query kept.
 - Share count and Cash and burn offer reversible flag filter pills with live counts (`All`, flag slugs, `newer filing`,
   `held by your pin`, `past the age limit`: shown, over 18 months old) via `section` and `flag`.
@@ -41,9 +50,8 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   waits (open-flag count, open-finding count, flagged candidate, or newer filing beside the shown value with flags)
   and wait age. User flags holds users' flags only; Audit findings holds what the share-count audit raised
   ([VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)), and a company with only a finding counts in the owed number.
-  Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`). On Facts & flags it is the
-  whole queue's (`section=all`), so a pen-only company waiting on cash and burn still lists there: the API has no
-  section for everything but cash and burn.
+  Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`), each tab's of its own
+  section (`facts` or `cash_burn`).
 - "Massive.com disagrees", after Audit findings, is its own read (`GET /admin/platform-values/vendor-disagrees`):
   the companies whose share count shown differs from Massive.com's latest stored reading, largest gap first. A
   share-count row with a reading carries a closed fold, "Evidence · Massive.com's reference", which also links
@@ -54,9 +62,9 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
 ### Views in the URL
 
 Each list (the four queue cards, the Discovered-pen list, Fact coverage) keeps its view in the URL, one prefix per
-card: `sc` Share count, `uf` User flags, `af` Audit findings, `vd` Massive.com disagrees (page and size only), `cb` Cash and burn, `pen`, `fc`. A card's sort, order, flag filter, page and
-page size are `<card>.sort`, `.order`, `.flag`, `.page`, `.size`; `pen.open`, `fc.open`, `fc.value` and `fc.state`
-hold the rest. Back, a reload and a shared link restore the exact view.
+card: `sc` Share count, `uf` User flags, `af` Audit findings, `vd` Massive.com disagrees (page and size only), `cb` Cash and burn, `cbr` its mid and large fold, `pen`, `fc`. A card's sort, order, flag filter, page and
+page size are `<card>.sort`, `.order`, `.flag`, `.page`, `.size` (`cb` and `cbr` sort by size by default);
+`pen.open`, `cbr.open`, `fc.open`, `fc.value` and `fc.state` hold the rest. Back, a reload and a shared link restore the exact view.
 
 - A default is written by deleting its param, and a malformed value reads as the default (the `?asof=` rule).
 - Every change replaces the history entry, like the Cockpit's `?name=`: each has its inverse on screen (WB#1), and

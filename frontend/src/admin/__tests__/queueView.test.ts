@@ -45,6 +45,20 @@ describe("queue card views", () => {
     expect(readQueueView(q, "pen", false)).toMatchObject({ sort: "name", order: "asc" });
   });
 
+  it("a card's own default sort: the Cash & burn cards read size ascending and write it by deleting the param", () => {
+    expect(readQueueView(sp(""), "cb", true, "size")).toMatchObject({ sort: "size", order: "asc" });
+    expect(readQueueView(sp("cbr.sort=size&cbr.order=desc"), "cbr", false, "size")).toMatchObject({
+      sort: "size",
+      order: "desc",
+    });
+    expect(readQueueView(sp("cb.sort=cards"), "cb", true, "size")).toMatchObject({ sort: "cards", order: "desc" });
+    const prev = sp("cb.sort=ticker&cbr.open=1");
+    const back = withEntries(prev, queueViewEntries("cb", readQueueView(sp(""), "cb", true, "size"), "size"));
+    expect(back.toString()).toBe("cbr.open=1");
+    const cards = withEntries(prev, queueViewEntries("cb", { sort: "cards", order: "desc", flag: null, page: 1, size: 25 }, "size"));
+    expect(cards.get("cb.sort")).toBe("cards");
+  });
+
   it("the Audit findings card keeps its own prefix, apart from User flags", () => {
     const q = sp("uf.page=2&af.page=3&af.sort=ticker&af.flag=stale-cover");
     expect(readQueueView(q, "af", false)).toMatchObject({ sort: "ticker", page: 3, flag: null });

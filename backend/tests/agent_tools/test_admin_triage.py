@@ -80,6 +80,7 @@ def test_the_admin_triage_call_plan_costs_at_most_four_calls_and_32000_character
     assert status["cron"]["status"] == "healthy" and status["cron"]["alarms"]
     assert facts["total"] == 40 and facts["pen_only_total"] == 5
     assert facts["section_counts"] == {
+        "facts": 35,
         "user_flags": 1,
         "audit_findings": 0,
         "cash_burn": 33,

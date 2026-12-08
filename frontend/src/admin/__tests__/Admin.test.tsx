@@ -1679,7 +1679,7 @@ describe("Admin — the Shared facts card (V2 W4c)", () => {
   it("mounts, quiet, with the queue empty", () => {
     renderAdmin("facts-flags");
     const card = screen.getByTestId("adm-shared-facts");
-    expect(card).toHaveTextContent("Nothing awaits you");
+    expect(card).toHaveTextContent("Nothing awaits you here");
     expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
     expect(screen.queryByTestId("sf-queue")).toBeNull();
     // it leads its tab, the Data flags card after it; the record-freshness card is the Overview's, not here
@@ -1719,7 +1719,7 @@ describe("Admin — the Shared facts card (V2 W4c)", () => {
         ],
         total: 1,
         pen_only_total: 0,
-        section_counts: { shares_outstanding: 1, user_flags: 0, cash_burn: 0 },
+        section_counts: { facts: 1, shares_outstanding: 1, user_flags: 0, cash_burn: 0 },
         flag_counts: { shares_outstanding: [{ flag: "stale-cover", count: 1 }], cash_burn: [] },
       },
       isLoading: false,
@@ -1848,7 +1848,8 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
         items: [],
         total: 7,
         pen_only_total: 2,
-        section_counts: { shares_outstanding: 3, user_flags: 1, audit_findings: 1, cash_burn: 2 },
+        // one company waits on two of Facts & flags' cards: 4 companies (`facts`), 5 card rows
+        section_counts: { facts: 4, shares_outstanding: 3, user_flags: 1, audit_findings: 1, cash_burn: 2 },
       },
       isLoading: false,
       isError: false,
@@ -1892,8 +1893,9 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     expect(count("insiders")).toHaveTextContent("18"); // 2 amendments + 16 held rows (the API's count)
     // 1 renamed + 1 never priced + 1 conflict touching a basket + 3 to review + 1 jump
     expect(count("prices-splits")).toHaveTextContent("7");
-    // its three cards' counts (3 + 1 + 1), cash and burn left out; Cash & burn its own card's count
-    expect(count("facts-flags")).toHaveTextContent("5");
+    // its companies, each once (`facts`: 4, though its three cards list 3 + 1 + 1), cash and burn left out; Cash &
+    // burn its own section's count
+    expect(count("facts-flags")).toHaveTextContent("4");
     expect(count("cash-burn")).toHaveTextContent("2");
     expect(count("onboarding")).toHaveTextContent("1"); // the failed name, not the queued one
     for (const slug of ["insiders", "prices-splits", "facts-flags", "cash-burn", "onboarding"]) {

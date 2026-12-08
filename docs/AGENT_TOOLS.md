@@ -266,7 +266,9 @@ when `ALPHADECK_PUBLIC_ORIGIN` is set. Each user reads only their own workspace.
 An MCP client keeps the tool schemas it loaded when it connected. After a tool changes (a new argument, a renamed
 field, a new tool), reconnect the server in the client (in Claude Code, `/mcp` then reconnect, or a new session).
 The advertised version (`server.VERSION`, pinned in `test_server.py`) changes with the contract: a tool or prompt
-added or removed, or a description whose meaning changes, bumps the MINOR. 2.25.0: a `get_splits` row the steward
+added or removed, or a description whose meaning changes, bumps the MINOR. 2.26.0: `get_shared_facts`'
+`section_counts` adds `facts` (each company waiting on anything but cash and burn, once), and a user's flag or
+audit finding counts under the value it is about ([ADMIN_FACTS](ADMIN_FACTS.md)). 2.25.0: a `get_splits` row the steward
 decided carries `needs_attention` when newer evidence goes against it ([ADMIN](ADMIN.md), "Splits"). 2.24.0:
 `get_admin_status` counts the predecessor-link rows apart (`predecessor` = owed, `predecessor_quiet`, `predecessor_acknowledged`,
 `predecessor_wrong_direction`, `predecessor_linked_rows`), and each row carries its relevance fields

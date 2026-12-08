@@ -2431,20 +2431,31 @@ export type PlatformQueueFlagCountOut = components["schemas"]["PlatformQueueFlag
 export type PlatformQueueSectionCountsOut = components["schemas"]["PlatformQueueSectionCountsOut"];
 export type PlatformQueueFlagCountsOut = components["schemas"]["PlatformQueueFlagCountsOut"];
 export type PlatformQueuePen = "after" | "only" | "exclude";
-export type PlatformQueueSection = "all" | "user_flags" | "audit_findings" | "cash_burn" | "shares_outstanding";
-export type PlatformQueueSort = "cards" | "ticker" | "name" | "waiting";
+export type PlatformQueueSizeCountsOut = components["schemas"]["PlatformQueueSizeCountsOut"];
+export type PlatformQueueSection =
+  | "all"
+  | "facts"
+  | "user_flags"
+  | "audit_findings"
+  | "cash_burn"
+  | "shares_outstanding";
+export type PlatformQueueSort = "cards" | "ticker" | "name" | "waiting" | "size";
+/** The size groups (display only): nano, micro and small caps plus every unknown cap; mid and large; or all. */
+export type PlatformQueueSizeGroup = "all" | "small_caps" | "rest";
 export type PlatformQueueOrder = "asc" | "desc";
 export const PLATFORM_QUEUE_PAGE = 50;
 
 // The steward's queue (the Shared facts card on Admin): the companies with a share count, cash/burn or user flag
 // awaiting a decision, in the server's order, fifty to a page. A READ only, steward-only (the card is mounted for a
 // steward alone, so a plain user fires no request). `pen`: "exclude" the companies that sit only in a Discovered pen,
-// "only" those, "after" all with the pen-only ones last. `section` slices into one queue card ("all", "user_flags",
-// "audit_findings", "cash_burn", "shares_outstanding"), `flag` filters a value section by an extractor flag slug (or "newer-filing"),
-// and `sort`/`order` select server-side column sorting. `enabled` lets the quiet pen-only list wait until it is
-// opened. `limit` is the card's page size (the server takes up to 200); it is the LAST argument and part of the key,
-// and the head read and useAdminOwed both leave it at the default, so they keep sharing one cache entry (one
-// request). The company page's writes invalidate ["admin-platform-queue"], so every slice refreshes together.
+// "only" those, "after" all with the pen-only ones last. `section` slices into one queue card ("all", "facts" = all but
+// cash and burn, each company once, "user_flags", "audit_findings", "cash_burn", "shares_outstanding"), `flag` filters
+// a value section by an extractor flag slug (or "newer-filing"), and `sort`/`order` select server-side column sorting
+// ("size" = the approximate market cap, smallest first). `enabled` lets the quiet pen-only list wait until it is
+// opened. `limit` is the card's page size (the server takes up to 200) and `sizeGroup` the size fold (the Cash & burn
+// tab); both come LAST and are part of the key, and the head read and useAdminOwed both leave them at the default, so
+// they keep sharing one cache entry (one request). The company page's writes invalidate ["admin-platform-queue"], so
+// every slice refreshes together.
 export function usePlatformQueue(
   offset: number,
   pen: PlatformQueuePen,
@@ -2454,9 +2465,10 @@ export function usePlatformQueue(
   sort: PlatformQueueSort = "cards",
   order: PlatformQueueOrder | null = null,
   limit: number = PLATFORM_QUEUE_PAGE,
+  sizeGroup: PlatformQueueSizeGroup = "all",
 ) {
   return useQuery({
-    queryKey: ["admin-platform-queue", offset, pen, section, flag ?? null, sort, order ?? null, limit] as const,
+    queryKey: ["admin-platform-queue", offset, pen, section, flag ?? null, sort, order ?? null, limit, sizeGroup] as const,
     enabled,
     placeholderData: keepPreviousData,
     queryFn: async () => {
@@ -2470,6 +2482,7 @@ export function usePlatformQueue(
             ...(flag ? { flag } : {}),
             sort,
             ...(order ? { order } : {}),
+            ...(sizeGroup !== "all" ? { size_group: sizeGroup } : {}),
           },
         },
       });

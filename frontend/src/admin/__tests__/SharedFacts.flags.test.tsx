@@ -35,6 +35,10 @@ vi.mock("../../api/hooks", () => ({
   usePlatformQueue: (_o: number, pen: string, enabled = true, section = "all") => {
     if (!enabled) return { data: undefined, isLoading: false, isError: false, error: null };
     const section_counts = {
+      // each company once: one with a share count, a flag or a finding (the mocks' flags are all on share counts)
+      facts: h.items.filter(
+        (i) => i.shares != null || i.open_flags > 0 || (i.open_findings ?? 0) > 0,
+      ).length,
       user_flags: h.items.filter((i) => i.open_flags > 0).length,
       audit_findings: h.items.filter((i) => (i.open_findings ?? 0) > 0).length,
       cash_burn: h.items.filter((i) => i.cash_burn != null).length,
@@ -68,8 +72,8 @@ vi.mock("../../api/hooks", () => ({
     return {
       data: {
         items: filtered,
-        total: filtered.length + (section === "all" ? h.penItems.length : 0),
-        pen_only_total: section === "all" ? h.penItems.length : 0,
+        total: filtered.length + (section === "all" || section === "facts" ? h.penItems.length : 0),
+        pen_only_total: section === "all" || section === "facts" ? h.penItems.length : 0,
         section_counts,
         flag_counts,
       },

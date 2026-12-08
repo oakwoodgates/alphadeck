@@ -17,7 +17,7 @@ import { ADMIN_TABS, type AdminTab } from "./tabs";
 // answers and no request is added): the Insider amendments' owed list, the Held insider rows' owed count, the
 // loud Price feed repairs lists (from the status read; distinct names; a predecessor row while it is owed), the Company list
 // conflicts touching a live basket (the same read), the Splits card's review list and its unlisted
-// jumps, the Shared facts cards' companies (Facts & flags' three, Cash & burn's one), and the Onboarding names that failed. Data flags are
+// jumps, the Shared facts companies (Facts & flags' each once, Cash & burn's), and the Onboarding names that failed. Data flags are
 // not here: that card is read-only and never an alarm (#7), and each flag is cleared in another queue. Derives
 // nothing new; a count is null until its read answers.
 
@@ -58,8 +58,8 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
   const amendsQ = useInsiderAmendments();
   const holdsQ = useInsiderHolds();
   const splitsQ = useSplitList();
-  // the Shared facts head read (offset 0, the Discovered pens excluded): its `section_counts`
-  const queueQ = usePlatformQueue(0, "exclude");
+  // the Facts & flags head read (offset 0, the Discovered pens excluded, section "facts"): its `section_counts`
+  const queueQ = usePlatformQueue(0, "exclude", true, "facts");
   const onboardingQ = useOnboarding();
   const status = statusQ.data;
   const amends = amendsQ.data;
@@ -92,14 +92,15 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
   const nAttention = splits ? splitsNeedingAttention(splits).length : null;
   const nSplits = sum([nReview, nJumps, nAttention]);
 
-  // Shared facts is split over two tabs (docs/ADMIN.md, "Layout"): Facts & flags owes its three cards' counts (a
-  // company waiting in two of them counts in each, as on the cards; the API has no deduplicated count without cash
-  // and burn), and Cash & burn owes its one card's count. Both are the head read's section_counts (pens left out).
+  // Shared facts is split over two tabs (docs/ADMIN.md, "Layout"): Facts & flags owes its companies, each ONCE
+  // (`facts`: a company waiting on two of its cards is one company owed), and Cash & burn owes its section's
+  // companies (cash and burn waiting, or a flag or finding about it). Both are the head read's section_counts (pens
+  // left out).
   const sc = queue?.section_counts;
   const nShares = sc ? (sc.shares_outstanding ?? 0) : null;
   const nUserFlags = sc ? (sc.user_flags ?? 0) : null;
   const nFindings = sc ? (sc.audit_findings ?? 0) : null;
-  const nFacts = sum([nShares, nUserFlags, nFindings]);
+  const nFacts = sc ? (sc.facts ?? 0) : null;
   const nCash = sc ? (sc.cash_burn ?? 0) : null;
   const companies = (n: number) => `${n} ${n === 1 ? "company" : "companies"}`;
 

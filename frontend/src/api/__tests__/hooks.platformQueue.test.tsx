@@ -44,6 +44,22 @@ describe("usePlatformQueue page size", () => {
     expect(qc.getQueryCache().findAll({ queryKey: ["admin-platform-queue"] })).toHaveLength(2);
   });
 
+  it("a size group rides the key and the query; the default sends none", async () => {
+    const { qc, wrapper } = setup();
+    const all = renderHook(() => usePlatformQueue(0, "exclude", true, "cash_burn", null, "size", null), { wrapper });
+    const small = renderHook(
+      () => usePlatformQueue(0, "exclude", true, "cash_burn", null, "size", null, 50, "small_caps"),
+      { wrapper },
+    );
+    await waitFor(() => expect(all.result.current.data).toBeDefined());
+    await waitFor(() => expect(small.result.current.data).toBeDefined());
+    expect(h.get).toHaveBeenCalledTimes(2);
+    const queries = h.get.mock.calls.map((c) => c[1].params.query);
+    expect(queries.filter((q) => q.size_group === "small_caps")).toHaveLength(1);
+    expect(queries.filter((q) => !("size_group" in q))).toHaveLength(1);
+    expect(qc.getQueryCache().findAll({ queryKey: ["admin-platform-queue"] })).toHaveLength(2);
+  });
+
   it("Fact coverage sends its page size", async () => {
     const { wrapper } = setup();
     const r = renderHook(() => usePlatformCoverage(100, null, "any", "cards", "desc", true, 100), { wrapper });

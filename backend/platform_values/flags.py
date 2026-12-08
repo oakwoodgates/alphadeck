@@ -125,12 +125,15 @@ class CompanyFlags:
 
 @dataclass(frozen=True)
 class OpenFlags:
-    """A company's open flags in the steward's queue: how many, per value, and since when."""
+    """A company's open flags in the steward's queue: how many, per value, and since when (in all, and per value:
+    None when that value has none)."""
 
     count: int
     shares: int
     cash_burn: int
     oldest_opened_at: datetime
+    oldest_shares: datetime | None = None
+    oldest_cash_burn: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -496,6 +499,8 @@ def open_by_company(
             shares=int(r["shares"]),
             cash_burn=int(r["cash_burn"]),
             oldest_opened_at=r["oldest"],
+            oldest_shares=r.get("oldest_shares"),
+            oldest_cash_burn=r.get("oldest_cash_burn"),
         )
     return {sid: OpenByOrigin(**by) for sid, by in parts.items()}
 

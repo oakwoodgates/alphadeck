@@ -943,6 +943,15 @@ def queue_page(
     """
     non_pen = [i for i in items if not i["pen_only"]]
     section_counts = {
+        # each company waiting on anything but cash and burn, once (the fixtures' flags are on share counts)
+        "facts": sum(
+            1
+            for i in non_pen
+            if i.get("shares") is not None
+            or i.get("aged_shares") is not None
+            or (i.get("open_flags") or 0) > 0
+            or (i.get("open_findings") or 0) > 0
+        ),
         "user_flags": sum(1 for i in non_pen if (i.get("open_flags") or 0) > 0),
         "audit_findings": sum(1 for i in non_pen if (i.get("open_findings") or 0) > 0),
         "cash_burn": sum(1 for i in non_pen if i.get("cash_burn") is not None),
