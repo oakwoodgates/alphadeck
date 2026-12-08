@@ -36,7 +36,9 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U alphadeck"]
+      # Name the database: without -d, pg_isready asks for one named after the user (`alphadeck`), and a stack
+      # that overrides POSTGRES_DB (dev, sig, a fork) logs "database does not exist" on every probe.
+      test: ["CMD-SHELL", "pg_isready -U alphadeck -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 5s
       retries: 10
