@@ -43,9 +43,9 @@ picks them.
 |---|---|
 | Record the reason | Stores the reason only |
 | Keep as final | The count stays shown; the company leaves the share-count queue |
-| Withhold | The values blocks and Admin show no count (`meter_value` is None; the user read says `withheld`); market-cap figures on the Workbench and dashboards still use it (Known limits); the writers still see it |
+| Withhold | No `meter_value`: users see no count in the values block (the user read says `withheld`), and the share-count queue, the vendor share check and the split rescale do not use it. The Admin company page and this tab still show it, labeled Withheld. Market-cap figures on the Workbench and dashboards, Build Studio and the card's data flags still use it (Known limits). The writers still see it |
 | Point to successor | Names the successor: an exact security-master match on ticker or CIK, else the typed text, unresolved (invariant 11). Nothing is re-pointed |
-| Reopen | The inverse of the company's standing row: the row before it stands again (WB#1). Shown for every standing row, a recorded reason included |
+| Reopen | The inverse of the company's standing row (WB#1): the row before it, when one still stands, stands again; a reopened decision returns the company to the share-count queue. Shown for every standing row, a recorded reason included |
 
 Keep, Withhold and Point to successor need a permanent reason and a note. Recording the reason and note that already
 stand appends nothing. When the reason matches the proposal, its
@@ -72,10 +72,12 @@ reopens it.
 - `stale_company_decision` is DATA scope (`domain/scopes.py`), append-only (`no_update`), at most one reopen per row,
   a reopen names a row of the same company that is not a reopen (trigger). Nothing deletes. The successor and the
   count are plain ids with no foreign key, so another company's master row going never updates a row here.
+- The two repair CLIs (`pipeline/platform_repair_guard.py`) never restate a count a standing decision applies to:
+  it is listed `steward_decision` with the steward's other facts, because a restating version would end it.
 - `read_states` reads the rows in one more query for share counts; its statement count stays fixed
   (`tests/platform_values/test_state_batched.py`).
 - Withhold changes display readers that go through `platform_values/state.py` only. Readers that call `pick_current`
-  over the point-in-time view themselves (the Workbench market cap, the dashboards' caps) still read the count. No
+  over the point-in-time view themselves (the Workbench market cap, the dashboards' caps, Build Studio, the data flags) still read the count. No
   call input changes: the dilution overhang reads the offering's own share basis (`fact_dilution`).
 
 ## Who can do what
@@ -93,7 +95,13 @@ reopens it.
 
 ## Known limits
 
-- Withhold reaches only the readers above; the Workbench cap and the dashboards still use the count.
+- Withhold reaches only the readers through `platform_values/state.py`. The Workbench market cap, the dashboards'
+  caps, Build Studio (`app/routers/build_studio.py`) and the card's data flags (`pipeline/data_flags.py`) pick over
+  the point-in-time view themselves and still use the count.
+- The machine can apply an `annual-cover` count beside a same-day `10-q-cover` count with no new filing
+  (`annual_cover_replaces`, [PLATFORM_VALUES](PLATFORM_VALUES.md)): that write ends a decision.
+- The research and triage read still says "awaiting the steward" for a decided company with no count: its
+  value-less candidate is left out of the waiting lists only.
 - A proposal needs the company's filing index, which the nightly stores for basket companies only.
 - Any share-count version written after a decision ends it, a re-save of the same filing included.
 - Recording the same reason again appends no row but still stamps the company changed.

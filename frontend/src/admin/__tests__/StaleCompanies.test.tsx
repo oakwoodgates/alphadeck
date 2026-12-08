@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { StaleCompanyOut, StaleRowOut } from "../../api/hooks";
 import { StaleCompanies } from "../StaleCompanies";
-import { draftReady } from "../staleWords";
+import { draftReady, reopenWords } from "../staleWords";
 
 // The Stale companies tab over mocked hooks: nothing fires on mount (invariant #10: a proposal changes nothing),
 // every decision confirms in two steps and needs a note, a decided company stays listed with Reopen (WB#1, WB#2).
@@ -182,5 +182,18 @@ describe("draftReady", () => {
     expect(draftReady({ ...base, action: "reason", reason: "late_filer", note: "" })).toBe(true);
     expect(draftReady({ ...base, action: "successor", reason: "succeeded" })).toBe(false);
     expect(draftReady({ ...base, action: "successor", reason: "succeeded", ticker: "NEW" })).toBe(true);
+  });
+});
+
+describe("reopenWords", () => {
+  const keep = row({ id: "k", action: "keep", reason: "wound_down", count_valid_from: "2024-03-31" });
+  const reason = row({ id: "r", action: "reason", reason: "wound_down", note: null, count_valid_from: "2024-03-31" });
+  it("promises the earlier reason only while it still stands", () => {
+    const standing = company({ kind: "decided", standing: keep, history: [keep, reason] });
+    expect(reopenWords(standing)).toContain("The reason recorded before it (wound down or bankrupt) stands again.");
+    const undone = row({ id: "u", action: "reopen", reason: null, revokes: "r" });
+    const gone = company({ kind: "decided", standing: keep, history: [keep, undone, reason] });
+    expect(reopenWords(gone)).not.toContain("stands again");
+    expect(reopenWords(gone)).toContain("returns to the share-count queue");
   });
 });

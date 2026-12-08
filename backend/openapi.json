@@ -6831,7 +6831,7 @@
           "admin"
         ],
         "summary": "List Awaiting",
-        "description": "The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is\nan undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).\nDecided candidates and flags older than the value shown are not listed. ``total`` counts all. Read-only.",
+        "description": "The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is\nan undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).\nDecided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``\nshare-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``\ncounts all. Read-only.",
         "operationId": "list_awaiting_admin_platform_values_awaiting_get",
         "parameters": [
           {
@@ -7823,7 +7823,7 @@
           "admin"
         ],
         "summary": "Decide Stale Company",
-        "description": "RECORD a reason (``reason``) or DECIDE on the share count picked now: ``keep`` (it stays shown and leaves the\nshare-count queue), ``withhold`` (the values blocks and Admin show no count; market-cap figures on the Workbench and dashboards\nstill use it) or ``successor`` (names the successor: an exact\nsecurity-master match, else plain text; nothing is re-pointed). A decision needs a permanent reason and a note,\nand closes as kept each open audit finding on this count that names only ``stale-18m``. Answers the whole tab.\n**404** no such company; **409** the count is current, or a decision already stands (reopen it first); **422**\nthe request does not fit the action (see the sentence).",
+        "description": "RECORD a reason (``reason``) or DECIDE on the share count picked now: ``keep`` (it stays shown and leaves the\nshare-count queue), ``withhold`` (the user-facing values block shows no count; the share-count queue,\nthe vendor share check and the split rescale do not use it; the Admin company page and this tab still show it,\nlabeled Withheld; market-cap figures on the Workbench and dashboards, Build Studio and the card's data flags still\nuse it) or ``successor`` (names the successor: an exact\nsecurity-master match, else plain text; nothing is re-pointed). A decision needs a permanent reason and a note,\nand closes as kept each open audit finding on this count that names only ``stale-18m``. Answers the whole tab.\n**404** no such company; **409** the count is current, or a decision already stands (reopen it first); **422**\nthe request does not fit the action (see the sentence).",
         "operationId": "decide_stale_company_admin_stale_companies__security_id__decide_post",
         "parameters": [
           {
@@ -7877,7 +7877,7 @@
           "admin"
         ],
         "summary": "Reopen Stale Company",
-        "description": "REOPEN the company's standing row: a ``reopen`` row names it, and the company is back to normal handling (a\nwithheld count is shown again; the share-count queue lists it again). An audit finding the decision closed stays\nclosed (reopen it on the company page). Answers the whole tab. **404** no such row; **409** not the company's\nstanding row, or a reopen.",
+        "description": "REOPEN the company's standing row: a ``reopen`` row names it, and the row before it, when one still stands,\nstands again (a reason recorded before a decision stays recorded). A reopened decision returns the company to the\nshare-count queue, and a withheld count is no longer withheld. An audit finding the decision closed stays closed\n(reopen it on the company page). Answers the whole tab. **404** no such row; **409** not the company's\nstanding row, or a reopen.",
         "operationId": "reopen_stale_company_admin_stale_companies_decisions__decision_id__reopen_post",
         "parameters": [
           {
@@ -49539,7 +49539,7 @@
           "state"
         ],
         "title": "PlatformValueOut",
-        "description": "One value of a company. ``state``: ``no_value`` (``reason`` says why) / ``from_filing`` / ``awaiting_steward``\n/ ``verified``; ``ratifier`` ``machine`` / ``carried`` / ``steward``; ``value`` the value the meters show;\n``awaiting`` the flag waiting when there is no value; ``pending`` a newer flag beside a shown value; ``pinned``\nthe steward reviews every future filing value by hand; ``pin`` the newest pin event (who pinned or unpinned,\nwhen and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.\n``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =\nno reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale\ncompanies tab; ``value`` is the count withheld: the values blocks show no count, while market-cap figures on the\nWorkbench and dashboards still use it."
+        "description": "One value of a company. ``state``: ``no_value`` (``reason`` says why) / ``from_filing`` / ``awaiting_steward``\n/ ``verified``; ``ratifier`` ``machine`` / ``carried`` / ``steward``; ``value`` the value the meters show;\n``awaiting`` the flag waiting when there is no value; ``pending`` a newer flag beside a shown value; ``pinned``\nthe steward reviews every future filing value by hand; ``pin`` the newest pin event (who pinned or unpinned,\nwhen and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.\n``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =\nno reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale\ncompanies tab; ``value`` is the count withheld: users see no count in the values block, while market-cap figures\non the Workbench and dashboards, Build Studio and the card's data flags still use it."
       },
       "PlatformVersionOut": {
         "properties": {

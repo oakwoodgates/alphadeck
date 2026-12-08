@@ -17,8 +17,8 @@ A share count past the age limit (``ExtractorConfig.shares_max_age_days``) waits
   (``applies``). A newer count ends it by itself, with no timer (event-driven: the count's write is the event), and
   it stays ended if that count is later undone or set aside: the stored version still dates the end.
 - **The decisions** (``DECIDING_ACTIONS``): ``keep`` (the count stays shown; the company leaves the queue),
-  ``withhold`` (no ``meter_value``: the values blocks and Admin show no count; readers that pick over the
-  point-in-time view themselves, such as the market caps, still use it: ``DerivedState.withheld``, set by ``platform_values.state``) and
+  ``withhold`` (no ``meter_value``: the user-facing values block, the queue, the vendor check and the split rescale
+  drop it; Admin still shows it, labeled; the market caps, Build Studio and the data flags still use it: ``DerivedState.withheld``, set by ``platform_values.state``) and
   ``successor`` (a marker naming the successor; nothing is re-pointed). ``reopen`` is the inverse of any row.
 
 Pure rules plus ``stale_companies``, the Stale companies tab's read (through ``platform_values.state``, the one

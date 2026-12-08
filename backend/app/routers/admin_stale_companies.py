@@ -237,8 +237,10 @@ def decide_stale_company(
     user: CurrentUser = Depends(require_super_admin),
 ) -> StaleCompaniesOut:
     """RECORD a reason (``reason``) or DECIDE on the share count picked now: ``keep`` (it stays shown and leaves the
-    share-count queue), ``withhold`` (the values blocks and Admin show no count; market-cap figures on the Workbench and dashboards
-    still use it) or ``successor`` (names the successor: an exact
+    share-count queue), ``withhold`` (the user-facing values block shows no count; the share-count queue,
+    the vendor share check and the split rescale do not use it; the Admin company page and this tab still show it,
+    labeled Withheld; market-cap figures on the Workbench and dashboards, Build Studio and the card's data flags still
+    use it) or ``successor`` (names the successor: an exact
     security-master match, else plain text; nothing is re-pointed). A decision needs a permanent reason and a note,
     and closes as kept each open audit finding on this count that names only ``stale-18m``. Answers the whole tab.
     **404** no such company; **409** the count is current, or a decision already stands (reopen it first); **422**
@@ -266,9 +268,10 @@ def reopen_stale_company(
     conn: psycopg.Connection = Depends(get_conn),
     user: CurrentUser = Depends(require_super_admin),
 ) -> StaleCompaniesOut:
-    """REOPEN the company's standing row: a ``reopen`` row names it, and the company is back to normal handling (a
-    withheld count is shown again; the share-count queue lists it again). An audit finding the decision closed stays
-    closed (reopen it on the company page). Answers the whole tab. **404** no such row; **409** not the company's
+    """REOPEN the company's standing row: a ``reopen`` row names it, and the row before it, when one still stands,
+    stands again (a reason recorded before a decision stays recorded). A reopened decision returns the company to the
+    share-count queue, and a withheld count is no longer withheld. An audit finding the decision closed stays closed
+    (reopen it on the company page). Answers the whole tab. **404** no such row; **409** not the company's
     standing row, or a reopen."""
     return _act(
         conn, user, lambda: steward.stale_reopen(conn, decision_id, by=user.email, note=body.note)

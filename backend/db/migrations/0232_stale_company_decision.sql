@@ -10,11 +10,15 @@
 --   `reason`    records a reason only (a permanent one moves the company to the tab's "to decide" list; a
 --               temporary one labels it in the share-count queue);
 --   `keep`      keep the count shown as final (it leaves the queue);
---   `withhold`  show no count for the company (platform_values/state.py, the one reader);
+--   `withhold`  no `meter_value` for the count (platform_values/state.py): the user-facing values block, the queue,
+--               the vendor check and the split rescale drop it; Admin still shows it; the market caps, Build Studio
+--               and the data flags still use it;
 --   `successor` the line was replaced: names the successor (a marker only; nothing is re-pointed);
---   `reopen`    the inverse of the company's standing row (it names it in `revokes`).
--- The company's STANDING row is its newest row, unless that is a `reopen`. It APPLIES only while the share count it
--- was made on (`count_fact_id`, NULL = no count shown) is still the one picked: a newer count ends it by itself.
+--   `reopen`    the inverse of the company's standing row (it names it in `revokes`); the row before it, when one
+--               still stands, stands again.
+-- The company's STANDING row is its newest row that is not a `reopen` and that no `reopen` names. It APPLIES only
+-- while the share count it was made on (`count_fact_id`, NULL = no count shown) is still the one picked and no
+-- share-count version of the company was written after it: a newer count ends it for good, even once undone.
 --
 -- DATA scope (domain/scopes.py): one value per company for everyone. Append-only (no_update); nothing deletes.
 -- ON DELETE CASCADE on security_id, like 0218 and 0226: a master row that goes takes its rows with it.
@@ -70,7 +74,7 @@ CREATE TABLE IF NOT EXISTS stale_company_decision (
 
 CREATE INDEX IF NOT EXISTS ix_stale_company_decision_security
     ON stale_company_decision (security_id, recorded_at);
--- at most ONE reopen per row: "standing" stays a single newest-row read
+-- at most ONE reopen per row: a row is reopened or not, so "standing" stays one read
 CREATE UNIQUE INDEX IF NOT EXISTS ux_stale_company_decision_one_reopen
     ON stale_company_decision (revokes) WHERE revokes IS NOT NULL;
 

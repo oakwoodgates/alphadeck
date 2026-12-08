@@ -29,7 +29,7 @@ export const ACTION_HINT: Record<StaleAction, string> = {
     "Records the reason only. A permanent one lists the company under To decide; a temporary one labels it in the share-count queue.",
   keep: "The count stays shown and the company leaves the share-count queue.",
   withhold:
-    "The values blocks and Admin show no count for this company. Market-cap figures on the Workbench and dashboards still use it.",
+    "Users see no count in the values block, and the share-count queue no longer lists it. Admin still shows it, labeled Withheld. Market-cap figures on the Workbench and dashboards, Build Studio and the card's data flags still use it.",
   successor: "Records that the line was replaced and names the successor. Prices, cards and facts stay where they are.",
 };
 
@@ -83,14 +83,19 @@ export function rowWords(r: StaleRowOut): string {
 /** What Reopen does, said before the steward confirms it: the row before the standing one stands again. */
 export function reopenWords(c: StaleCompanyOut): string {
   const label = c.ticker ?? c.security_id;
-  const prior = (c.history ?? []).find((r) => r.id !== c.standing?.id && r.action !== "reopen");
-  const back = c.withheld ? " The withheld count is shown again." : "";
+  const history = c.history ?? [];
+  const reopened = new Set(history.filter((r) => r.action === "reopen").map((r) => r.revokes));
+  // the row that stands again: the next older row that is not a reopen, was not reopened and was made on the same count
+  const idx = history.findIndex((r) => r.id === c.standing?.id);
+  const prior = history
+    .slice(idx + 1)
+    .find((r) => r.action !== "reopen" && !reopened.has(r.id) && r.count_valid_from === c.standing?.count_valid_from);
+  const before = prior?.action === "reason" ? ` The reason recorded before it (${reasonWords(prior.reason)}) stands again.` : "";
+  const back = c.withheld ? " The values block shows the count to users again." : "";
   if (c.standing?.action === "reason") {
-    return `Reopen ${label}: the recorded reason (${reasonWords(c.standing.reason)}) is withdrawn.${back}`;
+    return `Reopen ${label}: the recorded reason (${reasonWords(c.standing.reason)}) is withdrawn.${before}`;
   }
-  return `Reopen ${label}: the decision is withdrawn and the company returns to the share-count queue${
-    prior ? " with any reason recorded before it" : ""
-  }.${back}`;
+  return `Reopen ${label}: the decision is withdrawn and the company returns to the share-count queue.${before}${back}`;
 }
 
 /** Can a decision be sent? A permanent reason and a note for keep / withhold / successor; a ticker or CIK for

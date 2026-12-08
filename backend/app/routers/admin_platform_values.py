@@ -347,8 +347,8 @@ class PlatformValueOut(BaseModel):
     when and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.
     ``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =
     no reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale
-    companies tab; ``value`` is the count withheld: the values blocks show no count, while market-cap figures on the
-    Workbench and dashboards still use it.
+    companies tab; ``value`` is the count withheld: users see no count in the values block, while market-cap figures
+    on the Workbench and dashboards, Build Studio and the card's data flags still use it.
     """
 
     fact_type: str
@@ -1242,7 +1242,9 @@ def list_awaiting(
 ) -> PlatformAwaitingOut:
     """The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is
     an undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).
-    Decided candidates and flags older than the value shown are not listed. ``total`` counts all. Read-only.
+    Decided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``
+    share-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``
+    counts all. Read-only.
     """
     try:
         items = state.awaiting(conn, limit=None)

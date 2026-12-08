@@ -8,8 +8,8 @@ versions already skipped), then the one pick (``domain.platform_values.pick_curr
 decision and the pin come from ``repositories.platform_value_repo``; the state is ``derive_state``'s, nowhere
 else's. A candidate is never a value (``DerivedState.meter_value``). A share count the steward withheld on the
 Stale companies tab (``platform_values.stale``) reads ``withheld``: still the picked ``value`` for the writers, but no
-``meter_value``, so the readers through here (the values blocks, Admin) show no count; readers that pick over the
-point-in-time view themselves (the market caps) still use it.
+``meter_value``, so the user-facing values block, the queue, the vendor check and the split rescale drop it; readers
+that pick over the point-in-time view themselves (the market caps, Build Studio, the data flags) still use it.
 
 Read-only, no lock: a writer (the machine, W2b; the steward, W2c) re-reads the state through ``read_state`` inside
 the company write lock before it writes. ``read_states`` is the same read for a set of companies in a fixed number

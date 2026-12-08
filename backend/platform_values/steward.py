@@ -1076,8 +1076,9 @@ def stale_decide(
     wait_s: float | None = None,
 ) -> StaleOutcome:
     """Record a STALE COMPANY row for the share count picked now (``platform_values.stale``): ``reason`` (a reason
-    only), or a decision: ``keep`` (the count stays shown; the company leaves the queue), ``withhold`` (no ``meter_value``; market caps still use it
-    shows it) or ``successor`` (names the successor: an exact master match, else plain text; nothing is re-pointed).
+    only), or a decision: ``keep`` (the count stays shown; the company leaves the queue), ``withhold`` (no ``meter_value``:
+    the values block, the queue, the vendor check and the split rescale drop it; Admin still shows it; the market caps,
+    Build Studio and the data flags still use it) or ``successor`` (names the successor: an exact master match, else plain text; nothing is re-pointed).
     A decision needs a permanent reason and a note. Recording the reason and note that already stand appends nothing
     (idempotent). When the reason matches the machine's proposal, its evidence is
     stored with the row. A decision closes, as ``kept`` with its note, each open audit finding on this count that
@@ -1203,8 +1204,8 @@ def stale_reopen(
     wait_s: float | None = None,
 ) -> StaleOutcome:
     """REOPEN a stale-company row: a ``reopen`` row names it, and the row before it stands again (a true inverse,
-    WB#1): undoing a Keep over a recorded reason leaves that reason standing; undoing the only row returns the
-    company to its normal handling (a withheld count is shown again; the queue lists the count again). Only the
+    WB#1) when one still stands: undoing a Keep over a recorded reason leaves that reason standing. A reopened
+    decision returns the company to the share-count queue, and a withheld count is no longer withheld. Only the
     company's standing row can be reopened. A closed audit finding is not reopened here (the company page's Reopen does that). 404 no such row;
     409 ``stale_reopen_of_reopen``, ``stale_not_standing``."""
     from platform_values import stale

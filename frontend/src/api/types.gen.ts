@@ -3309,7 +3309,9 @@ export interface paths {
          * List Awaiting
          * @description The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is
          *     an undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).
-         *     Decided candidates and flags older than the value shown are not listed. ``total`` counts all. Read-only.
+         *     Decided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``
+         *     share-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``
+         *     counts all. Read-only.
          */
         get: operations["list_awaiting_admin_platform_values_awaiting_get"];
         put?: never;
@@ -3708,8 +3710,10 @@ export interface paths {
         /**
          * Decide Stale Company
          * @description RECORD a reason (``reason``) or DECIDE on the share count picked now: ``keep`` (it stays shown and leaves the
-         *     share-count queue), ``withhold`` (the values blocks and Admin show no count; market-cap figures on the Workbench and dashboards
-         *     still use it) or ``successor`` (names the successor: an exact
+         *     share-count queue), ``withhold`` (the user-facing values block shows no count; the share-count queue,
+         *     the vendor share check and the split rescale do not use it; the Admin company page and this tab still show it,
+         *     labeled Withheld; market-cap figures on the Workbench and dashboards, Build Studio and the card's data flags still
+         *     use it) or ``successor`` (names the successor: an exact
          *     security-master match, else plain text; nothing is re-pointed). A decision needs a permanent reason and a note,
          *     and closes as kept each open audit finding on this count that names only ``stale-18m``. Answers the whole tab.
          *     **404** no such company; **409** the count is current, or a decision already stands (reopen it first); **422**
@@ -3733,9 +3737,10 @@ export interface paths {
         put?: never;
         /**
          * Reopen Stale Company
-         * @description REOPEN the company's standing row: a ``reopen`` row names it, and the company is back to normal handling (a
-         *     withheld count is shown again; the share-count queue lists it again). An audit finding the decision closed stays
-         *     closed (reopen it on the company page). Answers the whole tab. **404** no such row; **409** not the company's
+         * @description REOPEN the company's standing row: a ``reopen`` row names it, and the row before it, when one still stands,
+         *     stands again (a reason recorded before a decision stays recorded). A reopened decision returns the company to the
+         *     share-count queue, and a withheld count is no longer withheld. An audit finding the decision closed stays closed
+         *     (reopen it on the company page). Answers the whole tab. **404** no such row; **409** not the company's
          *     standing row, or a reopen.
          */
         post: operations["reopen_stale_company_admin_stale_companies_decisions__decision_id__reopen_post"];
@@ -21309,8 +21314,8 @@ export interface components {
          *     when and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.
          *     ``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =
          *     no reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale
-         *     companies tab; ``value`` is the count withheld: the values blocks show no count, while market-cap figures on the
-         *     Workbench and dashboards still use it.
+         *     companies tab; ``value`` is the count withheld: users see no count in the values block, while market-cap figures
+         *     on the Workbench and dashboards, Build Studio and the card's data flags still use it.
          */
         PlatformValueOut: {
             /** Fact Type */

@@ -140,7 +140,8 @@ class DerivedState:
     candidate beside a shown value. ``reason`` is set only for ``no_value``. ``pinned``: the steward asked to
     review every future filing value of this company. ``withheld``: the steward withheld this old share count on the
     Stale companies tab (``platform_values.state`` sets it): ``value`` is still the picked fact, for the writers, but
-    no meter shows it."""
+    no ``meter_value`` carries it (``docs/STALE_COMPANIES.md`` lists the readers that still use it).
+    """
 
     state: ValueState
     reason: str | None

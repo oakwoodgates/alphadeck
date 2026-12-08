@@ -363,12 +363,12 @@ function ValueBlock({
         </div>
       )}
 
-      {/* withheld on the Stale companies tab: the values blocks show no count; the market caps still use it */}
+      {/* withheld on the Stale companies tab: users see no count; the market caps, Build Studio and data flags still use it */}
       {v.withheld && (
         <div className="cf-pin">
           <span className="cf-chip" data-testid="cf-withheld-chip">
-            Withheld (Stale companies tab): the values blocks show no count; market caps on the Workbench and
-            dashboards still use it
+            Withheld (Stale companies tab): users see no count in the values block; market caps on the Workbench and
+            dashboards, Build Studio and the card&apos;s data flags still use it
           </span>
         </div>
       )}

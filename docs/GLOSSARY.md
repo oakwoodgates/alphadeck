@@ -78,8 +78,8 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
   the value. Not an audit finding. `repositories/value_flag_repo.py`; [VALUE_FLAGS](VALUE_FLAGS.md).
 - **Stale company**: a company whose share count is past the age limit, or shows none, with the steward's reason
   (deregistered, delisted, wound down, succeeded; or a temporary one) and decision: keep, withhold or successor.
-  Withhold hides the count in the values blocks and Admin; market-cap figures on the Workbench and dashboards still
-  use it. [STALE_COMPANIES](STALE_COMPANIES.md).
+  Withhold hides the count from users' values block (Admin still shows it, labeled); market-cap figures on the
+  Workbench and dashboards, Build Studio and the card's data flags still use it. [STALE_COMPANIES](STALE_COMPANIES.md).
 - **Audit finding**: what the share-count audit's apply raised on a loud value, filed under the steward who ran it
   (`value_flag.origin = 'audit'`); it waits on its own Admin card and never reads as a user's flag.
   `platform_values/audit.py`; [VALUE_FLAGS](VALUE_FLAGS.md#audit-findings).
