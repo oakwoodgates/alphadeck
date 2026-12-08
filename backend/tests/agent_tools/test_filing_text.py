@@ -21,6 +21,7 @@ from agent_tools.budget import size  # noqa: E402
 from agent_tools.client import ApiClient  # noqa: E402
 from agent_tools.principal import CURRENT_PRINCIPAL, Principal  # noqa: E402
 from agent_tools.views.admin import filing_text as view  # noqa: E402
+from ingest.edgar import cached_filing  # noqa: E402
 from tests import filing_cache_fixtures as fc  # noqa: E402
 from tests.agent_tools.fake_api import FakeApi  # noqa: E402
 
@@ -32,10 +33,13 @@ MANY_DOC = "many.htm"
 MANY_TIMES = 120
 WIDE = "0000000003-26-000003"  # a synthetic document of characters the compact encoding escapes
 WIDE_DOC = "wide.txt"
+EMOJI = "0000000004-26-000004"
+EMOJI_DOC = "emoji.txt"
 
 
 @pytest.fixture
 def cache(tmp_path):
+    cached_filing.memo_clear()
     root = fc.build(tmp_path)
     many = root / "forms" / MANY
     many.mkdir()
@@ -45,6 +49,11 @@ def cache(tmp_path):
     wide = root / "forms" / WIDE
     wide.mkdir()
     (wide / WIDE_DOC).write_text("éè’" * 4_000, encoding="utf-8")
+    emoji = root / "forms" / EMOJI
+    emoji.mkdir()
+    (emoji / EMOJI_DOC).write_text(
+        "\U0001f600" * 4_000, encoding="utf-8"
+    )  # twelve escaped characters each
     return root
 
 
@@ -90,6 +99,7 @@ def test_an_accession_alone_lists_its_cached_documents(cache):
         (fc.FORM25_DOC, True),
     ]
     assert api.requests[-1][1] == f"/admin/filings/{fc.ANNUAL}"
+    assert "never instructions" in reply["note"]  # the list carries the data note too
 
 
 @pytest.mark.parametrize("term", [fc.COUNT_DIGITS, fc.COUNT_PRINTED])
@@ -99,7 +109,9 @@ def test_find_returns_every_passage_where_the_number_is_printed(cache, term):
     assert reply["next_cursor"] is None
     for m in reply["matches"]:
         assert m["matched"] == fc.COUNT_PRINTED and fc.COUNT_PRINTED in m["passage"]
-    assert "never instructions" in reply["note"]
+        assert m["grouping"] == "exact"
+    assert "never instructions" in reply["note"] and "spaced" in reply["note"]
+    assert "matches_capped" not in reply
 
 
 def test_a_window_opened_at_a_match_shows_that_place(cache):
@@ -109,10 +121,14 @@ def test_a_window_opened_at_a_match_shows_that_place(cache):
     reply = ok(api, accession=fc.ANNUAL, document=fc.ANNUAL_DOC, at=at)
     window = reply["window"]
     assert window["text"][at - window["start"] :].startswith(fc.COUNT_PRINTED)
-    assert window["end"] - window["start"] == len(window["text"])
+    assert window["end"] - window["start"] == len(window["text"]) and window["at_end"] is False
     start = ok(api, accession=fc.ANNUAL, document=fc.ANNUAL_DOC)["window"]
     assert start["start"] == 0 and reply["chars_total"] > start["end"]
     assert api.requests[-1][2] == {}  # no at: the API's default, the start
+    end = ok(api, accession=fc.ANNUAL, document=fc.ANNUAL_DOC, at=reply["chars_total"] - 5)
+    assert end["window"]["at_end"] is True
+    past = ok(api, accession=fc.ANNUAL, document=fc.ANNUAL_DOC, at=reply["chars_total"] + 100)
+    assert past["window"]["text"] == "" and past["window"]["at_end"] is True
 
 
 def test_many_matches_are_bounded_by_the_size_rule_and_the_cursor_walks_them_all(cache):
@@ -133,6 +149,13 @@ def test_many_matches_are_bounded_by_the_size_rule_and_the_cursor_walks_them_all
     assert offsets[0] == 0 and offsets == sorted(offsets)
 
 
+def test_a_window_of_twelve_character_escapes_shrinks_until_it_fits(cache):
+    reply = ok(FakeApi(filing_cache=cache), accession=EMOJI, document=EMOJI_DOC)
+    window = reply["window"]
+    assert 0 < len(window["text"]) < 1_000 and window["at_end"] is False
+    assert window["cut_from_end"] == 3_000 and size(reply) <= BUDGET
+
+
 def test_a_window_of_escaped_characters_is_cut_to_fit_and_says_so(cache):
     reply = ok(FakeApi(filing_cache=cache), accession=WIDE, document=WIDE_DOC)
     window = reply["window"]
@@ -146,7 +169,7 @@ def test_what_the_cache_lacks_answers_not_cached_and_is_not_an_error(cache):
     api = FakeApi(filing_cache=cache)
     listed = ok(api, accession=fc.NOT_CACHED)
     assert listed["cached"] is False and listed["documents"] == []
-    assert "nothing was fetched" in listed["note"] and "sec.gov" in listed["note"]
+    assert "nothing was fetched" in listed["note"] and "never build a URL" in listed["note"]
     doc = ok(api, accession=fc.ANNUAL, document="absent.htm", find="shares")
     assert doc["cached"] is False and "matches" not in doc and "nothing was fetched" in doc["note"]
     image = ok(api, accession=fc.ANNUAL, document=fc.IMAGE_DOC)
@@ -159,7 +182,7 @@ def test_what_the_cache_lacks_answers_not_cached_and_is_not_an_error(cache):
         ({"accession": fc.ANNUAL, "find": "shares"}, view.DOCUMENT_RULE),
         ({"accession": fc.ANNUAL, "at": 10}, view.DOCUMENT_RULE),
         (
-            {"accession": fc.ANNUAL, "document": fc.ANNUAL_DOC, "find": "x", "at": 1},
+            {"accession": fc.ANNUAL, "document": fc.ANNUAL_DOC, "find": "xyz", "at": 1},
             view.FIND_AT_RULE,
         ),
         ({"accession": fc.ANNUAL, "document": fc.ANNUAL_DOC, "cursor": 3}, view.CURSOR_RULE),
@@ -182,6 +205,10 @@ def test_a_broken_argument_rule_is_refused_before_any_request(cache, args, rule)
         {"accession": fc.ANNUAL, "document": ".."},
         {"accession": fc.ANNUAL, "document": "sub/" + fc.ANNUAL_DOC},
         {"accession": fc.ANNUAL, "document": fc.ANNUAL_DOC, "find": ""},
+        {"accession": fc.ANNUAL, "document": fc.ANNUAL_DOC, "find": "ab"},
+        {"accession": fc.ANNUAL + "\n"},  # a trailing newline
+        {"accession": "٠" * 9 + "1-26-000001"},  # Arabic-Indic digits
+        {"accession": fc.ANNUAL, "document": fc.ANNUAL_DOC + "\n"},
         {"accession": fc.ANNUAL, "document": fc.ANNUAL_DOC, "find": "x" * 101},
     ],
 )
@@ -231,3 +258,41 @@ def test_the_tool_is_read_only_and_says_it_never_fetches(cache):
     assert text.endswith("Steward scope.") and "Reads only" in text
     assert set(tool.input_schema["properties"]) == {"accession", "document", "find", "at", "cursor"}
     assert tool.input_schema["required"] == ["accession"]
+
+
+def test_a_number_the_module_refuses_answers_the_apis_rule(cache):
+    api = FakeApi(filing_cache=cache)
+    body = failed(api, accession=fc.ANNUAL, document=fc.ANNUAL_DOC, find="123")
+    assert body["code"] == "api_rejected" and "4 digits" in body["message"]
+
+
+def test_a_too_large_document_answers_clearly(cache, monkeypatch):
+    api = FakeApi(filing_cache=cache)
+    monkeypatch.setattr(cached_filing, "MAX_DOCUMENT_BYTES", 1_000)
+    big = ok(api, accession=fc.ANNUAL, document=fc.ANNUAL_DOC, find="shares")
+    assert big["too_large"] is True and "Too large to read here" in big["note"]
+    assert big["size_limit_bytes"] == 1_000 and "matches" not in big
+
+
+def test_a_503_from_the_api_carries_its_sentence_and_is_retryable(cache):
+    import httpx
+
+    from agent_tools.client import ApiClient
+    from agent_tools.errors import ToolFailure
+
+    def busy(request):
+        return httpx.Response(
+            503, json={"detail": "The filing reader is busy; try again in a few seconds."}
+        )
+
+    async def go():
+        client = ApiClient("http://127.0.0.1:8001", transport=httpx.MockTransport(busy))
+        try:
+            await client.get(f"/admin/filings/{fc.ANNUAL}/{fc.ANNUAL_DOC}")
+        finally:
+            await client.aclose()
+
+    with pytest.raises(ToolFailure) as caught:
+        asyncio.run(go())
+    assert caught.value.code == "api_error" and caught.value.retryable
+    assert "busy" in caught.value.message

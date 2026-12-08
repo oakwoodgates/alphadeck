@@ -142,11 +142,19 @@ def test_the_prompt_states_the_research_standard_and_the_operators_rulings():
         'say "one source"',
         "the filing's quoted words decide",
         "exchangeable into the listed shares are left out",
-        'A rounded count is fine when it is the company\'s only dated figure; say "rounded".',
-        "Two company filings that agree settle a Massive.com gap just over 1%.",
+        'put it under "Decide first" with "rounded" in the doubt column; otherwise leave flagged',
+        "Two company filings that agree settle a Massive.com gap just over that.",
+        "an absolute gap_pct at or under threshold_pct",
         'a normal Fix of issued minus treasury, labeled "derived", both parts quoted',
-        "divide by it before comparing with Massive.com",
-        "Close as kept, the note naming the Form 15, 15F or 25",
+        "stored_in_vendor_units = stored_shares / shares_per_ads / split_factor",
+        "Use gap_pct as given and never convert again",
+        "the comparisons have already divided by shares_per_ads",
+        "Close as kept, the note naming the Form 15, 15F or 25 with its date and accession",
+        'lookup_ticker(t=<ticker>, section="filings") shows that form',
+        "say a deregistration could not be shown",
+        "never build a URL",
+        "a larger batch is several runs",
+        "a spaced match may be two table cells",
         "A finding on a count since replaced by a standing Approve or Fix: Close as fixed.",
         "Leave flagged, with the numbers",
         "holding only rows to click as written",
@@ -155,7 +163,7 @@ def test_the_prompt_states_the_research_standard_and_the_operators_rulings():
         assert rule in text, rule
     assert text.index('"Decide first"') < text.index("holding only rows to click as written")
     # the MCP tools stand in for the shell: no database, container or SEC fetch is named
-    for word in ("prod-sql", "docker", "psql", "SELECT", "get_extract"):
+    for word in ("prod-sql", "docker", "psql", "SELECT", "get_extract", "sec.gov", "1%"):
         assert word not in text, word
     spec = next(s for s in PROMPTS if s.name == NAME)
     assert spec.scope == "steward" and [a[0] for a in spec.arguments] == ["t"]

@@ -72,16 +72,78 @@ _RE_CONV_PREMIUM = r"conversion price represents a premium of approximately ([\d
 _RE_REF_PRICE = r"last reported sale price of \$([\d.]+) per share"  # pricing
 
 
-def clean_filing_text(html: str) -> str:
-    """Strip an EDGAR HTML filing to flat, single-spaced text for regex extraction."""
-    t = re.sub(r"(?is)<(script|style).*?</\1>", " ", html)
-    t = re.sub(r"<[^>]+>", " ", t)
-    return re.sub(r"\s+", " ", _html.unescape(t)).strip()
-
-
+# The stripper's three steps, each the same as one plain ``re.sub`` but LINEAR in the input. The plain subs
+# (``(?is)<(script|style).*?</\1>``, ``<[^>]+>``, ``(?is)<ix:header\b.*?</ix:header\s*>``) rescan to the end of the
+# text from every opening that has no close after it, so a document of unclosed ``<style`` or stray ``<`` took
+# minutes (2 MB: 48 to 68 s). Each step below gives byte-identical output (``tests/ingest/test_strip_linear.py``
+# compares them with the plain subs on every recorded fixture and on generated inputs): an opening with no close
+# after it can never match, and neither can any later opening of that kind, so the scan stops trying there.
+_SCRIPT_STYLE_OPEN = re.compile(r"(?i)<(script|style)")
+_SCRIPT_STYLE_RE = re.compile(r"(?is)<(script|style).*?</\1>")
+_TAG_RE = re.compile(r"<[^>]+>")
 # An inline-XBRL document's hidden header: the ``ix:hidden`` facts and the ``ix:resources`` contexts, which no reader
 # of the printed page sees.
 _IX_HEADER_RE = re.compile(r"(?is)<ix:header\b.*?</ix:header\s*>")
+_IX_HEADER_CLOSE = re.compile(r"(?i)</ix:header\s*>")
+
+
+def _drop_script_style(html: str) -> str:
+    """``re.sub(r"(?is)<(script|style).*?</\1>", " ", html)``, linear: an opening whose close (its own name, any
+    case) does not follow is skipped, and once a name has no close left every later opening of it is skipped at once.
+    """
+    out: list[str] = []
+    last = pos = 0
+    dead: set[str] = set()  # names with no close after the place they were last looked for
+    while True:
+        m = _SCRIPT_STYLE_OPEN.search(html, pos)
+        if m is None:
+            break
+        name = m.group(1)
+        if name.lower() in dead:
+            pos = m.start() + 1
+            continue
+        # a cheap test first: no close of this name in any case fold after the opening means no match here or later.
+        # When one exists the match itself runs from this opening (the backreference's own case rule, which is
+        # narrower than a case-insensitive literal: "</ſcript>" is not a close of "<script"), and stops at its close
+        end = None
+        if re.compile("(?i)</" + re.escape(name) + ">").search(html, m.end()) is not None:
+            whole = _SCRIPT_STYLE_RE.match(html, m.start())
+            end = None if whole is None else whole.end()
+        if end is None:  # no close after here: none after any later opening of this name either
+            dead.add(name.lower())
+            pos = m.start() + 1
+            continue
+        out.append(html[last : m.start()])
+        out.append(" ")
+        last = pos = end
+    out.append(html[last:])
+    return "".join(out)
+
+
+def _drop_tags(t: str) -> str:
+    """``re.sub(r"<[^>]+>", " ", t)``, linear: no ``<`` after the last ``>`` can match, so only the text up to it is
+    scanned (inside it every ``<`` meets a ``>``, and a match never reaches past the first one)."""
+    last = t.rfind(">")
+    if last < 0:
+        return t
+    return _TAG_RE.sub(" ", t[: last + 1]) + t[last + 1 :]
+
+
+def _drop_ix_header(html: str) -> str:
+    """``_IX_HEADER_RE.sub(" ", html)``, linear: no opening after the last close can match, and a match never reaches
+    past it, so only the text up to the last close's end is scanned."""
+    end = -1
+    for close in _IX_HEADER_CLOSE.finditer(html):
+        end = close.end()
+    if end < 0:
+        return html
+    return _IX_HEADER_RE.sub(" ", html[:end]) + html[end:]
+
+
+def clean_filing_text(html: str) -> str:
+    """Strip an EDGAR HTML filing to flat, single-spaced text for regex extraction."""
+    t = _drop_tags(_drop_script_style(html))
+    return re.sub(r"\s+", " ", _html.unescape(t)).strip()
 
 
 def visible_text(html: str) -> str:
@@ -89,7 +151,7 @@ def visible_text(html: str) -> str:
     A located passage is cut from this text, so it quotes the page a person can check, never the hidden dump (VPG's
     cover passage was "12,297,543 12,256,197 ... 1,022,887", its hidden facts, steward issue S12).
     """
-    return clean_filing_text(_IX_HEADER_RE.sub(" ", html))
+    return clean_filing_text(_drop_ix_header(html))
 
 
 def _one(text: str, pattern: str, field: str) -> str:

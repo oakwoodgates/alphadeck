@@ -287,7 +287,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `POST /admin/splits/jumps/{security_id}/{step_date}/dismiss`, `/unplaced/{security_id}/{accession}/dismiss`, `/jumps/dismissals/{dismissal_id}/undo`, `/unplaced/dismissals/{dismissal_id}/undo` | Splits | dismiss; undo |
 | `GET /admin/onboarding`, `POST /admin/onboarding/{security_id}/retry` | Onboarding | the queue; retry a failed name |
 | `/admin/platform-values/*` | Shared facts, Fact coverage, company page | eleven routes: [ADMIN_FACTS](ADMIN_FACTS.md), "Contracts" |
-| `GET /admin/filings/{accession}`, `/{document}` | none (agent tools) | a cached filing's documents and text, read from disk, never fetched |
+| `GET /admin/filings/...` | agent tools | cached filing text |
 | `GET /admin/queue-decisions` | Steward decisions per week | per queue, decisions made and undone per week, twelve weeks, from the decision rows (users' flags and audit findings on rows of their own, `value_flags` and `audit_findings`); an uncountable queue says why (`admin_queues.py`) |
 | `/admin/users`, `/admin/workspaces/{workspace_id}/caps` | Users | six routes: [AUTH](AUTH.md), "The routes" |
 
@@ -298,7 +298,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | The Admin page, the company page and every `/admin/*` route | steward; the Users tab's routes from a browser session only | `require_super_admin` on each admin router (`app/main.py`); `tests/app/test_auth_gate.py` |
 | The explanation on the company page (`POST /workbench/facts/explain`) | steward | `require_super_admin` on the route; `STEWARD_PATHS` in `tests/app/test_auth_gate.py` |
 | The Data flags panel's read (`GET /data-flags`) | anyone signed in, their own workspace | `require_user`, `get_workspace` |
-| The same panels' reads through agent tools (`get_admin_status`, `get_splits`, `get_shared_facts`, `get_insider_holds`, `get_admin_onboarding`), and a cached filing's text (`get_filing_text`) | a steward's token | the tool scope ([AGENT_TOOLS](AGENT_TOOLS.md)) |
+| The steward's agent tools ([AGENT_STEWARD](AGENT_STEWARD.md)) | a steward's token | the tool scope ([AGENT_TOOLS](AGENT_TOOLS.md)) |
 | The artifacts the page reads | machine (the nightly and its jobs) | the cron sidecar |
 | Restore | operator, by hand | no route exists |
 

@@ -19,6 +19,7 @@ import pytest
 from app.main import app
 from app.routers.admin_filings import get_edgar_cache_dir
 from domain.scopes import DATA_TENANT_ID
+from ingest.edgar import cached_filing
 from ingest.edgar import client as edgar_client
 from tests import filing_cache_fixtures as fc
 from tests.app.test_admin_platform_values_queue_api import (  # noqa: F401 — ``world`` is a fixture
@@ -39,6 +40,7 @@ def cache(tmp_path, monkeypatch):
         raise AssertionError("the filing reader made an SEC request")
 
     monkeypatch.setattr(edgar_client, "polite_get", no_request)
+    cached_filing.memo_clear()
     app.dependency_overrides[get_edgar_cache_dir] = lambda: root
     yield root
     app.dependency_overrides.pop(get_edgar_cache_dir, None)
@@ -76,6 +78,7 @@ def test_a_number_is_found_with_or_without_separators_and_paged(client, cache, t
     assert whole["cached"] and whole["text"] and whole["find"] == term
     assert whole["matches_total"] == fc.COUNT_TIMES and len(whole["matches"]) == fc.COUNT_TIMES
     assert all(m["matched"] == fc.COUNT_PRINTED for m in whole["matches"])
+    assert all(m["grouping"] == "exact" for m in whole["matches"]) and not whole["matches_capped"]
     assert all(m["start"] <= m["at"] < m["end"] for m in whole["matches"])
     page = client.get(url, params={"find": term, "offset": 1, "limit": 2}).json()
     assert page["offset"] == 1 and page["matches_total"] == fc.COUNT_TIMES
@@ -94,7 +97,49 @@ def test_the_window_defaults_to_the_start_and_find_with_at_is_refused(client, ca
     assert body["chars_total"] > body["window"]["end"]
     r = client.get(url, params={"find": "shares", "at": 10})
     assert r.status_code == 422
-    assert client.get(url, params={"find": "   "}).status_code == 422
+    for short in ("   ", "ab", "123", "1,23"):  # the route's 3 characters, then the module's rules
+        assert client.get(url, params={"find": short}).status_code == 422, short
+    end = client.get(url, params={"at": body["chars_total"] - 10}).json()["window"]
+    assert end["at_end"] is True and end["end"] == body["chars_total"]
+    past = client.get(url, params={"at": body["chars_total"] + 5}).json()["window"]
+    assert past == {
+        "start": body["chars_total"],
+        "end": body["chars_total"],
+        "text": "",
+        "at_end": True,
+    }
+    assert body["window"]["at_end"] is False
+
+
+def test_a_document_over_the_size_cap_answers_too_large(client, cache, monkeypatch):
+    monkeypatch.setattr(cached_filing, "MAX_DOCUMENT_BYTES", 1_000)
+    body = client.get(f"{BASE}/{fc.ANNUAL}/{fc.ANNUAL_DOC}", params={"find": "shares"}).json()
+    assert body["too_large"] is True and body["text"] is False and body["matches"] == []
+    assert (
+        "Too large to read here" in body["note"] and f"{body['size_bytes']:,} bytes" in body["note"]
+    )
+
+
+def test_a_read_with_every_slot_taken_answers_503_busy(client, cache, monkeypatch):
+    monkeypatch.setattr(cached_filing, "SLOT_WAIT_S", 0.05)
+    held = [cached_filing._SLOTS.acquire(timeout=1) for _ in range(cached_filing.READ_SLOTS)]
+    try:
+        r = client.get(f"{BASE}/{fc.ANNUAL}/{fc.ANNUAL_DOC}")
+        assert r.status_code == 503 and r.headers["Retry-After"] == "5"
+        assert "busy" in r.json()["detail"]
+    finally:
+        for _ in held:
+            cached_filing._SLOTS.release()
+
+
+def test_a_common_term_is_counted_to_the_cap(client, cache):
+    folder = cache / "forms" / fc.ANNUAL
+    (folder / "many.txt").write_text("the " * 5_000, encoding="utf-8")
+    body = client.get(f"{BASE}/{fc.ANNUAL}/many.txt", params={"find": "the", "limit": 3}).json()
+    assert body["matches_total"] == cached_filing.COUNT_CAP and body["matches_capped"] is True
+    assert len(body["matches"]) == 3 and body["matches"][0]["grouping"] is None
+    over = client.get(f"{BASE}/{fc.ANNUAL}/many.txt", params={"find": "the", "offset": 1_001})
+    assert over.status_code == 422
 
 
 def test_a_non_text_document_is_listed_only(client, cache):

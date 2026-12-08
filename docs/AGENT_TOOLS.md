@@ -266,8 +266,8 @@ when `ALPHADECK_PUBLIC_ORIGIN` is set. Each user reads only their own workspace.
 An MCP client keeps the tool schemas it loaded when it connected. After a tool changes (a new argument, a renamed
 field, a new tool), reconnect the server in the client (in Claude Code, `/mcp` then reconnect, or a new session).
 The advertised version (`server.VERSION`, pinned in `test_server.py`) changes with the contract: a tool or prompt
-added or removed, or a description whose meaning changes, bumps the MINOR. 2.23.0: `get_filing_text` (a cached
-filing's text), the `share-count-research` prompt and the company page's `splits` on `get_shared_facts`.
+added or removed, or a description whose meaning changes, bumps the MINOR. 2.23.0: `get_filing_text`, `share-count-research`
+and `splits` ([AGENT_STEWARD](AGENT_STEWARD.md)).
 
 ## Who can do what
 
@@ -291,8 +291,7 @@ filing's text), the `share-count-research` prompt and the company page's `splits
 
 `backend/tests/agent_tools/`: `test_views.py` (shape and budget per view, every cursor walked), `test_server.py`
 (the SDK client in-process against a fake API, one real stdio subprocess, the counts per scope, the version pin),
-`test_dashboards.py`, `test_research.py`, `test_admin_views.py`, `test_filing_text.py` (the cached filing reader over
-recorded SEC fixtures: separators, the cursor, not cached, traversal), `test_indicator_views.py` (the two indicator tools), `test_recipe.py` (every recipe equals its prompt,
+`test_dashboards.py`, `test_research.py`, `test_admin_views.py`, `test_filing_text.py`, `test_indicator_views.py` (the two indicator tools), `test_recipe.py` (every recipe equals its prompt,
 the index per scope, the largest reply), `test_contract.py` (every registered contract),
 `test_resolve.py`, `test_client.py`, one test per prompt's call plan through the real stdio client
 (`test_card_data_check.py` also guards that no prompt says to ratify a share count or cash), `test_skill.py`,
