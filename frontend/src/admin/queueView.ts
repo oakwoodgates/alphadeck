@@ -11,16 +11,16 @@ import type {
 
 // Where each card on Admin /admin/facts-flags and /admin/cash-burn (cb) keeps its view: in the URL (nav.ts names the scheme), so Back, a
 // reload and a shared link restore the exact view. One prefix per card so cards never collide:
-//   sc  Share count   uf  User flags   af  Audit findings   cb  Cash and burn   pen  the Discovered pen
-//   fc  Fact coverage
+//   sc  Share count   uf  User flags   af  Audit findings   cb  Cash and burn   cbr  its mid and large fold
+//   pen  the Discovered pen   fc  Fact coverage
 // and per card `<card>.sort`, `.order`, `.flag`, `.page` (1-based), `.size` (25, 50 or 100), plus `pen.open=1`,
-// `fc.open=1`, `fc.value` and `fc.state`. A default is written by DELETING its param, so an ordinary URL stays clean,
+// `cbr.open=1`, `fc.open=1`, `fc.value` and `fc.state`. A default is written by DELETING its param, so an ordinary URL stays clean,
 // and a malformed value reads as the default (the validAsof rule: absent and malformed are identical). Every change
 // REPLACES the history entry (a view dial like the Cockpit's ?name= and ?rail=): each one has its inverse on screen
 // (WB#1), and Back still walks pages. Pure parsing here, plus the one hook that writes.
 
-export type CardKey = "sc" | "uf" | "af" | "vd" | "cb" | "pen" | "fc";
-export const CARD_KEYS: readonly CardKey[] = ["sc", "uf", "af", "vd", "cb", "pen", "fc"];
+export type CardKey = "sc" | "uf" | "af" | "vd" | "cb" | "cbr" | "pen" | "fc";
+export const CARD_KEYS: readonly CardKey[] = ["sc", "uf", "af", "vd", "cb", "cbr", "pen", "fc"];
 export const isCardKey = (raw: string | null): raw is CardKey => CARD_KEYS.includes(raw as CardKey);
 
 export const PAGE_SIZES = [25, 50, 100] as const;
@@ -73,7 +73,7 @@ export function pageEntries(card: CardKey, v: PageView): ParamEntries {
 
 // --- the queue cards (Share count, User flags, Cash and burn, the Discovered pen) ---
 
-export const QUEUE_SORTS: readonly PlatformQueueSort[] = ["cards", "ticker", "name", "waiting"];
+export const QUEUE_SORTS: readonly PlatformQueueSort[] = ["cards", "ticker", "name", "waiting", "size"];
 
 /** Natural first order when an inactive column header is clicked. */
 export const QUEUE_DEFAULT_ORDER: Record<PlatformQueueSort, PlatformQueueOrder> = {
@@ -81,6 +81,7 @@ export const QUEUE_DEFAULT_ORDER: Record<PlatformQueueSort, PlatformQueueOrder> 
   name: "asc",
   cards: "desc",
   waiting: "desc",
+  size: "asc",
 };
 
 /** A flag slug the server accepts (its own pattern and length). */
@@ -94,10 +95,16 @@ export interface QueueView extends PageView {
 
 const isOrder = (raw: string | null): raw is PlatformQueueOrder => raw === "asc" || raw === "desc";
 
-/** One queue card's view. `withFlag` is false for the cards with no flag pills (User flags, the pen). */
-export function readQueueView(sp: URLSearchParams, card: CardKey, withFlag: boolean): QueueView {
+/** One queue card's view. `withFlag` is false for the cards with no flag pills (User flags, the pen). `defaultSort`
+ *  is the card's sort when the URL names none ("size" on the Cash & burn cards, else "cards"). */
+export function readQueueView(
+  sp: URLSearchParams,
+  card: CardKey,
+  withFlag: boolean,
+  defaultSort: PlatformQueueSort = "cards",
+): QueueView {
   const rawSort = sp.get(param(card, "sort"));
-  const sort = QUEUE_SORTS.includes(rawSort as PlatformQueueSort) ? (rawSort as PlatformQueueSort) : "cards";
+  const sort = QUEUE_SORTS.includes(rawSort as PlatformQueueSort) ? (rawSort as PlatformQueueSort) : defaultSort;
   const rawOrder = sp.get(param(card, "order"));
   const rawFlag = sp.get(param(card, "flag"));
   return {
@@ -108,9 +115,13 @@ export function readQueueView(sp: URLSearchParams, card: CardKey, withFlag: bool
   };
 }
 
-export function queueViewEntries(card: CardKey, v: QueueView): ParamEntries {
+export function queueViewEntries(
+  card: CardKey,
+  v: QueueView,
+  defaultSort: PlatformQueueSort = "cards",
+): ParamEntries {
   return [
-    [param(card, "sort"), v.sort !== "cards" ? v.sort : null],
+    [param(card, "sort"), v.sort !== defaultSort ? v.sort : null],
     [param(card, "order"), v.order !== QUEUE_DEFAULT_ORDER[v.sort] ? v.order : null],
     [param(card, "flag"), v.flag],
     ...pageEntries(card, v),

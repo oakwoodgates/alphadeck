@@ -23,6 +23,7 @@ interface QueueCall {
   sort: string;
   order: string | null;
   limit: number;
+  sizeGroup: string;
 }
 
 const h = vi.hoisted(() => ({
@@ -35,6 +36,7 @@ const h = vi.hoisted(() => ({
     sort: string,
     order: string | null,
     limit: number,
+    sizeGroup: string,
   ) => Record<string, unknown>,
   writes: vi.fn(),
   recent: [] as { securityId: string; at: number }[],
@@ -52,10 +54,11 @@ vi.mock("../../api/hooks", () => ({
     sort = "cards",
     order: string | null = null,
     limit = 50,
+    sizeGroup = "all",
   ) => {
-    h.calls.push({ offset, pen, enabled, section, flag, sort, order, limit });
+    h.calls.push({ offset, pen, enabled, section, flag, sort, order, limit, sizeGroup });
     return enabled
-      ? h.pages(offset, pen, section, flag, sort, order, limit)
+      ? h.pages(offset, pen, section, flag, sort, order, limit, sizeGroup)
       : { data: undefined, isLoading: false, isError: false, error: null };
   },
   useResolveSecurities: () => ({ data: undefined, isFetching: false, isError: false, error: null }),
@@ -117,6 +120,7 @@ const cashRow = (n: number, over: Record<string, unknown> = {}, candOver: Record
   });
 
 interface SectionCounts {
+  facts: number;
   user_flags: number;
   cash_burn: number;
   shares_outstanding: number;
@@ -126,22 +130,31 @@ interface FlagCounts {
   shares_outstanding: { flag: string; count: number }[];
 }
 
-const ZERO_SECTIONS: SectionCounts = { user_flags: 0, cash_burn: 0, shares_outstanding: 0 };
+const ZERO_SECTIONS: SectionCounts = { facts: 0, user_flags: 0, cash_burn: 0, shares_outstanding: 0 };
 const ZERO_FLAGS: FlagCounts = { cash_burn: [], shares_outstanding: [] };
 
 const page = (
   items: unknown[],
   total: number,
   penOnly: number,
-  sectionCounts: Partial<SectionCounts> = {},
+  sectionCounts: Partial<SectionCounts> & { audit_findings?: number } = {},
   flagCounts: Partial<FlagCounts> = {},
+  sizeCounts: { small_caps: number; rest: number } | null = null,
 ) => ({
   data: {
     items,
     total,
     pen_only_total: penOnly,
-    section_counts: { ...ZERO_SECTIONS, ...sectionCounts },
+    section_counts: {
+      ...ZERO_SECTIONS,
+      // a test that names no `facts` count has each of its Facts & flags companies on one card only: the sum
+      facts:
+        (sectionCounts.shares_outstanding ?? 0) + (sectionCounts.user_flags ?? 0) + (sectionCounts.audit_findings ?? 0),
+      ...sectionCounts,
+    },
     flag_counts: { ...ZERO_FLAGS, ...flagCounts },
+    // a test that names no size counts has every cash and burn company in the small group
+    size_counts: sizeCounts ?? { small_caps: sectionCounts.cash_burn ?? 0, rest: 0 },
   },
   isLoading: false,
   isError: false,
@@ -203,7 +216,7 @@ describe("SharedFacts: nothing waiting", () => {
     const root = screen.getByTestId("adm-shared-facts");
     expect(root.querySelectorAll("section.adm-card")).toHaveLength(1);
     expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
-    const line = screen.getByText("Nothing awaits you");
+    const line = screen.getByText("Nothing awaits you here");
     expect(line.className).not.toMatch(/loud/);
     expect(root.querySelectorAll(".adm-loud")).toHaveLength(0);
     expect(screen.queryByTestId("sf-section-shares")).toBeNull();
@@ -291,19 +304,20 @@ describe("SharedFacts: separate section cards, 5-column table, and cleaned-up co
     expect(shCells[4]).toHaveTextContent("waiting 3 days");
     expect(shCells[4]).toHaveAttribute("title", "since 2026-11-12");
 
-    // 5 distinct cells in Cash and burn row
+    // 6 distinct cells in Cash and burn row: its quiet size cell sits before the details (no cap here: unknown)
     const cashRowEl = within(cashCard).getByTestId("sf-row");
     const cbCells = within(cashRowEl).getAllByRole("cell");
-    expect(cbCells).toHaveLength(5);
+    expect(cbCells).toHaveLength(6);
     expect(cbCells[0]).toHaveTextContent("T1");
     expect(cbCells[1]).toHaveTextContent("Company 1");
     expect(cbCells[2]).toHaveTextContent("0");
     expect(cbCells[2]).toHaveAttribute("title", "on 0 cards");
-    expect(cbCells[3]).toHaveTextContent(
+    expect(cbCells[3]).toHaveTextContent("size unknown");
+    expect(cbCells[4]).toHaveTextContent(
       "a newer filing (2026-09-30) waits beside the value shown, flagged possible-one-time",
     );
-    expect(cbCells[3]).not.toHaveTextContent("cash and burn:");
-    expect(cbCells[4]).toHaveTextContent("waiting 5 days");
+    expect(cbCells[4]).not.toHaveTextContent("cash and burn:");
+    expect(cbCells[5]).toHaveTextContent("waiting 5 days");
   });
 
   it("Facts & flags renders Share count then User flags, and no Cash and burn card: that waits on its own tab, linked quietly", () => {
@@ -566,8 +580,9 @@ describe("SharedFacts: sortable columns (server-side sort + order)", () => {
       h.calls.some((c) => c.section === "shares_outstanding" && c.sort === "waiting" && c.order === "asc"),
     ).toBe(true);
 
-    // Cash and burn kept its own independent default sort (Cards descending)
-    expect(thOf(cashCard, "Cards")).toHaveAttribute("aria-sort", "descending");
+    // Cash and burn kept its own independent default sort (Size ascending: the smallest first)
+    expect(thOf(cashCard, "Size")).toHaveAttribute("aria-sort", "ascending");
+    expect(thOf(cashCard, "Cards")).toHaveAttribute("aria-sort", "none");
     expect(thOf(cashCard, "Waiting")).toHaveAttribute("aria-sort", "none");
   });
 });
@@ -732,15 +747,16 @@ describe("SharedFacts: Discovered-pen-only companies", () => {
     renderCard();
     const user = userEvent.setup();
     await user.click(screen.getByTestId("sf-pen-toggle"));
-    expect(h.calls.some((c) => c.pen === "only" && c.section === "all" && c.enabled)).toBe(true);
+    expect(h.calls.some((c) => c.pen === "only" && c.section === "facts" && c.enabled)).toBe(true);
     expect(search().get("pen.open")).toBe("1");
     const penList = screen.getByTestId("sf-pen-list");
     const penRows = within(penList).getAllByTestId("sf-row");
     expect(penRows).toHaveLength(2);
     expect(penRows.every((r) => r.dataset.pen === "true")).toBe(true);
-    // Mixed pen-only table keeps prefixes ("share count:", "cash and burn:", "1 flag from a user")
+    // Mixed pen-only table keeps prefixes ("share count:", "1 flag from a user"); its cash and burn waits on the Cash
+    // & burn tab, so Facts & flags' fold does not say it
     expect(penRows[0]).toHaveTextContent("share count: 12,345,678 shares");
-    expect(penRows[1]).toHaveTextContent("cash and burn: $54,460,036 cash");
+    expect(penRows[1]).not.toHaveTextContent("cash and burn:");
     expect(penRows[1]).toHaveTextContent("1 flag from a user");
 
     expect(screen.getByTestId("sf-pen-toggle")).toHaveTextContent("hide");
@@ -753,7 +769,7 @@ describe("SharedFacts: Discovered-pen-only companies", () => {
   it("only pen companies: the Shared facts card stays calm and the quiet pen card opens below", async () => {
     h.pages = (_o, pen) => (pen === "only" ? page([row(8, { pen_only: true })], 1, 1) : page([], 1, 1));
     renderCard();
-    const line = screen.getByText("Nothing awaits you");
+    const line = screen.getByText("Nothing awaits you here");
     expect(line.className).not.toMatch(/loud/);
     expect(screen.queryByTestId("sf-queue")).toBeNull();
     await userEvent.setup().click(screen.getByTestId("sf-pen-toggle"));
@@ -873,7 +889,7 @@ describe("SharedFacts: independent paging per section card, in the URL", () => {
 
   it("the head read keeps the default page size, so it shares its cache entry with the tab's owed counts", () => {
     renderCard("/admin/facts-flags?sc.size=100");
-    const head = h.calls.filter((c) => c.offset === 0 && c.pen === "exclude" && c.section === "all");
+    const head = h.calls.filter((c) => c.offset === 0 && c.pen === "exclude" && c.section === "facts");
     expect(head.length).toBeGreaterThan(0);
     expect(head.every((c) => c.limit === 50 && c.flag === null && c.sort === "cards" && c.order === null)).toBe(true);
   });
@@ -884,7 +900,7 @@ describe("SharedFacts: loading and error", () => {
     h.pages = () => ({ data: undefined, isLoading: true, isError: false, error: null });
     renderCard();
     expect(screen.getByText("Reading the queue…")).toBeInTheDocument();
-    expect(screen.queryByText("Nothing awaits you")).toBeNull();
+    expect(screen.queryByText("Nothing awaits you here")).toBeNull();
     expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
   });
 
@@ -892,7 +908,7 @@ describe("SharedFacts: loading and error", () => {
     h.pages = () => ({ data: undefined, isLoading: false, isError: true, error: new Error("boom") });
     renderCard();
     expect(screen.getByTestId("sf-error")).toBeInTheDocument();
-    expect(screen.queryByText("Nothing awaits you")).toBeNull();
+    expect(screen.queryByText("Nothing awaits you here")).toBeNull();
     expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
   });
 });
@@ -970,6 +986,95 @@ describe("SharedFacts: the Cash & burn tab (scope cash_burn)", () => {
     const penRows = within(screen.getByTestId("sf-pen-list")).getAllByTestId("sf-row");
     expect(penRows).toHaveLength(1);
     expect(penRows[0]).toHaveTextContent("$54,460,036 cash");
+  });
+});
+
+describe("SharedFacts: Cash & burn, small first and the mid and large folded", () => {
+  const sized = (n: number, tier: string | null, cap: number | null) =>
+    cashRow(n, { cap_tier: tier, cap_usd: cap });
+  beforeEach(() => {
+    h.pages = (_o, pen, section, _flag, _sort, _order, _limit, sizeGroup) => {
+      if (section !== "cash_burn") return page([], 0, 0, { cash_burn: 5 });
+      const sizes = { small_caps: 3, rest: 2 };
+      if (pen === "only") return EMPTY_PEN;
+      if (sizeGroup === "rest") return page([sized(4, "mid", 5e9), sized(5, "large", 2e10)], 2, 0, { cash_burn: 5 }, {}, sizes);
+      if (sizeGroup === "small_caps")
+        return page([sized(1, "nano", 1.2e7), sized(2, "micro", 1e8), sized(3, null, null)], 3, 0, { cash_burn: 5 }, {}, sizes);
+      return page([], 5, 0, { cash_burn: 5 }, {}, sizes);
+    };
+  });
+
+  it("lists the small group smallest first, each row with a quiet tier chip and an approximate cap", () => {
+    renderCash();
+    const card = screen.getByTestId("sf-section-cash-burn");
+    expect(screen.getByTestId("sf-section-cash-burn-count")).toHaveTextContent("3 owed");
+    expect(
+      h.calls.some((c) => c.section === "cash_burn" && c.sizeGroup === "small_caps" && c.sort === "size" && c.order === "asc"),
+    ).toBe(true);
+    const caps = within(card).getAllByTestId("sf-cap");
+    expect(caps.map((c) => c.textContent)).toEqual(["nano~$12M", "micro~$100M", "size unknown"]);
+    expect(caps[0]).toHaveAttribute("title", expect.stringMatching(/^approximate market cap/));
+    for (const chip of within(card).getAllByTestId("sf-tier")) expect(chip.className).not.toMatch(/loud/);
+    expect(within(card).getByRole("columnheader", { name: /^Size/ })).toHaveAttribute("aria-sort", "ascending");
+  });
+
+  it("folds the mid and large companies in one quiet card, asked for only when opened, and closes in one click", async () => {
+    renderCash();
+    const toggle = screen.getByTestId("sf-rest-toggle");
+    expect(toggle).toHaveTextContent(
+      "2 mid and large companies: not needed for runway or cash-above-market-cap questions: show",
+    );
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByTestId("sf-rest-card").querySelectorAll(".adm-loud")).toHaveLength(0);
+    expect(h.calls.some((c) => c.sizeGroup === "rest")).toBe(false);
+    const user = userEvent.setup();
+    await user.click(toggle);
+    expect(search().get("cbr.open")).toBe("1");
+    const rows = within(screen.getByTestId("sf-rest-card")).getAllByTestId("sf-row");
+    expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining("mid~$5.0B"), expect.stringContaining("large~$20.0B")]);
+    expect(h.calls.some((c) => c.sizeGroup === "rest" && c.pen === "exclude" && c.sort === "size")).toBe(true);
+    await user.click(screen.getByTestId("sf-rest-toggle"));
+    expect(within(screen.getByTestId("sf-rest-card")).queryAllByTestId("sf-row")).toHaveLength(0);
+    expect(search().get("cbr.open")).toBeNull();
+  });
+
+  it("the small card's pills count its own group (its own read), and the mid and large fold has none", async () => {
+    const small = { cash_burn: [{ flag: "ytd-raw", count: 1 }], shares_outstanding: [] };
+    const whole = { cash_burn: [{ flag: "ytd-raw", count: 3 }], shares_outstanding: [] };
+    const sizes = { small_caps: 3, rest: 2 };
+    h.pages = (_o, pen, section, _flag, _sort, _order, _limit, sizeGroup) => {
+      if (section !== "cash_burn" || pen !== "exclude") return EMPTY_PEN;
+      if (sizeGroup === "small_caps") return page([cashRow(1)], 3, 0, { cash_burn: 5 }, small, sizes);
+      if (sizeGroup === "rest") return page([cashRow(4)], 2, 0, { cash_burn: 5 }, whole, sizes);
+      return page([], 5, 0, { cash_burn: 5 }, whole, sizes);
+    };
+    renderCash();
+    const card = screen.getByTestId("sf-section-cash-burn");
+    expect(within(card).getByTestId("sf-pill-ytd-raw")).toHaveTextContent("1");
+    expect(within(card).getByTestId("sf-pill-all")).toHaveTextContent("3");
+    expect(
+      h.calls.some((c) => c.sizeGroup === "small_caps" && c.offset === 0 && c.flag === null && c.sort === "size"),
+    ).toBe(true);
+    await userEvent.setup().click(screen.getByTestId("sf-rest-toggle"));
+    expect(within(screen.getByTestId("sf-rest-card")).queryByTestId("sf-pill-ytd-raw")).toBeNull();
+  });
+
+  it("shows no fold when no mid or large company waits", () => {
+    h.pages = (_o, pen, section) =>
+      pen === "exclude" && section === "cash_burn" ? page([cashRow(1)], 1, 0, { cash_burn: 1 }) : EMPTY_PEN;
+    renderCash();
+    expect(screen.queryByTestId("sf-rest-card")).toBeNull();
+  });
+
+  it("Facts & flags reads its own section and shows no size column", () => {
+    h.pages = (_o, pen, section) =>
+      pen === "exclude" && section === "shares_outstanding"
+        ? page([row(1, { cap_tier: "nano", cap_usd: 1e7 })], 1, 0, { shares_outstanding: 1 })
+        : page([], 1, 0, { shares_outstanding: 1 });
+    renderCard();
+    expect(screen.queryAllByTestId("sf-cap")).toHaveLength(0);
+    expect(h.calls.filter((c) => c.offset === 0 && c.pen === "exclude").every((c) => c.sizeGroup === "all")).toBe(true);
+    expect(h.calls.some((c) => c.section === "facts")).toBe(true);
   });
 });
 

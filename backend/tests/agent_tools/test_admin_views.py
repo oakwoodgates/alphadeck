@@ -1124,6 +1124,7 @@ def test_the_default_shared_facts_reply_is_the_queue_in_the_apis_order():
     assert "section" not in reply and "flag" not in reply
     assert reply["total"] == 6 and reply["pen_only_total"] == 2
     assert reply["section_counts"] == {
+        "facts": 4,
         "user_flags": 1,
         "audit_findings": 0,
         "cash_burn": 2,
@@ -1478,6 +1479,7 @@ def test_queue_sections_narrow_the_queue_and_keep_whole_section_and_flag_counts(
     assert reply["total"] == total and reply["pen_only_total"] == pen_only
     # section_counts and flag_counts always count non-pen-only companies across the whole queue
     assert reply["section_counts"] == {
+        "facts": 4,
         "user_flags": 1,
         "audit_findings": 1,
         "cash_burn": 2,
@@ -1540,6 +1542,7 @@ def test_flag_filtering_and_newer_filing_pass_through_and_filter(args, tickers, 
     assert [r["ticker"] for r in reply["items"]] == tickers
     assert reply["total"] == total and reply["pen_only_total"] == pen_only
     assert reply["section_counts"] == {
+        "facts": 4,
         "user_flags": 1,
         "audit_findings": 1,
         "cash_burn": 2,

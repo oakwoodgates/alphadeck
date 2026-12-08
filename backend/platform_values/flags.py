@@ -125,12 +125,23 @@ class CompanyFlags:
 
 @dataclass(frozen=True)
 class OpenFlags:
-    """A company's open flags in the steward's queue: how many, per value, and since when."""
+    """A company's open flags in the steward's queue: how many, per value, and since when (in all, and per value:
+    None when that value has none)."""
 
     count: int
     shares: int
     cash_burn: int
     oldest_opened_at: datetime
+    oldest_shares: datetime | None = None
+    oldest_cash_burn: datetime | None = None
+    # over every value but cash and burn: the share count and any other value type (a ``catalyst`` row, which
+    # migration 0202 admits and no route raises today), so such a flag still lists somewhere
+    oldest_not_cash: datetime | None = None
+
+    @property
+    def not_cash(self) -> int:
+        """Open flags on any value but cash and burn."""
+        return self.count - self.cash_burn
 
 
 @dataclass(frozen=True)
@@ -496,6 +507,9 @@ def open_by_company(
             shares=int(r["shares"]),
             cash_burn=int(r["cash_burn"]),
             oldest_opened_at=r["oldest"],
+            oldest_shares=r.get("oldest_shares"),
+            oldest_cash_burn=r.get("oldest_cash_burn"),
+            oldest_not_cash=r.get("oldest_not_cash"),
         )
     return {sid: OpenByOrigin(**by) for sid, by in parts.items()}
 

@@ -6975,7 +6975,7 @@
           "admin"
         ],
         "summary": "List Queue",
-        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``), with an open flag from a user (``open_flags``, a number only; W5c), with\nan open share-count audit finding (``open_findings``, a number only; 0228), or with a\nshare count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays\nshown; it waits for a newer count), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always\nlast; then ``sort`` (``cards`` default, ``ticker``, ``name``, or ``waiting``) in ``order`` (``asc`` / ``desc``;\nomitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest wait\nfirst, ``ticker`` / ``name`` asc with blanks last). ``pen``: ``after`` (default) lists the pen-only companies\nafter the rest, ``only`` lists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every\ncompany, or only those waiting on ``user_flags``, ``audit_findings``, ``cash_burn`` or ``shares_outstanding``; a\ncompany waiting on\ntwo sections is in both, and its ``waiting_since`` (and the wait that orders it) is that section's own.\n``flag``: only the companies whose waiting value in the section carries that flag slug (``newer-filing`` = a\nnewer filing waits beside the value shown; ``past-age-limit`` = the share count shown is past the age limit);\nnot with ``user_flags`` or ``audit_findings``. ``offset`` / ``limit`` cut the page\n(``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section and\nflag, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a\npen across the whole queue. **422** a parameter out of bounds, or ``flag`` with ``section=user_flags`` or\n``section=audit_findings``. Read-only.",
+        "description": "THE STEWARD'S QUEUE: one row per company with a share count or cash/burn waiting for you (the same open\nflagged candidates as ``/awaiting``), with an open flag from a user (``open_flags``, a number only; W5c), with\nan open share-count audit finding (``open_findings``, a number only; 0228), or with a\nshare count shown past the age limit (``aged_shares``, flag ``past-age-limit``, steward W3: the value stays\nshown; it waits for a newer count), with how\nmany live cards hold it across every workspace (a number only). Order: companies only in a Discovered pen always\nlast; then ``sort`` (``cards`` default, ``ticker``, ``name``, ``waiting`` or ``size``) in ``order`` (``asc`` /\n``desc``; omitted uses the sort's natural default: ``cards`` desc = most cards first, ``waiting`` desc = longest\nwait first, ``ticker`` / ``name`` asc with blanks last, ``size`` asc = smallest approximate market cap first, an\nunknown cap last either way). ``pen``: ``after`` (default) lists the pen-only companies after the rest, ``only``\nlists only them, ``exclude`` leaves them out. ``section``: ``all`` (default) every company, ``facts`` every\ncompany waiting on anything but cash and burn (each once), or only those waiting on ``user_flags``,\n``audit_findings``, ``cash_burn`` or ``shares_outstanding``; a company waiting on two sections is in both, and\nits ``waiting_since`` (and the wait that orders it) is that section's own. A flag from a user or an audit\nfinding lists in the section of the value it is about: on cash and burn under ``cash_burn``, on anything else\n(the share count, or any other value type) under ``user_flags`` / ``audit_findings`` (and ``facts``). ``flag``: only the companies whose\nwaiting value in the section carries that flag slug (``newer-filing`` = a newer filing waits beside the value\nshown; ``past-age-limit`` = the share count shown is past the age limit); not with ``user_flags`` or\n``audit_findings``. ``size_group``: ``all`` (default), ``small_caps`` (nano, micro and small caps and every\nUNKNOWN cap, so nothing unknown is folded away) or ``rest`` (mid and large caps); each item carries ``cap_usd``\nand ``cap_tier``, computed in one batched read: for the whole section when ``sort=size`` or a ``size_group``\nneeds them, else for the page alone. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset``\n0-100,000); ``total`` and ``pen_only_total`` count every company in the section, flag and size group, whatever\nthe page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the\nwhole queue (with a ``size_group``, ``flag_counts`` count that group of the section: a pill's number is the rows\nit lists); ``size_counts`` those of the section and flag per size group, on a size request only (else null).\n**422** a parameter out of bounds, or ``flag`` with ``section=user_flags`` or ``section=audit_findings``.\nRead-only.",
         "operationId": "list_queue_admin_platform_values_queue_get",
         "parameters": [
           {
@@ -7024,6 +7024,7 @@
             "schema": {
               "enum": [
                 "all",
+                "facts",
                 "user_flags",
                 "audit_findings",
                 "cash_burn",
@@ -7062,7 +7063,8 @@
                 "cards",
                 "ticker",
                 "name",
-                "waiting"
+                "waiting",
+                "size"
               ],
               "type": "string",
               "default": "cards",
@@ -7087,6 +7089,21 @@
                 }
               ],
               "title": "Order"
+            }
+          },
+          {
+            "name": "size_group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "small_caps",
+                "rest"
+              ],
+              "type": "string",
+              "default": "all",
+              "title": "Size Group"
             }
           }
         ],
@@ -49851,6 +49868,16 @@
             "title": "Open Findings",
             "default": 0
           },
+          "open_flags_cash_burn": {
+            "type": "integer",
+            "title": "Open Flags Cash Burn",
+            "default": 0
+          },
+          "open_findings_cash_burn": {
+            "type": "integer",
+            "title": "Open Findings Cash Burn",
+            "default": 0
+          },
           "aged_shares": {
             "anyOf": [
               {
@@ -49870,6 +49897,35 @@
                 "type": "null"
               }
             ]
+          },
+          "cap_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Usd"
+          },
+          "cap_tier": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "nano",
+                  "micro",
+                  "small",
+                  "mid",
+                  "large"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Tier"
           }
         },
         "type": "object",
@@ -49878,7 +49934,7 @@
           "waiting_since"
         ],
         "title": "PlatformQueueItemOut",
-        "description": "One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every\nworkspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``\nthe oldest of its waiting candidates, its open flags from users, its open audit findings and its aged share\ncount; ``shares`` / ``cash_burn`` the candidate that waits (None = none for that value); ``open_flags`` how many\nopen flags from users it has (W5c; a number only, never whose or what note); ``open_findings`` how many open\nshare-count audit findings (0228; a number only); ``aged_shares`` its share count shown past the age limit\n(steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged\nshare count, has both values None. ``vendor_check``: a second source's latest stored reading of its share count\nand how it compares with the count shown and with the waiting candidate (None = no reading is stored)."
+        "description": "One company with anything waiting (one row per company): ``cards`` how many live cards hold it, across every\nworkspace (a number only, never whose); ``pen_only`` every row it sits in is a Discovered pen; ``waiting_since``\nthe oldest of its waiting candidates, its open flags from users, its open audit findings and its aged share\ncount; ``shares`` / ``cash_burn`` the candidate that waits (None = none for that value); ``open_flags`` how many\nopen flags from users it has (W5c; a number only, never whose or what note); ``open_findings`` how many open\nshare-count audit findings (0228; a number only); ``aged_shares`` its share count shown past the age limit\n(steward W3, flag ``past-age-limit``), None otherwise. A company with only open flags or findings, or only an aged\nshare count, has both values None. ``vendor_check``: a second source's latest stored reading of its share count\nand how it compares with the count shown and with the waiting candidate (None = no reading is stored).\n``open_flags_cash_burn`` / ``open_findings_cash_burn``: how many of those open flags and findings are on its cash\nand burn (the rest are on its share count). ``cap_usd`` its APPROXIMATE market cap (the latest close times the\nshare count shown, divided by the ADS ratio for an ADR, on the close's split basis: the dashboards' own rule,\n``platform_values.market_cap.live_caps``) and ``cap_tier`` its band (``domain.market_cap``); both None = unknown (no\ncount or no recent close, a count the steward withheld, an unread ADS ratio, an unsettled share basis, or a split\nawaiting review). Display only: it orders and folds the queue, it decides nothing."
       },
       "PlatformQueueOut": {
         "properties": {
@@ -49904,14 +49960,29 @@
           },
           "flag_counts": {
             "$ref": "#/components/schemas/PlatformQueueFlagCountsOut"
+          },
+          "size_counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlatformQueueSizeCountsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
         "title": "PlatformQueueOut",
-        "description": "The steward's queue page: ``items`` in queue order (pen-only last, then most cards, then the longest wait,\nthen the id); ``total`` every company waiting and ``pen_only_total`` the pen-only ones, whatever the page and\n``pen`` (both follow the requested ``section`` and ``flag``, and each item's ``waiting_since`` is that\nsection's wait). ``section_counts`` and ``flag_counts`` always count the companies NOT only in a Discovered pen\nacross the whole queue, whatever the section, flag, pen and page asked for."
+        "description": "The steward's queue page: ``items`` in queue order (pen-only last, then most cards, then the longest wait,\nthen the id); ``total`` every company waiting and ``pen_only_total`` the pen-only ones, whatever the page and\n``pen`` (both follow the requested ``section``, ``flag`` and ``size_group``, and each item's ``waiting_since``\nis that section's wait). ``section_counts`` and ``flag_counts`` always count the companies NOT only in a\nDiscovered pen across the whole queue, whatever the section, flag, pen and page asked for, except that with a\n``size_group`` ``flag_counts`` count only that group of the requested section. ``size_counts`` counts them per\nsize group within the requested section and flag, on a request that sorts or groups by size (None otherwise)."
       },
       "PlatformQueueSectionCountsOut": {
         "properties": {
+          "facts": {
+            "type": "integer",
+            "title": "Facts",
+            "default": 0
+          },
           "user_flags": {
             "type": "integer",
             "title": "User Flags",
@@ -49935,7 +50006,24 @@
         },
         "type": "object",
         "title": "PlatformQueueSectionCountsOut",
-        "description": "Companies waiting per section (a company waiting on two sections counts in both): ``user_flags`` with an\nopen flag from a user, ``audit_findings`` with an open audit finding."
+        "description": "Companies waiting per section (a company waiting on two sections counts in both): ``user_flags`` with an\nopen flag from a user on anything but cash and burn, ``audit_findings`` with an open audit finding on anything\nbut cash and burn,\n``cash_burn`` with a cash and burn waiting or an open flag or finding on it, ``shares_outstanding`` with a share\ncount waiting; ``facts`` each company of the first two and the last ONCE (everything but cash and burn)."
+      },
+      "PlatformQueueSizeCountsOut": {
+        "properties": {
+          "small_caps": {
+            "type": "integer",
+            "title": "Small Caps",
+            "default": 0
+          },
+          "rest": {
+            "type": "integer",
+            "title": "Rest",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "PlatformQueueSizeCountsOut",
+        "description": "Companies of the requested section and flag per size group, companies only in a Discovered pen left out:\n``small_caps`` nano, micro and small caps and every unknown cap; ``rest`` mid and large caps."
       },
       "PlatformQueueValueOut": {
         "properties": {

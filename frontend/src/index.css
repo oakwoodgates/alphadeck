@@ -2536,6 +2536,9 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 .sf-col-cards { width: 68px; white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--txt-3); font-variant-numeric: tabular-nums; }
 .sf-col-details { width: auto; }
 .sf-col-wait { width: 120px; white-space: nowrap; font-size: 11px; color: var(--txt-3); }
+/* Cash & burn: the approximate market cap and its tier, quiet (display only; an unknown cap says so) */
+.sf-col-cap { width: 110px; white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--txt-3); font-variant-numeric: tabular-nums; }
+.sf-tier { display: inline-block; margin-right: 5px; padding: 0 5px; border: 1px solid var(--line-2); border-radius: 8px; font-family: var(--sans, inherit); font-size: 9.5px; letter-spacing: 0.04em; color: var(--txt-3); }
 .sf-ticker-link { font-family: var(--mono); font-weight: 700; color: var(--txt); text-decoration: none; }
 .sf-company-link { color: var(--txt); text-decoration: none; }
 .sf-ticker-link:hover, .sf-company-link:hover { color: var(--leader); text-decoration: underline; }

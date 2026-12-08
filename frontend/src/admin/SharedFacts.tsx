@@ -9,12 +9,13 @@ import {
   type PlatformQueueOrder,
   type PlatformQueuePen,
   type PlatformQueueSection,
+  type PlatformQueueSizeGroup,
   type PlatformQueueSort,
   type PlatformQueueValueOut,
 } from "../api/hooks";
 import { labelCurrency } from "../components/currency";
 import { ASOF, adminTabPath, companyFactsPath, validAsof } from "../nav";
-import { errText } from "../workbench/format";
+import { errText, formatMarketCap } from "../workbench/format";
 import { FactSearch } from "./FactSearch";
 import { leftWords, useHeldRows, type LeftReason } from "./heldRows";
 import { FACT_TITLE, PINNED_FLAG, day, findingCountWords, flagCountWords, valueWords } from "./factWords";
@@ -49,7 +50,9 @@ import {
 // non-empty section card carries a single loud count in its `.adm-h` header (`N owed`, matching every other Admin
 // queue card); empty sections do not render; companies held only in a Discovered pen sit in a quiet folded card
 // below, reversible in one click (WB#1), and are not asked for until opened. Rows keep the server's order (no client
-// re-sort).
+// re-sort). The Cash & burn tab lists the small companies (nano, micro, small and every unknown cap) with a quiet
+// approximate cap and tier, smallest first, and folds the mid and large ones into one quiet card below (WB#2: an
+// explicit, reversible fold, never a removal).
 
 const DAY_MS = 86_400_000;
 
@@ -117,30 +120,76 @@ export function waitingWords(
   return out + flagged;
 }
 
+/** A row's open flags and findings on each value (a count only): the rest of each total is on the share count. */
+function openOn(item: PlatformQueueItemOut) {
+  const flagsCash = item.open_flags_cash_burn ?? 0;
+  const findingsCash = item.open_findings_cash_burn ?? 0;
+  return {
+    flagsShares: Math.max(0, (item.open_flags ?? 0) - flagsCash),
+    findingsShares: Math.max(0, (item.open_findings ?? 0) - findingsCash),
+    flagsCash,
+    findingsCash,
+  };
+}
+
 function rowWaits(item: PlatformQueueItemOut, section: PlatformQueueSection): string[] {
+  const on = openOn(item);
   if (section === "user_flags") {
-    return (item.open_flags ?? 0) > 0 ? [openFlagCountWords(item.open_flags ?? 0)] : [];
+    return on.flagsShares > 0 ? [openFlagCountWords(on.flagsShares)] : [];
   }
   if (section === "audit_findings") {
-    return (item.open_findings ?? 0) > 0 ? [openFindingCountWords(item.open_findings ?? 0)] : [];
+    return on.findingsShares > 0 ? [openFindingCountWords(on.findingsShares)] : [];
   }
   if (section === "cash_burn") {
-    return item.cash_burn ? [waitingWords("cash_burn", item.cash_burn, false)] : [];
+    // a flag or a finding about the cash and burn lists here, never on Facts & flags
+    const waits = item.cash_burn ? [waitingWords("cash_burn", item.cash_burn, false)] : [];
+    if (on.flagsCash > 0) waits.push(flagCountWords(on.flagsCash));
+    if (on.findingsCash > 0) waits.push(findingCountWords(on.findingsCash));
+    return waits;
   }
   if (section === "shares_outstanding") {
     const waits = item.shares ? [waitingWords("shares_outstanding", item.shares, false)] : [];
     if (item.aged_shares) waits.push(agedWords(item.aged_shares, false));
     return waits;
   }
-  // Mixed list (folded Discovered-pen-only view): keep the type prefixes so each item says what waits.
+  // Mixed list (folded Discovered-pen-only view): keep the type prefixes so each item says what waits. Facts &
+  // flags' fold ("facts") leaves the cash and burn out: it waits on the Cash & burn tab.
+  const facts = section === "facts";
   const waits: string[] = [];
   if (item.shares) waits.push(waitingWords("shares_outstanding", item.shares, true));
   if (item.aged_shares) waits.push(agedWords(item.aged_shares, true));
-  if (item.cash_burn) waits.push(waitingWords("cash_burn", item.cash_burn, true));
+  if (item.cash_burn && !facts) waits.push(waitingWords("cash_burn", item.cash_burn, true));
   // a count only (never whose or what note); a company with only a flag has no candidate words, just this
-  if ((item.open_flags ?? 0) > 0) waits.push(flagCountWords(item.open_flags ?? 0));
-  if ((item.open_findings ?? 0) > 0) waits.push(findingCountWords(item.open_findings ?? 0));
+  const nFlags = facts ? on.flagsShares : (item.open_flags ?? 0);
+  const nFindings = facts ? on.findingsShares : (item.open_findings ?? 0);
+  if (nFlags > 0) waits.push(flagCountWords(nFlags));
+  if (nFindings > 0) waits.push(findingCountWords(nFindings));
   return waits;
+}
+
+/** A row's approximate market cap and its tier, quiet; an unknown cap says so (display only, never a call input). */
+function CapCell({ item }: { item: PlatformQueueItemOut }) {
+  const tier = item.cap_tier ?? null;
+  const cap = item.cap_usd ?? null;
+  if (tier == null || cap == null) {
+    return (
+      <td
+        className="sf-col-cap"
+        data-testid="sf-cap"
+        title="market cap unknown: no share count or recent close, a count withheld, or its share basis or a split awaits review"
+      >
+        size unknown
+      </td>
+    );
+  }
+  return (
+    <td className="sf-col-cap" data-testid="sf-cap" title="approximate market cap: the latest close times the share count shown">
+      <span className="sf-tier" data-testid="sf-tier">
+        {tier}
+      </span>
+      ~{formatMarketCap(cap)}
+    </td>
+  );
 }
 
 function Row({
@@ -193,6 +242,7 @@ function Row({
       <td className="sf-col-cards" title={`on ${item.cards} ${plural(item.cards, "card", "cards")}`}>
         {item.cards}
       </td>
+      {section === "cash_burn" && <CapCell item={item} />}
       <td className="sf-col-details">
         <span className="sf-what">{waits.join(" · ")}</span>
         {/* Massive.com's reference, on a share-count row that has a reading: quiet and folded; the badge only when
@@ -265,6 +315,7 @@ function QueuePageTable({
   fallbackTotal,
   onClearFlag,
   asof,
+  sizeGroup = "all",
 }: {
   card: CardKey;
   pen: PlatformQueuePen;
@@ -274,9 +325,20 @@ function QueuePageTable({
   fallbackTotal: number;
   onClearFlag?: () => void;
   asof: string | null;
+  sizeGroup?: PlatformQueueSizeGroup;
 }) {
   const offset = offsetOf(view);
-  const q = usePlatformQueue(offset, pen, true, section, view.flag, view.sort, view.order, view.size);
+  const q = usePlatformQueue(
+    offset,
+    pen,
+    true,
+    section,
+    view.flag,
+    view.sort,
+    view.order,
+    view.size,
+    sizeGroup,
+  );
   const here = useHere();
   const items = q.data?.items ?? [];
   const listTotal = !q.data
@@ -284,7 +346,7 @@ function QueuePageTable({
     : pen === "only"
       ? (q.data.pen_only_total ?? fallbackTotal)
       : Math.max(0, (q.data.total ?? 0) - (q.data.pen_only_total ?? 0));
-  const viewKey = JSON.stringify([pen, section, view]);
+  const viewKey = JSON.stringify([pen, section, sizeGroup, view]);
   const { rows, seeded } = useHeldRows(viewKey, q.data?.items, Boolean(q.data && !q.isPlaceholderData));
   const ids = rows.map((r) => r.item.security_id);
   const nav = useRowNav({
@@ -340,6 +402,9 @@ function QueuePageTable({
               <SortHeader col="ticker" label="Ticker" className="sf-col-ticker" sort={view.sort} order={view.order} onSort={onSort} />
               <SortHeader col="name" label="Company" className="sf-col-company" sort={view.sort} order={view.order} onSort={onSort} />
               <SortHeader col="cards" label="Cards" className="sf-col-cards" sort={view.sort} order={view.order} onSort={onSort} />
+              {section === "cash_burn" && (
+                <SortHeader col="size" label="Size (approx.)" className="sf-col-cap" sort={view.sort} order={view.order} onSort={onSort} />
+              )}
               <th scope="col" className="sf-col-details">
                 Details
               </th>
@@ -377,10 +442,17 @@ function QueuePageTable({
 }
 
 /** One queue card's view, read from and written to the URL. */
-function useQueueView(card: CardKey, withFlag: boolean): [QueueView, (v: QueueView) => void] {
+function useQueueView(
+  card: CardKey,
+  withFlag: boolean,
+  defaultSort: PlatformQueueSort = "cards",
+): [QueueView, (v: QueueView) => void] {
   const [sp, write] = useAdminParams();
-  const view = readQueueView(sp, card, withFlag);
-  const onView = useCallback((v: QueueView) => write(queueViewEntries(card, v)), [write, card]);
+  const view = readQueueView(sp, card, withFlag, defaultSort);
+  const onView = useCallback(
+    (v: QueueView) => write(queueViewEntries(card, v, defaultSort)),
+    [write, card, defaultSort],
+  );
   return [view, onView];
 }
 
@@ -395,17 +467,42 @@ function QueueSectionCard({
   sectionTotal,
   flagCounts,
   asof,
+  sizeGroup = "all",
 }: {
   card: CardKey;
-  section: Exclude<PlatformQueueSection, "all">;
+  section: Exclude<PlatformQueueSection, "all" | "facts">;
   title: string;
   testId: string;
   sectionTotal: number;
   flagCounts?: PlatformQueueFlagCountOut[];
   asof: string | null;
+  sizeGroup?: PlatformQueueSizeGroup;
 }) {
-  const [view, onView] = useQueueView(card, section !== "user_flags" && section !== "audit_findings");
-  const visibleFlags = (flagCounts ?? []).filter((f) => f.count > 0);
+  const [view, onView] = useQueueView(
+    card,
+    section !== "user_flags" && section !== "audit_findings",
+    section === "cash_burn" ? "size" : "cards",
+  );
+  // a size-grouped card (Cash & burn's small group) counts its pills over its own group: the server's flag counts
+  // follow `size_group`, so a pill's number is the rows a click on it lists (one read, whatever flag is picked)
+  const grouped = usePlatformQueue(
+    0,
+    "exclude",
+    sizeGroup !== "all",
+    section,
+    null,
+    "size",
+    null,
+    undefined, // the default page size
+    sizeGroup,
+  );
+  const pillCounts =
+    sizeGroup === "all"
+      ? flagCounts
+      : section === "cash_burn"
+        ? grouped.data?.flag_counts?.cash_burn
+        : grouped.data?.flag_counts?.shares_outstanding;
+  const visibleFlags = (pillCounts ?? []).filter((f) => f.count > 0);
   const selectFlag = (f: string | null) => onView({ ...view, flag: f, page: 1 });
 
   return (
@@ -470,13 +567,14 @@ function QueueSectionCard({
         fallbackTotal={sectionTotal}
         onClearFlag={() => selectFlag(null)}
         asof={asof}
+        sizeGroup={sizeGroup}
       />
     </section>
   );
 }
 
 /** Folded Discovered-pen-only table: asked for only when opened. On Facts & flags it is the mixed list (section
- *  "all", type prefixes kept); on Cash & burn it is that section's pen-only companies. */
+ *  "facts", type prefixes kept, cash and burn left out); on Cash & burn it is that section's pen-only companies. */
 function PenQueueTable({
   total,
   asof,
@@ -486,7 +584,7 @@ function PenQueueTable({
   asof: string | null;
   section: PlatformQueueSection;
 }) {
-  const [view, onView] = useQueueView("pen", false);
+  const [view, onView] = useQueueView("pen", false, section === "cash_burn" ? "size" : "cards");
   return (
     <QueuePageTable
       card="pen"
@@ -527,13 +625,55 @@ function PenCard({ penTotal, asof, section }: { penTotal: number; asof: string |
  *  burn (the cash and burn values). */
 export type SharedFactsScope = "facts" | "cash_burn";
 
-/** The Cash & burn tab: the Cash and burn card alone, with the company search above it and its own pen-only fold.
- *  Its head read is the section's own (its total and pen-only total); the card's count is the same section_counts
- *  number the tab's badge shows. Always one card once read: "nothing owed now" in it is the calm state. */
+/** The quiet folded card of the mid and large companies waiting on cash and burn (Cash & burn tab): asked for only
+ *  when opened, the same rows and actions inside (WB#2: an explicit, reversible fold; WB#3: no loud count). */
+function RestCard({ restTotal, asof }: { restTotal: number; asof: string | null }) {
+  const [sp, write] = useAdminParams();
+  const open = readOpen(sp, "cbr");
+  const [view, onView] = useQueueView("cbr", false, "size");
+  if (restTotal <= 0) return null;
+  return (
+    <section className="adm-card" data-testid="sf-rest-card">
+      <div className="sf-pen-block">
+        <button
+          type="button"
+          className="adm-linkbtn"
+          data-testid="sf-rest-toggle"
+          aria-expanded={open}
+          onClick={() => write(openEntries("cbr", !open))}
+        >
+          {restTotal} mid and large {plural(restTotal, "company", "companies")}: not needed for runway or
+          cash-above-market-cap questions: {open ? "hide" : "show"}
+        </button>
+        {open && (
+          <QueuePageTable
+            card="cbr"
+            pen="exclude"
+            section="cash_burn"
+            view={view}
+            onView={onView}
+            fallbackTotal={restTotal}
+            asof={asof}
+            sizeGroup="rest"
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** The Cash & burn tab: the Cash and burn card (the small companies: nano, micro, small and every unknown cap,
+ *  smallest first), with the company search above it, the quiet fold of the mid and large ones and its own pen-only
+ *  fold. Its head read is the section's own (its total, pen-only total and size counts); the card's count is the
+ *  small group's, the tab's badge the whole section's. Always one card once read: "nothing owed now" in it is the
+ *  calm state. */
 function CashBurnQueue({ asof }: { asof: string | null }) {
   const panel = usePanel();
-  const head = usePlatformQueue(0, "exclude", true, "cash_burn");
-  const count = head.data?.section_counts?.cash_burn ?? 0;
+  // sorted by size, so the server reads the section's caps and states `size_counts` (null on a request that
+  // neither sorts nor groups by size)
+  const head = usePlatformQueue(0, "exclude", true, "cash_burn", null, "size");
+  const count = head.data?.size_counts?.small_caps ?? 0;
+  const restTotal = head.data?.size_counts?.rest ?? 0;
   const penTotal = head.data?.pen_only_total ?? 0;
   return (
     <div className="sf-stack" data-testid="adm-cash-burn">
@@ -561,8 +701,10 @@ function CashBurnQueue({ asof }: { asof: string | null }) {
           sectionTotal={count}
           flagCounts={head.data.flag_counts?.cash_burn}
           asof={asof}
+          sizeGroup="small_caps"
         />
       )}
+      <RestCard restTotal={restTotal} asof={asof} />
       <PenCard penTotal={penTotal} asof={asof} section="cash_burn" />
     </div>
   );
@@ -578,12 +720,12 @@ export function SharedFacts({ scope = "facts" }: { scope?: SharedFactsScope }) {
 /** The Facts & flags tab's queue: Share count, User flags and Audit findings (cash and burn has its own tab). */
 function FactsQueue({ asof }: { asof: string | null }) {
   const panel = usePanel();
-  // The head read excludes Discovered-pen-only companies and shares its TanStack Query cache entry with useAdminOwed
-  // (both leave the page size at its default). `section_counts` and `flag_counts` always cover all non-pen-only
-  // waiting companies; this tab owes the sum of its three cards' counts (cash and burn is the Cash & burn tab's).
-  const head = usePlatformQueue(0, "exclude");
-  // the server's pen-only count is over the whole queue (section "all"), cash and burn included: the API has no
-  // section for "everything but cash and burn" (docs/ADMIN_FACTS.md)
+  // The head read (section "facts": everything but cash and burn, each company once) excludes Discovered-pen-only
+  // companies and shares its TanStack Query cache entry with useAdminOwed (both leave the page size and the size group
+  // at their defaults). `section_counts` and `flag_counts` always cover all non-pen-only waiting companies; this tab
+  // owes `section_counts.facts`, each company once (cash and burn is the Cash & burn tab's).
+  const head = usePlatformQueue(0, "exclude", true, "facts");
+  // the section's own pen-only count: a company waiting only on cash and burn folds on the Cash & burn tab alone
   const penTotal = head.data?.pen_only_total ?? 0;
   const sc = head.data?.section_counts;
   const fc = head.data?.flag_counts;
@@ -591,7 +733,7 @@ function FactsQueue({ asof }: { asof: string | null }) {
   const userFlagsCount = sc?.user_flags ?? 0;
   const findingsCount = sc?.audit_findings ?? 0;
   const cashBurnCount = sc?.cash_burn ?? 0;
-  const owed = sharesCount + userFlagsCount + findingsCount;
+  const owed = sc?.facts ?? 0;
   // A card shown this visit stays until the page is left, even when its count reaches 0, so the rows the steward
   // just decided stay on screen, grayed (heldRows.ts); its count turns quiet. A fresh visit shows only non-empty ones.
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
@@ -667,7 +809,7 @@ function FactsQueue({ asof }: { asof: string | null }) {
           ) : !head.data ? (
             <div className="adm-sub">Reading the queue…</div>
           ) : (
-            <div className="adm-line adm-quiet">Nothing awaits you</div>
+            <div className="adm-line adm-quiet">Nothing awaits you here</div>
           )}
           {elsewhere}
           {search}
@@ -676,7 +818,7 @@ function FactsQueue({ asof }: { asof: string | null }) {
       {/* with no queue card on screen the card still shows, under the calm one: it is its own read */}
       {!showSectionCards && <VendorDisagrees />}
 
-      <PenCard penTotal={penTotal} asof={asof} section="all" />
+      <PenCard penTotal={penTotal} asof={asof} section="facts" />
     </div>
   );
 }

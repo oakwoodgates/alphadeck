@@ -469,12 +469,14 @@ def test_a_closed_or_withdrawn_flag_waits_for_nothing(world, db):
         "total": 0,
         "pen_only_total": 0,
         "section_counts": {
+            "facts": 0,
             "user_flags": 0,
             "audit_findings": 0,
             "cash_burn": 0,
             "shares_outstanding": 0,
         },
         "flag_counts": {"cash_burn": [], "shares_outstanding": []},
+        "size_counts": None,  # a request that neither sorts nor groups by size reads no section caps
     }
 
 
@@ -530,6 +532,7 @@ def test_the_scene_counts_sections_and_flags_without_the_pen(world, db):
     got = _body(world)
     # PEN (shares) is pen-only: not counted. Shares waits: OLD1, BOTH, BIG, NEW1, ZERO; cash waits: BOTH
     assert got["section_counts"] == {
+        "facts": 5,  # each company once: BOTH's cash and burn is not counted again
         "user_flags": 0,
         "audit_findings": 0,
         "cash_burn": 1,
@@ -648,10 +651,13 @@ def _flag_scene(world, db) -> None:
 def test_flag_counts_count_each_flag_and_newer_filing(world, db):
     _flag_scene(world, db)
     got = _body(world)
+    # F2's user flag is on its share count (User flags); F3's is on its cash and burn, so F3 waits under cash and
+    # burn too (a flag lists under the value it is about)
     assert got["section_counts"] == {
-        "user_flags": 2,
+        "facts": 3,
+        "user_flags": 1,
         "audit_findings": 0,
-        "cash_burn": 2,
+        "cash_burn": 3,
         "shares_outstanding": 3,
     }
     assert got["flag_counts"] == {
@@ -707,9 +713,10 @@ def test_a_flag_narrows_items_total_and_pen_total(world, db, params, want, total
     assert (got["total"], got["pen_only_total"]) == (total, pen_only_total)
     # whatever was asked, the counts are those of the whole queue
     assert got["section_counts"] == {
-        "user_flags": 2,
+        "facts": 3,
+        "user_flags": 1,
         "audit_findings": 0,
-        "cash_burn": 2,
+        "cash_burn": 3,
         "shares_outstanding": 3,
     }
 
@@ -722,7 +729,9 @@ def test_a_flag_never_matches_user_flags_only_companies(world, db):
     assert "ONLYFLAG" in _tickers(world)
     assert "ONLYFLAG" in _tickers(world, section="user_flags")
     assert "ONLYFLAG" not in _tickers(world, flag="annual-cover")
-    assert _body(world)["section_counts"]["user_flags"] == 3
+    assert (
+        _body(world)["section_counts"]["user_flags"] == 2
+    )  # F2's and ONLYFLAG's (F3's is on cash and burn)
 
 
 def _audit_finding(db, sid, note: str = "Audit: [key ab] stale-18m: old"):
