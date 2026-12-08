@@ -63,12 +63,33 @@ The steward confirms on Admin ("Successor CIK", ``POST /admin/price-feed/{id}/li
 links until then. A link row pages ONCE through the same carry-forward (``carried_successors``). Cost: one
 ticker-map read on a night some link row has a sibling (shared with the rule above), plus one submissions read
 per sibling candidate (the cache first).
+
+S31 RELEVANCE (operator decision 2026-12-08). A link row is LOUD and OWED only when it is worth a steward's time;
+every other row stays listed in the panel's quiet fold with its reason, still linkable (WB#2, #6, #7). From data
+the pass already holds (``NameResult.succession_context``, the same cached submissions; zero extra fetches):
+
+1. **Time limit.** Its newest succession report was filed on or after (the pass's asof minus
+   ``predecessor_link_relevance_days``, 1461 by default); the boundary day stays loud. An older one is quiet:
+   ``quiet_reason = "stale_report"``. Judged on the pass's asof, never the wall clock (#1).
+2. **Own history.** The member's own CIK filed a periodic report (``succession.PERIODIC_FORMS``) STRICTLY BEFORE
+   that report: its earlier history already sits on its own CIK, so ``quiet_reason = "own_history"``. A window
+   too short to tell (``history_window_short``) stays loud.
+3. **Wrong direction.** The member's own CIK filed a Form 15 / 25 (``succession.EXIT_FORMS``) on or after that
+   report: it looks like the PREDECESSOR (its successor files under another CIK). ``wrong_direction`` is LOUD
+   whatever rules 1 and 2 say, with no Link recommendation: the name needs moving to its successor.
+
+A steward's "No link needed" (``predecessor_link_ack``, migration 0234) quiets a row too: keyed by the security,
+its CIK and the newest succession accession, so a NEW succession report reopens it. ``owed`` = loud by the rules
+and not acknowledged. Only an owed row pages; a quiet one prints one summary line. The row ``key`` is unchanged:
+a row turning quiet never re-pages, and a row the pass wrote quiet is not "already told" (if it turns loud it
+pages once). No call input moves: these rules only sort the steward's queue; a link itself is unchanged.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -84,6 +105,7 @@ from ingest.edgar.submissions import (
 )
 from ingest.edgar.succession import (
     FilingRef,
+    SuccessionContext,
     deregistration_filings,
     fetch_ticker_map,
     succession_filings,
@@ -292,9 +314,71 @@ class PredecessorRow:
     succession_filings: tuple[FilingRef, ...]
     candidates: tuple[PredecessorCandidate, ...] = ()
     theses: tuple[tuple[UUID, str], ...] = ()
+    # S31 relevance (module docstring): the own-submissions context, rule 1's verdict and window, and whether an
+    # active steward "No link needed" matched this row's ack key when the pass ran
+    context: SuccessionContext | None = None
+    relevant: bool = True
+    relevance_days: int | None = None
+    acknowledged: bool = False
+
+    @property
+    def newest(self) -> FilingRef | None:
+        """The newest succession report (the one the rules and the ack key read)."""
+        return (
+            max(self.succession_filings, key=lambda f: f.filed) if self.succession_filings else None
+        )
+
+    @property
+    def own_history(self) -> FilingRef | None:
+        """Rule 2's evidence: the member's own periodic report filed before the succession report."""
+        return self.context.own_history if self.context is not None else None
+
+    @property
+    def exit_filing(self) -> FilingRef | None:
+        """Rule 3's evidence: the member's own Form 15 / 25 filed on or after the succession report."""
+        return self.context.exit_filing if self.context is not None else None
+
+    @property
+    def wrong_direction(self) -> bool:
+        return self.exit_filing is not None
+
+    @property
+    def history_window_short(self) -> bool:
+        """Rule 2 could not tell: no periodic report in a ``recent`` window that starts on or after the succession
+        report while older pages exist (the row stays loud)."""
+        return (
+            self.context is not None
+            and self.context.own_history is None
+            and not self.context.window_reaches
+        )
+
+    @property
+    def quiet_reason(self) -> str | None:
+        """Why the rules quiet this row: ``stale_report`` (rule 1), ``own_history`` (rule 2), else ``None`` (loud).
+        A wrong-direction row is never quiet by the rules."""
+        if self.wrong_direction:
+            return None
+        if not self.relevant:
+            return "stale_report"
+        if self.own_history is not None:
+            return "own_history"
+        return None
+
+    @property
+    def owed(self) -> bool:
+        """Loud by the rules and not acknowledged: what pages and what the steward owes."""
+        return self.quiet_reason is None and not self.acknowledged
+
+    @property
+    def ack_accession(self) -> str | None:
+        """The accession the steward's "No link needed" names (with the security and ``member_cik``)."""
+        n = self.newest
+        return n.accession if n is not None and n.accession else None
 
     @property
     def recommended(self) -> str | None:
+        if self.wrong_direction:
+            return None  # the member looks like the predecessor itself: linking it would point the wrong way
         hits = sorted({c.cik for c in self.candidates if c.qualifies})
         return hits[0] if len(hits) == 1 else None
 
@@ -311,6 +395,12 @@ class PredecessorRow:
         who = self.ticker or str(self.security_id)
         ev = self.succession_filings[0] if self.succession_filings else None
         what = f" ({ev.form} {ev.filed.isoformat()})" if ev else ""
+        x = self.exit_filing
+        if x is not None:
+            return (
+                f"{who}: its own CIK filed {x.form} {x.filed.isoformat()} after its succession report{what}, so it "
+                "looks like the predecessor; move it to its successor"
+            )
         rec = self.recommended
         tail = f"link predecessor CIK {rec}" if rec else "predecessor unknown"
         return f"{who}: successor issuer{what}, {tail}"
@@ -326,6 +416,16 @@ class PredecessorRow:
             "succession_filings": [f.to_json() for f in self.succession_filings],
             "candidates": [c.to_json() for c in self.candidates],
             "recommended": self.recommended,
+            "relevant": self.relevant,
+            "relevance_days": self.relevance_days,
+            "quiet_reason": self.quiet_reason,
+            "wrong_direction": self.wrong_direction,
+            "own_history": self.own_history.to_json() if self.own_history else None,
+            "exit_filing": self.exit_filing.to_json() if self.exit_filing else None,
+            "history_window_short": self.history_window_short,
+            "acknowledged": self.acknowledged,
+            "owed": self.owed,
+            "ack_accession": self.ack_accession,
             "key": self.key,
             "label": self.label,
         }
@@ -357,8 +457,17 @@ class SuccessorScan:
         return len(self.rows) - len(self.new)
 
     @property
+    def owed_links(self) -> tuple[PredecessorRow, ...]:
+        """S31 relevance — the link rows the steward owes (loud by the rules, not acknowledged)."""
+        return tuple(r for r in self.links if r.owed)
+
+    @property
+    def quiet_links(self) -> tuple[PredecessorRow, ...]:
+        return tuple(r for r in self.links if not r.owed)
+
+    @property
     def known_links(self) -> int:
-        return len(self.links) - len(self.new_links)
+        return len(self.owed_links) - len(self.new_links)
 
     @property
     def new_labels(self) -> tuple[str, ...]:
@@ -392,6 +501,7 @@ class _Member:
     listed: tuple[str, ...] | None
     theses: list[tuple[UUID, str]] = field(default_factory=list)
     succession: tuple[FilingRef, ...] = ()
+    context: SuccessionContext | None = None
 
 
 def members_of(results: Iterable) -> dict[UUID, _Member]:
@@ -409,6 +519,7 @@ def members_of(results: Iterable) -> dict[UUID, _Member]:
                 m.listed = getattr(x, "edgar_tickers", None)
             if not m.succession:
                 m.succession = tuple(getattr(x, "succession_filings", None) or ())
+                m.context = getattr(x, "succession_context", None)
             if ref[0] is not None and ref not in m.theses:
                 m.theses.append(ref)
     return out
@@ -479,6 +590,8 @@ def run_successor_scan(
     clock: Callable[[], float],
     live_client: EdgarClient | None = None,
     cache_client: EdgarClient | None = None,
+    asof: date | None = None,
+    relevance_days: int | None = None,
 ) -> SuccessorScan:
     """The nightly unit (module docstring): judge every ingested member, fetch SEC's ticker map ONCE when
     some member lists no tickers, read each flagged candidate's evidence, diff against the previous
@@ -487,10 +600,20 @@ def run_successor_scan(
     scan. The clients are seams (tests inject a cache dir); by default the network client carries the
     recurring TTL and the evidence client is cache-only. S31 — the same pass judges every member whose own
     submissions list a succession report and whose lineage names no predecessor (``PredecessorRow``): its
-    sibling master rows, SEC's ticker map (read once, shared) and each qualifying sibling's evidence.
+    sibling master rows, SEC's ticker map (read once, shared) and each qualifying sibling's evidence. S31 relevance
+    — each link row is judged on the PASS's ``asof`` (rule 1; ``None`` = not judged, every row relevant) with
+    ``relevance_days`` (default: the setting ``predecessor_link_relevance_days``), and matched to the steward's
+    active "No link needed" acknowledgments (one SELECT on the same read-only connection).
     """
     if not allow_live:
         return SuccessorScan()
+    if relevance_days is None:
+        from domain.settings import get_settings
+
+        relevance_days = get_settings().predecessor_link_relevance_days
+    since = (
+        asof - timedelta(days=relevance_days) if asof is not None and relevance_days > 0 else None
+    )
     t0 = clock()
     net = _LazyLive(live_client)
     try:
@@ -501,6 +624,9 @@ def run_successor_scan(
         rows: list[SuccessorRow] = []
         links: list[PredecessorRow] = []
         if empty or succ:
+            # lazy: the pure core (and its importers) never need psycopg
+            from repositories import predecessor_ack_repo
+
             conn = connect()
             try:
                 conn.read_only = (
@@ -513,6 +639,9 @@ def run_successor_scan(
                     m for m in succ if m.security_id in stored and m.security_id not in linked
                 ]
                 siblings = _read_siblings(conn, [m.security_id for m in unlinked])
+                acked = predecessor_ack_repo.active_ack_keys(
+                    conn, [m.security_id for m in unlinked]
+                )
                 conn.rollback()
             finally:
                 conn.close()
@@ -553,19 +682,33 @@ def run_successor_scan(
                 s = stored[m.security_id]
                 sibs = siblings.get(m.security_id, [])
                 listed = _listed_by_cik(net.ticker_map()) if sibs else {}
+                row = PredecessorRow(
+                    security_id=m.security_id,
+                    ticker=s["ticker"],
+                    price_symbol=s["price_symbol"],
+                    member_cik=str(s["cik"]),
+                    master_name=s["name"],
+                    succession_filings=m.succession,
+                    candidates=tuple(
+                        _predecessor(cache, net, sib, listed.get(cik10(sib["cik"]) or "", ()))
+                        for sib in sibs
+                    ),
+                    theses=tuple(m.theses),
+                    context=m.context,
+                    relevance_days=relevance_days,
+                )
+                newest = row.newest
                 links.append(
-                    PredecessorRow(
-                        security_id=m.security_id,
-                        ticker=s["ticker"],
-                        price_symbol=s["price_symbol"],
-                        member_cik=str(s["cik"]),
-                        master_name=s["name"],
-                        succession_filings=m.succession,
-                        candidates=tuple(
-                            _predecessor(cache, net, sib, listed.get(cik10(sib["cik"]) or "", ()))
-                            for sib in sibs
-                        ),
-                        theses=tuple(m.theses),
+                    replace(
+                        row,
+                        # rule 1 on the PASS's asof; the boundary day stays loud
+                        relevant=since is None or newest is None or newest.filed >= since,
+                        acknowledged=(
+                            m.security_id,
+                            cik10(s["cik"]),
+                            row.ack_accession,
+                        )
+                        in acked,
                     )
                 )
         rows.sort(key=lambda r: (r.ticker or "", str(r.security_id)))
@@ -579,7 +722,8 @@ def run_successor_scan(
     ):  # noqa: BLE001 — an unreadable baseline errs LOUD (a repeat page, never a miss)
         prior = None
     new = tuple(r for r in rows if prior is None or r.key not in prior)
-    new_links = tuple(r for r in links if prior is None or r.key not in prior)
+    # only an OWED row pages (a quiet or acknowledged one is listed, never paged)
+    new_links = tuple(r for r in links if r.owed and (prior is None or r.key not in prior))
     return SuccessorScan(
         evaluated=True,
         rows=tuple(rows),
@@ -697,8 +841,16 @@ def keys_of(doc: Mapping) -> set[str]:
         str(r["key"])
         for key in ("rows", "links")
         for r in block.get(key) or []
-        if isinstance(r, Mapping) and r.get("key")
+        if isinstance(r, Mapping) and r.get("key") and _told(r)
     }
+
+
+def _told(row: Mapping) -> bool:
+    """Was this row LOUD when its pass wrote it (so the steward was told)? A predecessor-link row written quiet
+    (``owed`` false: stale, own history, acknowledged) was never paged, so it is not "already told"; a row from an
+    artifact before the relevance rules carries no ``owed`` and counts as told (nothing re-pages on deploy).
+    """
+    return row.get("owed") is not False
 
 
 def is_scan_pass(doc: Mapping) -> bool:
@@ -732,7 +884,7 @@ class CarriedSuccessors:
 
     def keys(self) -> set[str]:
         """The page-once diff keys (``SuccessorRow.key`` / ``PredecessorRow.key``) of the carried rows."""
-        return {str(r["key"]) for r, _ in (*self.rows, *self.links) if r.get("key")}
+        return {str(r["key"]) for r, _ in (*self.rows, *self.links) if r.get("key") and _told(r)}
 
     def source_of(self, security_id: object) -> tuple[Mapping, Mapping] | None:
         """``(row, the pass that wrote it)`` for one security, or ``None``."""
@@ -878,9 +1030,23 @@ def _link_lines(scan: SuccessorScan) -> list[str]:
         lines += [f"  {r.label}" for r in scan.new_links]
     if scan.known_links:
         fresh = {r.key for r in scan.new_links}
-        known = [r for r in scan.links if r.key not in fresh]
+        known = [r for r in scan.owed_links if r.key not in fresh]
         lines.append(
             f"{scan.known_links} known successor issuer(s) awaiting the steward's predecessor link (Admin "
             f"page): {', '.join(r.ticker or str(r.security_id) for r in known)}"
+        )
+    quiet = scan.quiet_links
+    if quiet:
+        n_stale = sum(1 for r in quiet if r.quiet_reason == "stale_report")
+        n_own = sum(1 for r in quiet if r.quiet_reason == "own_history")
+        n_ack = len(quiet) - n_stale - n_own
+        why = [
+            f"{n_stale} report older than the relevance window" if n_stale else "",
+            f"{n_own} history already on the company's own SEC number" if n_own else "",
+            f"{n_ack} marked no link needed" if n_ack else "",
+        ]
+        lines.append(
+            f"{len(quiet)} successor issuer(s) need no predecessor link now ({'; '.join(w for w in why if w)}): "
+            "quiet on the Admin page"
         )
     return lines

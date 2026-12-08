@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AdminPriceRepairsOut } from "../../api/hooks";
-import { predecessorEvidence, predecessorOwed, validCik } from "../PredecessorLinks";
+import { predecessorEvidence, predecessorOwed, quietWords, validCik } from "../PredecessorLinks";
+import { priceRepairsOwed } from "../repairsOwed";
 import { PriceFeedRepairs } from "../PriceFeedRepairs";
 
 // S31 — the predecessor links inside "Price feed repairs" (the Successor CIK section), rendered through the panel
@@ -18,6 +19,8 @@ import { PriceFeedRepairs } from "../PriceFeedRepairs";
 const h = vi.hoisted(() => ({
   linkPred: {} as Record<string, unknown>,
   undoPred: {} as Record<string, unknown>,
+  noLink: {} as Record<string, unknown>,
+  revokeAck: {} as Record<string, unknown>,
   other: {} as Record<string, unknown>,
 }));
 
@@ -33,6 +36,8 @@ vi.mock("../../api/hooks", () => ({
   useUndoLimitedHistory: () => h.other,
   useLinkPredecessor: () => h.linkPred,
   useUndoPredecessorLink: () => h.undoPred,
+  useNoPredecessor: () => h.noLink,
+  useRevokeNoPredecessor: () => h.revokeAck,
 }));
 
 const m = () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null });
@@ -40,6 +45,8 @@ const m = () => ({ mutate: vi.fn(), isPending: false, isError: false, error: nul
 beforeEach(() => {
   h.linkPred = m();
   h.undoPred = m();
+  h.noLink = m();
+  h.revokeAck = m();
   h.other = m();
 });
 
@@ -126,7 +133,7 @@ describe("Predecessor links — the owed rows", () => {
     expect(h.undoPred.mutate).not.toHaveBeenCalled();
     expect(screen.getByTestId("adm-repairs-owed-count")).toHaveTextContent("2 owed");
     expect(screen.getByTestId("adm-predecessor-links").firstElementChild).toHaveTextContent(
-      "2 successor issuer(s) whose earlier filings sit under a predecessor's CIK",
+      "2 successor issuer(s) whose earlier filings may sit under a predecessor's CIK",
     );
   });
 
@@ -143,7 +150,7 @@ describe("Predecessor links — the owed rows", () => {
     );
     expect(row).toHaveTextContent('EDGAR name "EXXON MOBIL CORP" (formerly EXXON CORP)');
     // no typed input where the pass recommended one: the server accepts only that CIK
-    expect(within(row).queryByRole("textbox")).toBeNull();
+    expect(within(row).queryByRole("textbox", { name: "predecessor CIK for XOM" })).toBeNull();
     await userEvent.click(within(row).getByRole("button", { name: "Confirm link: predecessor CIK 0000034088" }));
     expect(h.linkPred.mutate).toHaveBeenCalledWith({ securityId: XOM_ID, cik: "0000034088" });
   });
@@ -221,6 +228,124 @@ describe("Predecessor links — the owed rows", () => {
   });
 });
 
+describe("Predecessor links — relevance: the quiet fold, the wrong direction, No link needed", () => {
+  // direct-input relevance fields on the recorded rows (the pass computes them; placeholders where named)
+  const STALE = { ...UROY, relevant: false, relevance_days: 1461, quiet_reason: "stale_report", owed: false };
+  const OWN = {
+    ...XOM,
+    quiet_reason: "own_history",
+    owed: false,
+    own_history: { form: "10-K", filed: "2026-02-20", accession: "0000000001-26-000001", items: [] },
+  };
+  const ACK = {
+    id: "20000000-0000-4000-8000-000000000001",
+    security_id: UROY_ID,
+    ticker: "UROY",
+    action: "acknowledge",
+    member_cik: "0002143673",
+    succession_accession: "0001493152-26-034947",
+    reason: "kept its own CIK",
+    actor: "steward@test.invalid",
+    created_at: "2026-12-03T15:00:00+00:00",
+    revokes: null,
+  };
+
+  it("a row the rules quiet is NOT removed: it sits grayed in the quiet fold with its reason, still linkable", async () => {
+    show({ predecessor: [STALE, OWN] });
+    expect(screen.queryByTestId("adm-repairs-owed-count")).toBeNull();
+    const fold = screen.getByTestId("adm-predecessor-quiet");
+    expect(fold.tagName).toBe("DETAILS");
+    expect(fold).toHaveTextContent("2 successor issuer(s) need no predecessor link now");
+    const uroy = rowOf("UROY");
+    expect(uroy).toHaveClass("adm-grayed");
+    expect(within(uroy).getByTestId("adm-predecessor-quiet-reason")).toHaveTextContent("report older than 4 years");
+    expect(within(uroy).queryByTestId("adm-predecessor-unknown")).toBeNull(); // quiet: no loud badge
+    expect(within(uroy).getByRole("button", { name: "Link typed CIK" })).toBeInTheDocument();
+    const xom = rowOf("XOM");
+    expect(within(xom).getByTestId("adm-predecessor-quiet-reason")).toHaveTextContent(
+      "history already on this company's own SEC number",
+    );
+    expect(within(xom).getByTestId("adm-predecessor-own-history")).toHaveTextContent(
+      "This CIK filed 10-K on 2026-02-20, before its succession report",
+    );
+    await userEvent.click(within(xom).getByRole("button", { name: "Confirm link: predecessor CIK 0000034088" }));
+    expect(h.linkPred.mutate).toHaveBeenCalledWith({ securityId: XOM_ID, cik: "0000034088" });
+  });
+
+  it("a WRONG-DIRECTION row stays loud with its own label and no Link", () => {
+    const wrong = {
+      ...XOM,
+      recommended: null,
+      wrong_direction: true,
+      exit_filing: { form: "15-12B", filed: "2026-07-15", accession: "0000000001-26-000002", items: [] },
+    };
+    show({ predecessor: [wrong] });
+    expect(screen.getByTestId("adm-repairs-owed-count")).toHaveTextContent("1 owed");
+    const row = rowOf("XOM");
+    expect(within(row).getByTestId("adm-predecessor-wrong-direction")).toHaveTextContent(
+      "Looks like the predecessor",
+    );
+    expect(row).toHaveTextContent("Its own CIK filed 15-12B 2026-07-15, after its succession report");
+    expect(within(row).queryByRole("button", { name: /Confirm link|Link typed CIK/ })).toBeNull();
+    expect(screen.queryByTestId("adm-predecessor-quiet")).toBeNull();
+  });
+
+  it("No link needed takes a required reason; an acknowledged row grays into the fold with its Revoke", async () => {
+    show({ predecessor: [UROY] });
+    const row = rowOf("UROY");
+    const btn = within(row).getByTestId("adm-predecessor-no-link");
+    expect(btn).toBeDisabled();
+    await userEvent.type(
+      within(row).getByRole("textbox", { name: "reason no predecessor link is needed for UROY" }),
+      " kept its own CIK ",
+    );
+    await userEvent.click(btn);
+    expect(h.noLink.mutate).toHaveBeenCalledWith({ securityId: UROY_ID, reason: "kept its own CIK" });
+  });
+
+  it("an acknowledged row is quiet, says who and why, and Revoke undoes it", async () => {
+    show({ predecessor: [{ ...UROY, acknowledgment: ACK, owed: false }] });
+    expect(screen.queryByTestId("adm-repairs-owed-count")).toBeNull();
+    const row = rowOf("UROY");
+    expect(within(row).getByTestId("adm-predecessor-quiet-reason")).toHaveTextContent("marked no link needed");
+    expect(within(row).getByTestId("adm-predecessor-acked")).toHaveTextContent(
+      'No link needed: "kept its own CIK" · steward@test.invalid · 2026-12-03',
+    );
+    expect(within(row).queryByTestId("adm-predecessor-no-link")).toBeNull();
+    await userEvent.click(within(row).getByRole("button", { name: "Revoke" }));
+    expect(h.revokeAck.mutate).toHaveBeenCalledWith({ ackId: ACK.id });
+  });
+
+  it("quietWords names each reason, and nothing for an owed or linked row", () => {
+    expect(quietWords(STALE as never)).toBe("report older than 4 years");
+    expect(quietWords(OWN as never)).toBe("history already on this company's own SEC number");
+    expect(quietWords(XOM as never)).toBeNull();
+    expect(quietWords({ ...STALE, linked: REAX_LINK } as never)).toBeNull();
+  });
+});
+
+describe("Price feed repairs — the owed count is DISTINCT names", () => {
+  it("a security in two loud lists counts once, in the panel header and the shared count", () => {
+    const renamedXom = {
+      security_id: XOM_ID,
+      ticker: "XOM",
+      edge: "2026-11-20",
+      theses: [],
+      edgar_tickers: ["XOM"],
+      former_names: [],
+      name_change_filings: [],
+      candidates: [],
+      probed: false,
+    };
+    const repairs = { ...EMPTY, renamed: [renamedXom], predecessor: [XOM, UROY] };
+    expect(priceRepairsOwed(repairs as never)).toBe(2);
+    show({ renamed: [renamedXom], predecessor: [XOM, UROY] });
+    expect(screen.getByTestId("adm-repairs-owed-count")).toHaveTextContent("2 owed");
+    // a quiet predecessor row adds nothing
+    expect(priceRepairsOwed({ ...repairs, predecessor: [XOM, { ...UROY, owed: false }] } as never)).toBe(1);
+  });
+});
+
 describe("Predecessor links — the links in force", () => {
   it("a standing link with no row is a QUIET list with its Undo; the panel owes nothing for it", async () => {
     show({ predecessor_linked: [REAX_LINK] });
@@ -251,9 +376,10 @@ describe("Predecessor links — the helpers", () => {
     expect(validCik("12345678901")).toBe(false);
   });
 
-  it("predecessorOwed counts the rows with no standing link", () => {
+  it("predecessorOwed counts the rows with no standing link (an older backend) and the pass's owed flag", () => {
     const linked = { ...UROY, linked: REAX_LINK };
     expect(predecessorOwed([XOM, linked] as never)).toBe(1);
+    expect(predecessorOwed([{ ...XOM, owed: false }, { ...UROY, owed: true }] as never)).toBe(1);
     expect(predecessorOwed(undefined)).toBe(0);
   });
 

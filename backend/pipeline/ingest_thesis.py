@@ -81,7 +81,12 @@ from ingest.edgar.submissions import (
     name_change_filings,
     schedule13_filings,
 )
-from ingest.edgar.succession import FilingRef, succession_filings
+from ingest.edgar.succession import (
+    FilingRef,
+    SuccessionContext,
+    succession_context,
+    succession_filings,
+)
 from ingest.funds.ingest_security import (
     fund_shares_applies,
     ingest_fund_shares_for_security,
@@ -262,6 +267,11 @@ class NameResult:
     # is a successor issuer. The predecessor-link detector's trigger (``pipeline/successor_cik.py``), never a
     # judgment here; ``()`` = none, or not read.
     succession_filings: tuple[FilingRef, ...] = ()
+    # S31 relevance — what the same submissions say around the newest succession report (a periodic report filed
+    # before it, whether the ``recent`` window reaches before it, a Form 15 / 25 filed after it), read off the
+    # same cached doc (zero fetches): the predecessor-link detector's quiet / wrong-direction evidence
+    # (``ingest.edgar.succession.succession_context``). ``None`` = no succession report, or not read.
+    succession_context: SuccessionContext | None = None
     # Q18 — every FILING a leg skipped this pass (``ingest.skips``): a Form 4 it could not fetch or parse,
     # a 13D-family filing that is the owner's own outbound stake, a 13D/G whose filer identity did not
     # resolve. The counts above are unchanged; this names the filings so the cron can count the ones that
@@ -953,6 +963,8 @@ def _held_result(
         former_names=stop.formers,
         name_change_filings=stop.renames,
         deregistration=stop.deregistration,
+        succession_filings=stop.succession,
+        succession_context=stop.succession_context,
         lock_waited_s=round(busy.waited_s, 1),
         lock_busy=note,
     )
@@ -970,6 +982,7 @@ class _StopFacts:
     mapped: tuple[str, ...] | None = None
     deregistration: Deregistration | None = None
     succession: tuple[FilingRef, ...] = ()
+    succession_context: SuccessionContext | None = None
 
 
 def _tape_edge(conn: psycopg.Connection, sec: Security, *, tenant_id: UUID) -> date | None:
@@ -1022,6 +1035,7 @@ def _stop_facts(client: EdgarClient, sec: Security) -> _StopFacts:
             mapped=mapped,
             deregistration=deregistration(subs),
             succession=succession_filings(subs),
+            succession_context=succession_context(subs),
         )
     except Exception as e:  # noqa: BLE001 — a monitor read never costs a name its result
         print(f"  warn: {sec.ticker or sec.id} delisting read failed: {e}")
@@ -1268,6 +1282,7 @@ def _ingest_one(
         name_change_filings=stop.renames,
         deregistration=stop.deregistration,
         succession_filings=stop.succession,
+        succession_context=stop.succession_context,
         ingest_skips=tuple(skips),
         # the EDGAR legs above ran against this CIK (each is gated on it) — the freeze floor's denominator
         edgar_cik=sec.cik or None,

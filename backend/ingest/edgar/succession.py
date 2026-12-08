@@ -101,6 +101,101 @@ def deregistration_filings(submissions: dict[str, Any]) -> tuple[FilingRef, ...]
     return _filings(submissions, DEREGISTRATION_FORMS)
 
 
+# The PERIODIC REPORTS that prove a CIK carries a company's own earlier history (the predecessor-link relevance
+# rule 2, ``succession_context``): the annual and quarterly reports, current and retired forms, and their
+# amendments. Deliberately NOT here: a brand-new shell files an S-4 / F-4, 8-Ks, 425s, Forms 3/4/5 (its insiders
+# register before the closing) and, a foreign one, 6-Ks BEFORE its succession report, so none of those can say
+# the company's history sits on this CIK. 6-K is furnished, not a periodic report; a foreign filer's history shows
+# in its 20-F / 40-F.
+PERIODIC_FORMS = frozenset(
+    {
+        f + suffix
+        for f in (
+            "10-K",
+            "10-K405",
+            "10-KSB",
+            "10-KT",
+            "10-Q",
+            "10-QSB",
+            "10-QT",
+            "20-F",
+            "40-F",
+        )
+        for suffix in ("", "/A")
+    }
+)
+# The forms that END a registrant's reporting or listing (relevance rule 3): any Form 15 (15-12B / 15-12G /
+# 15-15D and a foreign issuer's 15F variants) and a Form 25 (25 / 25-NSE), with amendments. Filed by a CIK on or
+# after its own succession report, they say this CIK is the OLDER entity of the pair.
+EXIT_FORMS = frozenset(
+    {
+        f + suffix
+        for f in ("15-12B", "15-12G", "15-15D", "15F-12B", "15F-12G", "15F-15D", "25", "25-NSE")
+        for suffix in ("", "/A")
+    }
+)
+
+
+@dataclass(frozen=True)
+class SuccessionContext:
+    """What a successor issuer's OWN submissions say around its newest succession report (S31 relevance), read
+    from the same ``recent`` window the ingest already walked (zero fetches):
+
+    - ``own_history``: the newest periodic report (``PERIODIC_FORMS``) filed STRICTLY BEFORE the succession
+      report: this CIK already carries the company's earlier history. ``None`` = none in the window.
+    - ``window_reaches``: the ``recent`` window covers the days before the succession report (it lists an older
+      filing, or EDGAR keeps no older page). False = the window starts on or after it and older pages exist, so
+      the absence of a periodic report proves nothing (the row stays loud: erring toward visible).
+    - ``exit_filing``: the oldest Form 15 / 25 (``EXIT_FORMS``) filed on or after the succession report: this CIK
+      looks like the PREDECESSOR (its successor files under another CIK). ``None`` = none.
+    """
+
+    succession: FilingRef
+    own_history: FilingRef | None = None
+    window_reaches: bool = False
+    exit_filing: FilingRef | None = None
+
+
+def succession_context(
+    submissions: dict[str, Any], succession: tuple[FilingRef, ...] | None = None
+) -> SuccessionContext | None:
+    """The ``SuccessionContext`` around the NEWEST of ``succession`` (default: the doc's own succession reports),
+    or ``None`` when the doc lists none. Pure; a malformed date is skipped, never guessed."""
+    reports = succession if succession is not None else succession_filings(submissions)
+    if not reports:
+        return None
+    newest = max(reports, key=lambda f: f.filed)
+    # Rules 2 and 3 measure from the succession ITSELF, never from a later amendment: an 8-K12B/A filed months on
+    # would turn the successor's own first 10-Q into "earlier history" and put a Form 15 "before" the report. The
+    # anchor is the newest ORIGINAL report. Only amendments in the window = the original is older than any of
+    # them and its date is unknown: no periodic report can be proven earlier (the row stays loud), and an exit
+    # form is measured from the oldest amendment (erring toward wrong direction, which is loud too).
+    originals = [f for f in reports if not str(f.form).upper().endswith("/A")]
+    if originals:
+        anchor = max(originals, key=lambda f: f.filed).filed
+        periodic = [f for f in _filings(submissions, PERIODIC_FORMS) if f.filed < anchor]
+    else:
+        anchor = min(reports, key=lambda f: f.filed).filed
+        periodic = []
+    exits = [f for f in _filings(submissions, EXIT_FORMS) if f.filed >= anchor]
+    filings = submissions.get("filings") or {}
+    recent = filings.get("recent") or {}
+    dates: list[date] = []
+    for raw in recent.get("filingDate") or []:
+        try:
+            dates.append(date.fromisoformat(str(raw)))
+        except (TypeError, ValueError):
+            continue
+    older_pages = bool(filings.get("files"))
+    reaches = (not older_pages) or (bool(dates) and min(dates) < newest.filed)
+    return SuccessionContext(
+        succession=newest,
+        own_history=periodic[0] if periodic else None,
+        window_reaches=reaches,
+        exit_filing=min(exits, key=lambda f: f.filed) if exits else None,
+    )
+
+
 def _cik10(v: object) -> str | None:
     try:
         n = int(str(v).strip())

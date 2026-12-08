@@ -3031,6 +3031,33 @@ class AdminPredecessorLinkOut(BaseModel):
     current_cik: str | None = None
 
 
+class AdminPredecessorAckOut(BaseModel):
+    """The steward's "No link needed" on a predecessor-link row (``predecessor_link_ack``, migration 0234): a flag,
+    never a fix (no master column, lineage or fact changes). It names the row by ``security_id``, ``member_cik`` and
+    ``succession_accession`` (the newest succession report), so a new succession report reopens the row. ``action``
+    is ``acknowledge`` or, on a revoke's answer, ``revoke``; ``actor`` is the steward's email."""
+
+    id: UUID
+    security_id: UUID
+    ticker: str | None = None
+    action: Literal["acknowledge", "revoke"] = "acknowledge"
+    member_cik: str
+    succession_accession: str
+    reason: str
+    actor: str
+    created_at: datetime
+    revokes: UUID | None = None
+
+
+class AdminPredecessorAckIn(BaseModel):
+    """Why no predecessor link is needed (REQUIRED: the acknowledgment is the steward's statement)."""
+
+    reason: str = Field(min_length=1, max_length=500)
+
+
+PredecessorQuietReason = Literal["stale_report", "own_history"]
+
+
 class AdminPredecessorRowOut(BaseModel):
     """A member that is a SUCCESSOR ISSUER with no linked predecessor (S31): its own submissions list a
     succession report (``succession_filings``: 8-K12B / 8-K12G3), so its company's earlier filings sit under a
@@ -3038,6 +3065,16 @@ class AdminPredecessorRowOut(BaseModel):
     RECOMMENDATION: nothing links until the steward confirms. ``recommended`` = the one sibling row whose CIK SEC's
     ticker map no longer lists (``null`` = predecessor unknown: the steward types the CIK). ``member_cik`` is the
     CIK the pass saw; ``current_cik`` the master's now; ``linked`` the standing link once confirmed.
+
+    RELEVANCE (computed by the pass from the member's own submissions, no extra request): ``relevant`` = its newest
+    succession report is inside the ``relevance_days`` window before the pass's asof (rule 1); ``own_history`` = its
+    own periodic report filed before that report (rule 2: its history is already on its own CIK);
+    ``history_window_short`` = EDGAR's recent list starts after that report, so rule 2 could not tell (the row stays
+    loud); ``exit_filing`` = its own Form 15 / 25 filed on or after it, so ``wrong_direction``: it looks like the
+    predecessor (loud, never quiet by the rules, no Link recommendation). ``quiet_reason`` = ``stale_report`` or
+    ``own_history`` when the rules quiet it (``null``: loud). ``acknowledgment`` = the steward's active "No link
+    needed" on this row's key. ``owed`` = no link stands, no acknowledgment, and ``quiet_reason`` is null. A row from
+    a pass before these rules reads ``relevant`` true with no evidence, so it stays owed until the next pass.
     """
 
     security_id: UUID
@@ -3050,6 +3087,15 @@ class AdminPredecessorRowOut(BaseModel):
     recommended: str | None = None
     current_cik: str | None = None
     linked: AdminPredecessorLinkOut | None = None
+    relevant: bool = True
+    relevance_days: int | None = None
+    quiet_reason: PredecessorQuietReason | None = None
+    wrong_direction: bool = False
+    own_history: AdminFilingRefOut | None = None
+    exit_filing: AdminFilingRefOut | None = None
+    history_window_short: bool = False
+    acknowledgment: AdminPredecessorAckOut | None = None
+    owed: bool = True
 
 
 class AdminPriceRepairsOut(BaseModel):
@@ -3070,8 +3116,10 @@ class AdminPriceRepairsOut(BaseModel):
       dead one), each with its recommended successor to Adopt (and Undo once adopted). From the newest
       finished, full-roster live artifact whose successor scan RAN (``successor_asof``);
     - ``cik_applied`` (T7) — every STANDING successor-CIK re-point, each with its Undo (WB#1);
-    - ``predecessor`` (S31) — loud: successor issuers with no linked predecessor, each with its recommended
-      predecessor CIK (or none: the steward types it) to link. From the same scanned pass as ``successor``;
+    - ``predecessor`` (S31) — successor issuers with no linked predecessor, each with its recommended
+      predecessor CIK (or none: the steward types it) to link. From the same scanned pass as ``successor``. A row
+      is loud only while ``owed``; one the relevance rules or the steward's "No link needed" quiet stays listed
+      with its reason (WB#2);
     - ``predecessor_linked`` (S31) — every STANDING predecessor link, each with its Undo (WB#1);
     - ``limitations`` (0056) — QUIET: the known feed limitations ("the vendor serves no history"), the
       newest mark per name — active ones with their Undo, then undone ones (grayed, "Mark again").

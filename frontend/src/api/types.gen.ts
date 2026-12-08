@@ -2535,6 +2535,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/price-feed/{security_id}/no-predecessor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge No Predecessor
+         * @description NO LINK NEEDED on a predecessor-link row (S31 relevance): the steward's "seen, this name needs no predecessor
+         *     link", with a REQUIRED reason (an append-only ``predecessor_link_ack`` row, basis ``steward:no-predecessor``,
+         *     the steward's email as ``actor``). A flag, never a fix: no master column, lineage or fact changes, and no call
+         *     input moves. Offered on any listed row, loud or quiet. The row stops being owed and grays into the panel's quiet
+         *     fold, still linkable (WB#2). It names the row by the security, the CIK the pass saw and the newest succession
+         *     report's accession, so a new succession report reopens it by itself. Idempotent: an active acknowledgment of the
+         *     same row comes back as it is. ``POST /admin/price-feed/predecessor-acks/{id}/revoke`` reverses it. **404**
+         *     unknown security, **409** no link row for this name on the last pass / a link stands / the master moved since
+         *     the pass, **422** a blank reason.
+         */
+        post: operations["acknowledge_no_predecessor_admin_price_feed__security_id__no_predecessor_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/price-feed/predecessor-acks/{ack_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke No Predecessor
+         * @description REVOKE a "No link needed": append the inverse row (basis ``steward:revoke``). The row is owed again at once
+         *     on the panel while the relevance rules leave it loud, and pages at the next pass that sees it loud. **404** no
+         *     acknowledgment with that id, **409** already revoked.
+         */
+        post: operations["revoke_no_predecessor_admin_price_feed_predecessor_acks__ack_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/company-list/conflicts/acknowledge": {
         parameters: {
             query?: never;
@@ -7156,6 +7206,56 @@ export interface components {
             attention: boolean;
         };
         /**
+         * AdminPredecessorAckIn
+         * @description Why no predecessor link is needed (REQUIRED: the acknowledgment is the steward's statement).
+         */
+        AdminPredecessorAckIn: {
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * AdminPredecessorAckOut
+         * @description The steward's "No link needed" on a predecessor-link row (``predecessor_link_ack``, migration 0234): a flag,
+         *     never a fix (no master column, lineage or fact changes). It names the row by ``security_id``, ``member_cik`` and
+         *     ``succession_accession`` (the newest succession report), so a new succession report reopens the row. ``action``
+         *     is ``acknowledge`` or, on a revoke's answer, ``revoke``; ``actor`` is the steward's email.
+         */
+        AdminPredecessorAckOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /**
+             * Action
+             * @default acknowledge
+             * @enum {string}
+             */
+            action: "acknowledge" | "revoke";
+            /** Member Cik */
+            member_cik: string;
+            /** Succession Accession */
+            succession_accession: string;
+            /** Reason */
+            reason: string;
+            /** Actor */
+            actor: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Revokes */
+            revokes?: string | null;
+        };
+        /**
          * AdminPredecessorCandidateOut
          * @description One sibling master row (S31): another CIK on our master holding the member's ticker or price symbol.
          *     ``listed`` = the symbols SEC's ticker map gave that CIK on the pass (``[]`` = none: it no longer trades under
@@ -7246,6 +7346,16 @@ export interface components {
          *     RECOMMENDATION: nothing links until the steward confirms. ``recommended`` = the one sibling row whose CIK SEC's
          *     ticker map no longer lists (``null`` = predecessor unknown: the steward types the CIK). ``member_cik`` is the
          *     CIK the pass saw; ``current_cik`` the master's now; ``linked`` the standing link once confirmed.
+         *
+         *     RELEVANCE (computed by the pass from the member's own submissions, no extra request): ``relevant`` = its newest
+         *     succession report is inside the ``relevance_days`` window before the pass's asof (rule 1); ``own_history`` = its
+         *     own periodic report filed before that report (rule 2: its history is already on its own CIK);
+         *     ``history_window_short`` = EDGAR's recent list starts after that report, so rule 2 could not tell (the row stays
+         *     loud); ``exit_filing`` = its own Form 15 / 25 filed on or after it, so ``wrong_direction``: it looks like the
+         *     predecessor (loud, never quiet by the rules, no Link recommendation). ``quiet_reason`` = ``stale_report`` or
+         *     ``own_history`` when the rules quiet it (``null``: loud). ``acknowledgment`` = the steward's active "No link
+         *     needed" on this row's key. ``owed`` = no link stands, no acknowledgment, and ``quiet_reason`` is null. A row from
+         *     a pass before these rules reads ``relevant`` true with no evidence, so it stays owed until the next pass.
          */
         AdminPredecessorRowOut: {
             /**
@@ -7279,6 +7389,33 @@ export interface components {
             /** Current Cik */
             current_cik?: string | null;
             linked?: components["schemas"]["AdminPredecessorLinkOut"] | null;
+            /**
+             * Relevant
+             * @default true
+             */
+            relevant: boolean;
+            /** Relevance Days */
+            relevance_days?: number | null;
+            /** Quiet Reason */
+            quiet_reason?: ("stale_report" | "own_history") | null;
+            /**
+             * Wrong Direction
+             * @default false
+             */
+            wrong_direction: boolean;
+            own_history?: components["schemas"]["AdminFilingRefOut"] | null;
+            exit_filing?: components["schemas"]["AdminFilingRefOut"] | null;
+            /**
+             * History Window Short
+             * @default false
+             */
+            history_window_short: boolean;
+            acknowledgment?: components["schemas"]["AdminPredecessorAckOut"] | null;
+            /**
+             * Owed
+             * @default true
+             */
+            owed: boolean;
         };
         /**
          * AdminPriceFeedAckOut
@@ -7337,8 +7474,10 @@ export interface components {
          *       dead one), each with its recommended successor to Adopt (and Undo once adopted). From the newest
          *       finished, full-roster live artifact whose successor scan RAN (``successor_asof``);
          *     - ``cik_applied`` (T7) — every STANDING successor-CIK re-point, each with its Undo (WB#1);
-         *     - ``predecessor`` (S31) — loud: successor issuers with no linked predecessor, each with its recommended
-         *       predecessor CIK (or none: the steward types it) to link. From the same scanned pass as ``successor``;
+         *     - ``predecessor`` (S31) — successor issuers with no linked predecessor, each with its recommended
+         *       predecessor CIK (or none: the steward types it) to link. From the same scanned pass as ``successor``. A row
+         *       is loud only while ``owed``; one the relevance rules or the steward's "No link needed" quiet stays listed
+         *       with its reason (WB#2);
          *     - ``predecessor_linked`` (S31) — every STANDING predecessor link, each with its Undo (WB#1);
          *     - ``limitations`` (0056) — QUIET: the known feed limitations ("the vendor serves no history"), the
          *       newest mark per name — active ones with their Undo, then undone ones (grayed, "Mark again").
@@ -30383,6 +30522,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminPredecessorLinkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acknowledge_no_predecessor_admin_price_feed__security_id__no_predecessor_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                security_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPredecessorAckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPredecessorAckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_no_predecessor_admin_price_feed_predecessor_acks__ack_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ack_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPredecessorAckOut"];
                 };
             };
             /** @description Validation Error */

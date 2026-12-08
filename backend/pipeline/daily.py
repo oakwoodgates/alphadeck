@@ -1792,13 +1792,15 @@ def _run_daily_pass_locked(
     # too), a stored CIK whose submissions list no tickers + SEC's ticker map assigning our symbol to another
     # CIK = the company now files under a successor issuer, and our filing legs read the dead CIK. A pending
     # RECOMMENDATION (the operator's Adopt applies it); BEFORE the artifact, so its own rows are never the
-    # baseline it diffs against. Fail-open for the pass (a fault rides `successor.error`).
+    # baseline it diffs against. Fail-open for the pass (a fault rides `successor.error`). S31 relevance: each
+    # predecessor-link row is judged on THIS pass's asof (never the wall clock, #1); only an owed row pages.
     successor = timed("successor_scan")(run_successor_scan)(
         results=results,
         allow_live=allow_live,
         connect=_pass_connect,
         previous=previous_successor_keys,
         clock=perf_counter,
+        asof=asof,
     )
     # R8-A / R8-B — THE FORM 4/A INVENTORY (`pipeline/insider_amendment_scan.py`): every stored 4/A of the
     # active basket union OWED the operator's decision (since R8-B only what the system cannot resolve — an
