@@ -29,7 +29,7 @@ export const ACTION_HINT: Record<StaleAction, string> = {
     "Records the reason only. A permanent one lists the company under To decide; a temporary one labels it in the share-count queue.",
   keep: "The count stays shown and the company leaves the share-count queue.",
   withhold:
-    "Users see no count in the values block, and the share-count queue no longer lists it. Admin still shows it, labeled Withheld. Market-cap figures on the Workbench and dashboards, Build Studio and the card's data flags still use it.",
+    "Users see no count and no market cap from it: the values block, the Workbench, the dashboards and Build Studio leave both blank, and the share-count queue no longer lists it. A view of a past date is unchanged. Admin still shows it, labeled Withheld.",
   successor: "Records that the line was replaced and names the successor. Prices, cards and facts stay where they are.",
 };
 

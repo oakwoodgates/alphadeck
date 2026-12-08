@@ -12,6 +12,7 @@ and filters are the page's. Its wire models live here, not in ``app/schemas_api.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import fields
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, NamedTuple
@@ -31,7 +32,7 @@ from dashboards.baskets import (
     resolved_ids,
 )
 from dashboards.cache import Cached, cached
-from dashboards.market_cap import CompanyReads, Gap
+from dashboards.market_cap import CompanyReads, Gap, workbench_shares
 from dashboards.peer_table import (
     BENCHMARK,
     COLUMNS,
@@ -49,7 +50,6 @@ from dashboards.peer_table import (
     scopes,
 )
 from dashboards.peer_table import peer_table as compute_peer_table
-from domain import ads
 from domain.enums import ContextRole
 from domain.market_cap import CapTier
 from domain.market_time import serve_view
@@ -57,6 +57,7 @@ from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
 from domain.splits import listed_from_row
 from domain.text_types import AsofDate, Line
+from platform_values.stale import withhold_rows
 from securities import master
 from signals.base import PointInTimeData
 from signals.display import insider_flow, range52w, rvol, sma, trailing_returns, volume_regime
@@ -446,21 +447,20 @@ def read_company(
     asof: date,
     members: dict[str, DisplayMember],
     flag: str | None,
+    withhold: Mapping[str, Any] | None = None,
 ) -> CompanyReads:
     """One company's readings from the point-in-time view. A company whose data flags reach its price readings
     has its price-derived readings left unread (``flag`` names why); the insider member stays, as the plan keeps
-    it."""
+    it. ``withhold`` = the company's standing withhold row (``platform_values.stale.withhold_rows``; None on a
+    history view): a share count the steward withheld blanks the cap (``withheld``)."""
     close: tuple[date, float] | None = None
     bars: list[dict[str, Any]] = []
     if flag is None:
         bars = [b for b in pit.price_history(sid) if b.get("close") is not None]
         if bars:
             close = (bars[-1]["d"], float(bars[-1]["close"]))
-    shares_facts = pit.shares_outstanding_facts(sid)
-    shares = None
-    if shares_facts:
-        best = pick_current(shares_facts)  # THE one pick (domain.platform_values)
-        shares = {k: best.get(k) for k in ads.SHARE_KEYS}
+    # THE one pick (``pick_current``) and the one withhold rule, in ``workbench_shares``
+    shares, withheld = workbench_shares(pit.shares_outstanding_facts(sid), withhold)
     cash_facts = pit.cash_burn_facts(sid)
     price = flag is None
 
@@ -471,6 +471,7 @@ def read_company(
         flag=flag,
         close=close,
         shares=shares,
+        shares_withheld=withheld,
         # the split list only matters to the cap (a count and a close both on file)
         splits=(
             tuple(listed_from_row(r) for r in pit.split_events(sid))
@@ -535,16 +536,18 @@ def read_reads(
     """
     members = display_members(MEMBER_NAMES, "Peer Table")
     flagged = price_flags(conn, sids, asof, known_at=known_at, clock=clock, workspace=workspace)
+    # the share counts the steward withheld: one read for the table, on a live view only (invariant 1)
+    held = withhold_rows(conn, sids, live=clock == "record")
     reads = per_company(
         conn,
         sids,
         asof,
         known_at,
         clock,
-        lambda pit, sid: read_company(pit, sid, asof, members, flagged.get(sid)),
+        lambda pit, sid: read_company(pit, sid, asof, members, flagged.get(sid), held.get(sid)),
         workspace=workspace,
         piece="peer-table.reads",
-        variant=lambda sid: flagged.get(sid),
+        variant=lambda sid: (flagged.get(sid), held[sid]["id"] if sid in held else None),
     )
     return reads, _spy(conn, asof, known_at, clock, workspace=workspace)
 

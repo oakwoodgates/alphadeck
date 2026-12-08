@@ -8,8 +8,9 @@ versions already skipped), then the one pick (``domain.platform_values.pick_curr
 decision and the pin come from ``repositories.platform_value_repo``; the state is ``derive_state``'s, nowhere
 else's. A candidate is never a value (``DerivedState.meter_value``). A share count the steward withheld on the
 Stale companies tab (``platform_values.stale``) reads ``withheld``: still the picked ``value`` for the writers, but no
-``meter_value``, so the user-facing values block, the queue, the vendor check and the split rescale drop it; readers
-that pick over the point-in-time view themselves (the market caps, Build Studio, the data flags) still use it.
+``meter_value``, so the user-facing values block, the queue, the vendor check and the split rescale drop it. Readers
+that pick over the point-in-time view themselves (the market caps, Build Studio, the data flags) ask the same rule
+(``stale.withhold_rows`` + ``stale.withholds``) on a live view.
 
 Read-only, no lock: a writer (the machine, W2b; the steward, W2c) re-reads the state through ``read_state`` inside
 the company write lock before it writes. ``read_states`` is the same read for a set of companies in a fixed number
@@ -98,8 +99,9 @@ def read_states(
     cands = repo.latest_candidates(conn, ids, fact_type)
     standing = repo.standing_decisions_for_candidates(conn, [c["id"] for c in cands.values()])
     pins = repo.latest_pins(conn, ids, fact_type)
-    # a share count the steward withheld on the Stale companies tab (one more query, share counts only)
-    stale_rows = stale_repo.standing(conn, ids) if fact_type == "shares_outstanding" else {}
+    # a share count the steward withheld on the Stale companies tab (one more query, share counts only): the one
+    # rule every share-count reader shares (``stale.withhold_rows`` + ``stale.withholds``)
+    held = stale.withhold_rows(conn, ids) if fact_type == "shares_outstanding" else {}
     out: dict[UUID, DerivedState] = {}
     for sid in ids:
         cand = cands.get(sid)
@@ -112,8 +114,7 @@ def read_states(
             candidate_decision=decision["action"] if decision is not None else None,
             pinned=pin is not None and pin["action"] == "pin",
         )
-        row = stale.applying(stale_rows.get(sid), picked) if picked is not None else None
-        if row is not None and row["action"] == "withhold":
+        if stale.withholds(held.get(sid), picked):
             st = replace(st, withheld=True)
         out[sid] = st
     return out

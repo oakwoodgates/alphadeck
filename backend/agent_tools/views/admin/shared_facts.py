@@ -437,7 +437,7 @@ def _value_block(v: dict[str, Any], slot: str, lv: Level, *, brief_lists: bool) 
         _put_vendor_check(out, v)
         if v.get("withheld"):
             out["withheld"] = (
-                True  # withheld (Stale companies): no user read shows ``value``; market caps still use it
+                True  # withheld (Stale companies): no live user read shows ``value`` or a market cap from it
             )
     out["awaiting"] = _waiting(v.get("awaiting"), slot, lv)
     out["pending"] = _waiting(v.get("pending"), slot, lv)

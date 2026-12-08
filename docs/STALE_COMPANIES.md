@@ -14,7 +14,7 @@ reason per company covers the share count and the cash and burn. Read this befor
 | Reasons, the proposal, the standing row, the tab's read | `platform_values/stale.py` |
 | The writer (`stale_decide`, `stale_reopen`) | `platform_values/steward.py` |
 | Store | `repositories/stale_company_repo.py`; table `stale_company_decision` (migration 0232) |
-| The withheld count | `platform_values/state.py` (`read_states`), `DerivedState.withheld` in `domain/platform_values.py` |
+| The withheld count | `stale.withhold_rows` and `stale.withholds` (the one rule); `platform_values/state.py` (`read_states`), `DerivedState.withheld` in `domain/platform_values.py` |
 | Routes | `app/routers/admin_stale_companies.py` |
 | Screen | `frontend/src/admin/StaleCompanies.tsx`, words in `staleWords.ts` |
 
@@ -43,7 +43,7 @@ picks them.
 |---|---|
 | Record the reason | Stores the reason only |
 | Keep as final | The count stays shown; the company leaves the share-count queue |
-| Withhold | No `meter_value`: users see no count in the values block (the user read says `withheld`), and the share-count queue, the vendor share check and the split rescale do not use it. The Admin company page and this tab still show it, labeled Withheld. Market-cap figures on the Workbench and dashboards, Build Studio and the card's data flags still use it (Known limits). The writers still see it |
+| Withhold | No `meter_value`: users see no count in the values block (the user read says `withheld`), and the share-count queue, the vendor share check and the split rescale do not use it. On a live view the count is read as none everywhere else a user sees it, and so is any market cap from it (Contracts). The Admin company page and this tab still show it, labeled Withheld. The writers still see it |
 | Point to successor | Names the successor: an exact security-master match on ticker or CIK, else the typed text, unresolved (invariant 11). Nothing is re-pointed |
 | Reopen | The inverse of the company's standing row (WB#1): the row before it, when one still stands, stands again; a reopened decision returns the company to the share-count queue. Shown for every standing row, a recorded reason included |
 
@@ -76,9 +76,27 @@ reopens it.
   it is listed `steward_decision` with the steward's other facts, because a restating version would end it.
 - `read_states` reads the rows in one more query for share counts; its statement count stays fixed
   (`tests/platform_values/test_state_batched.py`).
-- Withhold changes display readers that go through `platform_values/state.py` only. Readers that call `pick_current`
-  over the point-in-time view themselves (the Workbench market cap, the dashboards' caps, Build Studio, the data flags) still read the count. No
-  call input changes: the dilution overhang reads the offering's own share basis (`fact_dilution`).
+- Withhold has one rule, `stale.withholds`: the standing row is a `withhold` and still applies to the picked count.
+  `read_states` asks it, and so does every reader that calls `pick_current` over the point-in-time view itself,
+  after one `stale.withhold_rows` read per request or batch (no query per company):
+  - the Workbench market cap (`workbench/scoring.py`, through `app/routers/workbench.py` and Ticker Lookup): no
+    cap, no share count in its provenance, and a `market-cap:share-count-withheld` entry with the note
+    `words.CAP_SHARES_WITHHELD`. The meter reads "share count withheld";
+  - the dashboards' caps (`dashboards/market_cap.py`: `workbench_shares`, then `cap_cell` with gap `withheld`): the
+    Hot Board, Peer Table, Ticker Lookup, Market Map and Insider Tracker show their blank cap with "share count
+    withheld by the steward"; the Theme Leaderboard counts the name as blank. On the Market Map no filing-cover
+    count stands in;
+  - the filing rows (`dashboards/filings.py`): the withheld count's row stays, its figure replaced by
+    `SHARES_WITHHELD_LINE`;
+  - Build Studio (`app/routers/build_studio.py::_batch_shares`): no share count and no cap. The inbox sub-tier then
+    reads no cap, so a core name is never `1b` (large cap) on a withheld count;
+  - the data flags (`pipeline/data_flags.py`): the market cap's flag reads no count and raises nothing.
+- A history view applies no withhold (invariant 1). Live is the record clock (`serve_view`'s `"record"`, the
+  `clock` every reader already threads); the public clock at a past as-of, Track Record's cap at an arm date,
+  replay, backtest and editions read the count as it was. A cached dashboard piece carries the withhold row's id in
+  its variant.
+- No call input changes: calls and signals do not read `fact_shares_outstanding`; the dilution overhang reads the
+  offering's own share basis (`fact_dilution`).
 
 ## Who can do what
 
@@ -95,9 +113,6 @@ reopens it.
 
 ## Known limits
 
-- Withhold reaches only the readers through `platform_values/state.py`. The Workbench market cap, the dashboards'
-  caps, Build Studio (`app/routers/build_studio.py`) and the card's data flags (`pipeline/data_flags.py`) pick over
-  the point-in-time view themselves and still use the count.
 - The machine can apply an `annual-cover` count beside a same-day `10-q-cover` count with no new filing
   (`annual_cover_replaces`, [PLATFORM_VALUES](PLATFORM_VALUES.md)): that write ends a decision.
 - The research and triage read still says "awaiting the steward" for a decided company with no count: its

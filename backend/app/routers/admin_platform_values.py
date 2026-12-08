@@ -347,8 +347,8 @@ class PlatformValueOut(BaseModel):
     when and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.
     ``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =
     no reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale
-    companies tab; ``value`` is the count withheld: users see no count in the values block, while market-cap figures
-    on the Workbench and dashboards, Build Studio and the card's data flags still use it.
+    companies tab; ``value`` is the count withheld: on a live view users see no count and no market cap from it (the
+    values block, the Workbench, the dashboards, Build Studio), and the card's data flags raise no market-cap flag.
     """
 
     fact_type: str

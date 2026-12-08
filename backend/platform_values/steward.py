@@ -1077,8 +1077,8 @@ def stale_decide(
 ) -> StaleOutcome:
     """Record a STALE COMPANY row for the share count picked now (``platform_values.stale``): ``reason`` (a reason
     only), or a decision: ``keep`` (the count stays shown; the company leaves the queue), ``withhold`` (no ``meter_value``:
-    the values block, the queue, the vendor check and the split rescale drop it; Admin still shows it; the market caps,
-    Build Studio and the data flags still use it) or ``successor`` (names the successor: an exact master match, else plain text; nothing is re-pointed).
+    the values block, the queue, the vendor check and the split rescale drop it; Admin still shows it; on a live view
+    the market caps, Build Studio and the data flags read it as no count) or ``successor`` (names the successor: an exact master match, else plain text; nothing is re-pointed).
     A decision needs a permanent reason and a note. Recording the reason and note that already stand appends nothing
     (idempotent). When the reason matches the machine's proposal, its evidence is
     stored with the row. A decision closes, as ``kept`` with its note, each open audit finding on this count that

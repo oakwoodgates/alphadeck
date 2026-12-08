@@ -1,4 +1,4 @@
-import { NO_SHARED_SHARES } from "../../components/valueWords";
+import { NO_SHARED_SHARES, SHARES_WITHHELD } from "../../components/valueWords";
 import { fmtDate } from "../../util/format";
 import type {
   InsiderTrackerCapOut,
@@ -328,6 +328,7 @@ export const CAP_GAP_WORDS: Record<string, string> = {
   flagged: "withheld, a data flag reaches its price",
   no_price: "awaiting price",
   no_shares: NO_SHARED_SHARES,
+  withheld: SHARES_WITHHELD,
   ads_unread: "ADS ratio not read",
   basis_unsettled: "share basis not settled",
   no_cap: "share count or close not positive",

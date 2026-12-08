@@ -13,9 +13,10 @@ wire models live here, not in ``app/schemas_api.py`` (rule 8)."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import fields
 from datetime import date, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 import psycopg
@@ -57,17 +58,16 @@ from dashboards.hot_board import (
     earliest_arm_night,
     read_candidates,
 )
-from dashboards.market_cap import CompanyReads, Gap, cap_cell
+from dashboards.market_cap import CompanyReads, Gap, cap_cell, workbench_shares
 from dashboards.series import session_calendar
-from domain import ads
 from domain.enums import Grade, Kind, State, Verdict
 from domain.links import HttpUrlOut
 from domain.market_cap import CapTier
 from domain.market_time import countdown_origin, market_clock, serve_view
-from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
 from domain.splits import listed_from_row
 from domain.text_types import AsofDate
+from platform_values.stale import withhold_rows
 from repositories import calls_repo
 from securities import master
 from signals.base import PointInTimeData
@@ -363,10 +363,13 @@ def read_tape(
     flag: str | None,
     since_from: date | None,
     iwm: DisplaySignal | None,
+    withhold: Mapping[str, Any] | None = None,
 ) -> CompanyTape:
     """One company's tape from the point-in-time view: the eight display members, its approximate cap (the Peer
     Table's inputs and rule) and its closes from its earliest arm night on. A company whose data flags reach its
-    price readings has its price readings left unread (``flag`` names why); the insider member stays.
+    price readings has its price readings left unread (``flag`` names why); the insider member stays. ``withhold``
+    = the company's standing withhold row (``platform_values.stale.withhold_rows``; None on a history view): a
+    share count the steward withheld blanks the cap (``withheld``).
     """
     if flag is not None:
         insider = members[insider_flow.MEMBER_NAME](pit, sid, asof)
@@ -375,15 +378,13 @@ def read_tape(
         )
     rows = [b for b in pit.price_history(sid) if b.get("close") is not None]
     close = (rows[-1]["d"], float(rows[-1]["close"])) if rows else None
-    shares_facts = pit.shares_outstanding_facts(sid)
-    shares = None
-    if shares_facts:
-        best = pick_current(shares_facts)  # THE one pick (domain.platform_values)
-        shares = {k: best.get(k) for k in ads.SHARE_KEYS}
+    # THE one pick (``pick_current``) and the one withhold rule, in ``workbench_shares``
+    shares, withheld = workbench_shares(pit.shares_outstanding_facts(sid), withhold)
     cap = cap_cell(
         CompanyReads(
             close=close,
             shares=shares,
+            shares_withheld=withheld,
             # the split list only matters to the cap (a count and a close both on file)
             splits=(
                 tuple(listed_from_row(r) for r in pit.split_events(sid))
@@ -443,6 +444,8 @@ def read_board(
     )
 
     flags = price_flags(conn, sids, asof, known_at=known_at, clock=clock, workspace=workspace)
+    # the share counts the steward withheld: one read for the board, on a live view only (invariant 1)
+    held = withhold_rows(conn, sids, live=clock == "record")
     members = display_members(MEMBERS, "Hot Board")
     tapes = per_company(
         conn,
@@ -451,11 +454,16 @@ def read_board(
         known_at,
         clock,
         lambda p, sid: read_tape(
-            p, sid, asof, members, flags.get(sid), since_from.get(sid), iwm_trailing
+            p, sid, asof, members, flags.get(sid), since_from.get(sid), iwm_trailing, held.get(sid)
         ),
         workspace=workspace,
         piece="hot-board.tape",
-        variant=lambda sid: (flags.get(sid), since_from.get(sid), iwm_trailing),
+        variant=lambda sid: (
+            flags.get(sid),
+            since_from.get(sid),
+            iwm_trailing,
+            held[sid]["id"] if sid in held else None,
+        ),
     )
     calendar, source = session_calendar(
         (d for d, _ in iwm_bars),

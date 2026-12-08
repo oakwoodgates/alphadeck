@@ -31,6 +31,7 @@ from domain.market_cap import CapTier, cap_tier
 from domain.market_time import EDGAR_OPEN, edgar_night, market_tz
 from domain.platform_values import pick_current
 from domain.splits import ListedSplit
+from platform_values.stale import withholds
 from signals.display.base import DisplayMetric, DisplaySignal
 
 # Why a cell is blank. A stated cell has no gap.
@@ -39,6 +40,9 @@ Gap = Literal[
     "no_price",  # no price bars at the as-of
     "no_reading",  # the display member gave no value (too few bars, no volume); ``note`` says why
     "no_shares",  # a price but no shares fact
+    # the steward withheld the company's share count on the Stale companies tab (``platform_values.stale``): the
+    # count is treated as none, and no cover count stands in. Live views only
+    "withheld",
     "ads_unread",  # an ADR whose ordinary-shares-per-ADS ratio could not be read: the cap is withheld
     # a split falls between the count's date and its filing, and which share basis the count is stated on is not
     # settled (0229, ``domain.ads.count_scale``): the cap is withheld, the reason in ``note``. Any company, ADR or not
@@ -63,6 +67,8 @@ class CompanyReads:
     """
 
     flag: str | None = None
+    # the steward withheld the share count (``workbench_shares``): ``shares`` is then None and the cap blank
+    shares_withheld: bool = False
     close: tuple[date, float] | None = None  # the latest bar: (date, close)
     shares: Mapping[str, Any] | None = (
         None  # the latest shares fact: shares, valid_from, ads_ratio(_status)
@@ -125,7 +131,8 @@ def metric_of(sig: DisplaySignal | None, key: str) -> DisplayMetric | None:
 def cap_cell(reads: CompanyReads) -> CapCell:
     """The approximate market cap, by ``workbench/scoring._market_cap``'s rule (copied; see the module note).
 
-    A flagged price history withholds it. No price bars: ``no_price`` ("awaiting price"). A price but no shares
+    A flagged price history withholds it. A share count the steward withheld (``shares_withheld``) blanks it:
+    ``withheld``, the close kept, no count. No price bars: ``no_price`` ("awaiting price"). A price but no shares
     fact: ``no_shares`` ("awaiting shares"). The ADS ratio by ``domain.ads.ads_divisor`` (W4, the one rule every cap
     path shares): ``unread``, a corrupt ``known``, a ratio change after the count the split list does not carry, or
     a close before an ADR termination withholds the cap (``ads_unread``, the reason in ``note``); ``known`` divides
@@ -136,6 +143,13 @@ def cap_cell(reads: CompanyReads) -> CapCell:
     """
     if reads.flag is not None:
         return CapCell(gap="flagged", note=reads.flag)
+    if reads.shares_withheld:
+        px = reads.close
+        return CapCell(
+            gap="withheld",
+            close=px[1] if px is not None else None,
+            close_date=px[0] if px is not None else None,
+        )
     sh, px = reads.shares, reads.close
     if px is None:
         return CapCell(gap="no_price", shares=float_of(sh["shares"]) if sh else None)
@@ -247,13 +261,31 @@ class SharesPick(NamedTuple):
     refused: str | None = None
 
 
+def workbench_shares(
+    facts: Sequence[Mapping[str, Any]], withhold: Mapping[str, Any] | None = None
+) -> tuple[dict[str, Any] | None, bool]:
+    """``(the cap's share count, withheld)`` from a company's Workbench share facts (the point-in-time view's rows):
+    THE one pick (``pick_current``) cut to ``ads.SHARE_KEYS``, or None with no fact. ``withhold`` = the company's
+    standing withhold row (``platform_values.stale.withhold_rows``, read once per request on a live view; None on a
+    history view): when it still applies to the picked count (``stale.withholds``) the count is treated as none and
+    ``withheld`` is True."""
+    if not facts:
+        return None, False
+    best = pick_current(facts)  # THE one pick (domain.platform_values, D1 a)
+    if withholds(withhold, best):
+        return None, True
+    return {k: best.get(k) for k in ads.SHARE_KEYS}, False
+
+
 def pick_shares(
     workbench_facts: Sequence[Mapping[str, Any]],
     fundamentals_rows: Iterable[Mapping[str, Any]],
     asof: date,
 ) -> SharesPick:
     """The share count the cap rests on and where it came from: the latest Workbench fact (ratified; the Hot
-    Board's pick), else the filing cover's (``cover_shares``, judged against ``asof``), else none.
+    Board's pick), else the filing cover's (``cover_shares``, judged against ``asof``), else none. A caller on a
+    live view asks ``workbench_shares`` first: a count the steward withheld gives no cap, and no cover count
+    stands in for it (the Market Map).
     """
     if workbench_facts:
         best = pick_current(workbench_facts)  # THE one pick (domain.platform_values, D1 a)

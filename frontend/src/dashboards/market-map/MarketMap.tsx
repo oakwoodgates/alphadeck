@@ -9,7 +9,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 
-import { NO_SHARED_SHARES } from "../../components/valueWords";
+import { NO_SHARED_SHARES, SHARES_WITHHELD } from "../../components/valueWords";
 import { businessTypeLabel, supersectorLabel } from "../../util/format";
 import { FlaggedNote } from "../FlaggedNote";
 import { PlaybookFilter, usePlaybookFilter } from "../PlaybookFilter";
@@ -83,6 +83,7 @@ const plural = (n: number, one: string, many: string) =>
 const GAP_WORDS: Record<string, string> = {
   no_price: "awaiting price",
   no_shares: NO_SHARED_SHARES,
+  withheld: SHARES_WITHHELD,
   ads_unread: "the ADS ratio is not read",
   basis_unsettled: "a split falls between this count's date and its filing; which basis the count is on has not been settled",
   no_cap: "the share count or the close is not positive",

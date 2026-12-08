@@ -239,8 +239,8 @@ def decide_stale_company(
     """RECORD a reason (``reason``) or DECIDE on the share count picked now: ``keep`` (it stays shown and leaves the
     share-count queue), ``withhold`` (the user-facing values block shows no count; the share-count queue,
     the vendor share check and the split rescale do not use it; the Admin company page and this tab still show it,
-    labeled Withheld; market-cap figures on the Workbench and dashboards, Build Studio and the card's data flags still
-    use it) or ``successor`` (names the successor: an exact
+    labeled Withheld; on a live view the Workbench, the dashboards and Build Studio show no count and no market cap
+    from it, and the card's data flags raise no market-cap flag) or ``successor`` (names the successor: an exact
     security-master match, else plain text; nothing is re-pointed). A decision needs a permanent reason and a note,
     and closes as kept each open audit finding on this count that names only ``stale-18m``. Answers the whole tab.
     **404** no such company; **409** the count is current, or a decision already stands (reopen it first); **422**

@@ -3712,8 +3712,8 @@ export interface paths {
          * @description RECORD a reason (``reason``) or DECIDE on the share count picked now: ``keep`` (it stays shown and leaves the
          *     share-count queue), ``withhold`` (the user-facing values block shows no count; the share-count queue,
          *     the vendor share check and the split rescale do not use it; the Admin company page and this tab still show it,
-         *     labeled Withheld; market-cap figures on the Workbench and dashboards, Build Studio and the card's data flags still
-         *     use it) or ``successor`` (names the successor: an exact
+         *     labeled Withheld; on a live view the Workbench, the dashboards and Build Studio show no count and no market cap
+         *     from it, and the card's data flags raise no market-cap flag) or ``successor`` (names the successor: an exact
          *     security-master match, else plain text; nothing is re-pointed). A decision needs a permanent reason and a note,
          *     and closes as kept each open audit finding on this count that names only ``stale-18m``. Answers the whole tab.
          *     **404** no such company; **409** the count is current, or a decision already stands (reopen it first); **422**
@@ -16512,7 +16512,7 @@ export interface components {
             value: number | null;
             tier: components["schemas"]["CapTier"] | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
             /** Close */
@@ -19932,7 +19932,7 @@ export interface components {
              * Gap
              * @enum {string}
              */
-            gap: "flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ";
+            gap: "flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ";
             /** N */
             n: number;
         };
@@ -19948,7 +19948,7 @@ export interface components {
             value: number | null;
             tier: components["schemas"]["CapTier"] | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
             /** Close */
@@ -20016,7 +20016,7 @@ export interface components {
             /** Value */
             value: number | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
         };
@@ -20161,7 +20161,7 @@ export interface components {
             /** Buyers */
             buyers: number | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
         };
@@ -20196,7 +20196,7 @@ export interface components {
             /** Segment */
             segment: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
         };
         /**
          * PeerRevenueOut
@@ -20208,7 +20208,7 @@ export interface components {
             /** Period End */
             period_end: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
         };
         /**
          * PeerRunwayOut
@@ -20231,7 +20231,7 @@ export interface components {
             /** As Of */
             as_of: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Ytd Quarterly Burn Usd */
             ytd_quarterly_burn_usd: number | null;
             /** Ytd Months */
@@ -20314,7 +20314,7 @@ export interface components {
             /** Last Close */
             last_close: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
         };
@@ -20429,7 +20429,7 @@ export interface components {
             /** Prior Period End */
             prior_period_end: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
         };
         /**
          * PlacementStatus
@@ -21314,8 +21314,8 @@ export interface components {
          *     when and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.
          *     ``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =
          *     no reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale
-         *     companies tab; ``value`` is the count withheld: users see no count in the values block, while market-cap figures
-         *     on the Workbench and dashboards, Build Studio and the card's data flags still use it.
+         *     companies tab; ``value`` is the count withheld: on a live view users see no count and no market cap from it (the
+         *     values block, the Workbench, the dashboards, Build Studio), and the card's data flags raise no market-cap flag.
          */
         PlatformValueOut: {
             /** Fact Type */
@@ -25645,7 +25645,7 @@ export interface components {
             value: number | null;
             tier: components["schemas"]["CapTier"] | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
             /** Close */

@@ -12,11 +12,11 @@ grouping, filters and sorts are the page's own. Its wire models live here, not i
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import date, datetime
 from enum import IntEnum
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 from uuid import UUID
 
 import psycopg
@@ -46,17 +46,16 @@ from dashboards.insider_tracker import (
     purchase_security_ids,
     window_start,
 )
-from dashboards.market_cap import CapCell, CompanyReads, cap_cell
+from dashboards.market_cap import CapCell, CompanyReads, cap_cell, workbench_shares
 from dashboards.nights import CardNights, Night, Scope
 from dashboards.series import BENCHMARK, SinceStatus
-from domain import ads
 from domain.call import CallCard
 from domain.links import HttpUrlOut
 from domain.market_time import serve_view
-from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
 from domain.splits import listed_from_row
 from domain.text_types import AsofDate
+from platform_values.stale import withhold_rows
 from signals.base import PointInTimeData
 from signals.horizons import display_bounds
 
@@ -276,24 +275,29 @@ class Tape(NamedTuple):
     cap: CapCell
 
 
-def read_tape(pit: PointInTimeData, sid: UUID, flag: str | None) -> Tape:
+def read_tape(
+    pit: PointInTimeData,
+    sid: UUID,
+    flag: str | None,
+    withhold: Mapping[str, Any] | None = None,
+) -> Tape:
     """One company's closes (the view's price scale, positive or not: the compute drops a non-bar) and its approximate
     cap by the Peer Table's inputs and rule (the latest close, the latest shares fact, the splits between them). A
-    company whose data flags reach its price readings reads no bar: the cap names the flag."""
+    company whose data flags reach its price readings reads no bar: the cap names the flag. ``withhold`` = the
+    company's standing withhold row (``platform_values.stale.withhold_rows``; None on a history view): a share count
+    the steward withheld blanks the cap (``withheld``)."""
     if flag is not None:
         return Tape({}, cap_cell(CompanyReads(flag=flag)))
     rows = [b for b in pit.price_history(sid) if b.get("close") is not None]
     closes = {b["d"]: float(b["close"]) for b in rows}
     close = (rows[-1]["d"], float(rows[-1]["close"])) if rows else None
-    shares_facts = pit.shares_outstanding_facts(sid)
-    shares = None
-    if shares_facts:
-        best = pick_current(shares_facts)  # THE one pick (domain.platform_values)
-        shares = {k: best.get(k) for k in ads.SHARE_KEYS}
+    # THE one pick (``pick_current``) and the one withhold rule, in ``workbench_shares``
+    shares, withheld = workbench_shares(pit.shares_outstanding_facts(sid), withhold)
     cap = cap_cell(
         CompanyReads(
             close=close,
             shares=shares,
+            shares_withheld=withheld,
             # the split list only matters to the cap (a count and a close both on file)
             splits=(
                 tuple(listed_from_row(r) for r in pit.split_events(sid))
@@ -365,16 +369,18 @@ def read_tracker(
     )
     buying = purchase_security_ids(filings, asof, window_days)
     flagged = price_flags(conn, buying, asof, known_at=known_at, clock=clock, workspace=workspace)
+    # the share counts the steward withheld: one read for the page, on a live view only (invariant 1)
+    held = withhold_rows(conn, buying, live=clock == "record")
     tapes = per_company(
         conn,
         buying,
         asof,
         known_at,
         clock,
-        lambda pit, sid: read_tape(pit, sid, flagged.get(sid)),
+        lambda pit, sid: read_tape(pit, sid, flagged.get(sid), held.get(sid)),
         workspace=workspace,
         piece="insider-tracker.tape",
-        variant=lambda sid: flagged.get(sid),
+        variant=lambda sid: (flagged.get(sid), held[sid]["id"] if sid in held else None),
     )
     return insider_tracker(
         TrackerInputs(

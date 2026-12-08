@@ -7823,7 +7823,7 @@
           "admin"
         ],
         "summary": "Decide Stale Company",
-        "description": "RECORD a reason (``reason``) or DECIDE on the share count picked now: ``keep`` (it stays shown and leaves the\nshare-count queue), ``withhold`` (the user-facing values block shows no count; the share-count queue,\nthe vendor share check and the split rescale do not use it; the Admin company page and this tab still show it,\nlabeled Withheld; market-cap figures on the Workbench and dashboards, Build Studio and the card's data flags still\nuse it) or ``successor`` (names the successor: an exact\nsecurity-master match, else plain text; nothing is re-pointed). A decision needs a permanent reason and a note,\nand closes as kept each open audit finding on this count that names only ``stale-18m``. Answers the whole tab.\n**404** no such company; **409** the count is current, or a decision already stands (reopen it first); **422**\nthe request does not fit the action (see the sentence).",
+        "description": "RECORD a reason (``reason``) or DECIDE on the share count picked now: ``keep`` (it stays shown and leaves the\nshare-count queue), ``withhold`` (the user-facing values block shows no count; the share-count queue,\nthe vendor share check and the split rescale do not use it; the Admin company page and this tab still show it,\nlabeled Withheld; on a live view the Workbench, the dashboards and Build Studio show no count and no market cap\nfrom it, and the card's data flags raise no market-cap flag) or ``successor`` (names the successor: an exact\nsecurity-master match, else plain text; nothing is re-pointed). A decision needs a permanent reason and a note,\nand closes as kept each open audit finding on this count that names only ``stale-18m``. Answers the whole tab.\n**404** no such company; **409** the count is current, or a decision already stands (reopen it first); **422**\nthe request does not fit the action (see the sentence).",
         "operationId": "decide_stale_company_admin_stale_companies__security_id__decide_post",
         "parameters": [
           {
@@ -37131,6 +37131,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -45704,6 +45705,7 @@
               "no_price",
               "no_reading",
               "no_shares",
+              "withheld",
               "ads_unread",
               "basis_unsettled",
               "no_cap",
@@ -45763,6 +45765,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -45987,6 +45990,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -46399,6 +46403,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -46520,6 +46525,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -46584,6 +46590,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -46674,6 +46681,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -46965,6 +46973,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -47313,6 +47322,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -49539,7 +49549,7 @@
           "state"
         ],
         "title": "PlatformValueOut",
-        "description": "One value of a company. ``state``: ``no_value`` (``reason`` says why) / ``from_filing`` / ``awaiting_steward``\n/ ``verified``; ``ratifier`` ``machine`` / ``carried`` / ``steward``; ``value`` the value the meters show;\n``awaiting`` the flag waiting when there is no value; ``pending`` a newer flag beside a shown value; ``pinned``\nthe steward reviews every future filing value by hand; ``pin`` the newest pin event (who pinned or unpinned,\nwhen and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.\n``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =\nno reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale\ncompanies tab; ``value`` is the count withheld: users see no count in the values block, while market-cap figures\non the Workbench and dashboards, Build Studio and the card's data flags still use it."
+        "description": "One value of a company. ``state``: ``no_value`` (``reason`` says why) / ``from_filing`` / ``awaiting_steward``\n/ ``verified``; ``ratifier`` ``machine`` / ``carried`` / ``steward``; ``value`` the value the meters show;\n``awaiting`` the flag waiting when there is no value; ``pending`` a newer flag beside a shown value; ``pinned``\nthe steward reviews every future filing value by hand; ``pin`` the newest pin event (who pinned or unpinned,\nwhen and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.\n``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =\nno reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale\ncompanies tab; ``value`` is the count withheld: on a live view users see no count and no market cap from it (the\nvalues block, the Workbench, the dashboards, Build Studio), and the card's data flags raise no market-cap flag."
       },
       "PlatformVersionOut": {
         "properties": {
@@ -60202,6 +60212,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",

@@ -3328,8 +3328,8 @@ export function useUndoInsiderHistoryFlag() {
 // The Stale companies tab (docs/STALE_COMPANIES.md): why a company's share count is old or missing,
 // the machine's proposed reason (a Form 15 or Form 25 on file; it changes nothing) and the steward's keep / withhold /
 // successor, each with Reopen. Every write answers the whole tab, which replaces this read; the share-count queue,
-// the company page and the users' reads re-read (a withheld count leaves the user-facing values block; the
-// market caps, Build Studio and the data flags still use it: docs/STALE_COMPANIES.md).
+// the company page and the users' reads re-read (a withheld count and any market cap from it leave every live user
+// view: docs/STALE_COMPANIES.md).
 export type StaleCompaniesOut = components["schemas"]["StaleCompaniesOut"];
 export type StaleCompanyOut = components["schemas"]["StaleCompanyOut"];
 export type StaleRowOut = components["schemas"]["StaleRowOut"];

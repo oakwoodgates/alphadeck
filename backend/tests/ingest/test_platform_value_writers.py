@@ -85,6 +85,10 @@ _DIRECT_WRITERS: dict[str, str] = {
     # NOT V2-AWARE (found by this guard; outside W2's plan): deletes byte-identical duplicate versions in every
     # ``_FACT_IDENTITY`` table, every tenant. Listed so a NEW writer still fails; its V2 rules are a follow-up.
     "pipeline/dedup_identical_versions.py": "the duplicate-version dedup (generic; follow-up)",
+    # NOT A WRITER of either table: its computed ``INSERT INTO {TABLE}`` writes ``stale_company_decision``, and it
+    # only READS ``fact_shares_outstanding`` (``standing``'s ``last_count_write``). Listed because the guard's
+    # pattern cannot tell a computed target from one of the two tables
+    "repositories/stale_company_repo.py": "reads share counts only; writes stale_company_decision (0232)",
 }
 
 # --- (3) the V1 word ----------------------------------------------------------------------------------------------

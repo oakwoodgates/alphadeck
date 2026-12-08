@@ -13,9 +13,10 @@ wire models live here, not in ``app/schemas_api.py`` (rule 8)."""
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import fields
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 import psycopg
@@ -35,7 +36,7 @@ from dashboards.baskets import (
 )
 from dashboards.breadth import read_breadths, warm_member_closes
 from dashboards.cache import cached
-from dashboards.market_cap import CompanyReads, cap_cell, metric_of
+from dashboards.market_cap import CompanyReads, cap_cell, metric_of, workbench_shares
 from dashboards.theme_leaderboard import (
     BENCHMARK,
     MEMBERS,
@@ -55,15 +56,14 @@ from dashboards.theme_leaderboard import (
     names_of,
     recorded_of,
 )
-from domain import ads
 from domain.call import CallCard
 from domain.enums import State, TermTier
 from domain.market_time import serve_view
-from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
 from domain.splits import listed_from_row
 from domain.text_types import AsofDate
 from domain.thesis import TermSetEntry
+from platform_values.stale import withhold_rows
 from signals.base import PointInTimeData
 from signals.display import insider_flow, trailing_returns
 from signals.display.base import DisplayMember
@@ -307,10 +307,13 @@ def read_tape(
     asof: date,
     members: dict[str, DisplayMember],
     flag: str | None,
+    withhold: Mapping[str, Any] | None = None,
 ) -> CompanyTape:
     """One company's tape from the point-in-time view: the four display members and its approximate cap (the Peer
     Table's inputs and rule). A company whose data flags reach its price readings has its price members left
-    unread (``flag`` names why); the insider member stays."""
+    unread (``flag`` names why); the insider member stays. ``withhold`` = the company's standing withhold row
+    (``platform_values.stale.withhold_rows``; None on a history view): a share count the steward withheld blanks
+    the cap (``withheld``)."""
     if flag is not None:
         insider = members[insider_flow.MEMBER_NAME](pit, sid, asof)
         return company_tape(
@@ -320,15 +323,13 @@ def read_tape(
     # ``pit`` already holds this company's price bars: seed the breadth closes piece from them
     warm_member_closes(pit, sid)
     close = (rows[-1]["d"], float(rows[-1]["close"])) if rows else None
-    shares_facts = pit.shares_outstanding_facts(sid)
-    shares = None
-    if shares_facts:
-        best = pick_current(shares_facts)  # THE one pick (domain.platform_values)
-        shares = {k: best.get(k) for k in ads.SHARE_KEYS}
+    # THE one pick (``pick_current``) and the one withhold rule, in ``workbench_shares``
+    shares, withheld = workbench_shares(pit.shares_outstanding_facts(sid), withhold)
     cap = cap_cell(
         CompanyReads(
             close=close,
             shares=shares,
+            shares_withheld=withheld,
             # the split list only matters to the cap (a count and a close both on file)
             splits=(
                 tuple(listed_from_row(r) for r in pit.split_events(sid))
@@ -375,6 +376,8 @@ def read_board(
     sids = sorted({m.security_id for m in rows.rows if m.security_id is not None}, key=str)
 
     flags = price_flags(conn, sids, asof, known_at=known_at, clock=clock, workspace=workspace)
+    # the share counts the steward withheld: one read for the board, on a live view only (invariant 1)
+    held = withhold_rows(conn, sids, live=clock == "record")
     members = display_members(MEMBERS, "Theme Leaderboard")
     tapes = per_company(
         conn,
@@ -382,10 +385,10 @@ def read_board(
         asof,
         known_at,
         clock,
-        lambda pit, sid: read_tape(pit, sid, asof, members, flags.get(sid)),
+        lambda pit, sid: read_tape(pit, sid, asof, members, flags.get(sid), held.get(sid)),
         workspace=workspace,
         piece="theme-leaderboard.tape",
-        variant=lambda sid: flags.get(sid),
+        variant=lambda sid: (flags.get(sid), held[sid]["id"] if sid in held else None),
     )
     iwm = read_iwm(_view(conn, asof, known_at, clock, workspace=workspace), asof)
     recorded = read_recorded(conn, [t.id for t in counted.cards], asof)

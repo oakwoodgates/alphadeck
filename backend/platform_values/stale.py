@@ -18,7 +18,9 @@ A share count past the age limit (``ExtractorConfig.shares_max_age_days``) waits
   it stays ended if that count is later undone or set aside: the stored version still dates the end.
 - **The decisions** (``DECIDING_ACTIONS``): ``keep`` (the count stays shown; the company leaves the queue),
   ``withhold`` (no ``meter_value``: the user-facing values block, the queue, the vendor check and the split rescale
-  drop it; Admin still shows it, labeled; the market caps, Build Studio and the data flags still use it: ``DerivedState.withheld``, set by ``platform_values.state``) and
+  drop it; Admin still shows it, labeled: ``DerivedState.withheld``, set by ``platform_values.state``; the readers
+  that pick over the point-in-time view themselves, the market caps, Build Studio and the data flags, read it as no
+  count on a live view through ``withhold_rows`` and ``withholds``) and
   ``successor`` (a marker naming the successor; nothing is re-pointed). ``reopen`` is the inverse of any row.
 
 Pure rules plus ``stale_companies``, the Stale companies tab's read (through ``platform_values.state``, the one
@@ -29,7 +31,7 @@ call path imports this module.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -94,6 +96,34 @@ def applying(
     """The standing row (``stale_company_repo.standing``) when it applies to ``picked`` (the share count picked
     now), else None."""
     return standing if standing is not None and applies(standing, picked) else None
+
+
+def withholds(row: Mapping[str, Any] | None, picked: Mapping[str, Any] | None) -> bool:
+    """Does the standing row ``row`` withhold ``picked`` (the share count picked now)? Only a ``withhold`` row that
+    still applies to it (``applies``); never with no count picked. THE one rule: ``read_states`` and every reader
+    that picks over the point-in-time view itself ask it (``withhold_rows``)."""
+    return (
+        row is not None
+        and picked is not None
+        and row["action"] == "withhold"
+        and applying(row, picked) is not None
+    )
+
+
+def withhold_rows(
+    conn: psycopg.Connection, security_ids: Iterable[UUID], *, live: bool = True
+) -> dict[UUID, Mapping[str, Any]]:
+    """``{security_id: its standing row}`` for the companies whose standing row
+    (``stale_company_repo.standing``) is a ``withhold``; the caller asks ``withholds(row, picked)`` with the count
+    it picked. ONE query whatever the number of ids, made once per request or batch, never per company.
+
+    ``live=False`` (a history view: the public clock at a past as-of, a replay, a backtest) reads nothing and
+    returns ``{}``: a decision made today never rewrites what a past view showed (invariant 1). No ids: no query.
+    """
+    ids = list(dict.fromkeys(security_ids))
+    if not live or not ids:
+        return {}
+    return {sid: r for sid, r in repo.standing(conn, ids).items() if r["action"] == "withhold"}
 
 
 def is_decided(row: Mapping[str, Any] | None) -> bool:
@@ -244,4 +274,6 @@ __all__ = [
     "propose",
     "stale_companies",
     "stale_only_key",
+    "withhold_rows",
+    "withholds",
 ]

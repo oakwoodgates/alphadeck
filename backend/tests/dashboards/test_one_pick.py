@@ -40,6 +40,11 @@ _NO_PICK: dict[str, str] = {
     "dashboards/filings.py": "lists EVERY per-filing row (the Filing Stream, the ledger): no single value shown",
     "app/routers/dashboards/track_record.py": "hands the rows to dashboards/market_cap.py::shares_at_event",
     "app/routers/dashboards/market_map.py": "hands the rows to dashboards/market_cap.py::pick_shares",
+    # the share-count pick and the steward's withhold, in one place (``platform_values.stale``)
+    "app/routers/dashboards/hot_board.py": "hands the rows to dashboards/market_cap.py::workbench_shares",
+    "app/routers/dashboards/insider_tracker.py": "hands the rows to dashboards/market_cap.py::workbench_shares",
+    "app/routers/dashboards/theme_leaderboard.py": "hands the rows to dashboards/market_cap.py::workbench_shares",
+    "app/routers/dashboards/ticker_lookup.py": "hands the rows to dashboards/market_cap.py::workbench_shares",
 }
 _DELEGATES = ("dashboards/market_cap.py",)
 # a ``valid_from``-keyed max / min / sorted in a reader that is NOT over share or cash rows: (file, function)

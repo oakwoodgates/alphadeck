@@ -128,6 +128,10 @@ CARRIED_LINE = "Verified (carried over from V1)"
 # missing, never an instruction to ratify a shared value (a user flags one in the Workbench; the steward sets it)
 CAP_NO_PRICE = "No price bars for this name yet; the market cap needs shares × price. The share count is on file."
 CAP_NO_SHARES = "Price on file; no shared share count yet (see Shared values)."
+# the steward withheld the company's share count on the Stale companies tab (``platform_values.stale``)
+CAP_SHARES_WITHHELD = (
+    "No market cap: the company's last share count is too old to use, so the steward withheld it."
+)
 # the runway of a company it means nothing for (V2 C1, ``securities.business_type.runway_applies``): the scored
 # read's runway note, the Peer Table's runway hover and the user read's marker; plain and quiet, never a warning
 RUNWAY_NOT_APPLICABLE = (
@@ -166,6 +170,7 @@ __all__ = [
     "CAP_ADS_UNREAD",
     "CAP_NO_PRICE",
     "CAP_NO_SHARES",
+    "CAP_SHARES_WITHHELD",
     "CARRIED_LINE",
     "FROM_FILING_LINE",
     "NO_VALUE",

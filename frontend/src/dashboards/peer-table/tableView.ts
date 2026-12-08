@@ -1,5 +1,5 @@
 import { cashSymbol, storedCurrency } from "../../components/currency";
-import { NO_SHARED_SHARES, NO_SHARED_CASH, FLAG_IT_WORDS } from "../../components/valueWords";
+import { NO_SHARED_SHARES, NO_SHARED_CASH, FLAG_IT_WORDS, SHARES_WITHHELD } from "../../components/valueWords";
 import { businessTypeLabel, supersectorLabel } from "../../util/format";
 import { formatMarketCap } from "../../workbench/format";
 import type {
@@ -150,6 +150,7 @@ export const GAP_WORDS: Record<Gap, string> = {
   no_price: "no price history is stored for this company at the as-of",
   no_reading: "the reading needs more history than is stored",
   no_shares: `${NO_SHARED_SHARES} (it comes from a filing or the steward; ${FLAG_IT_WORDS})`,
+  withheld: `${SHARES_WITHHELD}: the company's last share count is too old to use`,
   ads_unread: "ADS ratio unread: the cap is withheld rather than guessed at one ordinary share per ADS",
   basis_unsettled: `A split falls between this count's date and its filing; which basis the count is on has not been settled: the cap is withheld rather than guessed on either basis`,
   no_cap: "the share count or the close is not positive",
@@ -170,6 +171,7 @@ export const GAP_SHORT: Record<Gap, string> = {
   no_price: "awaiting price",
   no_reading: "short history",
   no_shares: NO_SHARED_SHARES,
+  withheld: SHARES_WITHHELD,
   ads_unread: "ADS ratio unread",
   basis_unsettled: "share basis unsettled",
   no_cap: "not positive",

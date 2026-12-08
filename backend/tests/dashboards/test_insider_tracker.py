@@ -1359,9 +1359,11 @@ def test_db_a_flagged_name_keeps_its_row_and_its_bars_are_never_read(db, monkeyp
     flags_seen: list = []
     real = router_mod.read_tape
 
-    def spy(pit, sid, flag):
+    def spy(
+        pit, sid, flag, withhold=None
+    ):  # ``withhold``: the steward's withheld count (none here)
         flags_seen.append((sid, flag))
-        return real(pit, sid, flag)
+        return real(pit, sid, flag, withhold)
 
     monkeypatch.setattr(router_mod, "price_flags", lambda *a, **k: {w.sb: MIXED})
     monkeypatch.setattr(router_mod, "read_tape", spy)
