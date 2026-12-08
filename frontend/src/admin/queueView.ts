@@ -9,7 +9,7 @@ import type {
   PlatformQueueSort,
 } from "../api/hooks";
 
-// Where each card on Admin /admin/facts-flags keeps its view: in the URL (nav.ts names the scheme), so Back, a
+// Where each card on Admin /admin/facts-flags and /admin/cash-burn (cb) keeps its view: in the URL (nav.ts names the scheme), so Back, a
 // reload and a shared link restore the exact view. One prefix per card so cards never collide:
 //   sc  Share count   uf  User flags   af  Audit findings   cb  Cash and burn   pen  the Discovered pen
 //   fc  Fact coverage

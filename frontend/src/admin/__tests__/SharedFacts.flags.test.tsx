@@ -218,7 +218,7 @@ describe("the queue cards: User flags card", () => {
 });
 
 describe("the queue cards: Audit findings card (0228)", () => {
-  it("renders its own card after User flags and before Cash and burn, counts findings only, and never says 'user'", () => {
+  it("renders its own card after User flags, counts findings only, never says 'user', and no Cash and burn card follows", () => {
     h.items = [
       row(1, { open_flags: 1 }),
       row(2, { open_findings: 1 }),
@@ -243,9 +243,9 @@ describe("the queue cards: Audit findings card (0228)", () => {
     renderCard();
     const uf = screen.getByTestId("sf-section-user-flags");
     const af = screen.getByTestId("sf-section-audit-findings");
-    const cb = screen.getByTestId("sf-section-cash-burn");
     expect(uf.compareDocumentPosition(af) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(af.compareDocumentPosition(cb) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // cash and burn is the Cash & burn tab's (SharedFacts.test.tsx)
+    expect(screen.queryByTestId("sf-section-cash-burn")).toBeNull();
     // styled like its siblings: an .adm-card section with one loud "N owed" count, no flag pills
     expect(af.tagName).toBe("SECTION");
     expect(af.className).toContain("adm-card");

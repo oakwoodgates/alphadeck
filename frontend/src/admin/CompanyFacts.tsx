@@ -700,6 +700,7 @@ export function CompanyFacts({
   header,
   back = null,
   variant = "page",
+  lead,
 }: {
   securityId: string;
   asof: string | null;
@@ -709,8 +710,14 @@ export function CompanyFacts({
   /** "panel": the body only, inside the Admin side panel (its header names the company; no way back, no title, no
    *  search, since the list stays beside it) */
   variant?: "page" | "panel";
+  /** which value's block comes first: the Cash & burn tab leads with cash and burn, everywhere else with the share
+   *  count. The other block stays right below it, never hidden (WB#2). The full page opened from Cash & burn (its
+   *  ?back= is that tab) leads the same way. */
+  lead?: "shares" | "cash_burn";
 }) {
-  const backTo = safeAdminBack(back) ?? adminTabPath("facts-flags", asof);
+  const safeBack = safeAdminBack(back);
+  const backTo = safeBack ?? adminTabPath("facts-flags", asof);
+  const leadWith = lead ?? (safeBack?.startsWith("/admin/cash-burn") ? "cash_burn" : "shares");
   const q = useCompanyValues(securityId);
   const m: Mutations = {
     approve: useApproveCandidate(),
@@ -786,24 +793,18 @@ export function CompanyFacts({
       {d && (
         <>
           <ExtractNow securityId={securityId} extract={extract} busy={busy} />
-          <ValueBlock
-            securityId={securityId}
-            v={d.shares}
-            m={m}
-            busy={busy}
-            attempts={attempts}
-            fl={flagsFor(d.shares.fact_type)}
-            af={findingsFor(d.shares.fact_type)}
-          />
-          <ValueBlock
-            securityId={securityId}
-            v={d.cash_burn}
-            m={m}
-            busy={busy}
-            attempts={attempts}
-            fl={flagsFor(d.cash_burn.fact_type)}
-            af={findingsFor(d.cash_burn.fact_type)}
-          />
+          {(leadWith === "cash_burn" ? [d.cash_burn, d.shares] : [d.shares, d.cash_burn]).map((v) => (
+            <ValueBlock
+              key={v.fact_type}
+              securityId={securityId}
+              v={v}
+              m={m}
+              busy={busy}
+              attempts={attempts}
+              fl={flagsFor(v.fact_type)}
+              af={findingsFor(v.fact_type)}
+            />
+          ))}
         </>
       )}
     </>

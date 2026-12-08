@@ -199,6 +199,26 @@ describe("CompanyFacts: header and loading", () => {
     expect(cashBlock()).toBeInTheDocument();
   });
 
+  it("leads with the share count, or with cash and burn from the Cash & burn tab; the other block stays below (WB#2)", () => {
+    const follows = (a: HTMLElement, b: HTMLElement) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const r1 = renderPage();
+    expect(follows(sharesBlock(), cashBlock())).toBe(true);
+    r1.unmount();
+    // the Cash & burn panel
+    const r2 = render(
+      <MemoryRouter>
+        <CompanyFacts securityId={SEC} asof={null} variant="panel" lead="cash_burn" />
+      </MemoryRouter>,
+    );
+    expect(follows(cashBlock(), sharesBlock())).toBe(true);
+    r2.unmount();
+    // the full page opened from Cash & burn leads the same way, and goes back there
+    renderPage("/admin/cash-burn?cb.page=2");
+    expect(follows(cashBlock(), sharesBlock())).toBe(true);
+    expect(screen.getByRole("link", { name: /Back to Admin/ })).toHaveAttribute("href", "/admin/cash-burn?cb.page=2");
+  });
+
   it("Back to Admin returns to the exact view it was opened from, and only to an Admin path", () => {
     const view = "/admin/facts-flags?sc.sort=ticker&sc.page=3";
     const { unmount } = renderPage(view);

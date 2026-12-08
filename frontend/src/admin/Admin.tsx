@@ -509,7 +509,7 @@ export function Admin({ header, tab, onSelectTab }: Props) {
   const active: AdminTab = isAdminTab(tab) ? tab : ADMIN_DEFAULT_TAB;
   const [sp] = useSearchParams();
   const asof = validAsof(sp.get(ASOF));
-  const factsPanelOpen = active === "facts-flags" && Boolean(sp.get(COMPANY));
+  const factsPanelOpen = (active === "facts-flags" || active === "cash-burn") && Boolean(sp.get(COMPANY));
   const owed = useAdminOwed();
   const statusQ = useAdminStatus();
   const runsQ = useAdminRuns(20);
@@ -910,10 +910,12 @@ export function Admin({ header, tab, onSelectTab }: Props) {
               </section>
             )}
 
-            {/* 1a — SHARED FACTS (V2 W4c), on Facts & flags: the steward's queue of share counts and cash/burn awaiting
-                a decision, and the company search. Quiet when nothing waits; the whole Admin page is steward-only, so
-                a plain user never mounts it and fires no request. Read-only. */}
+            {/* 1a — SHARED FACTS (V2 W4c), on Facts & flags: the steward's queue of share counts, user flags and audit
+                findings awaiting a decision, and the company search. Quiet when nothing waits; the whole Admin page is
+                steward-only, so a plain user never mounts it and fires no request. Read-only. */}
             {active === "facts-flags" && <SharedFacts />}
+            {/* 1a1 — CASH AND BURN, its own tab: the same queue table fixed to the cash and burn section */}
+            {active === "cash-burn" && <SharedFacts scope="cash_burn" />}
             {/* 1a2 — FACT COVERAGE, under Shared facts: where every live-card company stands (quiet, read-only) */}
             {active === "facts-flags" && <FactCoverage />}
             {/* 1a3 — STALE COMPANIES, its own tab: why a share count is old or missing (a Form 15 or 25 on file
@@ -1203,10 +1205,12 @@ export function Admin({ header, tab, onSelectTab }: Props) {
           </div>
         )}
 
-        {/* THE COMPANY PANEL, on Facts & flags: the company editor beside the lists (?company=, FactsPanel.tsx).
+        {/* THE COMPANY PANEL, on Facts & flags and Cash & burn (leading with that tab's value): the company editor
+            beside the lists (?company=, FactsPanel.tsx).
             A sibling overlay, so opening, switching and closing never remount the lists; on a wide screen the
             lists narrow beside it (.with-panel), on a narrow one it covers them. */}
         {active === "facts-flags" && <FactsPanel asof={asof} />}
+        {active === "cash-burn" && <FactsPanel asof={asof} lead="cash_burn" />}
       </div>
     </div>
   );

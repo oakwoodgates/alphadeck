@@ -853,6 +853,26 @@ describe("App routes — /admin/:tab", () => {
     expect(where()).toBe("/admin/overview?asof=2026-06-01");
   });
 
+  it("/admin/cash-burn renders the Cash & burn tab; /admin/facts-flags still opens Facts & flags", () => {
+    const r = renderAt("/admin/cash-burn");
+    expect(screen.getByTestId("admin-tab")).toHaveTextContent("cash-burn");
+    expect(where()).toBe("/admin/cash-burn");
+    r.unmount();
+    renderAt("/admin/facts-flags?sc.page=2&company=sec-1&from=sc");
+    expect(screen.getByTestId("admin-tab")).toHaveTextContent("facts-flags");
+    expect(where()).toBe("/admin/facts-flags?sc.page=2&company=sec-1&from=sc");
+  });
+
+  it("an old Facts & flags link to the Cash and burn card opens the Cash & burn tab, its view and ?asof= kept", () => {
+    const r = renderAt("/admin/facts-flags?cb.flag=ytd-raw&cb.page=2&asof=2026-06-01");
+    expect(screen.getByTestId("admin-tab")).toHaveTextContent("cash-burn");
+    expect(where()).toBe("/admin/cash-burn?cb.flag=ytd-raw&cb.page=2&asof=2026-06-01");
+    r.unmount();
+    renderAt("/admin/facts-flags?company=sec-1&from=cb");
+    expect(screen.getByTestId("admin-tab")).toHaveTextContent("cash-burn");
+    expect(where()).toBe("/admin/cash-burn?company=sec-1&from=cb");
+  });
+
   it("/admin/facts with no company is an unknown tab, not the company page", () => {
     renderAt("/admin/facts");
     expect(screen.getByTestId("admin-tab")).toHaveTextContent("overview");
