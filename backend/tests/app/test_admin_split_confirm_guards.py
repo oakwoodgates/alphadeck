@@ -198,7 +198,8 @@ def test_a_steward_confirmed_split_massive_withdrew_after_the_decision_needs_att
             uuid.UUID(c["security_id"]),
             POM_SESSION,
             "E-POM",
-            decided + timedelta(days=i),
+            decided + timedelta(days=i),  # the fetch day
+            decided + timedelta(days=i),  # the pass's as-of, the same day
             POM_SESSION,
             False,
         )
