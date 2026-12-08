@@ -41,8 +41,8 @@ its own wait rules.
    editions sweeps. When the change touches the point-in-time, replay or signal path (`db/bitemporal.py`,
    `db/public_clock.py`, `signals/`, `calls/`, `replay/`, `backtest/`, `editions/`, `pipeline/core.py`), run the
    full suite including `slow` on every iteration: the sweeps are the only day-by-day, zero-forward-knowledge
-   runs of the real pipeline (the fast parity and lookahead guards in `tests/replay` run either way). Run the
-   full suite once before the PR in every case.
+   runs of the real pipeline (the fast parity and lookahead guards in `tests/replay` run either way). Any other
+   change: scoped tests locally; the draft PR's CI run is its one full run. Never merge on red.
 5. Waiting. The orchestrator runs the full suite in the background with output redirected to a file outside the
    repo, then waits for the completion notice; it never polls in a loop. A dispatched `builder` runs it in the
    foreground with an explicit 600000 ms timeout instead, because nothing can wake it.

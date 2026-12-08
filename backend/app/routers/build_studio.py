@@ -98,6 +98,7 @@ from llm.blueprint import DraftCatalyst, LinkRole, SuggestedEtf, WebResearchStat
 from llm.client import LLMClient
 from llm.purity_estimate import propose_purity
 from pipeline import gardener as gardener_pipeline
+from platform_values.stale import withhold_rows, withholds
 from radar.repo import BLANK_CHECKS
 from repositories import (
     candidate_repo,
@@ -723,7 +724,10 @@ def fallback_market_cap(
 def _batch_shares(
     conn: psycopg.Connection, security_ids: Sequence[UUID], asof: date
 ) -> dict[UUID, dict[str, Any]]:
-    """Current platform share count row per security (DATA scope, as-of & set-aside filtered)."""
+    """Current platform share count row per security (DATA scope, as-of & set-aside filtered). On a live view a
+    count the steward withheld on the Stale companies tab (``platform_values.stale``: one read for the batch) is
+    left out, read as no count, so neither the share count nor a cap from it shows; a past as-of never applies a
+    decision made today (invariant 1)."""
     ids = list(dict.fromkeys(security_ids))
     if not ids:
         return {}
@@ -737,10 +741,11 @@ def _batch_shares(
         tenant_id=DATA_TENANT_ID,
         clock=clock,
     )
+    held = withhold_rows(conn, ids, live=clock == "record")
     out: dict[UUID, dict[str, Any]] = {}
     for sid, rows in batch.items():
         picked = pick_current(rows, not_after=asof)
-        if picked is not None:
+        if picked is not None and not withholds(held.get(sid), picked):
             out[sid] = dict(picked)
     return out
 

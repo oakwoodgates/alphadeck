@@ -61,7 +61,7 @@ CLOSED_SHOWN = 20
 
 Outcome = Literal["fixed", "kept"]
 Origin = Literal["user", "audit"]
-Seen = Literal["value", "awaiting", "none"]
+Seen = Literal["value", "withheld", "awaiting", "none"]
 
 
 class FlagError(Exception):
@@ -177,7 +177,11 @@ def seen_of(st: DerivedState) -> tuple[UUID | None, UUID | None]:
 
 
 def seen_word(row: dict) -> Seen:
-    """``value`` / ``awaiting`` / ``none``: what was current when the flag was raised."""
+    """``value`` / ``withheld`` / ``awaiting`` / ``none``: what was current when the flag was raised. ``withheld``
+    (0233): a share count was picked (``seen_fact_id`` names it) but the steward had withheld it from users on the
+    Stale companies tab, so the user saw no count."""
+    if row.get("seen_fact_id") is not None and row.get("seen_withheld"):
+        return "withheld"
     if row.get("seen_fact_id") is not None:
         return "value"
     if row.get("seen_candidate_id") is not None:
@@ -258,6 +262,8 @@ def _raise(
                 note=(note or None),
                 seen_fact_id=seen_fact_id,
                 seen_candidate_id=seen_candidate_id,
+                # the count named above was withheld from users (the Stale companies tab): the user saw none
+                seen_withheld=seen_fact_id is not None and st.withheld,
             )
     except (
         pg_errors.UniqueViolation
@@ -420,6 +426,7 @@ def reopen(conn: psycopg.Connection, flag_id: UUID, *, reopened_by: str) -> dict
                 note=original["note"],
                 seen_fact_id=original["seen_fact_id"],
                 seen_candidate_id=original["seen_candidate_id"],
+                seen_withheld=bool(original.get("seen_withheld")),
                 reopens=original["id"],
                 reopened_by=reopened_by,
             )

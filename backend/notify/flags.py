@@ -53,7 +53,15 @@ def _company(ticker: str | None, name: str | None) -> str:
 
 
 def _current(value_type: str, st: DerivedState) -> str:
-    """What was current when the flag was raised, in words."""
+    """What was current when the flag was raised, in words. A share count the steward withheld on the Stale companies
+    tab says so first: the user saw no count; the steward reads the count on file, labeled."""
+    if st.withheld and st.value is not None:
+        v = st.value
+        shares = f"{float(v['shares']):,.0f} shares, " if v.get("shares") is not None else ""
+        return (
+            "withheld from users on the Stale companies tab, so the user saw no count "
+            f"(on file: {shares}dated {v['valid_from']})"
+        )
     if st.state in (ValueState.FROM_FILING, ValueState.VERIFIED) and st.value is not None:
         v = st.value
         parts: list[str] = []

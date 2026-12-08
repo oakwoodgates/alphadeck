@@ -11,6 +11,7 @@ operational thesis columns.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 from uuid import UUID
 
@@ -25,6 +26,7 @@ from domain.splits import applicable, listed_from_row
 from domain.thesis import BasketMember, Thesis
 from domain.workbench import ScoredFigure, ScoredMember
 from platform_values import words
+from platform_values.stale import withholds
 from signals import catalyst_conviction, dilution_clock
 from signals.base import PointInTimeData
 from signals.common import entry_signal_is_live
@@ -231,7 +233,13 @@ _WITHHELD_REF = {
 }
 
 
-def _market_cap(pit: PointInTimeData, sid) -> ScoredFigure:
+# the provenance ref of a cap blanked because the steward withheld the share count (``platform_values.stale``)
+WITHHELD_SHARES_REF = "market-cap:share-count-withheld"
+
+
+def _market_cap(
+    pit: PointInTimeData, sid, withhold: Mapping[str, Any] | None = None
+) -> ScoredFigure:
     """A FIGURE, not a meter: latest close x latest shares (total-economic). One input alone can't
     compute a cap — but a share count on file must stay VISIBLE (value None + its provenance + a note naming
     the missing half). A bare "—" here made a confirm on a price-less fresh name read as a silent no-op
@@ -246,9 +254,27 @@ def _market_cap(pit: PointInTimeData, sid) -> ScoredFigure:
     suppressed→correct, never wrong→right. ``NULL/NULL`` is NOT APPLICABLE -> 1:1: every legacy row and
     every domestic 10-Q name has NULL, so a NULL-means-suppress encoding would blank every cap in the app
     (the storage trap the spec's §10 storage section names).
+
+    THE STEWARD'S WITHHOLD (``platform_values.stale``): ``withhold`` = the company's standing withhold row, read by
+    the caller once per request on a live view (None on a history view, invariant 1). When it still applies to the
+    picked count (``stale.withholds``) the count is treated as none: no cap, no share count in the provenance, and
+    a ``market-cap:share-count-withheld`` entry carrying ``words.CAP_SHARES_WITHHELD`` (beside the price, if any).
     """
     shares_facts = pit.shares_outstanding_facts(sid)
     prices = pit.price_history(sid)
+    if shares_facts and withholds(withhold, pick_current(shares_facts)):
+        held = Provenance(
+            source="computed",
+            ref=WITHHELD_SHARES_REF,
+            detail={"note": words.CAP_SHARES_WITHHELD},
+        )
+        if not prices:
+            return ScoredFigure(pips=None, value=None, provenance=[held])
+        latest = prices[-1]
+        price_prov = Provenance(
+            source="price", ref=f"price:{latest['d']}", detail={"close": float(latest["close"])}
+        )
+        return ScoredFigure(pips=None, value=None, provenance=[price_prov, held])
     if not shares_facts and not prices:
         return ScoredFigure()  # "—": nothing on file
     if not prices:
@@ -360,17 +386,20 @@ def score_member(
     cfg: CallConfig = DEFAULT_CONFIG,
     *,
     runway_applies: bool = True,
+    withhold: Mapping[str, Any] | None = None,
 ) -> ScoredMember:
     """Score one basket member from the point-in-time facts. The member MUST have a ``security_id`` (no
     facts to read otherwise — ``score_thesis`` filters). ``runway_applies`` is the runway rule's answer for it
     (``securities.business_type.runway_applies``, asked by the caller from the master; default: it applies).
+    ``withhold`` = its standing withhold row (``platform_values.stale.withhold_rows``, read by the caller on a live
+    view; None on a history view): the market cap only (``_market_cap``).
     """
     sid = member.security_id
     purity = _purity(pit, sid, cfg)
     runway = _runway(pit, sid, cfg, applies=runway_applies)
     catalysts = _catalysts(pit, sid, cfg)
     dilution = _dilution(pit, sid, cfg)
-    market_cap = _market_cap(pit, sid)
+    market_cap = _market_cap(pit, sid, withhold)
     # (V2 W5d, the plan's Q8) no "unconfirmed estimates" count: a blank runway or cap is a SHARED value's state
     # (awaiting the steward, no value yet), read with its words from ``GET /platform-values/...``, never a task
     # the user confirms; a blank purity is the user's own to set.
@@ -392,12 +421,22 @@ def score_thesis(
     cfg: CallConfig = DEFAULT_CONFIG,
     *,
     runway_na: frozenset[UUID] = frozenset(),
+    withhold: Mapping[UUID, Mapping[str, Any]] | None = None,
 ) -> list[ScoredMember]:
     """Score every basket member that has a resolved security (re-derived on read; nothing persisted).
     ``runway_na`` = the ids the runway rule says a runway means nothing for (V2 C1; the caller reads the master).
+    ``withhold`` = the standing withhold rows by id (``platform_values.stale.withhold_rows``; empty on a history
+    view).
     """
+    held = withhold or {}
     return [
-        score_member(pit, m, cfg, runway_applies=m.security_id not in runway_na)
+        score_member(
+            pit,
+            m,
+            cfg,
+            runway_applies=m.security_id not in runway_na,
+            withhold=held.get(m.security_id),
+        )
         for m in thesis.basket
         if m.security_id is not None
     ]

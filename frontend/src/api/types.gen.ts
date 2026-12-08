@@ -3359,7 +3359,9 @@ export interface paths {
          * List Awaiting
          * @description The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is
          *     an undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).
-         *     Decided candidates and flags older than the value shown are not listed. ``total`` counts all. Read-only.
+         *     Decided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``
+         *     share-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``
+         *     counts all. Read-only.
          */
         get: operations["list_awaiting_admin_platform_values_awaiting_get"];
         put?: never;
@@ -3715,6 +3717,83 @@ export interface paths {
          *     no value written); **422** a fund (its share count is not extracted). Steward only.
          */
         post: operations["extract_now_admin_platform_values__security_id__extract_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/stale-companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Stale Companies
+         * @description THE STALE COMPANIES TAB: every company on a live card whose share count is past the age limit, or that shows
+         *     no count while its newest candidate carries ``no-current-sec-count``, plus every company with a stale-company row
+         *     still applying. ``to_decide``: a permanent reason, proposed from a Form 15 or Form 25 in the company's stored
+         *     filing index (the form, filing date and accession; a proposal changes nothing) or recorded by the steward.
+         *     ``decided``: keep, withhold or successor applies to the count it was made on. ``no_reason``: none, or a
+         *     temporary one (it stays in the share-count queue, labeled). A newer count ends any row by itself. Read-only.
+         */
+        get: operations["list_stale_companies_admin_stale_companies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/stale-companies/{security_id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Stale Company
+         * @description RECORD a reason (``reason``) or DECIDE on the share count picked now: ``keep`` (it stays shown and leaves the
+         *     share-count queue), ``withhold`` (the user-facing values block shows no count; the share-count queue,
+         *     the vendor share check and the split rescale do not use it; the Admin company page and this tab still show it,
+         *     labeled Withheld; on a live view the Workbench, the dashboards and Build Studio show no count and no market cap
+         *     from it, and the card's data flags raise no market-cap flag) or ``successor`` (names the successor: an exact
+         *     security-master match, else plain text; nothing is re-pointed). A decision needs a permanent reason and a note,
+         *     and closes as kept each open audit finding on this count that names only ``stale-18m``. Answers the whole tab.
+         *     **404** no such company; **409** the count is current, or a decision already stands (reopen it first); **422**
+         *     the request does not fit the action (see the sentence).
+         */
+        post: operations["decide_stale_company_admin_stale_companies__security_id__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/stale-companies/decisions/{decision_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen Stale Company
+         * @description REOPEN the company's standing row: a ``reopen`` row names it, and the row before it, when one still stands,
+         *     stands again (a reason recorded before a decision stays recorded). A reopened decision returns the company to the
+         *     share-count queue, and a withheld count is no longer withheld. An audit finding the decision closed stays closed
+         *     (reopen it on the company page). Answers the whole tab. **404** no such row; **409** not the company's
+         *     standing row, or a reopen.
+         */
+        post: operations["reopen_stale_company_admin_stale_companies_decisions__decision_id__reopen_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16572,7 +16651,7 @@ export interface components {
             value: number | null;
             tier: components["schemas"]["CapTier"] | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
             /** Close */
@@ -19992,7 +20071,7 @@ export interface components {
              * Gap
              * @enum {string}
              */
-            gap: "flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ";
+            gap: "flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ";
             /** N */
             n: number;
         };
@@ -20008,7 +20087,7 @@ export interface components {
             value: number | null;
             tier: components["schemas"]["CapTier"] | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
             /** Close */
@@ -20076,7 +20155,7 @@ export interface components {
             /** Value */
             value: number | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
         };
@@ -20221,7 +20300,7 @@ export interface components {
             /** Buyers */
             buyers: number | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
         };
@@ -20256,7 +20335,7 @@ export interface components {
             /** Segment */
             segment: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
         };
         /**
          * PeerRevenueOut
@@ -20268,7 +20347,7 @@ export interface components {
             /** Period End */
             period_end: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
         };
         /**
          * PeerRunwayOut
@@ -20291,7 +20370,7 @@ export interface components {
             /** As Of */
             as_of: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Ytd Quarterly Burn Usd */
             ytd_quarterly_burn_usd: number | null;
             /** Ytd Months */
@@ -20374,7 +20453,7 @@ export interface components {
             /** Last Close */
             last_close: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
         };
@@ -20489,7 +20568,7 @@ export interface components {
             /** Prior Period End */
             prior_period_end: string | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
         };
         /**
          * PlacementStatus
@@ -20500,6 +20579,8 @@ export interface components {
          * PlatformAgedValueOut
          * @description A share count shown past the age limit (steward W3): the value (it stays shown), its age in days and the
          *     limit (``ExtractorConfig.shares_max_age_days``). It waits for review: a newer count (Fix, or a newer filing).
+         *     ``stale_reason``: the reason the steward recorded for it on the Stale companies tab (``late_filer``,
+         *     ``rare_reporter``, or a permanent one not yet decided), else None. A decided company is not listed.
          */
         PlatformAgedValueOut: {
             value: components["schemas"]["PlatformAppliedValueOut"];
@@ -20507,6 +20588,8 @@ export interface components {
             age_days: number;
             /** Limit Days */
             limit_days: number;
+            /** Stale Reason */
+            stale_reason?: string | null;
         };
         /**
          * PlatformAppliedValueOut
@@ -21264,8 +21347,10 @@ export interface components {
          *     - ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,
          *       plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).
          *     - ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,
-         *       the stored version, ``set_aside`` if an undo has since set it aside), ``awaiting`` (``seen_candidate``, the
-         *       candidate that was awaiting the steward) or ``none`` (no value yet). None of the two when the row is gone.
+         *       the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward
+         *       had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),
+         *       ``awaiting`` (``seen_candidate``, the candidate that was awaiting the steward) or ``none`` (no value yet). None
+         *       of the two when the row is gone.
          *     - ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);
          *       ``reopened_as`` the row that later reopened THIS one.
          *     - Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),
@@ -21302,7 +21387,7 @@ export interface components {
              * Current When Flagged
              * @enum {string}
              */
-            current_when_flagged: "value" | "awaiting" | "none";
+            current_when_flagged: "value" | "withheld" | "awaiting" | "none";
             seen_value?: components["schemas"]["PlatformVersionOut"] | null;
             seen_candidate?: components["schemas"]["PlatformCandidateOut"] | null;
             /** Reopens */
@@ -21369,7 +21454,9 @@ export interface components {
          *     the steward reviews every future filing value by hand; ``pin`` the newest pin event (who pinned or unpinned,
          *     when and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.
          *     ``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =
-         *     no reading is stored).
+         *     no reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale
+         *     companies tab; ``value`` is the count withheld: on a live view users see no count and no market cap from it (the
+         *     values block, the Workbench, the dashboards, Build Studio), and the card's data flags raise no market-cap flag.
          */
         PlatformValueOut: {
             /** Fact Type */
@@ -21385,6 +21472,11 @@ export interface components {
              * @default false
              */
             pinned: boolean;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
             value?: components["schemas"]["PlatformAppliedValueOut"] | null;
             awaiting?: components["schemas"]["PlatformCandidateOut"] | null;
             pending?: components["schemas"]["PlatformCandidateOut"] | null;
@@ -24406,6 +24498,156 @@ export interface components {
             rows: number;
         };
         /**
+         * StaleCompaniesOut
+         * @description The tab: ``to_decide`` (most cards first), ``decided`` and ``no_reason`` (ticker order).
+         */
+        StaleCompaniesOut: {
+            /** To Decide */
+            to_decide?: components["schemas"]["StaleCompanyOut"][];
+            /** Decided */
+            decided?: components["schemas"]["StaleCompanyOut"][];
+            /** No Reason */
+            no_reason?: components["schemas"]["StaleCompanyOut"][];
+        };
+        /**
+         * StaleCompanyOut
+         * @description One company on the tab. ``shares`` / ``shares_date`` / ``age_days``: the share count picked (shown, or withheld
+         *     when ``withheld``), its date and age; all None with ``no_count``. ``cash_date`` / ``cash_age_days``: the cash
+         *     figure's date and age (None = none). ``standing``: the row that applies now; ``history`` every row, newest
+         *     first. ``kind``: ``to_decide`` / ``decided`` / ``no_reason``.
+         */
+        StaleCompanyOut: {
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Cards */
+            cards: number;
+            /** Pen Only */
+            pen_only: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "to_decide" | "decided" | "no_reason";
+            /** Shares */
+            shares?: number | null;
+            /** Shares Date */
+            shares_date?: string | null;
+            /** Shares Source Ref */
+            shares_source_ref?: string | null;
+            /** Age Days */
+            age_days?: number | null;
+            /** Limit Days */
+            limit_days: number;
+            /** No Count */
+            no_count: boolean;
+            /** Withheld */
+            withheld: boolean;
+            /** Cash Date */
+            cash_date?: string | null;
+            /** Cash Age Days */
+            cash_age_days?: number | null;
+            proposal?: components["schemas"]["StaleProposalOut"] | null;
+            standing?: components["schemas"]["StaleRowOut"] | null;
+            /** History */
+            history?: components["schemas"]["StaleRowOut"][];
+        };
+        /**
+         * StaleDecideIn
+         * @description A reason, or a decision. ``note`` is required for keep, withhold and successor; ``successor_ticker`` and/or
+         *     ``successor_cik`` only with ``successor`` (reason ``succeeded``).
+         */
+        StaleDecideIn: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "reason" | "keep" | "withhold" | "successor";
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "deregistered" | "delisted" | "wound_down" | "succeeded" | "late_filer" | "rare_reporter";
+            /** Note */
+            note?: string | null;
+            /** Successor Ticker */
+            successor_ticker?: string | null;
+            /** Successor Cik */
+            successor_cik?: string | null;
+        };
+        /**
+         * StaleProposalOut
+         * @description The machine's proposed reason and its evidence: the form, its filing date, accession and EDGAR index link.
+         */
+        StaleProposalOut: {
+            /** Reason */
+            reason: string;
+            /** Form */
+            form: string;
+            /**
+             * Filed
+             * Format: date
+             */
+            filed: string;
+            /** Accession */
+            accession: string;
+            /** Url */
+            url?: string | null;
+        };
+        /** StaleReopenIn */
+        StaleReopenIn: {
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * StaleRowOut
+         * @description One stale-company row: what the steward did, why, on which count, with what evidence, and who.
+         */
+        StaleRowOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Action */
+            action: string;
+            /** Reason */
+            reason?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Decided By */
+            decided_by: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Count Valid From */
+            count_valid_from?: string | null;
+            /** Evidence Form */
+            evidence_form?: string | null;
+            /** Evidence Filed */
+            evidence_filed?: string | null;
+            /** Evidence Accession */
+            evidence_accession?: string | null;
+            /** Evidence Url */
+            evidence_url?: string | null;
+            /** Successor Security Id */
+            successor_security_id?: string | null;
+            /** Successor Ticker */
+            successor_ticker?: string | null;
+            /** Successor Cik */
+            successor_cik?: string | null;
+            /** Revokes */
+            revokes?: string | null;
+        };
+        /**
          * Stat
          * @description One number with its sample size — never a bare figure.
          */
@@ -25544,7 +25786,7 @@ export interface components {
             value: number | null;
             tier: components["schemas"]["CapTier"] | null;
             /** Gap */
-            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
+            gap: ("flagged" | "no_price" | "no_reading" | "no_shares" | "withheld" | "ads_unread" | "basis_unsettled" | "no_cap" | "no_revenue" | "no_prior_year" | "no_burn" | "not_applicable" | "no_convert" | "no_mix" | "no_form4" | "no_spy" | "ends_differ") | null;
             /** Note */
             note: string | null;
             /** Close */
@@ -26414,8 +26656,8 @@ export interface components {
         /**
          * ValueFlagOut
          * @description One of the caller's flags, from the stored row. ``current_when_flagged``: what the server recorded as current
-         *     when it was raised (``value`` = the value shown, ``awaiting`` = a value awaiting the steward, ``none`` = no value
-         *     yet). ``outcome``: ``fixed`` / ``kept`` (the steward, with ``outcome_note`` for the user) or ``withdrawn``
+         *     when it was raised (``value`` = the value shown, ``withheld`` = the steward had withheld the share count, so none
+         *     was shown, ``awaiting`` = a value awaiting the steward, ``none`` = no value yet). ``outcome``: ``fixed`` / ``kept`` (the steward, with ``outcome_note`` for the user) or ``withdrawn``
          *     (the user); null while open. ``reopens``: the closed flag of yours the steward reopened as this one. Never who
          *     closed it. ``note`` and ``outcome_note`` are plain text, exactly as stored.
          */
@@ -26453,7 +26695,7 @@ export interface components {
              * Current When Flagged
              * @enum {string}
              */
-            current_when_flagged: "value" | "awaiting" | "none";
+            current_when_flagged: "value" | "withheld" | "awaiting" | "none";
             /** Reopens */
             reopens: string | null;
         };
@@ -31719,6 +31961,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlatformExtractOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_stale_companies_admin_stale_companies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaleCompaniesOut"];
+                };
+            };
+        };
+    };
+    decide_stale_company_admin_stale_companies__security_id__decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                security_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaleDecideIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaleCompaniesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_stale_company_admin_stale_companies_decisions__decision_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StaleReopenIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaleCompaniesOut"];
                 };
             };
             /** @description Validation Error */

@@ -3347,3 +3347,69 @@ export function useUndoInsiderHistoryFlag() {
     return data;
   });
 }
+
+// --- stale companies ----------------------------------------------------------------------------------------------
+// The Stale companies tab (docs/STALE_COMPANIES.md): why a company's share count is old or missing,
+// the machine's proposed reason (a Form 15 or Form 25 on file; it changes nothing) and the steward's keep / withhold /
+// successor, each with Reopen. Every write answers the whole tab, which replaces this read; the share-count queue,
+// the company page and the users' reads re-read (a withheld count and any market cap from it leave every live user
+// view: docs/STALE_COMPANIES.md).
+export type StaleCompaniesOut = components["schemas"]["StaleCompaniesOut"];
+export type StaleCompanyOut = components["schemas"]["StaleCompanyOut"];
+export type StaleRowOut = components["schemas"]["StaleRowOut"];
+export type StaleDecideIn = components["schemas"]["StaleDecideIn"];
+
+export const STALE_COMPANIES_KEY = ["admin-stale-companies"] as const;
+
+export function useStaleCompanies() {
+  return useQuery({
+    queryKey: STALE_COMPANIES_KEY,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/stale-companies");
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+function useStaleWrite<TVars>(fn: (vars: TVars) => Promise<StaleCompaniesOut>) {
+  const qc = useQueryClient();
+  return useMutation({
+    retry: false, // a 409 (a decision stands, or the count moved) is shown, never re-sent
+    mutationFn: fn,
+    onSuccess: (data) => {
+      qc.setQueryData(STALE_COMPANIES_KEY, data);
+      qc.invalidateQueries({ queryKey: ["admin-platform-queue"] });
+      qc.invalidateQueries({ queryKey: ["admin-platform-values"] });
+      qc.invalidateQueries({ queryKey: ["admin-platform-coverage"] });
+      qc.invalidateQueries({ queryKey: [PLATFORM_VALUES_KEY] });
+      return invalidateDashboards(qc);
+    },
+    onError: () => qc.invalidateQueries({ queryKey: STALE_COMPANIES_KEY }),
+  });
+}
+
+// RECORD a reason, or DECIDE (keep / withhold / successor) on the count picked now.
+export function useDecideStaleCompany() {
+  return useStaleWrite(async (vars: { securityId: string; body: StaleDecideIn }) => {
+    const { data, error } = await api.POST("/admin/stale-companies/{security_id}/decide", {
+      params: { path: { security_id: vars.securityId } },
+      body: vars.body,
+    });
+    if (error) throw error;
+    return data;
+  });
+}
+
+// REOPEN the company's standing row: the row before it, when one still stands, stands again; a reopened decision
+// returns the company to the share-count queue, and a withheld count is no longer withheld.
+export function useReopenStaleCompany() {
+  return useStaleWrite(async (vars: { decisionId: string }) => {
+    const { data, error } = await api.POST("/admin/stale-companies/decisions/{decision_id}/reopen", {
+      params: { path: { decision_id: vars.decisionId } },
+      body: {},
+    });
+    if (error) throw error;
+    return data;
+  });
+}

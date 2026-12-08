@@ -43,7 +43,8 @@ are today's.
   this page stands in the latest filing-cover count (`cover_shares`): a 10-Q filer only, the latest row only, filed
   within `COVER_MAX_AGE_DAYS` of the as-of (a company that stops tagging the cover keeps an old value: Visa's is from
   2010) and at least `COVER_MIN_SHARES`. It carries its filing's public instant, so a cover dated before a split
-  and filed after it is withheld like a Workbench count. Other `cap_cell` pages show "awaiting shares" instead; Track Record applies
+  and filed after it is withheld like a Workbench count. No cover count stands in for a Workbench count the steward
+  withheld ([STALE_COMPANIES](../STALE_COMPANIES.md)): the cap is blank. Other `cap_cell` pages show "awaiting shares" instead; Track Record applies
   the cover rule at the event's date.
 - Color ends are fixed per window (`COLOR_END`). Why: a color means the same move from one day to the next.
 - Dollar volume needs 20 sessions, each with a volume; a gap is stated, never a partial mean.

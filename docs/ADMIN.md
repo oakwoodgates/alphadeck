@@ -42,7 +42,7 @@ in [FEED_MONITORS](FEED_MONITORS.md).
 
 ### Layout
 
-The page is seven tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
+The page is eight tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
 with the address made canonical; choosing a tab pushes, so Back walks tabs.
 
 | Tab | Holds |
@@ -51,6 +51,7 @@ with the address made canonical; choosing a tab pushes, so Back walks tabs.
 | Insiders | Insider amendments, Held insider rows, Insider history flags |
 | Prices & splits | Price feed repairs, Company list conflicts, Splits |
 | Facts & flags | Shared facts, Fact coverage, Data flags |
+| Stale companies | Stale companies |
 | Onboarding | Onboarding |
 | Runs & backups | Run daily now, Backups, Run history |
 | Users | Users, Workspaces |
@@ -114,6 +115,13 @@ The first card, from `GET /admin/status`.
 The queue of shared share counts and cash/burn awaiting the steward, Fact coverage and the company page have their
 own doc: [ADMIN_FACTS](ADMIN_FACTS.md). A row opens its company in a side panel beside the lists ("The side panel"),
 and switching rows with the Fix form open drops its unsaved draft ("Known limits").
+
+### Stale companies
+
+Companies whose share count is past the age limit, or shows none, with why: a proposed reason from a Form 15 or
+Form 25 on file, then Keep as final, Withhold or Point to successor, each confirmed in two steps with a note, and
+Reopen. To decide is open; Decided and No permanent reason are folded. Its own doc:
+[STALE_COMPANIES](STALE_COMPANIES.md).
 
 ### Price feed repairs
 
@@ -277,6 +285,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 |---|---|---|
 | `GET /admin/status` | Record freshness, Cron health | the summary; writes nothing |
 | `GET /admin/runs` | Run history | finished passes, newest first |
+| `GET /admin/stale-companies`, `POST /admin/stale-companies/{security_id}/decide`, `POST /admin/stale-companies/decisions/{decision_id}/reopen` | Stale companies | the tab; record a reason or decide; reopen |
 | `POST /admin/run-daily`, `GET /admin/run-daily/jobs/{job_id}` | Run daily now | start and poll |
 | `POST /admin/backup`, `GET /admin/backup/jobs/{job_id}`, `GET /admin/backups` | Backups | start, poll, list |
 | `POST /admin/price-feed/{security_id}/adopt`, `/set-symbol`; `POST /admin/price-feed/changes/{change_id}/undo` | Price feed repairs | adopt a listed symbol, set a validated one; undo |

@@ -32,6 +32,7 @@ cap, the runway meter and the Peer Table; neither is a call input. Read this bef
 | `platform_extraction_attempt` | 0207 | one row per extraction attempt |
 | `value_flag` | 0202, 0210, 0211, 0228 | users' flags, audit findings |
 | `vendor_share_reading`, `vendor_share_filing_search` | 0230, 0231 | [VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md): evidence |
+| `stale_company_decision` | 0232 | [STALE_COMPANIES](STALE_COMPANIES.md): why a count is old |
 
 All but `value_flag` are in the DATA scope (`domain/scopes.py`); `value_flag` is user-keyed (`UNSCOPED_TABLES`). The
 Admin status counts share or cash rows left under a workspace (`platform_rows_in_workspaces`): nothing reads them,
@@ -100,7 +101,7 @@ picked value, so a value awaiting the steward never reaches a meter.
 `read_states` runs a fixed number of queries for any set; `read_state` is `read_states` for one company
 (`tests/platform_values/test_state_batched.py`). Never loop over `read_state`. `read_company` adds stored versions
 (with `set_aside`), recent candidates, decisions and the pin event. Only the newest candidate per company and type
-is read, so an older candidate reopened by an undo waits in no queue and shows only in the company read.
+is read (Known limits). A count withheld on the Stale companies tab reads `withheld`: no `meter_value`.
 
 ## Who writes
 
@@ -175,7 +176,8 @@ covers (`audit.recheck_annual_cover`): findings only.
 `ExtractorConfig.shares_max_age_days` (548, about 18 months) old is never offered (the extractor's
 `no-current-sec-count`, [EXTRACTOR](EXTRACTOR.md)). A value already shown that passes it stays shown, never dropped:
 the steward's queue lists it as `past-age-limit` (`state.aged_share_counts`, the row's `aged_shares`) while a live card
-holds the company, until a newer count arrives or the steward enters one. A 6-K count (`interim-6k`) is never applied:
+holds the company, until a newer count arrives, the steward enters one or decides it
+([STALE_COMPANIES](STALE_COMPANIES.md)). A 6-K count (`interim-6k`) is never applied:
 it waits beside the value shown.
 
 **The same-day annual tie** (`annual_cover_replaces`): when the value shown is the machine's own quarterly-cover
@@ -259,7 +261,7 @@ logs nothing. `tests/app/test_card_count_guard.py` allows two callers: the stewa
 
 ### Fact Coverage
 
-`GET /admin/platform-values/coverage` (steward; `FactCoverage.tsx`, a quiet card under Shared facts, read when
+`GET /admin/platform-values/coverage` (steward; `FactCoverage.tsx`, a quiet card read when
 opened) lists every company on a live card with each value's state, ratifier, age in days, pending candidate and
 open flags and findings; state totals cover the whole set. Thirteen statements whatever the page, uncached. Tests:
 `tests/app/test_admin_platform_values_coverage_api.py`.

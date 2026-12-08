@@ -211,11 +211,15 @@ def _user_value(
         if shown is not None and fact_type == "shares_outstanding"
         else None
     )
+    # a share count the steward withheld on the Stale companies tab reads as no value, with its reason's words
+    shown_state, reason = (
+        (ValueState.NO_VALUE, words.WITHHELD) if st.withheld else (st.state, st.reason)
+    )
     return UserValue(
         fact_type=fact_type,
-        state=st.state,
-        reason=st.reason,
-        label=words.state_label(st.state, st.reason, kind),
+        state=shown_state,
+        reason=reason,
+        label=words.state_label(shown_state, reason, kind),
         set_by=kind,
         value=_applied(fact_type, shown, pace=runway) if shown is not None else None,
         annual_line=annual,

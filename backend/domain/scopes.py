@@ -356,3 +356,11 @@ SCOPE_OF["vendor_share_reading"] = Scope.DATA
 # carries the data tenant's id.
 SCOPE_OF["vendor_share_filing_search"] = Scope.DATA
 # --- end vendor share check block ----------------------------------------------------------------------------
+
+
+# --- Stale companies (migration 0232) ------------------------------------------------------------------------
+# Additive block. ``stale_company_decision`` (the steward's append-only reason for a company's old or missing share
+# count, and keep / withhold / successor / reopen; one value per company for everyone) carries the data tenant's id,
+# like ``platform_value_decision``.
+SCOPE_OF["stale_company_decision"] = Scope.DATA
+# --- end stale companies block -------------------------------------------------------------------------------

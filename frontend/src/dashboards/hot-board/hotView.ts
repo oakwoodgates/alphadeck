@@ -1,4 +1,4 @@
-import { NO_SHARED_SHARES } from "../../components/valueWords";
+import { NO_SHARED_SHARES, SHARES_WITHHELD } from "../../components/valueWords";
 import { fmtDate, verdictLabel } from "../../util/format";
 import type { Heat } from "./heat";
 import type { CapTier, HotBoardOut, HotCandidateCountsOut, HotRowOut, HotTriggerOut, RowKind } from "./useHotBoard";
@@ -122,6 +122,7 @@ export function capCell(r: HotRowOut): Cell {
       flagged: `flagged: ${c.note ?? r.tape.flag ?? "price history"}`,
       no_price: "awaiting price",
       no_shares: NO_SHARED_SHARES,
+      withheld: SHARES_WITHHELD,
       ads_unread: "the ADS ratio could not be read",
       basis_unsettled: "a split falls between this count's date and its filing; which basis the count is on has not been settled",
       no_cap: c.note ?? "the share count or the close is not positive",

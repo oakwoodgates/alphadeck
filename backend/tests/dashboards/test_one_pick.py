@@ -40,6 +40,11 @@ _NO_PICK: dict[str, str] = {
     "dashboards/filings.py": "lists EVERY per-filing row (the Filing Stream, the ledger): no single value shown",
     "app/routers/dashboards/track_record.py": "hands the rows to dashboards/market_cap.py::shares_at_event",
     "app/routers/dashboards/market_map.py": "hands the rows to dashboards/market_cap.py::pick_shares",
+    # the share-count pick and the steward's withhold, in one place (``platform_values.stale``)
+    "app/routers/dashboards/hot_board.py": "hands the rows to dashboards/market_cap.py::workbench_shares",
+    "app/routers/dashboards/insider_tracker.py": "hands the rows to dashboards/market_cap.py::workbench_shares",
+    "app/routers/dashboards/theme_leaderboard.py": "hands the rows to dashboards/market_cap.py::workbench_shares",
+    "app/routers/dashboards/ticker_lookup.py": "hands the rows to dashboards/market_cap.py::workbench_shares",
 }
 _DELEGATES = ("dashboards/market_cap.py",)
 # a ``valid_from``-keyed max / min / sorted in a reader that is NOT over share or cash rows: (file, function)
@@ -107,6 +112,29 @@ def test_every_reader_uses_the_one_pick():
     )
     for d in _DELEGATES:
         assert _imports_pick(d), f"{d} picks for a reader: it must use pick_current"
+
+
+def test_a_router_said_to_hand_its_rows_to_workbench_shares_calls_it():
+    """The ``_NO_PICK`` routers that hand their share facts to ``dashboards/market_cap.py::workbench_shares`` (the one
+    pick and the steward's withhold) really import and call it: a reason in the table is not proof.
+    """
+    named = [f for f, why in _NO_PICK.items() if "workbench_shares" in why]
+    assert named, "no _NO_PICK entry names workbench_shares: re-pin this check"
+    for rel in named:
+        tree = ast.parse((_BACKEND / rel).read_text(encoding="utf-8"))
+        imported = any(
+            isinstance(n, ast.ImportFrom)
+            and n.module == "dashboards.market_cap"
+            and any(a.name == "workbench_shares" for a in n.names)
+            for n in ast.walk(tree)
+        )
+        called = any(
+            isinstance(n, ast.Call) and getattr(n.func, "id", None) == "workbench_shares"
+            for n in ast.walk(tree)
+        )
+        assert (
+            imported and called
+        ), f"{rel} is listed as handing its rows to workbench_shares but does not call it"
 
 
 def test_no_reader_picks_by_a_valid_from_key_of_its_own():

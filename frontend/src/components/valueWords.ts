@@ -14,6 +14,9 @@ export const FACT_HEADING = FACT_TITLE;
  *  Board, Insider Tracker, Peer Table, Ticker Lookup, Market Map). It names no setter: the page cannot tell a count
  *  awaiting the steward from one never read, and a user never sees a parked number. */
 export const NO_SHARED_SHARES = "no shared share count yet";
+/** What a blank market cap says when the steward withheld the company's share count (gap `withheld`: the company
+ *  stopped reporting and its last count is too old to use; the Stale companies tab). One phrase for every dashboard. */
+export const SHARES_WITHHELD = "share count withheld by the steward";
 /** The same for cash and burn. */
 export const NO_SHARED_CASH = "no shared cash value yet";
 /** Where a user goes about a blank or wrong shared value: they flag it; they never set it. */

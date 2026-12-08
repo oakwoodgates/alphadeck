@@ -7,6 +7,7 @@ export const ADMIN_TABS = [
   { slug: "insiders", label: "Insiders" },
   { slug: "prices-splits", label: "Prices & splits" },
   { slug: "facts-flags", label: "Facts & flags" },
+  { slug: "stale-companies", label: "Stale companies" },
   { slug: "onboarding", label: "Onboarding" },
   { slug: "runs-backups", label: "Runs & backups" },
   { slug: "users", label: "Users" },

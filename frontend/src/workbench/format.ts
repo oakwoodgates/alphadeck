@@ -332,6 +332,9 @@ export function meterValueLabel(meter: string, figure: ScoredFigureOut): string 
         // ratio couldn't be read — the cap is withheld, not missing; say which nothing this is.
         if (figure.provenance.some((p) => p.ref === "market-cap:ads-ratio-unread"))
           return "ADS ratio unread · cap withheld";
+        // the steward withheld the share count (the Stale companies tab): no count and no cap, said as such
+        if (figure.provenance.some((p) => p.ref === "market-cap:share-count-withheld"))
+          return "share count withheld";
         const hasPrice = figure.provenance.some((p) => p.source === "price");
         const hasShares = figure.provenance.some(
           (p) => p.source !== "price" && p.source !== "computed",

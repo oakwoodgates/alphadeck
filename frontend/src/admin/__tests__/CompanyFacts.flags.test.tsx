@@ -328,6 +328,15 @@ describe("flags from users: an open flag", () => {
     expect(rows[1]).toHaveTextContent("Current when flagged: no value yet");
   });
 
+  it("says a withheld count was withheld from the user, with the count on file labeled", () => {
+    serve(company({ open: [flag({ current_when_flagged: "withheld" })] }));
+    renderPage();
+    const row = within(sharesBlock()).getByTestId("cf-flag-open");
+    expect(row).toHaveTextContent(
+      "Current when flagged: withheld from users, so the user saw no count (on file: 52,113,000 shares",
+    );
+  });
+
   it("shows a flag under its own value only", () => {
     serve(company({ open: [flag({ value_type: "cash_burn", note: "burn is wrong" })] }));
     renderPage();
