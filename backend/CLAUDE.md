@@ -8,7 +8,7 @@ Run from `backend/` with this checkout's venv (`bash scripts/ensure-venv.sh` fro
 
 ## Tests
 
-- Scoped: `python -m pytest tests/<area> -n 6 -m "not slow"`. Full: `python -m pytest -n 6` (CI runs `-n 4`). Run the full suite, `slow` included, on every iteration for a change under `db/bitemporal.py`, `db/public_clock.py`, `signals/`, `calls/`, `replay/`, `backtest/`, `editions/` or `pipeline/core.py`: the `slow` sweeps are the only day-by-day, zero-forward-knowledge runs of the real pipeline. Run it once before the PR in every case.
+- Scoped: `python -m pytest tests/<area> -n 6 -m "not slow"`. Full: `python -m pytest -n 6` (CI runs `-n 4`). Run the full suite, `slow` included, on every iteration for a change under `db/bitemporal.py`, `db/public_clock.py`, `signals/`, `calls/`, `replay/`, `backtest/`, `editions/` or `pipeline/core.py`: the `slow` sweeps are the only day-by-day, zero-forward-knowledge runs of the real pipeline. Every other change runs it once before the merge, and the PR's CI run is that run (about 13 minutes against about 50 locally): open the PR as a draft, never merge on red, and run scoped tests locally.
 - Never two pytest runs at once in one worktree: they derive the same databases and collide. After a killed or piped run, look for an orphaned `python.exe` before re-running.
 - pytest-timeout (120 s, `thread` method) is the only hang guard; `slow` tests carry 300 s. A `+++ Timeout +++` dump is a hang: report it verbatim. A dispatched agent runs the suite in the foreground with an explicit 600000 ms timeout and splits the run by path if it could outlast it.
 - Bash-subprocess tests can fail on Windows hosts; CI is the check. Report the summary line as it printed, failures included.
