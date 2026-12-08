@@ -257,8 +257,9 @@ def reopened_as(conn: psycopg.Connection, flag_ids: Iterable[UUID]) -> dict[UUID
 
 def open_counts(conn: psycopg.Connection, security_ids: Iterable[UUID] | None = None) -> list[dict]:
     """One row per company and ORIGIN with an open flag (``security_id``, ``origin``, ``n``, ``shares``,
-    ``cash_burn``, ``oldest``, and the oldest per value: ``oldest_shares``, ``oldest_cash_burn``, None when that
-    value has none), for every company (None) or the given ones; one statement."""
+    ``cash_burn``, ``oldest``, and the oldest per value: ``oldest_shares``, ``oldest_cash_burn``, and
+    ``oldest_not_cash`` over every value but cash and burn (a share count, or any other value type), None when
+    there is none), for every company (None) or the given ones; one statement."""
     where = "closed_at IS NULL"
     params: tuple = ()
     if security_ids is not None:
@@ -271,6 +272,7 @@ def open_counts(conn: psycopg.Connection, security_ids: Iterable[UUID] | None = 
         "count(*) FILTER (WHERE value_type = 'cash_burn') AS cash_burn, "
         "min(opened_at) FILTER (WHERE value_type = 'shares_outstanding') AS oldest_shares, "
         "min(opened_at) FILTER (WHERE value_type = 'cash_burn') AS oldest_cash_burn, "
+        "min(opened_at) FILTER (WHERE value_type <> 'cash_burn') AS oldest_not_cash, "
         f"min(opened_at) AS oldest FROM value_flag WHERE {where} GROUP BY security_id, origin",
         params,
     )

@@ -1038,6 +1038,27 @@ describe("SharedFacts: Cash & burn, small first and the mid and large folded", (
     expect(search().get("cbr.open")).toBeNull();
   });
 
+  it("the small card's pills count its own group (its own read), and the mid and large fold has none", async () => {
+    const small = { cash_burn: [{ flag: "ytd-raw", count: 1 }], shares_outstanding: [] };
+    const whole = { cash_burn: [{ flag: "ytd-raw", count: 3 }], shares_outstanding: [] };
+    const sizes = { small_caps: 3, rest: 2 };
+    h.pages = (_o, pen, section, _flag, _sort, _order, _limit, sizeGroup) => {
+      if (section !== "cash_burn" || pen !== "exclude") return EMPTY_PEN;
+      if (sizeGroup === "small_caps") return page([cashRow(1)], 3, 0, { cash_burn: 5 }, small, sizes);
+      if (sizeGroup === "rest") return page([cashRow(4)], 2, 0, { cash_burn: 5 }, whole, sizes);
+      return page([], 5, 0, { cash_burn: 5 }, whole, sizes);
+    };
+    renderCash();
+    const card = screen.getByTestId("sf-section-cash-burn");
+    expect(within(card).getByTestId("sf-pill-ytd-raw")).toHaveTextContent("1");
+    expect(within(card).getByTestId("sf-pill-all")).toHaveTextContent("3");
+    expect(
+      h.calls.some((c) => c.sizeGroup === "small_caps" && c.offset === 0 && c.flag === null && c.sort === "size"),
+    ).toBe(true);
+    await userEvent.setup().click(screen.getByTestId("sf-rest-toggle"));
+    expect(within(screen.getByTestId("sf-rest-card")).queryByTestId("sf-pill-ytd-raw")).toBeNull();
+  });
+
   it("shows no fold when no mid or large company waits", () => {
     h.pages = (_o, pen, section) =>
       pen === "exclude" && section === "cash_burn" ? page([cashRow(1)], 1, 0, { cash_burn: 1 }) : EMPTY_PEN;

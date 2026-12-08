@@ -476,7 +476,7 @@ def test_a_closed_or_withdrawn_flag_waits_for_nothing(world, db):
             "shares_outstanding": 0,
         },
         "flag_counts": {"cash_burn": [], "shares_outstanding": []},
-        "size_counts": {"small_caps": 0, "rest": 0},
+        "size_counts": None,  # a request that neither sorts nor groups by size reads no section caps
     }
 
 

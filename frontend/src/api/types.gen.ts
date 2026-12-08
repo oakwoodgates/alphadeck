@@ -3397,16 +3397,18 @@ export interface paths {
          *     company waiting on anything but cash and burn (each once), or only those waiting on ``user_flags``,
          *     ``audit_findings``, ``cash_burn`` or ``shares_outstanding``; a company waiting on two sections is in both, and
          *     its ``waiting_since`` (and the wait that orders it) is that section's own. A flag from a user or an audit
-         *     finding lists in the section of the value it is about: on a share count under ``user_flags`` /
-         *     ``audit_findings`` (and ``facts``), on cash and burn under ``cash_burn``. ``flag``: only the companies whose
+         *     finding lists in the section of the value it is about: on cash and burn under ``cash_burn``, on anything else
+         *     (the share count, or any other value type) under ``user_flags`` / ``audit_findings`` (and ``facts``). ``flag``: only the companies whose
          *     waiting value in the section carries that flag slug (``newer-filing`` = a newer filing waits beside the value
          *     shown; ``past-age-limit`` = the share count shown is past the age limit); not with ``user_flags`` or
          *     ``audit_findings``. ``size_group``: ``all`` (default), ``small_caps`` (nano, micro and small caps and every
          *     UNKNOWN cap, so nothing unknown is folded away) or ``rest`` (mid and large caps); each item carries ``cap_usd``
-         *     and ``cap_tier``, computed for the whole section in one batched read. ``offset`` / ``limit`` cut the page
-         *     (``limit`` 1-200, ``offset`` 0-100,000); ``total`` and ``pen_only_total`` count every company in the section,
-         *     flag and size group, whatever the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies
-         *     not only in a pen across the whole queue; ``size_counts`` those of the section and flag per size group.
+         *     and ``cap_tier``, computed in one batched read: for the whole section when ``sort=size`` or a ``size_group``
+         *     needs them, else for the page alone. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset``
+         *     0-100,000); ``total`` and ``pen_only_total`` count every company in the section, flag and size group, whatever
+         *     the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the
+         *     whole queue (with a ``size_group``, ``flag_counts`` count that group of the section: a pill's number is the rows
+         *     it lists); ``size_counts`` those of the section and flag per size group, on a size request only (else null).
          *     **422** a parameter out of bounds, or ``flag`` with ``section=user_flags`` or ``section=audit_findings``.
          *     Read-only.
          */
@@ -21509,8 +21511,9 @@ export interface components {
          *     then the id); ``total`` every company waiting and ``pen_only_total`` the pen-only ones, whatever the page and
          *     ``pen`` (both follow the requested ``section``, ``flag`` and ``size_group``, and each item's ``waiting_since``
          *     is that section's wait). ``section_counts`` and ``flag_counts`` always count the companies NOT only in a
-         *     Discovered pen across the whole queue, whatever the section, flag, size group, pen and page asked for;
-         *     ``size_counts`` counts them per size group within the requested section and flag.
+         *     Discovered pen across the whole queue, whatever the section, flag, pen and page asked for, except that with a
+         *     ``size_group`` ``flag_counts`` count only that group of the requested section. ``size_counts`` counts them per
+         *     size group within the requested section and flag, on a request that sorts or groups by size (None otherwise).
          */
         PlatformQueueOut: {
             /** Items */
@@ -21527,12 +21530,13 @@ export interface components {
             pen_only_total: number;
             section_counts?: components["schemas"]["PlatformQueueSectionCountsOut"];
             flag_counts?: components["schemas"]["PlatformQueueFlagCountsOut"];
-            size_counts?: components["schemas"]["PlatformQueueSizeCountsOut"];
+            size_counts?: components["schemas"]["PlatformQueueSizeCountsOut"] | null;
         };
         /**
          * PlatformQueueSectionCountsOut
          * @description Companies waiting per section (a company waiting on two sections counts in both): ``user_flags`` with an
-         *     open flag from a user on its share count, ``audit_findings`` with an open audit finding on its share count,
+         *     open flag from a user on anything but cash and burn, ``audit_findings`` with an open audit finding on anything
+         *     but cash and burn,
          *     ``cash_burn`` with a cash and burn waiting or an open flag or finding on it, ``shares_outstanding`` with a share
          *     count waiting; ``facts`` each company of the first two and the last ONCE (everything but cash and burn).
          */

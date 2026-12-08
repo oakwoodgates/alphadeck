@@ -37,9 +37,11 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   (`size_group=rest`) reads "N mid and large companies: not needed for runway or cash-above-market-cap questions"
   and holds the same rows and actions (WB#2). The cap is the dashboards' own rule (`platform_values.market_cap`,
   which `dashboards.market_cap` re-exports: the latest close times the count shown, over the ADS ratio), one
-  batched read for the section (`live_caps`); a withheld count,
-  no close in 14 days, an unread ADS ratio, an unsettled basis or a split awaiting review leaves it unknown. Display
-  only, never a call input (invariant 4).
+  batched read for the section (`live_caps`; the page alone on a request that neither sorts nor groups by size).
+  A withheld count, no close in 14 days, an unread ADS ratio, an unsettled basis, a split awaiting review, or the
+  data flags' own price holds (the split-night hold, mixed-scale history reaching a price reading, a count dated
+  before an unapplied split or step) leave it unknown. Bars that switch scale between nightly pulls are not read. The small card's pills count
+  its own group (`flag_counts` follow `size_group`); the fold has none. Display only (invariant 4).
 - A company waiting on several kinds appears in each matching card, on its tab. A user's flag or an audit finding
   lists under the value it is about: a cash and burn one on Cash & burn. Facts & flags' badge is
   `section_counts.facts` (each company once); Cash & burn's is `section_counts.cash_burn`.

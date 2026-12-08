@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
@@ -164,12 +164,76 @@ def workbench_shares(
 
 # --- many companies' live caps at once (the steward's queue) ----------------------------------------------------
 
-# the latest close a live cap rests on is read from this many calendar days before the as-of: a company with no
+# the latest close a live cap rests on must be from this many calendar days before the as-of: a company with no
 # bar in that window has no cap ("no_price"), as a stopped feed withholds the cap on the dashboards (its
 # ``price_feed_stopped`` flag reaches the price readings). A blank cap is "unknown", never a guess
 LIVE_CAP_PRICE_DAYS = 14
+# how far back the bars are read (calendar days): the dashboards' own display window
+# (``signals.horizons.display_bounds``, 630 days), so the split-night hold (30 days), T4's tape detectors (islands
+# up to 30 bars, five-bar flanks) and the market cap's step test (back to the count's basis day: a share count shown
+# is at most about 18 months old) see the same bars a dashboard does
+LIVE_CAP_BAR_DAYS = 630
 # no company has this id: an empty set still makes the same reads, so a route's statement count never varies
 _NOBODY = UUID(int=0)
+
+
+def _withheld(cell: CapCell, note: str) -> CapCell:
+    """``cell`` with its value withheld (``flagged``, the reason in ``note``), its inputs kept for the hover."""
+    return CapCell(
+        gap="flagged",
+        note=note,
+        close=cell.close,
+        close_date=cell.close_date,
+        shares=cell.shares,
+        shares_date=cell.shares_date,
+    )
+
+
+def _price_hold(
+    bars: Sequence[Mapping[str, Any]],
+    split_rows: Sequence[Mapping[str, Any]],
+    shares: Mapping[str, Any] | None,
+    *,
+    asof: date,
+) -> str | None:
+    """Why the company's price readings, or its cap's share count against them, cannot be trusted, by the data
+    flags' OWN rules over the same bars and split list (``pipeline.data_flags``; nothing re-derived here), or
+    None:
+
+    - the split-night hold (``possible_unconfirmed_split``: ``domain.split_hold.hold_for`` over the last
+      ``HOLD_LOOKBACK_DAYS``): a split-shaped step no split in force covers, in its first three sessions;
+    - mixed-scale history (``mixed_scale_history``: T4's islands and cliffs, ``split_basis.tape_findings``) that
+      reaches a price reading, the dashboards' own test (``reaches_price``: a ``PRICE_CELLS`` column);
+    - the market cap's own doubt (``market_cap_share_count``, ``market_cap_flag``): the count is dated before
+      a split the list has not applied, or before the hold's step or a T4 cliff.
+
+    Not read: T4's flaps (bars that switch scale between nightly pulls), which need the bar-version history and
+    T4's name-level settle check (``read_flags``' heavier reads)."""
+    from domain.data_flags import PRICE_CELLS
+    from domain.split_hold import hold_for, nearby
+    from pipeline.data_flags import hold_flag, market_cap_flag, mixed_scale_flag
+    from pipeline.split_basis import CLIFF, TapeBar, tape_findings
+    from signals.split_hold import HOLD_LOOKBACK_DAYS
+
+    if not bars:
+        return None
+    bar_dates = [b["d"] for b in bars]
+    cutoff = asof - timedelta(days=HOLD_LOOKBACK_DAYS)
+    hold = hold_for([b for b in bars if b["d"] >= cutoff], split_rows, asof=asof)
+    if hold is not None:
+        flag = hold_flag(hold, bar_dates, asof, list(nearby(hold.step, split_rows)))
+        return flag.reason
+    findings = tape_findings(
+        [TapeBar(b["d"], float_of(b.get("close")), float_of(b.get("volume"))) for b in bars]
+    )
+    mixed = mixed_scale_flag(findings, bar_dates, asof)
+    if mixed is not None and any(c in PRICE_CELLS for c in mixed.columns):
+        return mixed.reason
+    steps = [
+        (f.dates[0], f.factor, "an unlisted split-shaped step") for f in findings if f.kind == CLIFF
+    ]
+    doubt = market_cap_flag(shares, bar_dates[-1], split_rows, asof=asof, steps=steps)
+    return doubt.reason if doubt is not None else None
 
 
 def live_caps(
@@ -177,15 +241,16 @@ def live_caps(
 ) -> dict[UUID, CapCell]:
     """The approximate market cap of each company on a LIVE view (the record clock, known now), for a whole set
     in a FIXED number of statements whatever its size: one point-in-time view over the set (its share facts,
-    its latest bars and its split lists, each prefetched in one read) and the steward's withholds (one read).
+    its bars over ``LIVE_CAP_BAR_DAYS`` and its split lists, each prefetched in one read) and the steward's
+    withholds (one read).
 
-    The cap is ``cap_cell``'s, unchanged: the share count is THE one pick through ``workbench_shares`` (a count
-    the steward withheld gives ``withheld``, and no cover count stands in, as on the live dashboards), the close is
-    the latest bar within ``LIVE_CAP_PRICE_DAYS``, the ADS ratio and the count's basis by ``domain.ads``. One more
-    rule here, so an impossible cap is never trusted silently: a split on the company's list that stands at
-    ``needs_review`` withholds the cap (``flagged``, the reason in ``note``: the dashboards withhold it through the
-    ``split_needs_review`` data flag), whenever it falls. The data flags' other price holds (a
-    mixed-scale tape, an unconfirmed split-night hold) are not read here. Display only (invariant 4).
+    The cap is ``cap_of``'s, unchanged: the share count is THE one pick through ``workbench_shares`` (a count the
+    steward withheld gives ``withheld``, and no cover count stands in, as on the live dashboards), the close is the
+    latest bar if it is within ``LIVE_CAP_PRICE_DAYS``, the ADS ratio and the count's basis by ``domain.ads``. A
+    cap that could be impossible is never trusted silently: it is withheld (``flagged``, the reason in ``note``)
+    when the data flags' own rules hold the company's prices or its cap (``_price_hold``: the split-night hold,
+    mixed-scale history reaching a price reading, a count dated before an unapplied split or an unlisted step),
+    and when any split on its list stands at ``needs_review``, whenever it falls. Display only (invariant 4).
     """
     from signals.base import PointInTimeData  # the concrete live view (the meters' own accessor)
 
@@ -195,26 +260,29 @@ def live_caps(
         asof=asof,
         workspace=DATA_TENANT_ID,  # a DATA-only view: the share counts, prices and splits are shared data
         basket=ids,
-        bounds={"fact_price_eod": LIVE_CAP_PRICE_DAYS},
+        bounds={"fact_price_eod": LIVE_CAP_BAR_DAYS},
     )
     held = withhold_rows(conn, ids)
+    recent = asof - timedelta(days=LIVE_CAP_PRICE_DAYS)
     out: dict[UUID, CapCell] = {}
     for sid in ids:
         bars = [b for b in pit.price_history(sid) if b.get("close") is not None]
-        close = (bars[-1]["d"], float(bars[-1]["close"])) if bars else None
+        last = bars[-1] if bars and bars[-1]["d"] >= recent else None
+        close = (last["d"], float(last["close"])) if last is not None else None
         shares, withheld = workbench_shares(pit.shares_outstanding_facts(sid), held.get(sid))
-        splits = tuple(listed_from_row(r) for r in pit.split_events(sid))
+        rows = pit.split_events(sid)
+        splits = tuple(listed_from_row(r) for r in rows)
         cell = cap_of(close=close, shares=shares, shares_withheld=withheld, splits=splits)
-        review = [s for s in splits if s.status == STATUS_NEEDS_REVIEW]
-        if cell.value is not None and review:
-            cell = CapCell(
-                gap="flagged",
-                note=f"a split first trading {review[0].effective_date.isoformat()} awaits review",
-                close=cell.close,
-                close_date=cell.close_date,
-                shares=cell.shares,
-                shares_date=cell.shares_date,
-            )
+        if cell.value is not None:
+            review = [s for s in splits if s.status == STATUS_NEEDS_REVIEW]
+            why = _price_hold(bars, rows, shares, asof=asof)
+            if why is not None:
+                cell = _withheld(cell, why)
+            elif review:
+                cell = _withheld(
+                    cell,
+                    f"a split first trading {review[0].effective_date.isoformat()} awaits review",
+                )
         out[sid] = cell
     out.pop(_NOBODY, None)
     return out

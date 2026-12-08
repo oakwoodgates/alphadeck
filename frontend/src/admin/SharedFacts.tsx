@@ -483,7 +483,26 @@ function QueueSectionCard({
     section !== "user_flags" && section !== "audit_findings",
     section === "cash_burn" ? "size" : "cards",
   );
-  const visibleFlags = (flagCounts ?? []).filter((f) => f.count > 0);
+  // a size-grouped card (Cash & burn's small group) counts its pills over its own group: the server's flag counts
+  // follow `size_group`, so a pill's number is the rows a click on it lists (one read, whatever flag is picked)
+  const grouped = usePlatformQueue(
+    0,
+    "exclude",
+    sizeGroup !== "all",
+    section,
+    null,
+    "size",
+    null,
+    undefined, // the default page size
+    sizeGroup,
+  );
+  const pillCounts =
+    sizeGroup === "all"
+      ? flagCounts
+      : section === "cash_burn"
+        ? grouped.data?.flag_counts?.cash_burn
+        : grouped.data?.flag_counts?.shares_outstanding;
+  const visibleFlags = (pillCounts ?? []).filter((f) => f.count > 0);
   const selectFlag = (f: string | null) => onView({ ...view, flag: f, page: 1 });
 
   return (
@@ -650,7 +669,9 @@ function RestCard({ restTotal, asof }: { restTotal: number; asof: string | null 
  *  calm state. */
 function CashBurnQueue({ asof }: { asof: string | null }) {
   const panel = usePanel();
-  const head = usePlatformQueue(0, "exclude", true, "cash_burn");
+  // sorted by size, so the server reads the section's caps and states `size_counts` (null on a request that
+  // neither sorts nor groups by size)
+  const head = usePlatformQueue(0, "exclude", true, "cash_burn", null, "size");
   const count = head.data?.size_counts?.small_caps ?? 0;
   const restTotal = head.data?.size_counts?.rest ?? 0;
   const penTotal = head.data?.pen_only_total ?? 0;

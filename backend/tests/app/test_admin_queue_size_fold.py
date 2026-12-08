@@ -16,11 +16,12 @@ DB-backed (the shared ``db`` fixture; skips when Postgres is unreachable).
 
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 
 from db.bitemporal import append_fact
 from domain.scopes import DATA_TENANT_ID
+from domain.trading_days import is_scheduled_day
 from ingest.shares import ingest_shares_outstanding
 from platform_values import steward
 from repositories import split_repo
@@ -36,6 +37,7 @@ from tests.app.test_admin_platform_values_queue_api import (
     _statements,
     _tickers,
     _user_flag,
+    _user_id,
 )
 
 world = queue_proof.world  # the queue proof's real sign-ins (plain users A and B, the steward S)
@@ -168,12 +170,16 @@ def test_the_size_groups_fold_mid_and_large_and_keep_the_unknown_with_the_small(
     rest = _body(world, section="cash_burn", size_group="rest", sort="size")
     assert [i["ticker"] for i in rest["items"]] == ["MIDCO", "BIGCO"]
     assert (rest["total"], rest["pen_only_total"]) == (2, 0)
-    every = _body(world, section="cash_burn")
+    every = _body(world, section="cash_burn", sort="size")
     assert every["total"] == 8
     # the groups' counts are the section's, whatever group was asked for
     for body in (small, rest, every):
         assert body["size_counts"] == {"small_caps": 6, "rest": 2}
         assert body["section_counts"]["cash_burn"] == 8
+    # a request that neither sorts nor groups by size reads the page's caps only, and states no size counts
+    plain = _body(world, section="cash_burn")
+    assert plain["size_counts"] is None
+    assert {i["ticker"]: i["cap_tier"] for i in plain["items"]}["MIDCO"] == "mid"
 
 
 def test_the_size_counts_leave_the_pen_out(world, db):
@@ -269,3 +275,151 @@ def test_the_size_group_is_bounded(world, db):
         assert [d["loc"] for d in r.json()["detail"]] == [["query", "size_group"]]
     r = world["a"].get(QUEUE, params={"size_group": "rest", "sort": "size"})
     assert r.status_code == 403
+
+
+# --- a cap that could be impossible (an unconfirmed reverse split) ---------------------------------------------
+
+
+def _sessions(world, n: int) -> list[date]:
+    """The last ``n`` market sessions through the day before the as-of, oldest first."""
+    out: list[date] = []
+    d = world["asof"] - timedelta(days=1)
+    while len(out) < n:
+        if is_scheduled_day(d):
+            out.append(d)
+        d -= timedelta(days=1)
+    return out[::-1]
+
+
+def _tape(db, sid, bars: list[tuple[date, float, float]]) -> None:
+    for d, close, volume in bars:
+        append_fact(
+            db,
+            "fact_price_eod",
+            {
+                "tenant_id": DATA_TENANT_ID,
+                "security_id": sid,
+                "d": d,
+                "close": close,
+                "volume": volume,
+                "valid_from": d,
+            },
+        )
+    db.commit()
+
+
+def _reverse_split_company(world, db, ticker: str, *, step_at: int, sessions: int, adjusted: bool):
+    """100M shares counted 120 days back (at $1 a $100M micro cap), on a tape that steps x20 ``step_at`` sessions
+    from the end, the volume falling x20 with it: a 1-for-20 reverse split. ``adjusted`` = the stored history is on
+    the new scale already (a confirmed split, the tape put on one scale), so it shows no step."""
+    sid = _company(db, ticker)
+    _card(world, db, "a", [(sid, "Fuel")])
+    _count(world, db, sid, 100_000_000.0, days=120)
+    days = _sessions(world, sessions)
+    cut = len(days) - step_at
+    bars = [
+        (d, 20.0, 50_000.0) if (i >= cut or adjusted) else (d, 1.0, 1_000_000.0)
+        for i, d in enumerate(days)
+    ]
+    _tape(db, sid, bars)
+    _flag(db, sid, world["asof"] - timedelta(days=10), fact_type="cash_burn")
+    return sid, days[cut]
+
+
+def test_an_unconfirmed_reverse_split_in_its_first_sessions_leaves_the_cap_unknown(world, db):
+    """A nano or micro cap does a 1-for-20 reverse split the list does not carry: the newest close is x20 on a
+    pre-split count, so the cap would read $2B (mid) and fold the company away. The split-night hold withholds it:
+    unknown, listed with the small companies."""
+    _reverse_split_company(world, db, "RSPLIT", step_at=2, sessions=25, adjusted=False)
+    (row,) = _body(world, section="cash_burn", sort="size")["items"]
+    assert (row["ticker"], row["cap_usd"], row["cap_tier"]) == ("RSPLIT", None, None)
+    assert _tickers(world, section="cash_burn", size_group="small_caps") == ["RSPLIT"]
+    assert _tickers(world, section="cash_burn", size_group="rest") == []
+
+
+def test_an_unlisted_reverse_split_past_its_hold_still_leaves_the_cap_unknown(world, db):
+    """The same step 30 sessions back: the hold has ended, and T4's cliff (and the count dated before it) still
+    withholds the cap."""
+    _reverse_split_company(world, db, "OLDSTEP", step_at=30, sessions=70, adjusted=False)
+    (row,) = _body(world, section="cash_burn", size_group="small_caps")["items"]
+    assert (row["ticker"], row["cap_usd"], row["cap_tier"]) == ("OLDSTEP", None, None)
+
+
+def test_a_confirmed_split_that_covers_the_step_gives_a_known_cap(world, db):
+    """The same reverse split, confirmed on the list and the history on one scale: the count is put on the new
+    basis (100M / 20 = 5M shares at $20 = $100M), a known micro cap."""
+    sid, first = _reverse_split_company(world, db, "CONFIRM", step_at=2, sessions=25, adjusted=True)
+    split_repo.append_version(
+        db,
+        tenant_id=DATA_TENANT_ID,
+        security_id=sid,
+        key_date=first,
+        values={
+            "effective_date": first,
+            "ratio_from": Decimal(20),
+            "ratio_to": Decimal(1),
+            "status": "confirmed",
+            "confirmed_via": "operator",
+            "value_source": "polygon",
+            "valid_from": first,
+        },
+        action=split_repo.ACTION_BACKFILL,
+        author=split_repo.AUTHOR_BACKFILL,
+    )
+    db.commit()
+    (row,) = _body(world, section="cash_burn", sort="size")["items"]
+    assert (row["ticker"], row["cap_usd"], row["cap_tier"]) == ("CONFIRM", 100_000_000.0, "micro")
+
+
+# --- the pills of a size-grouped card count that group --------------------------------------------------------
+
+
+def test_flag_counts_follow_the_size_group(world, db):
+    _size_scene(world, db)  # every cash candidate carries "dual-class"
+    for t, close in (("TINY2", 2.0), ("HUGE2", 3000.0)):
+        sid = _company(db, t)
+        _card(world, db, "a", [(sid, "Fuel")])
+        _count(world, db, sid)
+        _bar(world, db, sid, close)
+        _flag(db, sid, world["asof"] - timedelta(days=5), fact_type="cash_burn", flags=("ytd-raw",))
+    for group, want in (("small_caps", 7), ("rest", 3)):
+        got = _body(world, section="cash_burn", size_group=group)
+        pills = {f["flag"]: f["count"] for f in got["flag_counts"]["cash_burn"]}
+        for slug, n in pills.items():
+            listed = _body(world, section="cash_burn", size_group=group, flag=slug)
+            assert listed["total"] - listed["pen_only_total"] == n, (group, slug)
+        assert sum(1 for _ in got["items"]) == want
+        assert pills["ytd-raw"] == 1
+        # the pills do not move with the flag asked for
+        assert (
+            _body(world, section="cash_burn", size_group=group, flag="ytd-raw")["flag_counts"]
+            == got["flag_counts"]
+        )
+    # with no size group the pills count the whole queue, as before
+    whole = {f["flag"]: f["count"] for f in _body(world)["flag_counts"]["cash_burn"]}
+    assert whole["ytd-raw"] == 2 and whole["dual-class"] == 8
+
+
+# --- a flag on any other value type still lists --------------------------------------------------------------
+
+
+def test_a_flag_on_another_value_type_lists_under_facts_and_user_flags(world, db):
+    """``value_flag.value_type`` admits ``catalyst`` (0202); no route raises one today, but if one is open its company
+    still waits under Facts & flags, never in no section."""
+    sid = _company(db, "CATFLAG")
+    _card(world, db, "a", [(sid, "Fuel")])
+    opened = world["asof"] - timedelta(days=3)
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO value_flag (origin, user_id, security_id, value_type, value_ref, opened_at) "
+            "VALUES ('user', %s, %s, 'catalyst', 'a-catalyst', %s)",
+            (_user_id(db, "a"), sid, datetime.combine(opened, time(12), tzinfo=timezone.utc)),
+        )
+    db.commit()
+    got = _body(world, section="facts")
+    assert [i["ticker"] for i in got["items"]] == ["CATFLAG"]
+    assert got["section_counts"]["facts"] == 1 and got["section_counts"]["user_flags"] == 1
+    assert got["section_counts"]["cash_burn"] == 0
+    (row,) = _body(world, section="user_flags")["items"]
+    assert row["ticker"] == "CATFLAG" and (row["open_flags"], row["open_flags_cash_burn"]) == (1, 0)
+    assert row["waiting_since"].startswith(opened.isoformat())
