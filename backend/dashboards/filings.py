@@ -107,10 +107,11 @@ from domain.links import (  # noqa: F401  (the public names pages import from he
     source_url,
 )
 from domain.market_time import market_tz
-from domain.platform_values import ratifier_kind
+from domain.platform_values import pick_current, ratifier_kind
 from domain.scopes import DATA_TENANT_ID
 from domain.splits import ratio_label
 from platform_values import words
+from platform_values.stale import withhold_rows, withholds
 from repositories import insider_history_data_flag_repo
 from securities import master
 from signals.corporate_events import item_label
@@ -1263,15 +1264,23 @@ def _ratified_row(
     )
 
 
+# the headline of the share count the steward withheld on the Stale companies tab (``platform_values.stale``): the
+# filing's row stays, its figure does not show
+SHARES_WITHHELD_LINE = "shares outstanding withheld by the steward (the count is too old to use)"
+
+
 def rows_from_ratified(
     cash_burn: Iterable[Mapping[str, Any]],
     shares: Iterable[Mapping[str, Any]],
     mix: Iterable[Mapping[str, Any]],
     who: Who,
+    *,
+    withheld_id: Any = None,
 ) -> list[FilingRow]:
     """The Workbench facts, one row each: cash and burn, shares outstanding, revenue mix. A shared value a person
     set is a "verified value", the reader's own ratified purity a "ratified fact", and a machine-applied or
-    feed-stored one a "stored fact" (``_ratified_row``).
+    feed-stored one a "stored fact" (``_ratified_row``). ``withheld_id`` = the id of the share count the steward
+    withheld (``rows_for_company``; None = none): its row stays, its figure reads ``SHARES_WITHHELD_LINE``.
     """
     out = []
     for f in cash_burn:
@@ -1302,11 +1311,12 @@ def rows_from_ratified(
     for f in shares:
         n = _f(f.get("shares"))
         if n is not None:
-            out.append(
-                _ratified_row(
-                    f, who, f"shares outstanding {fmt_compact(n, dollars=False)}", published=True
-                )
+            figure = (
+                SHARES_WITHHELD_LINE
+                if withheld_id is not None and f.get("id") == withheld_id
+                else f"shares outstanding {fmt_compact(n, dollars=False)}"
             )
+            out.append(_ratified_row(f, who, figure, published=True))
     for f in mix:
         pct = _f(f.get("mix_pct"))
         if pct is not None:
@@ -1388,9 +1398,13 @@ def rows_for_company(
     amendments: Sequence[Mapping[str, Any]] = (),
     kinds: Collection[FilingKind] | None = None,
     history: InsiderHistoryFlag | None = None,
+    withhold: Mapping[str, Any] | None = None,
 ) -> list[FilingRow]:
     """Every source's rows for one company, through the point-in-time view ``pit`` (the accessors
     ``PointInTimeData`` serves), the 4/A records folded in. The window is the caller's.
+
+    ``withhold`` = the company's standing withhold row (``platform_values.stale.withhold_rows``; None on a history
+    view): when it still applies to the picked share count (``stale.withholds``), that count's row shows no figure.
 
     ``kinds`` = read only these kinds (``None`` = every kind). A kind left out is never read: its accessor is not
     called, so a ``PointInTimeData`` view never loads its table. ``form4`` and ``form4a`` share one accessor
@@ -1430,11 +1444,14 @@ def rows_for_company(
     if want("catalyst"):
         rows += rows_from_catalysts(pit.catalyst_facts(sid), who)
     if want("ratified"):
+        shares = pit.shares_outstanding_facts(sid)
+        picked = pick_current(shares) if withhold is not None else None  # THE one pick
         rows += rows_from_ratified(
             pit.cash_burn_facts(sid),
-            pit.shares_outstanding_facts(sid),
+            shares,
             pit.revenue_mix_facts(sid),
             who,
+            withheld_id=picked["id"] if withholds(withhold, picked) else None,  # type: ignore[index]
         )
     if not want("filing"):
         return rows
@@ -1505,6 +1522,11 @@ def read_filing_rows(
         if kinds is None or FORM4_KINDS & set(kinds)
         else {}
     )
+    # the share counts the steward withheld (one SELECT, only when the stored facts are read, on a live view only:
+    # invariant 1): the withheld count's row shows no figure, and the row id is part of each company's stored piece
+    held = withhold_rows(
+        conn, ids, live=clock == "record" and (kinds is None or "ratified" in kinds)
+    )
 
     def read(pit: Any, sid: UUID) -> tuple[FilingRow, ...]:
         nonlocal amendments
@@ -1522,6 +1544,7 @@ def read_filing_rows(
             amendments=amendments.get(sid, ()),
             kinds=kinds,
             history=history.get(sid),
+            withhold=held.get(sid),
         )
         return tuple(r for r in rows if start <= r.date <= asof)
 
@@ -1536,5 +1559,10 @@ def read_filing_rows(
         piece=filings_piece(kinds, days),
         # what a stored result depends on besides the company, the view and the piece's name: the ticker the
         # rows show, the tenant the tickers and the 4/A records are read under, and the insider history flag
-        variant=lambda sid: (names.get(sid, "?"), tenant_id, history.get(sid)),
+        variant=lambda sid: (
+            names.get(sid, "?"),
+            tenant_id,
+            history.get(sid),
+            held[sid]["id"] if sid in held else None,
+        ),
     )

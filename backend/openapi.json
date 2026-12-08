@@ -6831,7 +6831,7 @@
           "admin"
         ],
         "summary": "List Awaiting",
-        "description": "The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is\nan undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).\nDecided candidates and flags older than the value shown are not listed. ``total`` counts all. Read-only.",
+        "description": "The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is\nan undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).\nDecided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``\nshare-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``\ncounts all. Read-only.",
         "operationId": "list_awaiting_admin_platform_values_awaiting_get",
         "parameters": [
           {
@@ -7947,6 +7947,135 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FilingTextOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/stale-companies": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Stale Companies",
+        "description": "THE STALE COMPANIES TAB: every company on a live card whose share count is past the age limit, or that shows\nno count while its newest candidate carries ``no-current-sec-count``, plus every company with a stale-company row\nstill applying. ``to_decide``: a permanent reason, proposed from a Form 15 or Form 25 in the company's stored\nfiling index (the form, filing date and accession; a proposal changes nothing) or recorded by the steward.\n``decided``: keep, withhold or successor applies to the count it was made on. ``no_reason``: none, or a\ntemporary one (it stays in the share-count queue, labeled). A newer count ends any row by itself. Read-only.",
+        "operationId": "list_stale_companies_admin_stale_companies_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaleCompaniesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/stale-companies/{security_id}/decide": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Decide Stale Company",
+        "description": "RECORD a reason (``reason``) or DECIDE on the share count picked now: ``keep`` (it stays shown and leaves the\nshare-count queue), ``withhold`` (the user-facing values block shows no count; the share-count queue,\nthe vendor share check and the split rescale do not use it; the Admin company page and this tab still show it,\nlabeled Withheld; on a live view the Workbench, the dashboards and Build Studio show no count and no market cap\nfrom it, and the card's data flags raise no market-cap flag) or ``successor`` (names the successor: an exact\nsecurity-master match, else plain text; nothing is re-pointed). A decision needs a permanent reason and a note,\nand closes as kept each open audit finding on this count that names only ``stale-18m``. Answers the whole tab.\n**404** no such company; **409** the count is current, or a decision already stands (reopen it first); **422**\nthe request does not fit the action (see the sentence).",
+        "operationId": "decide_stale_company_admin_stale_companies__security_id__decide_post",
+        "parameters": [
+          {
+            "name": "security_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Security Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaleDecideIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaleCompaniesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/stale-companies/decisions/{decision_id}/reopen": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reopen Stale Company",
+        "description": "REOPEN the company's standing row: a ``reopen`` row names it, and the row before it, when one still stands,\nstands again (a reason recorded before a decision stays recorded). A reopened decision returns the company to the\nshare-count queue, and a withheld count is no longer withheld. An audit finding the decision closed stays closed\n(reopen it on the company page). Answers the whole tab. **404** no such row; **409** not the company's\nstanding row, or a reopen.",
+        "operationId": "reopen_stale_company_admin_stale_companies_decisions__decision_id__reopen_post",
+        "parameters": [
+          {
+            "name": "decision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Decision Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaleReopenIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaleCompaniesOut"
                 }
               }
             }
@@ -37497,6 +37626,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -46070,6 +46200,7 @@
               "no_price",
               "no_reading",
               "no_shares",
+              "withheld",
               "ads_unread",
               "basis_unsettled",
               "no_cap",
@@ -46129,6 +46260,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -46353,6 +46485,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -46765,6 +46898,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -46886,6 +47020,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -46950,6 +47085,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -47040,6 +47176,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -47331,6 +47468,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -47679,6 +47817,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -47732,6 +47871,17 @@
           "limit_days": {
             "type": "integer",
             "title": "Limit Days"
+          },
+          "stale_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stale Reason"
           }
         },
         "type": "object",
@@ -47741,7 +47891,7 @@
           "limit_days"
         ],
         "title": "PlatformAgedValueOut",
-        "description": "A share count shown past the age limit (steward W3): the value (it stays shown), its age in days and the\nlimit (``ExtractorConfig.shares_max_age_days``). It waits for review: a newer count (Fix, or a newer filing)."
+        "description": "A share count shown past the age limit (steward W3): the value (it stays shown), its age in days and the\nlimit (``ExtractorConfig.shares_max_age_days``). It waits for review: a newer count (Fix, or a newer filing).\n``stale_reason``: the reason the steward recorded for it on the Stale companies tab (``late_filer``,\n``rare_reporter``, or a permanent one not yet decided), else None. A decided company is not listed."
       },
       "PlatformAppliedValueOut": {
         "properties": {
@@ -49591,6 +49741,7 @@
             "type": "string",
             "enum": [
               "value",
+              "withheld",
               "awaiting",
               "none"
             ],
@@ -49736,7 +49887,7 @@
           "current_when_flagged"
         ],
         "title": "PlatformUserFlagOut",
-        "description": "One flag on a value of this company, as the steward reads it (W5c): a user's flag or an audit finding\n(``origin``, 0228). Steward routes only: it names the raiser (``user_email``, decision B4 (a); on an audit\nfinding, the steward who ran the audit).\n\n- ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user\n  reads).\n- ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,\n  plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).\n- ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,\n  the stored version, ``set_aside`` if an undo has since set it aside), ``awaiting`` (``seen_candidate``, the\n  candidate that was awaiting the steward) or ``none`` (no value yet). None of the two when the row is gone.\n- ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);\n  ``reopened_as`` the row that later reopened THIS one.\n- Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),\n  ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note, plain text: to the\n  user on a user's flag, for the record on an audit finding). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that\n  decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer\n  stands).\n- ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can)."
+        "description": "One flag on a value of this company, as the steward reads it (W5c): a user's flag or an audit finding\n(``origin``, 0228). Steward routes only: it names the raiser (``user_email``, decision B4 (a); on an audit\nfinding, the steward who ran the audit).\n\n- ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user\n  reads).\n- ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,\n  plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).\n- ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,\n  the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward\n  had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),\n  ``awaiting`` (``seen_candidate``, the candidate that was awaiting the steward) or ``none`` (no value yet). None\n  of the two when the row is gone.\n- ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);\n  ``reopened_as`` the row that later reopened THIS one.\n- Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),\n  ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note, plain text: to the\n  user on a user's flag, for the record on an audit finding). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that\n  decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer\n  stands).\n- ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can)."
       },
       "PlatformUserFlagsOut": {
         "properties": {
@@ -49809,6 +49960,11 @@
           "pinned": {
             "type": "boolean",
             "title": "Pinned",
+            "default": false
+          },
+          "withheld": {
+            "type": "boolean",
+            "title": "Withheld",
             "default": false
           },
           "value": {
@@ -49889,7 +50045,7 @@
           "state"
         ],
         "title": "PlatformValueOut",
-        "description": "One value of a company. ``state``: ``no_value`` (``reason`` says why) / ``from_filing`` / ``awaiting_steward``\n/ ``verified``; ``ratifier`` ``machine`` / ``carried`` / ``steward``; ``value`` the value the meters show;\n``awaiting`` the flag waiting when there is no value; ``pending`` a newer flag beside a shown value; ``pinned``\nthe steward reviews every future filing value by hand; ``pin`` the newest pin event (who pinned or unpinned,\nwhen and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.\n``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =\nno reading is stored)."
+        "description": "One value of a company. ``state``: ``no_value`` (``reason`` says why) / ``from_filing`` / ``awaiting_steward``\n/ ``verified``; ``ratifier`` ``machine`` / ``carried`` / ``steward``; ``value`` the value the meters show;\n``awaiting`` the flag waiting when there is no value; ``pending`` a newer flag beside a shown value; ``pinned``\nthe steward reviews every future filing value by hand; ``pin`` the newest pin event (who pinned or unpinned,\nwhen and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.\n``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =\nno reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale\ncompanies tab; ``value`` is the count withheld: on a live view users see no count and no market cap from it (the\nvalues block, the Workbench, the dashboards, Build Studio), and the card's data flags raise no market-cap flag."
       },
       "PlatformVersionOut": {
         "properties": {
@@ -57217,6 +57373,485 @@
         "title": "SplitTableInfo",
         "description": "The mirror's split list file (S2): the exporter wrote ``security_split.parquet`` with this many rows."
       },
+      "StaleCompaniesOut": {
+        "properties": {
+          "to_decide": {
+            "items": {
+              "$ref": "#/components/schemas/StaleCompanyOut"
+            },
+            "type": "array",
+            "title": "To Decide"
+          },
+          "decided": {
+            "items": {
+              "$ref": "#/components/schemas/StaleCompanyOut"
+            },
+            "type": "array",
+            "title": "Decided"
+          },
+          "no_reason": {
+            "items": {
+              "$ref": "#/components/schemas/StaleCompanyOut"
+            },
+            "type": "array",
+            "title": "No Reason"
+          }
+        },
+        "type": "object",
+        "title": "StaleCompaniesOut",
+        "description": "The tab: ``to_decide`` (most cards first), ``decided`` and ``no_reason`` (ticker order)."
+      },
+      "StaleCompanyOut": {
+        "properties": {
+          "security_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Security Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "cards": {
+            "type": "integer",
+            "title": "Cards"
+          },
+          "pen_only": {
+            "type": "boolean",
+            "title": "Pen Only"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "to_decide",
+              "decided",
+              "no_reason"
+            ],
+            "title": "Kind"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares"
+          },
+          "shares_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares Date"
+          },
+          "shares_source_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares Source Ref"
+          },
+          "age_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Days"
+          },
+          "limit_days": {
+            "type": "integer",
+            "title": "Limit Days"
+          },
+          "no_count": {
+            "type": "boolean",
+            "title": "No Count"
+          },
+          "withheld": {
+            "type": "boolean",
+            "title": "Withheld"
+          },
+          "cash_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Date"
+          },
+          "cash_age_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Age Days"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StaleProposalOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StaleRowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/StaleRowOut"
+            },
+            "type": "array",
+            "title": "History"
+          }
+        },
+        "type": "object",
+        "required": [
+          "security_id",
+          "cards",
+          "pen_only",
+          "kind",
+          "limit_days",
+          "no_count",
+          "withheld"
+        ],
+        "title": "StaleCompanyOut",
+        "description": "One company on the tab. ``shares`` / ``shares_date`` / ``age_days``: the share count picked (shown, or withheld\nwhen ``withheld``), its date and age; all None with ``no_count``. ``cash_date`` / ``cash_age_days``: the cash\nfigure's date and age (None = none). ``standing``: the row that applies now; ``history`` every row, newest\nfirst. ``kind``: ``to_decide`` / ``decided`` / ``no_reason``."
+      },
+      "StaleDecideIn": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "reason",
+              "keep",
+              "withhold",
+              "successor"
+            ],
+            "title": "Action"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "deregistered",
+              "delisted",
+              "wound_down",
+              "succeeded",
+              "late_filer",
+              "rare_reporter"
+            ],
+            "title": "Reason"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "successor_ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successor Ticker"
+          },
+          "successor_cik": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successor Cik"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "reason"
+        ],
+        "title": "StaleDecideIn",
+        "description": "A reason, or a decision. ``note`` is required for keep, withhold and successor; ``successor_ticker`` and/or\n``successor_cik`` only with ``successor`` (reason ``succeeded``)."
+      },
+      "StaleProposalOut": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "form": {
+            "type": "string",
+            "title": "Form"
+          },
+          "filed": {
+            "type": "string",
+            "format": "date",
+            "title": "Filed"
+          },
+          "accession": {
+            "type": "string",
+            "title": "Accession"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "form",
+          "filed",
+          "accession"
+        ],
+        "title": "StaleProposalOut",
+        "description": "The machine's proposed reason and its evidence: the form, its filing date, accession and EDGAR index link."
+      },
+      "StaleReopenIn": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "title": "StaleReopenIn"
+      },
+      "StaleRowOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "decided_by": {
+            "type": "string",
+            "title": "Decided By"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          },
+          "count_valid_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count Valid From"
+          },
+          "evidence_form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Form"
+          },
+          "evidence_filed": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Filed"
+          },
+          "evidence_accession": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Accession"
+          },
+          "evidence_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Url"
+          },
+          "successor_security_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successor Security Id"
+          },
+          "successor_ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successor Ticker"
+          },
+          "successor_cik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Successor Cik"
+          },
+          "revokes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revokes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "decided_by",
+          "recorded_at"
+        ],
+        "title": "StaleRowOut",
+        "description": "One stale-company row: what the steward did, why, on which count, with what evidence, and who."
+      },
       "Stat": {
         "properties": {
           "n": {
@@ -60073,6 +60708,7 @@
                   "no_price",
                   "no_reading",
                   "no_shares",
+                  "withheld",
                   "ads_unread",
                   "basis_unsettled",
                   "no_cap",
@@ -62492,6 +63128,7 @@
             "type": "string",
             "enum": [
               "value",
+              "withheld",
               "awaiting",
               "none"
             ],
@@ -62526,7 +63163,7 @@
           "reopens"
         ],
         "title": "ValueFlagOut",
-        "description": "One of the caller's flags, from the stored row. ``current_when_flagged``: what the server recorded as current\nwhen it was raised (``value`` = the value shown, ``awaiting`` = a value awaiting the steward, ``none`` = no value\nyet). ``outcome``: ``fixed`` / ``kept`` (the steward, with ``outcome_note`` for the user) or ``withdrawn``\n(the user); null while open. ``reopens``: the closed flag of yours the steward reopened as this one. Never who\nclosed it. ``note`` and ``outcome_note`` are plain text, exactly as stored."
+        "description": "One of the caller's flags, from the stored row. ``current_when_flagged``: what the server recorded as current\nwhen it was raised (``value`` = the value shown, ``withheld`` = the steward had withheld the share count, so none\nwas shown, ``awaiting`` = a value awaiting the steward, ``none`` = no value yet). ``outcome``: ``fixed`` / ``kept`` (the steward, with ``outcome_note`` for the user) or ``withdrawn``\n(the user); null while open. ``reopens``: the closed flag of yours the steward reopened as this one. Never who\nclosed it. ``note`` and ``outcome_note`` are plain text, exactly as stored."
       },
       "VendorComparisonOut": {
         "properties": {

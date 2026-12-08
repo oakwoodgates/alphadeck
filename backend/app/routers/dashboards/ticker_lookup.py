@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Annotated, Any, Literal
@@ -40,6 +41,7 @@ from dashboards.baskets import cards_as_of, per_company, price_flags
 from dashboards.baskets import with_live_entries as cards_with_live_entries
 from dashboards.cache import cached
 from dashboards.filings import FilingKind, FoldGroup, read_filing_rows
+from dashboards.market_cap import workbench_shares
 from dashboards.ticker_lookup import (
     READ_DAYS,
     SLUG,
@@ -66,7 +68,6 @@ from dashboards.ticker_lookup import (
     with_live_entries,
 )
 from db.clock import db_now
-from domain import ads
 from domain import insider_history_flag as insider_history
 from domain.call import CallCard
 from domain.config import DEFAULT_CONFIG
@@ -79,7 +80,6 @@ from domain.market_time import (
     serve_decisions_asof,
     serve_view,
 )
-from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
 from domain.splits import ListedSplit, listed_from_row, tape_scale
 from domain.text_types import (
@@ -97,6 +97,7 @@ from indicators.serve import serve as serve_indicators
 from ingest.prices.eod_loader import recent_distinct_bar_counts
 from pipeline.backfill import thesis_existed_on
 from platform_values import user_view
+from platform_values.stale import withhold_rows
 from repositories import insider_history_data_flag_repo, price_feed_repo, thesis_repo
 from scoreboard.overlays import (
     SMA_WARMUP_DAYS,
@@ -306,11 +307,20 @@ class CompanyRead:
     close: tuple[date, float] | None
     shares: dict[str, Any] | None
     splits: tuple[ListedSplit, ...]
+    shares_withheld: bool = False  # the steward withheld the count (``shares`` is then None)
 
 
-def read_company(pit: PointInTimeData, sid: UUID, asof: date, is_etf: bool) -> CompanyRead:
+def read_company(
+    pit: PointInTimeData,
+    sid: UUID,
+    asof: date,
+    is_etf: bool,
+    withhold: Mapping[str, Any] | None = None,
+) -> CompanyRead:
     """The company's readings from the point-in-time view: every registered display member (the ETF flow member
     only for an ETF), the bars, and the cap's inputs (the latest close, the latest shares fact, the split list).
+    ``withhold`` = the company's standing withhold row (``platform_values.stale.withhold_rows``; None on a history
+    view): a share count the steward withheld is read as none (``shares_withheld``).
     """
     signals: dict[str, DisplaySignal | None] = {}
     asked: list[str] = []
@@ -321,11 +331,8 @@ def read_company(pit: PointInTimeData, sid: UUID, asof: date, is_etf: bool) -> C
         signals[member.name] = member(pit, sid, asof)
     bars = [b for b in pit.price_history(sid) if b.get("close") is not None]
     close = (bars[-1]["d"], float(bars[-1]["close"])) if bars else None
-    facts = pit.shares_outstanding_facts(sid)
-    shares = None
-    if facts:
-        best = pick_current(facts)  # THE one pick (domain.platform_values)
-        shares = {k: best.get(k) for k in ads.SHARE_KEYS}
+    # THE one pick (``pick_current``) and the one withhold rule, in ``workbench_shares``
+    shares, withheld = workbench_shares(pit.shares_outstanding_facts(sid), withhold)
     return CompanyRead(
         signals=signals,
         asked=asked,
@@ -339,6 +346,7 @@ def read_company(pit: PointInTimeData, sid: UUID, asof: date, is_etf: bool) -> C
             if shares is not None and close is not None
             else ()
         ),
+        shares_withheld=withheld,
     )
 
 
@@ -411,17 +419,19 @@ def read_lookup(
         history=history,
     )
 
+    # a share count the steward withheld: one read, on a live view only (invariant 1)
+    held = withhold_rows(conn, [security_id], live=clock == "record").get(security_id)
     read = per_company(
         conn,
         [security_id],
         asof,
         known_at,
         clock,
-        lambda pit, sid: read_company(pit, sid, asof, me.instrument_kind == "etf"),
+        lambda pit, sid: read_company(pit, sid, asof, me.instrument_kind == "etf", held),
         workspace=workspace,
     )[security_id]
     tape = tape_of(read.signals, read.asked, bars=read.bars, iwm_bars=read.iwm_bars)
-    cap = cap_of(flag, read.close, read.shares, read.splits)
+    cap = cap_of(flag, read.close, read.shares, read.splits, withheld=read.shares_withheld)
 
     filing_rows = read_filing_rows(
         conn,
@@ -516,7 +526,8 @@ def read_company_extras(
     ident_for = master.identity_for(conn, sec_ids, tenant_id=DATA_TENANT_ID)
     applies = bool(ident_for.get(security_id, {}).get("runway_applies", True))
     member = BasketMember(ticker=sec.ticker or "", role="", security_id=security_id)
-    scored = score_member(pit, member, DEFAULT_CONFIG, runway_applies=applies)
+    held = withhold_rows(conn, [security_id], live=clock == "record").get(security_id)
+    scored = score_member(pit, member, DEFAULT_CONFIG, runway_applies=applies, withhold=held)
     cik_for = master.ciks_for(conn, sec_ids, tenant_id=DATA_TENANT_ID)
     ticker_for = master.tickers_for(conn, sec_ids, tenant_id=DATA_TENANT_ID)
     bar_counts = recent_distinct_bar_counts(conn, sec_ids, asof=asof, tenant_id=DATA_TENANT_ID)

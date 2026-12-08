@@ -284,6 +284,9 @@ def _queue_row(item: dict[str, Any]) -> dict[str, Any]:
             "age_days": aged.get("age_days"),
             "limit_days": aged.get("limit_days"),
         }
+        if aged.get("stale_reason"):
+            # the reason the steward recorded on the Stale companies tab (a decided company is not listed)
+            out["aged_shares"]["stale_reason"] = aged["stale_reason"]
     _put_vendor_check(out, item)
     return out
 
@@ -443,6 +446,10 @@ def _value_block(v: dict[str, Any], slot: str, lv: Level, *, brief_lists: bool) 
     out["value"] = _version(v.get("value"), slot, lv.note)
     if slot == "shares":
         _put_vendor_check(out, v)
+        if v.get("withheld"):
+            out["withheld"] = (
+                True  # withheld (Stale companies): no live user read shows ``value`` or a market cap from it
+            )
     out["awaiting"] = _waiting(v.get("awaiting"), slot, lv)
     out["pending"] = _waiting(v.get("pending"), slot, lv)
     versions = v.get("versions") or []

@@ -1743,6 +1743,7 @@ describe("Admin — tabs (/admin/:tab, docs/ADMIN.md Layout)", () => {
       "Insiders",
       "Prices & splits",
       "Facts & flags",
+      "Stale companies",
       "Onboarding",
       "Runs & backups",
       "Users",

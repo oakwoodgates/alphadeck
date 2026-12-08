@@ -17,6 +17,9 @@ _DEFINED_IN = "platform_values/cards.py"
 ALLOWED: dict[str, str] = {
     # ``card_counts`` orders the queue; ``live_card_counts`` is Fact Coverage's row set (a count per company)
     "app/routers/admin_platform_values.py": "the steward's queue and Fact Coverage (require_super_admin)",
+    # the Stale companies tab: the same rule as the queue's aged count (listed while a live card holds the company)
+    # and the order of its "to decide" list; a number per company only (require_super_admin)
+    "app/routers/admin_stale_companies.py": "the Stale companies tab (require_super_admin)",
     # V2 W3a: the background extraction's work order (most cards first, pen-only last). Pipeline-side: it runs in
     # the nightly, the onboarding job and the backfill CLI, never behind a user's request, and keeps only the two
     # numbers per company for sorting (nothing of another workspace is served or logged).

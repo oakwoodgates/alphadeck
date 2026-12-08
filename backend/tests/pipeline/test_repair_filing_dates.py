@@ -546,3 +546,35 @@ def test_the_cli_apply_exits_75_while_the_lock_is_held(db, tmp_path, monkeypatch
         R.main([])  # a dry run takes no lock and still runs
     finally:
         held.release()
+
+
+def test_a_count_a_stale_company_decision_stands_on_is_never_restated(db, tmp_path):
+    """The machine's count would be re-dated to its filing's acceptance; a standing stale-company keep was made on
+    it, and a restating version would end that decision silently (``platform_values.stale.applies``). Listed as the
+    steward's, never written, and the decision still applies."""
+    from platform_values import stale
+    from repositories import stale_company_repo
+
+    sid = _asle(db)
+    fid = _share(db, sid, shares=47_726_763, by="auto")
+    row = stale_company_repo.append(
+        db,
+        security_id=sid,
+        action="keep",
+        reason="deregistered",
+        count_fact_id=fid,
+        count_valid_from=_AUG3,
+        note="Form 15 filed; the count is final",
+        decided_by=_STEWARD,
+    )
+    db.commit()
+    result = R.scan(db, cache_dir=_asle_cache(tmp_path), groups=(R.SHARES,))
+    n = _count(db, "fact_shares_outstanding")
+    R.apply(db, result)
+    assert _count(db, "fact_shares_outstanding") == n  # counted at the table
+    (r,) = [r for r in result.rows if r.group == R.SHARES]
+    assert r.status == "steward_decision" == R.STEWARD
+    assert result.planned(R.SHARES) == []
+    standing = stale_company_repo.standing(db, [sid])[sid]
+    db.commit()
+    assert standing["id"] == row["id"] and stale.applies(standing, {"id": fid})

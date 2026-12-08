@@ -23,6 +23,7 @@ from app.routers import (
     admin_price_feed,
     admin_queues,
     admin_splits,
+    admin_stale_companies,
     admin_users,
     auth,
     backtest,
@@ -137,6 +138,8 @@ app.include_router(admin_onboarding.router, dependencies=_STEWARD)
 app.include_router(admin_platform_values.router, dependencies=_STEWARD)
 # share-count research: what a filing already in the SEC cache says (read from disk, never a request to SEC)
 app.include_router(admin_filings.router, dependencies=_STEWARD)
+# stale companies: why a share count is old or missing, and keep / withhold / successor / reopen (migration 0232)
+app.include_router(admin_stale_companies.router, dependencies=_STEWARD)
 # the Users tab: accounts and workspace caps; a steward's browser session only (the router's own dependency)
 app.include_router(admin_users.router, dependencies=_STEWARD)
 # steward decisions per week, counted from the queues' append-only decision rows (read-only)

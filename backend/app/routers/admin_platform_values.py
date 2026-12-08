@@ -348,7 +348,9 @@ class PlatformValueOut(BaseModel):
     the steward reviews every future filing value by hand; ``pin`` the newest pin event (who pinned or unpinned,
     when and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.
     ``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =
-    no reading is stored).
+    no reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale
+    companies tab; ``value`` is the count withheld: on a live view users see no count and no market cap from it (the
+    values block, the Workbench, the dashboards, Build Studio), and the card's data flags raise no market-cap flag.
     """
 
     fact_type: str
@@ -356,6 +358,7 @@ class PlatformValueOut(BaseModel):
     reason: str | None = None
     ratifier: str | None = None
     pinned: bool = False
+    withheld: bool = False
     value: PlatformAppliedValueOut | None = None
     awaiting: PlatformCandidateOut | None = None
     pending: PlatformCandidateOut | None = None
@@ -393,8 +396,10 @@ class PlatformUserFlagOut(BaseModel):
     - ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,
       plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).
     - ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,
-      the stored version, ``set_aside`` if an undo has since set it aside), ``awaiting`` (``seen_candidate``, the
-      candidate that was awaiting the steward) or ``none`` (no value yet). None of the two when the row is gone.
+      the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward
+      had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),
+      ``awaiting`` (``seen_candidate``, the candidate that was awaiting the steward) or ``none`` (no value yet). None
+      of the two when the row is gone.
     - ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);
       ``reopened_as`` the row that later reopened THIS one.
     - Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),
@@ -411,7 +416,7 @@ class PlatformUserFlagOut(BaseModel):
     user_email: str | None = None
     note: str | None = None
     opened_at: datetime
-    current_when_flagged: Literal["value", "awaiting", "none"]
+    current_when_flagged: Literal["value", "withheld", "awaiting", "none"]
     seen_value: PlatformVersionOut | None = None
     seen_candidate: PlatformCandidateOut | None = None
     reopens: UUID | None = None
@@ -507,11 +512,14 @@ class PlatformQueueValueOut(BaseModel):
 class PlatformAgedValueOut(BaseModel):
     """A share count shown past the age limit (steward W3): the value (it stays shown), its age in days and the
     limit (``ExtractorConfig.shares_max_age_days``). It waits for review: a newer count (Fix, or a newer filing).
+    ``stale_reason``: the reason the steward recorded for it on the Stale companies tab (``late_filer``,
+    ``rare_reporter``, or a permanent one not yet decided), else None. A decided company is not listed.
     """
 
     value: PlatformAppliedValueOut
     age_days: int
     limit_days: int
+    stale_reason: str | None = None
 
 
 class PlatformQueueItemOut(BaseModel):
@@ -1031,6 +1039,7 @@ def _type_out(tv: state.TypeValues, conn: psycopg.Connection) -> PlatformValueOu
         reason=st.reason,
         ratifier=st.ratifier,
         pinned=st.pinned,
+        withheld=st.withheld,
         value=PlatformAppliedValueOut(**_value_fields(st.value)) if st.value is not None else None,
         awaiting=_candidate(st.awaiting, standing) if st.awaiting is not None else None,
         pending=_candidate(st.pending, standing) if st.pending is not None else None,
@@ -1271,7 +1280,9 @@ def list_awaiting(
 ) -> PlatformAwaitingOut:
     """The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is
     an undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).
-    Decided candidates and flags older than the value shown are not listed. ``total`` counts all. Read-only.
+    Decided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``
+    share-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``
+    counts all. Read-only.
     """
     try:
         items = state.awaiting(conn, limit=None)
@@ -1305,6 +1316,7 @@ def _aged_out(aged: state.AgedValue | None) -> PlatformAgedValueOut | None:
         value=PlatformAppliedValueOut(**_value_fields(aged.value)),
         age_days=aged.age_days,
         limit_days=aged.limit_days,
+        stale_reason=aged.stale_reason,
     )
 
 

@@ -180,10 +180,15 @@ def company_cap(
     source: CapSource | None,
     splits: Sequence[ListedSplit] = (),
     refused: str | None = None,
+    *,
+    withheld: bool = False,
 ) -> CompanyCap:
     """The Peer Table's ``cap_cell`` over the picked share count; ``source`` is kept only when a cap came out
-    (and ``refused`` only when there is none)."""
-    cell = cap_cell(CompanyReads(close=close, shares=shares, splits=tuple(splits)))
+    (and ``refused`` only when there is none). ``withheld``: the steward withheld the count (``pick_shares``), so
+    the cell is blank with gap ``withheld``."""
+    cell = cap_cell(
+        CompanyReads(close=close, shares=shares, shares_withheld=withheld, splits=tuple(splits))
+    )
     if cell.value is not None:
         return CompanyCap(cell, source)
     return CompanyCap(cell, None, refused)
