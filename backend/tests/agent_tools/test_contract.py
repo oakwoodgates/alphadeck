@@ -165,6 +165,7 @@ def test_prompts_list_advertises_exactly_the_table():
         "admin-triage",
         "facts-review",
         "share-count-research",
+        "cash-burn-research",
         "insider-review",
         "price-feed-review",
     ]

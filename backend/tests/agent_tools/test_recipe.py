@@ -43,6 +43,7 @@ ARGS = {
     "admin-triage": {},
     "facts-review": {"t": "TK01"},
     "share-count-research": {"t": "TK01"},
+    "cash-burn-research": {"t": "TK01"},
     "insider-review": {"t": "TK01"},
     "price-feed-review": {},
 }

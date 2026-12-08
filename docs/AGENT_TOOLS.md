@@ -113,8 +113,8 @@ The steward's six reads are described in [AGENT_STEWARD](AGENT_STEWARD.md) (Admi
 
 A tool or a prompt carries a scope. Every tool but six needs `read`, which every user holds; the steward reads
 (`get_splits`, `get_admin_status`, `get_shared_facts`, `get_filing_text`, `get_insider_holds` and
-`get_admin_onboarding`) and the six steward prompts (`splits-review`, `admin-triage`, `facts-review`,
-`share-count-research`, `insider-review` and `price-feed-review`) need `steward`. Three layers hold the line:
+`get_admin_onboarding`) and the seven steward prompts (`splits-review`, `admin-triage`, `facts-review`,
+`share-count-research`, `cash-burn-research`, `insider-review` and `price-feed-review`) need `steward`. Three layers hold the line:
 
 1. The registry: a tool or prompt whose scope the caller lacks is neither listed nor callable (`forbidden` before
    any request; a prompt is refused as invalid params). `get_recipe` applies the prompt rule through the same helper
@@ -124,7 +124,7 @@ A tool or a prompt carries a scope. Every tool but six needs `read`, which every
    its user is a super admin, and both are refused every write ([CONNECTORS](CONNECTORS.md)).
 3. The API: `/admin/*` is `require_super_admin`, and its 403 answers the tool as `forbidden` too.
 
-So a steward's session or a connector granted `read steward` lists 25 tools and 13 prompts; a plain user, or a
+So a steward's session or a connector granted `read steward` lists 25 tools and 14 prompts; a plain user, or a
 steward's app granted `read` only, lists 19 and 7. The stdio server learns its scopes once, from `GET /auth/me`
 with its token.
 
@@ -132,7 +132,7 @@ A steward whose token lacks the `steward` scope sees the plain set, and the serv
 
 ## Prompts, recipes and the Claude Code skill
 
-Thirteen guided reads, one prompt file each under `backend/agent_tools/prompts/`, registered from `PROMPTS`. Each
+Fourteen guided reads, one prompt file each under `backend/agent_tools/prompts/`, registered from `PROMPTS`. Each
 file holds the call plan and its call and character budget; the agent's own reading goes under a separate heading
 and it says what it did not read.
 
@@ -149,6 +149,7 @@ and it says what it did not read.
 | `admin-triage` | none | `steward` |
 | `facts-review` | `t?`, `section?`, `flag?` | `steward` |
 | `share-count-research` | `t?` | `steward` |
+| `cash-burn-research` | `t?` | `steward` |
 | `insider-review` | `t?` | `steward` |
 | `price-feed-review` | none | `steward` |
 
@@ -156,7 +157,7 @@ and it says what it did not read.
 invalid-params error; `facts-review` does the same for `check_facts` (`section` one of the queue's, `flag` a slug,
 neither beside `t`, no `flag` with `section=user_flags` or `section=audit_findings`). `test_server.py` caps each prompt file's size.
 
-The six steward prompts, their modes and what they may propose are in [AGENT_STEWARD](AGENT_STEWARD.md) (The steward's reviews).
+The seven steward prompts, their modes and what they may propose are in [AGENT_STEWARD](AGENT_STEWARD.md) (The steward's reviews).
 
 **Recipes.** A recipe is a prompt read as a tool result, for a client that cannot run an MCP prompt (a Claude Code
 session's model cannot; a hosted client may not offer prompts). `get_recipe()` lists the recipes the caller holds,
@@ -266,9 +267,10 @@ when `ALPHADECK_PUBLIC_ORIGIN` is set. Each user reads only their own workspace.
 An MCP client keeps the tool schemas it loaded when it connected. After a tool changes (a new argument, a renamed
 field, a new tool), reconnect the server in the client (in Claude Code, `/mcp` then reconnect, or a new session).
 The advertised version (`server.VERSION`, pinned in `test_server.py`) changes with the contract: a tool or prompt
-added or removed, or a description whose meaning changes, bumps the MINOR. 2.26.0: `get_shared_facts`'
+added or removed, or a description whose meaning changes, bumps the MINOR. 2.27.0: `get_shared_facts`'
 `section_counts` adds `facts` (each company waiting on anything but cash and burn, once), and a user's flag or
-audit finding counts under the value it is about ([ADMIN_FACTS](ADMIN_FACTS.md)). 2.25.0: a `get_splits` row the steward
+audit finding counts under the value it is about ([ADMIN_FACTS](ADMIN_FACTS.md)). 2.26.0: the steward prompt
+`cash-burn-research` ([AGENT_STEWARD](AGENT_STEWARD.md)). 2.25.0: a `get_splits` row the steward
 decided carries `needs_attention` when newer evidence goes against it ([ADMIN](ADMIN.md), "Splits"). 2.24.0:
 `get_admin_status` counts the predecessor-link rows apart (`predecessor` = owed, `predecessor_quiet`, `predecessor_acknowledged`,
 `predecessor_wrong_direction`, `predecessor_linked_rows`), and each row carries its relevance fields
@@ -280,7 +282,7 @@ decided carries `needs_attention` when newer evidence goes against it ([ADMIN](A
 | Action | Who | Enforced by |
 |---|---|---|
 | The 19 `read` tools (`get_recipe` included) and 7 prompts | anyone signed in (session, token or OAuth app), on their own workspace | the API gate; `server.SCOPES` |
-| The 6 steward tools, the 6 steward prompts and their recipes | the steward, or an app the steward granted `steward` | the registry (`SCOPES`, `prompt_held`), the OAuth role cap, `require_super_admin` |
+| The 6 steward tools, the 7 steward prompts and their recipes | the steward, or an app the steward granted `steward` | the registry (`SCOPES`, `prompt_held`), the OAuth role cap, `require_super_admin` |
 | Mint an MCP token (read-only) | the user (Settings > Agents) or the operator (CLI) | `/account/tokens`; `pipeline.users` |
 | Read prod from a builder agent | nobody | `.claude/agents/builder.md` |
 

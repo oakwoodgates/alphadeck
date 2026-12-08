@@ -196,4 +196,4 @@ def test_the_steward_line_adds_exactly_the_six_admin_reads_to_the_select_line():
     assert "reads the steward recipes" in text and "`get_recipe(name)`" in text
     # the line names every steward recipe, and the skill carries no block for any (``skill_sync.SKILL_PROMPTS``)
     steward = [s.name for s in PROMPTS if s.scope != "read"]
-    assert len(steward) == 6 and all(f"`{name}`" in text for name in steward)
+    assert len(steward) == 7 and all(f"`{name}`" in text for name in steward)
