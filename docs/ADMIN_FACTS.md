@@ -115,7 +115,7 @@ Every route is steward-only; wire shapes: `backend/openapi.json`.
 | `GET /admin/platform-values/coverage` | Fact coverage | each live-card company's value states; `limit` up to 200 |
 | `GET /admin/platform-values/vendor-disagrees` | Massive.com disagrees | share counts shown that differ from the vendor's stored reading; `limit` up to 200 |
 | `GET /admin/platform-values/awaiting` | none (API only) | flagged candidates waiting, newest first |
-| `GET /admin/platform-values/{security_id}` | Company page | a company's values |
+| `GET /admin/platform-values/{security_id}` | Company page | a company's values, flags, findings and split list |
 | `POST /admin/platform-values/candidates/{candidate_id}/approve`, `/dismiss` | Company page | decide a candidate |
 | `POST /admin/platform-values/{security_id}/correct` | Company page | a steward value |
 | `POST /admin/platform-values/decisions/{decision_id}/undo` | Company page | undo a decision |

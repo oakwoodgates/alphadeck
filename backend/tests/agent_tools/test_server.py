@@ -352,6 +352,7 @@ def test_prompts_render_within_their_size_and_carry_the_arguments():
         "splits-review": 2_000,
         "admin-triage": 3_100,  # 0228 added the audit_findings section and its one sentence
         "facts-review": 4_500,
+        "share-count-research": 4_500,  # the research standard and the operator's rulings
         "insider-review": 3_000,
         "price-feed-review": 2_300,  # S31 added the predecessor list and its Link suggestion
     }  # the existing three stay under 1,500
@@ -363,7 +364,7 @@ def test_prompts_render_within_their_size_and_carry_the_arguments():
 
 # the cap moved 1,500 -> 1,800 when the steward's three panel reads (shared facts, held insider rows, onboarding) joined
 # the one sentence that names the steward's tools
-def test_the_instructions_name_the_tools_and_the_twelve_prompts_and_get_recipe_within_1800_characters():
+def test_the_instructions_name_the_tools_and_the_thirteen_prompts_and_get_recipe_within_1800_characters():
     text = server_mod.INSTRUCTIONS
     assert len(text) <= 1_800
     for name in PROMPT_NAMES:
@@ -383,12 +384,13 @@ def test_the_instructions_name_the_tools_and_the_twelve_prompts_and_get_recipe_w
     ):
         assert tool in text, tool
     assert "EDGAR" in text and "LLM call" in text
-    assert server_mod.VERSION == "2.22.0"
-    assert len(PROMPT_NAMES) == 12
+    assert server_mod.VERSION == "2.23.0"
+    assert len(PROMPT_NAMES) == 13
     for tool in (
         "get_splits",
         "get_admin_status",
         "get_shared_facts",
+        "get_filing_text",
         "get_insider_holds",
         "get_admin_onboarding",
     ):
@@ -439,7 +441,7 @@ def test_real_sdk_stdio_client_lists_tools_and_prompts_and_calls_over_loopback()
 
     with LoopbackServer(api) as fake:
         init, tools, prompts, clock, theses, bad = asyncio.run(go(fake.base))
-    assert (init.server_info.name, init.server_info.version) == ("alphadeck", "2.22.0")
+    assert (init.server_info.name, init.server_info.version) == ("alphadeck", "2.23.0")
     assert len(tools.tools) == 19
     assert all(t.annotations.read_only_hint and t.output_schema for t in tools.tools)
     assert len(prompts.prompts) == 7

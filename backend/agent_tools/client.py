@@ -138,6 +138,9 @@ class ApiClient:
         if status == 403:
             # the API's own refusal (a route only a steward may read) answers with the registry's code
             raise ToolFailure("forbidden", _detail(response))
+        if status == 503:
+            # a route that is busy says when to come back (the filing reader's slots): its sentence, retryable
+            raise ToolFailure("api_error", f"The API answered HTTP 503: {_detail(response)}")
         if status >= 500:
             raise ToolFailure("api_error", f"The API answered HTTP {status}.")
         if status >= 300:

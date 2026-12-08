@@ -14,6 +14,7 @@ from app.routers import (
     account,
     admin,
     admin_company_list,
+    admin_filings,
     admin_insider_amendments,
     admin_insider_history,
     admin_insider_holds,
@@ -135,6 +136,8 @@ app.include_router(admin_splits.router, dependencies=_STEWARD)
 app.include_router(admin_onboarding.router, dependencies=_STEWARD)
 # V2 W2c — the platform values (share count, cash/burn): the steward's queue, company read and six actions
 app.include_router(admin_platform_values.router, dependencies=_STEWARD)
+# share-count research: what a filing already in the SEC cache says (read from disk, never a request to SEC)
+app.include_router(admin_filings.router, dependencies=_STEWARD)
 # stale companies: why a share count is old or missing, and keep / withhold / successor / reopen (migration 0232)
 app.include_router(admin_stale_companies.router, dependencies=_STEWARD)
 # the Users tab: accounts and workspace caps; a steward's browser session only (the router's own dependency)
