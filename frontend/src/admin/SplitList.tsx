@@ -46,6 +46,7 @@ import {
   ratioProblem,
   rejectLine,
   sameRatioLine,
+  splitsNeedingAttention,
   secSays,
   setAsideLine,
   splitSentence,
@@ -107,6 +108,11 @@ function Header({ s }: { s: Split }) {
     <div>
       <b>{s.ticker ?? s.security_id}</b> — {s.label} · first session {s.effective_date}
       {s.name ? <span className="adm-sub"> ({s.name})</span> : null}
+      {(s.needs_attention ?? []).map((line) => (
+        <div className="adm-line adm-loud" data-testid="adm-split-needs-attention" key={line}>
+          {line}
+        </div>
+      ))}
       {(s.called_off ?? []).map((c) => (
         <CalledOffLine key={c.accession} c={c} />
       ))}
@@ -798,7 +804,14 @@ export function SplitList() {
     addSplit.isPending;
   // a refused Confirm with other values or Add this split... is shown in its own form (the server's sentence), and a
   // refused Dismiss or Undo of an unplaced filing in its own row, not here
-  const failed = [confirm, reject, revoke, restore, dismiss, undoDismiss].find((m) => m.isError);
+  // a refused plain Confirm (the stored tape contradicts the values) is shown on its own card, in the server's words;
+  // one whose card is no longer on the review list falls back to the foot of the panel
+  const confirmRefused = (s: Split) =>
+    confirm.isError && confirm.variables?.versionId === s.version_id ? errText(confirm.error) : null;
+  const confirmOnACard = (q.data?.needs_review ?? []).some((s) => confirmRefused(s) !== null);
+  const failed = [...(confirmOnACard ? [] : [confirm]), reject, revoke, restore, dismiss, undoDismiss].find(
+    (m) => m.isError,
+  );
   // the header's expand/collapse-all over the review cards' evidence; absent when none needs review (no fold to open)
   const evidence = useEvidenceAll((q.data?.needs_review ?? []).length > 0);
 
@@ -842,8 +855,10 @@ export function SplitList() {
   // after a confirmed add (its first session is past): the repair the nightly does not do (an announced add: nothing)
   const added = addSplit.isSuccess && addSplit.data ? addedLine(addSplit.data) : null;
 
-  // owed here: the review cards and the unlisted jumps, the two loud lists (the tab's count is the same sum)
-  const nOwed = review.length + jumps.length;
+  // a split you decided that newer evidence goes against (a call-off, Massive.com withdrawing it): loud, never demoted
+  const attention = splitsNeedingAttention(q.data);
+  // owed here: the review cards, the unlisted jumps and the splits needing your attention, the loud lists
+  const nOwed = review.length + jumps.length + attention.length;
 
   return (
     <EvidenceScope value={evidence.cmd}>
@@ -858,11 +873,28 @@ export function SplitList() {
           {evidence.toggle}
         </div>
 
+        {attention.length > 0 && (
+          <div className="adm-line adm-loud" data-testid="adm-splits-attention-count">
+            {attention.length} split(s) you decided need your attention: newer evidence goes against them (see the
+            confirmed and announced lists). Nothing was changed; revoke one if it did not happen.
+          </div>
+        )}
+
         {calledOffCount && (
           <div className="adm-line adm-loud" data-testid="adm-splits-called-off-count">
             {calledOffCount}
           </div>
         )}
+
+        {confirm.isSuccess && confirm.data?.tape_warning ? (
+          <div className="adm-line adm-loud" data-testid="adm-split-confirm-warning">
+            {confirm.data.ticker ?? confirm.data.security_id} {confirm.data.label} confirmed. {confirm.data.tape_warning}.
+            Revoke it under confirmed if it did not happen.{" "}
+            <button type="button" className="adm-minibtn" onClick={() => confirm.reset()}>
+              Close
+            </button>
+          </div>
+        ) : null}
 
         {added && (
           <div className="adm-plain" data-testid="adm-split-added">
@@ -984,6 +1016,11 @@ export function SplitList() {
                       </div>
                       <ConfirmValues s={s} busy={busy} send={confirmValues} />
                     </div>
+                    {confirmRefused(s) ? (
+                      <div className="adm-err" data-testid="adm-split-confirm-refused">
+                        {confirmRefused(s)}
+                      </div>
+                    ) : null}
                     {/* the detail line and the two sources' boxes: folded, one click away */}
                     <Evidence summary={splitEvidenceSummary(s)}>
                       {s.note ? (
@@ -1009,7 +1046,11 @@ export function SplitList() {
         )}
 
         {announced.length > 0 && (
-          <details className="adm-quietlist" data-testid="adm-splits-announced">
+          <details
+            className="adm-quietlist"
+            data-testid="adm-splits-announced"
+            open={announced.some((s) => attention.includes(s)) || undefined}
+          >
             <summary className="adm-line adm-quiet">
               {announced.length} announced — both sources agree, the first session is still ahead
             </summary>
@@ -1028,7 +1069,11 @@ export function SplitList() {
         )}
 
         {confirmed.length > 0 && (
-          <details className="adm-quietlist" data-testid="adm-splits-confirmed">
+          <details
+            className="adm-quietlist"
+            data-testid="adm-splits-confirmed"
+            open={confirmed.some((s) => attention.includes(s)) || undefined}
+          >
             <summary className="adm-line adm-quiet">{confirmed.length} confirmed</summary>
             <ul className="adm-problems adm-quietrows">
               {confirmed.map((s) => (

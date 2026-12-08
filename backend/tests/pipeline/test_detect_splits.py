@@ -575,8 +575,18 @@ def _block(det: ds.SplitDetector) -> dict:
     return block
 
 
+@pytest.fixture
+def demote_off(monkeypatch):
+    """The call-off demote switched OFF (it ships on since 2026-12-08): what the call-off row alone moves."""
+    monkeypatch.setenv("ALPHADECK_SPLIT_CALLOFF_DEMOTE", "false")
+    get_settings.cache_clear()
+    yield
+    monkeypatch.delenv("ALPHADECK_SPLIT_CALLOFF_DEMOTE", raising=False)
+    get_settings.cache_clear()
+
+
 def test_a_detection_whose_filing_carries_a_calloff_writes_one_calloffs_row_and_nothing_else_moves(
-    db, tmp_path, monkeypatch
+    db, tmp_path, monkeypatch, demote_off
 ):
     ids = _seed(db, ["GAME"])
     plain = _dry(db, tmp_path, asof=date(2026, 8, 25), night="plain")
@@ -1902,33 +1912,36 @@ def _detect(monkeypatch, *filings: SecEvidence, restate_days: int):
     return m, det, read
 
 
-def test_at_0_the_detector_decides_chrn_exactly_as_before(monkeypatch):
-    """Two candidates, each put to the tape (its reading on the note), F8-1's plan: one row, the other on kept."""
+def test_at_0_the_later_chrn_8k_supersedes_the_earlier_one(monkeypatch):
+    """The newest filing wins (2026-12-08): CHRN's second 8-K, filed before the first one's 05-27, moves the first
+    session to 06-02. One candidate, the later 8-K's, put to the tape on its own date; its note names the 8-K it
+    superseded. (Before: two candidates, the earlier one listed and the later one on ``kept``.)"""
     m, det, read = _detect(monkeypatch, CHRN_8K, CHRN_8K_NEXT, restate_days=0)
-    first, second = _sec_only(CHRN_8K, CHRN_8K_NEXT)
-    assert det.decisions == [
-        with_tape(first, _tape(date(2025, 5, 27))),
-        with_tape(second, _tape(date(2025, 6, 2))),
-    ]
-    assert read == [date(2025, 5, 27), date(2025, 6, 2)]
-    assert [(p.action, p.reason) for p in _plan(m, det.decisions)] == [
-        (ds.APPEND, "new"),
-        (ds.KEPT, ds.ANOTHER_FILING),
-    ]
+    (d,) = det.decisions
+    alone = decide_sec_only([CHRN_8K_NEXT], asof=F8_ASOF)
+    assert (d.effective_date, d.sec, d.status, d.valid_from) == (
+        date(2025, 6, 2),
+        CHRN_8K_NEXT,
+        STATUS_NEEDS_REVIEW,
+        CHRN_8K_NEXT.filed,
+    )
+    assert d.note.startswith(alone.note) and f"not read: SEC 8-K {CHRN_8K.accession}" in d.note
+    assert read == [date(2025, 6, 2)]
+    assert [(p.action, p.reason) for p in _plan(m, det.decisions)] == [(ds.APPEND, "new")]
 
 
-def test_at_30_chrn_is_one_new_row_on_the_later_8ks_first_session_never_put_to_the_tape(
-    monkeypatch,
-):
+def test_at_30_chrn_is_one_new_row_on_the_later_8ks_first_session(monkeypatch):
+    """With the restate rule on too, the same one candidate: the later 8-K superseded the earlier before it could
+    join its group, so the candidate states one date and is read on the tape like any other."""
     m, det, read = _detect(monkeypatch, CHRN_8K, CHRN_8K_NEXT, restate_days=30)
     (d,) = det.decisions
-    assert d == decide_sec_only([CHRN_8K, CHRN_8K_NEXT], asof=F8_ASOF, restate_days=30)
+    (at_0,) = _detect(monkeypatch, CHRN_8K, CHRN_8K_NEXT, restate_days=0)[1].decisions
+    assert d == at_0
     assert (d.effective_date, d.sec, d.status) == (
         date(2025, 6, 2),
         CHRN_8K_NEXT,
         STATUS_NEEDS_REVIEW,
     )
-    assert read == [] and "Tape as first served" not in d.note
     (new,) = _plan(m, det.decisions)
     assert (new.action, new.reason, new.decision) == (ds.APPEND, "new", d)
 

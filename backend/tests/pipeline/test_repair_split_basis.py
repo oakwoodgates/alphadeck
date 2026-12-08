@@ -205,7 +205,12 @@ def test_the_self_audit_pages_a_recent_unapplied_split_and_names_the_backlog(db)
     assert second.ok is True and "DUKR" in second.detail and "repair_split_basis" in second.detail
     tool.apply_plans(db, tool.plan_all(db, tickers=["DUKR"], today=T))
     third = _audit(T)
-    assert third.ok is True and third.detail == "every split in force is applied (2 checked)"
+    # both now on the stored tape's scale; their history was loaded at once (each bar first served after the
+    # split), so the first-served step cannot be read: CANNOT CHECK, never "applied" (2026-12-08)
+    assert third.ok is True and third.detail.startswith(
+        "0 of 2 split(s) in force verified applied; 2 CANNOT CHECK"
+    )
+    assert "BTOC 1-for-16" in third.detail and "DUKR 1-for-25" in third.detail
 
 
 def test_the_self_audit_never_counts_an_unreadable_or_an_announced_split_as_applied(db):
@@ -216,7 +221,8 @@ def test_the_self_audit_never_counts_an_unreadable_or_an_announced_split_as_appl
       raw — the store a misread first night leaves): never "applied" — the backlog or NOT VERIFIED, named;
     - ATRO's 5-for-6 (the stand-in confirm): a x0.83 step the tape cannot read — NOT VERIFIED (unreadable);
     - an ANNOUNCED 1-for-10 on BTOC for 2026-10-06 that never happened (CONTRACT: a postponed split) on the
-      repaired, flat tape — NOT VERIFIED (announced, not confirmed): a flat tape is equally "never happened".
+      repaired, flat tape — NOT VERIFIED (announced, not confirmed): a flat tape is equally "never happened";
+    - BTOC's repaired 1-for-16, its history loaded after it — CANNOT CHECK (2026-12-08).
 
     The audit passes (the tape cannot say; never a page) but names all three."""
     ids = _seed(db, "BTOC", "ATRO", confirmed=("ATRO",))
@@ -259,7 +265,8 @@ def test_the_self_audit_never_counts_an_unreadable_or_an_announced_split_as_appl
     assert "NOT VERIFIED" in res.detail
     assert "ATRO" in res.detail and "(unreadable)" in res.detail
     assert "BTOC 1-for-10" in res.detail and "(announced, not confirmed)" in res.detail
-    assert "BTOC 1-for-16" not in res.detail  # the repaired, confirmed one IS verified applied
+    # the repaired, confirmed one is on the tape's scale, but its history was loaded after it: CANNOT CHECK
+    assert "BTOC 1-for-16" in res.detail.split("CANNOT CHECK")[1]
 
 
 def test_main_refuses_while_the_call_of_record_lock_is_held(db, capsys, monkeypatch, tmp_path):

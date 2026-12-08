@@ -744,10 +744,12 @@ class Settings(BaseSettings):
     # stated ratio, filed from its announcement to its first session, on ``split_calloff_forms``:
     # ``domain.split_calloffs.demote_rule``) is decided ``needs_review`` instead, the note naming the filing, and one
     # needs-review version is appended over such a split the system listed live (never the steward's): the backfill,
-    # the newcomer fill and the nightly detector read it once a run (``backfill_splits.calloff_demote_forms``). Ships
-    # OFF; turning it on is the operator's. Turned off again, open system rows are re-decided (and re-confirm): settle
-    # the demoted ones first. ALPHADECK_SPLIT_CALLOFF_DEMOTE, injected into both services beside the four above.
-    split_calloff_demote: bool = False
+    # the newcomer fill and the nightly detector read it once a run (``backfill_splits.calloff_demote_forms``). ON
+    # since 2026-12-08 (the operator's ruling after AIRI's call-off was stored two nights before its split was
+    # confirmed); the demote appends action ``demote`` and no system run touches a demoted split again, so turning it
+    # off leaves the demoted ones with the steward. ALPHADECK_SPLIT_CALLOFF_DEMOTE, injected into both services beside
+    # the four above.
+    split_calloff_demote: bool = True
 
     @field_validator("split_calloff_forms", mode="before")
     @classmethod

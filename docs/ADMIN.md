@@ -192,15 +192,17 @@ row to the state before. A decision counts from when it was made, on the public 
 ### Splits
 
 The split list, from Massive.com and SEC filings (`admin_splits.py`; [FILINGS](FILINGS.md), "Split filings").
-Massive.com's label is evidence only. Any split names filings calling it off (settings `split_calloff_*`);
-`split_calloff_demote` (off): one stating its ratio by its first session sends it to review. Turned off again, open
-system rows are re-decided: settle those first.
+Massive.com's label is evidence only. Any split names filings calling it off (settings `split_calloff_*`). A
+steward's split newer evidence goes against (a call-off, a Massive.com withdrawal) carries a loud, owed
+`needs_attention` line (`needs_attention_for`); only system rows are demoted ([FILINGS](FILINGS.md)).
 
 - **Needs review** (the only loud list): a split one source cannot settle, the SEC passage beside
   Massive.com's row: confirm a source's values, or reject. When neither is right (POM: 10 ADSs -> 3 shares),
   confirm (or, for a jump or filing below, add) cited values: ratio, first session, required https URL, optional
   note. Unless overridden, the server refuses a factor outside the tape tolerance of the session's first-served step
-  (never a Massive.com fill) or no bar, recording URL and override.
+  (never a Massive.com fill), a tape that stays put, no bar, or a factor near 1 (`tape_why`), recording URL and
+  override. A plain Confirm is refused when that step stays put, and warns when it moved by another ratio
+  (`plain_confirm_why`).
 - **Auto-confirmed, announced and set aside** (quiet; set-aside ones grayed). Revoke any confirmed split; Restore
   undoes a reject or revoke. An automatic set-aside (a distribution, [FILINGS](FILINGS.md)) restores to
   review; no run touches it after.

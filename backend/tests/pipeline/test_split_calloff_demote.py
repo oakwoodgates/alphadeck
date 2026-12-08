@@ -1,9 +1,9 @@
-"""F10 P9: the demote switch (``split_calloff_demote``, shipped OFF). When on, an announced or confirmed split whose
+"""F10 P9: the demote switch (``split_calloff_demote``, ON since 2026-12-08). When on, an announced or confirmed split whose
 same-ratio call-off was filed from its announcement to its first session goes to review: at decision time
 (``domain.split_calloffs.refuse_called_off``, after ``backfill_splits.decide_polygon_group``, after each
 ``with_tape`` in ``detect_splits.detect_security`` and after ``plan_against``'s late ``decide``), and, over the list,
-ONE needs-review version over a live split the system wrote (``plan_against``). The steward's rows are never touched.
-Off, every decision is today's.
+ONE needs-review version over a live split the system wrote (``plan_against``, action ``demote``): the steward's from
+then on, never versioned by a system run again. The steward's rows are never touched. Off, every decision is as before.
 
 The call-off evidence here is SYNTHETIC (``SecEvidence.calloff`` as P2 defined it): the reader that sets it on real
 filings is P4's, not in this base. The AIRI and ATCH shapes are ``tests/domain/test_split_calloffs``'s.
@@ -153,6 +153,12 @@ def _listed(m, d, *, author=split_repo.AUTHOR_DETECT):
     return v
 
 
+def _demoted(m, p):
+    """The version a planned demote ``p`` appends, as stored (its values, action ``demote``)."""
+    v = ds._as_version(m, p.decision)
+    return v.model_copy(update={**p.values, "action": split_repo.ACTION_DEMOTE})
+
+
 # --- at decision time ----------------------------------------------------------------------------------------
 
 
@@ -284,9 +290,10 @@ def test_on_a_system_announced_row_is_demoted_once_by_a_call_off_filed_before_it
     assert (p.action, p.reason, p.stored) == (ds.APPEND, ds.CALLED_OFF, listed)
     assert (p.values["status"], p.values["confirmed_via"]) == (STATUS_NEEDS_REVIEW, None)
     assert p.decision.key_date == listed.key_date and p.values["note"].endswith(AIRI_CALLED_OFF)
-    # the next night it is open and its own: nothing new to write
-    again = _plan(on, [_listed(m, p.decision)], asof=night, demote_forms=FORMS)
-    assert [(q.action, q.reason) for q in again] == [(ds.UNCHANGED, "")]
+    assert p.version_action == split_repo.ACTION_DEMOTE
+    # the next night it is the steward's: nothing new to write
+    again = _plan(on, [_demoted(m, p)], asof=night, demote_forms=FORMS)
+    assert [q.action for q in again] == [ds.UNCHANGED]
 
 
 @pytest.mark.parametrize("author", [split_repo.AUTHOR_DETECT, split_repo.AUTHOR_BACKFILL])
@@ -304,8 +311,8 @@ def test_on_a_system_confirmed_row_gets_one_needs_review_version(monkeypatch, au
         ds.CALLED_OFF,
         STATUS_NEEDS_REVIEW,
     )
-    again = _plan(on, [_listed(m, p.decision)], demote_forms=FORMS)
-    assert [(q.action, q.reason) for q in again] == [(ds.UNCHANGED, "")]
+    again = _plan(on, [_demoted(m, p)], demote_forms=FORMS)
+    assert [q.action for q in again] == [ds.UNCHANGED]
 
 
 def test_on_an_operator_row_is_never_touched(monkeypatch):
@@ -373,15 +380,15 @@ def test_a_demoted_row_reports_the_call_off_on_its_line():
 # --- the switch: read once a run by each edge, passed down -----------------------------------------------------
 
 
-def test_the_switch_ships_off_and_on_names_the_warnings_forms(demote, monkeypatch):
-    assert bf.calloff_demote_forms() is None
-    demote("true")
+def test_the_switch_ships_on_and_names_the_warnings_forms(demote, monkeypatch):
     assert bf.calloff_demote_forms() == ds.calloff_rule().forms == FORMS
     monkeypatch.setenv("ALPHADECK_SPLIT_CALLOFF_FORMS", "6-K")
     get_settings.cache_clear()
     assert bf.calloff_demote_forms() == ("6-K",)
     demote("false")
     assert bf.calloff_demote_forms() is None
+    demote("true")
+    assert bf.calloff_demote_forms() == ("6-K",)
 
 
 def test_the_detector_reads_the_switch_once_a_pass_and_passes_it_down(demote, monkeypatch):
@@ -398,7 +405,7 @@ def test_the_detector_reads_the_switch_once_a_pass_and_passes_it_down(demote, mo
     monkeypatch.setattr(ds, "detect_security", detect)
     monkeypatch.setattr(ds, "plan_against", plan)
     monkeypatch.setattr(split_repo, "latest_versions", lambda conn, **kw: [])
-    for value, forms in ((None, None), ("true", FORMS)):
+    for value, forms in (("false", None), ("true", FORMS)):
         demote(value)
         det = ds.SplitDetector(asof=NIGHT, polygon_rows=[], polygon_status="on", apply=False)
         det._former = {}
@@ -425,6 +432,7 @@ def test_the_backfill_passes_the_switch_to_its_plan(db, tmp_path, demote, monkey
     """The three edges that decide a Massive.com row (``distribution_cap``'s) read it the same way."""
     seen = _plan_spy(monkeypatch, bf)
     seed_member(db, "SCCO", None, [])
+    demote("false")
     _backfill_scco(db, tmp_path, asof=date(2026, 11, 5))
     demote("true")
     _backfill_scco(db, tmp_path, asof=date(2026, 11, 6))
@@ -434,6 +442,7 @@ def test_the_backfill_passes_the_switch_to_its_plan(db, tmp_path, demote, monkey
 def test_the_newcomer_fill_passes_the_switch_to_its_plan(db, tmp_path, demote, monkeypatch):
     seen = _plan_spy(monkeypatch, split_history)
     seed_enha(db)
+    demote("false")
     _fill(db, tmp_path, apply=False)
     demote("true")
     _fill(db, tmp_path, apply=False)
@@ -516,37 +525,52 @@ def test_on_the_nightly_lists_a_called_off_split_for_review_once(db, tmp_path, d
     assert split_repo.count_rows(db) == 1
 
 
-def test_on_a_confirmed_row_is_demoted_once_off_again_re_confirms_it(
+def test_on_a_confirmed_row_is_demoted_once_and_stays_with_the_steward(
     db, tmp_path, demote, monkeypatch
 ):
-    """The listed split confirmed (the switch off, as today), the switch turned on: ONE needs-review version, the
-    steward's to settle. Turned off again, the open system row is re-decided and re-confirmed: settle first.
-    """
+    """The listed split confirmed (the switch off), the switch turned on: ONE needs-review version (action
+    ``demote``), the steward's to settle. Turned off again, no system run versions it: it is still the steward's
+    (before 2026-12-08 the open row was re-decided and re-confirmed)."""
     ids = _seed(db, ["GAME"])
     _game_calloff(db, ids["GAME"], monkeypatch)
+    demote("false")
     _run(db, tmp_path, asof=date(2026, 9, 1))
     (v,) = _latest(db, ids["GAME"])
-    assert (v.status, v.confirmed_via) == (STATUS_CONFIRMED, VIA_AUTO)  # off: today's
+    assert (v.status, v.confirmed_via) == (STATUS_CONFIRMED, VIA_AUTO)  # off: as before
     demote("true")
     det = _run(db, tmp_path, asof=date(2026, 9, 2))
-    (v,) = _latest(db, ids["GAME"])
-    assert (v.status, v.author, v.action) == (
+    (demoted,) = _latest(db, ids["GAME"])
+    assert (demoted.status, demoted.author, demoted.action, demoted.confirmed_via) == (
         STATUS_NEEDS_REVIEW,
         split_repo.AUTHOR_DETECT,
-        split_repo.ACTION_DETECT,
+        split_repo.ACTION_DEMOTE,
+        None,
     )
-    assert v.note.endswith(GAME_NOTE) and split_repo.count_rows(db) == 2
+    # its own content as it stood, the call-off on its note
+    assert (
+        demoted.ratio_from,
+        demoted.effective_date,
+        demoted.polygon_id,
+        demoted.sec_accession,
+    ) == (
+        v.ratio_from,
+        v.effective_date,
+        v.polygon_id,
+        v.sec_accession,
+    )
+    assert demoted.note.endswith(GAME_NOTE) and split_repo.count_rows(db) == 2
     assert [a.line for a in det.result.appended] == [
-        "GAME 1-for-8 reverse split needs review (8-K + Massive.com; called off)"
+        "GAME 1-for-8 reverse split needs review (Massive.com; called off)"
     ]
     # the steward can act on it: confirm a source's values, or reject
-    assert split_repo.allowed_actions(v) == ["confirm:sec", split_repo.ACTION_REJECT]
+    assert split_repo.allowed_actions(demoted) == ["confirm:sec", split_repo.ACTION_REJECT]
     _run(db, tmp_path, asof=date(2026, 9, 3))
     assert split_repo.count_rows(db) == 2
-    demote(None)
+    demote("false")
     det = _run(db, tmp_path, asof=date(2026, 9, 4))
-    (v,) = _latest(db, ids["GAME"])
-    assert (v.status, det.result.appended[0].verb) == (STATUS_CONFIRMED, "updated")
+    (now,) = _latest(db, ids["GAME"])
+    assert (now.status, now.action) == (STATUS_NEEDS_REVIEW, split_repo.ACTION_DEMOTE)
+    assert det.result.appended == [] and split_repo.count_rows(db) == 2
 
 
 def test_on_the_stewards_confirm_of_a_demoted_row_stands(db, tmp_path, demote, monkeypatch):

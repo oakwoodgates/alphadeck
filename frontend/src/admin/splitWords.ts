@@ -490,3 +490,12 @@ export function calledOffCountLine(splits: Split[]): string | null {
   const more = names.length > COUNT_NAMES ? ` and ${names.length - COUNT_NAMES} more` : "";
   return `${hit.length} listed split${one ? " has" : "s have"} a filing that may call ${one ? "it" : "them"} off: ${names.slice(0, COUNT_NAMES).join(", ")}${more}.`;
 }
+
+/** The splits you decided that newer evidence goes against (``needs_attention``), confirmed or announced: the one
+ *  count SplitList's header and the Admin tab badge (``owed.ts``) both read. */
+export function splitsNeedingAttention<T extends { needs_attention?: string[] | null }>(d: {
+  announced?: T[] | null;
+  confirmed?: T[] | null;
+}): T[] {
+  return [...(d.announced ?? []), ...(d.confirmed ?? [])].filter((s) => (s.needs_attention ?? []).length > 0);
+}

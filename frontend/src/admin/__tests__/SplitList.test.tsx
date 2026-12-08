@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SplitList } from "../SplitList";
+import { splitsNeedingAttention } from "../splitWords";
 
 // The Splits panel (split plan S1) over mocked hooks. MI, BTOC and LRHC are the rows GET /admin/splits
 // returned for the REAL backfill the backend suite runs (backend/tests/app/test_admin_split_list_api.py, on
@@ -2373,5 +2374,74 @@ describe("SplitList — a review card's evidence folds (docs/ADMIN.md, Layout)",
     render(<SplitList />);
     expect(screen.getByTestId("adm-splits-owed-count")).toHaveTextContent("1 owed");
     expect(screen.queryByTestId("adm-evidence-all")).toBeNull();
+  });
+});
+
+describe("SplitList: split confirmation guards (2026-12-08)", () => {
+  const REFUSED =
+    'The stored tape contradicts these values: the tape steps x0.94 on 2026-11-20, not within x1.65 of the entered x5 (1-for-5 reverse split). If the split is real as stated, use "Confirm with other values" with the document that states it (the tape override is recorded there); otherwise reject it';
+
+  it("shows a refused plain Confirm on its own card, in the server's words, once", () => {
+    h.confirm = {
+      ...m(),
+      isError: true,
+      error: { detail: REFUSED },
+      variables: { versionId: MI.version_id, source: "polygon" },
+    };
+    render(<SplitList />);
+    const row = screen.getByTestId("adm-split-review-row");
+    expect(within(row).getByTestId("adm-split-confirm-refused")).toHaveTextContent("Confirm with other values");
+    expect(screen.getAllByText(/The stored tape contradicts these values/)).toHaveLength(1);
+  });
+
+  it("shows a confirmed split's tape warning once, with Close", async () => {
+    const warning =
+      "The price stepped, but not by the listed ratio: x12 as first served on 2026-05-18, where a 1-for-80 reverse split moves it x80";
+    h.confirm = { ...m(), isSuccess: true, data: { ...MI, status: "confirmed", tape_warning: warning } };
+    render(<SplitList />);
+    const line = screen.getByTestId("adm-split-confirm-warning");
+    expect(line).toHaveTextContent("MI 1-for-80 reverse split confirmed.");
+    expect(line).toHaveTextContent("stepped, but not by the listed ratio");
+    await userEvent.click(within(line).getByRole("button", { name: "Close" }));
+    expect((h.confirm as { reset: ReturnType<typeof vi.fn> }).reset).toHaveBeenCalled();
+  });
+
+  it("shows no warning after a confirm the tape agreed with", () => {
+    h.confirm = { ...m(), isSuccess: true, data: { ...MI, status: "confirmed", tape_warning: null } };
+    render(<SplitList />);
+    expect(screen.queryByTestId("adm-split-confirm-warning")).toBeNull();
+  });
+
+  it("shows nothing on a card whose Confirm was not the one refused", () => {
+    h.confirm = {
+      ...m(),
+      isError: true,
+      error: { detail: REFUSED },
+      variables: { versionId: "another-version", source: "polygon" },
+    };
+    render(<SplitList />);
+    expect(screen.queryByTestId("adm-split-confirm-refused")).toBeNull();
+  });
+
+  it("marks a split you confirmed that newer evidence goes against, loud and counted, and changes nothing", () => {
+    const said =
+      "Needs your attention: after you decided it (2026-11-18), Massive.com stopped listing it (3 complete pulls in a row by 2026-11-25). A system-listed split would have gone back to review; yours stands until you revoke it.";
+    const mine = { ...AIRI, called_off: null, needs_attention: [said] };
+    serve({ needs_review: [], announced: [], confirmed: [BTOC, mine], set_aside: [], total: 2 });
+    render(<SplitList />);
+    expect(screen.getByTestId("adm-splits-attention-count")).toHaveTextContent("1 split(s) you decided need your attention");
+    expect(screen.getByTestId("adm-splits-owed-count")).toHaveTextContent("1 owed");
+    expect(screen.getByTestId("adm-splits-confirmed")).toHaveAttribute("open");
+    expect(screen.getByTestId("adm-split-needs-attention")).toHaveTextContent("Massive.com stopped listing it");
+    // the Admin tab badge counts the same splits (owed.ts reads splitsNeedingAttention too)
+    expect(splitsNeedingAttention({ announced: [], confirmed: [BTOC, mine] })).toEqual([mine]);
+    expect(fn(h.revoke)).not.toHaveBeenCalled();
+  });
+
+  it("raises no mark and keeps the confirmed list closed when nothing needs attention", () => {
+    serve({ needs_review: [], announced: [], confirmed: [BTOC], set_aside: [], total: 1 });
+    render(<SplitList />);
+    expect(screen.queryByTestId("adm-splits-attention-count")).toBeNull();
+    expect(screen.getByTestId("adm-splits-confirmed")).not.toHaveAttribute("open");
   });
 });

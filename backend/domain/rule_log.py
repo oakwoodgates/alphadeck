@@ -260,6 +260,18 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "predecessor's filing only while the company has none of its own, and then wait for the steward."
         ),
     ),
+    RuleEntry(
+        id="2026-12-split-confirm-guards",
+        date=date(2026, 12, 8),
+        label="splits: newest filing wins, call-offs and vendor withdrawals send a split back to review",
+        description=(
+            "The split list reads the newest company filing about a split before its first session (a later 8-K or "
+            "amendment that changes the ratio or date supersedes the earlier one), and a split the system listed "
+            "goes back to review, no longer applied to prices or share counts, when the company calls it off by its "
+            "first session or Massive.com stops listing it for three complete pulls; the steward's own decisions "
+            "stand and are marked instead. Prices and share counts on a card can change where a split moves."
+        ),
+    ),
 )
 
 

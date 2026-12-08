@@ -9,7 +9,10 @@ disagreement, an extractor abstain) is LOUD — the only loud thing here (WB#3).
 What the operator can do, and its inverse:
 
 - **Confirm SEC values** / **Confirm Massive.com values** (when they differ), or **Confirm** (when only one source
-  states both a ratio and a date) a needs-review split -> its values become the list's. Inverse: **Revoke**.
+  states both a ratio and a date) a needs-review split -> its values become the list's, unless the stored tape's
+  first-served price stays put (``plain_confirm_why``: 409, use the cited values instead; a step by another ratio
+  only warns).
+  Inverse: **Revoke**.
 - **Confirm with cited values** (decision D3, 2026-11-25) a needs-review split neither source states right (POM: an
   ADR termination, 10 ADSs -> 3 shares): the steward's ratio and first session, a required https URL of the
   document that states them, an optional note. The server reads the stored tape's step at that session as first
@@ -95,7 +98,7 @@ from domain import ads
 from domain.links import HttpUrlOut, filing_index_url, safe_http_url
 from domain.market_time import market_today, market_tz
 from domain.scopes import DATA_TENANT_ID
-from domain.split_calloffs import CalloffRule
+from domain.split_calloffs import CalloffRule, called_off_said, demote_rule
 from domain.splits import (
     ADR_TERMINATION_ASIDE,
     AUTO_VIA_LABELS,
@@ -105,19 +108,23 @@ from domain.splits import (
     STATUS_ANNOUNCED,
     STATUS_CONFIRMED,
     STATUS_NEEDS_REVIEW,
+    TAPE_CANNOT_PROVE,
     TAPE_TOLERANCE,
     ListedSplit,
     SecEvidence,
     TapeEvidence,
     direction,
+    no_step,
     price_factor,
     ratio_label,
     same_ratio,
+    tape_can_tell,
 )
 from domain.text_types import Prose, RequestDate, UrlText
-from pipeline.backfill_splits import MATCH_WINDOW_DAYS
+from pipeline.backfill_splits import MATCH_WINDOW_DAYS, calloff_demote_forms
 from pipeline.detect_splits import (
     TAPE_PRIOR_MAX_DAYS,
+    VENDOR_WITHDRAWN_PULLS,
     calloff_rule,
     calloff_warn,
     listed_calloffs,
@@ -127,7 +134,12 @@ from pipeline.detect_splits import (
 from pipeline.split_jumps import UnlistedJump, scan_unlisted_jumps, split_dismissed
 from pipeline.split_unplaced import UnplacedRead, calloff_evidence, read_unplaced
 from platform_values.state import read_states
-from repositories import split_filing_dismissal_repo, split_jump_repo, split_repo
+from repositories import (
+    split_filing_dismissal_repo,
+    split_jump_repo,
+    split_repo,
+    split_vendor_pull_repo,
+)
 from repositories.split_filing_dismissal_repo import FilingDismissalConflict
 from repositories.split_jump_repo import JumpDismissalConflict
 from repositories.split_repo import SplitConflict, SplitVersion
@@ -262,7 +274,13 @@ class AdminSplitListEntryOut(BaseModel):
     read, ``null`` elsewhere and when none) = the other splits on the list of its exact ratio whose first session is
     within 180 days of its own, nearest first, at most two; display only, nothing merges them. ``called_off`` (F10;
     any status, ``null`` when none, or with the warning off) = the filings that call it off, those stating its ratio
-    first; display only.
+    first; display only. ``needs_attention`` (a confirmed or announced split the STEWARD decided; ``null`` when none) =
+    plain sentences, each newer evidence against it that would have demoted a system row: a call-off by the demote's
+    rule filed on or after the steward's decision, or Massive.com leaving it out of
+    ``pipeline.detect_splits.VENDOR_WITHDRAWN_PULLS`` complete pulls in a row by a pull on or after it. A person's
+    decision is overturned only by a person: this is loud, and nothing is demoted; evidence older than the decision
+    (the steward saw it) raises nothing. ``tape_warning`` (only on a plain Confirm's own reply) = the stored price
+    stepped, but not by the confirmed ratio: the confirm went ahead.
     """
 
     version_id: UUID
@@ -297,6 +315,8 @@ class AdminSplitListEntryOut(BaseModel):
     shares_rescaled: AdminSplitSharesOut | None = None
     same_ratio_listed: list[AdminSplitListedNearOut] | None = None
     called_off: list[AdminSplitCalledOffOut] | None = None
+    needs_attention: list[str] | None = None
+    tape_warning: str | None = None
 
 
 class AdminSplitJumpBarOut(BaseModel):
@@ -582,23 +602,80 @@ def tape_why(
     tape: TapeEvidence | None, first_session: date, ratio_from: Decimal, ratio_to: Decimal
 ) -> str | None:
     """Why the stored tape does not support ``ratio_from`` -> ``ratio_to`` first trading on ``first_session``
-    (``None`` = it does): no bar to read, or a step more than ``TAPE_TOLERANCE`` (in ln) from the price factor,
-    EITHER way. Unlike the machine's auto-confirm (``domain.splits.tape_agreement``) it reads no volume and no
-    minimum factor: the cited document is the evidence, the tape the check the steward must override.
+    (``None`` = it does), the steward's check on a cited-values confirm or an add:
+
+    - a factor the tape cannot tell from a real day's move (``domain.splits.tape_can_tell``: under x1.8 either way, a
+      stock dividend's x1.05): never "supported", whatever the step, because a factor near 1 matches any quiet
+      session (``TAPE_CANNOT_PROVE``: it needs a second written source);
+    - no bar to read;
+    - a step more than ``TAPE_TOLERANCE`` (in ln) from the price factor, EITHER way;
+    - a tape that stays put next to the factor (``domain.splits.no_step``, the machine's own rule).
+
+    Unlike the machine's auto-confirm (``domain.splits.tape_agreement``) it reads no volume and confirms a forward
+    split's step too: the cited document is the evidence, the tape the check the steward must override.
     """
+    k = price_factor(ratio_from, ratio_to)
+    if not tape_can_tell(k):
+        return (
+            f"a {ratio_label(ratio_from, ratio_to)} moves the price by only x{float(k):.3g}: "
+            f"{TAPE_CANNOT_PROVE}, because an ordinary session moves as much. It needs a second written source "
+            "(a filing or notice besides the one cited) before the tape override"
+        )
     if tape is None or tape.session != first_session:
         return (
             f"no stored bar on {first_session.isoformat()} (with one in the {TAPE_PRIOR_MAX_DAYS} days before "
             "it) to read"
         )
-    k = float(price_factor(ratio_from, ratio_to))
     step, band = tape.step, math.exp(TAPE_TOLERANCE)
-    if step <= 0 or abs(math.log(step / k)) > TAPE_TOLERANCE:
+    if step <= 0 or abs(math.log(step / float(k))) > TAPE_TOLERANCE:
         return (
             f"the tape steps x{step:.3g} on {first_session.isoformat()}, not within x{band:.3g} of the "
-            f"entered x{k:.3g} ({ratio_label(ratio_from, ratio_to)})"
+            f"entered x{float(k):.3g} ({ratio_label(ratio_from, ratio_to)})"
+        )
+    if no_step(tape, first_session, k):
+        return (
+            f"the tape stays put on {first_session.isoformat()} (x{step:.3g}), where a "
+            f"{ratio_label(ratio_from, ratio_to)} moves it x{float(k):.3g}"
         )
     return None
+
+
+# a plain Confirm's step that moved, but not by the confirmed ratio: allowed, with these words beside the result
+STEPPED_OTHER = "stepped, but not by the listed ratio"
+
+
+def plain_confirm_why(
+    tape: TapeEvidence | None, first_session: date, ratio_from: Decimal, ratio_to: Decimal
+) -> tuple[str | None, str | None]:
+    """What the stored tape says to a PLAIN Confirm (one source's values, no cited document, no override):
+    ``(refusal, warning)``, each ``None`` when it does not apply. Read only where the first-served step at the first
+    session is readable (both bars, the prior one served before the session: a history loaded after the split is on
+    the new scale already and proves nothing) and the factor is one the tape can tell (``tape_can_tell``):
+
+    - REFUSED when the tape stays put by the machine's own rule (``domain.splits.no_step``: the split did not
+      happen on the tape, AIRI's x0.94 for a 1-for-5). The refusal points to "Confirm with other values", whose cited
+      document and tape override record the steward's reason;
+    - a WARNING (``STEPPED_OTHER``) when it stepped clearly, but outside ``TAPE_TOLERANCE`` of the factor: the
+      confirm goes ahead and the panel shows the words on the result;
+    - neither when the step agrees, no step is readable, or the factor is near 1: Confirm works as before.
+    """
+    if tape is None or tape.session != first_session or not tape.prior_served_before:
+        return None, None
+    k = price_factor(ratio_from, ratio_to)
+    if not tape_can_tell(k) or tape_why(tape, first_session, ratio_from, ratio_to) is None:
+        return None, None
+    if no_step(tape, first_session, k):
+        return (
+            f"The stored tape contradicts these values: it stays put on {first_session.isoformat()} "
+            f"(x{tape.step:.3g} as first served), where a {ratio_label(ratio_from, ratio_to)} moves it "
+            f'x{float(k):.3g}. If the split is real as stated, use "Confirm with other values" with the document '
+            "that states it (the tape override is recorded there); otherwise reject it",
+            None,
+        )
+    return None, (
+        f"The price {STEPPED_OTHER}: x{tape.step:.3g} as first served on {first_session.isoformat()}, where a "
+        f"{ratio_label(ratio_from, ratio_to)} moves it x{float(k):.3g} (a real move on the day, or another ratio)"
+    )
 
 
 def _tape_now(
@@ -621,6 +698,8 @@ def _md(ts: datetime) -> str:
 
 # D2: the label of a split the system set aside as a distribution (``split_repo.is_auto_set_aside``)
 DECIDED_DISTRIBUTION = "set aside automatically: a distribution"
+# the label of a split the nightly sent back to review (a call-off, or Massive.com withdrawing it): its note says why
+DECIDED_DEMOTED = "back to review by the nightly: called off or withdrawn"
 # W4 (S4): the label of one the system set aside as an ADR termination (its note opens with
 # ``domain.splits.ADR_TERMINATION_ASIDE`` and carries the located sentence and both tape steps)
 DECIDED_ADR_TERMINATION = "set aside automatically: an ADR termination"
@@ -640,6 +719,8 @@ def _decided_by(v: SplitVersion) -> str:
             if (v.note or "").startswith(ADR_TERMINATION_ASIDE):
                 return DECIDED_ADR_TERMINATION
             return DECIDED_DISTRIBUTION
+        if v.action == split_repo.ACTION_DEMOTE:
+            return DECIDED_DEMOTED
         return "the nightly" if v.author == split_repo.AUTHOR_DETECT else "the backfill"
     verb = {
         "confirm": "you",
@@ -1070,6 +1151,83 @@ def _called_off(
             by_version[v.id].called_off = called_off_for(v, own, rule=rule)
 
 
+def _decided_on(v: SplitVersion) -> date:
+    return v.recorded_at.astimezone(market_tz()).date()
+
+
+def needs_attention_for(
+    v: SplitVersion,
+    calloffs: Iterable[SecEvidence],
+    marks: Iterable[tuple[date, bool]],
+    *,
+    demote_forms: tuple[str, ...] | None,
+) -> list[str] | None:
+    """The needs-attention sentences for listed split ``v`` (``AdminSplitListEntryOut.needs_attention``): only a
+    confirmed or announced split the steward decided, only evidence dated on or after that decision. ``calloffs`` =
+    its company's call-off filings, matched by the demote's rule (``demote_rule``: off with the demote); ``marks`` =
+    its Massive.com pull marks, newest first (``split_vendor_pull_repo.marks_for``). PURE."""
+    if v.author != split_repo.AUTHOR_OPERATOR or v.status not in (
+        STATUS_CONFIRMED,
+        STATUS_ANNOUNCED,
+    ):
+        return None
+    on = _decided_on(v)
+    out: list[str] = []
+    if demote_forms is not None:
+        for s in listed_calloffs(v, list(calloffs), rule=demote_rule(demote_forms)):
+            if s.filed >= on:
+                out.append(
+                    f"Needs your attention: after you decided it ({on.isoformat()}), {called_off_said(s)} "
+                    "A system-listed split would have gone back to review; yours stands until you revoke it."
+                )
+                break
+    gone = split_vendor_pull_repo.withdrawn_on(list(marks), VENDOR_WITHDRAWN_PULLS)
+    if gone is not None and gone >= on:
+        out.append(
+            f"Needs your attention: after you decided it ({on.isoformat()}), Massive.com stopped listing it "
+            f"({VENDOR_WITHDRAWN_PULLS} complete pulls in a row by {gone.isoformat()}). A system-listed split would "
+            "have gone back to review; yours stands until you revoke it."
+        )
+    return out or None
+
+
+def _needs_attention(
+    conn: psycopg.Connection,
+    entries: Iterable[AdminSplitListEntryOut],
+    versions: Iterable[SplitVersion],
+    calloff_rows: Iterable[Mapping[str, Any]],
+    *,
+    tenant_id: UUID,
+) -> None:
+    """``needs_attention`` on every steward-decided live entry (``needs_attention_for``): one read of the pull marks
+    for their companies, the call-off rows already read."""
+    mine = [
+        v
+        for v in versions
+        if v.author == split_repo.AUTHOR_OPERATOR
+        and v.status in (STATUS_CONFIRMED, STATUS_ANNOUNCED)
+    ]
+    if not mine:
+        return
+    marks = split_vendor_pull_repo.marks_for(
+        conn, tenant_id=tenant_id, security_ids=sorted({v.security_id for v in mine})
+    )
+    rows_by: dict[str, list[SecEvidence]] = defaultdict(list)
+    for r in calloff_rows:
+        rows_by[r["security_id"]].append(calloff_evidence(r))
+    forms = calloff_demote_forms()
+    by_version = {e.version_id: e for e in entries}
+    for v in mine:
+        e = by_version.get(v.id)
+        if e is not None:
+            e.needs_attention = needs_attention_for(
+                v,
+                rows_by.get(str(v.security_id), []),
+                marks.get((v.security_id, v.key_date), []),
+                demote_forms=forms,
+            )
+
+
 # --- what a confirm would touch (W2-8): read for the whole list at once; no decision reads it -------------------
 
 
@@ -1181,9 +1339,10 @@ def splits_out(
         out.unplaced, out.unplaced_dismissed, out.unplaced_runs, out.unplaced_error = _unplaced(
             conn, versions, tenant_id=tenant_id, read=read
         )
+        entries = (*out.needs_review, *out.announced, *out.confirmed, *out.set_aside)
         if calloff_warn():
-            entries = (*out.needs_review, *out.announced, *out.confirmed, *out.set_aside)
             _called_off(entries, versions, read.calloffs, rule=calloff_rule())
+        _needs_attention(conn, entries, versions, read.calloffs, tenant_id=tenant_id)
     except (
         Exception
     ) as e:  # noqa: BLE001 — a failed unplaced read is shown on the panel, never a failed panel
@@ -1257,18 +1416,36 @@ def confirm_split(
     ratio and its first session become the list's (a first session still ahead lands as ``announced``). Undo
     with ``POST /admin/splits/{version_id}/revoke``. **404** unknown version, **409** not the split's newest
     version / not awaiting review / that source states no complete value / another split is listed on that
-    date."""
-    v = _commit(
-        conn,
-        lambda: split_repo.confirm(
+    date / the stored tape's first-served price stays put at that session (``plain_confirm_why``: use ``POST
+    .../confirm-values`` with a cited document instead). A step that moved, but not by the ratio, confirms and
+    returns ``tape_warning``."""
+    source = SOURCE_SEC if body.source == "sec" else SOURCE_POLYGON
+    warning: list[str | None] = [None]
+
+    def act() -> SplitVersion:
+        seen = split_repo.get_version(conn, version_id)
+        if seen is None or seen.tenant_id != DATA_TENANT_ID:
+            raise LookupError(f"no split version {version_id}")
+        vals = split_repo.confirm_values(seen, source)
+        why = None
+        if vals is not None:
+            rf, rt, first = vals
+            why, warning[0] = plain_confirm_why(
+                _tape_now(conn, seen.security_id, first), first, rf, rt
+            )
+        return split_repo.confirm(
             conn,
             version_id,
-            source=SOURCE_SEC if body.source == "sec" else SOURCE_POLYGON,
+            source=source,
             tenant_id=DATA_TENANT_ID,
             today=market_today(),
-        ),
-    )
-    return _out(conn, v)
+            tape_why=why,
+        )
+
+    v = _commit(conn, act)
+    out = _out(conn, v)
+    out.tape_warning = warning[0]
+    return out
 
 
 @router.get("/{version_id}/tape-step", response_model=AdminSplitTapeStepOut)

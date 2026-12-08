@@ -1928,3 +1928,16 @@ def test_a_share_figure_carries_the_0229_basis_and_read_day_only_when_stated():
         "ads_ratio_read_on": "2026-04-30",
     }
     assert sf._figures(known, "shares")["ads_ratio_read_on"] == "2026-04-30"
+
+
+def test_a_steward_decided_split_carries_needs_attention_as_the_api_states_it():
+    """2026-12-08: a confirmed split newer evidence goes against carries the API's ``needs_attention`` sentences; a
+    row without carries no key."""
+    body = afx.splits()
+    said = (
+        "Needs your attention: after you decided it (2026-11-18), Massive.com stopped listing it."
+    )
+    body["confirmed"][0]["needs_attention"] = [said]
+    rows = ok(FakeApi(splits=body), "get_splits", section="confirmed")["confirmed"]
+    assert rows[0]["needs_attention"] == [said]
+    assert all("needs_attention" not in r for r in rows[1:])

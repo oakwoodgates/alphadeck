@@ -364,3 +364,11 @@ SCOPE_OF["vendor_share_filing_search"] = Scope.DATA
 # like ``platform_value_decision``.
 SCOPE_OF["stale_company_decision"] = Scope.DATA
 # --- end stale companies block -------------------------------------------------------------------------------
+
+
+# --- Split confirmation guards (migration 0236) --------------------------------------------------------------
+# Additive block. ``split_vendor_pull`` (one append-only row per listed split and complete Massive.com pull that
+# covered its first session: was its row in the pull; the nightly's vendor-withdrawal test reads it) carries the data
+# tenant's id, like ``security_split``.
+SCOPE_OF["split_vendor_pull"] = Scope.DATA
+# --- end split confirmation guards block ---------------------------------------------------------------------

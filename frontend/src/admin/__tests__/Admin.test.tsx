@@ -1987,6 +1987,27 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     );
   });
 
+  it("counts a split you decided that needs your attention in the tab badge, as the Splits panel does", () => {
+    h.splits = {
+      data: {
+        needs_review: [{}],
+        unlisted_jumps: [],
+        announced: [],
+        confirmed: [{ needs_attention: ["Needs your attention: Massive.com stopped listing it."] }, {}],
+        set_aside: [],
+        total: 3,
+      },
+      isError: false,
+      error: null,
+    };
+    renderAdmin();
+    expect(screen.getByTestId("adm-owed-splits")).toHaveTextContent(
+      "1 split(s) need your review · 1 split(s) you decided need your attention",
+    );
+    // SplitList's own "owed" count reads the same lists through splitsNeedingAttention: 1 + 1
+    expect(count("prices-splits")).toHaveTextContent("2");
+  });
+
   it("a queue owing nothing says so quietly in the Owed list", () => {
     renderAdmin();
     const line = screen.getByTestId("adm-owed-splits");

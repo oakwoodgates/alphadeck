@@ -173,6 +173,9 @@ def _brief_entry(e: dict[str, Any], bucket: str) -> dict[str, Any]:
     called = _called_off(e)
     if called:
         out["called_off"] = called
+    # 2026-12-08: a steward-decided split newer evidence goes against, as the API states it (when any)
+    if e.get("needs_attention"):
+        out["needs_attention"] = list(e["needs_attention"])
     if bucket == "set_aside":
         out["restore_to"] = e.get("restore_to")
         note = e.get("note")

@@ -455,6 +455,9 @@ def decide(
     so is one Massive.com labels a stock dividend whose filing mentions a split without a ratio, when no filing
     states it; that filing stays the row's SEC evidence."""
     tail = f" {unread} SEC filing(s) in the window could not be read." if unread else ""
+    # the newest filing wins: a filing a later one supersedes is never read as this split's evidence
+    tail = superseded_said(sec) + tail
+    sec = current(sec)
     readable = [s for s in sec if s.has_ratio]
     confirming = []
     for s in readable:
@@ -657,6 +660,21 @@ TAPE_K_MIN = 1.8
 TAPE_BETA_MAX = 3.0
 
 
+# the words of a steward's tape check on a factor the tape cannot tell (``tape_can_tell``): the refusal names it, and
+# ``split_repo`` adds no "check the tape" advice of its own to it
+TAPE_CANNOT_PROVE = "a ratio this small cannot be proven by the price"
+
+
+def tape_can_tell(k: Fraction | float) -> bool:
+    """THE near-1 test: can the tape tell a price factor ``k`` (old / new) from a real day's move? Only when it moves
+    the price by at least ``TAPE_K_MIN`` either way (|ln k| >= ln 1.8: a 1-for-2 reverse, a 2-for-1 forward). Below
+    that the measured null above passes ordinary days (0.448% at k = 1.8, far more nearer 1): a stock dividend's x1.05
+    "matches" any quiet session. The machine's tape confirmation, the ADR-termination screen, the steward's tape check
+    and the audit's step check all ask this one test."""
+    kf = float(k)
+    return kf > 0 and abs(math.log(kf)) >= math.log(TAPE_K_MIN)
+
+
 @dataclass(frozen=True)
 class TapeEvidence:
     """The stored price tape at a candidate first session: the bar on ``session`` and the stored bar before it
@@ -714,7 +732,7 @@ def tape_agreement(
             f"it stepped x{tape.step:.3g} on {first_session.isoformat()}, "
             f"a {_fmt(ratio_to)}-for-{_fmt(ratio_from)} is x{k:.3g}"
         )
-    if k < TAPE_K_MIN:
+    if not tape_can_tell(k):
         return False, (
             f"a {ratio_label(ratio_from, ratio_to)} moves the price by less than x{TAPE_K_MIN} up, which the "
             "tape cannot tell from a real day's move"
@@ -773,6 +791,68 @@ def with_tape(d: SplitDecision, tape: TapeEvidence | None) -> SplitDecision:
     )
 
 
+# --- the NEWEST filing wins (operator decision, 2026-12-08) -----------------------------------------------------
+#
+# A company can change a split after announcing it: a later 8-K raises the ratio before the first session (DFNS,
+# to 1-for-125), a 6-K/A moves the date (NA). Every rule above used to read the EARLIEST filing, so the superseded
+# words could confirm a split that never traded that way. ``supersedes`` is the one test; ``current`` drops what it
+# names before any rule reads the filings.
+
+
+def _filed_key(s: SecEvidence) -> tuple[date, bool, str]:
+    """A filing's order: its filing date, then an amendment after its original, then the accession."""
+    return (s.filed, s.form.upper().endswith("/A"), s.accession)
+
+
+# a later filing of the SAME ratio supersedes an earlier one's date only within this many sessions of it: further
+# apart, they are two events (a proxy's far-off authorization, a second plan), never one split moved
+SUPERSEDE_SAME_RATIO_SESSIONS = 60
+
+
+def supersedes(t: SecEvidence, s: SecEvidence) -> bool:
+    """Does filing ``t`` supersede filing ``s``? Both state a ratio and a date, ``t`` came later (``_filed_key``) and
+    was filed ON OR BEFORE the date ``s`` states (so ``s``'s split had not yet happened as ``s`` stated it: a later
+    filing restating a split already done never supersedes it), and ``t`` states other values for the same split:
+
+    - the same exact ratio on another date within ``SUPERSEDE_SAME_RATIO_SESSIONS`` sessions (the date moved), but
+      only a TRADING date moves a trading date: a legal, record or effective-at-law date never supersedes one (a
+      completion 8-K's "effective 09-26" leaves the 8-K's first session 09-29 standing);
+    - or another ratio on a date within ``SESSION_TOLERANCE`` sessions (the ratio changed), whatever the date's kind.
+
+    A restatement of the same ratio and date supersedes nothing."""
+    if not (s.has_ratio and t.has_ratio and s.effective_date and t.effective_date):
+        return False
+    if _filed_key(t) <= _filed_key(s) or t.filed > s.effective_date:
+        return False
+    gap = abs(session_distance(s.effective_date, t.effective_date))
+    if same_ratio(t.ratio_from, t.ratio_to, s.ratio_from, s.ratio_to):  # type: ignore[arg-type]
+        if t.effective_date == s.effective_date:
+            return False  # a restatement of the same values: the earlier filing announced it
+        if s.date_kind == "trading" and t.date_kind != "trading":
+            return False  # only a trading date moves a trading date
+        return gap <= SUPERSEDE_SAME_RATIO_SESSIONS
+    return gap <= SESSION_TOLERANCE
+
+
+def current(filings: Sequence[SecEvidence]) -> list[SecEvidence]:
+    """``filings`` without those a later filing supersedes (``supersedes``), in their order. A filing with no ratio or
+    no date is never superseded and supersedes nothing (it is evidence of another kind: an abstain, a call-off).
+    """
+    return [s for s in filings if not any(supersedes(t, s) for t in filings if t is not s)]
+
+
+def superseded_said(filings: Sequence[SecEvidence]) -> str:
+    """The note a decision gains when a later filing superseded one in its window ("" when none was)."""
+    gone = [s for s in filings if any(supersedes(t, s) for t in filings if t is not s)]
+    if not gone:
+        return ""
+    return (
+        " Superseded by a later filing, not read: "
+        + "; ".join(_sec_said(s) for s in sorted(gone, key=_filed_key))
+        + "."
+    )
+
+
 def related(s: SecEvidence, polygon: PolygonEvidence) -> bool:
     """Is a read SEC filing about the same split as a Massive.com row — the same ratio, or a date that agrees
     (``decide``'s own test for the filing it shows beside a disagreeing row)?"""
@@ -806,7 +886,7 @@ class AdrTerminationEvidence:
     passage: str
 
 
-def _no_step(tape: TapeEvidence | None, session: date, k: Fraction) -> bool:
+def no_step(tape: TapeEvidence | None, session: date, k: Fraction | float) -> bool:
     """The tape at ``session`` stays put next to a factor ``k``: both bars read, and the step is nearer 1 than
     the band ``tape_agreement`` would accept for ``k`` (|ln step| <= |ln k| - ``TAPE_TOLERANCE``: x0.82 .. x1.21
     for k = 2)."""
@@ -843,11 +923,11 @@ def adr_termination_reason(
        ordinary shares per ADS (``stated_ratios``), or the two numbers of an "on a N-for-M basis" in an ADS sentence
        (``stated_pairs``; their order is not read, only that N / M or M / N is ``k``).
     4. The factor is one the tape can tell (|ln k| >= ln ``TAPE_K_MIN``) and the tape does NOT step on that session,
-       read both ways: each bar as first served (``first_served``) and as stored now (``stored``) (``_no_step``).
+       read both ways: each bar as first served (``first_served``) and as stored now (``stored``) (``no_step``).
 
     The reason names the filing and its sentence, the stated ratio and both steps."""
     k = price_factor(polygon.split_from, polygon.split_to)
-    if k <= 0 or abs(math.log(float(k))) < math.log(TAPE_K_MIN):
+    if not tape_can_tell(k):
         return None
     if any(related(s, polygon) for s in sec) or _abstained(sec):
         return None
@@ -862,8 +942,8 @@ def adr_termination_reason(
     pair = next((p for p in stated_pairs if _pair_is(p, k)), None)
     if ratio is None and pair is None:
         return None
-    first = _no_step(first_served, polygon.execution_date, k)
-    now = _no_step(stored, polygon.execution_date, k)
+    first = no_step(first_served, polygon.execution_date, k)
+    now = no_step(stored, polygon.execution_date, k)
     if not (first and now):
         return None
     t = min(

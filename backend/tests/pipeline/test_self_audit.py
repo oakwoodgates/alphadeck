@@ -492,3 +492,78 @@ def test_splits_applied_BACKLOG_passes_and_names_the_repair_command_per_ticker(d
         f"ELDR 1-for-4 reverse split 2026-10-06 — run {_REPAIR} --ticker ELDR (dry run), then --apply"
         in res.detail
     )
+
+
+# --- (f) splits_applied — a confirmed split whose price never stepped (2026-12-08) -------------------------------
+#
+# AIRI's shape: a confirmed 1-for-5 (first session 2026-11-20) over a tape that never stepped (x0.94 as first served).
+# The closes are SYNTHETIC; each bar's FIRST-SERVED version is stamped the evening of its own session (we were
+# tracking the company) or, for a history loaded later, weeks after it.
+
+
+def _smooth_split(db, tk: str, first_session: date, *, tracked: bool) -> uuid.UUID:
+    from repositories import split_repo
+
+    sid = uuid.uuid4()
+    late = datetime(2026, 12, 1, 23, tzinfo=timezone.utc)
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, name, price_symbol, valid_from) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            (sid, DEFAULT_TENANT_ID, tk, f"{tk} Corp.", tk, "2020-01-01"),
+        )
+        d = first_session - timedelta(days=14)
+        while d <= first_session + timedelta(days=3):
+            if d.weekday() < 5:
+                close = Decimal("0.94") if d >= first_session else Decimal("1.00")
+                at = datetime(d.year, d.month, d.day, 23, tzinfo=timezone.utc) if tracked else late
+                cur.execute(
+                    "INSERT INTO fact_price_eod (tenant_id, security_id, d, open, high, low, close, volume, "
+                    "valid_from, recorded_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    (DEFAULT_TENANT_ID, sid, d, close, close, close, close, 1_000_000, d, at),
+                )
+            d += timedelta(days=1)
+    split_repo.append_version(
+        db,
+        tenant_id=DEFAULT_TENANT_ID,
+        security_id=sid,
+        key_date=first_session,
+        values={
+            "effective_date": first_session,
+            "ratio_from": Decimal(5),
+            "ratio_to": Decimal(1),
+            "status": "confirmed",
+            "confirmed_via": "auto:sec+polygon",
+            "value_source": "both",
+            "polygon_execution_date": first_session,
+            "polygon_split_from": Decimal(5),
+            "polygon_split_to": Decimal(1),
+            "valid_from": first_session - timedelta(days=10),
+        },
+        action=split_repo.ACTION_DETECT,
+        author=split_repo.AUTHOR_DETECT,
+    )
+    db.commit()
+    return sid
+
+
+def test_splits_applied_FAILS_a_confirmed_split_whose_price_never_stepped_while_we_tracked_it(db):
+    _in_basket(db, _smooth_split(db, "AIRI", date(2026, 11, 20), tracked=True))
+
+    res = _splits_applied(_SPLIT_ASOF)
+
+    assert res.ok is False, res.detail
+    assert "1 CONFIRMED split(s) whose price NEVER STEPPED" in res.detail
+    assert "AIRI 1-for-5 reverse split 2026-11-20" in res.detail and "x0.94" in res.detail
+    assert "applied" not in res.detail.split("NEVER STEPPED")[0]
+
+
+def test_splits_applied_says_CANNOT_CHECK_for_a_history_loaded_after_the_split(db):
+    _in_basket(db, _smooth_split(db, "LATE", date(2026, 11, 20), tracked=False))
+
+    res = _splits_applied(_SPLIT_ASOF)
+
+    assert res.ok is True, res.detail
+    assert "CANNOT CHECK" in res.detail and "LATE 1-for-5 reverse split 2026-11-20" in res.detail
+    assert "0 of 1 split(s) in force verified applied" in res.detail
+    assert "NEVER STEPPED" not in res.detail
