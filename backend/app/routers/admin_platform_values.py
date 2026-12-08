@@ -394,8 +394,10 @@ class PlatformUserFlagOut(BaseModel):
     - ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,
       plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).
     - ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,
-      the stored version, ``set_aside`` if an undo has since set it aside), ``awaiting`` (``seen_candidate``, the
-      candidate that was awaiting the steward) or ``none`` (no value yet). None of the two when the row is gone.
+      the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward
+      had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),
+      ``awaiting`` (``seen_candidate``, the candidate that was awaiting the steward) or ``none`` (no value yet). None
+      of the two when the row is gone.
     - ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);
       ``reopened_as`` the row that later reopened THIS one.
     - Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),
@@ -412,7 +414,7 @@ class PlatformUserFlagOut(BaseModel):
     user_email: str | None = None
     note: str | None = None
     opened_at: datetime
-    current_when_flagged: Literal["value", "awaiting", "none"]
+    current_when_flagged: Literal["value", "withheld", "awaiting", "none"]
     seen_value: PlatformVersionOut | None = None
     seen_candidate: PlatformCandidateOut | None = None
     reopens: UUID | None = None

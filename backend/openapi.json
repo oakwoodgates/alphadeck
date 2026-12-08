@@ -49246,6 +49246,7 @@
             "type": "string",
             "enum": [
               "value",
+              "withheld",
               "awaiting",
               "none"
             ],
@@ -49391,7 +49392,7 @@
           "current_when_flagged"
         ],
         "title": "PlatformUserFlagOut",
-        "description": "One flag on a value of this company, as the steward reads it (W5c): a user's flag or an audit finding\n(``origin``, 0228). Steward routes only: it names the raiser (``user_email``, decision B4 (a); on an audit\nfinding, the steward who ran the audit).\n\n- ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user\n  reads).\n- ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,\n  plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).\n- ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,\n  the stored version, ``set_aside`` if an undo has since set it aside), ``awaiting`` (``seen_candidate``, the\n  candidate that was awaiting the steward) or ``none`` (no value yet). None of the two when the row is gone.\n- ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);\n  ``reopened_as`` the row that later reopened THIS one.\n- Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),\n  ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note, plain text: to the\n  user on a user's flag, for the record on an audit finding). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that\n  decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer\n  stands).\n- ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can)."
+        "description": "One flag on a value of this company, as the steward reads it (W5c): a user's flag or an audit finding\n(``origin``, 0228). Steward routes only: it names the raiser (``user_email``, decision B4 (a); on an audit\nfinding, the steward who ran the audit).\n\n- ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user\n  reads).\n- ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,\n  plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).\n- ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,\n  the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward\n  had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),\n  ``awaiting`` (``seen_candidate``, the candidate that was awaiting the steward) or ``none`` (no value yet). None\n  of the two when the row is gone.\n- ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);\n  ``reopened_as`` the row that later reopened THIS one.\n- Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),\n  ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note, plain text: to the\n  user on a user's flag, for the record on an audit finding). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that\n  decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer\n  stands).\n- ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can)."
       },
       "PlatformUserFlagsOut": {
         "properties": {
@@ -62632,6 +62633,7 @@
             "type": "string",
             "enum": [
               "value",
+              "withheld",
               "awaiting",
               "none"
             ],
@@ -62666,7 +62668,7 @@
           "reopens"
         ],
         "title": "ValueFlagOut",
-        "description": "One of the caller's flags, from the stored row. ``current_when_flagged``: what the server recorded as current\nwhen it was raised (``value`` = the value shown, ``awaiting`` = a value awaiting the steward, ``none`` = no value\nyet). ``outcome``: ``fixed`` / ``kept`` (the steward, with ``outcome_note`` for the user) or ``withdrawn``\n(the user); null while open. ``reopens``: the closed flag of yours the steward reopened as this one. Never who\nclosed it. ``note`` and ``outcome_note`` are plain text, exactly as stored."
+        "description": "One of the caller's flags, from the stored row. ``current_when_flagged``: what the server recorded as current\nwhen it was raised (``value`` = the value shown, ``withheld`` = the steward had withheld the share count, so none\nwas shown, ``awaiting`` = a value awaiting the steward, ``none`` = no value yet). ``outcome``: ``fixed`` / ``kept`` (the steward, with ``outcome_note`` for the user) or ``withdrawn``\n(the user); null while open. ``reopens``: the closed flag of yours the steward reopened as this one. Never who\nclosed it. ``note`` and ``outcome_note`` are plain text, exactly as stored."
       },
       "VendorComparisonOut": {
         "properties": {

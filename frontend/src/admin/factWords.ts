@@ -435,9 +435,14 @@ export function fixingDecision(decisions: PlatformDecisionOut[]): PlatformDecisi
   return decisions.find((d) => (d.action === "approve" || d.action === "correct") && !d.undone);
 }
 
-/** What was current when the user flagged, in the page's own words: the stored value (with its filing date), the
- *  candidate that was awaiting the steward, or no value yet. */
+/** What was current when the user flagged, in the page's own words: the stored value (with its filing date), a share
+ *  count the steward had withheld from users (the count on file, labeled), the candidate that was awaiting the
+ *  steward, or no value yet. */
 export function seenWords(f: PlatformUserFlagOut): string {
+  if (f.current_when_flagged === "withheld" && f.seen_value) {
+    const v = f.seen_value;
+    return `withheld from users, so the user saw no count (on file: ${valueWords(f.value_type, v, storedCurrency(v))}, dated ${day(v.valid_from)})`;
+  }
   if (f.current_when_flagged === "value" && f.seen_value) {
     const v = f.seen_value;
     return (

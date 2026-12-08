@@ -27,8 +27,10 @@ table (`origin = 'audit'`) and nothing else ([Audit findings](#audit-findings)).
 steward, or no value yet (a request to look at it). The request carries only the company, the value type and an
 optional note. The server records the user and what was current when the flag was raised, from
 `platform_values.state.read_state`: the shown fact (`seen_fact_id`), the candidate awaiting the steward
-(`seen_candidate_id`), or neither. When a value is shown and a newer candidate is pending, the flag targets the
-value shown. Screens say "current when flagged".
+(`seen_candidate_id`), or neither. A share count the steward withheld ([STALE_COMPANIES](STALE_COMPANIES.md)) is
+still recorded as `seen_fact_id`, with `seen_withheld` (0233): the record reads `withheld`, since the user saw no
+count. When a value is shown and a newer candidate is pending, the flag targets the value shown. Screens say
+"current when flagged".
 
 **The table** (`value_flag`; migrations 0202, 0210, 0211, 0228; user-keyed, in `UNSCOPED_TABLES`):
 
@@ -80,7 +82,8 @@ from what the raise transaction read and sent by a FastAPI background task after
 so Slack never holds or decides a click. Destination: `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL`, else
 `SLACK_WEBHOOK_URL`, else one log line, with a short timeout (`FLAG_TIMEOUT_S`); a failure is logged without the URL
 and never changes the answer or the row. It names the company and the value, what was current when flagged (a
-share count's figure and who set it; no figure for cash, nor for a value awaiting the steward), the note if any, and
+share count's figure and who set it; a withheld count says so, with its figure; no figure for cash, nor for a value
+awaiting the steward), the note if any, and
 a link to the steward's company page (`/admin/facts/<security_id>` under `ALPHADECK_PUBLIC_ORIGIN`, else a path in
 words). It says "a user": never an email, a user id, a workspace, a card count or a queue rank. Each interpolated
 value is flattened with `notify.escape.one_line` and escaped at `notify.post_text`, so a note cannot ping a

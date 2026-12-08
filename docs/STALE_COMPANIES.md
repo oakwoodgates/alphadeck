@@ -43,7 +43,7 @@ picks them.
 |---|---|
 | Record the reason | Stores the reason only |
 | Keep as final | The count stays shown; the company leaves the share-count queue |
-| Withhold | No `meter_value`: users see no count in the values block (the user read says `withheld`), and the share-count queue, the vendor share check and the split rescale do not use it. On a live view the count is read as none everywhere else a user sees it, and so is any market cap from it (Contracts). The Admin company page and this tab still show it, labeled Withheld. The writers still see it |
+| Withhold | No `meter_value`: users see no count in the values block (the user read says `withheld`), and the share-count queue, the vendor share check and the split rescale do not use it. On a live view the count is read as none everywhere else a user sees it, and so is any market cap from it (Contracts). Track Record's market-cap tier at a past arm date is unchanged: it measures the company at the event. The Admin company page and this tab still show it, labeled Withheld. The writers still see it |
 | Point to successor | Names the successor: an exact security-master match on ticker or CIK, else the typed text, unresolved (invariant 11). Nothing is re-pointed |
 | Reopen | The inverse of the company's standing row (WB#1): the row before it, when one still stands, stands again; a reopened decision returns the company to the share-count queue. Shown for every standing row, a recorded reason included |
 
@@ -95,8 +95,8 @@ reopens it.
   `clock` every reader already threads); the public clock at a past as-of, Track Record's cap at an arm date,
   replay, backtest and editions read the count as it was. A cached dashboard piece carries the withhold row's id in
   its variant.
-- No call input changes: calls and signals do not read `fact_shares_outstanding`; the dilution overhang reads the
-  offering's own share basis (`fact_dilution`).
+- No call input changes: calls and signals do not read `fact_shares_outstanding`. The dilution overhang reads the
+  offering's own share basis (`fact_dilution`), and share creep reads the filing covers' series (`fact_fundamentals`).
 
 ## Who can do what
 

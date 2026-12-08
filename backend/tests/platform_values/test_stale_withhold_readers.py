@@ -14,6 +14,8 @@ connection and must start with no open transaction, so every seed is committed f
 
 from __future__ import annotations
 
+import ast
+import re
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -243,6 +245,29 @@ def test_a_withheld_count_blanks_the_cap_on_a_live_view_only_until_reopened_or_a
     assert cap() == (NEW_COUNT * CLOSE, False)  # a newer count ends the decision by itself
 
 
+def test_the_peer_table_still_counts_a_withheld_count_as_a_workbench_fact(db, gone):
+    """The "with a Workbench fact" filter keeps a company whose only Workbench fact is a withheld count: withholding
+    blanks the cap, it never makes the name vanish (WB#2)."""
+    from app.routers.dashboards.peer_table import read_reads
+    from dashboards.peer_table import has_workbench_fact
+
+    sid, today = gone["sid"], gone["today"]
+
+    def reads():
+        got, _ = read_reads(db, [sid], today, None, "record", workspace=DATA_TENANT_ID)
+        return got[sid]
+
+    before = _commit_read(db, reads)
+    assert before.shares is not None and not (before.cash_burn or before.mix or before.dilution)
+    assert has_workbench_fact(before)
+    steward.stale_decide(
+        db, sid, action="withhold", reason="deregistered", note="too old", by=STEWARD
+    )
+    after = _commit_read(db, reads)
+    assert after.shares is None and after.shares_withheld
+    assert has_workbench_fact(after)
+
+
 def test_a_keep_decision_changes_no_cap(db, gone):
     sid, today = gone["sid"], gone["today"]
     steward.stale_decide(db, sid, action="keep", reason="deregistered", note="final", by=STEWARD)
@@ -413,32 +438,194 @@ def test_a_history_view_reads_no_withhold_rows_and_an_empty_set_reads_nothing(db
 # --- the guard: every share-count reader asks the one rule, or says why it need not --------------------------------
 
 _BACKEND = Path(__file__).resolve().parents[2]
-_RULE = ("withhold_rows", "workbench_shares", "withholds")
-# a reader of ``shares_outstanding_facts`` that does not ask the rule, with its reason
+# the rule's names: ``platform_values.stale.withhold_rows`` / ``withholds`` and ``dashboards.market_cap.workbench_shares``
+_RULE = frozenset({"withhold_rows", "withholds", "workbench_shares"})
+# a raw read of the table: ``FROM`` or ``JOIN`` it in a string that is not a docstring
+_SQL = re.compile(r"\b(?:FROM|JOIN)\s+fact_shares_outstanding\b", re.IGNORECASE)
+# a share-count reader that does not ask the rule, with its reason
 _EXEMPT: dict[str, str] = {
     "signals/base.py": "the accessor's own definition",
-    "platform_values/state.py": "read_states asks stale.withholds itself (the state read)",
     "app/routers/dashboards/track_record.py": "a cap AT an arm date: history, judged on the counts public then",
+    "app/routers/admin.py": "the steward's health count of rows outside the data tenant; shows no count",
+    "platform_values/steward.py": "the steward writer: it must see the count it decides on",
+    "repositories/platform_value_repo.py": "the steward's store reads; read_states applies the rule on top",
+    "repositories/stale_company_repo.py": "last_count_write, an input of the rule itself",
+    "pipeline/platform_repair_guard.py": "the repair CLIs' guard (writers' side): lists facts a decision names",
+    "pipeline/repair_filing_dates.py": "an operator repair CLI over stored versions; shows no user a count",
 }
 
 
-def test_every_share_count_reader_asks_the_withhold_rule():
-    readers = sorted(
-        p.relative_to(_BACKEND).as_posix()
-        for d in sorted(_BACKEND.iterdir())
-        if d.is_dir() and not d.name.startswith(".") and d.name not in ("tests", "__pycache__")
-        for p in d.rglob("*.py")
-        if "shares_outstanding_facts(" in p.read_text(encoding="utf-8")
+def _name(call: ast.Call) -> str | None:
+    return getattr(call.func, "id", None) or getattr(call.func, "attr", None)
+
+
+def _why_a_reader(tree: ast.AST, text: str) -> list[str]:
+    """How a module reads share counts: the point-in-time accessor, an as-of read naming the table, or raw SQL
+    naming it (docstrings left out)."""
+    docs = {
+        id(n.value)
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)
+    }
+    why: set[str] = set()
+    if "shares_outstanding_facts(" in text:
+        why.add("accessor")
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and _name(n) in ("as_of", "as_of_many"):
+            args = [*n.args, *(k.value for k in n.keywords)]
+            if any(
+                isinstance(a, ast.Constant) and a.value == "fact_shares_outstanding" for a in args
+            ):
+                why.add("as_of")
+        if (
+            isinstance(n, ast.Constant)
+            and isinstance(n.value, str)
+            and id(n) not in docs
+            and _SQL.search(n.value)
+        ):
+            why.add("sql")
+    return sorted(why)
+
+
+def _asks_the_rule(tree: ast.AST) -> bool:
+    """A real import of the rule (one of its names, or the ``platform_values.stale`` module) AND a call of one of
+    its names: a comment or a docstring naming it does not count."""
+    imported = any(
+        isinstance(n, ast.ImportFrom)
+        and (
+            any(a.name in _RULE for a in n.names)
+            or (n.module == "platform_values" and any(a.name == "stale" for a in n.names))
+        )
+        for n in ast.walk(tree)
     )
-    assert readers, "the accessor's name moved: re-pin this guard"
-    assert sorted(set(_EXEMPT) - set(readers)) == [], "an exempt file no longer reads the table"
-    missing = [
-        r
-        for r in readers
+    called = any(isinstance(n, ast.Call) and _name(n) in _RULE for n in ast.walk(tree))
+    return imported and called
+
+
+def _readers() -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for d in sorted(_BACKEND.iterdir()):
+        if not d.is_dir() or d.name.startswith(".") or d.name in ("tests", "__pycache__"):
+            continue
+        for p in sorted(d.rglob("*.py")):
+            text = p.read_text(encoding="utf-8")
+            if "fact_shares_outstanding" not in text and "shares_outstanding_facts(" not in text:
+                continue
+            why = _why_a_reader(ast.parse(text), text)
+            if why:
+                out[p.relative_to(_BACKEND).as_posix()] = why
+    return out
+
+
+def test_every_share_count_reader_asks_the_withhold_rule():
+    readers = _readers()
+    assert (
+        "workbench/scoring.py" in readers and "app/routers/build_studio.py" in readers
+    ), "the reader detection moved: re-pin this guard"
+    assert (
+        sorted(set(_EXEMPT) - set(readers)) == []
+    ), "an exempt file no longer reads the table: drop it"
+    missing = {
+        r: why
+        for r, why in readers.items()
         if r not in _EXEMPT
-        and not any(name in (_BACKEND / r).read_text(encoding="utf-8") for name in _RULE)
-    ]
-    assert missing == [], (
-        f"{missing} read share counts: ask platform_values.stale.withhold_rows / withholds (or "
+        and not _asks_the_rule(ast.parse((_BACKEND / r).read_text(encoding="utf-8")))
+    }
+    assert missing == {}, (
+        f"{missing} read share counts: import and call platform_values.stale.withhold_rows / withholds (or "
         "dashboards.market_cap.workbench_shares) on a live view, or name the file in _EXEMPT with the reason"
     )
+
+
+def test_the_guard_does_not_count_a_comment_or_a_docstring_as_asking():
+    text = (
+        '"""Calls withholds(row, picked) and workbench_shares(facts)."""\n'
+        "# withhold_rows(conn, ids)\n"
+        "def f(pit, sid):\n"
+        "    return pit.shares_outstanding_facts(sid)\n"
+    )
+    tree = ast.parse(text)
+    assert _why_a_reader(tree, text) == ["accessor"]
+    assert not _asks_the_rule(tree)
+    sql = (
+        'def g(cur):\n    cur.execute("SELECT shares FROM fact_shares_outstanding WHERE id = %s")\n'
+    )
+    assert _why_a_reader(ast.parse(sql), sql) == ["sql"]
+
+
+# --- a value flag on a withheld count records what the user saw ------------------------------------------------
+
+
+def test_a_flag_on_a_withheld_count_records_withheld_and_the_steward_message_says_so(db, gone):
+    """The user saw no count, so the flag records ``withheld`` (0233), still naming the count (``seen_fact_id``) for
+    the steward; the steward's Slack text says the count is withheld from users, with the count on file. A reopen
+    copies it. Before the decision, and after its reopen, the same flag reads ``value``."""
+    from notify.flags import flag_message
+    from platform_values import flags
+    from repositories import value_flag_repo
+    from tests.workspaces import new_workspace
+
+    sid, fid = gone["sid"], gone["fid"]
+    uid = uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO app_user (id, email, display_name, password_hash, role, workspace_id) "
+            "VALUES (%s, %s, 'u', 'x', 'user', %s)",
+            (uid, f"{uid.hex}@example.test", new_workspace(db, "withhold-flags")),
+        )
+    db.commit()
+
+    def raise_one():
+        raised = flags.raise_flag(
+            db,
+            user_id=uid,
+            security_id=sid,
+            value_type="shares_outstanding",
+            note="looks old",
+            charge=lambda: True,
+        )
+        db.commit()
+        return raised
+
+    def message(raised) -> str:
+        return flag_message(
+            security_id=sid,
+            ticker="GONE",
+            name="GONE Corp",
+            value_type="shares_outstanding",
+            state=raised.state,
+            note=None,
+            origin="user",
+        )
+
+    shown = raise_one()
+    assert (shown.flag["seen_fact_id"], flags.seen_word(shown.flag)) == (fid, "value")
+    assert "withheld" not in message(shown)
+    flags.withdraw(db, shown.flag["id"], user_id=uid)
+    db.commit()
+
+    out = steward.stale_decide(
+        db, sid, action="withhold", reason="deregistered", note="too old", by=STEWARD
+    )
+    held = raise_one()
+    assert held.flag["seen_fact_id"] == fid and held.flag["seen_withheld"] is True
+    assert flags.seen_word(held.flag) == "withheld"
+    text = message(held)
+    assert "withheld from users" in text and "12,000,000 shares" in text
+    # the steward's list reads the stored column
+    (listed,) = _commit_read(db, lambda: value_flag_repo.company_open(db, sid))
+    assert flags.seen_word(listed) == "withheld"
+    # closed and reopened, the new row copies what the user saw
+    flags.close(
+        db, held.flag["id"], outcome="kept", note="known", decision_id=None, closed_by=STEWARD
+    )
+    db.commit()
+    again = flags.reopen(db, held.flag["id"], reopened_by=STEWARD)
+    db.commit()
+    assert again["seen_withheld"] is True and flags.seen_word(again) == "withheld"
+    flags.withdraw(db, again["id"], user_id=uid)
+    db.commit()
+
+    steward.stale_reopen(db, out.decision_id, by=STEWARD)
+    back = raise_one()
+    assert back.flag["seen_withheld"] is False and flags.seen_word(back.flag) == "value"

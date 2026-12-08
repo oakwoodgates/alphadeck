@@ -21208,8 +21208,10 @@ export interface components {
          *     - ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,
          *       plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).
          *     - ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,
-         *       the stored version, ``set_aside`` if an undo has since set it aside), ``awaiting`` (``seen_candidate``, the
-         *       candidate that was awaiting the steward) or ``none`` (no value yet). None of the two when the row is gone.
+         *       the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward
+         *       had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),
+         *       ``awaiting`` (``seen_candidate``, the candidate that was awaiting the steward) or ``none`` (no value yet). None
+         *       of the two when the row is gone.
          *     - ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);
          *       ``reopened_as`` the row that later reopened THIS one.
          *     - Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),
@@ -21246,7 +21248,7 @@ export interface components {
              * Current When Flagged
              * @enum {string}
              */
-            current_when_flagged: "value" | "awaiting" | "none";
+            current_when_flagged: "value" | "withheld" | "awaiting" | "none";
             seen_value?: components["schemas"]["PlatformVersionOut"] | null;
             seen_candidate?: components["schemas"]["PlatformCandidateOut"] | null;
             /** Reopens */
@@ -26515,8 +26517,8 @@ export interface components {
         /**
          * ValueFlagOut
          * @description One of the caller's flags, from the stored row. ``current_when_flagged``: what the server recorded as current
-         *     when it was raised (``value`` = the value shown, ``awaiting`` = a value awaiting the steward, ``none`` = no value
-         *     yet). ``outcome``: ``fixed`` / ``kept`` (the steward, with ``outcome_note`` for the user) or ``withdrawn``
+         *     when it was raised (``value`` = the value shown, ``withheld`` = the steward had withheld the share count, so none
+         *     was shown, ``awaiting`` = a value awaiting the steward, ``none`` = no value yet). ``outcome``: ``fixed`` / ``kept`` (the steward, with ``outcome_note`` for the user) or ``withdrawn``
          *     (the user); null while open. ``reopens``: the closed flag of yours the steward reopened as this one. Never who
          *     closed it. ``note`` and ``outcome_note`` are plain text, exactly as stored.
          */
@@ -26554,7 +26556,7 @@ export interface components {
              * Current When Flagged
              * @enum {string}
              */
-            current_when_flagged: "value" | "awaiting" | "none";
+            current_when_flagged: "value" | "withheld" | "awaiting" | "none";
             /** Reopens */
             reopens: string | null;
         };

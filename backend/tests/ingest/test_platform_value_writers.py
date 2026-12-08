@@ -85,10 +85,6 @@ _DIRECT_WRITERS: dict[str, str] = {
     # NOT V2-AWARE (found by this guard; outside W2's plan): deletes byte-identical duplicate versions in every
     # ``_FACT_IDENTITY`` table, every tenant. Listed so a NEW writer still fails; its V2 rules are a follow-up.
     "pipeline/dedup_identical_versions.py": "the duplicate-version dedup (generic; follow-up)",
-    # NOT A WRITER of either table: its computed ``INSERT INTO {TABLE}`` writes ``stale_company_decision``, and it
-    # only READS ``fact_shares_outstanding`` (``standing``'s ``last_count_write``). Listed because the guard's
-    # pattern cannot tell a computed target from one of the two tables
-    "repositories/stale_company_repo.py": "reads share counts only; writes stale_company_decision (0232)",
 }
 
 # --- (3) the V1 word ----------------------------------------------------------------------------------------------
@@ -188,6 +184,33 @@ def _append_fact_targets_a_table(call: ast.Call) -> bool:
     )
 
 
+def _module_strings(tree: ast.AST) -> dict[str, str]:
+    """The module's own string constants (``TABLE = "stale_company_decision"``): a computed target ``{TABLE}`` that
+    names one of them is resolved, never assumed."""
+    out: dict[str, str] = {}
+    for node in getattr(tree, "body", []):
+        if (
+            isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        ):
+            out.update({t.id: node.value.value for t in node.targets if isinstance(t, ast.Name)})
+    return out
+
+
+def _writes_a_table(text: str, consts: dict[str, str]) -> bool:
+    """A write statement in ``text`` whose target is one of the tables, or a computed one that may be: a ``{NAME}``
+    that resolves to a module constant naming another table is not (``repositories/stale_company_repo.py`` writes
+    ``stale_company_decision`` through ``{TABLE}`` and only reads share counts)."""
+    for m in _WRITE_SQL.finditer(text):
+        if m.group(0).endswith("{"):
+            name = re.match(r"(\w+)\}", text[m.end() :])
+            if name and name.group(1) in consts and consts[name.group(1)] not in _TABLES:
+                continue
+        return True
+    return False
+
+
 def direct_writer(path: Path) -> bool:
     """Does ``path`` write either table directly (rule 2)?"""
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -195,7 +218,8 @@ def direct_writer(path: Path) -> bool:
         return False
     if any(_append_fact_targets_a_table(c) for _fn, c in _enclosing_calls(tree)):
         return True
-    return any(_WRITE_SQL.search(s) for s in _strings(tree))
+    consts = _module_strings(tree)
+    return any(_writes_a_table(s, consts) for s in _strings(tree))
 
 
 def operator_stamps(path: Path) -> list[int]:
@@ -426,9 +450,25 @@ def test_a_planted_direct_writer_is_caught(tmp_path):
         "    cur.execute('SELECT count(*) FROM fact_cash_burn')\n"
         "    cur.execute('UPDATE thesis SET name = %s', ('x',))\n",
     )
+    # a computed target resolved by the module's own constant: another table is not a write of ours (the stale
+    # company store's shape), one of ours is
+    _plant(
+        tmp_path,
+        "pipeline/own_table.py",
+        "TABLE = 'stale_company_decision'\n"
+        "def a(cur):\n    cur.execute('SELECT max(recorded_at) FROM fact_shares_outstanding')\n"
+        "    cur.execute(f'INSERT INTO {TABLE} (id) VALUES (%s)', (1,))\n",
+    )
+    _plant(
+        tmp_path,
+        "pipeline/rogue_constant.py",
+        "TABLE = 'fact_shares_outstanding'\n"
+        "def a(cur):\n    cur.execute(f'INSERT INTO {TABLE} (id) VALUES (%s)', (1,))\n",
+    )
     assert direct_offenders(tmp_path) == [
         "pipeline/rogue_append.py",
         "pipeline/rogue_computed.py",
+        "pipeline/rogue_constant.py",
         "pipeline/rogue_generic.py",
         "pipeline/rogue_sql.py",
         "pipeline/rogue_update.py",

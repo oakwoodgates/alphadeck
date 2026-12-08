@@ -367,8 +367,8 @@ function ValueBlock({
       {v.withheld && (
         <div className="cf-pin">
           <span className="cf-chip" data-testid="cf-withheld-chip">
-            Withheld (Stale companies tab): users see no count and no market cap from it; a view of a past date is
-            unchanged
+            Withheld (Stale companies tab): users see no count and no market cap from it; a view of a past date and
+            Track Record&apos;s cap tier at a past arm date are unchanged
           </span>
         </div>
       )}

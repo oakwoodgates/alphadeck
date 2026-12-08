@@ -139,8 +139,9 @@ class DerivedState:
     flagged candidate waiting for the steward when there is no value; ``pending`` a NEWER undecided flagged
     candidate beside a shown value. ``reason`` is set only for ``no_value``. ``pinned``: the steward asked to
     review every future filing value of this company. ``withheld``: the steward withheld this old share count on the
-    Stale companies tab (``platform_values.state`` sets it): ``value`` is still the picked fact, for the writers, but
-    no ``meter_value`` carries it (``docs/STALE_COMPANIES.md`` lists the readers that still use it).
+    Stale companies tab (``platform_values.state`` sets it): ``value`` is still the picked fact, for the writers and
+    the steward's screens, but no ``meter_value`` carries it. Readers that pick over the point-in-time view
+    themselves ask the same rule (``platform_values.stale.withholds``) on a live view (``docs/STALE_COMPANIES.md``).
     """
 
     state: ValueState

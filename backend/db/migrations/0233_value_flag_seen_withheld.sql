@@ -1,0 +1,23 @@
+-- 0233 — value_flag.seen_withheld: whether the share count a flag was raised on was WITHHELD from users at the time
+-- (the steward's Withhold on the Stale companies tab, 0232; docs/STALE_COMPANIES.md, docs/VALUE_FLAGS.md).
+--
+-- WHY. A flag records what was current when it was raised: `seen_fact_id` (the version shown), `seen_candidate_id`
+-- (a candidate awaiting the steward) or neither. A withheld count is still the picked version, so `seen_fact_id`
+-- keeps naming it (the steward's queue, the audit and a stale-company decision match a flag to its count by that id),
+-- but the user saw no count. Without this column the flag read "value" and the steward's Slack message printed the
+-- count as current when flagged. With it, the record says truthfully that the count was withheld
+-- (`platform_values.flags.seen_word` reads `withheld` first).
+--
+--   seen_withheld — true when the share count named by `seen_fact_id` was withheld from users when the flag was
+--                   raised (a reopen row copies its original's). False for every row written before this column,
+--                   and for cash and burn.
+--
+-- Additive + idempotent (ADD COLUMN IF NOT EXISTS). The default fills existing rows with false: a row raised on a
+-- withheld count before this column existed (possible only once 0232 is applied) reads `value`, since what the user
+-- saw then was not recorded. The `value_flag_closed_once` trigger is unchanged.
+--
+-- The inverse, by hand, after a backup:
+--   ALTER TABLE value_flag DROP COLUMN seen_withheld;
+--   DELETE FROM schema_migrations WHERE filename = '0233_value_flag_seen_withheld.sql';
+
+ALTER TABLE value_flag ADD COLUMN IF NOT EXISTS seen_withheld boolean NOT NULL DEFAULT false;
