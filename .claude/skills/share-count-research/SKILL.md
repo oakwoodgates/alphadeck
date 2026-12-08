@@ -74,7 +74,8 @@ Agents research flagged share counts; the steward clicks in Admin, Facts & flags
 7. Merge the reports; name any pattern two agents treated differently.
 8. After the clicks, first name the table and tickers checked; if "check the N" fits two lists, check the
    one not yet verified and say so. Compare the stored rows with the list: count, `valid_from`,
-   `count_basis_date`, the ADS fields, `source_ref`, each finding's close and note. Answer correct or not first; for a wrong one, only the box and its right value.
+   `count_basis_date`, the ADS fields, `source_ref`, each finding's close and note. Answer correct or not
+   first; for a wrong one, only the box and its right value.
 
 ## Checks
 
