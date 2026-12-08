@@ -107,6 +107,25 @@ PLATFORM_VALUE_SENTENCES: dict[str, str] = {
     "already_undone": "That decision is already undone.",
     "already_pinned": "This value is already pinned.",
     "not_pinned": "This value is not pinned.",
+    # stale companies (migration 0232): 422 first, then 409
+    "stale_bad_action": "That is not a stale-company action. Nothing was saved.",
+    "stale_bad_reason": "That is not a stale-company reason. Nothing was saved.",
+    "stale_needs_permanent": (
+        "Keep, Withhold and Successor need a permanent reason (deregistered, delisted, wound down or succeeded). "
+        "Nothing was saved."
+    ),
+    "stale_blank_note": "This decision needs a note. Nothing was saved.",
+    "stale_successor_reason": (
+        "A successor is named only with Point to successor and the reason succeeded. Nothing was saved."
+    ),
+    "stale_no_successor": "Name the successor's ticker or CIK. Nothing was saved.",
+    "stale_bad_cik": "A CIK is 1 to 10 digits. Nothing was saved.",
+    "stale_self_successor": "A company cannot be its own successor. Nothing was saved.",
+    "stale_nothing_to_withhold": "No share count is shown, so there is nothing to withhold. Nothing was saved.",
+    "stale_not_stale": "This company's share count is current, so it needs no stale-company decision.",
+    "stale_already_decided": "A decision already stands on this count. Reopen it first.",
+    "stale_reopen_of_reopen": "A reopen cannot be reopened. Record a new reason instead.",
+    "stale_not_standing": "Only the company's standing row can be reopened.",
 }
 # V2 W4d: "Extract now" refusals, before anything is fetched or written.
 PLATFORM_VALUE_NO_CIK = "This company has no CIK, so its SEC filings cannot be read. Resolve its CIK first. Nothing was fetched."

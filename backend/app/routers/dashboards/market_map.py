@@ -9,9 +9,10 @@ weighs, colors and lays out the tiles itself. Its wire models live here, not in 
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import fields
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 import psycopg
@@ -28,7 +29,7 @@ from dashboards.baskets import (
     resolved_ids,
 )
 from dashboards.cache import cached
-from dashboards.market_cap import pick_shares
+from dashboards.market_cap import pick_shares, workbench_shares
 from dashboards.market_map import (
     DOLLAR_VOLUME_BARS,
     WINDOWS,
@@ -43,6 +44,7 @@ from domain.market_time import serve_view
 from domain.scopes import DATA_TENANT_ID
 from domain.splits import listed_from_row
 from domain.text_types import AsofDate
+from platform_values.stale import withhold_rows
 from securities import master
 from signals.base import PointInTimeData
 from signals.display.base import DisplayMember
@@ -152,16 +154,26 @@ def _member() -> DisplayMember:
 
 
 def read_company(
-    pit: PointInTimeData, sid: UUID, asof: date, member: DisplayMember
+    pit: PointInTimeData,
+    sid: UUID,
+    asof: date,
+    member: DisplayMember,
+    withhold: Mapping[str, Any] | None = None,
 ) -> CompanyReading:
     """One company from the point-in-time view: its as-of bars, the ``trailing_returns`` member, and the share
     count the cap rests on (the Workbench's, else the filing cover's when it is recent and a share count, judged
     against the as-of; the cover read only when there is no Workbench count). The split list is read only when a count and a close are both on file.
+    ``withhold`` = the company's standing withhold row (``platform_values.stale.withhold_rows``; None on a history
+    view): a Workbench count the steward withheld gives no cap (``withheld``), and no cover count stands in.
     """
     bars = [b for b in pit.price_history(sid) if b.get("close") is not None]
     workbench = pit.shares_outstanding_facts(sid)
-    fundamentals = pit.fundamentals_facts(sid) if not workbench else ()
-    shares, source, refused = pick_shares(workbench, fundamentals, asof)
+    # the one withhold rule first (``workbench_shares``): a withheld count gives no cap and no cover stand-in
+    withheld = withhold is not None and workbench_shares(workbench, withhold)[1]
+    shares, source, refused = (None, None, None)
+    if not withheld:
+        fundamentals = pit.fundamentals_facts(sid) if not workbench else ()
+        shares, source, refused = pick_shares(workbench, fundamentals, asof)
     close = (bars[-1]["d"], float(bars[-1]["close"])) if bars else None
     splits = (
         tuple(listed_from_row(r) for r in pit.split_events(sid))
@@ -169,7 +181,10 @@ def read_company(
         else ()
     )
     return company_reading(
-        bars, member(pit, sid, asof), asof, company_cap(close, shares, source, splits, refused)
+        bars,
+        member(pit, sid, asof),
+        asof,
+        company_cap(close, shares, source, splits, refused, withheld=withheld),
     )
 
 
@@ -183,15 +198,18 @@ def _readings(
     workspace: UUID,
 ) -> dict[UUID, CompanyReading]:
     member = _member()
+    # the share counts the steward withheld: one read for the map, on a live view only (invariant 1)
+    held = withhold_rows(conn, sids, live=clock == "record")
     return per_company(
         conn,
         sids,
         asof,
         known_at,
         clock,
-        lambda pit, sid: read_company(pit, sid, asof, member),
+        lambda pit, sid: read_company(pit, sid, asof, member, held.get(sid)),
         workspace=workspace,
         piece="market-map.reading",
+        variant=lambda sid: held[sid]["id"] if sid in held else None,
     )
 
 

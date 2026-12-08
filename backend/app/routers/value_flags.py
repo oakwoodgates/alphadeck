@@ -68,8 +68,8 @@ class ValueFlagIn(BaseModel):
 
 class ValueFlagOut(BaseModel):
     """One of the caller's flags, from the stored row. ``current_when_flagged``: what the server recorded as current
-    when it was raised (``value`` = the value shown, ``awaiting`` = a value awaiting the steward, ``none`` = no value
-    yet). ``outcome``: ``fixed`` / ``kept`` (the steward, with ``outcome_note`` for the user) or ``withdrawn``
+    when it was raised (``value`` = the value shown, ``withheld`` = the steward had withheld the share count, so none
+    was shown, ``awaiting`` = a value awaiting the steward, ``none`` = no value yet). ``outcome``: ``fixed`` / ``kept`` (the steward, with ``outcome_note`` for the user) or ``withdrawn``
     (the user); null while open. ``reopens``: the closed flag of yours the steward reopened as this one. Never who
     closed it. ``note`` and ``outcome_note`` are plain text, exactly as stored."""
 
@@ -83,7 +83,7 @@ class ValueFlagOut(BaseModel):
     closed_at: datetime | None
     outcome: str | None
     outcome_note: str | None
-    current_when_flagged: Literal["value", "awaiting", "none"]
+    current_when_flagged: Literal["value", "withheld", "awaiting", "none"]
     reopens: UUID | None
 
 

@@ -348,3 +348,41 @@ def test_the_cli_apply_exits_75_while_the_lock_is_held(db, tmp_path, monkeypatch
     finally:
         held.release()
     assert _count(db) == 1
+
+
+def _stale_decision(db, sid, fid, valid_from: date) -> uuid.UUID:
+    """A standing stale-company keep made on this count (migration 0232), written after it."""
+    from repositories import stale_company_repo
+
+    row = stale_company_repo.append(
+        db,
+        security_id=sid,
+        action="keep",
+        reason="deregistered",
+        count_fact_id=fid,
+        count_valid_from=valid_from,
+        note="Form 15 filed; the count is final",
+        decided_by=_STEWARD,
+    )
+    db.commit()
+    return row["id"]
+
+
+def test_a_count_a_stale_company_decision_stands_on_is_listed_never_written(db, tmp_path):
+    """Restating it would append a share-count version after the decision and end it silently
+    (``platform_values.stale.applies``): the repair lists it as the steward's and writes nothing."""
+    from platform_values import stale
+    from repositories import stale_company_repo
+
+    sid = _asle(db)
+    bad = _store_the_typo(db, sid)
+    did = _stale_decision(db, sid, bad, date(2034, 3, 5))
+    res = R.scan(db, cache_dir=_cache(tmp_path), today=_TODAY)
+    n = _count(db)
+    R.apply(db, res)
+    assert _count(db) == n  # counted at the table
+    [f] = res.facts
+    assert f.status == "steward_decision" == R.STEWARD and "stale-company decision" in f.why
+    standing = stale_company_repo.standing(db, [sid])[sid]
+    db.commit()
+    assert standing["id"] == did and stale.applies(standing, {"id": bad})  # it still applies

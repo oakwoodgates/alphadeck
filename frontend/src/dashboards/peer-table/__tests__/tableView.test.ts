@@ -268,6 +268,9 @@ describe("the cells' words", () => {
     expect(flagged.gray).toBe(true);
     expect(flagged.title).toContain(MIXED);
     expect(capCell(capBlank("no_shares")).title).toBe(`Blank: ${GAP_WORDS.no_shares}.`);
+    // the steward withheld the company's share count (the Stale companies tab): said as such, never "yet"
+    expect(capCell(capBlank("withheld")).text).toBe("share count withheld by the steward");
+    expect(GAP_WORDS.withheld).not.toContain("yet");
   });
 
   it("shows revenue, YoY with its prior, runway in months or cash-positive", () => {

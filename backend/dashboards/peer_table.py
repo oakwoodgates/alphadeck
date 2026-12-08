@@ -425,8 +425,12 @@ def insider_cell(sig: DisplaySignal | None) -> InsiderCell:
 
 def has_workbench_fact(reads: CompanyReads) -> bool:
     """Does the company hold any Workbench fact (shares, cash and burn, revenue mix, convertible notes)? Those
-    exist only where the operator marked a name for data or an automated leg reached it."""
-    return bool(reads.shares or reads.cash_burn or reads.mix or reads.dilution)
+    exist only where the operator marked a name for data or an automated leg reached it. A share count the steward
+    withheld (``shares_withheld``) is still a fact on file: the "with a Workbench fact" filter keeps the name (WB#2).
+    """
+    return bool(
+        reads.shares or reads.shares_withheld or reads.cash_burn or reads.mix or reads.dilution
+    )
 
 
 # --- the companies --------------------------------------------------------------------------------------------

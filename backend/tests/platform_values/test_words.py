@@ -105,6 +105,7 @@ def test_every_named_reason_is_in_the_table():
         "exhibit-ambiguous",
         "statements-not-located",
         "not-shown",
+        "withheld",  # the steward withheld an old share count (Stale companies)
     }
 
 

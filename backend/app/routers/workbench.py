@@ -114,6 +114,7 @@ from llm.tier_recommendation import recommend_tiers
 from pipeline import ingest_thesis as ingest_thesis_mod
 from pipeline import onboarding
 from platform_values import steward
+from platform_values.stale import withhold_rows
 from platform_values.steward import PlatformValueConflict, PlatformValueInvalid
 from repositories import price_feed_repo, thesis_catalyst_repo, thesis_repo
 from securities import cik_lineage, coherence, figi, fund_tickers, master
@@ -222,7 +223,9 @@ def read_scored(
     runway_na = frozenset(
         sid for sid, ident in ident_for.items() if not ident.get("runway_applies", True)
     )
-    scored = score_thesis(pit, thesis, runway_na=runway_na)
+    # the share counts the steward withheld: one read for the basket, on a live view only (invariant 1)
+    held = withhold_rows(conn, basket, live=clock == "record")
+    scored = score_thesis(pit, thesis, runway_na=runway_na, withhold=held)
     sec_ids = {m.security_id for m in scored}
     cik_for = master.ciks_for(conn, sec_ids, tenant_id=DATA_TENANT_ID)
     ticker_for = master.tickers_for(conn, sec_ids, tenant_id=DATA_TENANT_ID)
@@ -277,7 +280,8 @@ def read_scored_member(
     )
     ident_for = master.identity_for(conn, {sid}, tenant_id=DATA_TENANT_ID)
     runway_applies = bool(ident_for.get(sid, {}).get("runway_applies", True))
-    scored = score_member(pit, member, runway_applies=runway_applies)
+    held = withhold_rows(conn, [sid], live=clock == "record").get(sid)
+    scored = score_member(pit, member, runway_applies=runway_applies, withhold=held)
     sec_ids = {sid}
     cik_for = master.ciks_for(conn, sec_ids, tenant_id=DATA_TENANT_ID)
     ticker_for = master.tickers_for(conn, sec_ids, tenant_id=DATA_TENANT_ID)

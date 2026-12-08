@@ -26,7 +26,8 @@ from domain.scopes import DATA_TENANT_ID
 
 # The stored columns a flag carries (``f`` = value_flag), plus the company's ticker and name from the master.
 _COLS = (
-    "f.id, f.user_id, f.security_id, f.value_type, f.value_ref, f.seen_fact_id, f.seen_candidate_id, f.note, "
+    "f.id, f.user_id, f.security_id, f.value_type, f.value_ref, f.seen_fact_id, f.seen_candidate_id, "
+    "f.seen_withheld, f.note, "
     "f.opened_at, f.closed_at, f.closed_by, f.outcome, f.outcome_note, f.fixed_decision_id, f.reopens, f.origin"
 )
 # Where each flag comes from (0228): a user's flag, or a finding of the share-count audit.
@@ -129,17 +130,19 @@ def insert(
     seen_candidate_id: UUID | None,
     reopens: UUID | None = None,
     reopened_by: str | None = None,
+    seen_withheld: bool = False,
 ) -> dict:
     """Append one OPEN flag of ``origin`` (``user`` or ``audit``; the column has no default, 0228). The partial
     unique index refuses a second open flag on the same (user, value) (``UniqueViolation``); 0210's trigger (0228)
     refuses a reopen that changes the identity or the origin; 0211's check refuses a reopener on a row that reopens
-    nothing."""
+    nothing. ``seen_withheld`` (0233): the share count ``seen_fact_id`` names was withheld from users then.
+    """
     if origin not in ORIGINS:
         raise ValueError(f"unknown flag origin {origin!r}")
     row = _one(
         conn,
         "INSERT INTO value_flag (user_id, security_id, value_type, origin, note, seen_fact_id, seen_candidate_id, "
-        "reopens, reopened_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *",
+        "reopens, reopened_by, seen_withheld) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *",
         (
             user_id,
             security_id,
@@ -150,6 +153,7 @@ def insert(
             seen_candidate_id,
             reopens,
             reopened_by,
+            seen_withheld,
         ),
     )
     assert row is not None

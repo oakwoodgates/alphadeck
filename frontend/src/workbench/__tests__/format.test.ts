@@ -67,6 +67,15 @@ describe("meterValueLabel — market cap with one input on file (the gate-3 'no 
       meterValueLabel("market cap", { pips: null, value: null, provenance: [prov("price")] }),
     ).toBe("price on file · needs shares");
   });
+  it("says the share count is withheld when the steward withheld it, with or without a price", () => {
+    const held = { source: "computed", ref: "market-cap:share-count-withheld", url: null, detail: {} };
+    expect(
+      meterValueLabel("market cap", { pips: null, value: null, provenance: [prov("price"), held] }),
+    ).toBe("share count withheld");
+    expect(meterValueLabel("market cap", { pips: null, value: null, provenance: [held] })).toBe(
+      "share count withheld",
+    );
+  });
   it("stays '—' with nothing on file, and formats normally with a value", () => {
     expect(meterValueLabel("market cap", { pips: null, value: null, provenance: [] })).toBe("—");
     expect(

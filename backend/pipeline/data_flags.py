@@ -19,7 +19,9 @@ kinds (and the one quiet marker) from the monitors that already exist — it add
   closed / a plain feed gap by the nightly classifier's carried inventory when the view is today's (a history
   view never borrows today's EDGAR reading — no lookahead, #1).
 - ``market_cap_share_count`` — the market cap's own inputs (``workbench.scoring._market_cap``): the newest
-  share count and the newest bar, against the splits the list has NOT applied.
+  share count and the newest bar, against the splits the list has NOT applied. On the live view a share count the
+  steward withheld on the Stale companies tab (``platform_values.stale``) is read as none: no screen shows its
+  cap, so it raises no flag (a steward's decision is not a data fault).
 - ``fundamentals_not_current`` — ``pipeline.fundamentals_lag`` over the EDGAR cache on disk (the company's
   cached submissions index and companyfacts; no request), on the LIVE view only: the cached copy is today's,
   so a history view cannot say when SEC's data caught up (no lookahead, #1). A company still onboarding is
@@ -134,6 +136,7 @@ from pipeline.split_basis import (
     window_days,
 )
 from pipeline.tape_health import is_tape_stale
+from platform_values.stale import withhold_rows, withholds
 from repositories import insider_history_data_flag_repo
 from signals.split_hold import HOLD_LOOKBACK_DAYS  # the hold's own read window — one definition
 
@@ -1230,6 +1233,9 @@ def read_flags(
             tenant_id=tenant_id,
             clock=clock,
         )
+    # a share count the steward withheld (``platform_values.stale``, one read, on the live view only: invariant 1)
+    # is read as none, so the market cap's flag says nothing about a cap no screen shows
+    held = withhold_rows(conn, ids, live=live and not price_only)
     out: dict[UUID, MemberFlags] = {}
     for sid in ids:
         shares = None
@@ -1237,6 +1243,8 @@ def read_flags(
             shares = pick_current(
                 pit.shares_outstanding_facts(sid)
             )  # THE one pick (platform_values)
+            if withholds(held.get(sid), shares):
+                shares = None
         reading = (readings or {}).get(sid) if live else None
         out[sid] = member_flags(
             sid,

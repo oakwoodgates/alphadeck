@@ -76,6 +76,10 @@ Each domain term: what it means, its owning module, and the doc with the rules. 
   [PLATFORM_VALUES](PLATFORM_VALUES.md).
 - **Value flag**: a user's report that a platform value is wrong or missing; it tells the steward and never changes
   the value. Not an audit finding. `repositories/value_flag_repo.py`; [VALUE_FLAGS](VALUE_FLAGS.md).
+- **Stale company**: a company whose share count is past the age limit, or shows none, with the steward's reason
+  (deregistered, delisted, wound down, succeeded; or a temporary one) and decision: keep, withhold or successor.
+  Withhold hides the count, and any market cap from it, from users' live views (Admin still shows it, labeled); a
+  view of a past date, and Track Record's cap tier at an arm date, are unchanged. [STALE_COMPANIES](STALE_COMPANIES.md).
 - **Audit finding**: what the share-count audit's apply raised on a loud value, filed under the steward who ran it
   (`value_flag.origin = 'audit'`); it waits on its own Admin card and never reads as a user's flag.
   `platform_values/audit.py`; [VALUE_FLAGS](VALUE_FLAGS.md#audit-findings).

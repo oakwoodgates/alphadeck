@@ -399,7 +399,8 @@ class InsidersPart:
 @dataclass(frozen=True)
 class CapMix:
     """The counting names' approximate-cap tiers at the as-of (the Peer Table's ``cap_cell``): one count per band and
-    ``blank`` = names with no cap (flagged, no price, no shares, an unread ADS ratio)."""
+    ``blank`` = names with no cap (flagged, no price, no shares, a withheld count, an unread ADS ratio).
+    """
 
     nano: int = 0
     micro: int = 0

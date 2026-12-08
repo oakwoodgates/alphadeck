@@ -1069,11 +1069,22 @@ def cap_of(
     close: tuple[date, float] | None,
     shares: Mapping[str, Any] | None,
     splits: Sequence[ListedSplit],
+    *,
+    withheld: bool = False,
 ) -> Cap:
     """The approximate cap by the Peer Table's rule (``market_cap.cap_cell``: the latest close times the latest
     shares fact, the ADS ratio and any split in force between the two applied; a flagged price history withholds
-    it). Labeled approximate everywhere."""
-    c: CapCell = cap_cell(CompanyReads(flag=flag, close=close, shares=shares, splits=tuple(splits)))
+    it; a share count the steward withheld, ``withheld``, blanks it). Labeled approximate everywhere.
+    """
+    c: CapCell = cap_cell(
+        CompanyReads(
+            flag=flag,
+            close=close,
+            shares=shares,
+            shares_withheld=withheld,
+            splits=tuple(splits),
+        )
+    )
     return Cap(
         value=c.value,
         tier=c.tier.value if c.tier is not None else None,

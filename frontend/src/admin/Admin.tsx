@@ -36,6 +36,7 @@ import { useShowAll } from "./fold";
 import { QueueDecisions } from "./QueueDecisions";
 import { SharedFacts } from "./SharedFacts";
 import { SplitList } from "./SplitList";
+import { StaleCompanies } from "./StaleCompanies";
 import { Users } from "./Users";
 import { ADMIN_DEFAULT_TAB, ADMIN_TABS, adminTabLabel, isAdminTab, type AdminTab } from "./tabs";
 
@@ -915,6 +916,10 @@ export function Admin({ header, tab, onSelectTab }: Props) {
             {active === "facts-flags" && <SharedFacts />}
             {/* 1a2 — FACT COVERAGE, under Shared facts: where every live-card company stands (quiet, read-only) */}
             {active === "facts-flags" && <FactCoverage />}
+            {/* 1a3 — STALE COMPANIES, its own tab: why a share count is old or missing (a Form 15 or 25 on file
+                proposes the reason), with Keep as final / Withhold / Point to successor and Reopen. Decided
+                companies stay listed (WB#2); only To decide is open. */}
+            {active === "stale-companies" && <StaleCompanies />}
 
             {/* 1b — the PRICE FEED REPAIRS (T2 + Q8 + T3), on Prices & splits: renamed names with their
                 splice-verified successors to Adopt, never-priced names to Set / Acknowledge / Remove, the quiet
