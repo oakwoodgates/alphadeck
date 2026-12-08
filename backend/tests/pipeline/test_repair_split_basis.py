@@ -13,6 +13,7 @@ from decimal import Decimal
 import pytest
 
 from db.bitemporal import as_of
+from db.change_stamp import stamp_map
 from db.clock import db_now
 from db.session import DEFAULT_TENANT_ID
 from ingest.prices.eod_loader import ingest_prices
@@ -71,8 +72,12 @@ def test_apply_appends_exactly_the_plan_under_one_stamp_and_a_rerun_appends_noth
     plans = tool.plan_all(db, tickers=["BTOC", "OPTT"], today=T)
     planned = sum(len(p.changes) for p in plans)
     assert planned == 527 + 503
+    before = stamp_map(db)
     res = tool.apply_plans(db, plans)
     assert res.appended == planned
+    # the repair stamps each company it changed, in the bars' own transaction (cached per-company reads drop it)
+    after = stamp_map(db)
+    assert all(after[sid] > before.get(sid, 0) for sid in ids.values())
     assert _count(db) == n0 + planned
     with db.cursor() as cur:
         cur.execute(
