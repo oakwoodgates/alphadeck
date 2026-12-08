@@ -873,6 +873,12 @@ describe("App routes — /admin/:tab", () => {
     expect(where()).toBe("/admin/cash-burn?company=sec-1&from=cb");
   });
 
+  it("an old link whose panel was opened from another card stays on Facts & flags, stale cb.* and all", () => {
+    renderAt("/admin/facts-flags?cb.sort=ticker&company=sec-1&from=sc");
+    expect(screen.getByTestId("admin-tab")).toHaveTextContent("facts-flags");
+    expect(where()).toBe("/admin/facts-flags?cb.sort=ticker&company=sec-1&from=sc");
+  });
+
   it("/admin/facts with no company is an unknown tab, not the company page", () => {
     renderAt("/admin/facts");
     expect(screen.getByTestId("admin-tab")).toHaveTextContent("overview");
