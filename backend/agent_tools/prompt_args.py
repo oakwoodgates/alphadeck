@@ -193,6 +193,17 @@ PROMPTS: tuple[PromptSpec, ...] = (
         scope="steward",
     ),
     PromptSpec(
+        "cash-burn-research",
+        "Research flagged cash-and-burn values to one standard for the small-company questions (running out of "
+        "cash; cash above market cap): the candidate beside the company's own cached filings (get_filing_text) "
+        "and its filing list, the quarter derived from year-to-date columns, returned as the steward's click list "
+        "(Approve, Fix) with doubtful rows to decide first and the rest left flagged with its numbers. Read-only. "
+        "Steward scope.",
+        (("t", False, None),),
+        derived={"t_clause": lambda v: f" for {v['t']}" if v["t"] else ""},
+        scope="steward",
+    ),
+    PromptSpec(
         "insider-review",
         "The held Form 4 rows owed on Admin > Held insider rows: the filing's dates as written, the suggested "
         "date and whether it agrees, and why the rule did not place the row. The Form 4/A panel has no tool. "

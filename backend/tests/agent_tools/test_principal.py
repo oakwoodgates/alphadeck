@@ -328,14 +328,15 @@ def _prompts(principal, *, get: str | None = None, arguments: dict | None = None
     return asyncio.run(go())
 
 
-def test_the_steward_lists_twenty_five_tools_and_thirteen_prompts_a_plain_principal_nineteen_and_seven():
+def test_the_steward_lists_twenty_five_tools_and_fourteen_prompts_a_plain_principal_nineteen_and_seven():
     names, tools, _ = _prompts(STEWARD_PRINCIPAL)
-    assert len(names) == 13 and len(tools) == 25
+    assert len(names) == 14 and len(tools) == 25
     steward_prompts = (
         "splits-review",
         "admin-triage",
         "facts-review",
         "share-count-research",
+        "cash-burn-research",
         "insider-review",
     )
     assert set(steward_prompts + ("price-feed-review",)) <= set(names)
