@@ -177,7 +177,7 @@ def test_the_setup_select_line_names_all_seventeen_tools_and_can_be_pasted():
     assert names == [f"mcp__alphadeck-prod__{t}" for t in TOOLS]  # a plain user's paste still loads
 
 
-def test_the_steward_line_adds_exactly_the_five_admin_reads_to_the_select_line():
+def test_the_steward_line_adds_exactly_the_six_admin_reads_to_the_select_line():
     text = " ".join(_text().split())  # the sentence wraps across lines
     match = re.search(r"A steward adds `([^`]+)` to that line", text)
     assert match, "the setup names what a steward adds"
@@ -187,6 +187,7 @@ def test_the_steward_line_adds_exactly_the_five_admin_reads_to_the_select_line()
         "mcp__alphadeck-prod__get_splits",
         "mcp__alphadeck-prod__get_admin_status",
         "mcp__alphadeck-prod__get_shared_facts",
+        "mcp__alphadeck-prod__get_filing_text",
         "mcp__alphadeck-prod__get_insider_holds",
         "mcp__alphadeck-prod__get_admin_onboarding",
     ]
@@ -195,4 +196,4 @@ def test_the_steward_line_adds_exactly_the_five_admin_reads_to_the_select_line()
     assert "reads the steward recipes" in text and "`get_recipe(name)`" in text
     # the line names every steward recipe, and the skill carries no block for any (``skill_sync.SKILL_PROMPTS``)
     steward = [s.name for s in PROMPTS if s.scope != "read"]
-    assert len(steward) == 5 and all(f"`{name}`" in text for name in steward)
+    assert len(steward) == 6 and all(f"`{name}`" in text for name in steward)

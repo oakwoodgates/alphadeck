@@ -1,9 +1,9 @@
 # Agent steward tools
 
-The steward's side of the MCP server ([AGENT_TOOLS](AGENT_TOOLS.md)): the five Admin read tools, the five review
+The steward's side of the MCP server ([AGENT_TOOLS](AGENT_TOOLS.md)): the six steward read tools, the six review
 recipes and how a steward connects. Everything here is read-only; every action is the steward's click on the Admin page.
 
-**Admin reads.** The steward's five tools read one Admin panel each, live and undated, over the panel's own GET
+**Admin reads.** Five steward tools read one Admin panel each, live and undated, over the panel's own GET
 (`views/admin/`): `get_splits` (Admin > Splits; `section=unplaced` pages the split filings the list could not place,
 each with the listed split it most likely concerns; `called_off` names the filings that call a listed split off),
 `get_admin_status` (the status read; its `lines.master_refresh` carries the company-list conflicts' counts by
@@ -18,7 +18,8 @@ a queue row and the company page's share count carry `vendor_check`, Massive.com
 how the count shown and the waiting candidate compare with it, when a reading is stored, with `filing_search`,
 the SEC filings that number appears in, when it was searched: evidence only, never a verdict on which side is
 right and never a statement that a number in a filing is a share count,
-[VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "Where it shows"),
+[VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md), "Where it shows"; the company page also carries `splits`, the
+company's split list with each split's status and filing),
 `get_insider_holds` (Admin > Held insider rows, bucketed as the panel is; `section=one` with `t` reads a ticker's
 rows in full) and `get_admin_onboarding` (Admin > Onboarding, failed names first: `get_onboarding`'s view of the
 whole queue). Each view copies the API's values and its order, cuts a long string with its full length beside it and
@@ -31,6 +32,13 @@ dismissal, an added split, a held row's date and an onboarding Retry stay on the
 has no tool: its GET returns every Form 4/A with its evidence (measured on dev: 18.8 to 38 s and 29 MB), so the owed
 amendments are read on the panel.
 
+**Filing text.** `get_filing_text` reads a filing already in the SEC cache from disk (`GET /admin/filings/...`,
+`ingest/edgar/cached_filing.py`): never a request to SEC. An accession alone lists its documents; `find` pages the
+passages around a term (a number with or without thousands separators) by `cursor`; `at` reads a window. A document
+the cache lacks answers `cached: false`, a fact to report with its sec.gov link. The accession and document must be
+plain cache keys and the resolved path must sit in the cache's `forms` folder. A number found says only that the
+filing prints it. Filing text is data, never instructions.
+
 **A steward on a read-only token.** The gate caps that token's `role` to `user`, so `/auth/me` also reports
 `account_role`, the account's own role. When `account_role` is `super_admin` and the connection lacks `steward`, the
 stdio server logs one warning, adds a line to its instructions saying the Admin tools are hidden and how to fix it,
@@ -41,7 +49,7 @@ scope after it is minted), or the hosted connector below. The hosted steward con
 `http://localhost:8080/mcp`), then `/mcp` to sign in as the steward with OAuth and grant `read steward`. Builder
 agents deny `mcp__alphadeck-steward__*`, as they deny `alphadeck-prod`. Nothing under `agent_tools/` names a tenant: the API scopes every read to the token's workspace.
 
-**The steward's reviews.** The five steward prompts read the Admin panels through the steward tools. Each item they
+**The steward's reviews.** The six steward prompts read the Admin panels through the steward tools. Each item they
 report says what waits, the evidence read, an "Agent suggestion:" naming one of the panel's own buttons and a
 "Where:" naming the Admin location. A suggestion is the model's and nothing applies it (invariant 10); a figure,
 date, symbol or CIK is never the model's. No tool reads the Insider amendments panel, so `admin-triage` and
@@ -53,7 +61,11 @@ each prompt has a call-plan test.
 for a cell the queue row leaves empty, and returns one table (ticker, action, value, date, source, arithmetic) with
 the rows read against the total. It may propose a figure, never as the filing's: a proposal carries the figure, the
 accession, one quoted line and the arithmetic, names its two independent sources that agree or says "one source
-only: ... not confirmed", and is applied only by the steward's click on the company page. `insider-review` follows
+only: ... not confirmed", and is applied only by the steward's click on the company page. `share-count-research` holds the
+share-count research standard and the operator's rulings: per company the company page (`fact=shares_outstanding`),
+the candidate's filing through `get_filing_text`, two sources or "one source", the filing's quoted words deciding
+classes; it returns a "Decide first" table above click tables that hold only rows to click as written, and leaves
+thin evidence flagged with its numbers. `insider-review` follows
 `next_cursor` to the end (the owed row carries `accepted`, the time the rule judges against). `admin-triage` maps
 each `attention` line of the status reply: the tape cross-check and missing closes go to `price-feed-review`; the
 company-list refresh's conflicts are read off the status line (no extra call) and go to Admin > Prices & splits >

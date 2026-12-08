@@ -70,6 +70,7 @@ from domain.platform_values import FACT_TYPES, DerivedState, ValueState
 from domain.scopes import DATA_TENANT_ID
 from domain.security import Security
 from domain.settings import get_settings
+from domain.splits import ratio_label
 from domain.text_types import (
     AdsRatio,
     BurnDays,
@@ -92,6 +93,7 @@ from platform_values.steward import (
 )
 from repositories import platform_extraction_repo as extraction_repo
 from repositories import platform_value_repo as repo
+from repositories import split_repo
 from securities import master
 
 _log = logging.getLogger("alphadeck.platform_values")
@@ -438,10 +440,28 @@ class PlatformUserFlagsOut(BaseModel):
     closed_limit: int = FLAGS_CLOSED_LIMIT_DEFAULT
 
 
+class CompanySplitOut(BaseModel):
+    """One split on the company's split list (the newest version of it, any status: ``confirmed``, ``announced``,
+    ``needs_review``, or set aside as ``rejected`` / ``revoked``). ``effective_date`` its first session on the new
+    basis; ``ratio_from`` old shares became ``ratio_to`` new ones, and ``label`` says it in words ("2-for-1 forward
+    split", ``domain.splits.ratio_label``); ``sec_accession`` / ``sec_document`` the SEC filing that states it, when
+    one was read. Steward evidence for a share count's basis: it decides nothing here."""
+
+    key_date: date
+    effective_date: date
+    ratio_from: float
+    ratio_to: float
+    label: str
+    status: str
+    sec_accession: str | None = None
+    sec_document: str | None = None
+
+
 class CompanyValuesOut(BaseModel):
     """A company's two platform values (the steward's company page). ``attempts``: the company's newest
     background-extraction attempts (at most 10, newest first; W4d), whoever ran them. ``flags``: its users' flags
-    (W5c). ``findings``: its share-count audit findings (0228), each paged on its own."""
+    (W5c). ``findings``: its share-count audit findings (0228), each paged on its own. ``splits``: every split on
+    its split list, oldest first (evidence for a share count's basis)."""
 
     security_id: UUID
     ticker: str | None = None
@@ -451,6 +471,7 @@ class CompanyValuesOut(BaseModel):
     attempts: list[PlatformExtractionAttemptOut] = Field(default_factory=list)
     flags: PlatformUserFlagsOut = Field(default_factory=PlatformUserFlagsOut)
     findings: PlatformUserFlagsOut = Field(default_factory=PlatformUserFlagsOut)
+    splits: list[CompanySplitOut] = Field(default_factory=list)
 
 
 class PlatformAwaitingItemOut(BaseModel):
@@ -1158,6 +1179,21 @@ def _company_out(
         findings=_flags_out(
             conn, cv, origin="audit", closed_offset=findings_offset, closed_limit=findings_limit
         ),
+        splits=[
+            CompanySplitOut(
+                key_date=v.key_date,
+                effective_date=v.effective_date,
+                ratio_from=float(v.ratio_from),
+                ratio_to=float(v.ratio_to),
+                label=ratio_label(v.ratio_from, v.ratio_to),
+                status=v.status,
+                sec_accession=v.sec_accession,
+                sec_document=v.sec_document,
+            )
+            for v in split_repo.latest_versions(
+                conn, tenant_id=DATA_TENANT_ID, security_ids=[security_id]
+            )
+        ],
     )
 
 

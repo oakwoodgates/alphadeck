@@ -43,11 +43,13 @@ _AGENT_TOOLS = Path(server_mod.__file__).resolve().parent
 STEWARD_PRINCIPAL = Principal(frozenset({"read", "steward"}), "s", "pat")
 PLAIN_PRINCIPAL = Principal(frozenset({"read"}), "u", "pat")
 THROWAWAY = "zz_steward_probe"
-# the tools registered with scope="steward": the split list, the status and the three panel reads
+# the tools registered with scope="steward": the split list, the status, the three panel reads and the cached
+# filing reader
 STEWARD_TOOLS = {
     "get_splits",
     "get_admin_status",
     "get_shared_facts",
+    "get_filing_text",
     "get_insider_holds",
     "get_admin_onboarding",
 }
@@ -191,9 +193,9 @@ def _steward_call(
     return asyncio.run(go())
 
 
-def test_the_steward_lists_twenty_four_tools_and_a_plain_principal_nineteen():
+def test_the_steward_lists_twenty_five_tools_and_a_plain_principal_nineteen():
     names, _ = _steward_call(FakeApi(), STEWARD_PRINCIPAL)
-    assert names == TOOLS | STEWARD_TOOLS and len(names) == 24
+    assert names == TOOLS | STEWARD_TOOLS and len(names) == 25
     assert {"get_shared_facts", "get_insider_holds", "get_admin_onboarding"} <= names
     assert {"get_build_studio", "get_playbooks"} <= names
     names, _ = _steward_call(FakeApi(), PLAIN_PRINCIPAL)
@@ -218,7 +220,7 @@ def _listing(principal) -> dict:
 def test_every_tools_output_schema_documents_the_nightly_window_note():
     """E41: the hosted endpoint adds ``nightly_window: true`` inside the window; no handler sets it."""
     tools = _listing(STEWARD_PRINCIPAL)
-    assert len(tools) == 24
+    assert len(tools) == 25
     for name, tool in tools.items():
         props = (tool.output_schema or {}).get("properties", {})
         assert "nightly_window" in props, name
@@ -326,10 +328,16 @@ def _prompts(principal, *, get: str | None = None, arguments: dict | None = None
     return asyncio.run(go())
 
 
-def test_the_steward_lists_twenty_four_tools_and_twelve_prompts_a_plain_principal_nineteen_and_seven():
+def test_the_steward_lists_twenty_five_tools_and_thirteen_prompts_a_plain_principal_nineteen_and_seven():
     names, tools, _ = _prompts(STEWARD_PRINCIPAL)
-    assert len(names) == 12 and len(tools) == 24
-    steward_prompts = ("splits-review", "admin-triage", "facts-review", "insider-review")
+    assert len(names) == 13 and len(tools) == 25
+    steward_prompts = (
+        "splits-review",
+        "admin-triage",
+        "facts-review",
+        "share-count-research",
+        "insider-review",
+    )
     assert set(steward_prompts + ("price-feed-review",)) <= set(names)
     names, tools, _ = _prompts(PLAIN_PRINCIPAL)
     assert len(names) == 7 and len(tools) == 19
