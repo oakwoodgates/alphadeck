@@ -58,6 +58,11 @@ succession report and whose lineage names no predecessor, so its history reads f
   steward types when none was recommended. No master column changes and the click makes no network request;
   the next pass's filing legs read the predecessor's filings (``securities/cik_lineage.py``). **Undo** appends
   the inverse row.
+- **No link needed** -> an append-only ``predecessor_link_ack`` row (0234) with the steward's REQUIRED reason,
+  keyed by the security, its CIK and the newest succession accession (a new succession report reopens the row).
+  A flag, never a fix: the row grays into the quiet fold, still linkable. **Revoke** appends the inverse. The pass
+  also quiets a row by its relevance rules (``pipeline/successor_cik.py``: an old report, history already on the
+  member's own CIK) and marks a wrong-direction one; ``owed`` on each row says which are loud.
 
 Nothing runs without the operator's click; every write names the operator as its author (``basis``), runs
 in one transaction under the master row's lock, and is append-only. The read model (``price_repairs_out``)
@@ -78,6 +83,7 @@ from uuid import UUID
 import psycopg
 from fastapi import APIRouter, Body, Depends, HTTPException
 
+from app.auth import CurrentUser, require_super_admin
 from app.deps import get_conn
 from app.schemas_api import (
     AdminAcknowledgeIn,
@@ -90,6 +96,8 @@ from app.schemas_api import (
     AdminFormerNameOut,
     AdminMassiveRefOut,
     AdminNameChangeFilingOut,
+    AdminPredecessorAckIn,
+    AdminPredecessorAckOut,
     AdminPredecessorCandidateOut,
     AdminPredecessorLinkIn,
     AdminPredecessorLinkOut,
@@ -117,8 +125,14 @@ from ingest.prices.source import DEFAULT_RANGE, PriceSource, YahooPriceSource
 from pipeline import successor_cik
 from pipeline.cron_run_log import carried_inventory, is_finished, list_run_logs
 from pipeline.tape_health import is_unpriceable
-from repositories import cik_change_repo, predecessor_link_repo, price_feed_repo
+from repositories import (
+    cik_change_repo,
+    predecessor_ack_repo,
+    predecessor_link_repo,
+    price_feed_repo,
+)
 from repositories.cik_change_repo import CikChange, StandingCikChange
+from repositories.predecessor_ack_repo import PredecessorAck
 from repositories.predecessor_link_repo import PredecessorLink, StandingLink
 from repositories.price_feed_repo import (
     ACK_LIMITED_HISTORY,
@@ -146,6 +160,8 @@ BASIS_ADOPT_CIK = "operator:adopt-cik"
 BASIS_LINK = "operator:link-predecessor"
 BASIS_LINK_TYPED = "operator:link-typed"
 BASIS_LIMITED = "operator:limited-history"
+# S31 relevance — the quiet reasons the pass may write on a predecessor-link row (``PredecessorRow.quiet_reason``)
+QUIET_REASONS = ("stale_report", "own_history")
 
 # A LIMITED-HISTORY mark is refused when the vendor pull that should evidence it returns MORE than this many
 # bars at the nightly range: that vendor serves a history, so the mark would be a false label (the name panel
@@ -525,12 +541,46 @@ def _predecessor_candidate_out(c: dict) -> AdminPredecessorCandidateOut:
     )
 
 
+def _predecessor_ack_out(a: PredecessorAck, *, ticker: str | None = None) -> AdminPredecessorAckOut:
+    return AdminPredecessorAckOut(
+        id=a.id,
+        security_id=a.security_id,
+        ticker=ticker,
+        action=a.action,  # type: ignore[arg-type]
+        member_cik=a.member_cik,
+        succession_accession=a.succession_accession,
+        reason=a.reason,
+        actor=a.actor,
+        created_at=a.created_at,
+        revokes=a.revokes,
+    )
+
+
+def _one_filing(raw: object) -> AdminFilingRefOut | None:
+    hit = _filings_out([raw]) if isinstance(raw, dict) else []
+    return hit[0] if hit else None
+
+
+def _ack_accession(r: dict) -> str | None:
+    """The accession a row's "No link needed" names: the pass's ``ack_accession``, else (an artifact before the
+    relevance rules) its newest succession report's."""
+    if r.get("ack_accession"):
+        return str(r["ack_accession"])
+    newest = max(
+        (f for f in r.get("succession_filings") or [] if isinstance(f, dict) and f.get("filed")),
+        key=lambda f: str(f["filed"]),
+        default=None,
+    )
+    return str(newest["accession"]) if newest and newest.get("accession") else None
+
+
 def _predecessor_out(
     conn: psycopg.Connection, doc: dict | None
 ) -> tuple[list[AdminPredecessorRowOut], list[AdminPredecessorLinkOut]]:
-    """``(the pass's link rows overlaid with the LIVE link log + the master's current CIK, every standing
-    link)``. A row whose security now has a standing link carries it as ``linked`` (the click shows at once).
-    SELECTs only."""
+    """``(the pass's link rows overlaid with the LIVE link log, the LIVE "No link needed" log and the master's
+    current CIK, every standing link)``. A row whose security now has a standing link carries it as ``linked`` (the
+    click shows at once); one whose key has an active acknowledgment carries it as ``acknowledgment``. ``owed`` is
+    computed here from both overlays and the pass's ``quiet_reason``. SELECTs only."""
     block = (doc or {}).get("successor_cik")
     raw = (block.get("links") if isinstance(block, dict) else None) or []
     standing = predecessor_link_repo.standing_links(conn)
@@ -548,9 +598,15 @@ def _predecessor_out(
         with conn.cursor() as cur:
             cur.execute("SELECT id, cik FROM security_master WHERE id = ANY(%s)", (list(rows),))
             current = {r["id"]: r["cik"] for r in cur.fetchall()}
+    acks = predecessor_ack_repo.active_acks(conn, list(rows)) if rows else {}
     out: list[AdminPredecessorRowOut] = []
     for sid, r in rows.items():
         try:
+            ack = acks.get(
+                (sid, successor_cik.cik10(r.get("member_cik")) or "", _ack_accession(r) or "")
+            )
+            quiet = r.get("quiet_reason") if r.get("quiet_reason") in QUIET_REASONS else None
+            linked = by_sid.get(sid)
             out.append(
                 AdminPredecessorRowOut(
                     security_id=sid,
@@ -570,7 +626,20 @@ def _predecessor_out(
                     ],
                     recommended=r.get("recommended"),
                     current_cik=current.get(sid),
-                    linked=_link_out(by_sid[sid]) if sid in by_sid else None,
+                    linked=_link_out(linked) if linked is not None else None,
+                    relevant=r.get("relevant") is not False,
+                    relevance_days=(
+                        r["relevance_days"] if isinstance(r.get("relevance_days"), int) else None
+                    ),
+                    quiet_reason=quiet,
+                    wrong_direction=bool(r.get("wrong_direction")),
+                    own_history=_one_filing(r.get("own_history")),
+                    exit_filing=_one_filing(r.get("exit_filing")),
+                    history_window_short=bool(r.get("history_window_short")),
+                    acknowledgment=(
+                        _predecessor_ack_out(ack, ticker=r.get("ticker")) if ack else None
+                    ),
+                    owed=linked is None and ack is None and quiet is None,
                 )
             )
         except Exception:  # noqa: BLE001 — skip a malformed row, never blank the panel
@@ -1435,3 +1504,82 @@ def undo_predecessor_link(
     again. **404** unknown link, **409** already undone."""
     out = _commit(conn, lambda: predecessor_link_repo.undo(conn, link_id, basis=BASIS_UNDO))
     return _link_out(out, ticker=_ticker_of(conn, out.security_id))  # type: ignore[union-attr,arg-type]
+
+
+# --- S31 relevance: the steward's "No link needed" -------------------------------------------------------
+
+
+@router.post("/{security_id}/no-predecessor", response_model=AdminPredecessorAckOut)
+def acknowledge_no_predecessor(
+    security_id: UUID,
+    body: AdminPredecessorAckIn,
+    conn: psycopg.Connection = Depends(get_conn),
+    user: CurrentUser = Depends(require_super_admin),
+) -> AdminPredecessorAckOut:
+    """NO LINK NEEDED on a predecessor-link row (S31 relevance): the steward's "seen, this name needs no predecessor
+    link", with a REQUIRED reason (an append-only ``predecessor_link_ack`` row, basis ``steward:no-predecessor``,
+    the steward's email as ``actor``). A flag, never a fix: no master column, lineage or fact changes, and no call
+    input moves. Offered on any listed row, loud or quiet. The row stops being owed and grays into the panel's quiet
+    fold, still linkable (WB#2). It names the row by the security, the CIK the pass saw and the newest succession
+    report's accession, so a new succession report reopens it by itself. Idempotent: an active acknowledgment of the
+    same row comes back as it is. ``POST /admin/price-feed/predecessor-acks/{id}/revoke`` reverses it. **404**
+    unknown security, **409** no link row for this name on the last pass / a link stands / the master moved since
+    the pass, **422** a blank reason."""
+    ticker = _ticker_of(conn, security_id)
+    who = ticker or security_id
+    doc, row = _link_row(security_id)
+    if doc is None or row is None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{who} has no predecessor-link row on the last pass (no succession report seen)",
+        )
+    if any(link.security_id == security_id for link in predecessor_link_repo.standing_links(conn)):
+        conn.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f"{who} has a predecessor link in force: undo the link first",
+        )
+    conn.rollback()  # a read: end it before the write's own transaction
+    accession = _ack_accession(row)
+    if not accession:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{who}'s link row names no succession accession: nothing to acknowledge",
+        )
+    detail = {
+        "pass_asof": doc.get("asof"),
+        "member_cik": row.get("member_cik"),
+        "succession_filings": row.get("succession_filings"),
+        "recommended": row.get("recommended"),
+        "relevant": row.get("relevant"),
+        "quiet_reason": row.get("quiet_reason"),
+        "wrong_direction": row.get("wrong_direction"),
+        "own_history": row.get("own_history"),
+        "exit_filing": row.get("exit_filing"),
+    }
+    ack, _created = _commit(  # type: ignore[misc]
+        conn,
+        lambda: predecessor_ack_repo.acknowledge(
+            conn,
+            security_id,
+            member_cik=str(row.get("member_cik") or ""),
+            accession=accession,
+            reason=body.reason,
+            actor=user.email,
+            detail=detail,
+        ),
+    )
+    return _predecessor_ack_out(ack, ticker=ticker)
+
+
+@router.post("/predecessor-acks/{ack_id}/revoke", response_model=AdminPredecessorAckOut)
+def revoke_no_predecessor(
+    ack_id: UUID,
+    conn: psycopg.Connection = Depends(get_conn),
+    user: CurrentUser = Depends(require_super_admin),
+) -> AdminPredecessorAckOut:
+    """REVOKE a "No link needed": append the inverse row (basis ``steward:revoke``). The row is owed again at once
+    on the panel while the relevance rules leave it loud, and pages at the next pass that sees it loud. **404** no
+    acknowledgment with that id, **409** already revoked."""
+    out = _commit(conn, lambda: predecessor_ack_repo.revoke(conn, ack_id, actor=user.email))
+    return _predecessor_ack_out(out, ticker=_ticker_of(conn, out.security_id))  # type: ignore[union-attr]

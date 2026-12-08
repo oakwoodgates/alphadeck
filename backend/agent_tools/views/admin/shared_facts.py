@@ -10,8 +10,9 @@ queue reply when the API states them (non-pen-only companies across the whole qu
 evidence in brief: the candidate's flags, reason, figures, filing, filing date and a passage COUNT, and the value shown.
 ``section=company`` with a ticker is the COMPANY PAGE (``GET /admin/platform-values/{security_id}``): both values' state,
 the value shown, the waiting candidate with its located filing passages (each excerpt cut, its length beside it), the
-newest versions, candidates, decisions and extraction attempts, the users' open flags and the open audit findings
-(``findings``: the share-count audit's, never a user's). ``fact`` narrows the page to
+newest versions, candidates, decisions and extraction attempts, the users' open flags, the open audit findings
+(``findings``: the share-count audit's, never a user's) and the company's split list (``splits``, with the share
+count: evidence for its share basis, never a verdict). ``fact`` narrows the page to
 one value and reads its passages and its candidates in full, paged by ``cursor``.
 
 A queue row and the company page's share count carry ``vendor_check`` when the API states one: Massive.com's latest
@@ -127,6 +128,16 @@ DECISION_KEYS = (
     "undone",
 )
 ATTEMPT_KEYS = ("id", "recorded_at", "run_kind", "status", "shares_reason", "cash_reason")
+SPLIT_KEYS = (
+    "effective_date",
+    "label",
+    "ratio_from",
+    "ratio_to",
+    "status",
+    "sec_accession",
+    "sec_document",
+)
+SPLITS_SHOWN = 10  # at most the newest 10 splits on the company's list (a company rarely has more)
 
 
 @dataclass(frozen=True)
@@ -479,6 +490,13 @@ def _company_reply(payload: dict[str, Any], req: ResearchRequest, lv: Level) -> 
         ]
         reply["flags"] = _flags(payload, lv, req.fact)
         reply["findings"] = _flags(payload, lv, req.fact, "findings")
+    if req.fact in (None, "shares_outstanding"):
+        # the company's split list (evidence for the count's share basis), the newest last as the API lists them
+        splits = payload.get("splits") or []
+        reply["splits_total"] = len(splits)
+        # fewer at the smaller levels (never under 2), so the list never makes the page fail
+        shown = min(SPLITS_SHOWN, max(2, 2 * lv.candidates))
+        reply["splits"] = [pick(x, SPLIT_KEYS) for x in _newest(splits, shown)]
     reply["sections"] = dict(SECTIONS)
     return reply
 

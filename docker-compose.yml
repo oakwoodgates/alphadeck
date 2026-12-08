@@ -262,6 +262,10 @@ services:
       # true lets one click ratify that suggestion (Admin > Held insider rows). Fallback `false` = the Settings
       # default (pinned by test; NOT empty: an empty value can't parse as a bool).
       ALPHADECK_INSIDER_HOLD_ONE_ROW_POR_AGREES: ${ALPHADECK_INSIDER_HOLD_ONE_ROW_POR_AGREES:-false}
+      # S31 relevance rule 1: a predecessor-link row is owed only while its newest succession report is this many
+      # days old or less (the nightly scan reads it; the backend's Run now runs the same pass). Fallback = the
+      # Settings default (pinned by test).
+      ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS: ${ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS:-1461}
     depends_on:
       postgres:
         condition: service_healthy
@@ -417,6 +421,8 @@ services:
       ALPHADECK_PRUNE_OAUTH_DAYS: ${ALPHADECK_PRUNE_OAUTH_DAYS:-1}
       ALPHADECK_PRUNE_DCR_CLIENT_DAYS: ${ALPHADECK_PRUNE_DCR_CLIENT_DAYS:-7}
       ALPHADECK_PRUNE_ALLOWANCE_DAYS: ${ALPHADECK_PRUNE_ALLOWANCE_DAYS:-7}
+      # S31 relevance rule 1, read by the nightly's successor scan (the backend carries the same line for Run now).
+      ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS: ${ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS:-1461}
       # H2 — the EXTERNAL heartbeat (a push model: the box pings out, the service alerts when a ping does
       # not come). HEARTBEAT_URL is pinged by the SHELL once the last expected night is recorded (plus
       # `/start` just before the scheduled run); HEARTBEAT_BACKUP_URL once a fresh backup exists. Both

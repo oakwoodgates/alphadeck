@@ -73,6 +73,7 @@ Each tool's description (served at `tools/list`) is its contract; this is the in
 | `get_splits` | `section`, `t`, `reason`, `cursor` | `/admin/splits`, `/admin/splits/{id}/tape` | `steward` |
 | `get_admin_status` | `section`, `cursor` | `/admin/status` | `steward` |
 | `get_shared_facts` | `section`, `t`, `fact`, `pen`, `flag`, `cursor` | `/admin/platform-values/queue`, `/admin/platform-values/{id}` | `steward` |
+| `get_filing_text` | `accession`, `document`, `find`, `at`, `cursor` | `/admin/filings/{accession}[/{document}]` | `steward` |
 | `get_insider_holds` | `section`, `t`, `cursor` | `/admin/insider-holds` | `steward` |
 | `get_admin_onboarding` | `section`, `cursor` | `/admin/onboarding` | `steward` |
 
@@ -106,14 +107,14 @@ and answer `asof: null`. `get_build_studio` reads a card's Build Studio state at
 runs). `get_playbooks` lists Umbrella Playbooks or reads one playbook's rotation strip, combined universe, ETF
 sleeves and catalysts (display only).
 
-The steward's five Admin reads are described in [AGENT_STEWARD](AGENT_STEWARD.md) (Admin reads).
+The steward's six reads are described in [AGENT_STEWARD](AGENT_STEWARD.md) (Admin reads).
 
 ## Scopes
 
-A tool or a prompt carries a scope. Every tool but five needs `read`, which every user holds; the Admin reads
-(`get_splits`, `get_admin_status`, `get_shared_facts`, `get_insider_holds` and `get_admin_onboarding`) and the
-five steward prompts (`splits-review`, `admin-triage`, `facts-review`, `insider-review` and `price-feed-review`)
-need `steward`. Three layers hold the line:
+A tool or a prompt carries a scope. Every tool but six needs `read`, which every user holds; the steward reads
+(`get_splits`, `get_admin_status`, `get_shared_facts`, `get_filing_text`, `get_insider_holds` and
+`get_admin_onboarding`) and the six steward prompts (`splits-review`, `admin-triage`, `facts-review`,
+`share-count-research`, `insider-review` and `price-feed-review`) need `steward`. Three layers hold the line:
 
 1. The registry: a tool or prompt whose scope the caller lacks is neither listed nor callable (`forbidden` before
    any request; a prompt is refused as invalid params). `get_recipe` applies the prompt rule through the same helper
@@ -123,7 +124,7 @@ need `steward`. Three layers hold the line:
    its user is a super admin, and both are refused every write ([CONNECTORS](CONNECTORS.md)).
 3. The API: `/admin/*` is `require_super_admin`, and its 403 answers the tool as `forbidden` too.
 
-So a steward's session or a connector granted `read steward` lists 24 tools and 12 prompts; a plain user, or a
+So a steward's session or a connector granted `read steward` lists 25 tools and 13 prompts; a plain user, or a
 steward's app granted `read` only, lists 19 and 7. The stdio server learns its scopes once, from `GET /auth/me`
 with its token.
 
@@ -131,7 +132,7 @@ A steward whose token lacks the `steward` scope sees the plain set, and the serv
 
 ## Prompts, recipes and the Claude Code skill
 
-Twelve guided reads, one prompt file each under `backend/agent_tools/prompts/`, registered from `PROMPTS`. Each
+Thirteen guided reads, one prompt file each under `backend/agent_tools/prompts/`, registered from `PROMPTS`. Each
 file holds the call plan and its call and character budget; the agent's own reading goes under a separate heading
 and it says what it did not read.
 
@@ -147,6 +148,7 @@ and it says what it did not read.
 | `splits-review` | `t?` | `steward` |
 | `admin-triage` | none | `steward` |
 | `facts-review` | `t?`, `section?`, `flag?` | `steward` |
+| `share-count-research` | `t?` | `steward` |
 | `insider-review` | `t?` | `steward` |
 | `price-feed-review` | none | `steward` |
 
@@ -154,7 +156,7 @@ and it says what it did not read.
 invalid-params error; `facts-review` does the same for `check_facts` (`section` one of the queue's, `flag` a slug,
 neither beside `t`, no `flag` with `section=user_flags` or `section=audit_findings`). `test_server.py` caps each prompt file's size.
 
-The five steward prompts, their two modes and what they may propose are in [AGENT_STEWARD](AGENT_STEWARD.md) (The steward's reviews).
+The six steward prompts, their modes and what they may propose are in [AGENT_STEWARD](AGENT_STEWARD.md) (The steward's reviews).
 
 **Recipes.** A recipe is a prompt read as a tool result, for a client that cannot run an MCP prompt (a Claude Code
 session's model cannot; a hosted client may not offer prompts). `get_recipe()` lists the recipes the caller holds,
@@ -265,14 +267,18 @@ An MCP client keeps the tool schemas it loaded when it connected. After a tool c
 field, a new tool), reconnect the server in the client (in Claude Code, `/mcp` then reconnect, or a new session).
 The advertised version (`server.VERSION`, pinned in `test_server.py`) changes with the contract: a tool or prompt
 added or removed, or a description whose meaning changes, bumps the MINOR. 2.25.0: a `get_splits` row the steward
-decided carries `needs_attention` when newer evidence goes against it ([ADMIN](ADMIN.md), "Splits").
+decided carries `needs_attention` when newer evidence goes against it ([ADMIN](ADMIN.md), "Splits"). 2.24.0:
+`get_admin_status` counts the predecessor-link rows apart (`predecessor` = owed, `predecessor_quiet`, `predecessor_acknowledged`,
+`predecessor_wrong_direction`, `predecessor_linked_rows`), and each row carries its relevance fields
+([ADMIN](ADMIN.md), "Price feed repairs"). 2.23.0: `get_filing_text`, `share-count-research` and `splits`
+([AGENT_STEWARD](AGENT_STEWARD.md)).
 
 ## Who can do what
 
 | Action | Who | Enforced by |
 |---|---|---|
 | The 19 `read` tools (`get_recipe` included) and 7 prompts | anyone signed in (session, token or OAuth app), on their own workspace | the API gate; `server.SCOPES` |
-| The 5 steward tools, the 5 steward prompts and their recipes | the steward, or an app the steward granted `steward` | the registry (`SCOPES`, `prompt_held`), the OAuth role cap, `require_super_admin` |
+| The 6 steward tools, the 6 steward prompts and their recipes | the steward, or an app the steward granted `steward` | the registry (`SCOPES`, `prompt_held`), the OAuth role cap, `require_super_admin` |
 | Mint an MCP token (read-only) | the user (Settings > Agents) or the operator (CLI) | `/account/tokens`; `pipeline.users` |
 | Read prod from a builder agent | nobody | `.claude/agents/builder.md` |
 
@@ -289,7 +295,7 @@ decided carries `needs_attention` when newer evidence goes against it ([ADMIN](A
 
 `backend/tests/agent_tools/`: `test_views.py` (shape and budget per view, every cursor walked), `test_server.py`
 (the SDK client in-process against a fake API, one real stdio subprocess, the counts per scope, the version pin),
-`test_dashboards.py`, `test_research.py`, `test_admin_views.py`, `test_indicator_views.py` (the two indicator tools), `test_recipe.py` (every recipe equals its prompt,
+`test_dashboards.py`, `test_research.py`, `test_admin_views.py`, `test_filing_text.py`, `test_indicator_views.py` (the two indicator tools), `test_recipe.py` (every recipe equals its prompt,
 the index per scope, the largest reply), `test_contract.py` (every registered contract),
 `test_resolve.py`, `test_client.py`, one test per prompt's call plan through the real stdio client
 (`test_card_data_check.py` also guards that no prompt says to ratify a share count or cash), `test_skill.py`,

@@ -183,6 +183,16 @@ PROMPTS: tuple[PromptSpec, ...] = (
         scope="steward",
     ),
     PromptSpec(
+        "share-count-research",
+        "Research flagged share counts to one standard: the candidate, Massive.com's reading and the splits "
+        "beside the company's own cached filings (get_filing_text), each count with two sources or marked one "
+        "source, returned as the steward's click list (Fix, Approve, Close as kept or fixed) with doubtful rows "
+        "to decide first and thin evidence left flagged with its numbers. Read-only. Steward scope.",
+        (("t", False, None),),
+        derived={"t_clause": lambda v: f" for {v['t']}" if v["t"] else ""},
+        scope="steward",
+    ),
+    PromptSpec(
         "insider-review",
         "The held Form 4 rows owed on Admin > Held insider rows: the filing's dates as written, the suggested "
         "date and whether it agrees, and why the rule did not place the row. The Form 4/A panel has no tool. "

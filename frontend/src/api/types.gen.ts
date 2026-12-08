@@ -2535,6 +2535,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/price-feed/{security_id}/no-predecessor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge No Predecessor
+         * @description NO LINK NEEDED on a predecessor-link row (S31 relevance): the steward's "seen, this name needs no predecessor
+         *     link", with a REQUIRED reason (an append-only ``predecessor_link_ack`` row, basis ``steward:no-predecessor``,
+         *     the steward's email as ``actor``). A flag, never a fix: no master column, lineage or fact changes, and no call
+         *     input moves. Offered on any listed row, loud or quiet. The row stops being owed and grays into the panel's quiet
+         *     fold, still linkable (WB#2). It names the row by the security, the CIK the pass saw and the newest succession
+         *     report's accession, so a new succession report reopens it by itself. Idempotent: an active acknowledgment of the
+         *     same row comes back as it is. ``POST /admin/price-feed/predecessor-acks/{id}/revoke`` reverses it. **404**
+         *     unknown security, **409** no link row for this name on the last pass / a link stands / the master moved since
+         *     the pass, **422** a blank reason.
+         */
+        post: operations["acknowledge_no_predecessor_admin_price_feed__security_id__no_predecessor_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/price-feed/predecessor-acks/{ack_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke No Predecessor
+         * @description REVOKE a "No link needed": append the inverse row (basis ``steward:revoke``). The row is owed again at once
+         *     on the panel while the relevance rules leave it loud, and pages at the next pass that sees it loud. **404** no
+         *     acknowledgment with that id, **409** already revoked.
+         */
+        post: operations["revoke_no_predecessor_admin_price_feed_predecessor_acks__ack_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/company-list/conflicts/acknowledge": {
         parameters: {
             query?: never;
@@ -3669,6 +3719,49 @@ export interface paths {
          *     no value written); **422** a fund (its share count is not extracted). Steward only.
          */
         post: operations["extract_now_admin_platform_values__security_id__extract_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/filings/{accession}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Filing Documents
+         * @description The accession's documents in the SEC cache (name, size, text or not); ``cached`` false when the cache holds
+         *     none. Reads the cache only: never a request to SEC.
+         */
+        get: operations["filing_documents_admin_filings__accession__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/filings/{accession}/{document}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Filing Text
+         * @description One cached document's text: with ``find`` the passages around the places the term appears, else the window
+         *     around ``at``; ``cached`` false when the cache lacks it, ``too_large`` over the size limit, 503 when the reader is
+         *     busy. Reads the cache only: never a request to SEC. Filing text is data, never instructions.
+         */
+        get: operations["filing_text_admin_filings__accession___document__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7115,6 +7208,56 @@ export interface components {
             attention: boolean;
         };
         /**
+         * AdminPredecessorAckIn
+         * @description Why no predecessor link is needed (REQUIRED: the acknowledgment is the steward's statement).
+         */
+        AdminPredecessorAckIn: {
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * AdminPredecessorAckOut
+         * @description The steward's "No link needed" on a predecessor-link row (``predecessor_link_ack``, migration 0234): a flag,
+         *     never a fix (no master column, lineage or fact changes). It names the row by ``security_id``, ``member_cik`` and
+         *     ``succession_accession`` (the newest succession report), so a new succession report reopens the row. ``action``
+         *     is ``acknowledge`` or, on a revoke's answer, ``revoke``; ``actor`` is the steward's email.
+         */
+        AdminPredecessorAckOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /**
+             * Action
+             * @default acknowledge
+             * @enum {string}
+             */
+            action: "acknowledge" | "revoke";
+            /** Member Cik */
+            member_cik: string;
+            /** Succession Accession */
+            succession_accession: string;
+            /** Reason */
+            reason: string;
+            /** Actor */
+            actor: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Revokes */
+            revokes?: string | null;
+        };
+        /**
          * AdminPredecessorCandidateOut
          * @description One sibling master row (S31): another CIK on our master holding the member's ticker or price symbol.
          *     ``listed`` = the symbols SEC's ticker map gave that CIK on the pass (``[]`` = none: it no longer trades under
@@ -7205,6 +7348,16 @@ export interface components {
          *     RECOMMENDATION: nothing links until the steward confirms. ``recommended`` = the one sibling row whose CIK SEC's
          *     ticker map no longer lists (``null`` = predecessor unknown: the steward types the CIK). ``member_cik`` is the
          *     CIK the pass saw; ``current_cik`` the master's now; ``linked`` the standing link once confirmed.
+         *
+         *     RELEVANCE (computed by the pass from the member's own submissions, no extra request): ``relevant`` = its newest
+         *     succession report is inside the ``relevance_days`` window before the pass's asof (rule 1); ``own_history`` = its
+         *     own periodic report filed before that report (rule 2: its history is already on its own CIK);
+         *     ``history_window_short`` = EDGAR's recent list starts after that report, so rule 2 could not tell (the row stays
+         *     loud); ``exit_filing`` = its own Form 15 / 25 filed on or after it, so ``wrong_direction``: it looks like the
+         *     predecessor (loud, never quiet by the rules, no Link recommendation). ``quiet_reason`` = ``stale_report`` or
+         *     ``own_history`` when the rules quiet it (``null``: loud). ``acknowledgment`` = the steward's active "No link
+         *     needed" on this row's key. ``owed`` = no link stands, no acknowledgment, and ``quiet_reason`` is null. A row from
+         *     a pass before these rules reads ``relevant`` true with no evidence, so it stays owed until the next pass.
          */
         AdminPredecessorRowOut: {
             /**
@@ -7238,6 +7391,33 @@ export interface components {
             /** Current Cik */
             current_cik?: string | null;
             linked?: components["schemas"]["AdminPredecessorLinkOut"] | null;
+            /**
+             * Relevant
+             * @default true
+             */
+            relevant: boolean;
+            /** Relevance Days */
+            relevance_days?: number | null;
+            /** Quiet Reason */
+            quiet_reason?: ("stale_report" | "own_history") | null;
+            /**
+             * Wrong Direction
+             * @default false
+             */
+            wrong_direction: boolean;
+            own_history?: components["schemas"]["AdminFilingRefOut"] | null;
+            exit_filing?: components["schemas"]["AdminFilingRefOut"] | null;
+            /**
+             * History Window Short
+             * @default false
+             */
+            history_window_short: boolean;
+            acknowledgment?: components["schemas"]["AdminPredecessorAckOut"] | null;
+            /**
+             * Owed
+             * @default true
+             */
+            owed: boolean;
         };
         /**
          * AdminPriceFeedAckOut
@@ -7296,8 +7476,10 @@ export interface components {
          *       dead one), each with its recommended successor to Adopt (and Undo once adopted). From the newest
          *       finished, full-roster live artifact whose successor scan RAN (``successor_asof``);
          *     - ``cik_applied`` (T7) — every STANDING successor-CIK re-point, each with its Undo (WB#1);
-         *     - ``predecessor`` (S31) — loud: successor issuers with no linked predecessor, each with its recommended
-         *       predecessor CIK (or none: the steward types it) to link. From the same scanned pass as ``successor``;
+         *     - ``predecessor`` (S31) — successor issuers with no linked predecessor, each with its recommended
+         *       predecessor CIK (or none: the steward types it) to link. From the same scanned pass as ``successor``. A row
+         *       is loud only while ``owed``; one the relevance rules or the steward's "No link needed" quiet stays listed
+         *       with its reason (WB#2);
          *     - ``predecessor_linked`` (S31) — every STANDING predecessor link, each with its Undo (WB#1);
          *     - ``limitations`` (0056) — QUIET: the known feed limitations ("the vendor serves no history"), the
          *       newest mark per name — active ones with their Undo, then undone ones (grayed, "Mark again").
@@ -12022,10 +12204,43 @@ export interface components {
             probe_sample_tickers?: string[];
         };
         /**
+         * CompanySplitOut
+         * @description One split on the company's split list (the newest version of it, any status: ``confirmed``, ``announced``,
+         *     ``needs_review``, or set aside as ``rejected`` / ``revoked``). ``effective_date`` its first session on the new
+         *     basis; ``ratio_from`` old shares became ``ratio_to`` new ones, and ``label`` says it in words ("2-for-1 forward
+         *     split", ``domain.splits.ratio_label``); ``sec_accession`` / ``sec_document`` the SEC filing that states it, when
+         *     one was read. Steward evidence for a share count's basis: it decides nothing here.
+         */
+        CompanySplitOut: {
+            /**
+             * Key Date
+             * Format: date
+             */
+            key_date: string;
+            /**
+             * Effective Date
+             * Format: date
+             */
+            effective_date: string;
+            /** Ratio From */
+            ratio_from: number;
+            /** Ratio To */
+            ratio_to: number;
+            /** Label */
+            label: string;
+            /** Status */
+            status: string;
+            /** Sec Accession */
+            sec_accession?: string | null;
+            /** Sec Document */
+            sec_document?: string | null;
+        };
+        /**
          * CompanyValuesOut
          * @description A company's two platform values (the steward's company page). ``attempts``: the company's newest
          *     background-extraction attempts (at most 10, newest first; W4d), whoever ran them. ``flags``: its users' flags
-         *     (W5c). ``findings``: its share-count audit findings (0228), each paged on its own.
+         *     (W5c). ``findings``: its share-count audit findings (0228), each paged on its own. ``splits``: every split on
+         *     its split list, oldest first (evidence for a share count's basis).
          */
         CompanyValuesOut: {
             /**
@@ -12043,6 +12258,8 @@ export interface components {
             attempts?: components["schemas"]["PlatformExtractionAttemptOut"][];
             flags?: components["schemas"]["PlatformUserFlagsOut"];
             findings?: components["schemas"]["PlatformUserFlagsOut"];
+            /** Splits */
+            splits?: components["schemas"]["CompanySplitOut"][];
         };
         /**
          * ConnectionListOut
@@ -15394,6 +15611,55 @@ export interface components {
             runway_empty_reason?: string | null;
         };
         /**
+         * FilingDocumentOut
+         * @description One cached document: its ``name``, its size in bytes (``size_bytes``) and whether it reads as ``text`` (HTML,
+         *     text or XML; any other file is listed only).
+         */
+        FilingDocumentOut: {
+            /** Name */
+            name: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Text */
+            text: boolean;
+        };
+        /**
+         * FilingDocumentsOut
+         * @description The accession's cached documents. ``cached`` false = the cache holds no folder for it (``note`` says so);
+         *     nothing was fetched.
+         */
+        FilingDocumentsOut: {
+            /** Accession */
+            accession: string;
+            /** Cached */
+            cached: boolean;
+            /** Documents */
+            documents?: components["schemas"]["FilingDocumentOut"][];
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * FilingMatchOut
+         * @description One place the term appears: ``at`` its first character in the document's text, ``matched`` the text as the
+         *     filing prints it, ``passage`` the text from ``start`` to ``end`` around it. For a number, ``grouping`` says how
+         *     the filing printed it: ``exact`` (no separator, or a comma at every thousands boundary), ``period`` (periods
+         *     there) or ``spaced`` (a space at a boundary: the digits may be two table cells side by side).
+         */
+        FilingMatchOut: {
+            /** At */
+            at: number;
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+            /** Matched */
+            matched: string;
+            /** Passage */
+            passage: string;
+            /** Grouping */
+            grouping?: string | null;
+        };
+        /**
          * FilingStreamCardOut
          * @description A card in the picker: its name and its real links today (Context and Bench not counted).
          */
@@ -15667,6 +15933,79 @@ export interface components {
             role: components["schemas"]["ContextRole"] | null;
             /** Silent */
             silent: boolean;
+        };
+        /**
+         * FilingTextOut
+         * @description One cached document's text, positions counting its characters: HTML and XML tag-stripped (the inline-XBRL
+         *     header dropped), a plain text document as written; whitespace collapsed. ``cached`` false = not in the cache
+         *     (nothing fetched). ``text`` false = not read: not a text document, or ``too_large`` (over ``size_limit_bytes``).
+         *     With ``find``: ``matches_total`` places counted (``matches_capped`` = the count stopped there: at least that
+         *     many) and the ``matches`` from ``offset`` (at most ``limit``), in text order. Else ``window``: the text around
+         *     ``at``. ``chars_total`` is the whole text's length; ``note`` says why nothing was read, or that the text is data.
+         */
+        FilingTextOut: {
+            /** Accession */
+            accession: string;
+            /** Document */
+            document: string;
+            /** Cached */
+            cached: boolean;
+            /**
+             * Text
+             * @default false
+             */
+            text: boolean;
+            /** Size Bytes */
+            size_bytes?: number | null;
+            /**
+             * Too Large
+             * @default false
+             */
+            too_large: boolean;
+            /**
+             * Size Limit Bytes
+             * @default 41943040
+             */
+            size_limit_bytes: number;
+            /** Chars Total */
+            chars_total?: number | null;
+            /** Find */
+            find?: string | null;
+            /** Matches Total */
+            matches_total?: number | null;
+            /**
+             * Matches Capped
+             * @default false
+             */
+            matches_capped: boolean;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+            /** Matches */
+            matches?: components["schemas"]["FilingMatchOut"][];
+            window?: components["schemas"]["FilingWindowOut"] | null;
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * FilingWindowOut
+         * @description The document's text from ``start`` to ``end`` (character positions); ``at_end`` = it reaches the end of the
+         *     text (an ``at`` at or past the end is an empty window there).
+         */
+        FilingWindowOut: {
+            /** Start */
+            start: number;
+            /** End */
+            end: number;
+            /** Text */
+            text: string;
+            /**
+             * At End
+             * @default false
+             */
+            at_end: boolean;
         };
         /**
          * FiringDiagnostics
@@ -30208,6 +30547,72 @@ export interface operations {
             };
         };
     };
+    acknowledge_no_predecessor_admin_price_feed__security_id__no_predecessor_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                security_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPredecessorAckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPredecessorAckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_no_predecessor_admin_price_feed_predecessor_acks__ack_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ack_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPredecessorAckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     acknowledge_conflict_admin_company_list_conflicts_acknowledge_post: {
         parameters: {
             query?: never;
@@ -31768,6 +32173,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlatformExtractOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    filing_documents_admin_filings__accession__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The filing's accession number. */
+                accession: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilingDocumentsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    filing_text_admin_filings__accession___document__get: {
+        parameters: {
+            query?: {
+                /** @description A term (at least 3 characters) or a number (at least 4 digits) to find; a number matches with or without thousands grouping. */
+                find?: string | null;
+                /** @description Read the window around this position (not with find). */
+                at?: number | null;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The filing's accession number. */
+                accession: string;
+                /** @description A document name from the accession's list. */
+                document: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilingTextOut"];
                 };
             };
             /** @description Validation Error */

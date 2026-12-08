@@ -164,6 +164,7 @@ def test_prompts_list_advertises_exactly_the_table():
         "splits-review",
         "admin-triage",
         "facts-review",
+        "share-count-research",
         "insider-review",
         "price-feed-review",
     ]

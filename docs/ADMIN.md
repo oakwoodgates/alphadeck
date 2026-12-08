@@ -142,6 +142,12 @@ The stopped-feed inventory's decisions, read live from the repair log; shown onl
 - **Successor CIK** (loud): Adopt CIK re-points `security_master.cik` (409 if another row holds it); Link
   appends a predecessor link. Each takes the recommended CIK (else 409; Link takes a typed one when none is), with
   an exact undo ([DATA_SOURCES](DATA_SOURCES.md), "Successor CIK", "Predecessor CIK").
+- **Predecessor relevance** ([FEED_MONITORS](FEED_MONITORS.md)). A predecessor row is owed only with no link, no
+  steward mark, and the pass's rules leaving it loud. Quiet rows sit grayed in a fold with the reason ("report
+  older than 4 years", from `predecessor_link_relevance_days`; "history already on this company's own SEC
+  number"), still linkable. A member whose CIK filed a Form 15 or 25 on or after its report is **wrong
+  direction**: loud, no Link. **No link needed** (a required reason) grays any row until a new succession report;
+  **Revoke** appends the inverse. Only owed rows page; the owed count is distinct names.
 
 ### Company list conflicts
 
@@ -186,19 +192,17 @@ row to the state before. A decision counts from when it was made, on the public 
 ### Splits
 
 The split list, from Massive.com and SEC filings (`admin_splits.py`; [FILINGS](FILINGS.md), "Split filings").
-Massive.com's label is evidence only. Any split names filings calling it off (settings `split_calloff_*`). The
-nightly's demote (`split_calloff_demote`; [FILINGS](FILINGS.md), "Split filings") sends a system-listed split back to
-review; a split the steward decided carries a loud `needs_attention` line instead when a call-off or a Massive.com
-withdrawal comes after the decision (`admin_splits.needs_attention_for`), counted as owed. Nothing is demoted.
+Massive.com's label is evidence only. Any split names filings calling it off (settings `split_calloff_*`). A
+steward's split newer evidence goes against (a call-off, a Massive.com withdrawal) carries a loud, owed
+`needs_attention` line (`needs_attention_for`); only system rows are demoted ([FILINGS](FILINGS.md)).
 
 - **Needs review** (the only loud list): a split one source cannot settle, the SEC passage beside
   Massive.com's row: confirm a source's values, or reject. When neither is right (POM: 10 ADSs -> 3 shares),
   confirm (or, for a jump or filing below, add) cited values: ratio, first session, required https URL, optional
   note. Unless overridden, the server refuses a factor outside the tape tolerance of the session's first-served step
-  (never a Massive.com fill), a tape that stays put, no bar, or a factor the tape cannot tell from a day's move
-  (`domain.splits.tape_can_tell`: it needs a second written source), recording URL and override (`tape_why`).
-  A plain Confirm is refused (409, no override) when the first-served step is readable and contradicts the values
-  (`plain_confirm_why`); the panel shows the reason on the card and points to "Confirm with other values".
+  (never a Massive.com fill), a tape that stays put, no bar, or a factor near 1 (`tape_why`), recording URL and
+  override. A plain Confirm is refused when that step stays put, and warns when it moved by another ratio
+  (`plain_confirm_why`).
 - **Auto-confirmed, announced and set aside** (quiet; set-aside ones grayed). Revoke any confirmed split; Restore
   undoes a reject or revoke. An automatic set-aside (a distribution, [FILINGS](FILINGS.md)) restores to
   review; no run touches it after.
@@ -286,6 +290,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `POST /admin/price-feed/{security_id}/acknowledge`, `POST /admin/price-feed/acks/{ack_id}/revoke` | Price feed repairs | keep unpriced; revoke |
 | `POST /admin/price-feed/{security_id}/limited-history`, `POST /admin/price-feed/limitations/{mark_id}/revoke` | Price feed repairs | mark a known limitation; undo |
 | `POST /admin/price-feed/{security_id}/adopt-cik`, `/link-predecessor`; `POST /admin/price-feed/cik-changes/{change_id}/undo`, `/predecessor-links/{link_id}/undo` | Price feed repairs | adopt a successor CIK, link a predecessor; undo |
+| `POST /admin/price-feed/{security_id}/no-predecessor`, `POST /admin/price-feed/predecessor-acks/{ack_id}/revoke` | Price feed repairs | No link needed (`predecessor_link_ack`, 0234); revoke |
 | `POST /admin/company-list/conflicts/acknowledge`, `/rename`; `/acks/{ack_id}/revoke`, `/renames/{change_id}/undo` | Company list conflicts | acknowledge, rename; undo |
 | `GET /admin/insider-amendments` | Insider amendments | the buckets |
 | `POST /admin/insider-amendments/{security_id}/{accession}/apply`, `/keep`, `/add`, `/link`, `/undo-pick` | Insider amendments | verdicts, link, undo the system's pick |
@@ -300,6 +305,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `POST /admin/splits/jumps/{security_id}/{step_date}/dismiss`, `/unplaced/{security_id}/{accession}/dismiss`, `/jumps/dismissals/{dismissal_id}/undo`, `/unplaced/dismissals/{dismissal_id}/undo` | Splits | dismiss; undo |
 | `GET /admin/onboarding`, `POST /admin/onboarding/{security_id}/retry` | Onboarding | the queue; retry a failed name |
 | `/admin/platform-values/*` | Shared facts, Fact coverage, company page | eleven routes: [ADMIN_FACTS](ADMIN_FACTS.md), "Contracts" |
+| `GET /admin/filings/...` | agent tools | cached filing text |
 | `GET /admin/queue-decisions` | Steward decisions per week | per queue, decisions made and undone per week, twelve weeks, from the decision rows (users' flags and audit findings on rows of their own, `value_flags` and `audit_findings`); an uncountable queue says why (`admin_queues.py`) |
 | `/admin/users`, `/admin/workspaces/{workspace_id}/caps` | Users | six routes: [AUTH](AUTH.md), "The routes" |
 
@@ -310,7 +316,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | The Admin page, the company page and every `/admin/*` route | steward; the Users tab's routes from a browser session only | `require_super_admin` on each admin router (`app/main.py`); `tests/app/test_auth_gate.py` |
 | The explanation on the company page (`POST /workbench/facts/explain`) | steward | `require_super_admin` on the route; `STEWARD_PATHS` in `tests/app/test_auth_gate.py` |
 | The Data flags panel's read (`GET /data-flags`) | anyone signed in, their own workspace | `require_user`, `get_workspace` |
-| The same panels' reads through agent tools (`get_admin_status`, `get_splits`, `get_shared_facts`, `get_insider_holds`, `get_admin_onboarding`) | a steward's token | the tool scope ([AGENT_TOOLS](AGENT_TOOLS.md)) |
+| The steward's agent tools ([AGENT_STEWARD](AGENT_STEWARD.md)) | a steward's token | the tool scope ([AGENT_TOOLS](AGENT_TOOLS.md)) |
 | The artifacts the page reads | machine (the nightly and its jobs) | the cron sidecar |
 | Restore | operator, by hand | no route exists |
 
@@ -324,6 +330,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `onboard_stalled_after_h`, `onboard_daily_max_names`, `onboard_max_attempts` | `domain/settings.py` | no |
 | `insider_amendment_review_horizon_days` (pins the review line) | `domain/settings.py` | no |
 | `insider_hold_one_row_por_agrees` | `domain/settings.py` | yes, backend |
+| `predecessor_link_relevance_days` (`ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS`; 0 keeps every row loud) | `domain/settings.py` | yes, both services |
 | The job time-to-live settings (`daily_job_*_ttl_s`, `backup_job_*_ttl_s`) | `domain/settings.py` | no |
 
 The feed thresholds are in [FEED_MONITORS](FEED_MONITORS.md); why "no" means the code default holds is in

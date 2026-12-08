@@ -223,10 +223,10 @@ per-instrument exchange.
   is its current CIK, the prior CIK of each standing successor-CIK adopt, and each standing steward link
   (`security_predecessor`, migration 0225). The filing legs (Form 4 and 4/A, 8-K, 13D/G, the filing index), the
   fetch-ahead and the own-issuer screen read the whole lineage; each filing counts from its own acceptance,
-  stored once by accession. The nightly scan recommends a link from a member's own succession report (the
-  sibling row holding its ticker on a CIK SEC's map lists no symbol for; exact identifiers, never a name), else
-  reads "predecessor unknown" and the steward types the CIK. The steward confirms on Admin; Undo appends the
-  inverse. `pipeline.backfill_predecessor_filings` stores a linked predecessor's filings before the next pass.
+  stored once by accession. The nightly scan recommends a link from a member's own succession report (a
+  sibling row holding its ticker on a CIK SEC's map no longer lists; exact identifiers), else the steward types
+  the CIK; Undo appends the inverse. Old reports and members holding their own history are quiet
+  ([ADMIN](ADMIN.md), "Price feed repairs"). `pipeline.backfill_predecessor_filings` stores a linked predecessor's filings before the next pass.
 - **Numbers over the lineage.** Fundamentals parse every lineage CIK's companyfacts as one document
   (`ingest/edgar/lineage_facts.py`), the current CIK first. A predecessor's share rows join only on a proven 1:1
   basis, else the `predecessor_share_basis` data flag says why. Extraction reads a predecessor only while the

@@ -63,6 +63,8 @@ SCOPE_OF: dict[str, Scope] = {
     "security_ticker_history": Scope.DATA,
     "security_cik_change": Scope.DATA,
     "security_predecessor": Scope.DATA,
+    # S31 relevance (0234): the steward's "No link needed" on a predecessor-link row
+    "predecessor_link_ack": Scope.DATA,
     "security_onboarding": Scope.DATA,
     "price_symbol_change": Scope.DATA,
     "price_feed_ack": Scope.DATA,

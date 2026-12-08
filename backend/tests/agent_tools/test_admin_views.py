@@ -774,9 +774,14 @@ def test_the_default_status_reply_is_the_verdict_and_the_counts():
         "renamed": 1,
         "unpriceable": 1,
         "successor": 0,
-        "predecessor": 0,
         "limitations": 1,
         "closed": 0,
+        # S31 relevance: the predecessor rows by state, never one total (owed, quiet, acknowledged, linked)
+        "predecessor": 0,
+        "predecessor_wrong_direction": 0,
+        "predecessor_linked_rows": 0,
+        "predecessor_acknowledged": 0,
+        "predecessor_quiet": 0,
         "deregistered": 0,  # W4-2: the unpriceable rows carrying a Form 15
     }
     assert set(reply["lines"]) == {

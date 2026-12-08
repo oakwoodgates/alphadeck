@@ -658,8 +658,8 @@ def test_the_stewards_scopes_decide_the_admin_role(ow):
         return sorted(t.name for t in (await session.list_tools()).tools)
 
     assert (
-        len(ow.mcp(full["access_token"], names)) == 24
-    )  # read + steward: the five Admin reads join
+        len(ow.mcp(full["access_token"], names)) == 25
+    )  # read + steward: the six steward reads join
     assert len(ow.mcp(read_only["access_token"], names)) == 19  # a steward's app granted read only
 
 

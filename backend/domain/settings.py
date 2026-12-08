@@ -308,6 +308,15 @@ class Settings(BaseSettings):
     # (ALPHADECK_PRICE_FEED_CROSS_CLASS_ADOPT); NOT injected by docker-compose (tests/domain/test_settings.py
     # pins the default and fails on a compose fallback that differs from it).
     price_feed_cross_class_adopt: Literal["confirm", "refuse"] = "confirm"
+    # S31 relevance rule 1 — the PREDECESSOR-LINK RELEVANCE window (operator decision 2026-12-08): a predecessor-link
+    # row is loud and owed only while its member's newest succession report was filed on or after (the pass's asof
+    # minus this many CALENDAR days); the boundary day stays loud. An older one moves to the panel's quiet fold,
+    # still linkable (``pipeline/successor_cik.py``). 1461 = four years: the longest live look-back of any lineage
+    # reader (the fundamentals multiples card). 0 turns the window off (every row stays loud). The nightly scan
+    # reads it, so it runs wherever the pass runs: ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS, passed by
+    # docker-compose.yml to the cron and the backend (its Run now) with a fallback equal to this default
+    # (tests/domain/test_settings.py).
+    predecessor_link_relevance_days: int = 1461
     # F1 — the FUND-SHARES RECENCY threshold: the same rule for the OTHER per-name feed (an ETF sleeve's
     # shares-outstanding sample, which the flow read is built on), with its own number because the cadences
     # differ. MEASURED on dev 2026-09-13 from the stored samples: the primary source (Massive.com) states the

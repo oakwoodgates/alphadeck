@@ -282,6 +282,37 @@ def _admin_holds(api: FakeApi, query: dict[str, str]):
     return _admin(api, query, lambda: api.holds if api.holds is not None else afx.holds())
 
 
+def _admin_filing(api: FakeApi, query: dict[str, str], accession: str, document: str = ""):
+    """``GET /admin/filings/{accession}[/{document}]``: the REAL route functions over ``api.filing_cache`` (a
+    cache-shaped temp folder), so the wire shape is the API's own; an ``HTTPException`` answers its status.
+    """
+    from fastapi import HTTPException
+
+    from app.routers import admin_filings
+
+    if not api.steward:
+        return 403, {"detail": "stewards only"}
+    if api.filing_cache is None:
+        return None
+    try:
+        if not document:
+            out = admin_filings.filing_documents(accession, cache_dir=api.filing_cache)
+        else:
+            at = query.get("at")
+            out = admin_filings.filing_text(
+                accession,
+                document,
+                find=query.get("find"),
+                at=None if at is None else int(at),
+                offset=int(query.get("offset", "0")),
+                limit=int(query.get("limit", str(admin_filings.MATCH_LIMIT_DEFAULT))),
+                cache_dir=api.filing_cache,
+            )
+    except HTTPException as e:
+        return e.status_code, {"detail": e.detail}
+    return 200, out.model_dump(mode="json")
+
+
 def _admin_onboarding(api: FakeApi, query: dict[str, str]):
     return _admin(
         api,
@@ -299,6 +330,11 @@ ROUTES: tuple[tuple[str, str | re.Pattern[str], Callable[..., tuple[int, object]
     ("GET", "/admin/platform-values/queue", _admin_queue),
     ("GET", re.compile(r"^/admin/platform-values/(?P<security_id>[^/]+)$"), _admin_company),
     ("GET", "/admin/insider-holds", _admin_holds),
+    (
+        "GET",
+        re.compile(r"^/admin/filings/(?P<accession>[^/]+)(?:/(?P<document>[^/]+))?$"),
+        _admin_filing,
+    ),
     ("GET", "/admin/onboarding", _admin_onboarding),
     ("GET", "/theses", _theses),
     ("GET", "/data-flags", _data_flags),
@@ -347,6 +383,7 @@ class FakeApi:
         build_runs_404: bool = False,
         playbooks: list[dict] | None = None,
         playbook_details: dict[str, dict] | None = None,
+        filing_cache: object = None,
     ) -> None:
         # GET /auth/me answers this role (None = 404): what a stdio server learns its scopes from
         self.me_role = me_role
@@ -377,6 +414,8 @@ class FakeApi:
         self.build_runs_404 = build_runs_404
         self.playbooks = playbooks
         self.playbook_details = playbook_details or {}
+        # a cache-shaped folder the filing reader's real route functions read (``tests/filing_cache_fixtures.py``)
+        self.filing_cache = filing_cache
         self.requests: list[tuple[str, str, dict]] = []
 
     def route(self, method: str, path: str, query: dict[str, str]) -> tuple[int, object]:

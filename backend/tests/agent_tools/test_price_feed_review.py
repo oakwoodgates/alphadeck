@@ -163,3 +163,21 @@ def test_the_prompt_suggests_only_the_probe_verified_symbol_and_the_recommended_
 
 def test_the_price_feed_review_recipe_is_the_prompt_and_a_plain_principal_is_refused():
     assert check_the_gate(NAME, {}).startswith("Price feed review: ")
+
+
+def test_the_predecessor_rows_count_apart_by_state():
+    """S31 relevance — ``get_admin_status`` counts the predecessor rows by state, never one total: owed (a
+    wrong-direction row is owed), quiet by the rules, and the steward's "No link needed"; each row counts once.
+    """
+    from agent_tools.views.admin.status import _predecessor_counts
+
+    body = afx.status_with_price_repairs(
+        predecessor=2, predecessor_states=("stale", "own", "acked", "wrong")
+    )
+    assert _predecessor_counts(body["price_repairs"]["predecessor"]) == {
+        "predecessor": 3,  # two owed + the wrong-direction row
+        "predecessor_wrong_direction": 1,
+        "predecessor_linked_rows": 0,
+        "predecessor_acknowledged": 1,
+        "predecessor_quiet": 2,
+    }

@@ -395,15 +395,16 @@ def _seed_needs_review_split(db, sid) -> uuid.UUID:
     return seeded.id
 
 
-def test_the_steward_lists_twenty_four_tools_and_a_plain_user_nineteen(world):
+def test_the_steward_lists_twenty_five_tools_and_a_plain_user_nineteen(world):
     async def names(session, init):
         return sorted(t.name for t in (await session.list_tools()).tools)
 
     steward = run_as(world["tokens"]["s"], names)
-    assert len(steward) == 24
+    assert len(steward) == 25
     assert sorted(set(steward) - TOOLS) == [
         "get_admin_onboarding",
         "get_admin_status",
+        "get_filing_text",
         "get_insider_holds",
         "get_shared_facts",
         "get_splits",
