@@ -3402,9 +3402,11 @@ export interface paths {
          *     waiting value in the section carries that flag slug (``newer-filing`` = a newer filing waits beside the value
          *     shown; ``past-age-limit`` = the share count shown is past the age limit); not with ``user_flags`` or
          *     ``audit_findings``. ``size_group``: ``all`` (default), ``small_caps`` (nano, micro and small caps and every
-         *     UNKNOWN cap, so nothing unknown is folded away) or ``rest`` (mid and large caps); each item carries ``cap_usd``
-         *     and ``cap_tier``, computed in one batched read: for the whole section when ``sort=size`` or a ``size_group``
-         *     needs them, else for the page alone. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset``
+         *     UNKNOWN cap, so nothing unknown is folded away) or ``rest`` (mid and large caps); on ``section=cash_burn`` and
+         *     ``section=all`` each item carries ``cap_usd`` and ``cap_tier``, computed in one batched read: for the whole
+         *     section when ``sort=size`` or a ``size_group`` needs them, else for the page alone. On every other section both
+         *     are null (no cap is computed: a size sort or group there reads every cap as unknown). ``offset`` / ``limit`` cut
+         *     the page (``limit`` 1-200, ``offset``
          *     0-100,000); ``total`` and ``pen_only_total`` count every company in the section, flag and size group, whatever
          *     the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the
          *     whole queue (with a ``size_group``, ``flag_counts`` count that group of the section: a pill's number is the rows

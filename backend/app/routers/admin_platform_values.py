@@ -118,6 +118,9 @@ QueueOrder = Literal["asc", "desc"]
 # large
 QueueSizeGroup = Literal["all", "small_caps", "rest"]
 _REST_TIERS = frozenset({CapTier.MID, CapTier.LARGE})
+# the sections whose rows carry an approximate market cap: the Cash & burn tab's, and ``all`` (the whole queue); any
+# other section's ``cap_usd`` / ``cap_tier`` are null and its caps are not computed
+_CAPPED_SECTIONS: frozenset[str] = frozenset({"cash_burn", "all"})
 _QUEUE_SORT_DEFAULT: dict[QueueSort, QueueOrder] = {
     "cards": "desc",
     "ticker": "asc",
@@ -1694,9 +1697,11 @@ def list_queue(
     waiting value in the section carries that flag slug (``newer-filing`` = a newer filing waits beside the value
     shown; ``past-age-limit`` = the share count shown is past the age limit); not with ``user_flags`` or
     ``audit_findings``. ``size_group``: ``all`` (default), ``small_caps`` (nano, micro and small caps and every
-    UNKNOWN cap, so nothing unknown is folded away) or ``rest`` (mid and large caps); each item carries ``cap_usd``
-    and ``cap_tier``, computed in one batched read: for the whole section when ``sort=size`` or a ``size_group``
-    needs them, else for the page alone. ``offset`` / ``limit`` cut the page (``limit`` 1-200, ``offset``
+    UNKNOWN cap, so nothing unknown is folded away) or ``rest`` (mid and large caps); on ``section=cash_burn`` and
+    ``section=all`` each item carries ``cap_usd`` and ``cap_tier``, computed in one batched read: for the whole
+    section when ``sort=size`` or a ``size_group`` needs them, else for the page alone. On every other section both
+    are null (no cap is computed: a size sort or group there reads every cap as unknown). ``offset`` / ``limit`` cut
+    the page (``limit`` 1-200, ``offset``
     0-100,000); ``total`` and ``pen_only_total`` count every company in the section, flag and size group, whatever
     the page and ``pen``. ``section_counts`` and ``flag_counts`` count the companies not only in a pen across the
     whole queue (with a ``size_group``, ``flag_counts`` count that group of the section: a pill's number is the rows
@@ -1730,10 +1735,15 @@ def list_queue(
         in_section = [(r, n) for r, n in whole_section if _in_section(r, section, flag)]
         day = market_today()
         # the approximate market caps, in ONE batched read either way (a fixed number of statements): of the whole
-        # section when the size sort or a size group needs them before the page is cut, else of the page alone
+        # section when the size sort or a size group needs them before the page is cut, else of the page alone.
+        # Only the sections that show a cap (``cash_burn``, and ``all``) compute one; any other section makes the
+        # same reads over no company, so its caps are unknown and the statement count does not move
+        capped = section in _CAPPED_SECTIONS
         sized = sort == "size" or size_group != "all"
         caps = (
-            live_caps(conn, [r.security_id for r, _n in whole_section], asof=day) if sized else {}
+            live_caps(conn, [r.security_id for r, _n in whole_section] if capped else [], asof=day)
+            if sized
+            else {}
         )
 
         def rest(sid: UUID) -> bool:
@@ -1774,7 +1784,9 @@ def list_queue(
             picked = [t for t in picked if not t[1].pen_only]
         page = picked[offset : offset + limit]
         if not sized:
-            caps = live_caps(conn, [c.security_id for c, _n, _w in page], asof=day)
+            caps = live_caps(
+                conn, [c.security_id for c, _n, _w in page] if capped else [], asof=day
+            )
         # the page's vendor evidence: the share-count states (one batched read) and the splits, readings and
         # filing searches (three)
         threshold = _threshold()

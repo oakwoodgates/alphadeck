@@ -141,10 +141,15 @@ def test_the_run_identity_comes_from_the_newest_artifact(monkeypatch):
         seen.update(kw)
         return [{"started_at": "s", "status": "finished", "finished_at": "f", "theses": []}]
 
-    monkeypatch.setattr(cache_mod, "list_run_logs", fake_list)
+    # the read lives in the shared ``pipeline.cache_generation`` (the steward queue's caps share it); the dashboards'
+    # cache re-exports it under the same name
+    from pipeline import cache_generation
+
+    assert cache_mod.latest_run_identity is cache_generation.latest_run_identity
+    monkeypatch.setattr(cache_generation, "list_run_logs", fake_list)
     assert cache_mod.latest_run_identity() == ("s", "finished", "f")
     assert seen == {"limit": 1}
-    monkeypatch.setattr(cache_mod, "list_run_logs", lambda **kw: [])
+    monkeypatch.setattr(cache_generation, "list_run_logs", lambda **kw: [])
     assert cache_mod.latest_run_identity() is None
 
 

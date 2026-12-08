@@ -62,7 +62,7 @@ import os
 import re
 import subprocess
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -523,32 +523,73 @@ def _median(values: list[int]) -> float:
     return float(s[mid]) if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
 
 
+def _judged(d: Path, infos: Sequence[BackupInfo]) -> Iterator[tuple[BackupInfo, bool]]:
+    """THE completeness rule (``complete_snapshots``), one listed dump at a time, newest-first: ``(info, complete)``.
+    LAZY: a dump's tail is read only when the rule first needs it (the candidate's own trailer, then the trailers of
+    the dumps older than it until ``_REFERENCE_DUMPS`` trailer-carrying ones are found), and at most once. A caller
+    that stops early (the newest complete dump) reads only the tails its answer rests on."""
+    trailer: dict[int, bool] = {}
+
+    def has(j: int) -> bool:
+        if j not in trailer:
+            trailer[j] = _has_trailer(d / infos[j].name)
+        return trailer[j]
+
+    for idx, info in enumerate(infos):
+        if not has(idx):
+            yield info, False
+            continue
+        older: list[int] = []
+        j = idx + 1
+        while j < len(infos) and len(older) < _REFERENCE_DUMPS:
+            if has(j):
+                older.append(infos[j].bytes)
+            j += 1
+        yield info, not (older and info.bytes < _MIN_SIZE_FRACTION * _median(older))
+
+
 def complete_snapshots(*, base_dir: Path | None = None) -> list[BackupInfo]:
     """The snapshots that are COMPLETE, newest-first (labeled or not; a ``.tmp`` is never listed). Complete =
     non-empty, the ``pg_dump`` trailer in the tail, and at least ``_MIN_SIZE_FRACTION`` of the median size of the
     ``_REFERENCE_DUMPS`` newest trailer-carrying dumps OLDER than it (none older: no size test). Reads only sizes
     and tails; it fails safe, so a file that cannot be checked is not complete and the gate stays due.
+
+    The FULL list reads every dump's tail. A caller that needs only the newest complete dump uses
+    ``newest_complete_snapshot``; the Admin status uses ``complete_through`` (the same rule, read lazily).
     """
     d = base_dir or _DEFAULT_BACKUPS
-    infos = list_backups(base_dir=d)  # newest-first
-    trailer = [_has_trailer(d / i.name) for i in infos]
+    return [info for info, ok in _judged(d, list_backups(base_dir=d)) if ok]
+
+
+def complete_through(
+    now: datetime,
+    *,
+    base_dir: Path | None = None,
+    infos: Sequence[BackupInfo] | None = None,
+) -> list[BackupInfo]:
+    """The newest-first prefix of ``complete_snapshots`` that ends at the first complete dump not dated after
+    ``now`` (inclusive; the whole list when there is none): what the Admin backup alarm reads (the newest complete
+    dump not in the future, and which newer files are complete). Identical to ``complete_snapshots`` over that
+    prefix, by the same rule, but it stops there, so only the tails the answer rests on are read. ``infos`` = the
+    listing already read (``list_backups`` of the same dir), else it is read here. ``now`` must be aware.
+    """
+    d = base_dir or _DEFAULT_BACKUPS
+    listed = list_backups(base_dir=d) if infos is None else list(infos)
     out: list[BackupInfo] = []
-    for idx, info in enumerate(infos):
-        if not trailer[idx]:
-            continue
-        older = [infos[j].bytes for j in range(idx + 1, len(infos)) if trailer[j]][
-            :_REFERENCE_DUMPS
-        ]
-        if older and info.bytes < _MIN_SIZE_FRACTION * _median(older):
+    for info, ok in _judged(d, listed):
+        if not ok:
             continue
         out.append(info)
+        if info.created_at <= now:
+            break
     return out
 
 
 def newest_complete_snapshot(*, base_dir: Path | None = None) -> BackupInfo | None:
-    """The newest COMPLETE snapshot (see ``complete_snapshots``), or ``None``."""
-    done = complete_snapshots(base_dir=base_dir)
-    return done[0] if done else None
+    """The newest COMPLETE snapshot (see ``complete_snapshots``), or ``None``. Walks newest-first and stops at the
+    first complete one, reading only the tails the rule needs for it (``_judged``)."""
+    d = base_dir or _DEFAULT_BACKUPS
+    return next((info for info, ok in _judged(d, list_backups(base_dir=d)) if ok), None)
 
 
 def newest_line(*, base_dir: Path | None = None, now: datetime | None = None) -> str:

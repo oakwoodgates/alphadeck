@@ -517,6 +517,30 @@ def as_of(
     )
 
 
+def _projection(
+    table: str, partition: Sequence[str], columns: Sequence[str] | None, *, clock: Clock
+) -> sql.Composable:
+    """The select list of the batched record-clock read: ``*``, or with ``columns`` the scope and natural-key
+    columns (``partition``) followed by the requested ones, each once.
+
+    A narrow read is the SAME rows (the ``DISTINCT ON`` pick orders on ``recorded_at, id``, which need not be
+    selected) with fewer columns. It is offered only where the pick happens in SQL on the row's own columns: the
+    record clock, a table without first knowability (its Python pick needs every column) and not the insider table
+    (its resolution rewrites whole rows). Anything else raises ``ValueError``, never a silently wider read. Column
+    names are checked against the identifier rules and quoted, never interpolated."""
+    if columns is None:
+        return sql.SQL("*")
+    if clock != "record":
+        raise ValueError("a narrow as-of read is offered on the record clock only")
+    if has_first_knowability(table) or table == insider_resolution.RESOLVED_TABLE:
+        raise ValueError(f"a narrow as-of read is not offered for {table}")
+    names = list(dict.fromkeys([*partition, *columns]))
+    for c in names:
+        if not (c.isidentifier() and c.islower() and c.isascii()):
+            raise ValueError(f"not a column name: {c!r}")
+    return sql.SQL(", ").join(sql.Identifier(c) for c in names)
+
+
 def _as_of_many(
     conn: psycopg.Connection,
     table: str,
@@ -528,21 +552,24 @@ def _as_of_many(
     tenant_id: UUID | Sequence[UUID],
     valid_from_lower: date | None = None,
     clock: Clock = "record",
+    columns: Sequence[str] | None = None,
 ) -> dict[UUID, list[dict[str, Any]]]:
     """Shared batched bitemporal point-in-time read, scoped by ``scope_col`` — ONE query for a whole
     basket of securities or theses, the SAME bitemporal gate as ``_as_of``.
 
     ``scope_col`` is a TRUSTED literal ('security_id' / 'thesis_id') from the wrappers below, never
-    caller input — kept injection-safe via ``sql.Identifier``.
+    caller input — kept injection-safe via ``sql.Identifier``. ``columns`` (``as_of_many``'s): the narrow
+    projection, the same rows with fewer columns (``_projection``).
     """
     if table not in _FACT_IDENTITY:
         raise ValueError(f"unknown fact table: {table!r}")
     tenants = list(as_tenants(tenant_id))
     ids = list(dict.fromkeys(scope_ids))  # de-duplicated, order-preserving
     out: dict[UUID, list[dict[str, Any]]] = {sid: [] for sid in ids}
+    partition = [scope_col] + [c for c in _FACT_IDENTITY[table] if c != scope_col]
+    select = _projection(table, partition, columns, clock=clock)
     if not ids:
         return out
-    partition = [scope_col] + [c for c in _FACT_IDENTITY[table] if c != scope_col]
     scope_ident = sql.Identifier(scope_col)
     if clock == "public":
         first_knowable = has_first_knowability(table)
@@ -603,12 +630,13 @@ def _as_of_many(
         return out
     lower = sql.SQL(" AND valid_from >= %(lower)s") if valid_from_lower is not None else sql.SQL("")
     query = sql.SQL(
-        "SELECT DISTINCT ON ({ident}) * FROM {table} "
+        "SELECT DISTINCT ON ({ident}) {select} FROM {table} "
         "WHERE tenant_id = ANY(%(tenants)s) AND {scope} = ANY(%(ids)s) "
         "AND valid_from <= %(asof)s AND {knowability} <= %(known_at)s{lower}{set_aside} "
         "ORDER BY {ident}, recorded_at DESC, id DESC"
     ).format(
         ident=ident,
+        select=select,
         table=sql.Identifier(table),
         scope=scope_ident,
         knowability=knowability,
@@ -639,6 +667,7 @@ def as_of_many(
     tenant_id: UUID | Sequence[UUID],
     valid_from_lower: date | None = None,
     clock: Clock = "record",
+    columns: Sequence[str] | None = None,
 ) -> dict[UUID, list[dict[str, Any]]]:
     """The BATCH twin of ``as_of``: ONE query for a whole basket of securities, the SAME bitemporal gate.
 
@@ -672,6 +701,11 @@ def as_of_many(
     Its floor rides in the SQL for every table but a first-knowability one: on the two tables the registry
     bounds (price, insider) ``valid_from`` is part of the identity, so the floor admits or drops a fact's
     versions together and the cross-version public instant is unchanged.
+
+    ``columns`` (optional, the record clock only): a NARROW read — the same rows (the same gate, pick, floor and
+    order), each carrying only ``security_id``, the table's natural-key columns and ``columns`` (``_projection``;
+    the steward queue's market caps read ``d, close, volume`` of the price bars this way). ``ValueError`` on the
+    public clock, a first-knowability table or the insider table.
     """
     return _as_of_many(
         conn,
@@ -683,6 +717,7 @@ def as_of_many(
         tenant_id=tenant_id,
         valid_from_lower=valid_from_lower,
         clock=clock,
+        columns=columns,
     )
 
 
