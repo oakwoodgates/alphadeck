@@ -241,9 +241,12 @@ local socket, never through `DATABASE_URL` or the app's login.
   cannot sign in over the published port.
 - **It stays out of the dumps.** Role membership lives in the cluster, so no snapshot carries it and a refresh or
   restore is unchanged. A stack on a new volume has no such role until `scripts/create-readonly-role.sh` runs there.
-- **The runner refuses** prod from 22:15 New York time on a weekday until 00:05 (the nightly pass; the clock is
-  read from Postgres) and any query that names a sign-in table or column (accounts, tokens, sessions, OAuth rows,
-  webhook addresses). The second is a courtesy filter, not a boundary.
+- **The runner refuses** prod from 22:15 New York time on a weekday until tonight's cron wake has finished (the
+  newest run record started tonight and reads `finished`, and the sidecar has since printed its next-run line),
+  or until 00:05 when that cannot be shown; the clock is read from Postgres. `--operator-override` reads inside
+  the window anyway: an agent passes it only when the operator asked for that read. It also refuses any query that
+  names a sign-in table or column (accounts, tokens, sessions, OAuth rows, webhook addresses), which no flag
+  lifts. That one is a courtesy filter, not a boundary.
 - **Results can hold a private workspace.** Never paste them into a PR, a commit or a tracked doc.
 
 ### Safety rules
