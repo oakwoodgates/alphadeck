@@ -1525,9 +1525,11 @@ def _successor(n: int, *, recommended: bool) -> dict[str, Any]:
     }
 
 
-def _predecessor(n: int, *, recommended: bool) -> dict[str, Any]:
+def _predecessor(n: int, *, recommended: bool, state: str = "owed") -> dict[str, Any]:
     """S31 — a successor issuer with no linked predecessor: one sibling row on a CIK SEC no longer lists (it
-    qualifies and is recommended), or none (predecessor unknown)."""
+    qualifies and is recommended), or none (predecessor unknown). ``state`` (S31 relevance): ``owed`` (loud),
+    ``stale`` / ``own`` (quieted by the rules), ``acked`` (the steward's "No link needed"), ``wrong`` (its own Form 15
+    after its succession report: loud)."""
     new = f"{2_000_000 + n:010d}"
     old = f"{1_000_000 + n:010d}"
     candidates = (
@@ -1573,7 +1575,46 @@ def _predecessor(n: int, *, recommended: bool) -> dict[str, Any]:
         "recommended": old if recommended else None,
         "current_cik": new,
         "linked": None,
+        **_predecessor_state(n, new, state),
     }
+
+
+def _predecessor_state(n: int, cik: str, state: str) -> dict[str, Any]:
+    if state == "stale":
+        return {
+            "relevant": False,
+            "relevance_days": 1461,
+            "quiet_reason": "stale_report",
+            "owed": False,
+        }
+    if state == "own":
+        own = {
+            "form": "10-K",
+            "filed": "2025-03-01",
+            "accession": f"{n:010d}-25-000001",
+            "items": [],
+        }
+        return {"quiet_reason": "own_history", "own_history": own, "owed": False}
+    if state == "acked":
+        ack = {
+            "id": uid("repair", "predecessor-ack", n),
+            "security_id": uid("repair", "predecessor", n),
+            "member_cik": cik,
+            "succession_accession": f"{n:010d}-26-000041",
+            "reason": "Synthetic reason: no link needed.",
+            "actor": "steward@test.invalid",
+            "created_at": "2026-10-21T12:00:00Z",
+        }
+        return {"acknowledgment": ack, "owed": False}
+    if state == "wrong":
+        exit_ = {
+            "form": "15-12B",
+            "filed": "2026-10-01",
+            "accession": f"{n:010d}-26-000043",
+            "items": [],
+        }
+        return {"wrong_direction": True, "exit_filing": exit_, "recommended": None}
+    return {}
 
 
 def status_with_price_repairs(
@@ -1582,6 +1623,7 @@ def status_with_price_repairs(
     successor: int = 2,
     closed: int = 2,
     predecessor: int = 0,
+    predecessor_states: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """``GET /admin/status`` with a full Price feed repairs panel: ``renamed`` names (the first has a verified
     successor symbol, the second a probe that verified none, the rest were not probed), ``unpriceable`` names never
@@ -1630,7 +1672,11 @@ def status_with_price_repairs(
         "successor_error": None,
         "successor": [_successor(50 + n, recommended=n == 0) for n in range(successor)],
         "cik_applied": [],
-        "predecessor": [_predecessor(60 + n, recommended=n == 0) for n in range(predecessor)],
+        "predecessor": [_predecessor(60 + n, recommended=n == 0) for n in range(predecessor)]
+        + [
+            _predecessor(70 + n, recommended=False, state=st)
+            for n, st in enumerate(predecessor_states)
+        ],
         "predecessor_linked": [],
         "limitations": status()["price_repairs"]["limitations"],
     }

@@ -7,12 +7,14 @@ import {
   useSplitList,
 } from "../api/hooks";
 import { conflictsOwed } from "./CompanyListConflicts";
+import { predecessorIsOwed } from "./PredecessorLinks";
+import { priceRepairsOwed } from "./repairsOwed";
 import { ADMIN_TABS, type AdminTab } from "./tabs";
 
 // What the steward owes, per queue and per Admin tab (docs/ADMIN.md, "Layout"). Every count is the number the
 // queue's own card already shows, read through the SAME TanStack queries the cards use (same keys, so the cache
 // answers and no request is added): the Insider amendments' owed list, the Held insider rows' owed count, the
-// loud Price feed repairs lists (from the status read; a predecessor row while no link stands), the Company list
+// loud Price feed repairs lists (from the status read; distinct names; a predecessor row while it is owed), the Company list
 // conflicts touching a live basket (the same read), the Splits card's review list and its unlisted
 // jumps, the Shared facts companies that await the steward, and the Onboarding names that failed. Data flags are
 // not here: that card is read-only and never an alarm (#7), and each flag is cleared in another queue. Derives
@@ -71,12 +73,13 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
 
   const repairs = status?.price_repairs;
   const nSuccessor = (repairs?.successor ?? []).length;
-  // S31 — a successor issuer owes its predecessor link only while none stands (the panel's predecessorOwed)
-  const nPredecessor = (repairs?.predecessor ?? []).filter((r) => !r.linked).length;
+  // S31 — a successor issuer owes its predecessor link only while it is owed (the panel's predecessorOwed)
+  const nPredecessor = (repairs?.predecessor ?? []).filter(predecessorIsOwed).length;
   const nRenamed = (repairs?.renamed ?? []).length;
   const nUnpriced = (repairs?.unpriceable ?? []).length;
-  // an older backend without the panel owes nothing there (the freshness card keeps those rows)
-  const nRepairs = status ? nSuccessor + nPredecessor + nRenamed + nUnpriced : null;
+  // an older backend without the panel owes nothing there (the freshness card keeps those rows); DISTINCT names,
+  // never the lists' sum (a name both renamed and owed a predecessor link is one name owed)
+  const nRepairs = status ? priceRepairsOwed(repairs) : null;
 
   // S28 — the company-list conflicts touching a live basket (the rest are quiet on the card, never owed)
   const nConflicts = status ? conflictsOwed(status.master_refresh) : null;

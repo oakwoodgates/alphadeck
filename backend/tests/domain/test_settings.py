@@ -1157,3 +1157,31 @@ def test_embedding_provider_and_voyage_key_defaults_and_compose_parity(monkeypat
             block,
             re.M,
         ), f"{service}: VOYAGE_API_KEY not forwarded at default ''"
+
+
+def test_the_predecessor_link_relevance_window_defaults_to_four_years_and_compose_passes_it_to_both(
+    monkeypatch,
+):
+    """S31 relevance rule 1: the window the nightly successor scan reads. The pass runs in the cron and in the
+    backend's Run now, so compose passes it to BOTH with a fallback EQUAL to the Settings default.
+    """
+    import re
+    from pathlib import Path
+
+    monkeypatch.delenv("ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS", raising=False)
+    assert Settings().predecessor_link_relevance_days == 1461
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    for service in ("backend", "cron"):
+        block = _compose_service_block(compose, service)
+        m = re.search(
+            r"^\s+ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS: "
+            r"\$\{ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS:-(\d+)\}",
+            block,
+            re.M,
+        )
+        assert (
+            m is not None
+        ), f"ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS is not passed to the {service}"
+        assert int(m.group(1)) == 1461

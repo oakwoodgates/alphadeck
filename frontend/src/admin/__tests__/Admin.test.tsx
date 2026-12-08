@@ -351,6 +351,8 @@ vi.mock("../../api/hooks", () => ({
   // S31 — the predecessor links on the same panel (their behavior is in PredecessorLinks.test.tsx)
   useLinkPredecessor: () => h.repair,
   useUndoPredecessorLink: () => h.repair,
+  useNoPredecessor: () => h.repair,
+  useRevokeNoPredecessor: () => h.repair,
   // 0056 — the known feed limitations on the same panel
   useMarkLimitedHistory: () => h.repair,
   useUndoLimitedHistory: () => h.repair,

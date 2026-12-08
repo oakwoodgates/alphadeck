@@ -35,7 +35,8 @@ import {
   useEvidenceAll,
   useShowAll,
 } from "./fold";
-import { PredecessorLinksInForce, PredecessorRows, predecessorOwed } from "./PredecessorLinks";
+import { PredecessorLinksInForce, PredecessorRows } from "./PredecessorLinks";
+import { priceRepairsOwed } from "./repairsOwed";
 import {
   adoptable,
   candidateFacts,
@@ -358,8 +359,8 @@ export function PriceFeedRepairs({ repairs }: { repairs: AdminPriceRepairsOut })
   const failed = [adopt, setSym, undo, ack, revoke, adoptCik, undoCik, markLimited, undoLimited].find(
     (m) => m.isError,
   );
-  // owed here: the loud lists, a predecessor row only while no link stands on it (the tab's count is the same sum)
-  const nOwed = successor.length + predecessorOwed(predecessor) + renamed.length + unpriceable.length;
+  // owed here: DISTINCT names across the loud lists, a predecessor row only while it is owed (the tab counts the same)
+  const nOwed = priceRepairsOwed(repairs);
 
   return (
     <EvidenceScope value={evidence.cmd}>

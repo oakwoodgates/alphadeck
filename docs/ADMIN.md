@@ -134,6 +134,16 @@ The stopped-feed inventory's decisions, read live from the repair log; shown onl
 - **Successor CIK** (loud): Adopt CIK re-points `security_master.cik` (409 if another row holds it); Link
   appends a predecessor link. Each takes the recommended CIK (else 409; Link takes a typed one when none is), with
   an exact undo ([DATA_SOURCES](DATA_SOURCES.md), "Successor CIK", "Predecessor CIK").
+- **Predecessor relevance.** A predecessor row is owed only with no link, no steward mark, and the pass's rules
+  leaving it loud, read from the member's own submissions: a newest succession report older than
+  `predecessor_link_relevance_days` before the pass's asof (default 1461; the boundary day stays loud) reads
+  "report older than 4 years"; a 10-K, 10-Q, 20-F or 40-F (older forms and amendments too) filed strictly before it
+  reads "history already on this company's own SEC number" (an S-4, 8-K, 6-K or Form 3, 4 or 5 never counts). A
+  recent list starting after the report stays loud. Quiet rows sit grayed in a fold, still linkable. A member whose
+  CIK filed a Form 15 or 25 on or after its report is **wrong direction**: loud, no Link, it needs moving to its
+  successor. **No link needed** (a required reason) grays any row, keyed by security, CIK and newest succession
+  accession, so a new report reopens it; **Revoke** appends the inverse. Only owed rows page. The owed count is
+  distinct names across the loud lists.
 
 ### Company list conflicts
 
@@ -273,6 +283,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `POST /admin/price-feed/{security_id}/acknowledge`, `POST /admin/price-feed/acks/{ack_id}/revoke` | Price feed repairs | keep unpriced; revoke |
 | `POST /admin/price-feed/{security_id}/limited-history`, `POST /admin/price-feed/limitations/{mark_id}/revoke` | Price feed repairs | mark a known limitation; undo |
 | `POST /admin/price-feed/{security_id}/adopt-cik`, `/link-predecessor`; `POST /admin/price-feed/cik-changes/{change_id}/undo`, `/predecessor-links/{link_id}/undo` | Price feed repairs | adopt a successor CIK, link a predecessor; undo |
+| `POST /admin/price-feed/{security_id}/no-predecessor`, `POST /admin/price-feed/predecessor-acks/{ack_id}/revoke` | Price feed repairs | No link needed (`predecessor_link_ack`, 0234); revoke |
 | `POST /admin/company-list/conflicts/acknowledge`, `/rename`; `/acks/{ack_id}/revoke`, `/renames/{change_id}/undo` | Company list conflicts | acknowledge, rename; undo |
 | `GET /admin/insider-amendments` | Insider amendments | the buckets |
 | `POST /admin/insider-amendments/{security_id}/{accession}/apply`, `/keep`, `/add`, `/link`, `/undo-pick` | Insider amendments | verdicts, link, undo the system's pick |
@@ -311,6 +322,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `onboard_stalled_after_h`, `onboard_daily_max_names`, `onboard_max_attempts` | `domain/settings.py` | no |
 | `insider_amendment_review_horizon_days` (pins the review line) | `domain/settings.py` | no |
 | `insider_hold_one_row_por_agrees` | `domain/settings.py` | yes, backend |
+| `predecessor_link_relevance_days` (`ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS`; 0 keeps every row loud) | `domain/settings.py` | yes, both services |
 | The job time-to-live settings (`daily_job_*_ttl_s`, `backup_job_*_ttl_s`) | `domain/settings.py` | no |
 
 The feed thresholds are in [FEED_MONITORS](FEED_MONITORS.md); why "no" means the code default holds is in

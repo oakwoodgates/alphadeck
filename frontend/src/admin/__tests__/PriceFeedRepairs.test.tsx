@@ -38,6 +38,8 @@ vi.mock("../../api/hooks", () => ({
   // S31 — the predecessor links render inside this panel (their behavior is in PredecessorLinks.test.tsx)
   useLinkPredecessor: () => h.linkPred,
   useUndoPredecessorLink: () => h.undoPred,
+  useNoPredecessor: () => h.other,
+  useRevokeNoPredecessor: () => h.other,
 }));
 
 const m = () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null });

@@ -2077,6 +2077,30 @@ export function useUndoPredecessorLink() {
   });
 }
 
+// S31 relevance — the steward's "No link needed" on a predecessor-link row (a flag, never a fix) and its Revoke.
+export type AdminPredecessorAckOut = components["schemas"]["AdminPredecessorAckOut"];
+
+export function useNoPredecessor() {
+  return useAdminRepair(async (vars: { securityId: string; reason: string }) => {
+    const { data, error } = await api.POST("/admin/price-feed/{security_id}/no-predecessor", {
+      params: { path: { security_id: vars.securityId } },
+      body: { reason: vars.reason },
+    });
+    if (error) throw error;
+    return data;
+  });
+}
+
+export function useRevokeNoPredecessor() {
+  return useAdminRepair(async (vars: { ackId: string }) => {
+    const { data, error } = await api.POST("/admin/price-feed/predecessor-acks/{ack_id}/revoke", {
+      params: { path: { ack_id: vars.ackId } },
+    });
+    if (error) throw error;
+    return data;
+  });
+}
+
 // --- Insider amendments (R8-A): the operator's ratification of the stored Form 4/As ---
 // Its own read (the amendment tables, live — not the run artifact) and its WRITES, each fired ONLY by an
 // explicit click with a visible inverse (Ratify / Keep / Link ⇄ Undo). retry:false — a decision is never

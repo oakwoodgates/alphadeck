@@ -176,8 +176,9 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         reply["price_repairs"] = None
     else:
         out = {"asof": repairs.get("asof")}
-        for key in ("renamed", "unpriceable", "successor", "predecessor", "limitations", "closed"):
+        for key in ("renamed", "unpriceable", "successor", "limitations", "closed"):
             out[key] = len(repairs.get(key) or [])
+        out.update(_predecessor_counts(repairs.get("predecessor")))
         # W4-2 — the never-priced names whose company filed a Form 15 (their rows carry the evidence)
         out["deregistered"] = sum(
             1
@@ -202,6 +203,36 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         reply[key] = payload.get(key)
     reply["sections"] = dict(SECTIONS)
     return fit(reply, BUDGET, [])
+
+
+def _predecessor_owed(row: dict[str, Any]) -> bool:
+    """A predecessor-link row the steward owes: the API's ``owed`` (an older backend without it: no link stands)."""
+    owed = row.get("owed")
+    return bool(owed) if owed is not None else row.get("linked") is None
+
+
+def _predecessor_counts(rows: Any) -> dict[str, int]:
+    """S31 relevance — the predecessor-link rows as separate counts, never one total: ``predecessor`` = OWED (loud:
+    no link, no "No link needed", not quieted by the relevance rules), of which ``predecessor_wrong_direction`` look
+    like the predecessor themselves; ``predecessor_quiet`` = quieted by the rules (an old report, or history already
+    on the company's own CIK); ``predecessor_acknowledged`` = the steward's "No link needed"; ``predecessor_linked_rows``
+    = rows whose link the steward confirmed since the pass. Each row counts once."""
+    listed = [r for r in rows or [] if isinstance(r, dict)]
+    owed = [r for r in listed if _predecessor_owed(r)]
+    rest = [r for r in listed if not _predecessor_owed(r)]
+    return {
+        "predecessor": len(owed),
+        "predecessor_wrong_direction": sum(1 for r in owed if r.get("wrong_direction")),
+        "predecessor_linked_rows": sum(1 for r in rest if r.get("linked") is not None),
+        "predecessor_acknowledged": sum(
+            1 for r in rest if r.get("linked") is None and r.get("acknowledgment") is not None
+        ),
+        "predecessor_quiet": sum(
+            1
+            for r in rest
+            if r.get("linked") is None and r.get("acknowledgment") is None and r.get("quiet_reason")
+        ),
+    }
 
 
 def _deregistered(row: Any) -> Any:
