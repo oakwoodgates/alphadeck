@@ -8,7 +8,7 @@ description: >-
 
 # Cash-and-burn research
 
-Agents research flagged cash and quarterly burn; the steward clicks in Admin, Facts & flags.
+Agents research flagged cash and quarterly burn; the steward clicks in Admin, Cash & burn.
 
 The value answers two questions about small companies only: is a low-cap company running out of cash, and does it
 hold more cash than its market cap. Mid and large caps are not worth a research pass. A flag beats a wrong value marked correct, and
