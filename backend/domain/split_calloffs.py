@@ -22,7 +22,7 @@ state no ratio, which is why the warning's default is ``any``. One positive case
 
 THE DEMOTE (``demote_rule``) is the same function with a fixed rule: the same stated ratio, filed on or before the
 first session (``after_days`` 0; the report's R2 + R6). AIRI's call-off passes it; ATCH's never can. Applied at
-decision time by ``refuse_called_off`` (the caller's switch, ``split_calloff_demote``, shipped off): a decision that
+decision time by ``refuse_called_off`` (the caller's switch, ``split_calloff_demote``, on since 2026-12-08): a decision that
 would be announced or confirmed goes to review, its note naming the filing (``demoting`` maps the decision onto the
 matcher as its listed row will be: ``pipeline.detect_splits.listed_calloffs``).
 """
@@ -154,7 +154,7 @@ def demoting(
     )
 
 
-def _called_off_said(s: SecEvidence) -> str:
+def called_off_said(s: SecEvidence) -> str:
     """The demoted decision's note: the filing, and its call-off passage (whitespace collapsed, cut to
     ``CALLED_OFF_PASSAGE_MAX`` characters)."""
     passage = " ".join((s.calloff.passage if s.calloff is not None else "").split())
@@ -180,5 +180,5 @@ def refuse_called_off(
         d,
         status=STATUS_NEEDS_REVIEW,
         confirmed_via=None,
-        note=f"{d.note} {_called_off_said(hits[0])}",
+        note=f"{d.note} {called_off_said(hits[0])}",
     )

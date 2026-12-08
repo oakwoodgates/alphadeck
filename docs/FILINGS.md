@@ -240,6 +240,8 @@ submission, by the deterministic extractor `ingest/edgar/split_filing.py`, keepi
   8-K goes through the restatement screen (`extract_split_screened`), which only removes readings. Each filing is
   read knowing the company's confirmed splits (`backfill_splits.known_for`): a ratio equal to one, stated as done,
   is that past split's.
+- **The newest filing wins** (`domain.splits.supersedes`): a later filing filed by the date an earlier one states,
+  with a new date or ratio for that split, supersedes it; the note names the superseded one.
 - **Uncertain dates read LEGAL.** A date wrongly read as the first session can confirm a split a session early;
   a legal date only waits for the tape or a steward. A "next business day" phrase after a date always makes it
   legal. A date after "held" or
@@ -251,19 +253,20 @@ submission, by the deterministic extractor `ingest/edgar/split_filing.py`, keepi
 - **The wide-form reader.** A Massive.com split with no agreeing filing in its window gets one more look at the
   company's periodic reports, ADR registrations, prospectuses and information statements around its first
   session (`WIDE_FORMS`; a periodic report's primary document only), never nightly.
-- **Distributions.** A forward split under x1.5 that only Massive.com lists, with no filing in its window
-  stating it or mentioning a split, is set aside as a distribution (`distribution_reason`; settings
-  `split_distribution_auto_set_aside`, `split_distribution_max_factor`). A wide form can still confirm it. So
-  is one Massive.com labels a stock dividend whose filing mentions a split without a ratio
-  (`split_distribution_label_overrides_abstain`); a filing that states it still sends it to review.
+- **Distributions.** A forward split under x1.5 that only Massive.com lists, with no filing stating it or
+  mentioning a split, is set aside as a distribution (`distribution_reason`; settings `split_distribution_*`), as
+  is one Massive.com labels a stock dividend whose filing states no ratio (one stating it keeps it for review). A
+  wide form can still confirm one.
 - **ADR terminations** (`domain.splits.adr_termination_reason`): a Massive.com-only row is set aside as an ADR
   termination, with its reason on Splits, only when every filing in its window and wide forms was read, none
   states or relates to it, a filing's dated sentence ends the ADR program within two sessions of it, the filings
   state the ADS ratio its factor converts (an exact ratio, or an "on a N-for-M basis" pair), the factor is one
   the tape can tell, and the tape does not step that session both as first served and as stored. AZN's
   2026-02-02 "1-for-2 reverse split" is the case. A ratio change is never set aside: it is the ADS's own split.
-- **Demote** (`split_calloff_demote`, off): a call-off stating the ratio, filed by the first session, sends a split
-  to review.
+- **Demote** (`split_calloff_demote`): a live system-listed split goes back to review (action `demote`, never
+  versioned by the system again) on a call-off stating its ratio by its first session, or when Massive.com omits it
+  from `VENDOR_WITHDRAWN_PULLS` complete pulls in a row (`split_vendor_pull`; a failed pull writes no mark). A
+  steward's split is marked on Splits instead.
 - **Who runs it.** `pipeline/detect_splits.py` runs in each company's nightly ingest, before its price leg; the
   stored tape confirms a split only beside one documentary source. Unplaced filings go on the run artifact with
   link, passage and ratio (`--record` keeps a long-window run's), as does one contradicting that night's plan

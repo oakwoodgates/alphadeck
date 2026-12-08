@@ -61,11 +61,11 @@ from domain.settings import get_settings
 from domain.splits import (
     LIVE_STATUSES,
     STATUS_NEEDS_REVIEW,
-    TAPE_K_MIN,
     TAPE_TOLERANCE,
     ListedSplit,
     listed_from_row,
     scale_after,
+    tape_can_tell,
 )
 from ingest import CacheMiss
 from ingest.massive_bars import (
@@ -308,7 +308,7 @@ def _shaped(ratio: float, splits: Sequence[ListedSplit]) -> ListedSplit | None:
         if s.status not in _SHAPED_STATUSES:
             continue
         lk = math.log(float(s.factor))
-        if abs(lk) < math.log(TAPE_K_MIN):
+        if not tape_can_tell(s.factor):
             continue
         dist = min(abs(math.log(ratio) - lk), abs(math.log(ratio) + lk))
         if dist <= TAPE_TOLERANCE and (best is None or dist < best[0]):

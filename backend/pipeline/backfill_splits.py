@@ -64,7 +64,6 @@ import argparse
 import hashlib
 import json
 import logging
-import math
 import sys
 from collections import defaultdict
 from collections.abc import Iterable
@@ -89,7 +88,6 @@ from domain.splits import (
     STATUS_NEEDS_REVIEW,
     STATUS_REJECTED,
     STATUSES,
-    TAPE_K_MIN,
     AdrTerminationEvidence,
     CallOff,
     PolygonEvidence,
@@ -102,6 +100,7 @@ from domain.splits import (
     ratio_label,
     related,
     same_ratio,
+    tape_can_tell,
 )
 from ingest import CacheMiss
 from ingest.edgar import ads_ratio, split_calloff, split_filing
@@ -986,7 +985,7 @@ def with_adr_termination(
     if d.status != STATUS_NEEDS_REVIEW or d.value_source != SOURCE_POLYGON or not m.cik:
         return d
     k = price_factor(poly.split_from, poly.split_to)
-    if k <= 0 or abs(math.log(float(k))) < math.log(TAPE_K_MIN):
+    if not tape_can_tell(k):
         return d
     readings = reader.adr_readings(m, refs)
     terms = [t for r in readings for t in r.terminations]

@@ -186,15 +186,19 @@ row to the state before. A decision counts from when it was made, on the public 
 ### Splits
 
 The split list, from Massive.com and SEC filings (`admin_splits.py`; [FILINGS](FILINGS.md), "Split filings").
-Massive.com's label is evidence only. Any split names filings calling it off (settings `split_calloff_*`);
-`split_calloff_demote` (off): one stating its ratio by its first session sends it to review. Turned off again, open
-system rows are re-decided: settle those first.
+Massive.com's label is evidence only. Any split names filings calling it off (settings `split_calloff_*`). The
+nightly's demote (`split_calloff_demote`; [FILINGS](FILINGS.md), "Split filings") sends a system-listed split back to
+review; a split the steward decided carries a loud `needs_attention` line instead when a call-off or a Massive.com
+withdrawal comes after the decision (`admin_splits.needs_attention_for`), counted as owed. Nothing is demoted.
 
 - **Needs review** (the only loud list): a split one source cannot settle, the SEC passage beside
   Massive.com's row: confirm a source's values, or reject. When neither is right (POM: 10 ADSs -> 3 shares),
   confirm (or, for a jump or filing below, add) cited values: ratio, first session, required https URL, optional
   note. Unless overridden, the server refuses a factor outside the tape tolerance of the session's first-served step
-  (never a Massive.com fill) or no bar, recording URL and override.
+  (never a Massive.com fill), a tape that stays put, no bar, or a factor the tape cannot tell from a day's move
+  (`domain.splits.tape_can_tell`: it needs a second written source), recording URL and override (`tape_why`).
+  A plain Confirm is refused (409, no override) when the first-served step is readable and contradicts the values
+  (`plain_confirm_why`); the panel shows the reason on the card and points to "Confirm with other values".
 - **Auto-confirmed, announced and set aside** (quiet; set-aside ones grayed). Revoke any confirmed split; Restore
   undoes a reject or revoke. An automatic set-aside (a distribution, [FILINGS](FILINGS.md)) restores to
   review; no run touches it after.

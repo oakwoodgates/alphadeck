@@ -1,0 +1,297 @@
+"""The split confirmation guards (2026-12-08), the pure rules: the near-1 test (``tape_can_tell``), the newest filing
+wins (``supersedes`` / ``current``, through ``decide``), the steward's tape checks (``admin_splits.tape_why`` /
+``plain_confirm_why``), the vendor-withdrawal run (``split_vendor_pull_repo.withdrawn_on``), the audit's step read
+(``self_audit.stepped``) and the steward's needs-attention marker (``admin_splits.needs_attention_for``).
+
+Every input here is a DIRECT-INPUT CONTRACT shaped like a real case the operator's study found (no recorded filing is
+cut for these): AIRI's call-off and its x0.94 tape (AIRI's own call-off sentence, ``tests/domain/test_split_calloffs``),
+a stock dividend Massive.com lists as a 1 -> 1.05 "split", DFNS's later 8-K raising the ratio to 1-for-125 before the
+session, and NA's 6-K/A moving the first session. Accessions and closes other than AIRI's are SYNTHETIC.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from fractions import Fraction
+from uuid import uuid4
+
+from app.routers.admin_splits import (
+    DECIDED_DEMOTED,
+    _decided_by,
+    needs_attention_for,
+    plain_confirm_why,
+    tape_why,
+)
+from domain.splits import (
+    STATUS_CONFIRMED,
+    STATUS_NEEDS_REVIEW,
+    TAPE_CANNOT_PROVE,
+    ListedSplit,
+    PolygonEvidence,
+    SecEvidence,
+    TapeEvidence,
+    current,
+    decide,
+    supersedes,
+    tape_can_tell,
+)
+from pipeline.detect_splits import VENDOR_WITHDRAWN_PULLS
+from pipeline.self_audit import STEP_CANNOT_CHECK, STEP_MATCHED, STEP_NONE, stepped
+from repositories import split_repo
+from repositories.split_repo import SplitVersion
+from repositories.split_vendor_pull_repo import withdrawn_on
+from tests.domain.test_split_calloffs import FORMS, airi_8k
+
+URL = "https://www.sec.gov/Archives/edgar/data/x/y/z-index.htm"
+AIRI_SESSION = date(2026, 11, 20)
+
+
+def _tape(session: date, prior_close: float, close: float, *, served_before: bool = True):
+    return TapeEvidence(
+        session=session,
+        prior=date.fromordinal(session.toordinal() - 1),
+        prior_close=prior_close,
+        close=close,
+        prior_volume=1_000_000.0,
+        volume=400_000.0,
+        prior_served_before=served_before,
+    )
+
+
+# AIRI's first-served tape on its listed first session: x0.94 where a 1-for-5 needs x5 (the study's reading)
+AIRI_TAPE = _tape(AIRI_SESSION, 1.00, 0.94)
+
+
+def _sec(acc: str, form: str, filed: date, rf: int, rt: int, eff: date, kind: str = "trading"):
+    return SecEvidence(
+        accession=acc,
+        form=form,
+        filed=filed,
+        url=URL,
+        ratio_from=Decimal(rf),
+        ratio_to=Decimal(rt),
+        effective_date=eff,
+        date_kind=kind,
+        passage="synthetic",
+        about_a_split=True,
+    )
+
+
+# --- fix 1: the near-1 guard ---------------------------------------------------------------------------------
+
+
+def test_the_near_1_test_is_one_definition_either_way_round():
+    assert not tape_can_tell(Fraction(100, 105))  # a 1 -> 1.05 stock dividend
+    assert not tape_can_tell(Fraction(3, 2))
+    assert tape_can_tell(2) and tape_can_tell(
+        Fraction(1, 2)
+    )  # a 1-for-2 reverse, a 2-for-1 forward
+    assert tape_can_tell(Fraction(9, 5)) and not tape_can_tell(Fraction(179, 100))
+
+
+def test_a_stock_dividend_massive_lists_as_a_split_is_never_supported_by_the_tape():
+    """1 -> 1.05 over a quiet session (x1.00): the step sits well inside the tolerance of x0.952, which is exactly
+    why it proves nothing. Refused in plain words, whatever the step."""
+    session = date(2026, 6, 1)
+    for close in (1.00, 0.952, 1.10):
+        why = tape_why(_tape(session, 1.0, close), session, Decimal(1), Decimal("1.05"))
+        assert why is not None and TAPE_CANNOT_PROVE in why and "second written source" in why
+    assert TAPE_CANNOT_PROVE in tape_why(None, session, Decimal(1), Decimal("1.05"))
+
+
+def test_a_real_1_for_2_landing_near_x1_3_is_not_refused():
+    """The machine's no-step rule (|ln step| <= ln 2 - 0.5: x0.82 .. x1.21) leaves x1.3 a step."""
+    session = date(2026, 6, 1)
+    assert tape_why(_tape(session, 1.0, 1.3), session, Decimal(2), Decimal(1)) is None
+    flat = tape_why(_tape(session, 1.0, 1.0), session, Decimal(2), Decimal(1))
+    assert flat is not None and "not within" in flat
+
+
+def test_airis_tape_does_not_support_its_1_for_5():
+    why = tape_why(AIRI_TAPE, AIRI_SESSION, Decimal(5), Decimal(1))
+    assert why is not None and "x0.94" in why
+
+
+# --- fix 5: the plain Confirm's tape check ---------------------------------------------------------------------
+
+
+def test_a_plain_confirm_is_refused_where_a_readable_step_contradicts_the_ratio():
+    why = plain_confirm_why(AIRI_TAPE, AIRI_SESSION, Decimal(5), Decimal(1))
+    assert why is not None and '"Confirm with other values"' in why and "x0.94" in why
+
+
+def test_a_plain_confirm_works_as_before_where_no_step_is_readable_or_the_factor_is_near_1():
+    # no bar
+    assert plain_confirm_why(None, AIRI_SESSION, Decimal(5), Decimal(1)) is None
+    # a history loaded after the split: the prior bar was first served after the session
+    loaded = replace(AIRI_TAPE, prior_served_before=False)
+    assert plain_confirm_why(loaded, AIRI_SESSION, Decimal(5), Decimal(1)) is None
+    # a stock dividend: the tape neither proves nor contradicts it
+    session = date(2026, 6, 1)
+    assert plain_confirm_why(_tape(session, 1.0, 0.7), session, Decimal(1), Decimal("1.05")) is None
+    # a step that agrees
+    assert (
+        plain_confirm_why(_tape(AIRI_SESSION, 1.0, 5.2), AIRI_SESSION, Decimal(5), Decimal(1))
+        is None
+    )
+
+
+# --- fix 2: the newest filing wins -------------------------------------------------------------------------------
+
+DFNS_SESSION = date(2026, 3, 16)
+DFNS_FIRST = _sec("0000000001-26-000001", "8-K", date(2026, 3, 2), 50, 1, DFNS_SESSION)
+DFNS_LATER = _sec("0000000001-26-000002", "8-K", date(2026, 3, 11), 125, 1, DFNS_SESSION)
+
+
+def _row(rf: int, rt: int, d: date, rid: str = "E-1") -> PolygonEvidence:
+    return PolygonEvidence(rid, "X", d, Decimal(rf), Decimal(rt), "reverse_split")
+
+
+def test_dfns_a_later_8k_raising_the_ratio_before_the_session_supersedes_the_first():
+    assert supersedes(DFNS_LATER, DFNS_FIRST) and not supersedes(DFNS_FIRST, DFNS_LATER)
+    assert current([DFNS_FIRST, DFNS_LATER]) == [DFNS_LATER]
+    # Massive.com still lists the superseded 1-for-50: no longer confirmed by the old words
+    d = decide(_row(50, 1, DFNS_SESSION), [DFNS_FIRST, DFNS_LATER], asof=date(2026, 3, 20))
+    assert d.status == STATUS_NEEDS_REVIEW and d.sec == DFNS_LATER
+    assert f"Superseded by a later filing, not read: SEC 8-K {DFNS_FIRST.accession}" in d.note
+    # Massive.com lists the 1-for-125: the newest filing confirms it
+    d = decide(_row(125, 1, DFNS_SESSION), [DFNS_FIRST, DFNS_LATER], asof=date(2026, 3, 20))
+    assert (d.status, d.sec, d.ratio_from) == (STATUS_CONFIRMED, DFNS_LATER, Decimal(125))
+
+
+NA_FIRST = _sec("0000000002-26-000001", "6-K", date(2026, 4, 1), 10, 1, date(2026, 4, 13))
+NA_AMENDED = _sec("0000000002-26-000002", "6-K/A", date(2026, 4, 8), 10, 1, date(2026, 4, 20))
+
+
+def test_na_an_amendment_moving_the_date_supersedes_the_original():
+    assert current([NA_FIRST, NA_AMENDED]) == [NA_AMENDED]
+    # Massive.com on the old date: no agreement with the amendment's date
+    old = decide(_row(10, 1, date(2026, 4, 13)), [NA_FIRST, NA_AMENDED], asof=date(2026, 4, 30))
+    assert old.status == STATUS_NEEDS_REVIEW
+    new = decide(_row(10, 1, date(2026, 4, 20)), [NA_FIRST, NA_AMENDED], asof=date(2026, 4, 30))
+    assert (new.status, new.sec) == (STATUS_CONFIRMED, NA_AMENDED)
+
+
+def test_a_restatement_of_the_same_values_or_after_the_split_supersedes_nothing():
+    same = replace(NA_FIRST, accession="0000000002-26-000003", filed=date(2026, 4, 6))
+    assert current([NA_FIRST, same]) == [NA_FIRST, same]
+    # a later 8-K announcing ANOTHER 1-for-10, filed after the first one traded: a serial split, both stand
+    later = _sec("0000000002-26-000009", "8-K", date(2026, 7, 1), 10, 1, date(2026, 7, 14))
+    assert current([NA_FIRST, later]) == [NA_FIRST, later]
+    # a filing with no ratio supersedes nothing and is never superseded
+    bare = replace(DFNS_LATER, ratio_from=None, ratio_to=None)
+    assert current([DFNS_FIRST, bare]) == [DFNS_FIRST, bare]
+
+
+# --- fix 3: the vendor-withdrawal run ------------------------------------------------------------------------------
+
+
+def _d(day: int) -> date:
+    return date(2026, 11, day)
+
+
+def test_withdrawn_takes_n_complete_pulls_in_a_row():
+    n = VENDOR_WITHDRAWN_PULLS
+    assert n == 3
+    absent3 = [(_d(24), False), (_d(23), False), (_d(21), False), (_d(20), True)]
+    assert withdrawn_on(absent3, n) == _d(24)
+    # a pull that lists it again ends the run
+    assert (
+        withdrawn_on([(_d(24), False), (_d(23), True), (_d(21), False), (_d(20), False)], n) is None
+    )
+    # a longer run reached n on its third absence
+    assert withdrawn_on([(_d(25), False), *absent3], n) == _d(24)
+
+
+def test_a_single_failed_or_partial_pull_never_counts():
+    """A failed or partial pull writes no mark at all (``SplitDetector.start``): one absence is just one mark."""
+    assert withdrawn_on([(_d(24), False), (_d(21), True)], VENDOR_WITHDRAWN_PULLS) is None
+    assert withdrawn_on([], VENDOR_WITHDRAWN_PULLS) is None
+
+
+# --- fix 4: the audit's step read ------------------------------------------------------------------------------------
+
+
+def _listed(rf: int, rt: int, d: date) -> ListedSplit:
+    return ListedSplit(d, d, Decimal(rf), Decimal(rt), STATUS_CONFIRMED)
+
+
+def test_the_audit_names_airi_whose_price_never_stepped():
+    assert stepped(AIRI_TAPE, _listed(5, 1, AIRI_SESSION)) == STEP_NONE
+    assert stepped(_tape(AIRI_SESSION, 2.0, 10.0), _listed(5, 1, AIRI_SESSION)) == STEP_MATCHED
+
+
+def test_the_audit_cannot_check_a_history_loaded_after_the_split():
+    loaded = replace(AIRI_TAPE, prior_served_before=False)
+    assert stepped(loaded, _listed(5, 1, AIRI_SESSION)) == STEP_CANNOT_CHECK
+    assert stepped(None, _listed(5, 1, AIRI_SESSION)) == STEP_CANNOT_CHECK
+    # a stock dividend the tape cannot tell
+    assert stepped(_tape(_d(2), 1.0, 1.0), _listed(100, 105, _d(2))) == STEP_CANNOT_CHECK
+
+
+# --- fix 3: the steward's needs-attention marker --------------------------------------------------------------------
+
+
+def _version(*, author: str, decided: datetime, status: str = STATUS_CONFIRMED) -> SplitVersion:
+    return SplitVersion(
+        id=uuid4(),
+        tenant_id=uuid4(),
+        security_id=uuid4(),
+        key_date=AIRI_SESSION,
+        effective_date=AIRI_SESSION,
+        ratio_from=Decimal(5),
+        ratio_to=Decimal(1),
+        price_factor=Decimal(5),
+        status=status,
+        value_source="sec",
+        action="confirm",
+        author=author,
+        sec_filed=date(2026, 11, 10),
+        valid_from=date(2026, 11, 10),
+        polygon_id="E-AIRI-2026-11-20",
+        recorded_at=decided,
+    )
+
+
+def test_a_steward_confirmed_split_is_marked_for_a_call_off_filed_after_the_decision():
+    before = _version(
+        author=split_repo.AUTHOR_OPERATOR, decided=datetime(2026, 11, 18, 15, tzinfo=timezone.utc)
+    )
+    (said,) = needs_attention_for(before, [airi_8k()], [], demote_forms=FORMS)
+    assert said.startswith("Needs your attention: after you decided it (2026-11-18)")
+    assert airi_8k().accession in said
+    # decided after the call-off was filed: the steward saw it, nothing is raised again (no flapping)
+    after = _version(
+        author=split_repo.AUTHOR_OPERATOR, decided=datetime(2026, 11, 20, 15, tzinfo=timezone.utc)
+    )
+    assert needs_attention_for(after, [airi_8k()], [], demote_forms=FORMS) is None
+    # with the demote off, a call-off raises no mark (the quiet "called off" line stays)
+    assert needs_attention_for(before, [airi_8k()], [], demote_forms=None) is None
+    # a system row is demoted instead, never marked
+    system = _version(
+        author=split_repo.AUTHOR_DETECT, decided=datetime(2026, 11, 18, 15, tzinfo=timezone.utc)
+    )
+    assert needs_attention_for(system, [airi_8k()], [], demote_forms=FORMS) is None
+
+
+def test_a_steward_confirmed_split_is_marked_when_massive_withdraws_it_after_the_decision():
+    v = _version(
+        author=split_repo.AUTHOR_OPERATOR, decided=datetime(2026, 11, 20, 15, tzinfo=timezone.utc)
+    )
+    marks = [(_d(25), False), (_d(24), False), (_d(23), False), (_d(20), True)]
+    (said,) = needs_attention_for(v, [], marks, demote_forms=FORMS)
+    assert "Massive.com stopped listing it" in said and "by 2026-11-25" in said
+    # the run completed before the steward decided: no mark
+    early = [(_d(19), False), (_d(18), False), (_d(17), False)]
+    assert needs_attention_for(v, [], early, demote_forms=FORMS) is None
+
+
+def test_a_demoted_split_says_who_sent_it_back():
+    v = _version(
+        author=split_repo.AUTHOR_DETECT,
+        decided=datetime(2026, 11, 21, 3, tzinfo=timezone.utc),
+        status=STATUS_NEEDS_REVIEW,
+    ).model_copy(update={"action": split_repo.ACTION_DEMOTE})
+    assert _decided_by(v) == DECIDED_DEMOTED

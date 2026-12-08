@@ -67,6 +67,7 @@ from domain.splits import (
     STATUS_NEEDS_REVIEW,
     STATUS_REJECTED,
     STATUS_REVOKED,
+    TAPE_CANNOT_PROVE,
     VIA_OPERATOR,
     SplitDecision,
     ratio_label,
@@ -89,6 +90,10 @@ ACTION_REVOKE = "revoke"
 ACTION_RESTORE = "restore"
 # F2-1 (migration 0219): the steward's add of a split no source lists — the first version of a new logical split
 ACTION_ADD = "add"
+# 0236: the nightly's demote of a live split the system listed (a call-off by its first session, or Massive.com no
+# longer listing it): its content as it stood, at ``needs_review``. The steward's to decide: no system run versions a
+# demoted split again (``pipeline.detect_splits.plan_against``)
+ACTION_DEMOTE = "demote"
 
 # the CONTENT of a version — everything a re-run compares to decide "unchanged" (identity, authorship and the
 # version stamp excluded)
@@ -445,6 +450,18 @@ def _carry(v: SplitVersion, **changes: Any) -> dict[str, Any]:
     return vals
 
 
+def demoted_values(v: SplitVersion, why: str) -> dict[str, Any]:
+    """The version a demote appends over ``v``: its content and evidence as they stand, at ``needs_review``, no longer
+    confirmed by anyone, the note ending with ``why``. Nothing else moves (the values, both sources' evidence).
+    """
+    return _carry(
+        v,
+        status=STATUS_NEEDS_REVIEW,
+        confirmed_via=None,
+        note=f"{v.note} {why}".strip() if v.note else why,
+    )
+
+
 def confirm_values(v: SplitVersion, source: str) -> tuple[Decimal, Decimal, date] | None:
     """``(ratio_from, ratio_to, first_session)`` the operator would confirm from ``source``, or ``None`` when
     that source does not state both a ratio and a date."""
@@ -509,9 +526,11 @@ def confirm(
     tenant_id: UUID,
     today: date,
     author: str = AUTHOR_OPERATOR,
+    tape_why: str | None = None,
 ) -> SplitVersion:
     """CONFIRM a needs-review split with ``source``'s values (the module docstring). ``today`` is the market
-    day the "still ahead" test reads."""
+    day the "still ahead" test reads. ``tape_why`` (the caller's read: the stored tape's first-served step
+    contradicts the values) refuses it, with no override: a plain confirm cites nothing."""
     v = _current(conn, version_id, tenant_id=tenant_id)
     if v.status != STATUS_NEEDS_REVIEW:
         raise SplitConflict(
@@ -525,6 +544,8 @@ def confirm(
         )
     ratio_from, ratio_to, first_session = vals
     _refuse_a_redate_onto_a_live_split(conn, v, first_session, tenant_id=tenant_id)
+    if tape_why is not None:
+        raise SplitConflict(tape_why)
     status = STATUS_ANNOUNCED if first_session > today else STATUS_CONFIRMED
     return append_version(
         conn,
@@ -563,6 +584,19 @@ def _refuse_a_redate_onto_a_live_split(
             )
 
 
+def _tape_refusal(tape_why: str, verb: str) -> str:
+    """The 409 sentence for a cited-values confirm or add the stored tape does not support. A factor near 1
+    (``TAPE_CANNOT_PROVE``) already says what it needs: a second written source."""
+    if TAPE_CANNOT_PROVE in tape_why:
+        return (
+            f"{tape_why}; {verb} with the tape override only when a second written source states it"
+        )
+    return (
+        f"{tape_why} — check the values against the cited document; {verb} with the tape override if the "
+        "document is right"
+    )
+
+
 def confirm_steward(
     conn: psycopg.Connection,
     version_id: UUID,
@@ -597,10 +631,7 @@ def confirm_steward(
         raise ValueError(f"{ratio_from} -> {ratio_to} is not a split ratio")
     _refuse_a_redate_onto_a_live_split(conn, v, first_session, tenant_id=tenant_id)
     if tape_why is not None and not override_tape:
-        raise SplitConflict(
-            f"{tape_why} — check the values against the cited document; confirm with the tape override if "
-            "the document is right"
-        )
+        raise SplitConflict(_tape_refusal(tape_why, "confirm"))
     status = STATUS_ANNOUNCED if first_session > today else STATUS_CONFIRMED
     return append_version(
         conn,
@@ -768,10 +799,7 @@ def add_steward(
         near_days=near_days,
     )
     if tape_why is not None and not override_tape:
-        raise SplitConflict(
-            f"{tape_why} — check the values against the cited document; add it with the tape override if the "
-            "document is right"
-        )
+        raise SplitConflict(_tape_refusal(tape_why, "add it"))
     f = source_filing or {}
     stated = _stated(source_filing)
     valid_from = first_session

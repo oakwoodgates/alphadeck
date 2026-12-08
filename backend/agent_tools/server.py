@@ -88,7 +88,7 @@ from .views.ticker import view_ticker
 from .window import NightlyState
 
 NAME = "alphadeck"
-VERSION = "2.22.0"
+VERSION = "2.25.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -1431,7 +1431,9 @@ def build_server(
         "same_ratio_listed when the list holds another split of its exact ratio within 180 days (nearest first, "
         "days_from signed), and a row of any status carries called_off, the filings that call its split off (the "
         "default reply lists these rows, cut last, and counts.called_off counts them): display only, which stands "
-        "is the steward's. polygon.ticker is the vendor's symbol "
+        "is the steward's. A confirmed or announced row the steward decided carries needs_attention when newer "
+        "evidence goes against it (a call-off, or Massive.com no longer listing it): plain sentences, nothing "
+        "demoted. polygon.ticker is the vendor's symbol "
         "at the split; ticker is the master's current one (they differ after a rename). Reads only: a split's "
         "values, an added split and a dismissal change only on the panel. Steward scope.",
         scope=STEWARD,

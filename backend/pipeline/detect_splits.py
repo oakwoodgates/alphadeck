@@ -101,6 +101,8 @@ from domain.settings import get_settings
 from domain.split_calloffs import (
     CalloffRule,
     called_off,
+    called_off_said,
+    demote_rule,
     demoting,
     refuse_called_off,
     states_ratio,
@@ -120,12 +122,15 @@ from domain.splits import (
     SplitDecision,
     TapeEvidence,
     cluster_sec,
+    current,
     decide,
     decide_sec_only,
     ratio_label,
     related,
     restated,
     same_ratio,
+    superseded_said,
+    supersedes,
     with_tape,
 )
 from ingest import CacheMiss
@@ -147,8 +152,9 @@ from pipeline.backfill_splits import (
     match_stored,
     union_members,
 )
-from repositories import split_repo
+from repositories import split_repo, split_vendor_pull_repo
 from repositories.split_repo import (
+    ACTION_DEMOTE,
     ACTION_DETECT,
     AUTHOR_BACKFILL,
     AUTHOR_DETECT,
@@ -178,6 +184,15 @@ UNCHANGED = "unchanged"
 KEPT = "kept"
 # F10: why a live split the system listed gets a needs-review version (``plan_against``, the demote switch on)
 CALLED_OFF = "called off"
+# why one gets it when Massive.com stops listing it (``plan_against``'s ``withdrawn``)
+VENDOR_WITHDRAWN = "withdrawn by Massive.com"
+# a demoted split stands until the steward decides: no system run versions it again
+DEMOTED_STANDS = "demoted: the steward's to decide"
+# How many complete Massive.com pulls in a row must leave out a listed split's row before it counts as withdrawn
+# (``split_vendor_pull_repo.withdrawn_on``). Three: one pull can drop a row for a night (a page boundary, a vendor
+# re-index), and a failed or partial pull is never recorded at all, so three complete nights is a pattern, not a
+# glitch; yet a split withdrawn before it trades (AIRI) leaves the list within three sessions, inside the 30-day pull.
+VENDOR_WITHDRAWN_PULLS = 3
 # why a later decision tonight about a split an earlier one claimed is KEPT: the same values (no news, never on the
 # artifact's ``kept``), or other values (another filing's: on ``kept``, and on a new split's note)
 ALREADY_PLANNED = "already planned tonight"
@@ -469,9 +484,16 @@ def detect_security(
     out.filings_read = sum(1 for a in seen if reader.evidence[a] is not None)
     out.filings_unread = sum(1 for a in seen if reader.evidence[a] is None)
     out.read = _read_once(reader)
-    fresh = [s for s in read if s.accession not in absorbed]
+    # the newest filing wins (``domain.splits.current``): a filing a later one supersedes is no candidate, and the
+    # candidate that superseded it names it on its note
+    live = current(read)
+    gone = [s for s in read if s not in live]
+    fresh = [s for s in live if s.accession not in absorbed]
     for g in cluster_sec(fresh, restate_days=restate_days):
         d = decide_sec_only(g, asof=asof, restate_days=restate_days, next_session=next_session)
+        said = superseded_said([*g, *(s for s in gone if any(supersedes(t, s) for t in g))])
+        if said:
+            d = replace(d, note=d.note + said)
         # F8-2: the tape never picks between the company's own dates (``restated``: never true at 0)
         if d.effective_date <= asof and not restated(g, restate_days=restate_days):
             d = with_tape(
@@ -523,10 +545,16 @@ class Planned:
     stored: SplitVersion | None
     action: str
     reason: str = ""
+    # a demote appends the stored split's own content at needs_review (``split_repo.demoted_values``), as ``demote``
+    demoted: dict[str, Any] | None = None
 
     @property
     def values(self) -> dict[str, Any]:
-        return decision_values(self.decision)
+        return self.demoted if self.demoted is not None else decision_values(self.decision)
+
+    @property
+    def version_action(self) -> str:
+        return ACTION_DEMOTE if self.demoted is not None else ACTION_DETECT
 
 
 def _sources(d: SplitDecision) -> str:
@@ -627,8 +655,18 @@ def plan_against(
     distribution_max_factor: Decimal | None,
     label_overrides_abstain: bool,
     demote_forms: tuple[str, ...] | None = None,
+    withdrawn: Mapping[date, date] | None = None,
 ) -> list[Planned]:
     """Each decision against the stored list (the module docstring's rule). Pure: no I/O.
+
+    THE DEMOTE (``demote_forms`` on, and ``withdrawn``): a live split the SYSTEM listed (confirmed or announced, by
+    the backfill or the nightly) gets ONE version, its own content at ``needs_review`` (``split_repo.demoted_values``,
+    action ``demote``), when a filing read tonight calls it off by the demote's rule (``CALLED_OFF``: whether or not
+    a decision tonight is about it, and whatever source is missing tonight), or when Massive.com has left its row out
+    of ``VENDOR_WITHDRAWN_PULLS`` complete pulls in a row (``withdrawn``: key date -> the pull date the run reached
+    that; ``VENDOR_WITHDRAWN``). A demoted split is the steward's: no system run versions it again
+    (``DEMOTED_STANDS``), so neither a filing nor the vendor flapping back re-confirms it. The steward's own rows are
+    never demoted (the Admin list marks them instead).
 
     One refinement of the rule: a filing that arrives AFTER its split's Massive.com row left tonight's pull (a late
     8-K, filed weeks after the split — FDCT's came 47 days later, outside S1's window) is decided against the
@@ -693,15 +731,20 @@ def plan_against(
         demoted = demote_forms is not None and _demoted_live(d, v, detection.read, demote_forms)
         if v.author == AUTHOR_OPERATOR:
             why = "the operator's decision stands"
-        elif not (still_open or demoted):
+        elif v.action == ACTION_DEMOTE:
+            why = DEMOTED_STANDS
+        elif demoted:
+            # a demote lowers the status only: a source missing tonight cannot downgrade it wrongly
+            hits = demoting(d, detection.read, demote_forms)  # type: ignore[arg-type]
+            out.append(_demote(detection.member, v, called_off_said(hits[0])))
+            continue
+        elif not still_open:
             why = f"{v.status}: settled, the operator's to change"
         elif (v.polygon_id and d.polygon is None) or (v.sec_accession and d.sec is None):
             why = "a source the listed split carries is missing tonight"
         if why is None:
             if _material(d, v):
-                out.append(
-                    Planned(detection.member, d, v, APPEND, CALLED_OFF if demoted else "updated")
-                )
+                out.append(Planned(detection.member, d, v, APPEND, "updated"))
             else:
                 # only the note's wording differs (another path phrased the same evidence): not a version
                 out.append(Planned(detection.member, d, v, UNCHANGED, "same evidence"))
@@ -710,7 +753,86 @@ def plan_against(
             out.append(Planned(detection.member, d, v, UNCHANGED, why))
         else:
             out.append(Planned(detection.member, d, v, KEPT, why))
+    _demote_the_rest(out, detection, vs, demote_forms=demote_forms, withdrawn=withdrawn or {})
     return out
+
+
+def _demotable(v: SplitVersion) -> bool:
+    """A live split the system listed and never demoted: the only kind a demote touches."""
+    return (
+        v.author in (AUTHOR_BACKFILL, AUTHOR_DETECT)
+        and v.status in LIVE_STATUSES
+        and v.action != ACTION_DEMOTE
+    )
+
+
+def _calloff_why(
+    v: SplitVersion, read: Sequence[SecEvidence], forms: tuple[str, ...] | None
+) -> str | None:
+    """The demote's note for listed split ``v`` when a filing in ``read`` calls it off by the demote's rule
+    (``listed_calloffs`` under ``domain.split_calloffs.demote_rule``), else ``None``."""
+    if forms is None:
+        return None
+    hits = listed_calloffs(v, read, rule=demote_rule(forms))
+    return called_off_said(hits[0]) if hits else None
+
+
+def withdrawn_said(v: SplitVersion, on: date) -> str:
+    """A vendor withdrawal's note (``VENDOR_WITHDRAWN``)."""
+    row = f" ({v.polygon_id})" if v.polygon_id else ""
+    return (
+        f"Withdrawn by Massive.com: its row{row} was left out of {VENDOR_WITHDRAWN_PULLS} complete pulls in a row "
+        f"that covered {v.effective_date.isoformat()} (by {on.isoformat()}); back to review, not applied until the "
+        "steward decides."
+    )
+
+
+def _demote(m: Member, v: SplitVersion, why: str | None, *, reason: str = CALLED_OFF) -> Planned:
+    """The demote of stored split ``v``: its own content at ``needs_review``, the note ending with ``why``."""
+    values = split_repo.demoted_values(v, why or reason)
+    d = SplitDecision(
+        key_date=v.key_date,
+        effective_date=v.effective_date,
+        ratio_from=v.ratio_from,
+        ratio_to=v.ratio_to,
+        status=STATUS_NEEDS_REVIEW,
+        confirmed_via=None,
+        value_source=v.value_source,
+        valid_from=v.valid_from,
+        polygon=_stored_polygon(v),
+        sec=None,
+        note=values["note"],
+    )
+    return Planned(m, d, v, APPEND, reason, demoted=values)
+
+
+def _demote_the_rest(
+    out: list[Planned],
+    detection: SecurityDetection,
+    stored: Sequence[SplitVersion],
+    *,
+    demote_forms: tuple[str, ...] | None,
+    withdrawn: Mapping[date, date],
+) -> None:
+    """THE DEMOTE over the stored list (``plan_against``'s docstring), for each demotable split the loop did not
+    already demote: a call-off read tonight (even when no decision tonight is about the split: its Massive.com row
+    left the pull, its filings the lookback), else a vendor withdrawal. A plan already appending over the split
+    tonight gives way (KEPT): one version a night, and the demote wins."""
+    done = {p.stored.key_date for p in out if p.stored is not None and p.demoted is not None}
+    for v in stored:
+        if v.id == UUID(int=0) or v.key_date in done or not _demotable(v):
+            continue
+        why = _calloff_why(v, detection.read, demote_forms)
+        reason = CALLED_OFF
+        if why is None and v.polygon_id and v.key_date in withdrawn:
+            why, reason = withdrawn_said(v, withdrawn[v.key_date]), VENDOR_WITHDRAWN
+        if why is None:
+            continue
+        for i, p in enumerate(out):
+            if p.stored is not None and p.stored.key_date == v.key_date and p.action == APPEND:
+                out[i] = replace(p, action=KEPT, reason=f"demoted tonight ({reason})")
+        out.append(_demote(detection.member, v, why, reason=reason))
+        done.add(v.key_date)
 
 
 def _another_says(d: SplitDecision, planned: SplitDecision) -> str:
@@ -767,7 +889,7 @@ class Detected:
     status: str
     confirmed_via: str | None
     sources: str
-    verb: str  # "new" | "updated" | CALLED_OFF
+    verb: str  # "new" | "updated" | CALLED_OFF | VENDOR_WITHDRAWN
     note: str
 
     def to_json(self) -> dict:
@@ -791,7 +913,7 @@ class Detected:
             STATUS_NEEDS_REVIEW: "needs review",
             STATUS_REJECTED: "set aside as a distribution",  # D2: the only status a system writes as rejected
         }.get(self.status, self.status)
-        again = f"; {self.verb}" if self.verb in ("updated", CALLED_OFF) else ""
+        again = f"; {self.verb}" if self.verb in ("updated", CALLED_OFF, VENDOR_WITHDRAWN) else ""
         return f"{who} {self.label} {what} ({self.sources}{again})"
 
 
@@ -1133,8 +1255,12 @@ class SplitDetector:
         polygon_status: str,
         sec_days: int = SEC_LOOKBACK_DAYS,
         apply: bool = True,
+        pull_since: date | None = None,
     ) -> None:
         self.asof = asof
+        # the first execution date tonight's Massive.com pull covered, set only when the pull finished WHOLE
+        # (``start``: on, no unreadable row skipped); ``None`` = no pull tonight counts toward a withdrawal
+        self.pull_since = pull_since
         self.sec_since = asof - timedelta(days=sec_days)
         self.polygon_rows = polygon_rows or []
         self.apply = apply
@@ -1194,8 +1320,14 @@ class SplitDetector:
                 status = f"failed: {e}"[:200]
             except Exception as e:  # noqa: BLE001 — a source fault never costs the pass
                 status = f"failed: {type(e).__name__}: {e}"[:200]
+        whole = status == "on" and rows is not None
         det = cls(
-            asof=asof, polygon_rows=rows, polygon_status=status, sec_days=sec_days, apply=apply
+            asof=asof,
+            polygon_rows=rows,
+            polygon_status=status,
+            sec_days=sec_days,
+            apply=apply,
+            pull_since=asof - timedelta(days=polygon_days) if whole else None,
         )
         det.result.polygon_live_pages = live_pages
         det.result.polygon_unlabeled = unlabeled
@@ -1204,6 +1336,70 @@ class SplitDetector:
 
     def _rows_for(self, m: Member) -> list[PolygonEvidence]:
         return match_polygon(self.polygon_rows, [m]).get(m, [])
+
+    def _withdrawn(
+        self, conn: psycopg.Connection, m: Member, stored: Sequence[SplitVersion]
+    ) -> dict[date, date]:
+        """The company's listed splits Massive.com has withdrawn: key date -> the pull date its row had been left
+        out of ``VENDOR_WITHDRAWN_PULLS`` complete pulls in a row (``split_vendor_pull_repo.withdrawn_on``), counting
+        tonight's pull when it finished whole. Tonight's marks are recorded when the detector applies (a dry run
+        reads them only): one per listed split still open or live that carries a Massive.com row dated on or after
+        the pull's first date. A split is present when tonight's rows for the company hold its Massive.com id, or a
+        row of its date and exact ratio."""
+        carried = [
+            v
+            for v in stored
+            if v.polygon_id
+            and v.polygon_execution_date is not None
+            and v.status in (*LIVE_STATUSES, STATUS_NEEDS_REVIEW)
+        ]
+        if not carried:
+            return {}
+        tonight: list[split_vendor_pull_repo.PullMark] = []
+        if self.pull_since is not None:
+            rows = self._rows_for(m)
+            for v in carried:
+                if v.polygon_execution_date < self.pull_since:  # type: ignore[operator]
+                    continue
+                present = any(
+                    r.id == v.polygon_id
+                    or (
+                        r.execution_date == v.polygon_execution_date
+                        and v.polygon_split_from is not None
+                        and v.polygon_split_to is not None
+                        and same_ratio(
+                            r.split_from, r.split_to, v.polygon_split_from, v.polygon_split_to
+                        )
+                    )
+                    for r in rows
+                )
+                tonight.append(
+                    split_vendor_pull_repo.PullMark(
+                        security_id=m.security_id,
+                        key_date=v.key_date,
+                        polygon_id=v.polygon_id,  # type: ignore[arg-type]
+                        pull_asof=self.asof,
+                        pull_since=self.pull_since,
+                        present=present,
+                    )
+                )
+        marks = split_vendor_pull_repo.marks_for(
+            conn, tenant_id=m.tenant_id, security_ids=[m.security_id]
+        )
+        out: dict[date, date] = {}
+        for v in carried:
+            seen = dict(marks.get((m.security_id, v.key_date), []))
+            for t in tonight:
+                if t.key_date == v.key_date:
+                    seen.setdefault(t.pull_asof, t.present)
+            on = split_vendor_pull_repo.withdrawn_on(
+                sorted(seen.items(), reverse=True), VENDOR_WITHDRAWN_PULLS
+            )
+            if on is not None:
+                out[v.key_date] = on
+        if self.apply and tonight:
+            split_vendor_pull_repo.record(conn, tenant_id=m.tenant_id, marks=tonight)
+        return out
 
     def check(self, conn: psycopg.Connection, client: Any, sec: Any, *, tenant_id: UUID) -> int:
         """Detect + plan + (when ``apply``) append for ONE company (``sec`` = its master row). Returns the
@@ -1255,6 +1451,7 @@ class SplitDetector:
                 distribution_max_factor=self.distribution_max_factor,
                 label_overrides_abstain=self.label_overrides_abstain,
                 demote_forms=self.calloff_demote_forms,
+                withdrawn=self._withdrawn(conn, m, stored),
             )
             self.planned.extend(plan)
             for p in plan:
@@ -1280,7 +1477,7 @@ class SplitDetector:
                     security_id=sec.id,
                     key_date=p.decision.key_date,
                     values=p.values,
-                    action=ACTION_DETECT,
+                    action=p.version_action,
                     author=AUTHOR_DETECT,
                 )
             after = _count(conn, tenant_id, sec.id)

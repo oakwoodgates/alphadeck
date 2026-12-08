@@ -2994,7 +2994,8 @@ export interface paths {
          *     ratio and its first session become the list's (a first session still ahead lands as ``announced``). Undo
          *     with ``POST /admin/splits/{version_id}/revoke``. **404** unknown version, **409** not the split's newest
          *     version / not awaiting review / that source states no complete value / another split is listed on that
-         *     date.
+         *     date / the stored tape's first-served step at that session contradicts the values (``plain_confirm_why``: use
+         *     ``POST .../confirm-values`` with a cited document instead).
          */
         post: operations["confirm_split_admin_splits__version_id__confirm_post"];
         delete?: never;
@@ -8103,7 +8104,12 @@ export interface components {
          *     read, ``null`` elsewhere and when none) = the other splits on the list of its exact ratio whose first session is
          *     within 180 days of its own, nearest first, at most two; display only, nothing merges them. ``called_off`` (F10;
          *     any status, ``null`` when none, or with the warning off) = the filings that call it off, those stating its ratio
-         *     first; display only.
+         *     first; display only. ``needs_attention`` (a confirmed or announced split the STEWARD decided; ``null`` when none) =
+         *     plain sentences, each newer evidence against it that would have demoted a system row: a call-off by the demote's
+         *     rule filed on or after the steward's decision, or Massive.com leaving it out of
+         *     ``pipeline.detect_splits.VENDOR_WITHDRAWN_PULLS`` complete pulls in a row by a pull on or after it. A person's
+         *     decision is overturned only by a person: this is loud, and nothing is demoted; evidence older than the decision
+         *     (the steward saw it) raises nothing.
          */
         AdminSplitListEntryOut: {
             /**
@@ -8185,6 +8191,8 @@ export interface components {
             same_ratio_listed?: components["schemas"]["AdminSplitListedNearOut"][] | null;
             /** Called Off */
             called_off?: components["schemas"]["AdminSplitCalledOffOut"][] | null;
+            /** Needs Attention */
+            needs_attention?: string[] | null;
         };
         /**
          * AdminSplitListOptionOut

@@ -49,7 +49,8 @@ PHASE-7 CHECK (the settle guard, audited — 2026-10-21):
 S2 CHECK (the split list):
 
 - ``splits_applied`` — every split in force on the list is applied to its stored tape (no step the size of the
-  split at its first session). FAILS for a recent one (the tape before its first session is not on the new
+  split at its first session), and a confirmed one really stepped as first served: one whose price never moved like
+  a split while we tracked the company FAILS, named; one whose history came after it is CANNOT CHECK. FAILS for a recent one (the tape before its first session is not on the new
   scale: never applied, or applied and then undone by a vendor revert); an older one is the repair tool's
   backlog, named in the detail and passed — the T4 check's reason not to page a standing, known defect every
   night. Each name carries its own repair command (``python -m pipeline.repair_split_basis --ticker X``: the
@@ -71,11 +72,12 @@ ids — never a thesis NAME, because the details ride the health page), and no a
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 
@@ -427,6 +429,32 @@ SPLIT_APPLIED_RECENT_SESSIONS = 5
 _REPAIR_TOOL = "python -m pipeline.repair_split_basis"
 
 
+# what the first-served tape says about a confirmed split (``stepped``)
+STEP_MATCHED = "matched"
+STEP_NONE = "never stepped"
+STEP_CANNOT_CHECK = "cannot check"
+
+
+def stepped(tape: Any, s: Any) -> str:
+    """Did the price step by listed split ``s``'s factor on its first session, each bar AS FIRST SERVED
+    (``pipeline.detect_splits.tape_at``)? ``STEP_CANNOT_CHECK`` when the factor is one the tape cannot tell
+    (``domain.splits.tape_can_tell``), when either bar is missing, or when the prior bar was first served AFTER the
+    first session (the history was loaded after the split, already adjusted: no as-traded step to read);
+    ``STEP_MATCHED`` when the step sits within ``TAPE_TOLERANCE`` of the factor; else ``STEP_NONE``, a named
+    finding: we were tracking the company at the split and its price did not move like one (AIRI's x0.94 where a
+    1-for-5 needs x5). PURE."""
+    from domain.splits import TAPE_TOLERANCE, tape_can_tell
+
+    k = float(s.factor)
+    if not tape_can_tell(k):
+        return STEP_CANNOT_CHECK
+    if tape is None or tape.session != s.effective_date or not tape.prior_served_before:
+        return STEP_CANNOT_CHECK
+    if tape.step > 0 and abs(math.log(tape.step / k)) <= TAPE_TOLERANCE:
+        return STEP_MATCHED
+    return STEP_NONE
+
+
 def check_splits_applied(ctx: AuditContext) -> AuditResult:
     """(f) S2 — "every split in force is applied to the stored tape": for each split on the list in force on
     the pass's as-of, over the active basket union, the stored latest-version tape at the split's first
@@ -436,8 +464,11 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
       session is within ``SPLIT_APPLIED_RECENT_SESSIONS`` sessions (never applied, or applied and undone by a
       vendor revert); an older one passes. Either way each name carries its own repair command,
       ``python -m pipeline.repair_split_basis --ticker X`` (the dry run, then ``--apply``);
-    - ``STORE_CONTINUOUS`` — applied, for a CONFIRMED split. For an announced one a flat tape is equally a
-      split that never happened (postponed), so it is named NOT VERIFIED (B7);
+    - ``STORE_CONTINUOUS`` — applied, for a CONFIRMED split whose price stepped on its first session as first
+      served (``stepped``). One whose first-served price did NOT step while we were tracking the company FAILS the
+      check, named (a split that did not happen, applied to the tape: AIRI); one whose history was loaded after the
+      split, or whose factor the tape cannot tell, is named CANNOT CHECK, never counted as applied. For an announced
+      one a flat tape is equally a split that never happened (postponed), so it is named NOT VERIFIED (B7);
     - ``STORE_UNREADABLE`` — named NOT VERIFIED, never counted as applied (B1: it used to read "on scale").
 
     Not verified passes (the tape cannot say; paging on it would page ATRO's x0.83 every night) but is always
@@ -445,6 +476,7 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
     from db.session import DEFAULT_TENANT_ID
     from domain.splits import STATUS_CONFIRMED, applicable, listed_from_row, session_distance
     from ingest.prices.split_normalize import STORE_CONTINUOUS, STORE_RAW, boundary
+    from pipeline.detect_splits import tape_at
     from pipeline.split_basis import _UNION
     from repositories import split_repo
 
@@ -462,6 +494,8 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
         by_sid.setdefault(v.security_id, []).append(listed_from_row(v.model_dump()))
         tickers[v.security_id] = v.ticker
     checked, recent, backlog, unverified = 0, [], [], []
+    never_stepped: list[str] = []
+    cannot_check: list[str] = []
     for sid, splits in by_sid.items():
         for s in applicable(splits, on=ctx.asof):
             with conn.cursor() as cur:
@@ -484,7 +518,20 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
             tk = tickers.get(sid)
             label = f"{tk or str(sid)[:8]} {s.label} {s.effective_date.isoformat()}"
             if state == STORE_CONTINUOUS and s.status == STATUS_CONFIRMED:
-                continue  # applied
+                # a smooth stored tape is "applied" only when the price really stepped as first served
+                tape = tape_at(
+                    conn, tenant_id=DEFAULT_TENANT_ID, security_id=sid, session=s.effective_date
+                )
+                verdict = stepped(tape, s)
+                if verdict == STEP_NONE:
+                    k = float(s.factor)
+                    never_stepped.append(
+                        f"{label} — confirmed, but the price as first served stepped x{tape.step:.3g} "  # type: ignore[union-attr]
+                        f"where the split needs x{k:.3g}: revoke it on Admin Splits if it did not happen"
+                    )
+                elif verdict == STEP_CANNOT_CHECK:
+                    cannot_check.append(label)
+                continue
             if state != STORE_RAW:
                 why = "unreadable" if state != STORE_CONTINUOUS else "announced, not confirmed"
                 unverified.append(f"{label} ({why})")
@@ -505,6 +552,23 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
         if unverified
         else ""
     )
+    if cannot_check:
+        nv += (
+            f"; {len(cannot_check)} CANNOT CHECK — history loaded after the split (already adjusted) or a factor "
+            f"the tape cannot tell: {_names(cannot_check)}"
+        )
+    if never_stepped:
+        unapplied = (
+            f"; {len(recent)} recent one(s) NOT on the stored tape: {_names(recent)}"
+            if recent
+            else ""
+        )
+        return AuditResult(
+            name,
+            False,
+            f"{len(never_stepped)} CONFIRMED split(s) whose price NEVER STEPPED on the first session (we were "
+            f"tracking the company then): {_names(never_stepped)}{unapplied}{nv}",
+        )
     if recent:
         return AuditResult(
             name,
@@ -519,8 +583,8 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
             f"{checked} split(s) in force checked; {len(backlog)} older one(s) not yet applied to the stored "
             f"tape: {_names(backlog)}{nv}",
         )
-    applied = checked - len(unverified)
-    if unverified:
+    applied = checked - len(unverified) - len(cannot_check)
+    if unverified or cannot_check:
         return AuditResult(
             name, True, f"{applied} of {checked} split(s) in force verified applied{nv}"
         )
