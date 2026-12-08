@@ -2994,8 +2994,9 @@ export interface paths {
          *     ratio and its first session become the list's (a first session still ahead lands as ``announced``). Undo
          *     with ``POST /admin/splits/{version_id}/revoke``. **404** unknown version, **409** not the split's newest
          *     version / not awaiting review / that source states no complete value / another split is listed on that
-         *     date / the stored tape's first-served step at that session contradicts the values (``plain_confirm_why``: use
-         *     ``POST .../confirm-values`` with a cited document instead).
+         *     date / the stored tape's first-served price stays put at that session (``plain_confirm_why``: use ``POST
+         *     .../confirm-values`` with a cited document instead). A step that moved, but not by the ratio, confirms and
+         *     returns ``tape_warning``.
          */
         post: operations["confirm_split_admin_splits__version_id__confirm_post"];
         delete?: never;
@@ -8109,7 +8110,8 @@ export interface components {
          *     rule filed on or after the steward's decision, or Massive.com leaving it out of
          *     ``pipeline.detect_splits.VENDOR_WITHDRAWN_PULLS`` complete pulls in a row by a pull on or after it. A person's
          *     decision is overturned only by a person: this is loud, and nothing is demoted; evidence older than the decision
-         *     (the steward saw it) raises nothing.
+         *     (the steward saw it) raises nothing. ``tape_warning`` (only on a plain Confirm's own reply) = the stored price
+         *     stepped, but not by the confirmed ratio: the confirm went ahead.
          */
         AdminSplitListEntryOut: {
             /**
@@ -8193,6 +8195,8 @@ export interface components {
             called_off?: components["schemas"]["AdminSplitCalledOffOut"][] | null;
             /** Needs Attention */
             needs_attention?: string[] | null;
+            /** Tape Warning */
+            tape_warning?: string | null;
         };
         /**
          * AdminSplitListOptionOut

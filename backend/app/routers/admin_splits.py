@@ -10,7 +10,8 @@ What the operator can do, and its inverse:
 
 - **Confirm SEC values** / **Confirm Massive.com values** (when they differ), or **Confirm** (when only one source
   states both a ratio and a date) a needs-review split -> its values become the list's, unless the stored tape's
-  first-served step is readable and contradicts them (``plain_confirm_why``: 409, use the cited values instead).
+  first-served price stays put (``plain_confirm_why``: 409, use the cited values instead; a step by another ratio
+  only warns).
   Inverse: **Revoke**.
 - **Confirm with cited values** (decision D3, 2026-11-25) a needs-review split neither source states right (POM: an
   ADR termination, 10 ADSs -> 3 shares): the steward's ratio and first session, a required https URL of the
@@ -278,7 +279,8 @@ class AdminSplitListEntryOut(BaseModel):
     rule filed on or after the steward's decision, or Massive.com leaving it out of
     ``pipeline.detect_splits.VENDOR_WITHDRAWN_PULLS`` complete pulls in a row by a pull on or after it. A person's
     decision is overturned only by a person: this is loud, and nothing is demoted; evidence older than the decision
-    (the steward saw it) raises nothing.
+    (the steward saw it) raises nothing. ``tape_warning`` (only on a plain Confirm's own reply) = the stored price
+    stepped, but not by the confirmed ratio: the confirm went ahead.
     """
 
     version_id: UUID
@@ -314,6 +316,7 @@ class AdminSplitListEntryOut(BaseModel):
     same_ratio_listed: list[AdminSplitListedNearOut] | None = None
     called_off: list[AdminSplitCalledOffOut] | None = None
     needs_attention: list[str] | None = None
+    tape_warning: str | None = None
 
 
 class AdminSplitJumpBarOut(BaseModel):
@@ -637,27 +640,41 @@ def tape_why(
     return None
 
 
+# a plain Confirm's step that moved, but not by the confirmed ratio: allowed, with these words beside the result
+STEPPED_OTHER = "stepped, but not by the listed ratio"
+
+
 def plain_confirm_why(
     tape: TapeEvidence | None, first_session: date, ratio_from: Decimal, ratio_to: Decimal
-) -> str | None:
-    """Why a PLAIN Confirm (one source's values, no cited document, no override) is refused (``None`` = it is not):
-    the stored tape's first-served step at the first session is readable — both bars, the prior one served before
-    the session (a history loaded after the split is already on the new scale and proves nothing) — the factor is one
-    the tape can tell (``tape_can_tell``), and ``tape_why`` says the step contradicts the ratio. Where no step is
-    readable, or the factor is near 1, the tape neither proves nor contradicts the values: Confirm works as before.
-    The refusal points to "Confirm with other values", whose cited document and tape override record the steward's
-    reason."""
+) -> tuple[str | None, str | None]:
+    """What the stored tape says to a PLAIN Confirm (one source's values, no cited document, no override):
+    ``(refusal, warning)``, each ``None`` when it does not apply. Read only where the first-served step at the first
+    session is readable (both bars, the prior one served before the session: a history loaded after the split is on
+    the new scale already and proves nothing) and the factor is one the tape can tell (``tape_can_tell``):
+
+    - REFUSED when the tape stays put by the machine's own rule (``domain.splits.no_step``: the split did not
+      happen on the tape, AIRI's x0.94 for a 1-for-5). The refusal points to "Confirm with other values", whose cited
+      document and tape override record the steward's reason;
+    - a WARNING (``STEPPED_OTHER``) when it stepped clearly, but outside ``TAPE_TOLERANCE`` of the factor: the
+      confirm goes ahead and the panel shows the words on the result;
+    - neither when the step agrees, no step is readable, or the factor is near 1: Confirm works as before.
+    """
     if tape is None or tape.session != first_session or not tape.prior_served_before:
-        return None
-    if not tape_can_tell(price_factor(ratio_from, ratio_to)):
-        return None
-    why = tape_why(tape, first_session, ratio_from, ratio_to)
-    if why is None:
-        return None
-    return (
-        f"The stored tape contradicts these values: {why}. If the split is real as stated, use "
-        '"Confirm with other values" with the document that states it (the tape override is recorded there); '
-        "otherwise reject it"
+        return None, None
+    k = price_factor(ratio_from, ratio_to)
+    if not tape_can_tell(k) or tape_why(tape, first_session, ratio_from, ratio_to) is None:
+        return None, None
+    if no_step(tape, first_session, k):
+        return (
+            f"The stored tape contradicts these values: it stays put on {first_session.isoformat()} "
+            f"(x{tape.step:.3g} as first served), where a {ratio_label(ratio_from, ratio_to)} moves it "
+            f'x{float(k):.3g}. If the split is real as stated, use "Confirm with other values" with the document '
+            "that states it (the tape override is recorded there); otherwise reject it",
+            None,
+        )
+    return None, (
+        f"The price {STEPPED_OTHER}: x{tape.step:.3g} as first served on {first_session.isoformat()}, where a "
+        f"{ratio_label(ratio_from, ratio_to)} moves it x{float(k):.3g} (a real move on the day, or another ratio)"
     )
 
 
@@ -1399,9 +1416,11 @@ def confirm_split(
     ratio and its first session become the list's (a first session still ahead lands as ``announced``). Undo
     with ``POST /admin/splits/{version_id}/revoke``. **404** unknown version, **409** not the split's newest
     version / not awaiting review / that source states no complete value / another split is listed on that
-    date / the stored tape's first-served step at that session contradicts the values (``plain_confirm_why``: use
-    ``POST .../confirm-values`` with a cited document instead)."""
+    date / the stored tape's first-served price stays put at that session (``plain_confirm_why``: use ``POST
+    .../confirm-values`` with a cited document instead). A step that moved, but not by the ratio, confirms and
+    returns ``tape_warning``."""
     source = SOURCE_SEC if body.source == "sec" else SOURCE_POLYGON
+    warning: list[str | None] = [None]
 
     def act() -> SplitVersion:
         seen = split_repo.get_version(conn, version_id)
@@ -1411,7 +1430,9 @@ def confirm_split(
         why = None
         if vals is not None:
             rf, rt, first = vals
-            why = plain_confirm_why(_tape_now(conn, seen.security_id, first), first, rf, rt)
+            why, warning[0] = plain_confirm_why(
+                _tape_now(conn, seen.security_id, first), first, rf, rt
+            )
         return split_repo.confirm(
             conn,
             version_id,
@@ -1422,7 +1443,9 @@ def confirm_split(
         )
 
     v = _commit(conn, act)
-    return _out(conn, v)
+    out = _out(conn, v)
+    out.tape_warning = warning[0]
+    return out
 
 
 @router.get("/{version_id}/tape-step", response_model=AdminSplitTapeStepOut)

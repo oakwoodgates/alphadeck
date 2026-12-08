@@ -38,7 +38,7 @@ from domain.splits import (
     tape_can_tell,
 )
 from pipeline.detect_splits import VENDOR_WITHDRAWN_PULLS
-from pipeline.self_audit import STEP_CANNOT_CHECK, STEP_MATCHED, STEP_NONE, stepped
+from pipeline.self_audit import STEP_CANNOT_CHECK, STEP_MATCHED, STEP_NONE, STEP_OTHER, stepped
 from repositories import split_repo
 from repositories.split_repo import SplitVersion
 from repositories.split_vendor_pull_repo import withdrawn_on
@@ -117,24 +117,36 @@ def test_airis_tape_does_not_support_its_1_for_5():
 # --- fix 5: the plain Confirm's tape check ---------------------------------------------------------------------
 
 
-def test_a_plain_confirm_is_refused_where_a_readable_step_contradicts_the_ratio():
-    why = plain_confirm_why(AIRI_TAPE, AIRI_SESSION, Decimal(5), Decimal(1))
+def test_a_plain_confirm_is_refused_only_where_the_price_stays_put():
+    """AIRI's x0.94 for a 1-for-5: the machine's no-step rule, refused, pointing to the cited-values form."""
+    why, warning = plain_confirm_why(AIRI_TAPE, AIRI_SESSION, Decimal(5), Decimal(1))
     assert why is not None and '"Confirm with other values"' in why and "x0.94" in why
+    assert warning is None
+
+
+def test_a_plain_confirm_whose_price_stepped_by_another_ratio_goes_ahead_with_a_warning():
+    """A 1-for-5 that served x12 (above the band x8.24, no no-step): allowed, with the words."""
+    why, warning = plain_confirm_why(
+        _tape(AIRI_SESSION, 1.0, 12.0), AIRI_SESSION, Decimal(5), Decimal(1)
+    )
+    assert why is None and warning is not None
+    assert "stepped, but not by the listed ratio" in warning and "x12" in warning
 
 
 def test_a_plain_confirm_works_as_before_where_no_step_is_readable_or_the_factor_is_near_1():
+    none = (None, None)
     # no bar
-    assert plain_confirm_why(None, AIRI_SESSION, Decimal(5), Decimal(1)) is None
+    assert plain_confirm_why(None, AIRI_SESSION, Decimal(5), Decimal(1)) == none
     # a history loaded after the split: the prior bar was first served after the session
     loaded = replace(AIRI_TAPE, prior_served_before=False)
-    assert plain_confirm_why(loaded, AIRI_SESSION, Decimal(5), Decimal(1)) is None
+    assert plain_confirm_why(loaded, AIRI_SESSION, Decimal(5), Decimal(1)) == none
     # a stock dividend: the tape neither proves nor contradicts it
     session = date(2026, 6, 1)
-    assert plain_confirm_why(_tape(session, 1.0, 0.7), session, Decimal(1), Decimal("1.05")) is None
+    assert plain_confirm_why(_tape(session, 1.0, 0.7), session, Decimal(1), Decimal("1.05")) == none
     # a step that agrees
     assert (
         plain_confirm_why(_tape(AIRI_SESSION, 1.0, 5.2), AIRI_SESSION, Decimal(5), Decimal(1))
-        is None
+        == none
     )
 
 
@@ -185,6 +197,34 @@ def test_a_restatement_of_the_same_values_or_after_the_split_supersedes_nothing(
     assert current([DFNS_FIRST, bare]) == [DFNS_FIRST, bare]
 
 
+# the completion shape: an 8-K filed 09-22 states 1-for-10, first TRADING session 09-29; a completion 8-K filed 09-26
+# restates 1-for-10 "effective" 09-26 (a LEGAL date). SYNTHETIC accessions.
+TRADE_8K = _sec("0000000003-26-000001", "8-K", date(2026, 9, 22), 10, 1, date(2026, 9, 29))
+DONE_8K = _sec(
+    "0000000003-26-000002", "8-K", date(2026, 9, 26), 10, 1, date(2026, 9, 26), kind="legal"
+)
+
+
+def test_a_legal_date_never_supersedes_a_trading_date():
+    assert not supersedes(DONE_8K, TRADE_8K)
+    assert current([TRADE_8K, DONE_8K]) == [TRADE_8K, DONE_8K]
+    d = decide(_row(10, 1, date(2026, 9, 29)), [TRADE_8K, DONE_8K], asof=date(2026, 10, 1))
+    assert (d.status, d.effective_date, d.sec) == (STATUS_CONFIRMED, date(2026, 9, 29), TRADE_8K)
+    # a later TRADING date still moves it
+    moved = replace(DONE_8K, effective_date=date(2026, 10, 1), date_kind="trading")
+    assert supersedes(moved, TRADE_8K)
+    # a later filing may still supersede the RATIO, whatever its date's kind
+    reratio = replace(DONE_8K, ratio_from=Decimal(20), effective_date=date(2026, 9, 28))
+    assert supersedes(reratio, TRADE_8K)
+
+
+def test_a_same_ratio_filing_far_off_is_another_event():
+    """A proxy filed before the session stating the same ratio for a date months away: two events, not a move."""
+    proxy = _sec("0000000003-26-000003", "8-K", date(2026, 9, 24), 10, 1, date(2027, 3, 1))
+    assert not supersedes(proxy, TRADE_8K)
+    assert current([TRADE_8K, proxy]) == [TRADE_8K, proxy]
+
+
 # --- fix 3: the vendor-withdrawal run ------------------------------------------------------------------------------
 
 
@@ -221,6 +261,18 @@ def _listed(rf: int, rt: int, d: date) -> ListedSplit:
 def test_the_audit_names_airi_whose_price_never_stepped():
     assert stepped(AIRI_TAPE, _listed(5, 1, AIRI_SESSION)) == STEP_NONE
     assert stepped(_tape(AIRI_SESSION, 2.0, 10.0), _listed(5, 1, AIRI_SESSION)) == STEP_MATCHED
+
+
+def test_the_audit_names_a_step_by_another_ratio_without_failing():
+    """A 1-for-10 that served x20 (above the band, not the no-step band): STEP_OTHER, named, never a failure."""
+    assert stepped(_tape(AIRI_SESSION, 1.0, 20.0), _listed(10, 1, AIRI_SESSION)) == STEP_OTHER
+
+
+def test_the_machines_no_step_band_reaches_the_tolerance_bands_edge():
+    """The review's "fell 45% on day one" shape: a 1-for-10 serving 0.50 then 2.75 (x5.5). The machine's
+    ``no_step`` reads x0.17 .. x6.07 as staying put for k = 10 (|ln 5.5| = 1.70 <= ln 10 - 0.5 = 1.80), so by THAT rule
+    it is a named failure; it stays one until the operator rules on a narrower audit band."""
+    assert stepped(_tape(AIRI_SESSION, 0.50, 2.75), _listed(10, 1, AIRI_SESSION)) == STEP_NONE
 
 
 def test_the_audit_cannot_check_a_history_loaded_after_the_split():

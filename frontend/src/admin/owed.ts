@@ -7,6 +7,7 @@ import {
   useSplitList,
 } from "../api/hooks";
 import { conflictsOwed } from "./CompanyListConflicts";
+import { splitsNeedingAttention } from "./splitWords";
 import { ADMIN_TABS, type AdminTab } from "./tabs";
 
 // What the steward owes, per queue and per Admin tab (docs/ADMIN.md, "Layout"). Every count is the number the
@@ -83,7 +84,9 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
 
   const nReview = splits ? (splits.needs_review ?? []).length : null;
   const nJumps = splits ? (splits.unlisted_jumps ?? []).length : null;
-  const nSplits = sum([nReview, nJumps]);
+  // a split the steward decided that newer evidence goes against (SplitList counts the same, splitsNeedingAttention)
+  const nAttention = splits ? splitsNeedingAttention(splits).length : null;
+  const nSplits = sum([nReview, nJumps, nAttention]);
 
   const nFacts = queue ? Math.max(0, (queue.total ?? 0) - (queue.pen_only_total ?? 0)) : null;
 
@@ -140,6 +143,7 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
       words: join([
         (nReview ?? 0) > 0 && `${nReview} split(s) need your review`,
         (nJumps ?? 0) > 0 && `${nJumps} split-shaped jump(s) with no split listed`,
+        (nAttention ?? 0) > 0 && `${nAttention} split(s) you decided need your attention`,
       ]),
       loud: (nSplits ?? 0) > 0,
       failed: failedRead(splitsQ),

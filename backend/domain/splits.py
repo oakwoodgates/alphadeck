@@ -804,24 +804,34 @@ def _filed_key(s: SecEvidence) -> tuple[date, bool, str]:
     return (s.filed, s.form.upper().endswith("/A"), s.accession)
 
 
+# a later filing of the SAME ratio supersedes an earlier one's date only within this many sessions of it: further
+# apart, they are two events (a proxy's far-off authorization, a second plan), never one split moved
+SUPERSEDE_SAME_RATIO_SESSIONS = 60
+
+
 def supersedes(t: SecEvidence, s: SecEvidence) -> bool:
     """Does filing ``t`` supersede filing ``s``? Both state a ratio and a date, ``t`` came later (``_filed_key``) and
     was filed ON OR BEFORE the date ``s`` states (so ``s``'s split had not yet happened as ``s`` stated it: a later
-    filing restating a split already done never supersedes it), states other values (a restatement of the same ratio
-    and date supersedes nothing), and both speak to the same split: the same exact ratio (the date moved), or dates
-    within ``SESSION_TOLERANCE`` sessions (the ratio changed). Serial splits of one ratio
-    are announced after the earlier one trades, so ``t.filed <= s.effective_date`` keeps them apart.
-    """
+    filing restating a split already done never supersedes it), and ``t`` states other values for the same split:
+
+    - the same exact ratio on another date within ``SUPERSEDE_SAME_RATIO_SESSIONS`` sessions (the date moved), but
+      only a TRADING date moves a trading date: a legal, record or effective-at-law date never supersedes one (a
+      completion 8-K's "effective 09-26" leaves the 8-K's first session 09-29 standing);
+    - or another ratio on a date within ``SESSION_TOLERANCE`` sessions (the ratio changed), whatever the date's kind.
+
+    A restatement of the same ratio and date supersedes nothing."""
     if not (s.has_ratio and t.has_ratio and s.effective_date and t.effective_date):
         return False
     if _filed_key(t) <= _filed_key(s) or t.filed > s.effective_date:
         return False
-    same = same_ratio(t.ratio_from, t.ratio_to, s.ratio_from, s.ratio_to)  # type: ignore[arg-type]
-    if same and t.effective_date == s.effective_date:
-        return False  # a restatement of the same values supersedes nothing: the earlier filing announced it
-    if same:
-        return True
-    return abs(session_distance(s.effective_date, t.effective_date)) <= SESSION_TOLERANCE
+    gap = abs(session_distance(s.effective_date, t.effective_date))
+    if same_ratio(t.ratio_from, t.ratio_to, s.ratio_from, s.ratio_to):  # type: ignore[arg-type]
+        if t.effective_date == s.effective_date:
+            return False  # a restatement of the same values: the earlier filing announced it
+        if s.date_kind == "trading" and t.date_kind != "trading":
+            return False  # only a trading date moves a trading date
+        return gap <= SUPERSEDE_SAME_RATIO_SESSIONS
+    return gap <= SESSION_TOLERANCE
 
 
 def current(filings: Sequence[SecEvidence]) -> list[SecEvidence]:

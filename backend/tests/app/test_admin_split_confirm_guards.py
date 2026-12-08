@@ -212,3 +212,28 @@ def test_a_steward_confirmed_split_massive_withdrew_after_the_decision_needs_att
     assert "Massive.com stopped listing it" in said
     # nothing was demoted: the steward's decision stands
     assert listed["status"] == "confirmed" and listed["author"] == split_repo.AUTHOR_OPERATOR
+
+
+def test_a_plain_confirm_whose_price_stepped_by_another_ratio_confirms_with_a_warning(
+    client, db, pinned
+):
+    """A 1-for-5 whose first-served price stepped x12 (above the band, not staying put): confirmed, and the reply
+    carries the words the panel shows. SYNTHETIC closes."""
+    session = date(2026, 9, 14)
+    rows = [
+        (date(2026, 9, 11), 1.0, 1_000_000, _served(date(2026, 9, 11))),
+        (session, 12.0, 200_000, _served(session)),
+    ]
+    _seed_split(db, "STEP", rows, _massive_only(session, 5, 1))
+    _, card = _find(client.get(BASE).json(), "STEP", session.isoformat())
+    n = split_repo.count_rows(db)
+    r = _confirm(client, card["version_id"], "polygon")
+    assert r.status_code == 200, r.text
+    c = r.json()
+    assert c["status"] == "confirmed" and split_repo.count_rows(db) == n + 1
+    assert (
+        "stepped, but not by the listed ratio" in c["tape_warning"] and "x12" in c["tape_warning"]
+    )
+    # the list read carries no warning: it is the confirm's own reply
+    _, listed = _find(client.get(BASE).json(), "STEP", session.isoformat())
+    assert listed.get("tape_warning") is None

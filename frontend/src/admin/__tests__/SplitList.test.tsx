@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SplitList } from "../SplitList";
+import { splitsNeedingAttention } from "../splitWords";
 
 // The Splits panel (split plan S1) over mocked hooks. MI, BTOC and LRHC are the rows GET /admin/splits
 // returned for the REAL backfill the backend suite runs (backend/tests/app/test_admin_split_list_api.py, on
@@ -2393,6 +2394,24 @@ describe("SplitList: split confirmation guards (2026-12-08)", () => {
     expect(screen.getAllByText(/The stored tape contradicts these values/)).toHaveLength(1);
   });
 
+  it("shows a confirmed split's tape warning once, with Close", async () => {
+    const warning =
+      "The price stepped, but not by the listed ratio: x12 as first served on 2026-05-18, where a 1-for-80 reverse split moves it x80";
+    h.confirm = { ...m(), isSuccess: true, data: { ...MI, status: "confirmed", tape_warning: warning } };
+    render(<SplitList />);
+    const line = screen.getByTestId("adm-split-confirm-warning");
+    expect(line).toHaveTextContent("MI 1-for-80 reverse split confirmed.");
+    expect(line).toHaveTextContent("stepped, but not by the listed ratio");
+    await userEvent.click(within(line).getByRole("button", { name: "Close" }));
+    expect((h.confirm as { reset: ReturnType<typeof vi.fn> }).reset).toHaveBeenCalled();
+  });
+
+  it("shows no warning after a confirm the tape agreed with", () => {
+    h.confirm = { ...m(), isSuccess: true, data: { ...MI, status: "confirmed", tape_warning: null } };
+    render(<SplitList />);
+    expect(screen.queryByTestId("adm-split-confirm-warning")).toBeNull();
+  });
+
   it("shows nothing on a card whose Confirm was not the one refused", () => {
     h.confirm = {
       ...m(),
@@ -2414,6 +2433,8 @@ describe("SplitList: split confirmation guards (2026-12-08)", () => {
     expect(screen.getByTestId("adm-splits-owed-count")).toHaveTextContent("1 owed");
     expect(screen.getByTestId("adm-splits-confirmed")).toHaveAttribute("open");
     expect(screen.getByTestId("adm-split-needs-attention")).toHaveTextContent("Massive.com stopped listing it");
+    // the Admin tab badge counts the same splits (owed.ts reads splitsNeedingAttention too)
+    expect(splitsNeedingAttention({ announced: [], confirmed: [BTOC, mine] })).toEqual([mine]);
     expect(fn(h.revoke)).not.toHaveBeenCalled();
   });
 

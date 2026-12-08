@@ -433,6 +433,7 @@ _REPAIR_TOOL = "python -m pipeline.repair_split_basis"
 STEP_MATCHED = "matched"
 STEP_NONE = "never stepped"
 STEP_CANNOT_CHECK = "cannot check"
+STEP_OTHER = "stepped, but not by the listed ratio"
 
 
 def stepped(tape: Any, s: Any) -> str:
@@ -440,10 +441,11 @@ def stepped(tape: Any, s: Any) -> str:
     (``pipeline.detect_splits.tape_at``)? ``STEP_CANNOT_CHECK`` when the factor is one the tape cannot tell
     (``domain.splits.tape_can_tell``), when either bar is missing, or when the prior bar was first served AFTER the
     first session (the history was loaded after the split, already adjusted: no as-traded step to read);
-    ``STEP_MATCHED`` when the step sits within ``TAPE_TOLERANCE`` of the factor; else ``STEP_NONE``, a named
-    finding: we were tracking the company at the split and its price did not move like one (AIRI's x0.94 where a
-    1-for-5 needs x5). PURE."""
-    from domain.splits import TAPE_TOLERANCE, tape_can_tell
+    ``STEP_MATCHED`` when the step sits within ``TAPE_TOLERANCE`` of the factor; ``STEP_NONE`` when the tape stays
+    put by the machine's own rule (``domain.splits.no_step``), a named finding: we were tracking the company at the
+    split and its price did not move like one (AIRI's x0.94 where a 1-for-5 needs x5); else ``STEP_OTHER``: it
+    stepped, but not by the listed ratio, named and never a failure. PURE."""
+    from domain.splits import TAPE_TOLERANCE, no_step, tape_can_tell
 
     k = float(s.factor)
     if not tape_can_tell(k):
@@ -452,7 +454,9 @@ def stepped(tape: Any, s: Any) -> str:
         return STEP_CANNOT_CHECK
     if tape.step > 0 and abs(math.log(tape.step / k)) <= TAPE_TOLERANCE:
         return STEP_MATCHED
-    return STEP_NONE
+    if no_step(tape, s.effective_date, k):
+        return STEP_NONE
+    return STEP_OTHER
 
 
 def check_splits_applied(ctx: AuditContext) -> AuditResult:
@@ -496,6 +500,7 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
     checked, recent, backlog, unverified = 0, [], [], []
     never_stepped: list[str] = []
     cannot_check: list[str] = []
+    other_step: list[str] = []
     for sid, splits in by_sid.items():
         for s in applicable(splits, on=ctx.asof):
             with conn.cursor() as cur:
@@ -531,6 +536,10 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
                     )
                 elif verdict == STEP_CANNOT_CHECK:
                     cannot_check.append(label)
+                elif verdict == STEP_OTHER:
+                    other_step.append(
+                        f"{label} (x{tape.step:.3g} as first served, the split x{float(s.factor):.3g})"  # type: ignore[union-attr]
+                    )
                 continue
             if state != STORE_RAW:
                 why = "unreadable" if state != STORE_CONTINUOUS else "announced, not confirmed"
@@ -556,6 +565,11 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
         nv += (
             f"; {len(cannot_check)} CANNOT CHECK — history loaded after the split (already adjusted) or a factor "
             f"the tape cannot tell: {_names(cannot_check)}"
+        )
+    if other_step:
+        nv += (
+            f"; {len(other_step)} STEPPED, BUT NOT BY THE LISTED RATIO (a real move on the day, or another "
+            f"ratio; look on Admin Splits): {_names(other_step)}"
         )
     if never_stepped:
         unapplied = (
@@ -583,8 +597,8 @@ def check_splits_applied(ctx: AuditContext) -> AuditResult:
             f"{checked} split(s) in force checked; {len(backlog)} older one(s) not yet applied to the stored "
             f"tape: {_names(backlog)}{nv}",
         )
-    applied = checked - len(unverified) - len(cannot_check)
-    if unverified or cannot_check:
+    applied = checked - len(unverified) - len(cannot_check) - len(other_step)
+    if unverified or cannot_check or other_step:
         return AuditResult(
             name, True, f"{applied} of {checked} split(s) in force verified applied{nv}"
         )

@@ -46,6 +46,7 @@ import {
   ratioProblem,
   rejectLine,
   sameRatioLine,
+  splitsNeedingAttention,
   secSays,
   setAsideLine,
   splitSentence,
@@ -855,7 +856,7 @@ export function SplitList() {
   const added = addSplit.isSuccess && addSplit.data ? addedLine(addSplit.data) : null;
 
   // a split you decided that newer evidence goes against (a call-off, Massive.com withdrawing it): loud, never demoted
-  const attention = [...announced, ...confirmed].filter((s) => (s.needs_attention ?? []).length > 0);
+  const attention = splitsNeedingAttention(q.data);
   // owed here: the review cards, the unlisted jumps and the splits needing your attention, the loud lists
   const nOwed = review.length + jumps.length + attention.length;
 
@@ -884,6 +885,16 @@ export function SplitList() {
             {calledOffCount}
           </div>
         )}
+
+        {confirm.isSuccess && confirm.data?.tape_warning ? (
+          <div className="adm-line adm-loud" data-testid="adm-split-confirm-warning">
+            {confirm.data.ticker ?? confirm.data.security_id} {confirm.data.label} confirmed. {confirm.data.tape_warning}.
+            Revoke it under confirmed if it did not happen.{" "}
+            <button type="button" className="adm-minibtn" onClick={() => confirm.reset()}>
+              Close
+            </button>
+          </div>
+        ) : null}
 
         {added && (
           <div className="adm-plain" data-testid="adm-split-added">

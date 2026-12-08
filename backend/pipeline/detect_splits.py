@@ -111,6 +111,7 @@ from domain.splits import (
     AUTO_VIA_LABELS,
     LIVE_STATUSES,
     PAST_RATIO_ONLY,
+    SESSION_TOLERANCE,
     SET_ASIDE,
     SOURCE_POLYGON,
     SOURCE_SEC,
@@ -129,6 +130,7 @@ from domain.splits import (
     related,
     restated,
     same_ratio,
+    session_distance,
     superseded_said,
     supersedes,
     with_tape,
@@ -1256,11 +1258,15 @@ class SplitDetector:
         sec_days: int = SEC_LOOKBACK_DAYS,
         apply: bool = True,
         pull_since: date | None = None,
+        fetched_on: date | None = None,
     ) -> None:
         self.asof = asof
-        # the first execution date tonight's Massive.com pull covered, set only when the pull finished WHOLE
-        # (``start``: on, no unreadable row skipped); ``None`` = no pull tonight counts toward a withdrawal
-        self.pull_since = pull_since
+        # the first execution date tonight's Massive.com pull covered, kept only when the pull finished WHOLE (``start``:
+        # on, no unreadable row skipped) AND was fetched on the pass's own as-of (``fetched_on``): a catch-up pass for
+        # a past as-of reads today's vendor state, never that date's, so it counts toward no withdrawal. ``None`` =
+        # no pull tonight counts
+        self.fetched_on = fetched_on
+        self.pull_since = pull_since if fetched_on is not None and fetched_on == asof else None
         self.sec_since = asof - timedelta(days=sec_days)
         self.polygon_rows = polygon_rows or []
         self.apply = apply
@@ -1296,10 +1302,14 @@ class SplitDetector:
         sec_days: int = SEC_LOOKBACK_DAYS,
         source: PolygonSplitSource | None = None,
         apply: bool = True,
+        today: date | None = None,
     ) -> SplitDetector:
         """The ONE Massive.com request of the pass (fail-open: an off / failed / uncached source is a status on
-        the outcome, and the SEC + tape sources still run)."""
+        the outcome, and the SEC + tape sources still run). ``today`` (default: the market day now) is the day the
+        vendor is fetched: only a pass whose as-of is that day records the pull toward a withdrawal.
+        """
         t0 = perf_counter()
+        fetched_on = today if today is not None else market_today()
         polygon = source if source is not None else default_split_source()
         rows: list[PolygonEvidence] | None = None
         live_pages = unlabeled = 0
@@ -1328,6 +1338,7 @@ class SplitDetector:
             sec_days=sec_days,
             apply=apply,
             pull_since=asof - timedelta(days=polygon_days) if whole else None,
+            fetched_on=fetched_on if whole else None,
         )
         det.result.polygon_live_pages = live_pages
         det.result.polygon_unlabeled = unlabeled
@@ -1340,12 +1351,14 @@ class SplitDetector:
     def _withdrawn(
         self, conn: psycopg.Connection, m: Member, stored: Sequence[SplitVersion]
     ) -> dict[date, date]:
-        """The company's listed splits Massive.com has withdrawn: key date -> the pull date its row had been left
-        out of ``VENDOR_WITHDRAWN_PULLS`` complete pulls in a row (``split_vendor_pull_repo.withdrawn_on``), counting
-        tonight's pull when it finished whole. Tonight's marks are recorded when the detector applies (a dry run
+        """The company's listed splits Massive.com has withdrawn: key date -> the fetch day its row had been left
+        out of ``VENDOR_WITHDRAWN_PULLS`` complete fetches in a row (``split_vendor_pull_repo.withdrawn_on``), counting
+        tonight's pull when it finished whole on the pass's own as-of (one fetch day is one pull, whatever passes
+        read it). Tonight's marks are recorded when the detector applies (a dry run
         reads them only): one per listed split still open or live that carries a Massive.com row dated on or after
-        the pull's first date. A split is present when tonight's rows for the company hold its Massive.com id, or a
-        row of its date and exact ratio."""
+        the pull's first date. A split is present when the WHOLE pull holds its Massive.com id, or tonight's rows for
+        the company hold one of its exact ratio within ``SESSION_TOLERANCE`` sessions of its date.
+        """
         carried = [
             v
             for v in stored
@@ -1356,21 +1369,23 @@ class SplitDetector:
         if not carried:
             return {}
         tonight: list[split_vendor_pull_repo.PullMark] = []
-        if self.pull_since is not None:
+        if self.pull_since is not None and self.fetched_on is not None:
+            ids = {
+                r.id for r in self.polygon_rows
+            }  # the WHOLE pull: a row under another ticker still counts
             rows = self._rows_for(m)
             for v in carried:
                 if v.polygon_execution_date < self.pull_since:  # type: ignore[operator]
                     continue
-                present = any(
-                    r.id == v.polygon_id
-                    or (
-                        r.execution_date == v.polygon_execution_date
-                        and v.polygon_split_from is not None
-                        and v.polygon_split_to is not None
-                        and same_ratio(
-                            r.split_from, r.split_to, v.polygon_split_from, v.polygon_split_to
-                        )
+                # a re-issued id, or a date moved a session or two, is the same split still listed
+                present = v.polygon_id in ids or any(
+                    v.polygon_split_from is not None
+                    and v.polygon_split_to is not None
+                    and same_ratio(
+                        r.split_from, r.split_to, v.polygon_split_from, v.polygon_split_to
                     )
+                    and abs(session_distance(r.execution_date, v.polygon_execution_date))  # type: ignore[arg-type]
+                    <= SESSION_TOLERANCE
                     for r in rows
                 )
                 tonight.append(
@@ -1378,6 +1393,7 @@ class SplitDetector:
                         security_id=m.security_id,
                         key_date=v.key_date,
                         polygon_id=v.polygon_id,  # type: ignore[arg-type]
+                        fetched_on=self.fetched_on,
                         pull_asof=self.asof,
                         pull_since=self.pull_since,
                         present=present,
@@ -1391,7 +1407,7 @@ class SplitDetector:
             seen = dict(marks.get((m.security_id, v.key_date), []))
             for t in tonight:
                 if t.key_date == v.key_date:
-                    seen.setdefault(t.pull_asof, t.present)
+                    seen.setdefault(t.fetched_on, t.present)
             on = split_vendor_pull_repo.withdrawn_on(
                 sorted(seen.items(), reverse=True), VENDOR_WITHDRAWN_PULLS
             )

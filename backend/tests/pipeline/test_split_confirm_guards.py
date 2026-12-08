@@ -9,6 +9,7 @@ SYNTHETIC). The withdrawal nights are DIRECT-INPUT CONTRACTS: Massive.com's pull
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
@@ -164,13 +165,16 @@ def _seed(db) -> tuple[bf.Member, split_repo.SplitVersion]:
     return m, v
 
 
-def _night(asof: date, rows, *, whole: bool = True, apply: bool = True) -> ds.SplitDetector:
+def _night(
+    asof: date, rows, *, whole: bool = True, apply: bool = True, fetched_on: date | None = None
+) -> ds.SplitDetector:
     return ds.SplitDetector(
         asof=asof,
         polygon_rows=rows,
         polygon_status="on" if whole else "failed: HTTP 502",
         apply=apply,
         pull_since=asof - timedelta(days=ds.POLYGON_LOOKBACK_DAYS) if whole else None,
+        fetched_on=(fetched_on or asof) if whole else None,
     )
 
 
@@ -251,3 +255,54 @@ def test_a_row_the_vendor_lists_again_ends_the_run(db):
     )
     assert marks[(m.security_id, v.key_date)][0] == (date(2026, 11, 25), True)
     assert _night(date(2026, 11, 26), [], apply=False)._withdrawn(db, m, [v]) == {}
+
+
+@pytest.mark.usefixtures("db")
+def test_the_row_found_anywhere_in_the_pull_or_moved_a_session_is_still_present(db):
+    """The whole pull is searched for the Massive.com id (a row listed under another ticker), and a re-issued id
+    on a date one session off, same ratio, is the same split: neither counts as an absence."""
+    m, v = _seed(db)
+    elsewhere = replace(
+        AIRI_ROW, ticker="AIRJ"
+    )  # same id, another ticker: not matched to the company
+    reissued = replace(AIRI_ROW, id="E-AIRI-REISSUED", execution_date=date(2026, 11, 23))
+    for day, rows in ((21, [elsewhere]), (23, [reissued]), (24, [elsewhere])):
+        _night(date(2026, 11, day), rows)._withdrawn(db, m, [v])
+    db.commit()
+    marks = split_vendor_pull_repo.marks_for(
+        db, tenant_id=DEFAULT_TENANT_ID, security_ids=[m.security_id]
+    )
+    assert [p for _, p in marks[(m.security_id, v.key_date)]] == [True, True, True]
+
+
+@pytest.mark.usefixtures("db")
+def test_catch_up_passes_on_one_fetch_count_as_one_pull(db):
+    """Three catch-up passes run on 11-26 (as-of 11-24, 11-25, 11-26) all read the one fetch made on 11-26: only the
+    pass whose as-of is the fetch day writes a mark, so one bad fetch is one absence, never three.
+    """
+    m, v = _seed(db)
+    for asof in (date(2026, 11, 24), date(2026, 11, 25), date(2026, 11, 26)):
+        _night(asof, [], fetched_on=date(2026, 11, 26))._withdrawn(db, m, [v])
+    db.commit()
+    assert _marks(db) == 1
+    marks = split_vendor_pull_repo.marks_for(
+        db, tenant_id=DEFAULT_TENANT_ID, security_ids=[m.security_id]
+    )
+    assert marks[(m.security_id, v.key_date)] == [(date(2026, 11, 26), False)]
+
+
+def test_start_names_the_fetch_day_and_a_past_asof_counts_no_pull():
+    class _Pull:
+        rows, live_pages, unlabeled, skipped = [AIRI_ROW], 1, 0, 0
+
+    class _Source:
+        def splits_since(self, since, *, allow_live):
+            return _Pull()
+
+    today = date(2026, 11, 26)
+    now = ds.SplitDetector.start(asof=today, allow_live=True, source=_Source(), today=today)
+    assert (now.fetched_on, now.pull_since) == (today, today - timedelta(days=30))
+    past = ds.SplitDetector.start(
+        asof=date(2026, 11, 24), allow_live=True, source=_Source(), today=today
+    )
+    assert past.pull_since is None
