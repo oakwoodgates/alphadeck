@@ -165,8 +165,19 @@ def succession_context(
     if not reports:
         return None
     newest = max(reports, key=lambda f: f.filed)
-    periodic = [f for f in _filings(submissions, PERIODIC_FORMS) if f.filed < newest.filed]
-    exits = [f for f in _filings(submissions, EXIT_FORMS) if f.filed >= newest.filed]
+    # Rules 2 and 3 measure from the succession ITSELF, never from a later amendment: an 8-K12B/A filed months on
+    # would turn the successor's own first 10-Q into "earlier history" and put a Form 15 "before" the report. The
+    # anchor is the newest ORIGINAL report. Only amendments in the window = the original is older than any of
+    # them and its date is unknown: no periodic report can be proven earlier (the row stays loud), and an exit
+    # form is measured from the oldest amendment (erring toward wrong direction, which is loud too).
+    originals = [f for f in reports if not str(f.form).upper().endswith("/A")]
+    if originals:
+        anchor = max(originals, key=lambda f: f.filed).filed
+        periodic = [f for f in _filings(submissions, PERIODIC_FORMS) if f.filed < anchor]
+    else:
+        anchor = min(reports, key=lambda f: f.filed).filed
+        periodic = []
+    exits = [f for f in _filings(submissions, EXIT_FORMS) if f.filed >= anchor]
     filings = submissions.get("filings") or {}
     recent = filings.get("recent") or {}
     dates: list[date] = []

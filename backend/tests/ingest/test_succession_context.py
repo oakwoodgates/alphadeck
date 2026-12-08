@@ -146,3 +146,35 @@ def test_the_oldest_exit_after_the_report_is_the_evidence():
 def test_the_context_names_the_reports_the_ingest_already_read():
     doc = fx.successor_doc("UROY")
     assert succession_context(doc, succession_filings(doc)) == succession_context(doc)
+
+
+# --- an amendment never moves the anchor (direct input) ------------------------------------------------
+
+
+def test_a_later_amendment_does_not_turn_the_successors_first_10Q_into_earlier_history():
+    doc = _doc([("8-K12B/A", "2024-06-10"), ("10-Q", "2024-05-10"), ("8-K12B", "2024-01-02")])
+    ctx = succession_context(doc)
+    assert (
+        ctx is not None and ctx.succession.form == "8-K12B/A"
+    )  # rule 1 and the ack key keep the newest
+    assert ctx.own_history is None  # the 10-Q came AFTER the succession itself
+
+
+def test_an_exit_form_between_the_report_and_its_amendment_still_marks_the_wrong_direction():
+    doc = _doc(
+        [
+            ("8-K12B/A", "2021-02-10"),
+            ("15-12B", "2021-01-15"),
+            ("8-K12B", "2021-01-02"),
+            ("10-K", "2020-03-01"),
+        ]
+    )
+    ctx = succession_context(doc)
+    assert ctx is not None
+    assert ctx.exit_filing is not None and ctx.exit_filing.form == "15-12B"
+
+
+def test_only_amendments_in_the_window_prove_no_earlier_history():
+    doc = _doc([("8-K12B/A", "2024-06-10"), ("10-Q", "2024-05-10")], older_pages=True)
+    ctx = succession_context(doc)
+    assert ctx is not None and ctx.own_history is None
