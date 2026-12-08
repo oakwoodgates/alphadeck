@@ -163,10 +163,25 @@ function Where() {
 
 const search = () => new URLSearchParams(screen.getByTestId("where").textContent?.split("?")[1] ?? "");
 
-function renderCard(entry = "/admin/facts-flags") {
+function renderCard(entry = "/admin/facts-flags", scope: "facts" | "cash_burn" = "facts") {
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      <SharedFacts scope={scope} />
+      <Where />
+    </MemoryRouter>,
+  );
+}
+
+/** The Cash & burn tab's queue. */
+const renderCash = (entry = "/admin/cash-burn") => renderCard(entry, "cash_burn");
+
+/** Both tabs' queues under one URL: the tests of each card's own view (sort, page, flag), where the card keys (sc,
+ *  cb) keep the two apart. The real page mounts one per tab. */
+function renderBoth(entry = "/admin/facts-flags") {
   render(
     <MemoryRouter initialEntries={[entry]}>
       <SharedFacts />
+      <SharedFacts scope="cash_burn" />
       <Where />
     </MemoryRouter>,
   );
@@ -234,8 +249,8 @@ describe("SharedFacts: separate section cards, 5-column table, and cleaned-up co
   });
 
   it("renders separate .adm-card cards with Share count first, distinct Ticker/Company/Cards/Details/Waiting cells, and one .adm-loud per card", () => {
-    renderCard();
-    const search = screen.getByLabelText("Find a company (ticker or name)");
+    renderBoth();
+    const search = screen.getAllByLabelText("Find a company (ticker or name)")[0];
     const sharesCard = screen.getByTestId("sf-section-shares");
     const cashCard = screen.getByTestId("sf-section-cash-burn");
 
@@ -291,26 +306,32 @@ describe("SharedFacts: separate section cards, 5-column table, and cleaned-up co
     expect(cbCells[4]).toHaveTextContent("waiting 5 days");
   });
 
-  it("renders Share count, User flags, then Cash and burn as separate cards in exact order when all three wait", () => {
-    const sc = { shares_outstanding: 1, user_flags: 1, cash_burn: 1 };
+  it("Facts & flags renders Share count then User flags, and no Cash and burn card: that waits on its own tab, linked quietly", () => {
+    const sc = { shares_outstanding: 1, user_flags: 1, cash_burn: 2 };
     h.pages = (_o, pen, section) => {
       if (pen !== "exclude") return EMPTY_PEN;
       if (section === "shares_outstanding") return page([row(3)], 1, 0, sc);
       if (section === "user_flags") return page([row(1, { shares: null, open_flags: 1 })], 1, 0, sc);
-      if (section === "cash_burn") return page([cashRow(2)], 1, 0, sc);
-      return page([], 3, 0, sc);
+      if (section === "cash_burn") return page([cashRow(2), cashRow(4)], 2, 0, sc);
+      return page([], 4, 0, sc);
     };
     renderCard();
     const sh = screen.getByTestId("sf-section-shares");
     const uf = screen.getByTestId("sf-section-user-flags");
-    const cb = screen.getByTestId("sf-section-cash-burn");
     expect(sh.compareDocumentPosition(uf) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(uf.compareDocumentPosition(cb) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    for (const card of [sh, uf, cb]) {
+    for (const card of [sh, uf]) {
       expect(card.tagName).toBe("SECTION");
       expect(card.className).toContain("adm-card");
       expect(card.querySelectorAll(".adm-loud")).toHaveLength(1);
     }
+    expect(screen.queryByTestId("sf-section-cash-burn")).toBeNull();
+    // the cash and burn section is never asked for here
+    expect(h.calls.some((c) => c.section === "cash_burn")).toBe(false);
+    // where the cash and burn work went: a quiet line and a link, never loud (WB#2, WB#3)
+    const elsewhere = screen.getByTestId("sf-cash-elsewhere");
+    expect(elsewhere).toHaveTextContent("2 companies wait on cash and burn: open Cash & burn");
+    expect(elsewhere.querySelector(".adm-loud")).toBeNull();
+    expect(within(elsewhere).getByRole("link", { name: "open Cash & burn" })).toHaveAttribute("href", "/admin/cash-burn");
   });
 
   it("uses singular title for 1 card and 1 company", () => {
@@ -325,7 +346,7 @@ describe("SharedFacts: separate section cards, 5-column table, and cleaned-up co
     expect(cells[2]).toHaveAttribute("title", "on 1 card");
   });
 
-  it("shows a company waiting on both Share count and Cash and burn in both cards with each section's item and wait", () => {
+  it("shows a company waiting on both a share count and cash and burn in each tab, for its own part and its own wait", () => {
     const sc = { cash_burn: 1, shares_outstanding: 1 };
     const bothCash = row(3, {
       waiting_since: "2026-11-10T00:00:00Z",
@@ -361,7 +382,9 @@ describe("SharedFacts: separate section cards, 5-column table, and cleaned-up co
       if (section === "shares_outstanding") return page([bothShares], 1, 0, sc);
       return page([], 1, 0, sc);
     };
-    renderCard();
+    // the Facts & flags tab: its share count only
+    const facts = renderCard();
+    expect(screen.queryByTestId("sf-section-cash-burn")).toBeNull();
 
     const shRow = within(screen.getByTestId("sf-section-shares")).getByTestId("sf-row");
     expect(shRow).toHaveTextContent("T3");
@@ -371,7 +394,11 @@ describe("SharedFacts: separate section cards, 5-column table, and cleaned-up co
     expect(shRow).not.toHaveTextContent("cash");
     expect(shRow).not.toHaveTextContent("share count:");
     expect(shRow).toHaveTextContent("waiting 2 days");
+    facts.unmount();
 
+    // the Cash & burn tab: its cash and burn only
+    renderCash();
+    expect(screen.queryByTestId("sf-section-shares")).toBeNull();
     const cbRow = within(screen.getByTestId("sf-section-cash-burn")).getByTestId("sf-row");
     expect(cbRow).toHaveTextContent("T3");
     expect(cbRow).toHaveTextContent("$54,460,036 cash, quarterly burn $32,278,872, dated 2026-09-30, flagged ytd-raw");
@@ -400,7 +427,7 @@ describe("SharedFacts: separate section cards, 5-column table, and cleaned-up co
     });
     h.pages = (_o, pen, section) =>
       pen === "exclude" ? page(section === "cash_burn" ? [cleanNewer, pinnedNewer] : [], 2, 0, sc) : EMPTY_PEN;
-    renderCard();
+    renderCash();
     const [r1, r2] = within(screen.getByTestId("sf-section-cash-burn")).getAllByTestId("sf-row");
     expect(r1).toHaveTextContent("a newer filing (2026-09-30) waits beside the value shown");
     expect(r1).not.toHaveTextContent("flagged");
@@ -413,7 +440,7 @@ describe("SharedFacts: separate section cards, 5-column table, and cleaned-up co
     const unreadRow = cashRow(5, {}, { cash_usd: 7000000, quarterly_burn_usd: 500000, flags: ["currency-unread"] });
     h.pages = (_o, pen, section) =>
       pen === "exclude" ? page(section === "cash_burn" ? [cnyRow, unreadRow] : [], 2, 0, sc) : EMPTY_PEN;
-    renderCard();
+    renderCash();
     const [cny, unread] = within(screen.getByTestId("sf-section-cash-burn")).getAllByTestId("sf-row");
     expect(cny).toHaveTextContent(
       "CN¥7,000,000 cash (of which short-term investments CN¥2,500,000), quarterly burn CN¥500,000",
@@ -425,7 +452,7 @@ describe("SharedFacts: separate section cards, 5-column table, and cleaned-up co
   });
 
   it("a click on a row or its links opens the company in the side panel; the links still point at the full page", async () => {
-    renderCard();
+    renderBoth();
     const user = userEvent.setup();
     const sharesRow = within(screen.getByTestId("sf-section-shares")).getAllByTestId("sf-row")[0];
     const link = within(sharesRow).getByRole("link", { name: "T2" });
@@ -477,7 +504,7 @@ describe("SharedFacts: sortable columns (server-side sort + order)", () => {
   });
 
   it("defaults to Cards descending, toggles asc/desc per column, keeps Details unsortable, and resets offset on sort change", async () => {
-    renderCard();
+    renderBoth();
     const user = userEvent.setup();
     const sharesCard = screen.getByTestId("sf-section-shares");
     const cashCard = screen.getByTestId("sf-section-cash-burn");
@@ -596,7 +623,7 @@ describe("SharedFacts: flag filter pills (WB#1 reversibility & server-side filte
   });
 
   it("renders All + flag pills with live counts, translates newer-filing and pinned, and filters server-side", async () => {
-    renderCard();
+    renderBoth();
     const user = userEvent.setup();
     const cashCard = screen.getByTestId("sf-section-cash-burn");
     const sharesCard = screen.getByTestId("sf-section-shares");
@@ -644,7 +671,7 @@ describe("SharedFacts: flag filter pills (WB#1 reversibility & server-side filte
     const plainSc = { cash_burn: 1 };
     h.pages = (_o, pen, section) =>
       pen === "exclude" ? page(section === "cash_burn" ? [cashRow(1, {}, { flags: [] })] : [], 1, 0, plainSc) : EMPTY_PEN;
-    renderCard();
+    renderBoth();
     const cashCard = screen.getByTestId("sf-section-cash-burn");
     expect(within(cashCard).queryByTestId("sf-section-cash-burn-pills")).toBeNull();
   });
@@ -657,7 +684,7 @@ describe("SharedFacts: flag filter pills (WB#1 reversibility & server-side filte
       if (section === "cash_burn" && flag === "ytd-raw") return page([], 0, 0, emptySc, emptyFc);
       return page(section === "cash_burn" ? [cashRow(1)] : [], 1, 0, emptySc, emptyFc);
     };
-    renderCard();
+    renderBoth();
     const user = userEvent.setup();
     const cashCard = screen.getByTestId("sf-section-cash-burn");
     await user.click(within(cashCard).getByTestId("sf-pill-ytd-raw"));
@@ -758,7 +785,7 @@ describe("SharedFacts: independent paging per section card, in the URL", () => {
   });
 
   it("pages Share count and Cash and burn independently, and a flag change goes back to page 1", async () => {
-    renderCard();
+    renderBoth();
     const user = userEvent.setup();
     const cashCard = screen.getByTestId("sf-section-cash-burn");
     const sharesCard = screen.getByTestId("sf-section-shares");
@@ -812,7 +839,7 @@ describe("SharedFacts: independent paging per section card, in the URL", () => {
   });
 
   it("a link restores each card's exact view (sort, order, flag, page, size)", () => {
-    renderCard("/admin/facts-flags?sc.sort=name&sc.order=desc&sc.page=3&sc.size=50&cb.flag=ytd-raw&cb.page=2");
+    renderBoth("/admin/facts-flags?sc.sort=name&sc.order=desc&sc.page=3&sc.size=50&cb.flag=ytd-raw&cb.page=2");
     const sharesCard = screen.getByTestId("sf-section-shares");
     const cashCard = screen.getByTestId("sf-section-cash-burn");
     expect(h.calls.at(-1)).toBeDefined();
@@ -870,6 +897,82 @@ describe("SharedFacts: loading and error", () => {
   });
 });
 
+describe("SharedFacts: the Cash & burn tab (scope cash_burn)", () => {
+  it("shows only the Cash and burn card, fixed to its section, with the search above it", () => {
+    const sc = { shares_outstanding: 4, user_flags: 2, cash_burn: 1 };
+    h.pages = (_o, pen, section) => {
+      if (pen !== "exclude") return EMPTY_PEN;
+      if (section === "cash_burn") return page([cashRow(1)], 1, 0, sc);
+      return page([row(2)], 5, 0, sc);
+    };
+    renderCash();
+    const root = screen.getByTestId("adm-cash-burn");
+    const card = screen.getByTestId("sf-section-cash-burn");
+    expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
+    expect(screen.getByTestId("sf-section-cash-burn-count")).toHaveTextContent("1 owed");
+    expect(within(card).getAllByTestId("sf-row")).toHaveLength(1);
+    for (const id of ["sf-section-shares", "sf-section-user-flags", "sf-section-audit-findings", "sf-cash-elsewhere"]) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+    expect(root.querySelectorAll(".adm-loud")).toHaveLength(1);
+    // every queue read here is the cash and burn section's, and nothing writes
+    expect(h.calls.length).toBeGreaterThan(0);
+    expect(h.calls.every((c) => c.section === "cash_burn")).toBe(true);
+    expect(h.writes).not.toHaveBeenCalled();
+  });
+
+  it("a row opens the panel from the cb card; its view keeps the cb.* params", async () => {
+    const sc = { cash_burn: 2 };
+    h.pages = (_o, pen, section) =>
+      pen === "exclude" && section === "cash_burn" ? page([cashRow(1), cashRow(2)], 2, 0, sc) : EMPTY_PEN;
+    renderCash();
+    const user = userEvent.setup();
+    const [r1] = within(screen.getByTestId("sf-section-cash-burn")).getAllByTestId("sf-row");
+    await user.click(r1);
+    expect(screen.getByTestId("where").textContent).toMatch(/^\/admin\/cash-burn\?/);
+    expect(search().get("company")).toBe(ID(1));
+    expect(search().get("from")).toBe("cb");
+    await user.click(within(screen.getByTestId("sf-section-cash-burn")).getByRole("button", { name: /Ticker/ }));
+    expect(search().get("cb.sort")).toBe("ticker");
+  });
+
+  it("nothing waiting: one calm card, its count quiet, no false zero before the read", () => {
+    h.pages = () => ({ data: undefined, isLoading: true, isError: false, error: null });
+    const first = renderCash();
+    expect(screen.getByText("Reading the queue…")).toBeInTheDocument();
+    expect(screen.queryByTestId("sf-section-cash-burn-count")).toBeNull();
+    first.unmount();
+    h.pages = () => EMPTY_PEN;
+    renderCash();
+    const count = screen.getByTestId("sf-section-cash-burn-count");
+    expect(count).toHaveTextContent("nothing owed now");
+    expect(count.className).not.toMatch(/loud/);
+    expect(screen.getByText("Nothing waits here now.")).toBeInTheDocument();
+  });
+
+  it("shows a failed read in place and keeps the search", () => {
+    h.pages = () => ({ data: undefined, isLoading: false, isError: true, error: new Error("boom") });
+    renderCash();
+    expect(screen.getByTestId("sf-error")).toBeInTheDocument();
+    expect(screen.getByLabelText("Find a company (ticker or name)")).toBeInTheDocument();
+  });
+
+  it("its Discovered-pen fold counts and lists the section's own pen-only companies", async () => {
+    h.pages = (_o, pen, section) => {
+      if (section !== "cash_burn") return page([row(5)], 9, 7, { shares_outstanding: 2 });
+      if (pen === "only") return page([cashRow(8, { pen_only: true, cards: 0 })], 2, 1, { cash_burn: 1 });
+      return page([cashRow(1)], 2, 1, { cash_burn: 1 });
+    };
+    renderCash();
+    expect(screen.getByTestId("sf-pen-toggle")).toHaveTextContent("1 more is only in a Discovered pen");
+    await userEvent.setup().click(screen.getByTestId("sf-pen-toggle"));
+    expect(h.calls.some((c) => c.pen === "only" && c.section === "cash_burn" && c.enabled)).toBe(true);
+    const penRows = within(screen.getByTestId("sf-pen-list")).getAllByTestId("sf-row");
+    expect(penRows).toHaveLength(1);
+    expect(penRows[0]).toHaveTextContent("$54,460,036 cash");
+  });
+});
+
 describe("SharedFacts: a share count shown past the age limit (steward W3)", () => {
   it("says the value, its date, its age and the limit, and that it stays shown", () => {
     const aged = {
@@ -923,7 +1026,7 @@ describe("SharedFacts: Massive.com's reference on a share-count row", () => {
       if (section === "cash_burn") return page([cashRow(4, { vendor_check: vendorCheck("differs") })], 1, 0, sc);
       return page([], 4, 0, sc);
     };
-    renderCard();
+    renderBoth();
     const rows = within(screen.getByTestId("sf-section-shares")).getAllByTestId("sf-row");
     expect(rows).toHaveLength(3); // nothing hidden or removed (WB#2)
     expect(within(rows[0]).getByTestId("vendor-gap")).toHaveTextContent("23.5% above Massive.com");

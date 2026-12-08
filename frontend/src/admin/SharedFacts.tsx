@@ -13,7 +13,7 @@ import {
   type PlatformQueueValueOut,
 } from "../api/hooks";
 import { labelCurrency } from "../components/currency";
-import { ASOF, companyFactsPath, validAsof } from "../nav";
+import { ASOF, adminTabPath, companyFactsPath, validAsof } from "../nav";
 import { errText } from "../workbench/format";
 import { FactSearch } from "./FactSearch";
 import { leftWords, useHeldRows, type LeftReason } from "./heldRows";
@@ -21,6 +21,7 @@ import { FACT_TITLE, PINNED_FLAG, day, findingCountWords, flagCountWords, valueW
 import { Pager } from "./Pager";
 import { panelLinkClick, usePanel, useRowNav, type RowNavProps } from "./panelRows";
 import { reasonWords } from "./staleWords";
+import { adminTabLabel } from "./tabs";
 import { GapBadge, VendorDisagrees, VendorEvidence } from "./VendorCheck";
 import {
   lastPage,
@@ -36,10 +37,11 @@ import {
   type QueueView,
 } from "./queueView";
 
-// The Shared facts section on Admin /admin/facts-flags (V2 W4c): which companies' share count, user flags, audit
-// findings (0228) or cash/burn await the steward, rendered as separate `.adm-card` queue cards in order (Share count,
-// User flags, Audit findings, Cash and burn); the "Massive.com disagrees" card (VendorCheck.tsx, its own read, steward
-// evidence) sits after Audit findings
+// The Shared facts section, split over two Admin tabs (V2 W4c): /admin/facts-flags shows which companies' share
+// count, user flags or audit findings (0228) await the steward, as separate `.adm-card` queue cards in order (Share
+// count, User flags, Audit findings), with a quiet link to the cash and burn work; /admin/cash-burn shows the Cash
+// and burn card alone. The "Massive.com disagrees" card (VendorCheck.tsx, its own read, steward evidence) sits after
+// Audit findings
 // with sortable 5-column tables, independent paging, and server-side flag filter pills, plus a company search bar above
 // the cards. A READ only: it writes nothing (the writes live on the company page, and they refresh every queue slice).
 // Each card's sort, order, flag, page and page size live in the URL (queueView.ts), so Back, a reload and a shared
@@ -473,14 +475,23 @@ function QueueSectionCard({
   );
 }
 
-/** Folded Discovered-pen-only table: asked for only when opened, keeping mixed type prefixes (section="all"). */
-function PenQueueTable({ total, asof }: { total: number; asof: string | null }) {
+/** Folded Discovered-pen-only table: asked for only when opened. On Facts & flags it is the mixed list (section
+ *  "all", type prefixes kept); on Cash & burn it is that section's pen-only companies. */
+function PenQueueTable({
+  total,
+  asof,
+  section,
+}: {
+  total: number;
+  asof: string | null;
+  section: PlatformQueueSection;
+}) {
   const [view, onView] = useQueueView("pen", false);
   return (
     <QueuePageTable
       card="pen"
       pen="only"
-      section="all"
+      section={section}
       view={view}
       onView={onView}
       fallbackTotal={total}
@@ -489,26 +500,98 @@ function PenQueueTable({ total, asof }: { total: number; asof: string | null }) 
   );
 }
 
-export function SharedFacts() {
-  const [sp] = useSearchParams();
-  const [, write] = useAdminParams();
-  const asof = validAsof(sp.get(ASOF));
-  const panel = usePanel();
+/** The quiet folded card of the companies held only in a Discovered pen (asked for only when opened, WB#1). */
+function PenCard({ penTotal, asof, section }: { penTotal: number; asof: string | null; section: PlatformQueueSection }) {
+  const [sp, write] = useAdminParams();
   const showPen = readOpen(sp, "pen");
-  // The head read excludes Discovered-pen-only companies and shares its TanStack Query cache entry with useAdminOwed
-  // (both leave the page size at its default). `total` less `pen_only_total` is the unique count of companies
-  // awaiting the steward; `section_counts` and `flag_counts` always cover all non-pen-only waiting companies.
-  const head = usePlatformQueue(0, "exclude");
-  const total = head.data?.total ?? 0;
+  if (penTotal <= 0) return null;
+  return (
+    <section className="adm-card" data-testid="sf-pen-card">
+      <div className="sf-pen-block">
+        <button
+          type="button"
+          className="adm-linkbtn"
+          data-testid="sf-pen-toggle"
+          aria-expanded={showPen}
+          onClick={() => write(openEntries("pen", !showPen))}
+        >
+          {penTotal} more {plural(penTotal, "is", "are")} only in a Discovered pen: {showPen ? "hide" : "show"}
+        </button>
+        {showPen && <PenQueueTable total={penTotal} asof={asof} section={section} />}
+      </div>
+    </section>
+  );
+}
+
+/** Which part of the queue an Admin tab shows: Facts & flags (share counts, user flags, audit findings) or Cash &
+ *  burn (the cash and burn values). */
+export type SharedFactsScope = "facts" | "cash_burn";
+
+/** The Cash & burn tab: the Cash and burn card alone, with the company search above it and its own pen-only fold.
+ *  Its head read is the section's own (its total and pen-only total); the card's count is the same section_counts
+ *  number the tab's badge shows. Always one card once read: "nothing owed now" in it is the calm state. */
+function CashBurnQueue({ asof }: { asof: string | null }) {
+  const panel = usePanel();
+  const head = usePlatformQueue(0, "exclude", true, "cash_burn");
+  const count = head.data?.section_counts?.cash_burn ?? 0;
   const penTotal = head.data?.pen_only_total ?? 0;
-  const waiting = Math.max(0, total - penTotal);
+  return (
+    <div className="sf-stack" data-testid="adm-cash-burn">
+      <div className="sf-search">
+        <FactSearch asof={asof} onPick={(id) => panel.open(null, id)} />
+      </div>
+      {head.isError ? (
+        <section className="adm-card">
+          <div className="adm-h">Cash and burn</div>
+          <div className="adm-err" data-testid="sf-error">
+            {errText(head.error)}
+          </div>
+        </section>
+      ) : !head.data ? (
+        <section className="adm-card">
+          <div className="adm-h">Cash and burn</div>
+          <div className="adm-sub">Reading the queue…</div>
+        </section>
+      ) : (
+        <QueueSectionCard
+          card="cb"
+          section="cash_burn"
+          title="Cash and burn"
+          testId="sf-section-cash-burn"
+          sectionTotal={count}
+          flagCounts={head.data.flag_counts?.cash_burn}
+          asof={asof}
+        />
+      )}
+      <PenCard penTotal={penTotal} asof={asof} section="cash_burn" />
+    </div>
+  );
+}
+
+/** The queue on one Admin tab: Facts & flags (the default) or Cash & burn. */
+export function SharedFacts({ scope = "facts" }: { scope?: SharedFactsScope }) {
+  const [sp] = useSearchParams();
+  const asof = validAsof(sp.get(ASOF));
+  return scope === "cash_burn" ? <CashBurnQueue asof={asof} /> : <FactsQueue asof={asof} />;
+}
+
+/** The Facts & flags tab's queue: Share count, User flags and Audit findings (cash and burn has its own tab). */
+function FactsQueue({ asof }: { asof: string | null }) {
+  const panel = usePanel();
+  // The head read excludes Discovered-pen-only companies and shares its TanStack Query cache entry with useAdminOwed
+  // (both leave the page size at its default). `section_counts` and `flag_counts` always cover all non-pen-only
+  // waiting companies; this tab owes the sum of its three cards' counts (cash and burn is the Cash & burn tab's).
+  const head = usePlatformQueue(0, "exclude");
+  // the server's pen-only count is over the whole queue (section "all"), cash and burn included: the API has no
+  // section for "everything but cash and burn" (docs/ADMIN_FACTS.md)
+  const penTotal = head.data?.pen_only_total ?? 0;
   const sc = head.data?.section_counts;
   const fc = head.data?.flag_counts;
   const sharesCount = sc?.shares_outstanding ?? 0;
   const userFlagsCount = sc?.user_flags ?? 0;
   const findingsCount = sc?.audit_findings ?? 0;
   const cashBurnCount = sc?.cash_burn ?? 0;
-  const hasSections = sharesCount > 0 || userFlagsCount > 0 || findingsCount > 0 || cashBurnCount > 0;
+  const owed = sharesCount + userFlagsCount + findingsCount;
   // A card shown this visit stays until the page is left, even when its count reaches 0, so the rows the steward
   // just decided stay on screen, grayed (heldRows.ts); its count turns quiet. A fresh visit shows only non-empty ones.
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
@@ -516,11 +599,20 @@ export function SharedFacts() {
     sharesCount > 0 && "shares_outstanding",
     userFlagsCount > 0 && "user_flags",
     findingsCount > 0 && "audit_findings",
-    cashBurnCount > 0 && "cash_burn",
   ].filter((s): s is string => Boolean(s));
   if (nonEmpty.some((s) => !seen.has(s))) setSeen(new Set([...seen, ...nonEmpty]));
   const shows = (section: string, count: number) => count > 0 || seen.has(section);
-  const showSectionCards = Boolean(head.data && ((waiting > 0 && hasSections) || seen.size > 0));
+  const showSectionCards = Boolean(head.data && (owed > 0 || seen.size > 0));
+  // cash and burn waits on its own tab: said quietly here, as a link, so nothing seems to vanish (WB#2)
+  const elsewhere =
+    cashBurnCount > 0 ? (
+      <div className="adm-sub" data-testid="sf-cash-elsewhere">
+        {cashBurnCount} {plural(cashBurnCount, "company waits", "companies wait")} on cash and burn:{" "}
+        <Link className="adm-link" to={adminTabPath("cash-burn", asof)}>
+          open {adminTabLabel("cash-burn")}
+        </Link>
+      </div>
+    ) : null;
   // the search opens the company in the side panel, from no list (nothing to step through)
   const search = <FactSearch asof={asof} onPick={(id) => panel.open(null, id)} />;
 
@@ -562,64 +654,29 @@ export function SharedFacts() {
               asof={asof}
             />
           )}
+          {elsewhere}
           <VendorDisagrees />
-          {shows("cash_burn", cashBurnCount) && (
-            <QueueSectionCard
-              card="cb"
-              section="cash_burn"
-              title="Cash and burn"
-              testId="sf-section-cash-burn"
-              sectionTotal={cashBurnCount}
-              flagCounts={fc?.cash_burn}
-              asof={asof}
-            />
-          )}
         </>
       ) : (
         <section className="adm-card">
-          <div className="adm-h">
-            Shared facts
-            {head.data && waiting > 0 ? (
-              <span
-                className="adm-loud"
-                data-testid="sf-count"
-                title={`${waiting} ${plural(waiting, "company awaits", "companies await")} you`}
-              >
-                {waiting} owed
-              </span>
-            ) : null}
-          </div>
+          <div className="adm-h">Shared facts</div>
           {head.isError ? (
             <div className="adm-err" data-testid="sf-error">
               {errText(head.error)}
             </div>
           ) : !head.data ? (
             <div className="adm-sub">Reading the queue…</div>
-          ) : waiting > 0 ? null : (
+          ) : (
             <div className="adm-line adm-quiet">Nothing awaits you</div>
           )}
+          {elsewhere}
           {search}
         </section>
       )}
       {/* with no queue card on screen the card still shows, under the calm one: it is its own read */}
       {!showSectionCards && <VendorDisagrees />}
 
-      {penTotal > 0 && (
-        <section className="adm-card" data-testid="sf-pen-card">
-          <div className="sf-pen-block">
-            <button
-              type="button"
-              className="adm-linkbtn"
-              data-testid="sf-pen-toggle"
-              aria-expanded={showPen}
-              onClick={() => write(openEntries("pen", !showPen))}
-            >
-              {penTotal} more {plural(penTotal, "is", "are")} only in a Discovered pen: {showPen ? "hide" : "show"}
-            </button>
-            {showPen && <PenQueueTable total={penTotal} asof={asof} />}
-          </div>
-        </section>
-      )}
+      <PenCard penTotal={penTotal} asof={asof} section="all" />
     </div>
   );
 }

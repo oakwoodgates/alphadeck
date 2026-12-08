@@ -7,8 +7,9 @@
 //   /playbooks           Umbrella Playbooks index
 //   /playbooks/:id       one Umbrella Playbook roll-up view
 //   /admin/:tab          the Operator Admin, one tab per admin/tabs.ts entry (/admin/overview, /admin/insiders,
-//                        /admin/prices-splits, /admin/facts-flags, /admin/onboarding, /admin/runs-backups);
-//                        /admin and an unknown tab go to /admin/overview
+//                        /admin/prices-splits, /admin/facts-flags, /admin/cash-burn, /admin/onboarding,
+//                        /admin/runs-backups); /admin and an unknown tab go to /admin/overview; an old
+//                        /admin/facts-flags link carrying cb.* or from=cb goes to /admin/cash-burn, query kept
 //   /admin/facts/:securityId  the steward's company page: its share count and cash/burn, evidence, actions;
 //                        ?back=<path> is the Admin view it was opened from (an /admin/ path only, safeAdminBack)
 //   /radar               the SPAC Radar (the blank-check transition tape)
@@ -28,10 +29,11 @@
 //   ?thesis=<id>         Cockpit dashboard (/dashboards/cockpit); the selected thesis id
 //   ?edition=N           Scoreboard only; the edition shown (0 = the original record; absent = the server's
 //                        default: the newest published edition)
-//   ?company=<id>&from=<card>  /admin/facts-flags only; the company editor open in the side panel, and the card it
-//                        was opened from (sc, uf, cb, pen, fc; absent = opened from the search, no row stepping)
-//   ?<card>.sort .order .flag .page .size  /admin/facts-flags only; one card's view (card = sc Share count, uf User
-//                        flags, cb Cash and burn, pen the Discovered pen, fc Fact coverage), plus pen.open=1,
+//   ?company=<id>&from=<card>  /admin/facts-flags and /admin/cash-burn; the company editor open in the side panel,
+//                        and the card it was opened from (sc, uf, af, cb, pen, fc; absent = opened from the search)
+//   ?<card>.sort .order .flag .page .size  the same two tabs; one card's view (card = sc Share count, uf User
+//                        flags, af Audit findings, cb Cash and burn (/admin/cash-burn), pen the Discovered pen,
+//                        fc Fact coverage), plus pen.open=1,
 //                        fc.open=1, fc.value and fc.state. Parsed in admin/queueView.ts: a default is written by
 //                        deleting the param, and a malformed value reads as the default
 //

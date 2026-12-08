@@ -7,6 +7,7 @@ export const ADMIN_TABS = [
   { slug: "insiders", label: "Insiders" },
   { slug: "prices-splits", label: "Prices & splits" },
   { slug: "facts-flags", label: "Facts & flags" },
+  { slug: "cash-burn", label: "Cash & burn" },
   { slug: "stale-companies", label: "Stale companies" },
   { slug: "onboarding", label: "Onboarding" },
   { slug: "runs-backups", label: "Runs & backups" },
@@ -24,3 +25,15 @@ export function isAdminTab(raw: string | null | undefined): raw is AdminTab {
 
 /** The label of a tab, for links that name where they lead ("open Prices & splits"). */
 export const adminTabLabel = (slug: AdminTab): string => ADMIN_TABS.find((t) => t.slug === slug)?.label ?? slug;
+
+/** Where an old /admin/facts-flags link to cash and burn work now lives: the Cash & burn tab, when its query carries
+ *  the Cash and burn card's view (`cb.*`) or a company panel opened from that card (`from=cb`); a panel opened from another card (any other `from`) stays. The whole query rides
+ *  along, so the same view opens there. Null for every other link: it stays on its tab. */
+export function movedAdminTab(tab: string | undefined, search: URLSearchParams): AdminTab | null {
+  if (tab !== "facts-flags") return null;
+  const from = search.get("from");
+  if (from === "cb") return "cash-burn";
+  // a panel opened from another card stays here: old URLs kept a stale `cb.*` after one sort on the old shared page
+  if (from) return null;
+  return [...search.keys()].some((k) => k.startsWith("cb.")) ? "cash-burn" : null;
+}

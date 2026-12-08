@@ -6,7 +6,7 @@ import { companyFactsPath } from "../nav";
 import { CompanyFacts } from "./CompanyFacts";
 import { usePanel } from "./panelRows";
 
-// The company editor in a side panel beside the Facts & flags lists (docs/ADMIN_FACTS.md, "The side panel"), like
+// The company editor in a side panel beside the Facts & flags and Cash & burn lists (docs/ADMIN_FACTS.md, "The side panel"), like
 // the Cockpit's name panel: the shared Drawer, non-modal, so the rows stay clickable and ↑ / ↓ keep stepping; ✕ or
 // Escape closes it, ⤢ widens it. Opened by ?company=<security_id> (panelRows.ts); a company the read does not know
 // shows the read's own error in the panel, never a strand (the ✕ is always there). The panel body is the company
@@ -14,7 +14,8 @@ import { usePanel } from "./panelRows";
 // way back. Escape in one of its fields first leaves the field (a second Escape closes), so a half-typed Fix
 // survives a habitual Escape. Its writes refresh the queue like the full page's.
 
-export function FactsPanel({ asof }: { asof: string | null }) {
+/** `lead`: which value's block comes first (Cash & burn leads with cash and burn; Facts & flags with the share count). */
+export function FactsPanel({ asof, lead = "shares" }: { asof: string | null; lead?: "shares" | "cash_burn" }) {
   const { company, close } = usePanel();
   const loc = useLocation();
   // the same read (and cache entry) the panel body makes, for the header's ticker and name
@@ -45,7 +46,7 @@ export function FactsPanel({ asof }: { asof: string | null }) {
         </Link>
       }
     >
-      <CompanyFacts key={company} securityId={company} asof={asof} variant="panel" />
+      <CompanyFacts key={company} securityId={company} asof={asof} variant="panel" lead={lead} />
     </Drawer>
   );
 }

@@ -1,8 +1,8 @@
-# Admin: Facts & flags
+# Admin: Facts & flags and Cash & burn
 
-The steward's Facts & flags tab on `/admin/facts-flags` and the company page `/admin/facts/<security_id>`: the
-queue of shared share counts and cash/burn awaiting a decision, Fact coverage, and the page where each decision is
-made. Read it before you change how the queue lists, pages or opens a company. The page around it (tabs, owed
+The steward's Facts & flags tab on `/admin/facts-flags`, its Cash & burn tab on `/admin/cash-burn` and the company
+page `/admin/facts/<security_id>`: the queue of shared share counts and cash/burn awaiting a decision, Fact coverage,
+and the page where each decision is made. Read it before you change how the queue lists, pages or opens a company. The page around it (tabs, owed
 counts, the other queues): [ADMIN](ADMIN.md). The values themselves and the decisions' rules:
 [PLATFORM_VALUES](PLATFORM_VALUES.md).
 
@@ -24,20 +24,26 @@ counts, the other queues): [ADMIN](ADMIN.md). The values themselves and the deci
 
 The steward's way into shared share counts and cash/burn, from `GET /admin/platform-values/queue`.
 
-- A company search above up to four separate queue cards in order (Share count, User flags, Audit findings, Cash
-  and burn), each
-  rendered only when non-empty (invariant 7), carrying its loud owed count in the card title and paged independently.
-  A card shown once stays while the tab is open: at 0 it reads a quiet "nothing owed now", so the steward's last
-  decision does not pull the card out from under them.
-  Multi-kind companies appear in each matching card. When nothing awaits, one quiet card holds the calm line and
-  search.
+- Facts & flags: a company search above up to three separate queue cards in order (Share count, User flags, Audit
+  findings), each rendered only when non-empty (invariant 7), carrying its loud owed count in the card title and
+  paged independently. A card shown once stays while the tab is open: at 0 it reads a quiet "nothing owed now", so
+  the steward's last decision does not pull the card out from under them. When nothing awaits, one quiet card holds
+  the calm line and search. While cash and burn waits, a quiet line counts it and links to Cash & burn.
+- Cash & burn: the search above the Cash and burn card alone (`section=cash_burn`, `SharedFacts scope="cash_burn"`),
+  the same table, pills, paging and panel, and its own pen-only fold. Its head read is the section's own.
+- A company waiting on several kinds appears in each matching card, on its tab. Each tab's badge sums its cards'
+  `section_counts`, so a company in two Facts & flags cards counts twice there; the API has no deduplicated count
+  without cash and burn.
+- Old links: `/admin/facts-flags` with a `cb.*` param or `from=cb` redirects to `/admin/cash-burn`, query kept.
 - Share count and Cash and burn offer reversible flag filter pills with live counts (`All`, flag slugs, `newer filing`,
   `held by your pin`, `past the age limit`: shown, over 18 months old) via `section` and `flag`.
 - Rows sit in a sortable table (Ticker, Company, Cards, Details, Waiting; `sort` and `order` on the server) naming what
   waits (open-flag count, open-finding count, flagged candidate, or newer filing beside the shown value with flags)
   and wait age. User flags holds users' flags only; Audit findings holds what the share-count audit raised
   ([VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)), and a company with only a finding counts in the owed number.
-  Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`).
+  Discovered-pen-only companies stay uncounted in a quiet folded card below (`pen=only`). On Facts & flags it is the
+  whole queue's (`section=all`), so a pen-only company waiting on cash and burn still lists there: the API has no
+  section for everything but cash and burn.
 - "Massive.com disagrees", after Audit findings, is its own read (`GET /admin/platform-values/vendor-disagrees`):
   the companies whose share count shown differs from Massive.com's latest stored reading, largest gap first. A
   share-count row with a reading carries a closed fold, "Evidence · Massive.com's reference", which also links
@@ -86,7 +92,8 @@ history entry like the card params; the selected row is tinted, and a second cli
 - A click with a modifier key, or a middle click, still opens the full company page in a new tab: the ticker and name
   are real links.
 - The panel holds the company page's body (`CompanyFacts` with `variant="panel"`): the same decisions and the same
-  writes. "Open full page" goes to `/admin/facts/<security_id>` with the current view as `?back=`.
+  writes. It leads with the share count on Facts & flags and with cash and burn on Cash & burn (`lead`); the other
+  value's block stays below it (WB#2). The full page opened from Cash & burn leads the same way. "Open full page" goes to `/admin/facts/<security_id>` with the current view as `?back=`.
 - The company search on the tab opens its pick in the panel with no `from`, so nothing steps. The search on the full
   company page still navigates.
 - Esc closes the panel, but Esc in a field inside it (the Fix form) only leaves the field; a second Esc closes. This is
@@ -111,7 +118,7 @@ Every route is steward-only; wire shapes: `backend/openapi.json`.
 
 | Route | Panel | What it does |
 |---|---|---|
-| `GET /admin/platform-values/queue` | Shared facts | the queue; `limit` up to 200 |
+| `GET /admin/platform-values/queue` | Shared facts, Cash & burn | the queue; `limit` up to 200 |
 | `GET /admin/platform-values/coverage` | Fact coverage | each live-card company's value states; `limit` up to 200 |
 | `GET /admin/platform-values/vendor-disagrees` | Massive.com disagrees | share counts shown that differ from the vendor's stored reading; `limit` up to 200 |
 | `GET /admin/platform-values/awaiting` | none (API only) | flagged candidates waiting, newest first |

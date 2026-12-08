@@ -12,7 +12,7 @@ import {
 
 import { Admin } from "./admin/Admin";
 import { CompanyFacts } from "./admin/CompanyFacts";
-import { ADMIN_DEFAULT_TAB, isAdminTab } from "./admin/tabs";
+import { ADMIN_DEFAULT_TAB, isAdminTab, movedAdminTab } from "./admin/tabs";
 import { AppHeader } from "./AppHeader";
 import { onUnauthorized } from "./api/authEvents";
 import { useBuildStudio } from "./api/buildHooks";
@@ -198,8 +198,12 @@ function AdminRoute() {
   const { tab } = useParams();
   const { asofParam } = useAsof();
   const steward = useIsSteward();
+  const [searchParams] = useSearchParams();
   if (!steward) return <StewardsOnly header={<AppHeader current="admin" />} />;
   if (!isAdminTab(tab)) return <Navigate to={adminTabPath(ADMIN_DEFAULT_TAB, asofParam)} replace />;
+  // an old Facts & flags link to the Cash and burn card opens the Cash & burn tab, with the same view
+  const moved = movedAdminTab(tab, searchParams);
+  if (moved) return <Navigate to={`/admin/${moved}?${searchParams.toString()}`} replace />;
   return (
     <Admin
       header={<AppHeader current="admin" />}

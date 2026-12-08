@@ -17,7 +17,7 @@ import { ADMIN_TABS, type AdminTab } from "./tabs";
 // answers and no request is added): the Insider amendments' owed list, the Held insider rows' owed count, the
 // loud Price feed repairs lists (from the status read; distinct names; a predecessor row while it is owed), the Company list
 // conflicts touching a live basket (the same read), the Splits card's review list and its unlisted
-// jumps, the Shared facts companies that await the steward, and the Onboarding names that failed. Data flags are
+// jumps, the Shared facts cards' companies (Facts & flags' three, Cash & burn's one), and the Onboarding names that failed. Data flags are
 // not here: that card is read-only and never an alarm (#7), and each flag is cleared in another queue. Derives
 // nothing new; a count is null until its read answers.
 
@@ -28,6 +28,7 @@ export type OwedKey =
   | "company-list"
   | "splits"
   | "shared-facts"
+  | "cash-burn"
   | "onboarding";
 
 export interface OwedQueue {
@@ -57,7 +58,7 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
   const amendsQ = useInsiderAmendments();
   const holdsQ = useInsiderHolds();
   const splitsQ = useSplitList();
-  // the Shared facts card's head read (offset 0, the Discovered pens excluded): its `total` less `pen_only_total`
+  // the Shared facts head read (offset 0, the Discovered pens excluded): its `section_counts`
   const queueQ = usePlatformQueue(0, "exclude");
   const onboardingQ = useOnboarding();
   const status = statusQ.data;
@@ -91,7 +92,16 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
   const nAttention = splits ? splitsNeedingAttention(splits).length : null;
   const nSplits = sum([nReview, nJumps, nAttention]);
 
-  const nFacts = queue ? Math.max(0, (queue.total ?? 0) - (queue.pen_only_total ?? 0)) : null;
+  // Shared facts is split over two tabs (docs/ADMIN.md, "Layout"): Facts & flags owes its three cards' counts (a
+  // company waiting in two of them counts in each, as on the cards; the API has no deduplicated count without cash
+  // and burn), and Cash & burn owes its one card's count. Both are the head read's section_counts (pens left out).
+  const sc = queue?.section_counts;
+  const nShares = sc ? (sc.shares_outstanding ?? 0) : null;
+  const nUserFlags = sc ? (sc.user_flags ?? 0) : null;
+  const nFindings = sc ? (sc.audit_findings ?? 0) : null;
+  const nFacts = sum([nShares, nUserFlags, nFindings]);
+  const nCash = sc ? (sc.cash_burn ?? 0) : null;
+  const companies = (n: number) => `${n} ${n === 1 ? "company" : "companies"}`;
 
   const nFailed = onboarding ? (onboarding.pending ?? []).filter((n) => n.status === "failed").length : null;
   const stalled = Boolean(onboarding?.stalled);
@@ -156,8 +166,21 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
       label: "Shared facts",
       tab: "facts-flags",
       count: nFacts,
-      words: nFacts ? `${nFacts} ${nFacts === 1 ? "company awaits" : "companies await"} you` : "",
+      words: join([
+        (nShares ?? 0) > 0 && `${companies(nShares ?? 0)} on Share count`,
+        (nUserFlags ?? 0) > 0 && `${companies(nUserFlags ?? 0)} on User flags`,
+        (nFindings ?? 0) > 0 && `${companies(nFindings ?? 0)} on Audit findings`,
+      ]),
       loud: (nFacts ?? 0) > 0,
+      failed: failedRead(queueQ),
+    },
+    {
+      key: "cash-burn",
+      label: "Cash and burn",
+      tab: "cash-burn",
+      count: nCash,
+      words: nCash ? `${companies(nCash)} ${nCash === 1 ? "awaits" : "await"} you` : "",
+      loud: (nCash ?? 0) > 0,
       failed: failedRead(queueQ),
     },
     {

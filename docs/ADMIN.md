@@ -42,26 +42,27 @@ in [FEED_MONITORS](FEED_MONITORS.md).
 
 ### Layout
 
-The page is eight tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
-with the address made canonical; choosing a tab pushes, so Back walks tabs.
+The page is nine tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
+canonically; choosing a tab pushes, so Back walks tabs.
 
 | Tab | Holds |
 |---|---|
-| Overview | Record freshness, Cron health, Owed (a line per queue with what it owes, linking to its tab), Steward decisions per week |
+| Overview | Record freshness, Cron health, Owed (a line per queue: what it owes, linking to its tab), Steward decisions per week |
 | Insiders | Insider amendments, Held insider rows, Insider history flags |
 | Prices & splits | Price feed repairs, Company list conflicts, Splits |
-| Facts & flags | Shared facts, Fact coverage, Data flags |
+| Facts & flags | Shared facts but cash and burn, Fact coverage, Data flags |
+| Cash & burn | Shared facts' Cash and burn card |
 | Stale companies | Stale companies |
 | Onboarding | Onboarding |
 | Runs & backups | Run daily now, Backups, Run history |
 | Users | Users, Workspaces |
 
 A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). Each count is
-its card's own, read through that card's query (`useAdminOwed` in `owed.ts`; no request added): Form 4/As
+its card's own, through that card's query (`useAdminOwed` in `owed.ts`; no request added): Form 4/As
 and held rows owed, the Price feed repairs lists, owed company-list conflicts, splits to review and
-unlisted jumps, companies awaiting the steward, failed onboarding names. Data flags (read-only, clearing
+unlisted jumps, each Shared facts card's companies, failed onboarding names. Data flags (read-only, clearing
 elsewhere) and Insider history flags add none. Inside a queue card only the title's owed count is loud; a card with
-several owed lists heads each in the plain color. The triggers' jobs live above the tabs, so a run in flight
+several owed lists heads each in the plain color. The triggers' jobs live above the tabs: a run in flight
 survives a tab change.
 
 An owed item in Insider amendments, Held insider rows, Price feed repairs or Splits keeps its header, one-line
@@ -72,7 +73,7 @@ card's header opens or closes every fold, and a row list in a fold past `EVIDENC
 and a toggle. Folded is never removed (invariant 6).
 
 Backups and Run history show the newest `LIST_SHOWN` (`Admin.tsx`), and a history health note longer than a line
-opens on a click. Those toggles are local state. The Facts & flags lists keep their sort, filter, page and page size
+opens on a click (local state). Both Shared facts tabs' lists keep their sort, filter, page and page size
 in the URL ([ADMIN_FACTS](ADMIN_FACTS.md), "Views in the URL").
 
 ### Record freshness
@@ -112,9 +113,9 @@ The first card, from `GET /admin/status`.
 
 ### Shared facts
 
-The queue of shared share counts and cash/burn awaiting the steward, Fact coverage and the company page have their
-own doc: [ADMIN_FACTS](ADMIN_FACTS.md). A row opens its company in a side panel beside the lists ("The side panel"),
-and switching rows with the Fix form open drops its unsaved draft ("Known limits").
+The queue of shared values awaiting the steward, split over Facts & flags and Cash & burn, Fact coverage and the company
+page: [ADMIN_FACTS](ADMIN_FACTS.md). A row opens its company in a side panel ("The side panel"); switching rows
+with the Fix form open drops its unsaved draft ("Known limits").
 
 ### Stale companies
 

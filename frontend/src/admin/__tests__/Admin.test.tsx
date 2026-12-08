@@ -508,6 +508,14 @@ describe("Admin — the Facts & flags company panel", () => {
     expect(screen.getByTestId("adm-panel-facts-flags").className).toContain("with-panel");
   });
 
+  it("opens on ?company= on Cash & burn too, beside that tab's own queue", () => {
+    renderAdmin("cash-burn", `/admin/cash-burn?company=${SID}&from=cb`);
+    expect(screen.getByRole("complementary")).toBeInTheDocument();
+    expect(screen.getByTestId("adm-panel-cash-burn").className).toContain("with-panel");
+    expect(screen.getByTestId("adm-cash-burn")).toBeInTheDocument();
+    expect(screen.queryByTestId("adm-shared-facts")).toBeNull();
+  });
+
   it("is absent without ?company= and on every other tab", () => {
     const { unmount } = renderAdmin("facts-flags", "/admin/facts-flags");
     expect(screen.queryByRole("complementary")).toBeNull();
@@ -1745,6 +1753,7 @@ describe("Admin — tabs (/admin/:tab, docs/ADMIN.md Layout)", () => {
       "Insiders",
       "Prices & splits",
       "Facts & flags",
+      "Cash & burn",
       "Stale companies",
       "Onboarding",
       "Runs & backups",
@@ -1832,7 +1841,19 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
       isError: false,
       error: null,
     };
-    h.queue = { data: { items: [], total: 7, pen_only_total: 2 }, isLoading: false, isError: false, error: null };
+    // 5 companies wait outside the pens: 3 on Share count (2 of them also on Cash and burn), 1 with a user flag, 1 with
+    // an audit finding
+    h.queue = {
+      data: {
+        items: [],
+        total: 7,
+        pen_only_total: 2,
+        section_counts: { shares_outstanding: 3, user_flags: 1, audit_findings: 1, cash_burn: 2 },
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+    };
     h.onboarding = {
       data: { ...(h.onboarding.data as Record<string, unknown>), pending: [{ status: "failed" }, { status: "queued" }] },
       isError: false,
@@ -1871,9 +1892,11 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     expect(count("insiders")).toHaveTextContent("18"); // 2 amendments + 16 held rows (the API's count)
     // 1 renamed + 1 never priced + 1 conflict touching a basket + 3 to review + 1 jump
     expect(count("prices-splits")).toHaveTextContent("7");
-    expect(count("facts-flags")).toHaveTextContent("5"); // 7 waiting less the 2 only in a Discovered pen
+    // its three cards' counts (3 + 1 + 1), cash and burn left out; Cash & burn its own card's count
+    expect(count("facts-flags")).toHaveTextContent("5");
+    expect(count("cash-burn")).toHaveTextContent("2");
     expect(count("onboarding")).toHaveTextContent("1"); // the failed name, not the queued one
-    for (const slug of ["insiders", "prices-splits", "facts-flags", "onboarding"]) {
+    for (const slug of ["insiders", "prices-splits", "facts-flags", "cash-burn", "onboarding"]) {
       expect(count(slug)?.className).toContain("adm-loud");
     }
     // nothing is owed on the Overview or Runs & backups: no badge at all
@@ -1961,7 +1984,7 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     owing();
     renderAdmin();
     const owed = screen.getByTestId("adm-owed");
-    expect(within(owed).getAllByRole("listitem")).toHaveLength(7);
+    expect(within(owed).getAllByRole("listitem")).toHaveLength(8);
     const line = (key: string) => screen.getByTestId(`adm-owed-${key}`);
     expect(line("amendments")).toHaveTextContent("2 Form 4/A amendment(s) owed your decision");
     expect(line("holds")).toHaveTextContent("16 insider row(s) held and owed your decision");
@@ -1970,7 +1993,12 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     expect(line("splits")).toHaveTextContent(
       "3 split(s) need your review · 1 split-shaped jump(s) with no split listed",
     );
-    expect(line("shared-facts")).toHaveTextContent("5 companies await you");
+    expect(line("shared-facts")).toHaveTextContent(
+      "3 companies on Share count · 1 company on User flags · 1 company on Audit findings",
+    );
+    expect(line("shared-facts")).not.toHaveTextContent(/cash/i);
+    expect(line("cash-burn")).toHaveTextContent("2 companies await you");
+    expect(line("cash-burn").querySelector(".adm-loud")).not.toBeNull();
     expect(line("onboarding")).toHaveTextContent("1 name(s) failed to load their history");
     expect(line("amendments").querySelector(".adm-loud")).not.toBeNull();
     expect(within(line("amendments")).getByRole("link", { name: "Insider amendments" })).toHaveAttribute(
@@ -1984,6 +2012,10 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     expect(within(line("shared-facts")).getByRole("link", { name: "Shared facts" })).toHaveAttribute(
       "href",
       "/admin/facts-flags",
+    );
+    expect(within(line("cash-burn")).getByRole("link", { name: "Cash and burn" })).toHaveAttribute(
+      "href",
+      "/admin/cash-burn",
     );
   });
 
