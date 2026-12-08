@@ -108,8 +108,10 @@ from domain.splits import (
     STATUS_ANNOUNCED,
     STATUS_CONFIRMED,
     STATUS_NEEDS_REVIEW,
+    STEP_WINDOW_SESSIONS,
     TAPE_CANNOT_PROVE,
     TAPE_TOLERANCE,
+    Bracket,
     ListedSplit,
     SecEvidence,
     TapeEvidence,
@@ -118,6 +120,8 @@ from domain.splits import (
     price_factor,
     ratio_label,
     same_ratio,
+    session_distance,
+    step_near,
     tape_can_tell,
 )
 from domain.text_types import Prose, RequestDate, UrlText
@@ -125,11 +129,13 @@ from pipeline.backfill_splits import MATCH_WINDOW_DAYS, calloff_demote_forms
 from pipeline.detect_splits import (
     TAPE_PRIOR_MAX_DAYS,
     VENDOR_WITHDRAWN_PULLS,
+    bracket_at,
     calloff_rule,
     calloff_warn,
     listed_calloffs,
     tape_at,
     tape_window,
+    tapes_near,
 )
 from pipeline.split_jumps import UnlistedJump, scan_unlisted_jumps, split_dismissed
 from pipeline.split_unplaced import UnplacedRead, calloff_evidence, read_unplaced
@@ -640,41 +646,69 @@ def tape_why(
     return None
 
 
-# a plain Confirm's step that moved, but not by the confirmed ratio: allowed, with these words beside the result
-STEPPED_OTHER = "stepped, but not by the listed ratio"
-
-
 def plain_confirm_why(
-    tape: TapeEvidence | None, first_session: date, ratio_from: Decimal, ratio_to: Decimal
+    tapes: Mapping[date, TapeEvidence | None],
+    first_session: date,
+    ratio_from: Decimal,
+    ratio_to: Decimal,
+    *,
+    through: date,
+    bracket: Bracket | None = None,
 ) -> tuple[str | None, str | None]:
     """What the stored tape says to a PLAIN Confirm (one source's values, no cited document, no override):
-    ``(refusal, warning)``, each ``None`` when it does not apply. Read only where the first-served step at the first
-    session is readable (both bars, the prior one served before the session: a history loaded after the split is on
-    the new scale already and proves nothing) and the factor is one the tape can tell (``tape_can_tell``):
+    ``(refusal, warning)``, each ``None`` when it does not apply. ``tapes`` = the first-served step at each session
+    within ``domain.splits.STEP_WINDOW_SESSIONS`` of the first session (``pipeline.detect_splits.tapes_near``), none
+    after ``through``; ``bracket`` = the cumulative first-served move across that window (``bracket_at``). A factor
+    the tape cannot tell (``tape_can_tell``) is never judged:
 
-    - REFUSED when the tape stays put by the machine's own rule (``domain.splits.no_step``: the split did not
-      happen on the tape, AIRI's x0.94 for a 1-for-5). The refusal points to "Confirm with other values", whose cited
-      document and tape override record the steward's reason;
-    - a WARNING (``STEPPED_OTHER``) when it stepped clearly, but outside ``TAPE_TOLERANCE`` of the factor: the
-      confirm goes ahead and the panel shows the words on the result;
-    - neither when the step agrees, no step is readable, or the factor is near 1: Confirm works as before.
+    - nothing when the price stepped by the ratio on the first session;
+    - a WARNING when it stepped by the ratio on a session nearby ("the price stepped on <date>, not the listed
+      <date>"), or when no single session matched but the cumulative move did (it stepped somewhere in the window);
+    - nothing when no session matched and the bracket cannot be read (the window not closed yet, a history loaded
+      after the split): the tape neither proves nor contradicts the values;
+    - REFUSED when nothing matched and the cumulative move is less than halfway to the factor on a log scale (AIRI:
+      x0.86 where a 1-for-5 needs x5). The refusal points to "Confirm with other values", whose cited document and
+      tape override record the steward's reason;
+    - REFUSED too when it clearly moved, but by ANOTHER ratio (POM's 10 -> 1 against x4.36): a flag beats a wrong
+      value confirmed with one click.
     """
-    if tape is None or tape.session != first_session or not tape.prior_served_before:
-        return None, None
     k = price_factor(ratio_from, ratio_to)
-    if not tape_can_tell(k) or tape_why(tape, first_session, ratio_from, ratio_to) is None:
+    if not tape_can_tell(k):
         return None, None
-    if no_step(tape, first_session, k):
+    near = step_near(tapes, first_session, k, through=through)
+    if near.session == first_session:
+        return None, None
+    if near.session is not None:
+        gap = session_distance(first_session, near.session)
+        return None, (
+            f"The price stepped on {near.session.isoformat()}, not the listed {first_session.isoformat()} "
+            f"({abs(gap)} session(s) {'after' if gap > 0 else 'before'}): the split is on the tape, its first "
+            "session may be off"
+        )
+    if bracket is None or bracket.too_soon or bracket.ratio is None or bracket.ratio <= 0:
+        return None, None
+    r, kf = bracket.ratio, float(k)
+    moved = f"x{r:.3g} as first served from {bracket.start.isoformat()} to {bracket.end.isoformat()}"  # type: ignore[union-attr]
+    if abs(math.log(r / kf)) <= TAPE_TOLERANCE:
+        return None, (
+            f"The price stepped within {STEP_WINDOW_SESSIONS} sessions of the listed {first_session.isoformat()} "
+            f"({moved}), on a session that could not be read on its own: the first session may be off"
+        )
+    if abs(math.log(r)) <= abs(math.log(kf)) / 2:
         return (
-            f"The stored tape contradicts these values: it stays put on {first_session.isoformat()} "
-            f"(x{tape.step:.3g} as first served), where a {ratio_label(ratio_from, ratio_to)} moves it "
-            f'x{float(k):.3g}. If the split is real as stated, use "Confirm with other values" with the document '
-            "that states it (the tape override is recorded there); otherwise reject it",
+            f"The stored tape contradicts these values: the price moved {moved}, where a "
+            f"{ratio_label(ratio_from, ratio_to)} moves it x{kf:.3g}, and no session within "
+            f"{STEP_WINDOW_SESSIONS} either side of {first_session.isoformat()} stepped by it. If the split is real "
+            'as stated, use "Confirm with other values" with the document that states it (the tape override is '
+            "recorded there); otherwise reject it",
             None,
         )
-    return None, (
-        f"The price {STEPPED_OTHER}: x{tape.step:.3g} as first served on {first_session.isoformat()}, where a "
-        f"{ratio_label(ratio_from, ratio_to)} moves it x{float(k):.3g} (a real move on the day, or another ratio)"
+    return (
+        f"The stored tape contradicts these values: the price moved {moved} around "
+        f"{first_session.isoformat()}, where a {ratio_label(ratio_from, ratio_to)} moves it x{kf:.3g}. If the "
+        'split is real as stated, or the ratio is different, use "Confirm with other values" with the document '
+        "that states it (the tape override is recorded there); otherwise reject it",
+        None,
     )
 
 
@@ -682,6 +716,43 @@ def _tape_now(
     conn: psycopg.Connection, security_id: UUID, first_session: date
 ) -> TapeEvidence | None:
     return tape_at(conn, tenant_id=DATA_TENANT_ID, security_id=security_id, session=first_session)
+
+
+def _tapes_now(
+    conn: psycopg.Connection, security_id: UUID, first_session: date, today: date
+) -> dict[date, TapeEvidence | None]:
+    return tapes_near(
+        conn,
+        tenant_id=DATA_TENANT_ID,
+        security_id=security_id,
+        session=first_session,
+        through=max(first_session, today),
+    )
+
+
+def _steward_tape_why(
+    conn: psycopg.Connection,
+    security_id: UUID,
+    first_session: date,
+    ratio_from: Decimal,
+    ratio_to: Decimal,
+    today: date,
+) -> str | None:
+    """``tape_why`` at the entered first session, and, when it does not support the values but a session nearby
+    stepped by the ratio, the words naming that session: the steward's date may be off (the refusal still stands,
+    overridable: the cited date is what the list will hold)."""
+    tapes = _tapes_now(conn, security_id, first_session, today)
+    why = tape_why(tapes.get(first_session), first_session, ratio_from, ratio_to)
+    k = price_factor(ratio_from, ratio_to)
+    if why is None or not tape_can_tell(k):
+        return why
+    near = step_near(tapes, first_session, k, through=max(first_session, today))
+    if near.session is not None and near.session != first_session:
+        why += (
+            f"; the price stepped by this ratio on {near.session.isoformat()}: check the first session against "
+            "the cited document"
+        )
+    return why
 
 
 def _data_version(conn: psycopg.Connection, version_id: UUID) -> SplitVersion:
@@ -1430,8 +1501,20 @@ def confirm_split(
         why = None
         if vals is not None:
             rf, rt, first = vals
+            today = market_today()
             why, warning[0] = plain_confirm_why(
-                _tape_now(conn, seen.security_id, first), first, rf, rt
+                _tapes_now(conn, seen.security_id, first, today),
+                first,
+                rf,
+                rt,
+                through=max(first, today),
+                bracket=bracket_at(
+                    conn,
+                    tenant_id=DATA_TENANT_ID,
+                    security_id=seen.security_id,
+                    session=first,
+                    through=today,
+                ),
             )
         return split_repo.confirm(
             conn,
@@ -1612,8 +1695,8 @@ def confirm_split_values(
             first_session=body.first_session,
             cited_url=body.cited_url,
             note=body.note,
-            tape_why=tape_why(
-                _tape_now(conn, seen.security_id, body.first_session), body.first_session, rf, rt
+            tape_why=_steward_tape_why(
+                conn, seen.security_id, body.first_session, rf, rt, market_today()
             ),
             override_tape=body.override_tape,
             tenant_id=DATA_TENANT_ID,
@@ -1711,8 +1794,8 @@ def add_split(
             first_session=body.first_session,
             cited_url=body.cited_url,
             note=body.note,
-            tape_why=tape_why(
-                _tape_now(conn, body.security_id, body.first_session), body.first_session, rf, rt
+            tape_why=_steward_tape_why(
+                conn, body.security_id, body.first_session, rf, rt, market_today()
             ),
             override_tape=bool(body.override_tape),
             today=market_today(),

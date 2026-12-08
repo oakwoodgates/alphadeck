@@ -118,10 +118,13 @@ from domain.splits import (
     STATUS_ANNOUNCED,
     STATUS_NEEDS_REVIEW,
     STATUS_REJECTED,
+    STEP_WINDOW_SESSIONS,
+    Bracket,
     PolygonEvidence,
     SecEvidence,
     SplitDecision,
     TapeEvidence,
+    bracket,
     cluster_sec,
     current,
     decide,
@@ -133,6 +136,7 @@ from domain.splits import (
     session_distance,
     superseded_said,
     supersedes,
+    window_sessions,
     with_tape,
 )
 from ingest import CacheMiss
@@ -208,27 +212,29 @@ UNPLACED_PASSAGE_MAX = 600
 # --- the tape ----------------------------------------------------------------------------------------------
 
 
-def tape_at(
-    conn: psycopg.Connection, *, tenant_id: UUID, security_id: UUID, session: date
-) -> TapeEvidence | None:
-    """The stored tape at ``session``: that bar and the stored bar before it (within ``TAPE_PRIOR_MAX_DAYS``),
-    each its FIRST-SERVED version (the earliest recorded — the vendor's as-traded print, before any later
-    re-basing). A version Massive.com FILLED (``price_bar_fill``, W6-3b) is never the vendor's print and never
-    split evidence (decision W6-c): it is skipped, so a date only a fill holds reads as no bar. ``None`` when
-    either bar is missing or carries no positive close. A READ, never a write.
-    """
+_FIRST_SERVED_SQL = (
+    "SELECT DISTINCT ON (p.d) p.d, p.close, p.volume, p.recorded_at FROM fact_price_eod p "
+    "WHERE p.tenant_id = %s AND p.security_id = %s AND p.d BETWEEN %s AND %s "
+    "AND NOT EXISTS (SELECT 1 FROM price_bar_fill f WHERE f.tenant_id = p.tenant_id "
+    "AND f.security_id = p.security_id AND f.d = p.d AND f.bar_recorded_at = p.recorded_at) "
+    "ORDER BY p.d, p.recorded_at, p.id"
+)
+
+
+def _first_served(
+    conn: psycopg.Connection, tenant_id: UUID, security_id: UUID, lo: date, hi: date
+) -> dict[date, Any]:
+    """Each stored date in ``[lo, hi]``: its FIRST-SERVED version, a Massive.com fill skipped (``tape_at``)."""
     with conn.cursor() as cur:
-        cur.execute(
-            "SELECT DISTINCT ON (p.d) p.d, p.close, p.volume, p.recorded_at FROM fact_price_eod p "
-            "WHERE p.tenant_id = %s AND p.security_id = %s AND p.d BETWEEN %s AND %s "
-            "AND NOT EXISTS (SELECT 1 FROM price_bar_fill f WHERE f.tenant_id = p.tenant_id "
-            "AND f.security_id = p.security_id AND f.d = p.d AND f.bar_recorded_at = p.recorded_at) "
-            "ORDER BY p.d, p.recorded_at, p.id",
-            (tenant_id, security_id, session - timedelta(days=TAPE_PRIOR_MAX_DAYS), session),
-        )
-        rows = {r["d"]: r for r in cur.fetchall()}
+        cur.execute(_FIRST_SERVED_SQL, (tenant_id, security_id, lo, hi))
+        return {r["d"]: r for r in cur.fetchall()}
+
+
+def _tape_from(rows: Mapping[date, Any], session: date) -> TapeEvidence | None:
+    """The step at ``session`` from first-served ``rows``: its bar and the stored bar before it within
+    ``TAPE_PRIOR_MAX_DAYS``; ``None`` when either is missing or carries no positive close."""
     bar = rows.get(session)
-    prior_days = [d for d in rows if d < session]
+    prior_days = [d for d in rows if session - timedelta(days=TAPE_PRIOR_MAX_DAYS) <= d < session]
     if bar is None or not prior_days:
         return None
     prior = rows[max(prior_days)]
@@ -246,6 +252,75 @@ def tape_at(
         prior_volume=_f(prior["volume"]),
         volume=_f(bar["volume"]),
         prior_served_before=prior["recorded_at"].astimezone(market_tz()).date() < session,
+    )
+
+
+def tape_at(
+    conn: psycopg.Connection, *, tenant_id: UUID, security_id: UUID, session: date
+) -> TapeEvidence | None:
+    """The stored tape at ``session``: that bar and the stored bar before it (within ``TAPE_PRIOR_MAX_DAYS``),
+    each its FIRST-SERVED version (the earliest recorded — the vendor's as-traded print, before any later
+    re-basing). A version Massive.com FILLED (``price_bar_fill``, W6-3b) is never the vendor's print and never
+    split evidence (decision W6-c): it is skipped, so a date only a fill holds reads as no bar. ``None`` when
+    either bar is missing or carries no positive close. A READ, never a write.
+    """
+    rows = _first_served(
+        conn, tenant_id, security_id, session - timedelta(days=TAPE_PRIOR_MAX_DAYS), session
+    )
+    return _tape_from(rows, session)
+
+
+def tapes_near(
+    conn: psycopg.Connection,
+    *,
+    tenant_id: UUID,
+    security_id: UUID,
+    session: date,
+    through: date,
+    n: int = STEP_WINDOW_SESSIONS,
+) -> dict[date, TapeEvidence | None]:
+    """The first-served step (``tape_at``'s reading) at every session within ``n`` sessions of ``session``
+    (``domain.splits.window_sessions``, none after ``through``), in ONE read: what ``domain.splits.step_near``
+    judges. A session with no readable step maps to ``None``. A READ, never a write."""
+    days = window_sessions(session, n, through=through)
+    rows = _first_served(
+        conn,
+        tenant_id,
+        security_id,
+        min(days) - timedelta(days=TAPE_PRIOR_MAX_DAYS),
+        max(days),
+    )
+    return {d: _tape_from(rows, d) for d in days}
+
+
+def bracket_at(
+    conn: psycopg.Connection,
+    *,
+    tenant_id: UUID,
+    security_id: UUID,
+    session: date,
+    through: date,
+    n: int = STEP_WINDOW_SESSIONS,
+) -> Bracket:
+    """``domain.splits.bracket`` over the stored bars around ``session``, each its FIRST-SERVED version (a
+    Massive.com fill skipped) and the market day it was first served. A READ, never a write."""
+    days = window_sessions(session, n, through=date.max)
+    rows = _first_served(
+        conn,
+        tenant_id,
+        security_id,
+        min(days) - timedelta(days=TAPE_PRIOR_MAX_DAYS),
+        max(days) + timedelta(days=TAPE_PRIOR_MAX_DAYS),
+    )
+    return bracket(
+        {
+            d: (float(r["close"]), r["recorded_at"].astimezone(market_tz()).date())
+            for d, r in rows.items()
+            if r["close"] is not None
+        },
+        session,
+        through=through,
+        n=n,
     )
 
 

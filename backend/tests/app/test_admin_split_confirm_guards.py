@@ -33,6 +33,7 @@ from tests.app.test_admin_split_list_api import (
     _seed_pom,
     _served,
 )
+from tests.domain.test_split_confirm_guards import AIRI_ROWS
 
 DIV_SESSION = date(2026, 6, 1)
 DIV_CITED = "https://example.test/div/8-k"
@@ -55,19 +56,53 @@ def _confirm(client, version_id: str, source: str):
 
 
 def test_poms_plain_confirm_of_the_sec_values_is_refused_by_its_tape(client, db, pinned):
-    """POM's 6-K reads 10 -> 1 (x10) and the first-served tape steps x4.53 (the prior bar served before the
-    session): plain Confirm is refused, the reason in words, nothing written. The cited-values form still works.
-    """
-    _seed_pom(db)
+    """POM's 6-K reads 10 -> 1 (x10); its first-served price moved x4.36 across the window (1.04 on 10-15 to 4.53
+    on 10-26): it clearly stepped, by ANOTHER ratio (the ADSs' 10/3). A plain Confirm is refused, nothing written:
+    the steward's own values belong in "Confirm with other values"."""
+    sid = _seed_pom(db)
+    # the rest of the window around 10-21 (three sessions either side), flat, each served on its own night
+    # (SYNTHETIC closes beside POM's)
+    _bars(db, sid, {date(2026, 10, 15): 1.04, date(2026, 10, 19): 1.04})
+    _bars(db, sid, {date(2026, 10, 22): 4.53, date(2026, 10, 23): 4.53, date(2026, 10, 26): 4.53})
     card = _pom_card(client)
     assert [o["source"] for o in card["confirm_options"]] == ["sec"]
     n = split_repo.count_rows(db)
     r = _confirm(client, card["version_id"], "sec")
     assert r.status_code == 409, r.text
     detail = r.json()["detail"]
-    assert "The stored tape contradicts these values" in detail and "x4.53" in detail
+    assert "The stored tape contradicts these values" in detail and "x4.36" in detail
     assert '"Confirm with other values"' in detail
     assert split_repo.count_rows(db) == n
+
+
+def test_airis_plain_confirm_is_refused_by_its_tape(client, db, pinned):
+    """AIRI's real first-served rows (DIRECT INPUT, from a copy of prod data), the split night held: 2.59 on 11-16
+    to 2.22 on 11-25 where a 1-for-5 needs x5. Refused, nothing written."""
+    rows = [(d, c, _served(served)) for d, (c, served) in AIRI_ROWS.items()]
+    listed = date(2026, 11, 20)
+    _seed_split(db, "AIRI", [(d, c, 300_000, at) for d, c, at in rows], _massive_only(listed, 5, 1))
+    _, card = _find(client.get(BASE).json(), "AIRI", listed.isoformat())
+    n = split_repo.count_rows(db)
+    r = _confirm(client, card["version_id"], "polygon")
+    assert r.status_code == 409, r.text
+    detail = r.json()["detail"]
+    assert (
+        "The stored tape contradicts these values" in detail
+        and '"Confirm with other values"' in detail
+    )
+    assert split_repo.count_rows(db) == n
+
+
+def _bars(db, sid: uuid.UUID, closes: dict) -> None:
+    """Stored bars, each first served the evening of its own session."""
+    with db.cursor() as cur:
+        for d, close in closes.items():
+            cur.execute(
+                "INSERT INTO fact_price_eod (tenant_id, security_id, d, close, volume, valid_from, recorded_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (DEFAULT_TENANT_ID, sid, d, close, 500_000, d, _served(d)),
+            )
+    db.commit()
 
 
 def _seed_split(db, ticker: str, rows, values: dict) -> uuid.UUID:
@@ -215,26 +250,45 @@ def test_a_steward_confirmed_split_massive_withdrew_after_the_decision_needs_att
     assert listed["status"] == "confirmed" and listed["author"] == split_repo.AUTHOR_OPERATOR
 
 
-def test_a_plain_confirm_whose_price_stepped_by_another_ratio_confirms_with_a_warning(
-    client, db, pinned
-):
-    """A 1-for-5 whose first-served price stepped x12 (above the band, not staying put): confirmed, and the reply
-    carries the words the panel shows. SYNTHETIC closes."""
+def test_a_plain_confirm_whose_price_stepped_by_another_ratio_is_refused(client, db, pinned):
+    """A 1-for-5 whose first-served price stepped x12 (above the band): the tape contradicts the ratio, so the
+    plain Confirm is refused (409), nothing written. SYNTHETIC closes."""
     session = date(2026, 9, 14)
     rows = [
         (date(2026, 9, 11), 1.0, 1_000_000, _served(date(2026, 9, 11))),
         (session, 12.0, 200_000, _served(session)),
     ]
-    _seed_split(db, "STEP", rows, _massive_only(session, 5, 1))
+    sid = _seed_split(db, "STEP", rows, _massive_only(session, 5, 1))
+    _bars(db, sid, {date(2026, 9, d): 1.0 for d in (8, 9, 10)})
+    _bars(db, sid, {date(2026, 9, d): 12.0 for d in (15, 16, 17)})
     _, card = _find(client.get(BASE).json(), "STEP", session.isoformat())
     n = split_repo.count_rows(db)
     r = _confirm(client, card["version_id"], "polygon")
-    assert r.status_code == 200, r.text
-    c = r.json()
-    assert c["status"] == "confirmed" and split_repo.count_rows(db) == n + 1
-    assert (
-        "stepped, but not by the listed ratio" in c["tape_warning"] and "x12" in c["tape_warning"]
-    )
-    # the list read carries no warning: it is the confirm's own reply
+    assert r.status_code == 409, r.text
+    assert "x12" in r.json()["detail"] and "or the ratio is different" in r.json()["detail"]
+    assert split_repo.count_rows(db) == n
     _, listed = _find(client.get(BASE).json(), "STEP", session.isoformat())
-    assert listed.get("tape_warning") is None
+    assert listed["status"] == "needs_review"
+
+
+def test_mdcx_plain_confirm_whose_step_came_a_session_early_confirms_with_the_date_in_words(
+    client, db, pinned
+):
+    """MDCX's 1-for-50 listed 10-12 (first-served closes from a copy of prod data, DIRECT INPUT; the flat sessions
+    around them are stand-ins): 10-08 0.102, 10-09 4.60, 10-12 3.58. The x45 step is ONE session early: no
+    refusal, the warning names the date."""
+    listed = date(2026, 10, 12)
+    rows = [
+        (date(2026, 10, 8), 0.102, 1_000_000, _served(date(2026, 10, 8))),
+        (date(2026, 10, 9), 4.60, 30_000, _served(date(2026, 10, 9))),
+        (listed, 3.58, 30_000, _served(listed)),
+    ]
+    sid = _seed_split(db, "MDCX", rows, _massive_only(listed, 50, 1))
+    _bars(db, sid, {date(2026, 10, 6): 0.102, date(2026, 10, 7): 0.102})
+    _bars(db, sid, {date(2026, 10, d): 3.58 for d in (13, 14, 15)})
+    _, card = _find(client.get(BASE).json(), "MDCX", listed.isoformat())
+    r = _confirm(client, card["version_id"], "polygon")
+    assert r.status_code == 200, r.text
+    assert r.json()["tape_warning"].startswith(
+        "The price stepped on 2026-10-09, not the listed 2026-10-12 (1 session(s) before)"
+    )

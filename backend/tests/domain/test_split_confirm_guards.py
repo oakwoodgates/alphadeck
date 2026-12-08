@@ -12,10 +12,12 @@ session, and NA's 6-K/A moving the first session. Accessions and closes other th
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from fractions import Fraction
 from uuid import uuid4
+
+import pytest
 
 from app.routers.admin_splits import (
     DECIDED_DEMOTED,
@@ -27,18 +29,29 @@ from app.routers.admin_splits import (
 from domain.splits import (
     STATUS_CONFIRMED,
     STATUS_NEEDS_REVIEW,
+    STEP_WINDOW_SESSIONS,
     TAPE_CANNOT_PROVE,
+    Bracket,
     ListedSplit,
     PolygonEvidence,
     SecEvidence,
     TapeEvidence,
+    bracket,
     current,
     decide,
     supersedes,
     tape_can_tell,
+    window_sessions,
 )
 from pipeline.detect_splits import VENDOR_WITHDRAWN_PULLS
-from pipeline.self_audit import STEP_CANNOT_CHECK, STEP_MATCHED, STEP_NONE, STEP_OTHER, stepped
+from pipeline.self_audit import (
+    STEP_CANNOT_CHECK,
+    STEP_MATCHED,
+    STEP_NEAR,
+    STEP_NONE,
+    STEP_OTHER,
+    stepped,
+)
 from repositories import split_repo
 from repositories.split_repo import SplitVersion
 from repositories.split_vendor_pull_repo import withdrawn_on
@@ -114,40 +127,79 @@ def test_airis_tape_does_not_support_its_1_for_5():
     assert why is not None and "x0.94" in why
 
 
+# --- the window around a first session (2026-12-08 follow-up): direct-input helpers --------------------------------
+
+THROUGH = date(2027, 1, 29)  # well after every first session here: the whole window has traded
+
+
+def _win(listed: date, at_listed, steps: dict | None = None, *, missing=()) -> dict:
+    """The first-served steps at every session within ``STEP_WINDOW_SESSIONS`` of ``listed``: ``at_listed`` there
+    (a ``TapeEvidence`` or ``None``), a flat x1.00 on every other session, ``steps`` (session -> (prior close,
+    close)) where given, and no readable step on the sessions in ``missing``."""
+    out = {}
+    for d in window_sessions(listed, through=THROUGH):
+        if d == listed:
+            out[d] = at_listed
+        elif d in missing:
+            out[d] = None
+        elif steps and d in steps:
+            out[d] = _tape(d, *steps[d])
+        else:
+            out[d] = _tape(d, 1.0, 1.0)
+    return out
+
+
+def _br(at_listed) -> Bracket:
+    """The cumulative move across a window whose only move is ``at_listed``'s step (the others flat): that step,
+    or no usable bar when it cannot be read (a history loaded after the split)."""
+    if at_listed is None or not at_listed.prior_served_before:
+        return Bracket(None, None, None)
+    return Bracket(at_listed.prior, at_listed.session, at_listed.step)
+
+
+def _stepped(at_listed, s) -> str:
+    return stepped(_win(s.effective_date, at_listed), s, through=THROUGH, bracket=_br(at_listed))[0]
+
+
+def _plain(at_listed, session: date, rf, rt):
+    return plain_confirm_why(
+        _win(session, at_listed), session, rf, rt, through=THROUGH, bracket=_br(at_listed)
+    )
+
+
 # --- fix 5: the plain Confirm's tape check ---------------------------------------------------------------------
 
 
 def test_a_plain_confirm_is_refused_only_where_the_price_stays_put():
     """AIRI's x0.94 for a 1-for-5: the machine's no-step rule, refused, pointing to the cited-values form."""
-    why, warning = plain_confirm_why(AIRI_TAPE, AIRI_SESSION, Decimal(5), Decimal(1))
+    why, warning = _plain(AIRI_TAPE, AIRI_SESSION, Decimal(5), Decimal(1))
     assert why is not None and '"Confirm with other values"' in why and "x0.94" in why
     assert warning is None
 
 
-def test_a_plain_confirm_whose_price_stepped_by_another_ratio_goes_ahead_with_a_warning():
-    """A 1-for-5 that served x12 (above the band x8.24, no no-step): allowed, with the words."""
-    why, warning = plain_confirm_why(
-        _tape(AIRI_SESSION, 1.0, 12.0), AIRI_SESSION, Decimal(5), Decimal(1)
+def test_a_plain_confirm_whose_price_stepped_by_another_ratio_is_refused():
+    """A 1-for-5 that served x12 (above the band x8.24): the tape contradicts the ratio, so a plain Confirm is
+    refused and points to the cited-values form (a flag beats a wrong value confirmed with one click).
+    """
+    why, warning = _plain(_tape(AIRI_SESSION, 1.0, 12.0), AIRI_SESSION, Decimal(5), Decimal(1))
+    assert warning is None and why is not None
+    assert (
+        "x12" in why and "or the ratio is different" in why and '"Confirm with other values"' in why
     )
-    assert why is None and warning is not None
-    assert "stepped, but not by the listed ratio" in warning and "x12" in warning
 
 
 def test_a_plain_confirm_works_as_before_where_no_step_is_readable_or_the_factor_is_near_1():
     none = (None, None)
     # no bar
-    assert plain_confirm_why(None, AIRI_SESSION, Decimal(5), Decimal(1)) == none
+    assert _plain(None, AIRI_SESSION, Decimal(5), Decimal(1)) == none
     # a history loaded after the split: the prior bar was first served after the session
     loaded = replace(AIRI_TAPE, prior_served_before=False)
-    assert plain_confirm_why(loaded, AIRI_SESSION, Decimal(5), Decimal(1)) == none
+    assert _plain(loaded, AIRI_SESSION, Decimal(5), Decimal(1)) == none
     # a stock dividend: the tape neither proves nor contradicts it
     session = date(2026, 6, 1)
-    assert plain_confirm_why(_tape(session, 1.0, 0.7), session, Decimal(1), Decimal("1.05")) == none
+    assert _plain(_tape(session, 1.0, 0.7), session, Decimal(1), Decimal("1.05")) == none
     # a step that agrees
-    assert (
-        plain_confirm_why(_tape(AIRI_SESSION, 1.0, 5.2), AIRI_SESSION, Decimal(5), Decimal(1))
-        == none
-    )
+    assert _plain(_tape(AIRI_SESSION, 1.0, 5.2), AIRI_SESSION, Decimal(5), Decimal(1)) == none
 
 
 # --- fix 2: the newest filing wins -------------------------------------------------------------------------------
@@ -259,29 +311,29 @@ def _listed(rf: int, rt: int, d: date) -> ListedSplit:
 
 
 def test_the_audit_names_airi_whose_price_never_stepped():
-    assert stepped(AIRI_TAPE, _listed(5, 1, AIRI_SESSION)) == STEP_NONE
-    assert stepped(_tape(AIRI_SESSION, 2.0, 10.0), _listed(5, 1, AIRI_SESSION)) == STEP_MATCHED
+    assert _stepped(AIRI_TAPE, _listed(5, 1, AIRI_SESSION)) == STEP_NONE
+    assert _stepped(_tape(AIRI_SESSION, 2.0, 10.0), _listed(5, 1, AIRI_SESSION)) == STEP_MATCHED
 
 
 def test_the_audit_names_a_step_by_another_ratio_without_failing():
     """A 1-for-10 that served x20 (above the band, not the no-step band): STEP_OTHER, named, never a failure."""
-    assert stepped(_tape(AIRI_SESSION, 1.0, 20.0), _listed(10, 1, AIRI_SESSION)) == STEP_OTHER
+    assert _stepped(_tape(AIRI_SESSION, 1.0, 20.0), _listed(10, 1, AIRI_SESSION)) == STEP_OTHER
 
 
 def test_a_real_split_that_fell_hard_on_day_one_is_named_but_does_not_fail_the_audit():
     """Direct input: a 1-for-10 serving 0.50 then 2.75 (x5.5, a 45% first-day fall). The machine's ``no_step`` band
     reaches x6.07 for k = 10, but the audit fails only under halfway to the factor (x3.16): this one is named
     STEP_OTHER. A 1-for-10 serving x3 (under halfway) is still STEP_NONE."""
-    assert stepped(_tape(AIRI_SESSION, 0.50, 2.75), _listed(10, 1, AIRI_SESSION)) == STEP_OTHER
-    assert stepped(_tape(AIRI_SESSION, 1.0, 3.0), _listed(10, 1, AIRI_SESSION)) == STEP_NONE
+    assert _stepped(_tape(AIRI_SESSION, 0.50, 2.75), _listed(10, 1, AIRI_SESSION)) == STEP_OTHER
+    assert _stepped(_tape(AIRI_SESSION, 1.0, 3.0), _listed(10, 1, AIRI_SESSION)) == STEP_NONE
 
 
 def test_the_audit_cannot_check_a_history_loaded_after_the_split():
     loaded = replace(AIRI_TAPE, prior_served_before=False)
-    assert stepped(loaded, _listed(5, 1, AIRI_SESSION)) == STEP_CANNOT_CHECK
-    assert stepped(None, _listed(5, 1, AIRI_SESSION)) == STEP_CANNOT_CHECK
+    assert _stepped(loaded, _listed(5, 1, AIRI_SESSION)) == STEP_CANNOT_CHECK
+    assert _stepped(None, _listed(5, 1, AIRI_SESSION)) == STEP_CANNOT_CHECK
     # a stock dividend the tape cannot tell
-    assert stepped(_tape(_d(2), 1.0, 1.0), _listed(100, 105, _d(2))) == STEP_CANNOT_CHECK
+    assert _stepped(_tape(_d(2), 1.0, 1.0), _listed(100, 105, _d(2))) == STEP_CANNOT_CHECK
 
 
 # --- fix 3: the steward's needs-attention marker --------------------------------------------------------------------
@@ -348,3 +400,186 @@ def test_a_demoted_split_says_who_sent_it_back():
         status=STATUS_NEEDS_REVIEW,
     ).model_copy(update={"action": split_repo.ACTION_DEMOTE})
     assert _decided_by(v) == DECIDED_DEMOTED
+
+
+# --- real shapes: a step near, not on, the listed first session (first-served closes from a copy of prod data,
+# DIRECT INPUT; every other session in the window is a flat x1.00 stand-in) ----------------------------------------
+
+
+def _series(listed: date, closes: dict[date, float]) -> dict:
+    """The window's first-served steps from a run of closes: a session whose close and the previous session's
+    are both given steps between them; any other session is flat."""
+    out = {}
+    for d in window_sessions(listed, through=THROUGH):
+        prev = d - timedelta(days=1)
+        while prev.weekday() >= 5:
+            prev -= timedelta(days=1)
+        if d in closes and prev in closes:
+            out[d] = _tape(d, closes[prev], closes[d])
+        else:
+            out[d] = _tape(d, 1.0, 1.0)
+    return out
+
+
+MDCX = (
+    date(2026, 10, 12),
+    50,
+    {date(2026, 10, 8): 0.102, date(2026, 10, 9): 4.60, date(2026, 10, 12): 3.58},
+)
+SCAG = (
+    date(2026, 10, 27),
+    15,
+    {date(2026, 10, 23): 0.161, date(2026, 10, 26): 2.4345, date(2026, 10, 27): 2.41},
+)
+AXG = (
+    date(2026, 10, 26),
+    200,
+    {date(2026, 10, 26): 0.054, date(2026, 10, 27): 0.040, date(2026, 10, 28): 5.68},
+)
+GNS = (
+    date(2026, 11, 20),
+    10,
+    {
+        date(2026, 11, 17): 0.101,
+        date(2026, 11, 18): 1.014,
+        date(2026, 11, 19): 1.014,
+        date(2026, 11, 20): 0.499,
+    },
+)
+AIRI_REAL = (date(2026, 11, 20), 5, {date(2026, 11, 19): 2.27, date(2026, 11, 20): 2.13})
+
+
+@pytest.mark.parametrize(
+    ("shape", "on"),
+    [
+        (MDCX, date(2026, 10, 9)),  # one session early
+        (SCAG, date(2026, 10, 26)),  # one session early
+        (AXG, date(2026, 10, 28)),  # two sessions late
+        (GNS, date(2026, 11, 18)),  # two sessions early (volume 0 on the early bars)
+    ],
+    ids=["MDCX", "SCAG", "AXG", "GNS"],
+)
+def test_a_real_split_that_stepped_near_its_listed_session_is_named_never_failed(shape, on):
+    listed, k, closes = shape
+    tapes = _series(listed, closes)
+    assert stepped(tapes, _listed(k, 1, listed), through=THROUGH) == (STEP_NEAR, on)
+    # the plain Confirm goes ahead, with the date in words
+    why, warning = plain_confirm_why(tapes, listed, Decimal(k), Decimal(1), through=THROUGH)
+    assert why is None
+    assert warning.startswith(
+        f"The price stepped on {on.isoformat()}, not the listed {listed.isoformat()}"
+    )
+
+
+# AIRI's real rows (bar date: first-served close, the market day it was first served), from a copy of prod data,
+# DIRECT INPUT. The 11-20 bar was HELD on split night and first served with 11-23's on 11-24 (03:41 UTC = 11-23 in
+# market time), so session 11-23's own step cannot be read: the normal shape of a listed split's night.
+AIRI_ROWS = {
+    date(2026, 11, 16): (2.59, date(2026, 11, 16)),
+    date(2026, 11, 17): (2.44, date(2026, 11, 17)),
+    date(2026, 11, 18): (2.46, date(2026, 11, 18)),
+    date(2026, 11, 19): (2.27, date(2026, 11, 19)),
+    date(2026, 11, 20): (2.13, date(2026, 11, 23)),
+    date(2026, 11, 23): (2.15, date(2026, 11, 23)),
+    date(2026, 11, 24): (2.14, date(2026, 11, 24)),
+    date(2026, 11, 25): (2.22, date(2026, 11, 25)),
+    date(2026, 11, 27): (2.09, date(2026, 11, 27)),
+}
+
+
+def _from_rows(rows: dict, listed: date, through: date) -> tuple[dict, Bracket]:
+    """The window's per-session steps (``tapes_near``'s reading) and the bracket, from first-served rows."""
+    tapes = {}
+    for d in window_sessions(listed, through=through):
+        priors = [x for x in rows if x < d]
+        if d not in rows or not priors:
+            tapes[d] = None
+            continue
+        p = max(priors)
+        tapes[d] = TapeEvidence(
+            session=d,
+            prior=p,
+            prior_close=rows[p][0],
+            close=rows[d][0],
+            prior_volume=1.0,
+            volume=1.0,
+            prior_served_before=rows[p][1] < d,
+        )
+    return tapes, bracket(rows, listed, through=through)
+
+
+def test_airi_real_rows_with_the_held_split_night_still_fail_and_are_refused():
+    through = date(2026, 12, 8)
+    tapes, br = _from_rows(AIRI_ROWS, AIRI_SESSION, through)
+    assert (
+        tapes[date(2026, 11, 23)].prior_served_before is False
+    )  # the held night: unreadable on its own
+    assert (br.start, br.end) == (date(2026, 11, 16), date(2026, 11, 25))
+    assert abs(br.ratio - 2.22 / 2.59) < 1e-9
+    assert stepped(tapes, _listed(5, 1, AIRI_SESSION), through=through, bracket=br) == (
+        STEP_NONE,
+        None,
+    )
+    why, warning = plain_confirm_why(
+        tapes, AIRI_SESSION, Decimal(5), Decimal(1), through=through, bracket=br
+    )
+    assert why is not None and "no session within 3 either side" in why and "x0.857" in why
+    assert warning is None
+
+
+def test_a_history_loaded_after_the_split_is_cannot_check():
+    through = date(2026, 12, 8)
+    late = {d: (c, date(2026, 12, 1)) for d, (c, _) in AIRI_ROWS.items()}
+    tapes, br = _from_rows(late, AIRI_SESSION, through)
+    assert br.ratio is None and br.start is None
+    assert stepped(tapes, _listed(5, 1, AIRI_SESSION), through=through, bracket=br) == (
+        STEP_CANNOT_CHECK,
+        None,
+    )
+    assert plain_confirm_why(
+        tapes, AIRI_SESSION, Decimal(5), Decimal(1), through=through, bracket=br
+    ) == (None, None)
+
+
+def test_an_as_of_inside_the_window_is_too_soon_to_tell():
+    through = date(2026, 11, 23)  # the window runs to 11-25
+    tapes, br = _from_rows(AIRI_ROWS, AIRI_SESSION, through)
+    assert br.too_soon
+    assert stepped(tapes, _listed(5, 1, AIRI_SESSION), through=through, bracket=br) == (
+        STEP_CANNOT_CHECK,
+        None,
+    )
+
+
+def test_a_cumulative_step_by_the_ratio_no_single_session_shows_is_a_near_step_without_a_date():
+    """The split night held as AIRI's was, but the price DID step x5 across it: named, passing."""
+    through = date(2026, 12, 8)
+    rows = {d: (c * 5 if d >= AIRI_SESSION else c, served) for d, (c, served) in AIRI_ROWS.items()}
+    tapes, br = _from_rows(rows, AIRI_SESSION, through)
+    # the 11-20 step itself is readable here (its prior, 11-19, was served on time): drop it to model a held prior
+    tapes[AIRI_SESSION] = None
+    assert stepped(tapes, _listed(5, 1, AIRI_SESSION), through=through, bracket=br) == (
+        STEP_NEAR,
+        None,
+    )
+    why, warning = plain_confirm_why(
+        tapes, AIRI_SESSION, Decimal(5), Decimal(1), through=through, bracket=br
+    )
+    assert why is None and warning.startswith(
+        "The price stepped within 3 sessions of the listed 2026-11-20"
+    )
+
+
+def test_the_window_is_three_sessions_either_side_and_never_past_the_as_of():
+    assert STEP_WINDOW_SESSIONS == 3
+    assert window_sessions(date(2026, 11, 20), through=THROUGH) == [
+        date(2026, 11, 20),
+        date(2026, 11, 19),
+        date(2026, 11, 23),
+        date(2026, 11, 18),
+        date(2026, 11, 24),
+        date(2026, 11, 17),
+        date(2026, 11, 25),
+    ]
+    # Thanksgiving (11-26) is no session; a session after the as-of is not read
+    assert window_sessions(date(2026, 11, 20), through=date(2026, 11, 23))[-1] == date(2026, 11, 17)

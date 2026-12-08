@@ -501,7 +501,9 @@ def test_splits_applied_BACKLOG_passes_and_names_the_repair_command_per_ticker(d
 # tracking the company) or, for a history loaded later, weeks after it.
 
 
-def _smooth_split(db, tk: str, first_session: date, *, tracked: bool) -> uuid.UUID:
+def _smooth_split(
+    db, tk: str, first_session: date, *, tracked: bool, jump_on: date | None = None
+) -> uuid.UUID:
     from repositories import split_repo
 
     sid = uuid.uuid4()
@@ -513,15 +515,28 @@ def _smooth_split(db, tk: str, first_session: date, *, tracked: bool) -> uuid.UU
             (sid, DEFAULT_TENANT_ID, tk, f"{tk} Corp.", tk, "2020-01-01"),
         )
         d = first_session - timedelta(days=14)
-        while d <= first_session + timedelta(days=3):
+        while d <= first_session + timedelta(days=7):
             if d.weekday() < 5:
-                close = Decimal("0.94") if d >= first_session else Decimal("1.00")
+                if (
+                    jump_on is not None
+                ):  # the split's x5 step lands on ``jump_on``, not the listed session
+                    close = Decimal("5.00") if d >= jump_on else Decimal("1.00")
+                else:
+                    close = Decimal("0.94") if d >= first_session else Decimal("1.00")
                 at = datetime(d.year, d.month, d.day, 23, tzinfo=timezone.utc) if tracked else late
                 cur.execute(
                     "INSERT INTO fact_price_eod (tenant_id, security_id, d, open, high, low, close, volume, "
                     "valid_from, recorded_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (DEFAULT_TENANT_ID, sid, d, close, close, close, close, 1_000_000, d, at),
                 )
+                if jump_on is not None and d < jump_on:
+                    # the applied split: a later version of each pre-step bar on the new scale (the store
+                    # reads continuous; the first-served step stays where it was)
+                    cur.execute(
+                        "INSERT INTO fact_price_eod (tenant_id, security_id, d, open, high, low, close, "
+                        "volume, valid_from, recorded_at) VALUES (%s, %s, %s, 5, 5, 5, 5, 200000, %s, %s)",
+                        (DEFAULT_TENANT_ID, sid, d, d, late),
+                    )
             d += timedelta(days=1)
     split_repo.append_version(
         db,
@@ -554,6 +569,8 @@ def test_splits_applied_FAILS_a_confirmed_split_whose_price_never_stepped_while_
 
     assert res.ok is False, res.detail
     assert "1 CONFIRMED split(s) whose price NEVER STEPPED" in res.detail
+    assert "look on Admin Splits, the price never moved like a split near that date" in res.detail
+    assert "revoke it" not in res.detail
     assert "AIRI 1-for-5 reverse split 2026-11-20" in res.detail and "x0.94" in res.detail
     assert "applied" not in res.detail.split("NEVER STEPPED")[0]
 
@@ -566,4 +583,24 @@ def test_splits_applied_says_CANNOT_CHECK_for_a_history_loaded_after_the_split(d
     assert res.ok is True, res.detail
     assert "CANNOT CHECK" in res.detail and "LATE 1-for-5 reverse split 2026-11-20" in res.detail
     assert "0 of 1 split(s) in force verified applied" in res.detail
+    assert "NEVER STEPPED" not in res.detail
+
+
+def test_splits_applied_PASSES_and_names_a_split_that_stepped_a_session_before_its_listed_first_session(
+    db,
+):
+    """MDCX's shape (DIRECT INPUT, synthetic closes): the 1-for-5 step lands on 11-19, the list says 11-20. Named
+    with its date, never a failure."""
+    _in_basket(
+        db, _smooth_split(db, "EARLY", date(2026, 11, 20), tracked=True, jump_on=date(2026, 11, 19))
+    )
+
+    res = _splits_applied(_SPLIT_ASOF)
+
+    assert res.ok is True, res.detail
+    assert "STEPPED NEAR, NOT ON, THE LISTED FIRST SESSION" in res.detail
+    assert (
+        "EARLY 1-for-5 reverse split 2026-11-20: stepped on 2026-11-19, 1 session(s) before the listed first "
+        "session: the listed date may be off" in res.detail
+    )
     assert "NEVER STEPPED" not in res.detail
