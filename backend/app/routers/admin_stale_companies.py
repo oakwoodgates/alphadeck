@@ -237,7 +237,8 @@ def decide_stale_company(
     user: CurrentUser = Depends(require_super_admin),
 ) -> StaleCompaniesOut:
     """RECORD a reason (``reason``) or DECIDE on the share count picked now: ``keep`` (it stays shown and leaves the
-    share-count queue), ``withhold`` (no meter or user read shows it) or ``successor`` (names the successor: an exact
+    share-count queue), ``withhold`` (the values blocks and Admin show no count; market-cap figures on the Workbench and dashboards
+    still use it) or ``successor`` (names the successor: an exact
     security-master match, else plain text; nothing is re-pointed). A decision needs a permanent reason and a note,
     and closes as kept each open audit finding on this count that names only ``stale-18m``. Answers the whole tab.
     **404** no such company; **409** the count is current, or a decision already stands (reopen it first); **422**

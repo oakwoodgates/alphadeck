@@ -8,7 +8,8 @@ versions already skipped), then the one pick (``domain.platform_values.pick_curr
 decision and the pin come from ``repositories.platform_value_repo``; the state is ``derive_state``'s, nowhere
 else's. A candidate is never a value (``DerivedState.meter_value``). A share count the steward withheld on the
 Stale companies tab (``platform_values.stale``) reads ``withheld``: still the picked ``value`` for the writers, but no
-``meter_value``, so no meter or user read shows it.
+``meter_value``, so the readers through here (the values blocks, Admin) show no count; readers that pick over the
+point-in-time view themselves (the market caps) still use it.
 
 Read-only, no lock: a writer (the machine, W2b; the steward, W2c) re-reads the state through ``read_state`` inside
 the company write lock before it writes. ``read_states`` is the same read for a set of companies in a fixed number
@@ -98,7 +99,7 @@ def read_states(
     standing = repo.standing_decisions_for_candidates(conn, [c["id"] for c in cands.values()])
     pins = repo.latest_pins(conn, ids, fact_type)
     # a share count the steward withheld on the Stale companies tab (one more query, share counts only)
-    stale_rows = stale_repo.newest(conn, ids) if fact_type == "shares_outstanding" else {}
+    stale_rows = stale_repo.standing(conn, ids) if fact_type == "shares_outstanding" else {}
     out: dict[UUID, DerivedState] = {}
     for sid in ids:
         cand = cands.get(sid)
@@ -206,8 +207,13 @@ def awaiting(
 ) -> list[AwaitingItem]:
     """The steward's queue, newest candidate first, at most ``limit`` (None = all): every company-and-type whose
     newest candidate is an undecided flag that the state says still waits (awaiting, or pending beside an older
-    value). A flag older than the value shown is not listed. The states come from ``read_states``, one batch per
-    value type, so the number of queries does not grow with the list. Read-only."""
+    value). A flag older than the value shown is not listed, and neither is a value-less ``no-current-sec-count``
+    share-count candidate of a company DECIDED on the Stale companies tab while that decision applies
+    (``platform_values.stale``: staleness has one home there). The states come from ``read_states``, one batch per
+    value type, and the stale-company rows from one read made even when there is none, so the number of queries does
+    not grow with the list. Read-only."""
+    from ingest.edgar.share_age import NO_CURRENT_SEC_COUNT
+
     day = asof or market_today()
     # the raw list can hold flags the state drops (older than the value shown), so it is read whole and cut here
     rows = repo.awaiting(conn, limit=None)
@@ -215,6 +221,12 @@ def awaiting(
     for ft in FACT_TYPES:
         ids = [r["security_id"] for r in rows if r["fact_type"] == ft]
         states[ft] = read_states(conn, ids, ft, asof=day)
+    no_count = [
+        r["security_id"]
+        for r in rows
+        if r["fact_type"] == "shares_outstanding" and NO_CURRENT_SEC_COUNT in (r.get("flags") or ())
+    ]
+    stale_rows = stale_repo.standing(conn, no_count)
     out: list[AwaitingItem] = []
     for row in rows:
         fact_type: FactType = row["fact_type"]
@@ -222,6 +234,13 @@ def awaiting(
         shown = st.awaiting if st.state is ValueState.AWAITING_STEWARD else st.pending
         if shown is None or shown["id"] != row["id"]:
             continue
+        if (
+            st.value is None
+            and row["security_id"] in stale_rows
+            and NO_CURRENT_SEC_COUNT in (row.get("flags") or ())
+            and stale.is_decided(stale.applying(stale_rows[row["security_id"]], None))
+        ):
+            continue  # decided on the Stale companies tab: it waits there, not here
         cand = {k: v for k, v in row.items() if k not in ("ticker", "name")}
         out.append(
             AwaitingItem(row["security_id"], row["ticker"], row["name"], fact_type, cand, st)
@@ -311,7 +330,7 @@ def aged_share_counts(
     day = asof or market_today()
     limit = DEFAULT_EXTRACTOR_CONFIG.shares_max_age_days if limit_days is None else limit_days
     ids = repo.share_counts_dated_before(conn, day - timedelta(days=limit), asof=day)
-    stale_rows = stale_repo.newest(conn, ids)
+    stale_rows = stale_repo.standing(conn, ids)
     out: dict[UUID, AgedValue] = {}
     for sid, st in read_states(conn, ids, "shares_outstanding", asof=day).items():
         shown = st.meter_value

@@ -28,7 +28,8 @@ export const ACTION_HINT: Record<StaleAction, string> = {
   reason:
     "Records the reason only. A permanent one lists the company under To decide; a temporary one labels it in the share-count queue.",
   keep: "The count stays shown and the company leaves the share-count queue.",
-  withhold: "No count is shown for this company anywhere a user reads it; the company is marked withheld.",
+  withhold:
+    "The values blocks and Admin show no count for this company. Market-cap figures on the Workbench and dashboards still use it.",
   successor: "Records that the line was replaced and names the successor. Prices, cards and facts stay where they are.",
 };
 
@@ -77,6 +78,19 @@ export function rowWords(r: StaleRowOut): string {
   if (r.action === "successor") parts.push(successorWords(r));
   if (r.note) parts.push(r.note);
   return `${parts.join(". ")} (${r.decided_by}, ${r.recorded_at.slice(0, 10)})`;
+}
+
+/** What Reopen does, said before the steward confirms it: the row before the standing one stands again. */
+export function reopenWords(c: StaleCompanyOut): string {
+  const label = c.ticker ?? c.security_id;
+  const prior = (c.history ?? []).find((r) => r.id !== c.standing?.id && r.action !== "reopen");
+  const back = c.withheld ? " The withheld count is shown again." : "";
+  if (c.standing?.action === "reason") {
+    return `Reopen ${label}: the recorded reason (${reasonWords(c.standing.reason)}) is withdrawn.${back}`;
+  }
+  return `Reopen ${label}: the decision is withdrawn and the company returns to the share-count queue${
+    prior ? " with any reason recorded before it" : ""
+  }.${back}`;
 }
 
 /** Can a decision be sent? A permanent reason and a note for keep / withhold / successor; a ticker or CIK for

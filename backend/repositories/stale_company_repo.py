@@ -77,15 +77,21 @@ def row(conn: psycopg.Connection, decision_id: UUID) -> dict | None:
     return rows[0] if rows else None
 
 
-def newest(conn: psycopg.Connection, security_ids: Iterable[UUID]) -> dict[UUID, dict]:
-    """``{security_id: its newest row}`` (a ``reopen`` included: the caller reads it as "nothing stands") for every
-    id with a row. ONE query, whatever the number of ids."""
+def standing(conn: psycopg.Connection, security_ids: Iterable[UUID]) -> dict[UUID, dict]:
+    """``{security_id: its STANDING row}``: the newest row that is not a ``reopen`` and that no ``reopen`` names, so
+    a reopen restores the row before it (WB#1). Each row carries ``last_count_write``: the newest ``recorded_at`` of
+    any stored share-count version of the company (set-aside and undone versions included), None with none; the
+    caller ends a row when a count was written after it (``platform_values.stale.applies``). ONE query, whatever
+    the number of ids."""
     ids = list(dict.fromkeys(security_ids))
     rows = _all(
         conn,
-        f"SELECT DISTINCT ON (security_id) * FROM {TABLE} "  # noqa: S608 — module constant
-        "WHERE tenant_id = %s AND security_id = ANY(%s) "
-        "ORDER BY security_id, recorded_at DESC, id DESC",
+        f"SELECT DISTINCT ON (d.security_id) d.*, "  # noqa: S608 — module constant
+        "(SELECT max(f.recorded_at) FROM fact_shares_outstanding f "
+        " WHERE f.tenant_id = d.tenant_id AND f.security_id = d.security_id) AS last_count_write "
+        f"FROM {TABLE} d WHERE d.tenant_id = %s AND d.security_id = ANY(%s) AND d.action <> 'reopen' "
+        f"AND NOT EXISTS (SELECT 1 FROM {TABLE} r WHERE r.revokes = d.id) "
+        "ORDER BY d.security_id, d.recorded_at DESC, d.id DESC",
         (DATA_TENANT_ID, ids),
     )
     return {r["security_id"]: r for r in rows}
@@ -187,7 +193,7 @@ __all__ = [
     "ending_filings",
     "history",
     "master_matches",
-    "newest",
+    "standing",
     "no_current_count_companies",
     "row",
 ]

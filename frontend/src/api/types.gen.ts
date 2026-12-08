@@ -3708,7 +3708,8 @@ export interface paths {
         /**
          * Decide Stale Company
          * @description RECORD a reason (``reason``) or DECIDE on the share count picked now: ``keep`` (it stays shown and leaves the
-         *     share-count queue), ``withhold`` (no meter or user read shows it) or ``successor`` (names the successor: an exact
+         *     share-count queue), ``withhold`` (the values blocks and Admin show no count; market-cap figures on the Workbench and dashboards
+         *     still use it) or ``successor`` (names the successor: an exact
          *     security-master match, else plain text; nothing is re-pointed). A decision needs a permanent reason and a note,
          *     and closes as kept each open audit finding on this count that names only ``stale-18m``. Answers the whole tab.
          *     **404** no such company; **409** the count is current, or a decision already stands (reopen it first); **422**
@@ -21308,7 +21309,8 @@ export interface components {
          *     when and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.
          *     ``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =
          *     no reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale
-         *     companies tab; ``value`` is the count withheld, which no meter or user read shows.
+         *     companies tab; ``value`` is the count withheld: the values blocks show no count, while market-cap figures on the
+         *     Workbench and dashboards still use it.
          */
         PlatformValueOut: {
             /** Fact Type */

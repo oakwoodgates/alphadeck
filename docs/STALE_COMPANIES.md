@@ -22,7 +22,7 @@ reason per company covers the share count and the cash and burn. Read this befor
 
 **Who is listed.** Every company whose picked share count is past `ExtractorConfig.shares_max_age_days`, or that
 shows no count while its newest candidate carries `no-current-sec-count`, while a live card holds it or a row of its
-own applies. Three lists: To decide (a permanent reason, proposed or recorded), Decided (kept visible, WB#2) and No
+own applies (so a decided company on no card stays listed). Three lists: To decide (a permanent reason, proposed or recorded), Decided (kept visible, WB#2) and No
 permanent reason (none, or a temporary one).
 
 **The reasons** (`stale.REASONS`). Permanent: deregistered (Form 15 or 15F), delisted (Form 25), wound down or
@@ -43,29 +43,35 @@ picks them.
 |---|---|
 | Record the reason | Stores the reason only |
 | Keep as final | The count stays shown; the company leaves the share-count queue |
-| Withhold | No meter or user read shows the count (`meter_value` is None; the user read says `withheld`); the writers still see it |
+| Withhold | The values blocks and Admin show no count (`meter_value` is None; the user read says `withheld`); market-cap figures on the Workbench and dashboards still use it (Known limits); the writers still see it |
 | Point to successor | Names the successor: an exact security-master match on ticker or CIK, else the typed text, unresolved (invariant 11). Nothing is re-pointed |
-| Reopen | The inverse of the company's standing row (WB#1) |
+| Reopen | The inverse of the company's standing row: the row before it stands again (WB#1). Shown for every standing row, a recorded reason included |
 
-Keep, Withhold and Point to successor need a permanent reason and a note. When the reason matches the proposal, its
+Keep, Withhold and Point to successor need a permanent reason and a note. Recording the reason and note that already
+stand appends nothing. When the reason matches the proposal, its
 evidence is stored with the row. Nothing removes a company or touches a card, basket or workspace.
 
-**One count, no timer.** The standing row is the company's newest unless it is a reopen. It applies only while the
-share count it was made on (`count_fact_id`; none for a company with no count) is still the one picked
-(`stale.applying`). A newer count ends it by itself, read on every request.
+**One count, no timer.** The standing row is the company's newest row that is not a reopen and that no reopen names.
+It applies only while the share count it was made on (`count_fact_id`; none for a company with no count) is still
+the one picked and no share-count version of the company was written after it (`stale.applies`, read on every
+request). A newer count ends it by itself, and it stays ended if that count is later undone or set aside: the stored
+version still dates the end.
 
 **One home for staleness.** A decided company is not listed under `past-age-limit`, and its value-less
-`no-current-sec-count` candidate is not listed in the queue. A decision closes, as kept, each open audit finding on
-the same count whose only check is `stale-18m`, with a note that keeps the finding's key, so the next audit lists the
-count as kept after an audit ([VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)). A finding with any other check stays
-open. A reopen leaves a closed finding closed; the company page reopens it.
+`no-current-sec-count` candidate leaves every waiting list (`state.awaiting`: the queue, the awaiting route, the
+extraction rescan and the vendor sweep's queue). A decision closes, as kept, each open audit finding on
+the same count whose only check is `stale-18m`, with the decision's note. The next audit lists the count as kept
+after an audit through the finding's own keyed note ([VALUE_FLAGS](VALUE_FLAGS.md#audit-findings)). A finding with
+any other check stays open. A reopen leaves a closed finding closed; the Reopen step links the company page, which
+reopens it.
 
 **Cash and burn.** The tab shows the cash figure's date beside the reason. No cash logic changes.
 
 ## Contracts
 
 - `stale_company_decision` is DATA scope (`domain/scopes.py`), append-only (`no_update`), at most one reopen per row,
-  a reopen names a row of the same company that is not a reopen (trigger). Nothing deletes.
+  a reopen names a row of the same company that is not a reopen (trigger). Nothing deletes. The successor and the
+  count are plain ids with no foreign key, so another company's master row going never updates a row here.
 - `read_states` reads the rows in one more query for share counts; its statement count stays fixed
   (`tests/platform_values/test_state_batched.py`).
 - Withhold changes display readers that go through `platform_values/state.py` only. Readers that call `pick_current`
@@ -89,7 +95,8 @@ open. A reopen leaves a closed finding closed; the company page reopens it.
 
 - Withhold reaches only the readers above; the Workbench cap and the dashboards still use the count.
 - A proposal needs the company's filing index, which the nightly stores for basket companies only.
-- A re-save of the same filing as a new version ends a decision, like a newer count.
+- Any share-count version written after a decision ends it, a re-save of the same filing included.
+- Recording the same reason again appends no row but still stamps the company changed.
 
 ## Related
 

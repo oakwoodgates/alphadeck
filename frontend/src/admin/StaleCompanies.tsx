@@ -17,6 +17,7 @@ import {
   countWords,
   draftReady,
   reasonWords,
+  reopenWords,
   rowWords,
   type StaleAction,
   type StaleReason,
@@ -183,8 +184,13 @@ function ReopenButton({ c, reopen }: { c: StaleCompanyOut; reopen: Reopen }) {
   return (
     <div className="adm-repair-act" data-testid="adm-stale-reopen-confirm">
       <span className="adm-sub">
-        Reopen {c.ticker ?? c.security_id}: it returns to normal handling (a withheld count is shown again; the
-        share-count queue lists it again). A closed audit finding stays closed.
+        {reopenWords(c)}{" "}
+        {c.kind === "decided" && (
+          <>
+            Any stale audit finding this decision closed stays closed: reopen it on the{" "}
+            <Link to={companyFactsPath(c.security_id, null, "/admin/stale-companies")}>company page</Link>.
+          </>
+        )}
       </span>
       <button
         type="button"
@@ -230,11 +236,9 @@ function CompanyRow({
         </div>
       ) : null}
       <Evidence c={c} />
-      {c.kind === "decided" ? (
-        <ReopenButton c={c} reopen={reopen} />
-      ) : (
-        <DecideForm c={c} actions={actions} decide={decide} />
-      )}
+      {c.kind !== "decided" && <DecideForm c={c} actions={actions} decide={decide} />}
+      {/* every standing row, a recorded reason included, has its visible inverse (WB#1) */}
+      {c.standing && <ReopenButton c={c} reopen={reopen} />}
       {history.length > (c.standing ? 1 : 0) && (
         <details className="adm-quietlist">
           <summary className="adm-line adm-quiet">History ({history.length})</summary>
@@ -267,8 +271,8 @@ export function StaleCompanies() {
     <section className="adm-card" data-testid="adm-stale-companies">
       <div className="adm-h">Stale companies</div>
       <div className="adm-sub">
-        Companies on a card whose share count is past the age limit, or that show none, with the reason. A Form 15 or
-        Form 25 on file proposes one (it changes nothing until you act). One reason covers the share count and the
+        Companies on a card, or with a reason or decision of their own, whose share count is past the age limit or
+        that show none. A Form 15 or Form 25 on file proposes a reason (it changes nothing until you act). One reason covers the share count and the
         cash and burn. A decision applies to the count it was made on: a newer count ends it by itself.
       </div>
       {q.isError && <div className="adm-err">{errText(q.error)}</div>}

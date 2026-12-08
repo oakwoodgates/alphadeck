@@ -37,7 +37,7 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -82,8 +82,7 @@ from domain.text_types import (
     UrlText,
 )
 from ingest.edgar.client import EdgarClient
-from ingest.edgar.share_age import NO_CURRENT_SEC_COUNT
-from platform_values import extraction, flags, stale, state, steward, vendor_evidence
+from platform_values import extraction, flags, state, steward, vendor_evidence
 from platform_values.cards import CardCount, card_counts, live_card_counts
 from platform_values.machine import MachineOutcome
 from platform_values.steward import (
@@ -93,7 +92,6 @@ from platform_values.steward import (
 )
 from repositories import platform_extraction_repo as extraction_repo
 from repositories import platform_value_repo as repo
-from repositories import stale_company_repo as stale_repo
 from securities import master
 
 _log = logging.getLogger("alphadeck.platform_values")
@@ -349,7 +347,8 @@ class PlatformValueOut(BaseModel):
     when and why; None = never pinned). ``candidates`` (newest 20) and ``decisions`` (newest 50) are newest first.
     ``vendor_check`` (the share count only): a second source's latest stored reading and how it compares (None =
     no reading is stored). ``withheld`` (the share count only): the steward withheld this old count on the Stale
-    companies tab; ``value`` is the count withheld, which no meter or user read shows.
+    companies tab; ``value`` is the count withheld: the values blocks show no count, while market-cap figures on the
+    Workbench and dashboards still use it.
     """
 
     fact_type: str
@@ -1322,40 +1321,13 @@ class _QueueRow:
         return min(since)
 
 
-def _without_decided_no_count(
-    conn: psycopg.Connection, waiting: list[state.AwaitingCompany]
-) -> dict[UUID, state.AwaitingCompany]:
-    """The waiting companies by id, less one kind of share-count item: a ``no-current-sec-count`` candidate with no
-    count shown, for a company DECIDED on the Stale companies tab (``platform_values.stale``; staleness has one home
-    there). A company left with nothing waiting is dropped. One read of the stale-company rows, made even when there
-    is none, so the queue's statement count never varies."""
-    no_count = [
-        c.security_id
-        for c in waiting
-        if c.shares is not None
-        and c.shares.state.value is None
-        and NO_CURRENT_SEC_COUNT in (c.shares.candidate.get("flags") or ())
-    ]
-    newest = stale_repo.newest(conn, no_count)
-    out: dict[UUID, state.AwaitingCompany] = {}
-    for c in waiting:
-        if c.security_id in no_count and stale.is_decided(
-            stale.applying(newest.get(c.security_id), None)
-        ):
-            if c.cash_burn is None:
-                continue
-            c = replace(c, shares=None)
-        out[c.security_id] = c
-    return out
-
-
 def _queue_rows(conn: psycopg.Connection) -> list[_QueueRow]:
     """Every company waiting for the steward: a waiting candidate (``state.awaiting_companies``) OR an open flag
     from a user or an open audit finding (``flags.open_by_company``, one grouped statement), unioned by company. A
     flag-only company's ticker and name come from ONE master read (made even when there is none, so the statement
     count never varies).
     """
-    companies = _without_decided_no_count(conn, state.awaiting_companies(conn))
+    companies = {c.security_id: c for c in state.awaiting_companies(conn)}
     open_flags = flags.open_by_company(conn)
     aged = state.aged_share_counts(conn)
     names = repo.companies(

@@ -104,7 +104,7 @@ def world(db, security_id, pinned_today, monkeypatch):
             ),
         )
     db.commit()
-    yield {"sid": security_id, "fid": fid, "a": a, "s": _client("s@sc.test")}
+    yield {"sid": security_id, "fid": fid, "asof": pinned_today, "a": a, "s": _client("s@sc.test")}
     app.dependency_overrides.clear()
     auth.reset_throttle()
     get_settings.cache_clear()
@@ -195,3 +195,44 @@ def test_a_bad_request_is_refused_with_its_sentence(world, db):
     r = s.post(f"{BASE}/{uuid.uuid4()}/decide", json={"action": "reason", "reason": "late_filer"})
     assert r.status_code == 404
     assert _rows(db) == 0
+
+
+def test_the_awaiting_route_drops_a_decided_no_count_company_and_reopen_brings_it_back(world, db):
+    from repositories import platform_value_repo as repo
+
+    s = world["s"]
+    sid = uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, cik, valid_from) "
+            "VALUES (%s, %s, 'NOCT', '0000000088', '2020-01-01')",
+            (sid, DATA_TENANT_ID),
+        )
+    repo.append_candidate(
+        db,
+        security_id=sid,
+        fact_type="shares_outstanding",
+        outcome="flag",
+        flags=["no-current-sec-count"],
+        source="cover",
+        source_ref=REF,
+        event_date=world["asof"] - timedelta(days=900),
+    )
+    db.commit()
+
+    def awaiting() -> bool:
+        r = s.get("/admin/platform-values/awaiting")
+        assert r.status_code == 200, r.text
+        return any(i["security_id"] == str(sid) for i in r.json()["items"])
+
+    assert awaiting()
+    r = s.post(
+        f"{BASE}/{sid}/decide", json={"action": "keep", "reason": "wound_down", "note": "bankrupt"}
+    )
+    assert r.status_code == 200, r.text
+    assert not awaiting()
+    (row,) = [c for c in r.json()["decided"] if c["security_id"] == str(sid)]
+    assert row["no_count"] and row["cards"] == 0  # on no card, listed for its own row
+    r = s.post(f"{BASE}/decisions/{row['standing']['id']}/reopen", json={})
+    assert r.status_code == 200, r.text
+    assert awaiting()

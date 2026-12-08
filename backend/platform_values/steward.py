@@ -1076,9 +1076,10 @@ def stale_decide(
     wait_s: float | None = None,
 ) -> StaleOutcome:
     """Record a STALE COMPANY row for the share count picked now (``platform_values.stale``): ``reason`` (a reason
-    only), or a decision: ``keep`` (the count stays shown; the company leaves the queue), ``withhold`` (no meter
+    only), or a decision: ``keep`` (the count stays shown; the company leaves the queue), ``withhold`` (no ``meter_value``; market caps still use it
     shows it) or ``successor`` (names the successor: an exact master match, else plain text; nothing is re-pointed).
-    A decision needs a permanent reason and a note. When the reason matches the machine's proposal, its evidence is
+    A decision needs a permanent reason and a note. Recording the reason and note that already stand appends nothing
+    (idempotent). When the reason matches the machine's proposal, its evidence is
     stored with the row. A decision closes, as ``kept`` with its note, each open audit finding on this count that
     names only ``stale-18m``. Under the company lock, appended, stamped and committed.
 
@@ -1130,12 +1131,22 @@ def stale_decide(
                 "stale_nothing_to_withhold",
                 "no share count is shown, so there is nothing to withhold",
             )
-        current = stale.applying(stale_repo.newest(conn, [security_id]).get(security_id), picked)
+        current = stale.applying(stale_repo.standing(conn, [security_id]).get(security_id), picked)
         if stale.is_decided(current):
             raise PlatformValueConflict(
                 "stale_already_decided",
                 f"a {current['action']} stands on this count (row {current['id']}); reopen it first",
             )
+        if (
+            action == "reason"
+            and current is not None
+            and current["action"] == "reason"
+            and current["reason"] == reason
+            and current["note"] == text
+        ):
+            return StaleOutcome(
+                security_id, current["id"]
+            )  # the same reason already stands: no row
         count_date = picked["valid_from"] if picked is not None else None
         filings = stale_repo.ending_filings(conn, [security_id], stale.ENDING_FORMS, today=today)
         proposal = stale.propose(filings.get(security_id, []), count_date)
@@ -1165,14 +1176,15 @@ def stale_decide(
             for f in flag_repo.company_open(conn, security_id):
                 if f["origin"] != "audit" or f["value_type"] != "shares_outstanding":
                     continue
-                key = stale.stale_only_key(f.get("note"))
-                if key is None or f.get("seen_fact_id") != picked["id"]:
+                if stale.stale_only_key(f.get("note")) is None:
+                    continue
+                if f.get("seen_fact_id") != picked["id"]:
                     continue
                 flags.close(
                     conn,
                     f["id"],
                     outcome="kept",
-                    note=stale.finding_close_note(key, action, reason, text or ""),
+                    note=stale.finding_close_note(action, reason, text or ""),
                     decision_id=None,
                     closed_by=by,
                 )
@@ -1190,9 +1202,10 @@ def stale_reopen(
     note: str | None = None,
     wait_s: float | None = None,
 ) -> StaleOutcome:
-    """REOPEN a stale-company row: a ``reopen`` row names it, and the company is back to its normal handling (a
-    withheld count is shown again; the queue lists the count again). Only the company's standing row can be
-    reopened. A closed audit finding is not reopened here (the company page's Reopen does that). 404 no such row;
+    """REOPEN a stale-company row: a ``reopen`` row names it, and the row before it stands again (a true inverse,
+    WB#1): undoing a Keep over a recorded reason leaves that reason standing; undoing the only row returns the
+    company to its normal handling (a withheld count is shown again; the queue lists the count again). Only the
+    company's standing row can be reopened. A closed audit finding is not reopened here (the company page's Reopen does that). 404 no such row;
     409 ``stale_reopen_of_reopen``, ``stale_not_standing``."""
     from platform_values import stale
     from repositories import stale_company_repo as stale_repo
@@ -1210,8 +1223,8 @@ def stale_reopen(
             raise PlatformValueConflict(
                 "stale_reopen_of_reopen", "a reopen cannot be reopened; record a new row instead"
             )
-        newest = stale_repo.newest(conn, [sid]).get(sid)
-        if newest is None or newest["id"] != decision_id:
+        current = stale_repo.standing(conn, [sid]).get(sid)
+        if current is None or current["id"] != decision_id:
             raise PlatformValueConflict(
                 "stale_not_standing", f"row {decision_id} is not the company's standing row"
             )

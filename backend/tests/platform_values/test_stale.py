@@ -12,7 +12,7 @@ connection and must start with no open transaction, so every seed is committed f
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import pytest
@@ -21,6 +21,7 @@ from app import auth
 from domain.market_time import market_today
 from domain.platform_values import ValueState
 from domain.scopes import DATA_TENANT_ID
+from domain.text_types import PROSE_MAX
 from ingest.shares import ingest_shares_outstanding
 from platform_values import flags, stale, state, steward, user_view
 from platform_values.steward import PlatformValueConflict, PlatformValueInvalid
@@ -68,20 +69,31 @@ def test_stale_only_key_reads_an_audit_note_that_names_only_stale_18m():
     assert stale.stale_only_key(two) is None
     assert stale.stale_only_key("Audit: carried-v1: x") is None
     assert stale.stale_only_key("the cover says 5") is None
-    note = stale.finding_close_note("0a1b2c3d4e5f", "keep", "deregistered", "Form 15 in 2024")
-    assert note.startswith(
-        "Audit: [key 0a1b2c3d4e5f] "
-    )  # the next audit's kept_match reads the key
+    note = stale.finding_close_note("keep", "deregistered", "Form 15 in 2024")
+    assert note == "Closed by a stale-company decision (keep, deregistered): Form 15 in 2024"
+    long = stale.finding_close_note("keep", "deregistered", "x" * 3000)
+    assert len(long) == PROSE_MAX and long.endswith("…")
 
 
-def test_a_standing_row_applies_only_to_its_own_count():
-    row = {"action": "keep", "count_fact_id": "f1"}
+def test_a_standing_row_applies_only_to_its_own_count_and_only_until_a_count_is_written_after_it():
+    t0, t1 = datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 2, 1, tzinfo=timezone.utc)
+    row = {"action": "keep", "count_fact_id": "f1", "recorded_at": t1, "last_count_write": t0}
     assert stale.applying(row, {"id": "f1"}) is row
     assert (
         stale.applying(row, {"id": "f2"}) is None
     )  # a newer count: the decision no longer applies
-    assert stale.applying({"action": "reopen", "count_fact_id": None}, None) is None
-    none_row = {"action": "keep", "count_fact_id": None}
+    assert stale.applying(None, {"id": "f1"}) is None
+    ended = {
+        **row,
+        "last_count_write": t1 + timedelta(days=1),
+    }  # a count written after it, then undone
+    assert stale.applying(ended, {"id": "f1"}) is None
+    none_row = {
+        "action": "keep",
+        "count_fact_id": None,
+        "recorded_at": t1,
+        "last_count_write": None,
+    }
     assert stale.applying(none_row, None) is none_row
     assert stale.applying(none_row, {"id": "f1"}) is None
 
@@ -215,7 +227,9 @@ def test_keep_takes_the_company_out_of_the_queue_and_reopen_puts_it_back(db, gon
     assert _rows(db) == 2
 
 
-def test_withhold_shows_no_count_to_any_meter_or_user_and_reopen_shows_it_again(db, gone):
+def test_withhold_hides_the_count_from_the_state_meter_value_and_the_user_read_and_reopen_restores_it(
+    db, gone
+):
     sid = gone["sid"]
     out = steward.stale_decide(
         db, sid, action="withhold", reason="deregistered", note="too old to use", by=STEWARD
@@ -346,28 +360,153 @@ def _finding(db, uid: UUID, sid: UUID, note: str) -> UUID:
     return raised.flag["id"]
 
 
-def test_a_decision_closes_only_a_stale_only_audit_finding_on_its_count(db, gone):
+def _audit_row(db, tmp_path, sid):
+    from platform_values import audit
+
+    def no_extract(
+        client, cik, *, values_only=True, today=None
+    ):  # machine counts are never re-read
+        raise AssertionError("not called for a machine-set count")
+
+    db.rollback()
+    report = audit.audit(
+        db, today=market_today(), cache_dir=tmp_path, tickers=["GONE"], extract=no_extract
+    )
+    db.rollback()
+    return next(r for r in report.rows if r.security_id == sid)
+
+
+def test_a_decision_closes_only_a_stale_only_audit_finding_and_the_next_audit_reads_it_kept(
+    db, gone, tmp_path
+):
+    from platform_values.audit import NORMAL, AuditRow, Finding
+
     sid = gone["sid"]
     uid = _steward_user(db)
-    stale_only = _finding(db, uid, sid, "Audit: [key 0a1b2c3d4e5f] stale-18m: as of then")
+    row = _audit_row(db, tmp_path, sid)
+    assert {f.check for f in row.findings if f.severity != "info"} == {"stale-18m"}
+    assert row.loud and row.kept is None
+    stale_only = _finding(db, uid, sid, row.note())  # the audit's own note, as its --apply files it
     out = steward.stale_decide(
         db, sid, action="keep", reason="deregistered", note="Form 15 filed", by=STEWARD
     )
     assert out.closed_findings == (stale_only,)
     closed = _read(db, flags.for_company, sid, origin="audit").closed
     assert [(f["id"], f["outcome"]) for f in closed] == [(stale_only, "kept")]
-    assert closed[0]["outcome_note"].startswith("Audit: [key 0a1b2c3d4e5f] ")
+    assert closed[0]["outcome_note"].startswith("Closed by a stale-company decision (keep, ")
+    again = _audit_row(db, tmp_path, sid)  # the next audit lists it as kept after an audit
+    assert again.kept is not None and again.kept["flag_id"] == str(stale_only)
+    assert not again.loud
+
     # a reopen leaves the closed finding as it is (the company page reopens it)
     steward.stale_reopen(db, out.decision_id, by=STEWARD)
-    other = _finding(
-        db, uid, sid, "Audit: [key 111111111111] stale-18m: as of then | carried-v1: V1"
+    two = AuditRow(
+        security_id=sid,
+        ticker="GONE",
+        fact_id=gone["fid"],
+        value=12_000_000,
+        valid_from=gone["count_day"],
+        source="cover",
+        source_ref=OLD_REF,
+        ratified_by="auto",
+        ads_ratio=None,
+        ads_ratio_status=None,
+        findings=[
+            Finding("stale-18m", NORMAL, "as of then"),
+            Finding("carried-v1", NORMAL, "a V1 value"),
+        ],
     )
+    other = _finding(db, uid, sid, two.note())
     out = steward.stale_decide(
         db, sid, action="keep", reason="deregistered", note="again", by=STEWARD
     )
     assert out.closed_findings == ()
     still = _read(db, flags.for_company, sid, origin="audit").open
     assert [f["id"] for f in still] == [other]
+
+
+def test_reopen_is_a_true_inverse_and_restores_the_reason_before_it(db, gone):
+    sid = _company(db, "WIND")
+    _count(db, sid, gone["today"] - timedelta(days=700))  # no form on file: no proposal
+    steward.stale_decide(db, sid, action="reason", reason="wound_down", by=STEWARD)
+    assert _stale_one(db, sid).kind == "to_decide"
+    keep = steward.stale_decide(
+        db, sid, action="keep", reason="wound_down", note="bankrupt; final", by=STEWARD
+    )
+    assert _stale_one(db, sid).kind == "decided"
+    steward.stale_reopen(db, keep.decision_id, by=STEWARD)
+    c = _stale_one(db, sid)
+    assert c.proposal is None
+    assert (c.kind, c.standing["action"], c.standing["reason"]) == (
+        "to_decide",
+        "reason",
+        "wound_down",
+    )
+    # the recorded reason has its own inverse
+    steward.stale_reopen(db, c.standing["id"], by=STEWARD)
+    c = _stale_one(db, sid)
+    assert (c.kind, c.standing) == ("no_reason", None)
+
+
+def test_recording_the_same_reason_again_appends_no_row(db, gone):
+    sid = gone["sid"]
+    first = steward.stale_decide(db, sid, action="reason", reason="late_filer", by=STEWARD)
+    rows = _rows(db)
+    again = steward.stale_decide(db, sid, action="reason", reason="late_filer", by=STEWARD)
+    assert again.decision_id == first.decision_id
+    assert _rows(db) == rows  # the table, not the read
+    steward.stale_decide(db, sid, action="reason", reason="rare_reporter", by=STEWARD)
+    assert _rows(db) == rows + 1
+
+
+def test_an_ended_decision_stays_ended_when_the_newer_count_is_undone(db, gone):
+    sid = gone["sid"]
+    steward.stale_decide(
+        db, sid, action="withhold", reason="deregistered", note="final", by=STEWARD
+    )
+    cid = repo.append_candidate(
+        db,
+        security_id=sid,
+        fact_type="shares_outstanding",
+        outcome="flag",
+        flags=["dual-class"],
+        source="cover",
+        source_ref=NEW_REF,
+        event_date=gone["today"] - timedelta(days=30),
+        shares=14_000_000,
+    )
+    db.commit()
+    approved = steward.approve(db, cid, by=STEWARD)
+    st = _read(db, state.read_state, sid, "shares_outstanding")
+    assert st.meter_value["id"] == approved.fact_id and not st.withheld
+    steward.undo(db, approved.decision_id, by=STEWARD)  # the newer count is set aside
+    st = _read(db, state.read_state, sid, "shares_outstanding")
+    assert st.value["id"] == gone["fid"]  # the old count is picked again...
+    assert not st.withheld  # ...and the withhold does not come back
+    assert _stale_one(db, sid).standing is None
+    assert sid in _read(db, state.aged_share_counts)
+
+
+def test_the_successor_reference_has_no_foreign_key(db, gone):
+    """Deleting a company named as a successor neither fails (an ON DELETE action would UPDATE this append-only
+    row) nor touches the row."""
+    sid = gone["sid"]
+    heir = _company(db, "HEIR", cik="0000000099")
+    out = steward.stale_decide(
+        db,
+        sid,
+        action="successor",
+        reason="succeeded",
+        note="merged",
+        successor_ticker="HEIR",
+        by=STEWARD,
+    )
+    db.rollback()
+    with db.cursor() as cur:
+        cur.execute("DELETE FROM security_master WHERE id = %s", (heir,))
+    db.commit()
+    row = _read(db, stale_repo.row, out.decision_id)
+    assert row["successor_security_id"] == heir
 
 
 def test_a_company_with_no_current_count_is_listed_and_keep_drops_its_queue_item(db):
@@ -385,9 +524,16 @@ def test_a_company_with_no_current_count_is_listed_and_keep_drops_its_queue_item
     db.commit()
     _index(db, sid, "25-NSE", market_today() - timedelta(days=800))
     from app.routers.admin_platform_values import _queue_rows
+    from pipeline import vendor_share_check
 
     def queued() -> bool:
-        return any(r.security_id == sid and r.shares is not None for r in _read(db, _queue_rows))
+        """Every reader of the waiting list agrees: the queue's rows, ``state.awaiting`` (the awaiting route's
+        read and the extraction rescan's) and the vendor sweep's steward queue."""
+        in_rows = any(r.security_id == sid and r.shares is not None for r in _read(db, _queue_rows))
+        in_awaiting = any(i.security_id == sid for i in _read(db, state.awaiting, limit=None))
+        in_vendor = sid in _read(db, vendor_share_check.steward_queue, market_today())
+        assert in_rows == in_awaiting == in_vendor
+        return in_rows
 
     assert queued()  # its value-less candidate waits in the share-count queue
     c = _stale_one(db, sid)

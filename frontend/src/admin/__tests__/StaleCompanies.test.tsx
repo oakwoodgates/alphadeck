@@ -132,8 +132,29 @@ describe("StaleCompanies", () => {
     expect(r).toHaveTextContent("withheld: not shown");
     expect(within(r).getByTestId("adm-stale-standing")).toHaveTextContent("Withheld: deregistered");
     await userEvent.click(within(r).getByRole("button", { name: "Reopen…" }));
+    const confirm = within(r).getByTestId("adm-stale-reopen-confirm");
+    expect(confirm).toHaveTextContent("stays closed");
+    expect(within(confirm).getByRole("link", { name: "company page" })).toHaveAttribute(
+      "href",
+      expect.stringContaining(SID),
+    );
     await userEvent.click(within(r).getByRole("button", { name: "Confirm reopen" }));
     expect(h.reopen.mutate).toHaveBeenCalledWith({ decisionId: row().id }, expect.anything());
+  });
+
+  it("gives a recorded reason its own Reopen beside the decisions", async () => {
+    const reason = row({ action: "reason", reason: "wound_down", note: null });
+    h.read = {
+      data: { to_decide: [company({ proposal: null, standing: reason, history: [reason] })], decided: [], no_reason: [] },
+      isError: false,
+      error: null,
+    };
+    show();
+    expect(screen.getByRole("button", { name: "Keep as final…" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Reopen…" }));
+    expect(screen.getByTestId("adm-stale-reopen-confirm")).toHaveTextContent("recorded reason (wound down or bankrupt)");
+    await userEvent.click(screen.getByRole("button", { name: "Confirm reopen" }));
+    expect(h.reopen.mutate).toHaveBeenCalledWith({ decisionId: reason.id }, expect.anything());
   });
 
   it("offers no Withhold when no count is shown", () => {

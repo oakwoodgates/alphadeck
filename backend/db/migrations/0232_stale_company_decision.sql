@@ -37,8 +37,10 @@ CREATE TABLE IF NOT EXISTS stale_company_decision (
     evidence_filed         date        NULL,
     evidence_accession     text        NULL,
     evidence_url           text        NULL,
-    -- `successor`: an exact security-master match, else the typed ticker and CIK kept as plain text (unresolved)
-    successor_security_id  uuid        NULL REFERENCES security_master (id) ON DELETE SET NULL,
+    -- `successor`: an exact security-master match, else the typed ticker and CIK kept as plain text (unresolved).
+    -- No foreign key, like `count_fact_id` and like 0225's predecessor (kept as a CIK): an ON DELETE action would
+    -- UPDATE or DELETE this append-only row when the OTHER company's master row goes.
+    successor_security_id  uuid        NULL,
     successor_ticker       text        NULL,
     successor_cik          text        NULL,
     note                   text        NULL,

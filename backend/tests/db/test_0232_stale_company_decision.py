@@ -177,3 +177,17 @@ def test_0232_reruns_as_a_no_op_over_stored_rows(db):
         assert shape() == before
     finally:
         db.rollback()
+
+
+def test_0232_only_the_company_itself_is_a_foreign_key_to_the_master(db):
+    """The successor carries no foreign key: an ON DELETE action on it would UPDATE or DELETE this append-only row
+    when the OTHER company's master row goes (``SET NULL`` is an update the ``no_update`` trigger refuses).
+    """
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT a.attname FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid "
+            "AND a.attnum = ANY(c.conkey) WHERE c.conrelid = 'stale_company_decision'::regclass "
+            "AND c.contype = 'f' AND c.confrelid = 'security_master'::regclass"
+        )
+        assert [r["attname"] for r in cur.fetchall()] == ["security_id"]
+    db.rollback()

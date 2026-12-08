@@ -11,11 +11,14 @@ A share count past the age limit (``ExtractorConfig.shares_max_age_days``) waits
   filing index (``fact_filing_index``, the submissions index the nightly legs already stored: no SEC request), with
   the form, its filing date and accession as evidence. Computed on read, never stored: it changes nothing until the
   steward acts (invariant 10). Bankruptcy and wind-down have no single form: the steward picks them.
-- **The standing row**: a company's newest row, unless it is a ``reopen``. It APPLIES only while the share count it
-  was made on is still the one picked (``applies``: the fact's id, or no count for a row made with none). A newer
-  count ends it by itself, with no timer (event-driven: the count's arrival is the event).
+- **The standing row** (``repositories.stale_company_repo.standing``): the company's newest row that is not a
+  ``reopen`` and that no ``reopen`` names, so a reopen restores the row before it (WB#1). It APPLIES only while the
+  share count it was made on is still the one picked AND no share-count version of the company was written after it
+  (``applies``). A newer count ends it by itself, with no timer (event-driven: the count's write is the event), and
+  it stays ended if that count is later undone or set aside: the stored version still dates the end.
 - **The decisions** (``DECIDING_ACTIONS``): ``keep`` (the count stays shown; the company leaves the queue),
-  ``withhold`` (no meter shows the count: ``DerivedState.withheld``, set by ``platform_values.state``) and
+  ``withhold`` (no ``meter_value``: the values blocks and Admin show no count; readers that pick over the
+  point-in-time view themselves, such as the market caps, still use it: ``DerivedState.withheld``, set by ``platform_values.state``) and
   ``successor`` (a marker naming the successor; nothing is re-pointed). ``reopen`` is the inverse of any row.
 
 Pure rules plus ``stale_companies``, the Stale companies tab's read (through ``platform_values.state``, the one
@@ -36,6 +39,7 @@ import psycopg
 
 from domain.market_time import market_today
 from domain.platform_values import DerivedState
+from domain.text_types import PROSE_MAX
 from ingest.edgar.share_age import NO_CURRENT_SEC_COUNT, past_age_limit
 from ingest.edgar.submissions import DEREGISTRATION_FORMS
 from repositories import stale_company_repo as repo
@@ -73,25 +77,23 @@ def is_permanent(reason: str | None) -> bool:
     return reason in PERMANENT_REASONS
 
 
-def standing(newest: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
-    """The company's standing row: its newest row, unless that is a ``reopen`` (nothing stands)."""
-    if newest is None or newest["action"] == REOPEN:
-        return None
-    return newest
-
-
 def applies(row: Mapping[str, Any], picked: Mapping[str, Any] | None) -> bool:
     """Does a standing row still apply? Only to the share count it was made on: the picked fact's id equals the
-    row's ``count_fact_id`` (both None: made with no count, and still none)."""
-    return row["count_fact_id"] == (picked["id"] if picked is not None else None)
+    row's ``count_fact_id`` (both None: made with no count, and still none), and no share-count version of the
+    company was written after the row (``last_count_write``, set-aside and undone versions included). A count
+    written after it ends the row for good, even once that count is undone."""
+    if row["count_fact_id"] != (picked["id"] if picked is not None else None):
+        return False
+    written = row.get("last_count_write")
+    return written is None or written <= row["recorded_at"]
 
 
 def applying(
-    newest: Mapping[str, Any] | None, picked: Mapping[str, Any] | None
+    standing: Mapping[str, Any] | None, picked: Mapping[str, Any] | None
 ) -> Mapping[str, Any] | None:
-    """The standing row when it applies to ``picked`` (the share count picked now), else None."""
-    row = standing(newest)
-    return row if row is not None and applies(row, picked) else None
+    """The standing row (``stale_company_repo.standing``) when it applies to ``picked`` (the share count picked
+    now), else None."""
+    return standing if standing is not None and applies(standing, picked) else None
 
 
 def is_decided(row: Mapping[str, Any] | None) -> bool:
@@ -129,11 +131,12 @@ def stale_only_key(note: str | None) -> str | None:
     return m.group(1) if checks == {STALE_FINDING_CHECK} else None
 
 
-def finding_close_note(key: str, action: str, reason: str, note: str) -> str:
-    """The ``kept`` note a decision closes a stale-only finding with: it opens ``Audit: [key <key>]`` so the next
-    audit lists the count as kept after an audit instead of raising it again (``audit.kept_match``).
+def finding_close_note(action: str, reason: str, note: str, *, limit: int = PROSE_MAX) -> str:
+    """The ``kept`` note a decision closes a stale-only finding with, bounded to ``limit`` characters. The next audit
+    lists the count as kept after an audit through the FINDING's own keyed note (``audit.kept_match``), not this one.
     """
-    return f"Audit: [key {key}] closed by a stale-company decision ({action}, {reason}): {note}"
+    text = f"Closed by a stale-company decision ({action}, {reason}): {note}"
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 @dataclass(frozen=True)
@@ -194,7 +197,7 @@ def stale_companies(
             kept.append(sid)
     kept.sort()
     cash = read_states(conn, kept, "cash_burn", asof=day)
-    newest = repo.newest(conn, kept)
+    rows = repo.standing(conn, kept)
     history = repo.history(conn, kept)
     filings = repo.ending_filings(conn, kept, ENDING_FORMS, today=day)
     names = pv_repo.companies(conn, kept)
@@ -214,7 +217,7 @@ def stale_companies(
                 age_days=(day - count_date).days if count_date is not None else None,
                 limit_days=limit,
                 proposal=propose(filings.get(sid, []), count_date),
-                standing=applying(newest.get(sid), picked),
+                standing=applying(rows.get(sid), picked),
                 history=history.get(sid, []),
             )
         )
@@ -241,5 +244,4 @@ __all__ = [
     "propose",
     "stale_companies",
     "stale_only_key",
-    "standing",
 ]
