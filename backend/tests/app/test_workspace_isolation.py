@@ -699,6 +699,7 @@ def test_steward_routes_never_act_on_the_callers_workspace():
         "admin_splits.py",
         "admin_onboarding.py",
         "admin_platform_values.py",
+        "admin_filings.py",
         "admin_users.py",
         "admin_queues.py",
     ):

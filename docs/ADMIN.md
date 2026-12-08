@@ -142,16 +142,12 @@ The stopped-feed inventory's decisions, read live from the repair log; shown onl
 - **Successor CIK** (loud): Adopt CIK re-points `security_master.cik` (409 if another row holds it); Link
   appends a predecessor link. Each takes the recommended CIK (else 409; Link takes a typed one when none is), with
   an exact undo ([DATA_SOURCES](DATA_SOURCES.md), "Successor CIK", "Predecessor CIK").
-- **Predecessor relevance.** A predecessor row is owed only with no link, no steward mark, and the pass's rules
-  leaving it loud, read from the member's own submissions: a newest succession report older than
-  `predecessor_link_relevance_days` before the pass's asof (default 1461; the boundary day stays loud) reads
-  "report older than 4 years"; a 10-K, 10-Q, 20-F or 40-F (older forms and amendments too) filed strictly before it
-  reads "history already on this company's own SEC number" (an S-4, 8-K, 6-K or Form 3, 4 or 5 never counts). A
-  recent list starting after the report stays loud. Quiet rows sit grayed in a fold, still linkable. A member whose
-  CIK filed a Form 15 or 25 on or after its report is **wrong direction**: loud, no Link, it needs moving to its
-  successor. **No link needed** (a required reason) grays any row, keyed by security, CIK and newest succession
-  accession, so a new report reopens it; **Revoke** appends the inverse. Only owed rows page. The owed count is
-  distinct names across the loud lists.
+- **Predecessor relevance** ([FEED_MONITORS](FEED_MONITORS.md)). A predecessor row is owed only with no link, no
+  steward mark, and the pass's rules leaving it loud. Quiet rows sit grayed in a fold with the reason ("report
+  older than 4 years", from `predecessor_link_relevance_days`; "history already on this company's own SEC
+  number"), still linkable. A member whose CIK filed a Form 15 or 25 on or after its report is **wrong
+  direction**: loud, no Link. **No link needed** (a required reason) grays any row until a new succession report;
+  **Revoke** appends the inverse. Only owed rows page; the owed count is distinct names.
 
 ### Company list conflicts
 
@@ -307,6 +303,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `POST /admin/splits/jumps/{security_id}/{step_date}/dismiss`, `/unplaced/{security_id}/{accession}/dismiss`, `/jumps/dismissals/{dismissal_id}/undo`, `/unplaced/dismissals/{dismissal_id}/undo` | Splits | dismiss; undo |
 | `GET /admin/onboarding`, `POST /admin/onboarding/{security_id}/retry` | Onboarding | the queue; retry a failed name |
 | `/admin/platform-values/*` | Shared facts, Fact coverage, company page | eleven routes: [ADMIN_FACTS](ADMIN_FACTS.md), "Contracts" |
+| `GET /admin/filings/...` | agent tools | cached filing text |
 | `GET /admin/queue-decisions` | Steward decisions per week | per queue, decisions made and undone per week, twelve weeks, from the decision rows (users' flags and audit findings on rows of their own, `value_flags` and `audit_findings`); an uncountable queue says why (`admin_queues.py`) |
 | `/admin/users`, `/admin/workspaces/{workspace_id}/caps` | Users | six routes: [AUTH](AUTH.md), "The routes" |
 
@@ -317,7 +314,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | The Admin page, the company page and every `/admin/*` route | steward; the Users tab's routes from a browser session only | `require_super_admin` on each admin router (`app/main.py`); `tests/app/test_auth_gate.py` |
 | The explanation on the company page (`POST /workbench/facts/explain`) | steward | `require_super_admin` on the route; `STEWARD_PATHS` in `tests/app/test_auth_gate.py` |
 | The Data flags panel's read (`GET /data-flags`) | anyone signed in, their own workspace | `require_user`, `get_workspace` |
-| The same panels' reads through agent tools (`get_admin_status`, `get_splits`, `get_shared_facts`, `get_insider_holds`, `get_admin_onboarding`) | a steward's token | the tool scope ([AGENT_TOOLS](AGENT_TOOLS.md)) |
+| The steward's agent tools ([AGENT_STEWARD](AGENT_STEWARD.md)) | a steward's token | the tool scope ([AGENT_TOOLS](AGENT_TOOLS.md)) |
 | The artifacts the page reads | machine (the nightly and its jobs) | the cron sidecar |
 | Restore | operator, by hand | no route exists |
 
