@@ -68,6 +68,7 @@ from uuid import UUID
 
 import psycopg
 
+from db.change_stamp import mark_changed
 from db.clock import db_now
 from db.session import DEFAULT_TENANT_ID, connect
 from domain.market_time import market_today
@@ -495,6 +496,9 @@ def apply_plans(
                 f"stamped-row count mismatch (planned {planned}, wrote {result.appended}, found {landed}) "
                 "— ROLLED BACK, nothing written"
             )
+        # the bars changed outside the company write lock: stamp each company in this transaction, so a cached
+        # per-company read (the dashboards' pieces, the queue's caps) drops it even if the journal write fails
+        mark_changed(conn, [p.security_id for p in todo])
         conn.commit()
         result.recorded_at = stamp
     except BaseException:

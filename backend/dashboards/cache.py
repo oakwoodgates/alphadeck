@@ -88,7 +88,10 @@ import psycopg
 from db.change_stamp import stamp_fingerprint, stamp_map
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
-from pipeline.cron_run_log import list_run_logs
+
+# the HARD generation's two reads, shared with the steward queue's market caps (``platform_values.cap_cache``);
+# re-exported here, so ``generation_token`` and the warm router keep reading them by these names
+from pipeline.cache_generation import latest_repair, latest_run_identity
 from signals.display.relative_strength import BENCHMARKS
 
 T = TypeVar("T")
@@ -142,17 +145,7 @@ class Cached(Generic[T]):
 
 
 # --- the generation token: three cheap reads ------------------------------------------------------------
-
-
-def latest_run_identity() -> tuple[Any, ...] | None:
-    """The newest cron run artifact's identity (``list_run_logs`` reads newest-first); ``None`` when no run
-    has been recorded. ``status`` and ``finished_at`` ride along so a pass's start AND its finish each move
-    the token (a value computed mid-pass must not outlive the pass)."""
-    logs = list_run_logs(limit=1)
-    if not logs:
-        return None
-    doc = logs[0]
-    return (doc.get("started_at"), doc.get("status"), doc.get("finished_at"))
+# (the hard part's ``latest_run_identity`` and ``latest_repair`` live in ``pipeline.cache_generation``)
 
 
 def latest_basket_snapshot(conn: psycopg.Connection) -> Any:
@@ -180,16 +173,6 @@ def latest_term_mentions(conn: psycopg.Connection) -> tuple[Any, int]:
     rows here, so a move clears page entries while keeping company pieces."""
     with conn.cursor() as cur:
         cur.execute("SELECT max(recorded_at) AS m, count(*) AS n FROM fact_term_mentions")
-        row = cur.fetchone()
-    return (row["m"], int(row["n"])) if row else (None, 0)
-
-
-def latest_repair(conn: psycopg.Connection) -> tuple[Any, int]:
-    """``(max(seq), count(*))`` over the ``data_repair`` journal: every repair CLI's ``--apply`` / ``--revoke``
-    appends one row, and a repair can rewrite any company's stored data, so a new row clears everything.
-    """
-    with conn.cursor() as cur:
-        cur.execute("SELECT max(seq) AS m, count(*) AS n FROM data_repair")
         row = cur.fetchone()
     return (row["m"], int(row["n"])) if row else (None, 0)
 

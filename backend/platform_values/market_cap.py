@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
@@ -23,6 +23,8 @@ from domain.market_cap import CapTier, cap_tier
 from domain.platform_values import pick_current
 from domain.scopes import DATA_TENANT_ID
 from domain.splits import STATUS_NEEDS_REVIEW, ListedSplit, listed_from_row
+from platform_values import cap_cache
+from platform_values.cap_cache import CapCache
 from platform_values.stale import withhold_rows, withholds
 
 # Why a cell is blank. A stated cell has no gap.
@@ -236,13 +238,51 @@ def _price_hold(
     return doubt.reason if doubt is not None else None
 
 
+# the price bar columns a cap reads (the close and its date, and the volume the split-night hold and T4 weigh)
+CAP_BAR_COLUMNS = ("d", "close", "volume")
+
+
+def cap_bars(
+    conn: psycopg.Connection, security_ids: Sequence[UUID], *, asof: date, known_at: datetime
+) -> dict[UUID, list[dict[str, Any]]]:
+    """Each company's price bars as a cap reads them, in ONE narrow read (``as_of_many(columns=...)``): exactly the
+    rows ``PointInTimeData.price_history`` gives on the live view (the record clock, ``known_at``) with the
+    ``LIVE_CAP_BAR_DAYS`` bound — the same newest-version pick, as-of and known-at gates and floor, holiday carries
+    dropped and ascending by ``d`` (``signals.base.window_prices``, the post-process every price view shares) —
+    carrying only ``CAP_BAR_COLUMNS`` and ``security_id``. An entry for every id."""
+    from db.bitemporal import as_of_many
+    from signals.base import window_prices
+
+    batch = as_of_many(
+        conn,
+        "fact_price_eod",
+        security_ids=list(security_ids),
+        asof=asof,
+        known_at=known_at,
+        tenant_id=DATA_TENANT_ID,  # the bars are shared data (domain.scopes)
+        valid_from_lower=asof - timedelta(days=LIVE_CAP_BAR_DAYS),
+        columns=CAP_BAR_COLUMNS,
+    )
+    return {sid: window_prices(rows, asof, None) for sid, rows in batch.items()}
+
+
 def live_caps(
-    conn: psycopg.Connection, security_ids: Iterable[UUID], *, asof: date
+    conn: psycopg.Connection,
+    security_ids: Iterable[UUID],
+    *,
+    asof: date,
+    cache: CapCache | None = None,
 ) -> dict[UUID, CapCell]:
     """The approximate market cap of each company on a LIVE view (the record clock, known now), for a whole set
-    in a FIXED number of statements whatever its size: one point-in-time view over the set (its share facts,
-    its bars over ``LIVE_CAP_BAR_DAYS`` and its split lists, each prefetched in one read) and the steward's
-    withholds (one read).
+    in a FIXED number of statements whatever its size and whatever the cache holds: the hard generation and the
+    companies' change stamps (``platform_values.cap_cache``, two reads), then, for the companies the cache cannot
+    serve (the reads run over ``_NOBODY`` when it serves them all), one point-in-time view (its share facts and
+    split lists, each prefetched in one read), one narrow read of their bars over ``LIVE_CAP_BAR_DAYS``
+    (``cap_bars``) and the steward's withholds (one read).
+
+    A cell is kept in the process (``cache``, default ``cap_cache.CACHE``) with the company's stamp as it stood
+    before its inputs were read, and served while that stamp, the market day and the hard generation are
+    unchanged; any of them moving recomputes it (events only, never a clock).
 
     The cap is ``cap_of``'s, unchanged: the share count is THE one pick through ``workbench_shares`` (a count the
     steward withheld gives ``withheld``, and no cover count stands in, as on the live dashboards), the close is the
@@ -252,6 +292,27 @@ def live_caps(
     mixed-scale history reaching a price reading, a count dated before an unapplied split or an unlisted step),
     and when any split on its list stands at ``needs_review``, whenever it falls. Display only (invariant 4).
     """
+    store = cap_cache.CACHE if cache is None else cache
+    wanted = list(dict.fromkeys(security_ids))
+    # read BEFORE any input: a change committed after these reads moves the stamp the next request reads
+    generation = cap_cache.hard_generation(conn)
+    stamps = cap_cache.company_stamps(conn, wanted or [_NOBODY])
+    hits = store.take(asof, generation, stamps, wanted)
+    missing = [sid for sid in wanted if sid not in hits]
+    computed = _compute_caps(conn, missing, asof=asof)
+    store.put(
+        asof,
+        generation,
+        {sid: (stamps.get(sid, cap_cache.NO_STAMP), computed[sid]) for sid in missing},
+    )
+    return {sid: hits[sid] if sid in hits else computed[sid] for sid in wanted}
+
+
+def _compute_caps(
+    conn: psycopg.Connection, security_ids: Sequence[UUID], *, asof: date
+) -> dict[UUID, CapCell]:
+    """``live_caps``' cells for ``security_ids``, computed from the stored inputs in a fixed number of reads (over
+    ``_NOBODY`` when there are none, so the reads still run)."""
     from signals.base import PointInTimeData  # the concrete live view (the meters' own accessor)
 
     ids = list(dict.fromkeys(security_ids)) or [_NOBODY]
@@ -260,13 +321,13 @@ def live_caps(
         asof=asof,
         workspace=DATA_TENANT_ID,  # a DATA-only view: the share counts, prices and splits are shared data
         basket=ids,
-        bounds={"fact_price_eod": LIVE_CAP_BAR_DAYS},
     )
+    priced = cap_bars(conn, ids, asof=asof, known_at=pit.known_at)
     held = withhold_rows(conn, ids)
     recent = asof - timedelta(days=LIVE_CAP_PRICE_DAYS)
     out: dict[UUID, CapCell] = {}
     for sid in ids:
-        bars = [b for b in pit.price_history(sid) if b.get("close") is not None]
+        bars = [b for b in priced[sid] if b.get("close") is not None]
         last = bars[-1] if bars and bars[-1]["d"] >= recent else None
         close = (last["d"], float(last["close"])) if last is not None else None
         shares, withheld = workbench_shares(pit.shares_outstanding_facts(sid), held.get(sid))

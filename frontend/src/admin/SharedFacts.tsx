@@ -483,25 +483,28 @@ function QueueSectionCard({
     section !== "user_flags" && section !== "audit_findings",
     section === "cash_burn" ? "size" : "cards",
   );
-  // a size-grouped card (Cash & burn's small group) counts its pills over its own group: the server's flag counts
-  // follow `size_group`, so a pill's number is the rows a click on it lists (one read, whatever flag is picked)
-  const grouped = usePlatformQueue(
-    0,
+  // a size-grouped card (Cash & burn's small group) counts its pills over its own group: with a `size_group` the
+  // server's flag counts are that group's, whatever the flag, sort, order, offset and page size asked for, so they
+  // come from the card's own page read. This is the SAME query the table below makes (the same key: TanStack Query
+  // sends one request for both), and it keeps the previous page's data while a new page loads, so the pills keep
+  // their counts as the table keeps its rows
+  const page = usePlatformQueue(
+    offsetOf(view),
     "exclude",
     sizeGroup !== "all",
     section,
-    null,
-    "size",
-    null,
-    undefined, // the default page size
+    view.flag,
+    view.sort,
+    view.order,
+    view.size,
     sizeGroup,
   );
   const pillCounts =
     sizeGroup === "all"
       ? flagCounts
       : section === "cash_burn"
-        ? grouped.data?.flag_counts?.cash_burn
-        : grouped.data?.flag_counts?.shares_outstanding;
+        ? page.data?.flag_counts?.cash_burn
+        : page.data?.flag_counts?.shares_outstanding;
   const visibleFlags = (pillCounts ?? []).filter((f) => f.count > 0);
   const selectFlag = (f: string | null) => onView({ ...view, flag: f, page: 1 });
 

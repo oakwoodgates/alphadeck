@@ -146,6 +146,11 @@ def db(_migrated):
     from app import call_cache
 
     call_cache.CACHE.clear()
+    from platform_values import cap_cache
+
+    # the steward queue's per-company caps (keyed by company and market day): the truncate above resets the change
+    # log their stamps read, so a cell from an earlier test is never served
+    cap_cache.CACHE.clear()
     try:
         yield conn
     finally:

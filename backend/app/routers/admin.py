@@ -79,7 +79,7 @@ from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from notify import HealthEvent, split_called_off_bit
 from pipeline import edition_run_log, extraction_run_log
-from pipeline.backup import BackupInfo, complete_snapshots, list_backups, run_backup
+from pipeline.backup import BackupInfo, complete_through, list_backups, run_backup
 from pipeline.backup_job import BackupRunInFlight, start_backup_job
 from pipeline.backup_job import get_job as get_backup_job
 from pipeline.bounded_pass import run_admin_pass
@@ -871,7 +871,8 @@ def _backup_alarm(
     S29: COMPLETE is the cron boot gate's own rule (``pipeline.backup.complete_snapshots``: the ``pg_dump``
     trailer, and at least half the median size of the dumps before it), labeled or not. So a fresh complete
     labeled dump (a deploy's) is not reported as old, and a truncated or empty file never counts, whatever its
-    name. ``backups`` is the full listing (newest-first) and ``complete`` that rule's subset: a listed file
+    name. ``backups`` is the full listing (newest-first) and ``complete`` that rule's subset, at least down to the
+    newest complete dump not in the future (``pipeline.backup.complete_through``; nothing older is read): a listed file
     newer than the newest complete one is NAMED as incomplete, so a broken dump stays loud. A FUTURE-dated
     dump (the clock went backwards) never satisfies the alarm, as it never satisfies the gate.
 
@@ -1231,7 +1232,9 @@ def get_admin_status(
     status_alarms, cron_sha = _identity_alarms(payloads, backend_sha)
     backup_alarm = _backup_alarm(
         backups,
-        complete_snapshots(),  # S29: the boot gate's completeness rule (reads each dump's 4 KB tail)
+        # S29: the boot gate's completeness rule, read lazily: newest-first down to the newest complete dump not
+        # in the future, reading only the 4 KB tails that answer rests on (the alarm reads nothing older)
+        complete_through(now if now.tzinfo is not None else now.replace(tzinfo=tz), infos=backups),
         payloads,
         now=now,
         run_at=run_at,

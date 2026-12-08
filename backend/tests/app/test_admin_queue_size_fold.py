@@ -395,9 +395,43 @@ def test_flag_counts_follow_the_size_group(world, db):
             _body(world, section="cash_burn", size_group=group, flag="ytd-raw")["flag_counts"]
             == got["flag_counts"]
         )
+        # nor with the sort, order, page or page size: the Cash & burn card takes its pills from its own page read
+        for params in (
+            {"sort": "size", "order": "asc"},
+            {"sort": "size", "order": "desc", "offset": 2, "limit": 1},
+            {"sort": "ticker", "offset": 50},
+            {"sort": "waiting", "limit": 1, "pen": "only"},
+        ):
+            assert (
+                _body(world, section="cash_burn", size_group=group, **params)["flag_counts"]
+                == got["flag_counts"]
+            ), (group, params)
     # with no size group the pills count the whole queue, as before
     whole = {f["flag"]: f["count"] for f in _body(world)["flag_counts"]["cash_burn"]}
     assert whole["ytd-raw"] == 2 and whole["dual-class"] == 8
+
+
+# --- the caps only where they show ------------------------------------------------------------------------------
+
+
+def test_only_cash_burn_and_all_carry_a_cap(world, db):
+    """The share-count, user-flag, audit-finding and facts sections show no cap: none is computed there, so their
+    rows carry none, whatever the sort or size group asked for."""
+    ids = _size_scene(world, db)
+    _flag(db, ids["NANO"], world["asof"] - timedelta(days=3))  # a share count waits too
+    _audit_finding(db, ids["BIGCO"])
+    _user_flag(db, "a", ids["MIDCO"])
+    for section in ("cash_burn", "all"):
+        caps = {i["ticker"]: i["cap_tier"] for i in _body(world, section=section)["items"]}
+        assert caps["BIGCO"] == "large" and caps["NANO"] == "nano", section
+    for section in ("shares_outstanding", "facts", "user_flags", "audit_findings"):
+        for params in ({}, {"sort": "size"}, {"size_group": "small_caps"}):
+            items = _body(world, section=section, **params)["items"]
+            assert items, (section, params)
+            assert all((i["cap_usd"], i["cap_tier"]) == (None, None) for i in items), (
+                section,
+                params,
+            )
 
 
 # --- a flag on any other value type still lists --------------------------------------------------------------

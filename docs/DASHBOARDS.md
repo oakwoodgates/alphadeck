@@ -144,7 +144,9 @@ expensive read per as-of; derive each grouping or toggle per request.
 
 It clears on events, never a clock: a cron run or `data_repair` row clears everything; a roster snapshot or a card
 created, archived, renamed or switched to a meta index clears page entries; a company's change stamp clears page
-entries and that company's pieces. The module docstring holds the contract. For authors:
+entries and that company's pieces. The module docstring holds the contract. The hard generation's two reads (the
+newest cron run, the newest `data_repair` row) live in `backend/pipeline/cache_generation.py`, shared with the
+steward queue's market cap cache (`platform_values.cap_cache`, [ADMIN_FACTS](ADMIN_FACTS.md)). For authors:
 
 - A writer that changes a company's stored data outside the company write lock calls
   `db.change_stamp.mark_changed`, or dashboards serve that company stale.

@@ -38,10 +38,18 @@ The steward's way into shared share counts and cash/burn, from `GET /admin/platf
   and holds the same rows and actions (WB#2). The cap is the dashboards' own rule (`platform_values.market_cap`,
   which `dashboards.market_cap` re-exports: the latest close times the count shown, over the ADS ratio), one
   batched read for the section (`live_caps`; the page alone on a request that neither sorts nor groups by size).
+  Only `section=cash_burn` and `section=all` carry a cap: every other section's `cap_usd` and `cap_tier` are null,
+  and a size sort or group there reads every cap as unknown. The bars are read narrow (`d`, `close`, `volume`, the
+  same rows the dashboards' price view reads). Each company's cell is kept in the API process
+  (`platform_values.cap_cache`) and served again while its change stamp (`db.change_stamp`), the market day and the
+  hard generation (the newest cron run and data repair, `pipeline.cache_generation`) stand; any of them moving
+  recomputes it. No timer: every writer of a cap input (price bars, the share count with its ADS ratio and basis,
+  the split list, a withhold) stamps the company. The route's statement count is the same whatever the cache holds.
   A withheld count, no close in 14 days, an unread ADS ratio, an unsettled basis, a split awaiting review, or the
   data flags' own price holds (the split-night hold, mixed-scale history reaching a price reading, a count dated
   before an unapplied split or step) leave it unknown. Bars that switch scale between nightly pulls are not read. The small card's pills count
-  its own group (`flag_counts` follow `size_group`); the fold has none. Display only (invariant 4).
+  its own group (`flag_counts` follow `size_group`, whatever the flag, sort, page or page size), taken from the
+  card's own page read; the fold has none. Display only (invariant 4).
 - A company waiting on several kinds appears in each matching card, on its tab. A user's flag or an audit finding
   lists under the value it is about: a cash and burn one on Cash & burn. Facts & flags' badge is
   `section_counts.facts` (each company once); Cash & burn's is `section_counts.cash_burn`.
