@@ -442,7 +442,7 @@ def stepped(tape: Any, s: Any) -> str:
     (``domain.splits.tape_can_tell``), when either bar is missing, or when the prior bar was first served AFTER the
     first session (the history was loaded after the split, already adjusted: no as-traded step to read);
     ``STEP_MATCHED`` when the step sits within ``TAPE_TOLERANCE`` of the factor; ``STEP_NONE`` when the tape stays
-    put by the machine's own rule (``domain.splits.no_step``), a named finding: we were tracking the company at the
+    put (the machine's ``domain.splits.no_step`` AND less than halfway to the factor), a named finding: we were tracking the company at the
     split and its price did not move like one (AIRI's x0.94 where a 1-for-5 needs x5); else ``STEP_OTHER``: it
     stepped, but not by the listed ratio, named and never a failure. PURE."""
     from domain.splits import TAPE_TOLERANCE, no_step, tape_can_tell
@@ -454,7 +454,13 @@ def stepped(tape: Any, s: Any) -> str:
         return STEP_CANNOT_CHECK
     if tape.step > 0 and abs(math.log(tape.step / k)) <= TAPE_TOLERANCE:
         return STEP_MATCHED
-    if no_step(tape, s.effective_date, k):
+    # "Never stepped" is narrower here than the machine's ``no_step``, whose band runs right up to the tolerance
+    # band's edge (x6.07 for k = 10): a real 1-for-10 that fell 45% on its first day serves x5.5 and would fail
+    # this check every night with no way to clear it but revoking a real split. The audit fails only when the
+    # price moved LESS THAN HALFWAY to the factor on a log scale (|ln step| <= |ln k| / 2: under x3.16 for
+    # k = 10, under x2.24 for k = 5; AIRI's x0.94). Between that and the band it stepped by some other amount:
+    # named, never a failure.
+    if no_step(tape, s.effective_date, k) and abs(math.log(tape.step)) <= abs(math.log(k)) / 2:
         return STEP_NONE
     return STEP_OTHER
 

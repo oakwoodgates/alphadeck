@@ -268,11 +268,12 @@ def test_the_audit_names_a_step_by_another_ratio_without_failing():
     assert stepped(_tape(AIRI_SESSION, 1.0, 20.0), _listed(10, 1, AIRI_SESSION)) == STEP_OTHER
 
 
-def test_the_machines_no_step_band_reaches_the_tolerance_bands_edge():
-    """The review's "fell 45% on day one" shape: a 1-for-10 serving 0.50 then 2.75 (x5.5). The machine's
-    ``no_step`` reads x0.17 .. x6.07 as staying put for k = 10 (|ln 5.5| = 1.70 <= ln 10 - 0.5 = 1.80), so by THAT rule
-    it is a named failure; it stays one until the operator rules on a narrower audit band."""
-    assert stepped(_tape(AIRI_SESSION, 0.50, 2.75), _listed(10, 1, AIRI_SESSION)) == STEP_NONE
+def test_a_real_split_that_fell_hard_on_day_one_is_named_but_does_not_fail_the_audit():
+    """Direct input: a 1-for-10 serving 0.50 then 2.75 (x5.5, a 45% first-day fall). The machine's ``no_step`` band
+    reaches x6.07 for k = 10, but the audit fails only under halfway to the factor (x3.16): this one is named
+    STEP_OTHER. A 1-for-10 serving x3 (under halfway) is still STEP_NONE."""
+    assert stepped(_tape(AIRI_SESSION, 0.50, 2.75), _listed(10, 1, AIRI_SESSION)) == STEP_OTHER
+    assert stepped(_tape(AIRI_SESSION, 1.0, 3.0), _listed(10, 1, AIRI_SESSION)) == STEP_NONE
 
 
 def test_the_audit_cannot_check_a_history_loaded_after_the_split():
