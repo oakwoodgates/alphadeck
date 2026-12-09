@@ -3070,8 +3070,11 @@ class AdminPredecessorRowOut(BaseModel):
     succession report is inside the ``relevance_days`` window before the pass's asof (rule 1); ``own_history`` = its
     own periodic report filed before that report (rule 2: its history is already on its own CIK);
     ``history_window_short`` = EDGAR's recent list starts after that report, so rule 2 could not tell (the row stays
-    loud); ``exit_filing`` = its own Form 15 / 25 filed on or after it, so ``wrong_direction``: it looks like the
-    predecessor (loud, never quiet by the rules, no Link recommendation). ``quiet_reason`` = ``stale_report`` or
+    loud); ``exit_filing`` = its own Form 15 / 25 filed on or after it (the oldest; ``latest_exit_filing`` the
+    newest), so ``wrong_direction``: it looks like the predecessor (loud, never quiet by the rules, no Link
+    recommendation), unless ``reporting_after_exit`` is set: its own periodic report filed after the newest exit
+    form while it still lists a ticker, so the exit form retired a class, not the company, and does not count (the
+    row then follows rules 1 and 2). ``quiet_reason`` = ``stale_report`` or
     ``own_history`` when the rules quiet it (``null``: loud). ``acknowledgment`` = the steward's active "No link
     needed" on this row's key. ``owed`` = no link stands, no acknowledgment, and ``quiet_reason`` is null. A row from
     a pass before these rules reads ``relevant`` true with no evidence, so it stays owed until the next pass.
@@ -3093,6 +3096,8 @@ class AdminPredecessorRowOut(BaseModel):
     wrong_direction: bool = False
     own_history: AdminFilingRefOut | None = None
     exit_filing: AdminFilingRefOut | None = None
+    latest_exit_filing: AdminFilingRefOut | None = None
+    reporting_after_exit: AdminFilingRefOut | None = None
     history_window_short: bool = False
     acknowledgment: AdminPredecessorAckOut | None = None
     owed: bool = True

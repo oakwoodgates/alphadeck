@@ -267,7 +267,9 @@ when `ALPHADECK_PUBLIC_ORIGIN` is set. Each user reads only their own workspace.
 An MCP client keeps the tool schemas it loaded when it connected. After a tool changes (a new argument, a renamed
 field, a new tool), reconnect the server in the client (in Claude Code, `/mcp` then reconnect, or a new session).
 The advertised version (`server.VERSION`, pinned in `test_server.py`) changes with the contract: a tool or prompt
-added or removed, or a description whose meaning changes, bumps the MINOR. 2.28.0: `cash-burn-research` counts
+added or removed, or a description whose meaning changes, bumps the MINOR. 2.29.0: a `get_admin_status`
+predecessor row carries `latest_exit_filing` and `reporting_after_exit`; an exit form the company kept reporting
+after (under a listed ticker) is not wrong direction ([ADMIN](ADMIN.md)). 2.28.0: `cash-burn-research` counts
 unrestricted term deposits and CDs the filed numbers prove, never pledged or restricted ones, and leaves a SPAC
 flagged as on the runway-does-not-apply list, not a gap. 2.27.0: `get_shared_facts`' `section_counts` adds `facts`
 (each company waiting on anything but cash and burn, once), and a user's flag or audit finding counts under the

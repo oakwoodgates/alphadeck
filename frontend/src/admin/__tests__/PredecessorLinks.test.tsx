@@ -290,6 +290,31 @@ describe("Predecessor links — relevance: the quiet fold, the wrong direction, 
     expect(screen.queryByTestId("adm-predecessor-quiet")).toBeNull();
   });
 
+  it("an exit form the company outlived is shown quietly with why it does not count, and the row keeps its Link", async () => {
+    // direct input: placeholder exit forms and a later 10-Q (the pass sets reporting_after_exit)
+    const outlived = {
+      ...OWN,
+      wrong_direction: false,
+      exit_filing: { form: "25", filed: "2023-02-10", accession: "0000000001-23-000002", items: [] },
+      latest_exit_filing: { form: "25", filed: "2026-06-17", accession: "0000000001-26-000004", items: [] },
+      reporting_after_exit: { form: "10-Q", filed: "2026-08-07", accession: "0000000001-26-000005", items: [] },
+    };
+    show({ predecessor: [outlived] });
+    const row = rowOf("XOM");
+    expect(within(row).queryByTestId("adm-predecessor-wrong-direction")).toBeNull();
+    expect(within(row).getByTestId("adm-predecessor-quiet-reason")).toHaveTextContent(
+      "history already on this company's own SEC number",
+    );
+    expect(row).toHaveTextContent("its own Form 15 or 25 (does not count)");
+    expect(row).toHaveTextContent("Exit: 25 filed 2023-02-10");
+    expect(row).toHaveTextContent("Newest exit: 25 filed 2026-06-17");
+    expect(within(row).getByTestId("adm-predecessor-exit-not-counted")).toHaveTextContent(
+      "Does not count: this CIK filed 10-Q on 2026-08-07, after its newest exit form, and still lists a ticker",
+    );
+    await userEvent.click(within(row).getByRole("button", { name: "Confirm link: predecessor CIK 0000034088" }));
+    expect(h.linkPred.mutate).toHaveBeenCalledWith({ securityId: XOM_ID, cik: "0000034088" });
+  });
+
   it("No link needed takes a required reason; an acknowledged row grays into the fold with its Revoke", async () => {
     show({ predecessor: [UROY] });
     const row = rowOf("UROY");

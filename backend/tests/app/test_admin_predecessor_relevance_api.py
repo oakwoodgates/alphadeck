@@ -17,7 +17,12 @@ from app.main import app
 from db.session import DEFAULT_TENANT_ID, connect
 from domain.scopes import FOUNDING_WORKSPACE_ID
 from ingest.edgar.submissions import edgar_tickers
-from ingest.edgar.succession import succession_context, succession_filings
+from ingest.edgar.succession import (
+    FilingRef,
+    SuccessionContext,
+    succession_context,
+    succession_filings,
+)
 from pipeline.cron_run_log import write_cron_run_log
 from pipeline.daily import ThesisRunResult
 from pipeline.ingest_thesis import NameResult
@@ -31,7 +36,7 @@ EDGE = date(2026, 7, 28) + timedelta(days=1461)
 _AT = datetime(2026, 12, 2, 2, 30, tzinfo=timezone.utc)
 
 
-def _night(db, *, asof: date = EDGE) -> uuid.UUID:
+def _night(db, *, asof: date = EDGE, ctx: SuccessionContext | None = None) -> uuid.UUID:
     sid = uuid.uuid4()
     with db.cursor() as cur:
         cur.execute(
@@ -54,7 +59,7 @@ def _night(db, *, asof: date = EDGE) -> uuid.UUID:
                     0,
                     edgar_tickers=edgar_tickers(doc),
                     succession_filings=succession_filings(doc),
-                    succession_context=succession_context(doc),
+                    succession_context=ctx if ctx is not None else succession_context(doc),
                 )
             ],
         )
@@ -101,6 +106,33 @@ def test_a_row_inside_the_window_is_owed_with_its_relevance_fields(client, db):
     assert row["quiet_reason"] is None and row["wrong_direction"] is False
     assert row["own_history"] is None and row["exit_filing"] is None
     assert row["history_window_short"] is False and row["acknowledgment"] is None
+    assert row["latest_exit_filing"] is None and row["reporting_after_exit"] is None
+
+
+def test_an_exit_form_the_company_outlived_is_shown_with_why_it_does_not_count(client, db):
+    """Rule 3's stand-down (direct-input context: a placeholder Form 25 and a later 10-Q beside the real UROY
+    report): the row is not wrong direction, stays owed by rules 1 and 2 and carries both filings.
+    """
+    real = succession_context(fx.successor_doc("UROY"))
+    assert real is not None
+    exit_ = FilingRef("25", date(2026, 8, 3), "0000000001-26-000002")
+    later = FilingRef("10-Q", date(2026, 8, 14), "0000000001-26-000003")
+    ctx = SuccessionContext(
+        **{
+            **real.__dict__,
+            "exit_filing": exit_,
+            "latest_exit": exit_,
+            "reporting_after_exit": later,
+        }
+    )
+    _night(db, ctx=ctx)
+    row = _row(client)
+    assert row["wrong_direction"] is False and row["owed"] is True and row["quiet_reason"] is None
+    assert row["exit_filing"]["form"] == "25" and row["latest_exit_filing"]["filed"] == "2026-08-03"
+    assert (row["reporting_after_exit"]["form"], row["reporting_after_exit"]["filed"]) == (
+        "10-Q",
+        "2026-08-14",
+    )
 
 
 def test_a_row_past_the_window_is_listed_QUIET_and_still_linkable(client, db):

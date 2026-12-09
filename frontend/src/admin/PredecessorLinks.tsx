@@ -22,7 +22,9 @@ import { Evidence, evidenceSummary } from "./fold";
 // report is older than the window, or whose history already sits on its own SEC number, or that the steward marked
 // "No link needed", grays into the quiet fold with its reason in plain words, still linkable (WB#2, WB#3). A row
 // whose own CIK filed a Form 15 or 25 after its succession report looks like the predecessor itself: it stays loud
-// with its own label and no Link.
+// with its own label and no Link, UNLESS the CIK kept reporting (a periodic report after its newest exit form, and it
+// still lists a ticker: `reporting_after_exit`). Then the exit form retired a class, not the company: it is shown
+// quietly in the evidence with why it does not count, and the row follows the other rules.
 
 /** A CIK the steward may type: digits only (the zero padding optional), never all zeros. */
 export const validCik = (s: string): boolean => /^\d{1,10}$/.test(s.trim()) && /[1-9]/.test(s);
@@ -54,7 +56,7 @@ export function predecessorEvidence(r: AdminPredecessorRowOut): string {
   const qualifying = r.candidates.filter((c) => c.qualifies).length;
   return evidenceSummary([
     r.succession_filings.length > 0 && "the succession report",
-    r.exit_filing && "its own Form 15 or 25",
+    r.exit_filing && (r.reporting_after_exit ? "its own Form 15 or 25 (does not count)" : "its own Form 15 or 25"),
     r.own_history && "its own earlier report",
     r.wrong_direction
       ? false
@@ -155,6 +157,8 @@ function PredecessorRow({ r, act, quiet }: { r: AdminPredecessorRowOut; act: Act
   const label = r.ticker ?? r.security_id;
   const held = thesesText(r);
   const exit = r.exit_filing;
+  const latestExit = r.latest_exit_filing;
+  const carried = r.reporting_after_exit;
   const own = r.own_history;
   return (
     <li data-testid="adm-predecessor-row" className={quiet ? "adm-grayed" : undefined}>
@@ -207,6 +211,19 @@ function PredecessorRow({ r, act, quiet }: { r: AdminPredecessorRowOut; act: Act
           <div className="adm-sub">
             Exit: <span className="adm-mono">{exit.form}</span> filed {exit.filed} · accession{" "}
             <span className="adm-mono">{exit.accession}</span> (this company&apos;s own filing)
+          </div>
+        )}
+        {latestExit && exit && latestExit.accession !== exit.accession && (
+          <div className="adm-sub">
+            Newest exit: <span className="adm-mono">{latestExit.form}</span> filed {latestExit.filed} · accession{" "}
+            <span className="adm-mono">{latestExit.accession}</span>
+          </div>
+        )}
+        {exit && carried && !r.wrong_direction && (
+          <div className="adm-sub" data-testid="adm-predecessor-exit-not-counted">
+            Does not count: this CIK filed <span className="adm-mono">{carried.form}</span> on {carried.filed}, after
+            its newest exit form, and still lists a ticker, so the company kept reporting here (the exit form retired a
+            class of its securities, not the company).
           </div>
         )}
         {r.candidates.map((c) => (

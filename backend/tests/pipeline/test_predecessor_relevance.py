@@ -230,6 +230,61 @@ def test_rule3_overrides_rule1_an_old_wrong_direction_row_stays_loud(db):
     assert not row.relevant and row.wrong_direction and row.owed
 
 
+# --- rule 3's stand-down: the CIK kept reporting after its newest exit form (operator decision 2026-12-09) ----
+#
+# Direct-input contexts: the exit form above plus a placeholder 10-Q filed after it (``reporting_after_exit`` is
+# what ``succession_context`` sets when the doc also lists a ticker; its own tests are in
+# ``tests/ingest/test_succession_context.py``).
+
+_LATER_10Q = FilingRef("10-Q", date(2026, 8, 14), "0000000001-26-000003")
+
+
+def _carried_on(**over) -> SuccessionContext:
+    return _context(
+        exit_filing=_FORM_15, latest_exit=_FORM_15, reporting_after_exit=_LATER_10Q, **over
+    )
+
+
+def test_rule3_stood_down_with_own_history_is_quiet_by_rule2_and_keeps_its_exit_evidence(db):
+    sid = _row(db, "UROY", NEW)
+    _row(db, "UROY", OLD)
+    scan = _scan(_results(sid, _carried_on(own_history=_TEN_K)))
+    (row,) = scan.links
+    assert not row.wrong_direction and row.quiet_reason == "own_history" and not row.owed
+    assert scan.new_links == ()
+    j = row.to_json()
+    assert j["wrong_direction"] is False
+    assert j["exit_filing"] == _FORM_15.to_json() and j["latest_exit_filing"] == _FORM_15.to_json()
+    assert j["reporting_after_exit"] == _LATER_10Q.to_json()
+    assert row.recommended == OLD  # still linkable from the quiet fold, as any quiet row
+
+
+def test_rule3_stood_down_with_no_history_is_OWED_with_the_link_recommendation_inside_the_limit(db):
+    sid = _row(db, "UROY", NEW)
+    _row(db, "UROY", OLD)
+    scan = _scan(_results(sid, _carried_on()))
+    (row,) = scan.links
+    assert not row.wrong_direction and row.quiet_reason is None and row.owed
+    assert row.recommended == OLD
+    assert row.label == "UROY: successor issuer (8-K12B 2026-07-28), link predecessor CIK " + OLD
+
+
+def test_rule3_stood_down_past_the_time_limit_is_quiet_by_rule1(db):
+    sid = _row(db, "UROY", NEW)
+    (row,) = _scan(_results(sid, _carried_on()), asof=EDGE + timedelta(days=1)).links
+    assert not row.wrong_direction and row.quiet_reason == "stale_report" and not row.owed
+
+
+def test_rule3_an_exit_form_with_no_report_after_it_still_overrides_rule1(db):
+    sid = _row(db, "UROY", NEW)
+    (row,) = _scan(
+        _results(sid, _context(exit_filing=_FORM_15, latest_exit=_FORM_15)),
+        asof=EDGE + timedelta(days=400),
+    ).links
+    assert row.wrong_direction and row.owed and row.recommended is None
+    assert row.to_json()["reporting_after_exit"] is None
+
+
 # --- the steward's "No link needed" ------------------------------------------------------------------------
 
 

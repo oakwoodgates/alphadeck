@@ -45,7 +45,7 @@ Every monitor here follows one discipline, and a new one must too:
 | Stopped-tape classes | `tape_health.classify_stop`, `ingest/edgar/form25.py` | A stale price tape is closed, renamed, unpriceable or a plain feed gap | Closed is quiet; the others are loud until repaired |
 | Expected price misses | `pipeline/price_feed.py` | A vendor 404 on a name classified closed or acknowledged unpriceable | Quiet; removed from the name's errors |
 | Rename probe and auto-adopt | `pipeline/rename_probe.py` (`run_rename_probe`, `run_auto_adopt`) | A splice-verified successor symbol for each renamed tape, and a same-class fresh one for an unpriceable name; adopts only for a name the company-list refresh pinned | Recommendation on Admin; one quiet line |
-| Successor CIK | `pipeline/successor_cik.py`, `ingest/edgar/succession.py` | A member whose company now files under a new CIK; a successor issuer whose predecessor's CIK is not linked (with the recommended predecessor, or none), quiet when its report is old or its history is on its own CIK, wrong direction after its own Form 15 or 25 | New owed ones page once; quiet ones are one line |
+| Successor CIK | `pipeline/successor_cik.py`, `ingest/edgar/succession.py` | A member whose company now files under a new CIK; a successor issuer whose predecessor's CIK is not linked (with the recommended predecessor, or none), quiet when its report is old or its history is on its own CIK, wrong direction after its own Form 15 or 25 unless it kept reporting under a listed ticker | New owed ones page once; quiet ones are one line |
 | Split-basis defects | `pipeline/split_basis.py` | A stored tape that mixes two split bases (island, cliff, flap); a flap no reader sees is settled and named, never a defect | New ones page once |
 | Split-shaped jumps | `pipeline/split_jumps.py` | A jump the split-night hold released with no split listed | Admin Splits panel and one quiet line; never a page |
 | Missing closes | `pipeline/missing_closes.py` | A company with no close for the night's session | Quiet nightly; loud on Admin once still missing after the next session's pass; never a page |
@@ -218,8 +218,11 @@ Every steward decision here is an append-only row with an undo; nothing is appli
   map no longer lists. A company the master never held under its old CIK reads "predecessor unknown", and the
   steward types the CIK.
 - The predecessor relevance rules read only EDGAR's `recent` list. A filer with older pages whose list starts after
-  its succession report stays loud (never guessed quiet). A Form 25 filed for a move between exchanges also marks a
-  row wrong direction; the row stays loud, so the steward reads it.
+  its succession report stays loud (never guessed quiet). An exit form (Form 15 or 25) stops marking a row wrong
+  direction only when the CIK filed a periodic report (no amendment) strictly after its newest exit form and its
+  own submissions still list a ticker: a holding-company reorganization or redomicile that keeps the CIK retires
+  the old shares, warrants or notes there while the company keeps reporting. A Form 25 for a move between exchanges,
+  or an exit too fresh for the next report, stays wrong direction and loud, so the steward reads it.
 
 ## Related
 

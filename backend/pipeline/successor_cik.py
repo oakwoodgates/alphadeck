@@ -76,7 +76,13 @@ the pass already holds (``NameResult.succession_context``, the same cached submi
    too short to tell (``history_window_short``) stays loud.
 3. **Wrong direction.** The member's own CIK filed a Form 15 / 25 (``succession.EXIT_FORMS``) on or after that
    report: it looks like the PREDECESSOR (its successor files under another CIK). ``wrong_direction`` is LOUD
-   whatever rules 1 and 2 say, with no Link recommendation: the name needs moving to its successor.
+   whatever rules 1 and 2 say, with no Link recommendation: the name needs moving to its successor. UNLESS the
+   CIK's reporting carried on (operator decision 2026-12-09): it filed a periodic report (``CARRY_ON_FORMS``, no
+   amendments) strictly after its NEWEST exit form AND its own submissions still list a ticker
+   (``reporting_after_exit``). Both signs are required; either one missing or unknown keeps the flag up. In a
+   holding-company reorganization or a redomicile that keeps the CIK, the forms retiring the old shares (or a class
+   of warrants or notes) land on that CIK while the company keeps reporting. A stood-down row falls through to
+   rules 1 and 2 like a row with no exit form, and keeps its exit form and the report that outlived it as evidence.
 
 A steward's "No link needed" (``predecessor_link_ack``, migration 0234) quiets a row too: keyed by the security,
 its CIK and the newest succession accession, so a NEW succession report reopens it. ``owed`` = loud by the rules
@@ -335,12 +341,26 @@ class PredecessorRow:
 
     @property
     def exit_filing(self) -> FilingRef | None:
-        """Rule 3's evidence: the member's own Form 15 / 25 filed on or after the succession report."""
+        """Rule 3's evidence: the member's own Form 15 / 25 filed on or after the succession report (the oldest).
+        Shown whether or not the flag stands; ``reporting_after_exit`` says when it does not count.
+        """
         return self.context.exit_filing if self.context is not None else None
 
     @property
+    def latest_exit_filing(self) -> FilingRef | None:
+        """The NEWEST of those exit forms: the one rule 3's stand-down measures from."""
+        return self.context.latest_exit if self.context is not None else None
+
+    @property
+    def reporting_after_exit(self) -> FilingRef | None:
+        """Why the exit form does not count: the CIK's first periodic report filed after its newest exit form,
+        while it still lists a ticker (``SuccessionContext.reporting_after_exit``). ``None`` = it counts, or none.
+        """
+        return self.context.reporting_after_exit if self.context is not None else None
+
+    @property
     def wrong_direction(self) -> bool:
-        return self.exit_filing is not None
+        return self.context is not None and self.context.wrong_direction
 
     @property
     def history_window_short(self) -> bool:
@@ -396,7 +416,7 @@ class PredecessorRow:
         ev = self.succession_filings[0] if self.succession_filings else None
         what = f" ({ev.form} {ev.filed.isoformat()})" if ev else ""
         x = self.exit_filing
-        if x is not None:
+        if x is not None and self.wrong_direction:
             return (
                 f"{who}: its own CIK filed {x.form} {x.filed.isoformat()} after its succession report{what}, so it "
                 "looks like the predecessor; move it to its successor"
@@ -422,6 +442,12 @@ class PredecessorRow:
             "wrong_direction": self.wrong_direction,
             "own_history": self.own_history.to_json() if self.own_history else None,
             "exit_filing": self.exit_filing.to_json() if self.exit_filing else None,
+            "latest_exit_filing": (
+                self.latest_exit_filing.to_json() if self.latest_exit_filing else None
+            ),
+            "reporting_after_exit": (
+                self.reporting_after_exit.to_json() if self.reporting_after_exit else None
+            ),
             "history_window_short": self.history_window_short,
             "acknowledged": self.acknowledged,
             "owed": self.owed,

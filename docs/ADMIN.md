@@ -126,16 +126,15 @@ Reopen. To decide is open; Decided and No permanent reason are folded. Its own d
 
 ### Price feed repairs
 
-The stopped-feed inventory's decisions, read live from the repair log; shown only when there is one.
+The stopped-feed inventory's decisions, read live from the repair log.
 
-- **Renamed** (loud): a stopped tape EDGAR lists under another symbol, with the splice probe's verdict on each.
+- **Renamed** (loud): a stopped tape EDGAR lists under another symbol, with the splice probe's verdicts.
   Adopt sets `price_symbol`; an unlisted symbol is 409 (use Set).
 - **Never priced** (loud): Set price symbol (one vendor fetch into a throwaway cache; no bars is 422), Acknowledge
-  (kept unpriced, with a reason, revocable) or the basket editor. Adopt takes another listed symbol the probe
-  fetched with bars; another class needs `confirm_class` (setting `price_feed_cross_class_adopt`). A Form 15
-  filer EDGAR lists no symbol for shows the form, date and prior 8-K events with SEC's item titles; removal is
-  recommended.
-- **Acknowledged, closed and in force** (quiet): acknowledged names, closed names, and standing Adopts or Sets
+  (a reason, revocable) or the basket editor. Adopt takes another listed symbol the probe fetched with bars;
+  another class needs `confirm_class` (setting `price_feed_cross_class_adopt`). A Form 15 filer EDGAR lists no
+  symbol for shows the form, date and prior 8-K events with SEC's item titles; removal is recommended.
+- **Acknowledged, closed and in force** (quiet): acknowledged and closed names and standing Adopts or Sets
   whose tape healed, each with its inverse.
 - **Known feed limitations** (quiet): names whose vendor serves no history ([FEED_MONITORS](FEED_MONITORS.md), "Known
   feed limitations"): an API mark with a reason, 409 unless a vendor fetch shows bars but no history; it quiets
@@ -143,12 +142,12 @@ The stopped-feed inventory's decisions, read live from the repair log; shown onl
 - **Successor CIK** (loud): Adopt CIK re-points `security_master.cik` (409 if another row holds it); Link
   appends a predecessor link. Each takes the recommended CIK (else 409; Link takes a typed one when none is), with
   an exact undo ([DATA_SOURCES](DATA_SOURCES.md), "Successor CIK", "Predecessor CIK").
-- **Predecessor relevance** ([FEED_MONITORS](FEED_MONITORS.md)). A predecessor row is owed only with no link, no
-  steward mark, and the pass's rules leaving it loud. Quiet rows sit grayed in a fold with the reason ("report
-  older than 4 years", from `predecessor_link_relevance_days`; "history already on this company's own SEC
-  number"), still linkable. A member whose CIK filed a Form 15 or 25 on or after its report is **wrong
-  direction**: loud, no Link. **No link needed** (a required reason) grays any row until a new succession report;
-  **Revoke** appends the inverse. Only owed rows page; the owed count is distinct names.
+- **Predecessor relevance** ([FEED_MONITORS](FEED_MONITORS.md)). A predecessor row is owed only when
+  unlinked, unmarked and left loud by the pass's rules. Quiet rows gray into a fold with the reason ("report older
+  than 4 years", from `predecessor_link_relevance_days`; "history already on this company's own SEC number"),
+  still linkable. A member whose CIK filed a Form 15 or 25 on or after its report is **wrong direction**: loud, no
+  Link, unless a periodic report followed its newest exit form and it lists a ticker. **No link needed** (a
+  required reason) grays any row until a new succession report; **Revoke** appends the inverse. Only owed rows page; the owed count is distinct names.
 
 ### Company list conflicts
 
