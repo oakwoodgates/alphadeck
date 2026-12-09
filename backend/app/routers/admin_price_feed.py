@@ -1558,6 +1558,7 @@ def acknowledge_no_predecessor(
         "wrong_direction": row.get("wrong_direction"),
         "own_history": row.get("own_history"),
         "exit_filing": row.get("exit_filing"),
+        "latest_exit_filing": row.get("latest_exit_filing"),
         "reporting_after_exit": row.get("reporting_after_exit"),
     }
     ack, _created = _commit(  # type: ignore[misc]

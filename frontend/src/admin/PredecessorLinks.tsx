@@ -222,8 +222,8 @@ function PredecessorRow({ r, act, quiet }: { r: AdminPredecessorRowOut; act: Act
         {exit && carried && !r.wrong_direction && (
           <div className="adm-sub" data-testid="adm-predecessor-exit-not-counted">
             Does not count: this CIK filed <span className="adm-mono">{carried.form}</span> on {carried.filed}, after
-            its newest exit form, and still lists a ticker, so the company kept reporting here (the exit form retired a
-            class of its securities, not the company).
+            its newest exit form, and still lists a ticker, so the company kept reporting here (the exit form looks
+            like it retired a class of its securities, not the company).
           </div>
         )}
         {r.candidates.map((c) => (

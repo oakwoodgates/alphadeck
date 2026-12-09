@@ -126,7 +126,7 @@ Reopen. To decide is open; Decided and No permanent reason are folded. Its own d
 
 ### Price feed repairs
 
-The stopped-feed inventory's decisions, read live from the repair log.
+The stopped-feed inventory's decisions, read live from the repair log; shown only when one exists.
 
 - **Renamed** (loud): a stopped tape EDGAR lists under another symbol, with the splice probe's verdicts.
   Adopt sets `price_symbol`; an unlisted symbol is 409 (use Set).
@@ -143,11 +143,12 @@ The stopped-feed inventory's decisions, read live from the repair log.
   appends a predecessor link. Each takes the recommended CIK (else 409; Link takes a typed one when none is), with
   an exact undo ([DATA_SOURCES](DATA_SOURCES.md), "Successor CIK", "Predecessor CIK").
 - **Predecessor relevance** ([FEED_MONITORS](FEED_MONITORS.md)). A predecessor row is owed only when
-  unlinked, unmarked and left loud by the pass's rules. Quiet rows gray into a fold with the reason ("report older
-  than 4 years", from `predecessor_link_relevance_days`; "history already on this company's own SEC number"),
-  still linkable. A member whose CIK filed a Form 15 or 25 on or after its report is **wrong direction**: loud, no
-  Link, unless a periodic report followed its newest exit form and it lists a ticker. **No link needed** (a
-  required reason) grays any row until a new succession report; **Revoke** appends the inverse. Only owed rows page; the owed count is distinct names.
+  unlinked, unmarked and left loud by the rules. Quiet rows gray into a fold with the reason ("report older than
+  4 years", from `predecessor_link_relevance_days`; "history already on this company's own SEC number"), still
+  linkable. A member whose CIK filed a Form 15 or 25 on or after its report is **wrong direction**: loud, no
+  Link, unless a periodic report followed its newest exit and it lists a ticker. **No link needed** (reason
+  required) grays any row until a new succession report; **Revoke** appends the inverse. Only owed rows page;
+  the count is distinct names.
 
 ### Company list conflicts
 

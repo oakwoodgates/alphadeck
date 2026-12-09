@@ -221,8 +221,9 @@ Every steward decision here is an append-only row with an undo; nothing is appli
   its succession report stays loud (never guessed quiet). An exit form (Form 15 or 25) stops marking a row wrong
   direction only when the CIK filed a periodic report (no amendment) strictly after its newest exit form and its
   own submissions still list a ticker: a holding-company reorganization or redomicile that keeps the CIK retires
-  the old shares, warrants or notes there while the company keeps reporting. A Form 25 for a move between exchanges,
-  or an exit too fresh for the next report, stays wrong direction and loud, so the steward reads it.
+  the old shares, warrants or notes there while the company keeps reporting. An exit too fresh for the next report
+  (a move between exchanges included) stays wrong direction and loud until that report is filed. A delisted company
+  that keeps an OTC symbol and keeps reporting also stands the flag down: it is still a reporting company.
 
 ## Related
 
