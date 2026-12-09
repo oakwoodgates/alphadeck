@@ -16059,6 +16059,26 @@
               }
             ]
           },
+          "latest_exit_filing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminFilingRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reporting_after_exit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminFilingRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "history_window_short": {
             "type": "boolean",
             "title": "History Window Short",
@@ -16086,7 +16106,7 @@
           "member_cik"
         ],
         "title": "AdminPredecessorRowOut",
-        "description": "A member that is a SUCCESSOR ISSUER with no linked predecessor (S31): its own submissions list a\nsuccession report (``succession_filings``: 8-K12B / 8-K12G3), so its company's earlier filings sit under a\npredecessor's CIK and every reader keyed by its CIK sees a company born on the succession date. A pending\nRECOMMENDATION: nothing links until the steward confirms. ``recommended`` = the one sibling row whose CIK SEC's\nticker map no longer lists (``null`` = predecessor unknown: the steward types the CIK). ``member_cik`` is the\nCIK the pass saw; ``current_cik`` the master's now; ``linked`` the standing link once confirmed.\n\nRELEVANCE (computed by the pass from the member's own submissions, no extra request): ``relevant`` = its newest\nsuccession report is inside the ``relevance_days`` window before the pass's asof (rule 1); ``own_history`` = its\nown periodic report filed before that report (rule 2: its history is already on its own CIK);\n``history_window_short`` = EDGAR's recent list starts after that report, so rule 2 could not tell (the row stays\nloud); ``exit_filing`` = its own Form 15 / 25 filed on or after it, so ``wrong_direction``: it looks like the\npredecessor (loud, never quiet by the rules, no Link recommendation). ``quiet_reason`` = ``stale_report`` or\n``own_history`` when the rules quiet it (``null``: loud). ``acknowledgment`` = the steward's active \"No link\nneeded\" on this row's key. ``owed`` = no link stands, no acknowledgment, and ``quiet_reason`` is null. A row from\na pass before these rules reads ``relevant`` true with no evidence, so it stays owed until the next pass."
+        "description": "A member that is a SUCCESSOR ISSUER with no linked predecessor (S31): its own submissions list a\nsuccession report (``succession_filings``: 8-K12B / 8-K12G3), so its company's earlier filings sit under a\npredecessor's CIK and every reader keyed by its CIK sees a company born on the succession date. A pending\nRECOMMENDATION: nothing links until the steward confirms. ``recommended`` = the one sibling row whose CIK SEC's\nticker map no longer lists (``null`` = predecessor unknown: the steward types the CIK). ``member_cik`` is the\nCIK the pass saw; ``current_cik`` the master's now; ``linked`` the standing link once confirmed.\n\nRELEVANCE (computed by the pass from the member's own submissions, no extra request): ``relevant`` = its newest\nsuccession report is inside the ``relevance_days`` window before the pass's asof (rule 1); ``own_history`` = its\nown periodic report filed before that report (rule 2: its history is already on its own CIK);\n``history_window_short`` = EDGAR's recent list starts after that report, so rule 2 could not tell (the row stays\nloud); ``exit_filing`` = its own Form 15 / 25 filed on or after it (the oldest; ``latest_exit_filing`` the\nnewest), so ``wrong_direction``: it looks like the predecessor (loud, never quiet by the rules, no Link\nrecommendation), unless ``reporting_after_exit`` is set: its own periodic report filed after the newest exit\nform while it still lists a ticker, so the exit form retired a class, not the company, and does not count (the\nrow then follows rules 1 and 2). ``quiet_reason`` = ``stale_report`` or\n``own_history`` when the rules quiet it (``null``: loud). ``acknowledgment`` = the steward's active \"No link\nneeded\" on this row's key. ``owed`` = no link stands, no acknowledgment, and ``quiet_reason`` is null. A row from\na pass before these rules reads ``relevant`` true with no evidence, so it stays owed until the next pass."
       },
       "AdminPriceFeedAckOut": {
         "properties": {

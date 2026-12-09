@@ -126,7 +126,10 @@ PERIODIC_FORMS = frozenset(
 )
 # The forms that END a registrant's reporting or listing (relevance rule 3): any Form 15 (15-12B / 15-12G /
 # 15-15D and a foreign issuer's 15F variants) and a Form 25 (25 / 25-NSE), with amendments. Filed by a CIK on or
-# after its own succession report, they say this CIK is the OLDER entity of the pair.
+# after its own succession report, they say this CIK is the OLDER entity of the pair, UNLESS the filed record shows
+# the company carried on under it (``SuccessionContext.reporting_after_exit``): in a holding-company reorganization
+# or a redomicile that keeps the CIK, the forms retiring the OLD shares (or later a class of warrants or notes) land
+# on the very CIK that keeps reporting.
 EXIT_FORMS = frozenset(
     {
         f + suffix
@@ -134,6 +137,10 @@ EXIT_FORMS = frozenset(
         for suffix in ("", "/A")
     }
 )
+# The reports that show a CIK CARRIED ON after its newest exit form (rule 3's stand-down): ``PERIODIC_FORMS``
+# without the amendments. An amendment re-files an EARLIER period (a 10-K/A after a Form 15 can be the last
+# clean-up of a company that already stopped reporting), so on its own it never proves the company kept reporting.
+CARRY_ON_FORMS = frozenset(f for f in PERIODIC_FORMS if not f.endswith("/A"))
 
 
 @dataclass(frozen=True)
@@ -146,14 +153,28 @@ class SuccessionContext:
     - ``window_reaches``: the ``recent`` window covers the days before the succession report (it lists an older
       filing, or EDGAR keeps no older page). False = the window starts on or after it and older pages exist, so
       the absence of a periodic report proves nothing (the row stays loud: erring toward visible).
-    - ``exit_filing``: the oldest Form 15 / 25 (``EXIT_FORMS``) filed on or after the succession report: this CIK
-      looks like the PREDECESSOR (its successor files under another CIK). ``None`` = none.
+    - ``exit_filing``: the oldest Form 15 / 25 (``EXIT_FORMS``) filed on or after the succession report: unless
+      ``reporting_after_exit`` stands it down, this CIK looks like the PREDECESSOR (its successor files under
+      another CIK). ``None`` = none.
+    - ``latest_exit``: the NEWEST such exit form (the same as ``exit_filing`` when there is one). ``None`` = none.
+    - ``reporting_after_exit``: the first report of ``CARRY_ON_FORMS`` filed STRICTLY AFTER ``latest_exit`` (a
+      same-day report does not count), set only when the doc ALSO lists a ticker of its own (``tickers``, read off
+      this same doc) and its ``recent`` arrays are whole. Both signs of life say the company carried on under this
+      CIK: the exit forms retired a class (old shares, warrants, notes), not the registrant, so they do not make
+      it the predecessor. ``None`` = either sign missing or unknown (the exit form counts: erring toward loud).
     """
 
     succession: FilingRef
     own_history: FilingRef | None = None
     window_reaches: bool = False
     exit_filing: FilingRef | None = None
+    latest_exit: FilingRef | None = None
+    reporting_after_exit: FilingRef | None = None
+
+    @property
+    def wrong_direction(self) -> bool:
+        """Rule 3: an exit form on or after the anchor that the filed record does not show the company outliving."""
+        return self.exit_filing is not None and self.reporting_after_exit is None
 
 
 def succession_context(
@@ -188,12 +209,50 @@ def succession_context(
             continue
     older_pages = bool(filings.get("files"))
     reaches = (not older_pages) or (bool(dates) and min(dates) < newest.filed)
+    latest_exit = max(exits, key=lambda f: f.filed) if exits else None
     return SuccessionContext(
         succession=newest,
         own_history=periodic[0] if periodic else None,
         window_reaches=reaches,
         exit_filing=min(exits, key=lambda f: f.filed) if exits else None,
+        latest_exit=latest_exit,
+        reporting_after_exit=(
+            _reporting_after(submissions, latest_exit) if latest_exit is not None else None
+        ),
     )
+
+
+def _recent_whole(submissions: dict[str, Any]) -> bool:
+    """The ``recent`` arrays line up (as many filing dates as forms) and every exit form in them has a readable
+    date. False = the list is partial or malformed, so "the newest exit form" or "nothing filed after it" cannot be
+    known. EDGAR's older pages (``files``) never matter here: ``recent`` holds the NEWEST filings, so whatever was
+    filed after an exit form found in it is in it too."""
+    recent = (submissions.get("filings") or {}).get("recent") or {}
+    names = recent.get("form") or []
+    dates = recent.get("filingDate") or []
+    if len(names) != len(dates):
+        return False
+    for form, raw in zip(names, dates, strict=True):
+        if form in EXIT_FORMS:
+            try:
+                date.fromisoformat(str(raw))
+            except (TypeError, ValueError):
+                return False
+    return True
+
+
+def _reporting_after(submissions: dict[str, Any], latest_exit: FilingRef) -> FilingRef | None:
+    """Rule 3's stand-down (``SuccessionContext.reporting_after_exit``): the first ``CARRY_ON_FORMS`` report filed
+    strictly after ``latest_exit``, when the doc also lists a ticker of its own and its ``recent`` arrays are whole.
+    ``None`` whenever either sign of life is missing or unknown (an absent ``tickers`` key is unknown, never
+    "none")."""
+    tickers = submissions.get("tickers")
+    if not isinstance(tickers, list) or not any(str(t or "").strip() for t in tickers):
+        return None
+    if not _recent_whole(submissions):
+        return None
+    after = [f for f in _filings(submissions, CARRY_ON_FORMS) if f.filed > latest_exit.filed]
+    return min(after, key=lambda f: f.filed) if after else None
 
 
 def _cik10(v: object) -> str | None:

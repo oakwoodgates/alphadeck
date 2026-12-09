@@ -635,6 +635,8 @@ def _predecessor_out(
                     wrong_direction=bool(r.get("wrong_direction")),
                     own_history=_one_filing(r.get("own_history")),
                     exit_filing=_one_filing(r.get("exit_filing")),
+                    latest_exit_filing=_one_filing(r.get("latest_exit_filing")),
+                    reporting_after_exit=_one_filing(r.get("reporting_after_exit")),
                     history_window_short=bool(r.get("history_window_short")),
                     acknowledgment=(
                         _predecessor_ack_out(ack, ticker=r.get("ticker")) if ack else None
@@ -1556,6 +1558,8 @@ def acknowledge_no_predecessor(
         "wrong_direction": row.get("wrong_direction"),
         "own_history": row.get("own_history"),
         "exit_filing": row.get("exit_filing"),
+        "latest_exit_filing": row.get("latest_exit_filing"),
+        "reporting_after_exit": row.get("reporting_after_exit"),
     }
     ack, _created = _commit(  # type: ignore[misc]
         conn,
