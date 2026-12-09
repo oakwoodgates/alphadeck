@@ -5,6 +5,7 @@ import {
   useOnboarding,
   usePlatformQueue,
   useSplitList,
+  useStaleCompanies,
 } from "../api/hooks";
 import { conflictsOwed } from "./CompanyListConflicts";
 import { predecessorIsOwed } from "./PredecessorLinks";
@@ -13,11 +14,12 @@ import { splitsNeedingAttention } from "./splitWords";
 import { ADMIN_TABS, type AdminTab } from "./tabs";
 
 // What the steward owes, per queue and per Admin tab (docs/ADMIN.md, "Layout"). Every count is the number the
-// queue's own card already shows, read through the SAME TanStack queries the cards use (same keys, so the cache
-// answers and no request is added): the Insider amendments' owed list, the Held insider rows' owed count, the
+// queue's own card already shows, read through the SAME TanStack queries the cards use (same keys, so one cache entry
+// and one request per read, shared with the card): the Insider amendments' owed list, the Held insider rows' owed count, the
 // loud Price feed repairs lists (from the status read; distinct names; a predecessor row while it is owed), the Company list
 // conflicts touching a live basket (the same read), the Splits card's review list and its unlisted
-// jumps, the Shared facts companies (Facts & flags' each once, Cash & burn's), and the Onboarding names that failed. Data flags are
+// jumps, the Shared facts companies (Facts & flags' each once, Cash & burn's), the Stale companies card's To decide
+// list (its folded Decided and No permanent reason lists are not owed), and the Onboarding names that failed. Data flags are
 // not here: that card is read-only and never an alarm (#7), and each flag is cleared in another queue. Derives
 // nothing new; a count is null until its read answers.
 
@@ -29,6 +31,7 @@ export type OwedKey =
   | "splits"
   | "shared-facts"
   | "cash-burn"
+  | "stale-companies"
   | "onboarding";
 
 export interface OwedQueue {
@@ -60,6 +63,7 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
   const splitsQ = useSplitList();
   // the Facts & flags head read (offset 0, the Discovered pens excluded, section "facts"): its `section_counts`
   const queueQ = usePlatformQueue(0, "exclude", true, "facts");
+  const staleQ = useStaleCompanies();
   const onboardingQ = useOnboarding();
   const status = statusQ.data;
   const amends = amendsQ.data;
@@ -103,6 +107,9 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
   const nFacts = sc ? (sc.facts ?? 0) : null;
   const nCash = sc ? (sc.cash_burn ?? 0) : null;
   const companies = (n: number) => `${n} ${n === 1 ? "company" : "companies"}`;
+
+  // the Stale companies card's "To decide (N)": only that list is owed; Decided and No permanent reason never count
+  const nStale = staleQ.data ? (staleQ.data.to_decide ?? []).length : null;
 
   const nFailed = onboarding ? (onboarding.pending ?? []).filter((n) => n.status === "failed").length : null;
   const stalled = Boolean(onboarding?.stalled);
@@ -183,6 +190,15 @@ export function useAdminOwed(): { queues: OwedQueue[]; byTab: Record<AdminTab, n
       words: nCash ? `${companies(nCash)} ${nCash === 1 ? "awaits" : "await"} you` : "",
       loud: (nCash ?? 0) > 0,
       failed: failedRead(queueQ),
+    },
+    {
+      key: "stale-companies",
+      label: "Stale companies",
+      tab: "stale-companies",
+      count: nStale,
+      words: nStale ? `${companies(nStale)} to decide` : "",
+      loud: (nStale ?? 0) > 0,
+      failed: failedRead(staleQ),
     },
     {
       key: "onboarding",

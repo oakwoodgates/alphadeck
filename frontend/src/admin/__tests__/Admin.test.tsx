@@ -322,6 +322,8 @@ const h = vi.hoisted(() => ({
   holds: {} as Record<string, unknown>,
   splits: {} as Record<string, unknown>,
   onboarding: {} as Record<string, unknown>,
+  // the Stale companies tab's read (its card's behavior is in StaleCompanies.test.tsx): nothing to decide by default
+  stale: {} as Record<string, unknown>,
   // the Users tab's own read (its behavior is in Users.test.tsx): a small readout by default, set per test
   users: {} as Record<string, unknown>,
 }));
@@ -398,6 +400,8 @@ vi.mock("../../api/hooks", () => ({
   useRetryOnboarding: () => h.repair,
   // V2 W4c — the Shared facts card (its own behavior is in SharedFacts.test.tsx): an empty queue here
   usePlatformQueue: () => h.queue,
+  // the Stale companies card (its own behavior is in StaleCompanies.test.tsx): its read only, for the owed count
+  useStaleCompanies: () => h.stale,
   // Fact Coverage and the decisions card have their own test files: closed and unread here
   PLATFORM_COVERAGE_PAGE: 50,
   usePlatformCoverage: () => ({ data: undefined, isError: false, error: null }),
@@ -469,6 +473,7 @@ beforeEach(() => {
     isError: false,
     error: null,
   };
+  h.stale = { data: { to_decide: [], decided: [], no_reason: [] }, isError: false, error: null };
   h.users = {
     data: {
       users: [],
@@ -1855,6 +1860,12 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
       isError: false,
       error: null,
     };
+    // 3 to decide; the folded Decided and No permanent reason lists are never owed
+    h.stale = {
+      data: { to_decide: [{}, {}, {}], decided: [{}, {}], no_reason: [{}, {}, {}, {}] },
+      isError: false,
+      error: null,
+    };
     h.onboarding = {
       data: { ...(h.onboarding.data as Record<string, unknown>), pending: [{ status: "failed" }, { status: "queued" }] },
       isError: false,
@@ -1897,8 +1908,9 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     // burn its own section's count
     expect(count("facts-flags")).toHaveTextContent("4");
     expect(count("cash-burn")).toHaveTextContent("2");
+    expect(count("stale-companies")).toHaveTextContent("3"); // To decide only, not Decided or No permanent reason
     expect(count("onboarding")).toHaveTextContent("1"); // the failed name, not the queued one
-    for (const slug of ["insiders", "prices-splits", "facts-flags", "cash-burn", "onboarding"]) {
+    for (const slug of ["insiders", "prices-splits", "facts-flags", "cash-burn", "stale-companies", "onboarding"]) {
       expect(count(slug)?.className).toContain("adm-loud");
     }
     // nothing is owed on the Overview or Runs & backups: no badge at all
@@ -1986,7 +1998,7 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     owing();
     renderAdmin();
     const owed = screen.getByTestId("adm-owed");
-    expect(within(owed).getAllByRole("listitem")).toHaveLength(8);
+    expect(within(owed).getAllByRole("listitem")).toHaveLength(9);
     const line = (key: string) => screen.getByTestId(`adm-owed-${key}`);
     expect(line("amendments")).toHaveTextContent("2 Form 4/A amendment(s) owed your decision");
     expect(line("holds")).toHaveTextContent("16 insider row(s) held and owed your decision");
@@ -2001,6 +2013,12 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     expect(line("shared-facts")).not.toHaveTextContent(/cash/i);
     expect(line("cash-burn")).toHaveTextContent("2 companies await you");
     expect(line("cash-burn").querySelector(".adm-loud")).not.toBeNull();
+    expect(line("stale-companies")).toHaveTextContent("3 companies to decide");
+    expect(line("stale-companies").querySelector(".adm-loud")).not.toBeNull();
+    expect(within(line("stale-companies")).getByRole("link", { name: "Stale companies" })).toHaveAttribute(
+      "href",
+      "/admin/stale-companies",
+    );
     expect(line("onboarding")).toHaveTextContent("1 name(s) failed to load their history");
     expect(line("amendments").querySelector(".adm-loud")).not.toBeNull();
     expect(within(line("amendments")).getByRole("link", { name: "Insider amendments" })).toHaveAttribute(
@@ -2040,6 +2058,35 @@ describe("Admin — what each tab owes (useAdminOwed: the cards' own counts)", (
     );
     // SplitList's own "owed" count reads the same lists through splitsNeedingAttention: 1 + 1
     expect(count("prices-splits")).toHaveTextContent("2");
+  });
+
+  it("Stale companies: only Decided or No permanent reason rows owe nothing, so no badge and a quiet line", () => {
+    h.stale = { data: { to_decide: [], decided: [{}], no_reason: [{}, {}] }, isError: false, error: null };
+    renderAdmin();
+    expect(count("stale-companies")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Stale companies" })).toHaveTextContent(/^Stale companies$/);
+    const line = screen.getByTestId("adm-owed-stale-companies");
+    expect(line).toHaveTextContent("nothing owed");
+    expect(line.querySelector(".adm-loud")).toBeNull();
+  });
+
+  it("Stale companies: not read yet, then a failed read, never a guessed zero", () => {
+    h.stale = { data: undefined, isError: false, error: null };
+    const { unmount } = renderAdmin();
+    expect(screen.getByTestId("adm-owed-stale-companies")).toHaveTextContent("not read yet");
+    expect(count("stale-companies")).toBeNull();
+    unmount();
+    h.stale = { data: undefined, isError: true, error: { detail: "boom" } };
+    renderAdmin();
+    expect(screen.getByTestId("adm-owed-stale-companies")).toHaveTextContent("could not be read (its tab says why)");
+    expect(count("stale-companies")).toBeNull();
+  });
+
+  it("Stale companies: a refetch that failed over a good read keeps the good count", () => {
+    h.stale = { data: { to_decide: [{}], decided: [], no_reason: [] }, isError: true, error: { detail: "boom" } };
+    renderAdmin();
+    expect(count("stale-companies")).toHaveTextContent("1");
+    expect(screen.getByTestId("adm-owed-stale-companies")).toHaveTextContent("1 company to decide");
   });
 
   it("a queue owing nothing says so quietly in the Owed list", () => {
