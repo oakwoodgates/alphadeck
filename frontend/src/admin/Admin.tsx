@@ -502,7 +502,8 @@ function OwedCard({ queues, asof }: { queues: OwedQueue[]; asof: string | null }
  *
  *  Laid out in tabs (admin/tabs.ts; docs/ADMIN.md, "Layout"), router-free like Settings: App.tsx hands in the active
  *  `tab` and `onSelectTab`. Each tab's label carries what is owed there, loud only above zero and absent otherwise
- *  (#7) — the counts come from `useAdminOwed`, over the queries the cards themselves read, so no request is added.
+ *  (#7) — the counts come from `useAdminOwed`, over the queries the cards themselves read (same keys, one cache entry
+ *  each; the Stale companies read is the one this adds on tabs that do not show its card).
  *  The job state of the two triggers lives here, above the tabs, so a run or a snapshot in flight survives a tab
  *  change. */
 export function Admin({ header, tab, onSelectTab }: Props) {

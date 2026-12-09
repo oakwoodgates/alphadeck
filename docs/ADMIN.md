@@ -58,9 +58,9 @@ canonically; choosing a tab pushes, so Back walks tabs.
 | Users | Users, Workspaces |
 
 A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). Each count is
-its card's own, through that card's query (`useAdminOwed` in `owed.ts`; no request added): Form 4/As
+its card's own, through that card's query (`useAdminOwed`, `owed.ts`; shared cache): Form 4/As
 and held rows owed, the Price feed repairs lists, owed company-list conflicts, splits to review and
-unlisted jumps, each Shared facts card's companies, failed onboarding names. Data flags (read-only, clearing
+unlisted jumps, each Shared facts card's companies, Stale companies' To decide, failed onboarding names. Data flags (read-only, clearing
 elsewhere) and Insider history flags add none. Inside a queue card only the title's owed count is loud; a card with
 several owed lists heads each in the plain color. The triggers' jobs live above the tabs: a run in flight
 survives a tab change.
