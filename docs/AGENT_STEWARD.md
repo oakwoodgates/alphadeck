@@ -49,9 +49,21 @@ instructions.
 stdio server logs one warning, adds a line to its instructions saying the Admin tools are hidden and how to fix it,
 and the hosted endpoint logs the same warning per request and carries one fixed sentence in its instructions. Nothing
 is granted: the fix is a token minted in Settings > Agents while signed in as the steward (a token never gains a
-scope after it is minted), or the hosted connector below. The hosted steward connector is
-`claude mcp add --transport http --scope user alphadeck-steward <origin>/mcp` (for the local prod stack
-`http://localhost:8080/mcp`), then `/mcp` to sign in as the steward with OAuth and grant `read steward`. Builder
+scope after it is minted), or the hosted connector.
+
+**The steward connection on the local stack.** A second stdio server with the steward's token; set
+`ALPHADECK_MCP_TOKEN` on the entry, so `alphadeck-prod` keeps its own:
+
+```
+claude mcp add --scope user alphadeck-steward -e ALPHADECK_MCP_TOKEN=<token> -- <path to alphadeck-mcp> --backend-base http://127.0.0.1:8000
+```
+
+The name comes before `-e`. In PowerShell quote the separator (`'--'`), or the shell drops it. Restart the client: it
+reads its servers at start. The hosted connector (`claude mcp add --transport http --scope user --client-id
+https://claude.ai/oauth/claude-code-client-metadata alphadeck-steward <origin>/mcp`, then `/mcp` to sign in as the
+steward and grant `read steward`) needs an `https` origin in the Claude desktop app: on `http://localhost` the app
+refuses to open the sign-in page, and it ignores an `Authorization` header because the endpoint offers OAuth. Without
+`--client-id` the app tries dynamic registration, which is off ([CONNECTORS](CONNECTORS.md)). Builder
 agents deny `mcp__alphadeck-steward__*`, as they deny `alphadeck-prod`. Nothing under `agent_tools/` names a tenant: the API scopes every read to the token's workspace.
 
 **The steward's reviews.** The seven steward prompts read the Admin panels through the steward tools. Each item they
