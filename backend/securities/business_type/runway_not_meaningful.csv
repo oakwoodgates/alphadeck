@@ -12,6 +12,9 @@
 # quarters). Their cash and burn are still extracted, stored and shown as numbers with their source; only the
 # derived runway (months, pips, the year-to-date pace and its caveat) gives way to "does not apply".
 #
+# A SPAC (SIC 6770, "Blank Checks") is listed too: its cash sits in a trust account that cannot fund operations
+# and is returned to holders or spent on the deal, so cash / burn is not a runway.
+#
 # Left OUT on purpose (operator decisions; runway still shows): "Finance Services" (SIC 6199: bitcoin miners
 # and crypto-treasury companies, which burn real cash), "Insurance Agents, Brokers & Service" (service
 # businesses), REITs, "Patent Owners & Lessors". Adding one is one line here.
@@ -52,3 +55,6 @@ sic,"Personal Credit Institutions",lender
 sic,"Short-Term Business Credit Institutions",lender
 sic,"Miscellaneous Business Credit Institution",lender
 sic,"Federal & Federally-Sponsored Credit Agencies",lender
+
+# --- blank checks (SPACs) ---
+sic,"Blank Checks","SPAC; cash in trust cannot fund operations"

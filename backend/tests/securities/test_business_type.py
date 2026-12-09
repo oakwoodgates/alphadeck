@@ -247,8 +247,8 @@ def test_every_runway_sic_entry_is_a_live_sic_string():
     unused = sorted(s for s in RUNWAY_NA_SICS if s not in live)
     assert not unused, f"runway_not_meaningful.csv rows that match no live SIC string: {unused}"
     assert (
-        len(RUNWAY_NA_SICS) == 21
-    )  # the plan's Q6 list (banks, brokers, exchanges, insurers, lenders, trusts)
+        len(RUNWAY_NA_SICS) == 22
+    )  # the plan's Q6 list (banks, brokers, exchanges, insurers, lenders, trusts) + blank checks (SPACs)
 
 
 def test_the_operator_decisions_stay_out_of_the_runway_list():
@@ -268,6 +268,8 @@ def test_the_operator_decisions_stay_out_of_the_runway_list():
         ("Fire, Marine & Casualty Insurance", "AGO", "equity", False),  # an insurer
         ("Mortgage Bankers & Loan Correspondents", "RKT", "equity", False),  # a lender
         ("Investors, NEC", "X", "equity", False),
+        ("Blank Checks", "SPAC", "equity", False),  # a SPAC: cash in trust cannot fund operations
+        ("BLANK CHECKS", "SPAC", "equity", False),  # SEC's upper-case form, normalized
         (None, "LIT", "etf", False),  # a fund: no SIC, keyed on its kind
         ("Finance Services", "MARA", "equity", True),  # a crypto miner (SIC 6199)
         ("Finance Services", "MSTR", "equity", True),  # a crypto-treasury operating company
@@ -285,6 +287,22 @@ def test_the_operator_decisions_stay_out_of_the_runway_list():
 )
 def test_runway_applies_truth_table(sector, ticker, kind, applies):
     assert runway_applies(sector=sector, ticker=ticker, instrument_kind=kind) is applies
+
+
+def test_a_spac_loses_runway_and_an_operating_company_keeps_it():
+    """SIC 6770 ("Blank Checks", the master's stored string) is on the list; a normal operating company is not."""
+    assert norm_sic("Blank Checks") in RUNWAY_NA_SICS
+    assert runway_applies(sector="Blank Checks", ticker="SPCX", instrument_kind="equity") is False
+    assert (
+        runway_applies(sector="Pharmaceutical Preparations", ticker="BIO", instrument_kind="equity")
+        is True
+    )
+    assert (
+        runway_applies(
+            sector="Services-Prepackaged Software", ticker="SW", instrument_kind="equity"
+        )
+        is True
+    )
 
 
 def test_a_ticker_row_turns_runway_off_for_one_company(tmp_path):

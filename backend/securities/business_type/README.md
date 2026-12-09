@@ -41,8 +41,9 @@ standing re-tag reads "your tag · revert", its visible inverse (WB#1). The read
 - `runway_not_meaningful.csv` leaves out "Finance Services" (crypto miners and treasury companies) and "Insurance
   Agents, Brokers & Service" on purpose: their runway is real
   (`test_the_operator_decisions_stay_out_of_the_runway_list`).
+- `runway_not_meaningful.csv` lists SPACs ("Blank Checks", SIC 6770): the cash in trust cannot fund operations.
 - `test_every_runway_sic_entry_is_a_live_sic_string` checks every `sic` row is a live string and pins the count of
-  `sic` rows at 21: adding or removing one means updating that assertion.
+  `sic` rows at 22: adding or removing one means updating that assertion.
 
 ## Checking an edit
 

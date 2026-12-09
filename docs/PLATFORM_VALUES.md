@@ -305,21 +305,22 @@ Evidence only, never a value: [VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md).
 ## Runway does not apply
 
 A runway (cash divided by quarterly burn) means nothing for a bank, insurer, broker, exchange, asset manager,
-lender or fund trust: its cash moves with customer money, loans or fund flows, not with spending.
+lender, fund trust or SPAC: its cash moves with customer money, loans or fund flows, or sits in a trust that
+cannot fund operations.
 
 - **The rule:** `securities.business_type.runway_applies(*, sector, ticker, instrument_kind)`, pure. False for every
-  ETF and for a ticker or SIC description listed in `backend/securities/business_type/runway_not_meaningful.csv`;
+  ETF and for a ticker or SIC description in `backend/securities/business_type/runway_not_meaningful.csv`;
   true otherwise, including no SIC. It keys on the SIC string, never the business-type leaf: the finance leaf also
-  holds crypto miners and treasury companies, whose runway is real. The file's contract and its tests:
+  holds crypto miners and treasury companies, whose runway is real. Contract and tests:
   [the business-type README](../backend/securities/business_type/README.md).
 - **Who asks it:** the Workbench scoring (`workbench/scoring.py`: the scored read, the Cockpit name panel,
   `get_triage`), the Peer Table (`dashboards/peer_table.py`) and the user's read.
 - **What changes:** no runway pips, months or pace; the scored runway carries `runway:not-applicable` and the fit no
   funding risk; the Peer Table gap is `not_applicable`; the user's read adds `runway_not_applicable`. Screens show a
   quiet "n/a" with `platform_values.words.RUNWAY_NOT_APPLICABLE`, never a warning (invariant 7).
-- **What does not change:** the cash and burn are still extracted, stored, shown and flaggable.
+- **What does not change:** cash and burn are still extracted, stored, shown and flaggable.
 
-Display only: nothing on the call path imports the rule.
+Display only: the call path never imports it.
 
 ## Narrowed fetches
 

@@ -21,7 +21,7 @@ THE DATA IS NOT IN THIS MODULE. The maps live beside it as operator-editable fil
 - ``royalty_patterns.txt`` — the overlay's company-name regexes
 - ``overrides.csv``        — string-/ticker-level preference exceptions (e.g. ERII)
 - ``runway_not_meaningful.csv`` — the SIC strings and tickers a runway means nothing for (V2 C1:
-  banks, brokers, exchanges, insurers, asset managers, lenders, fund trusts); ``runway_applies``
+  banks, brokers, exchanges, insurers, asset managers, lenders, fund trusts, SPACs); ``runway_applies``
 
 This module LOADS + VALIDATES them at import: an unknown leaf/super, a duplicate key, or a gap in
 the super map raises immediately (fail LOUD on drift — a broken data file must never resolve
@@ -211,7 +211,8 @@ def runway_applies(*, sector: str | None, ticker: str | None, instrument_kind: s
     """THE RUNWAY RULE (V2 C1): does a runway (cash divided by quarterly burn) mean anything for this company?
     ``False`` for a fund (``instrument_kind == "etf"``), a ticker listed in ``runway_not_meaningful.csv`` or a
     company whose SIC description (``sector``) is listed there: a bank, insurer, broker, exchange, asset manager,
-    lender or fund trust, whose operating cash flow moves with customer money, loans or fund flows. ``True``
+    lender or fund trust, whose operating cash flow moves with customer money, loans or fund flows, or a SPAC,
+    whose cash in trust cannot fund operations. ``True``
     otherwise, including when nothing is known (no SIC, an unmapped string): runway applies by default, so
     nothing disappears by accident. Pure; keyed on the SIC string, never on the business-type leaf (the finance
     leaf also holds crypto miners, whose runway is real). Every screen that shows a runway asks this one function
