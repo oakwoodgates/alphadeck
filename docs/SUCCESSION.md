@@ -23,7 +23,7 @@ lineage is read and the detector's relevance rules are owned elsewhere: [DATA_SO
 | The company-list refresh | `securities/master_refresh.py` |
 | Routes | `app/routers/admin_price_feed.py` |
 | Screen | `frontend/src/admin/PredecessorLinks.tsx` |
-| The research prompt | `backend/agent_tools/prompts/predecessor-research.md` |
+| The research prompt | `agent_tools/prompts/predecessor-research.md` |
 
 ## How it works
 
@@ -44,10 +44,10 @@ business" is the older company the successor's own financial statements name as 
   (`replay/export.py`), so a link made today changes what a replay or a re-cut edition reads for earlier dates.
 - **Numbers.** Companyfacts merge over the lineage, the current CIK first (`merge_companyfacts`). A predecessor's
   rows in a share unit (counts and per-share figures) join only when `share_basis` is `proven`: a filing of the
-  current CIK restates one of its share instants at the same count. Otherwise they are held out and the
+  current CIK restates one of its share instants at the same count, and no pair differs. Otherwise they are held out and the
   `predecessor_share_basis` data flag says why. Its revenue and other USD rows join with no such guard. Revenue
-  reads only the us-gaap tags (`REVENUE_CONCEPTS` in `ingest/edgar/extract.py`), so an IFRS filer's revenue does
-  not join and a us-gaap filer's does.
+  reads only the us-gaap tags (`REVENUE_CONCEPTS` in `ingest/edgar/extract.py`), so an IFRS filer's revenue is
+  not read and a us-gaap filer's is.
 - **Extraction.** The extractor reads the current CIK whenever it lists a 10-Q, 10-K, 20-F or 40-F, else the
   predecessor with the newest such filing; every value read from a predecessor carries `PREDECESSOR_FILING` and
   is FLAG, never AUTO.
@@ -68,7 +68,8 @@ A link moves a live call only through filings inside a detector's window. The wi
 | An insider sale | `insider_sell_liveness_days` |
 | A 13D | `activist_13d_liveness_days` |
 | The call view's Form 4 read | `activist_13d_liveness_days` plus `activist_insider_lookback_days` |
-| An 8-K risk item (3.01, 3.02, 4.01, 4.02, 1.03) | `corporate_event_items`, each item's `liveness_days` and `score` |
+| An 8-K risk item | `corporate_event_items`, each risk item's `liveness_days` and `score` |
+| An 8-K entry item | `corporate_event_items`, the entry item's `liveness_days` |
 
 Items 4.02 and 1.03 carry the longest windows, and their scores are at or above `risk_block_severity`, so one
 joined from a predecessor withholds the go-signal for the whole window. Older filings change only history and
@@ -84,7 +85,7 @@ still has to answer.
 | 1 | Same SEC number; the company keeps filing (an exit form retired a class of securities) | Nothing to link | A periodic report after the newest exit form, and a listed ticker |
 | 2 | Same business in a new legal wrapper on a new number | Link | The old number's Form 25 or 15 within days of the successor's succession report; the old number printed in that report |
 | 3 | The company ended | No link needed | What holders received (a person reads it) |
-| 4 | Absorbed by another listed company | No link into the acquirer | An already listed acquirer files no succession report |
+| 4 | Absorbed by another listed company | No link needed; never link into the acquirer | An already listed acquirer files no succession report |
 | 5 | The platform's number is a new shell that went silent; the company files under its older number | Link the older number | The older number keeps filing after the succession report, which prints that number for future filings |
 | 6 | Merger onto a new number; the older registrant was a shell | Link, after the check below | The shell checkbox (`dei:EntityShellCompany`) on the older number's last annual report cover |
 | 7 | Merger onto a new number; the older registrant was an operating business | Link only when the successor's financial statements name it predecessor; else No link needed | The predecessor (the accounting acquirer) named in the successor's financial statements |
@@ -95,7 +96,8 @@ still has to answer.
 | 12 | A ticker reused by an unrelated company | Never join; accept an older number only when a filing of the new company prints it, else judgment | The number printed in the new company's own filing |
 | 13 | Several stocks on one SEC number | Nothing to link | None |
 
-Who decides: scenario 1 is automatic, every other row is the steward's. Notes per scenario:
+Who decides: scenario 1 is usually automatic (an owed one is answered No link needed); every other row is the
+steward's. Notes per scenario:
 
 - **1.** The row goes quiet by the detector's own rules: a succession report older than
   `predecessor_link_relevance_days` (`stale_report`), or a periodic report on the member's own CIK before it
@@ -106,7 +108,9 @@ Who decides: scenario 1 is automatic, every other row is the steward's. Notes pe
 - **4.** A link would count the target's insider filings toward the acquirer's signals inside the look-backs and
   join its revenue with no guard.
 - **5.** After the link the share count and cash arrive as flagged candidates (the extractor reads the older
-  number, which is a predecessor), and the predecessor's share series stays held out: the silent shell files
+  number, which is a predecessor) only when the shell's own number lists no 10-Q, 10-K, 20-F or 40-F; otherwise
+  the extractor keeps reading the shell. Either way the predecessor's share series stays held out: the silent
+  shell files
   nothing that could prove the basis.
 - **6.** First, when the shell filed anything in the last 12 months, read its 8-Ks for items 4.02 and 1.03 and
   its Form 4s: a link has no date, so those would count inside the windows above. The platform does not parse
@@ -126,7 +130,8 @@ Who decides: scenario 1 is automatic, every other row is the steward's. Notes pe
 - A card member left on the dead registrant after a closed merger, the combined company trading under a new ticker
   on its own master row, is not a link case. The member is swapped in the basket editor, the user's decision; the
   new row is then judged by these rules. When the member's CIK filed a Form 15 or 25 on or after its succession
-  report, the detector marks the row `wrong_direction` and the panel offers no Link.
+  report, the detector marks the row `wrong_direction` and the panel offers no Link, unless that CIK kept reporting
+  under a listed ticker (`reporting_after_exit`).
 - A row that fits no scenario, or two: say so and bring both readings; do not pick.
 - Words raise a flag; numbers settle a value. A filed fact from the table decides the scenario, never a press
   release's wording.
@@ -182,7 +187,8 @@ Who decides: scenario 1 is automatic, every other row is the steward's. Notes pe
   with no dated boundary.
 - No guard stops a reused ticker joining an unrelated company (scenario 12).
 - `insider_history_mixed` has one cutoff date; it cannot mark two stocks on one number that keep coexisting.
-- The platform recommends no CIK backed by a filed fact; every Link is typed and verified by a person.
+- The platform's `recommended` rests on a sibling master row, not a filed fact; a person verifies every Link
+  against a filing.
 
 ## Related
 

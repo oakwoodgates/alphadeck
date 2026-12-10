@@ -37,7 +37,8 @@ Revoke then Link, or No link needed on Admin, Prices & splits, Price feed repair
    - Classify by the scenario table in [SUCCESSION]; quote the filed fact and its document. Fits none, or two:
      decide first, with both readings.
    - Link: the CIK a filing prints, or the old number's Form 25 or 15 filed within days of the succession report.
-     `recommended` is a lead, not a fact.
+     `recommended` is a lead, not a fact; when it is set and the filed CIK differs, the panel cannot link it:
+     decide first, naming both.
    - Scenario 6: before the Link, list the shell's 8-Ks with items 4.02 or 1.03 and its Form 4s from the last
      12 months; any in a live window goes to decide first.
    - Scenario 7: Link only when the successor's own financial statements name the older company its predecessor.
