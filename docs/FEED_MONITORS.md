@@ -216,7 +216,7 @@ Every steward decision here is an append-only row with an undo; nothing is appli
   its own issuer CIK, so a linked predecessor's Form 4 links to the predecessor.
 - A predecessor link is recommended only when a sibling master row holds the member's ticker on a CIK SEC's
   map no longer lists. A company the master never held under its old CIK reads "predecessor unknown", and the
-  steward types the CIK.
+  steward types the CIK. Which rows to link: [SUCCESSION](SUCCESSION.md).
 - The predecessor relevance rules read only EDGAR's `recent` list. A filer with older pages whose list starts after
   its succession report stays loud (never guessed quiet). An exit form (Form 15 or 25) stops marking a row wrong
   direction only when the CIK filed a periodic report (no amendment) strictly after its newest exit form and its

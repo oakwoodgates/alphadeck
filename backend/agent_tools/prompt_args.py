@@ -220,6 +220,16 @@ PROMPTS: tuple[PromptSpec, ...] = (
         (),
         scope="steward",
     ),
+    PromptSpec(
+        "predecessor-research",
+        "Research the owed predecessor-link rows on Admin > Price feed repairs: each row classified by its "
+        "succession scenario from the filed facts read in the company's own cached filings (get_filing_text), "
+        "returned as the steward's click list (Link, Revoke then Link, No link needed with a reason) with "
+        "doubtful rows to decide first. Read-only. Steward scope.",
+        (("t", False, None),),
+        derived={"t_clause": lambda v: f" for {v['t']}" if v["t"] else ""},
+        scope="steward",
+    ),
 )
 PROMPT_NAMES = tuple(p.name for p in PROMPTS)
 # the scope each prompt needs: a prompt the caller does not hold is neither listed nor gettable (``AlphaDeckServer``)
