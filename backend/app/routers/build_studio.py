@@ -2085,6 +2085,9 @@ def start_discovery(
                 candidates=upserts,
                 report=res.report,
                 scope_segment=body.scope_segment,
+                research_llm=research_llm,
+                decompose_llm=decompose_llm,
+                include_tail_sweep=body.include_tail_sweep,
             )
             draft_job_repo.complete_job(
                 own,

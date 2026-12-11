@@ -2174,12 +2174,19 @@ def test_completed_draft_job_writes_the_run_log_artifact(client, db, draft_runs_
         ("nuclear", "signal", "system_drafted")
     ]
     s = get_settings()  # the dials in effect (run-to-run drift lives at these knobs)
-    assert payload["dials"] == {
+    dials = dict(payload["dials"])
+    llm = dials.pop("llm")  # the additive provenance block
+    assert dials == {
         "discovery_hit_cap": s.discovery_hit_cap,  # the SIGNAL (deep) cap
         "discovery_broad_hit_cap": s.discovery_broad_hit_cap,  # the BROAD (shallow) cap
         "research_model": s.llm_research_model,
         "decompose_model": s.llm_decompose_model,
     }
+    # the fake clients carry no provider or model, so the log says None; the prompt hashes are real
+    assert set(llm) == {"decompose", "research"}
+    assert llm["decompose"]["provider"] is None and llm["decompose"]["model"] is None
+    assert set(llm["decompose"]["prompts"]) == {"chain_decompose", "chain_narrate"}
+    assert set(llm["research"]["prompts"]) == {"tail_sweep"}
     # the round-trip: the artifact's draft re-validates as a ChainDraftOut EQUAL to the polled result
     assert ChainDraftOut.model_validate(payload["draft"]) == ChainDraftOut.model_validate(
         body["result"]

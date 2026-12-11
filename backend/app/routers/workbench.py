@@ -1924,7 +1924,14 @@ def start_draft_chain(
         # workbench/draft_run_log.py). The thesis captured here is the SAME object execute_draft read, so
         # the artifact's term set is the thesis's full stored set (scope + tiers make the used subset
         # unambiguous); ``scope`` rides the dials so the run's mode is readable at a glance.
-        write_draft_run_log(thesis, result, job_id=job.job_id, scope=scope)
+        write_draft_run_log(
+            thesis,
+            result,
+            job_id=job.job_id,
+            scope=scope,
+            research_llm=research_llm,
+            decompose_llm=decompose_llm,
+        )
 
     try:
         job_id = start_draft_job(thesis.id, _run, on_success=_record_run)
