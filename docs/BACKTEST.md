@@ -225,7 +225,7 @@ mirrors, and quote the two effects separately. A recent window is a current read
 
 `PooledReport` carries no market-cap slice (`SLICE_KEYS`). A market-cap tier is a property of the company
 at the event, so a report sliced by it still pools across theses and ranks no thesis (invariant 4).
-Event-outcome reports follow the rule and the bands in `CLAUDE.md` (`domain/market_cap.py` defines the
+Event-outcome reports follow the rule and the bands in `AGENTS.md` (`domain/market_cap.py` defines the
 bands), with presentation in [DASHBOARDS](DASHBOARDS.md) rule 6.
 
 ## What the mirror hash promises

@@ -375,8 +375,8 @@ def test_dashboard_budget_warns_at_soft_and_fails_at_hard(cd, tmp_path):
 
 def _always_loaded(cd, root: Path, claude_words: int, desc_words: int) -> list[tuple[str, str]]:
     skill = "---\nname: s\ndescription: >-\n  " + _words(desc_words) + "\n---\n\n# S\n"
-    _tree(root, {"CLAUDE.md": _words(claude_words), ".claude/skills/s/SKILL.md": skill})
-    findings = _found(cd.run_checks(root), "budgets", "CLAUDE.md")
+    _tree(root, {"AGENTS.md": _words(claude_words), ".claude/skills/s/SKILL.md": skill})
+    findings = _found(cd.run_checks(root), "budgets", "AGENTS.md")
     return [(f.severity, f.key) for f in findings if f.key.startswith("always-loaded")]
 
 

@@ -2,7 +2,7 @@
 
 The fourteen rules every change keeps. Breaking one is a bug, not a trade-off: if a request seems to need it,
 stop and ask the operator. Read this before you change a data read, the call path, tenancy, discovery or
-anything a model touches. Root `CLAUDE.md` lists the same numbers in one line each; this file holds each rule,
+anything a model touches. Root `AGENTS.md` lists the same numbers in one line each; this file holds each rule,
 its reason where the code does not show it, and the modules and tests that enforce it.
 
 Cite a rule as "invariant N" (`invariant #N` in code). Never renumber or reuse a number. Cites written before
@@ -132,7 +132,7 @@ Why: an alert the user learns to ignore is lost when it matters.
 Enforced by: the push policy (`notify/policy.py`): a move that does not land in Armed is logged, never pushed,
 and only entering Armed or an armed upgrade earns the loud header (`LOUD_KINDS`;
 `tests/notify/test_slack_notifier.py::test_does_not_post_on_non_armed_transition`). Interaction principle WB#3
-(`frontend/CLAUDE.md`) is the interface reading of this rule.
+(`frontend/AGENTS.md`) is the interface reading of this rule.
 
 ## 8. The dilution overhang is computed once
 

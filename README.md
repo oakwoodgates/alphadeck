@@ -85,7 +85,7 @@ it ([OPERATIONS](docs/OPERATIONS.md)). Longer path: [DATA_FLOW](docs/DATA_FLOW.m
   `radar/`, `settings/`, `auth/`, `oauth/`, `api/`.
 - `docs/`: below, with `docs/dashboards/` (one doc per dashboard). `scripts/`: deploy, forks, venv, docs checker.
   `infra/`: prod's database-only compose file. `.claude/`: skills and the builder agent. Root: `docker-compose*.yml`,
-  `Makefile`, `.env*.example`, [CLAUDE.md](CLAUDE.md) (agent rules).
+  `Makefile`, `.env*.example`, [AGENTS.md](AGENTS.md) (agent rules).
 - Local only, gitignored: `.env*`, `backend/.venv/`, `data/`.
 
 ## Run and test

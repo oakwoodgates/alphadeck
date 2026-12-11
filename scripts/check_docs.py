@@ -6,7 +6,7 @@ repo root instead of asking git: it skips ``.git``, every path the ``.gitignore`
 ``node_modules``, virtualenvs, ``.claude/worktrees`` and ``docs/temp``, so a local run and a CI checkout
 see the same files.
 
-Scope (the Markdown checks): ``README.md``, ``CLAUDE.md`` and every nested ``CLAUDE.md``, ``docs/**/*.md``,
+Scope (the Markdown checks): ``README.md``, ``AGENTS.md`` and every nested ``AGENTS.md``, ``docs/**/*.md``,
 ``.claude/skills/**/SKILL.md``, ``.claude/agents/*.md`` and ``backend/securities/business_type/README.md``.
 Prompt templates and test-fixture READMEs are out of scope, and generated recipe blocks (between
 ``<!-- recipe:NAME -->`` and ``<!-- /recipe -->``) are skipped.
@@ -23,7 +23,7 @@ Checks and severities:
 - ``banned`` (fail or warn per pattern, see ``BANNED_PATTERNS``): the archive is exempt from content
   rules but not from the hygiene rules (scratch paths, line numbers, machine-local paths).
 - ``budgets`` (warn over the soft budget, fail over the hard one): words per doc type, the skill
-  description, and the always-loaded total (root ``CLAUDE.md`` plus every skill and agent description).
+  description, and the always-loaded total (root ``AGENTS.md`` plus every skill and agent description).
 - ``parity`` (fail): every ``frontend/src/dashboards/<slug>/entry.ts`` has its doc
   (``docs/dashboards/<slug>.md``, or ``docs/BOARD.md`` for ``board``), every dashboard doc has an
   ``entry.ts``, and every dashboard doc carries the six template headings.
@@ -75,8 +75,8 @@ MAX_SCAN_BYTES = 8_000_000
 
 BUDGETS = {  # type: (soft, hard) in words
     "README": (1300, 1600),
-    "root CLAUDE.md": (2500, 3000),
-    "nested CLAUDE.md": (1000, 1200),
+    "root AGENTS.md": (2500, 3000),
+    "nested AGENTS.md": (1000, 1200),
     "subsystem": (3000, 3500),
     "catalog": (4500, 5000),
     "dashboard": (400, 500),
@@ -480,7 +480,7 @@ class Repo:
 def in_scope_markdown(rel: str) -> bool:
     if not rel.endswith(".md"):
         return False
-    if rel in ("README.md", "CLAUDE.md") or rel.endswith("/CLAUDE.md"):
+    if rel in ("README.md", "AGENTS.md") or rel.endswith("/AGENTS.md"):
         return True
     if rel.startswith("docs/"):
         return True
@@ -494,10 +494,10 @@ def in_scope_markdown(rel: str) -> bool:
 def doc_type(rel: str) -> str:
     if rel == "README.md":
         return "README"
-    if rel == "CLAUDE.md":
-        return "root CLAUDE.md"
-    if rel.endswith("/CLAUDE.md"):
-        return "nested CLAUDE.md"
+    if rel == "AGENTS.md":
+        return "root AGENTS.md"
+    if rel.endswith("/AGENTS.md"):
+        return "nested AGENTS.md"
     if rel.startswith(".claude/skills/"):
         return "skill"
     if rel.startswith(".claude/agents/"):
@@ -1093,9 +1093,9 @@ def run_checks(root: Path, skip: frozenset[str] = frozenset()) -> list[Finding]:
             if description:
                 descriptions.append(description)
     findings.extend(check_parity(repo))
-    claude = repo.text("CLAUDE.md") if "CLAUDE.md" in repo.file_set else ""
+    claude = repo.text("AGENTS.md") if "AGENTS.md" in repo.file_set else ""
     total = count_words(claude or "") + sum(count_words(d) for d in descriptions)
-    always = _budget_finding("CLAUDE.md", "always-loaded", total, ALWAYS_LOADED_BUDGET)
+    always = _budget_finding("AGENTS.md", "always-loaded", total, ALWAYS_LOADED_BUDGET)
     if always:
         findings.append(always)
     return sorted(findings, key=lambda f: (f.file, f.line, f.check, f.key))
