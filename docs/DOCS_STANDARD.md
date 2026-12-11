@@ -122,14 +122,16 @@ python scripts/check_docs.py    # prints every finding; exit 1 on a fail finding
 ```
 
 Standard library only: no database, no network. It reads the files git would track; CI runs it in the
-`docs` job. Its checks are `links`, `pointers` (every `docs/` path named in code or doc text exists, and a
+`docs` job. Checks: `links`, `pointers` (every `docs/` path named in code or doc text exists, and a
 cited heading or DASHBOARDS rule number matches; report only where noted below), `banned`,
 `budgets`, `parity` (dashboard `entry.ts` files and their docs), `frontmatter` and `archive`.
 
-There is no baseline: every `fail` finding blocks the `docs` job, and a `warn` prints without failing. Fix a
+`python scripts/skills_index.py --write` regenerates `.claude/skills/INDEX.md`; CI runs its `--check`.
+
+There is no baseline: every `fail` finding blocks the `docs` job; a `warn` only prints. Fix a
 finding in the PR that causes it, even a link to a doc a later PR adds.
 
 A pointer is reported, never failed, under `REPORT_ONLY_PREFIXES` in the script: applied migrations (never
 edited), the archive (a record) and `backend/pipeline/split_evidence/polygon_raw_2026-10.json`, whose bytes the
-repair tool hashes into each repair's provenance record, so its text stays as written. Add a path there only
+repair tool hashes into each repair's provenance record. Add a path there only
 when its bytes must not change.
