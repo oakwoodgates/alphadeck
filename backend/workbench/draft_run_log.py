@@ -37,6 +37,7 @@ from typing import Any
 
 from domain.settings import get_settings
 from domain.thesis import Thesis
+from llm.provenance import run_provenance
 
 _log = logging.getLogger("alphadeck.workbench")
 
@@ -79,6 +80,25 @@ def _serialize_term(raw: Any) -> dict[str, Any]:
     }
 
 
+def _llm_dials(
+    research_llm: Any,
+    decompose_llm: Any,
+    *,
+    research_prompts: Sequence[str],
+    decompose_prompts: Sequence[str],
+) -> dict[str, Any]:
+    """The additive ``llm`` provenance block for ``dials``: resolved provider, model and system-prompt hashes
+    per seam the run uses (a seam with no prompts listed is not recorded). Empty (so no key) on a fault, which
+    ``run_provenance`` already warned about."""
+    seams: dict[str, tuple[Any, Sequence[str]]] = {}
+    if decompose_prompts:
+        seams["decompose"] = (decompose_llm, decompose_prompts)
+    if research_prompts:
+        seams["research"] = (research_llm, research_prompts)
+    block = run_provenance(seams)
+    return {"llm": block} if block is not None else {}
+
+
 def write_build_discovery_run_log(
     thesis: Thesis,
     *,
@@ -88,8 +108,15 @@ def write_build_discovery_run_log(
     report: Any,
     scope_segment: str | None = None,
     base_dir: Path | None = None,
+    research_llm: Any = None,
+    decompose_llm: Any = None,
+    include_tail_sweep: bool = True,
 ) -> Path | None:
     """Dump one completed Build Studio v2 discovery run to ``<base>/<thesis_id>/<utc-timestamp>-<job_id>.json``.
+
+    ``dials["llm"]`` records the provider, model and system-prompt hashes of the seams the run used: decompose
+    (the filing-grounding prompt) always, research (the tail-sweep prompt) only when the sweep was requested.
+    The clients are the ones the run used; absent, the provider and model resolve from the settings.
 
     FAIL-OPEN: any fault (assembly or I/O) is logged with its traceback and swallowed (``None``) —
     the run record must never fail the discovery job it records.
@@ -113,6 +140,12 @@ def write_build_discovery_run_log(
                 "discovery_broad_hit_cap": s.discovery_broad_hit_cap,
                 "research_model": s.llm_research_model,
                 "decompose_model": s.llm_decompose_model,
+                **_llm_dials(
+                    research_llm,
+                    decompose_llm,
+                    research_prompts=("tail_sweep",) if include_tail_sweep else (),
+                    decompose_prompts=("filing_ground",),
+                ),
             },
             "report": (
                 report.model_dump(mode="json") if hasattr(report, "model_dump") else dict(report)
@@ -137,7 +170,14 @@ def write_build_discovery_run_log(
 
 
 def write_draft_run_log(
-    thesis: Thesis, draft: Any, job_id: str, *, base_dir: Path | None = None, scope: str = "full"
+    thesis: Thesis,
+    draft: Any,
+    job_id: str,
+    *,
+    base_dir: Path | None = None,
+    scope: str = "full",
+    research_llm: Any = None,
+    decompose_llm: Any = None,
 ) -> Path | None:
     """Dump one completed draft run to ``<base>/<thesis_id>/<utc-timestamp>-<job_id>.json``; return the path.
 
@@ -149,7 +189,9 @@ def write_draft_run_log(
     ``discovery_hit_cap``, the single-cap era in which that one number bounded every term), and the draft
     itself (segments, every placement with its provenance, the honesty report) via
     ``model_dump(mode="json")``, so the ``draft`` key round-trips ``ChainDraftOut.model_validate``
-    byte-honestly. ``draft`` is typed ``Any`` deliberately — this workbench module never imports the ``app``
+    byte-honestly. ``dials["llm"]`` adds, per seam the run used (decompose: organizer and narrator; research:
+    the tail-sweep, absent for ``seeds_only``), the resolved provider and model of the client the run used and a
+    SHA-256 per system prompt (``llm/provenance.py``); an artifact written before it simply lacks the key. ``draft`` is typed ``Any`` deliberately — this workbench module never imports the ``app``
     wire schema (the layering stays one-way); any pydantic model dumps.
 
     FAIL-OPEN: any fault (assembly or I/O) is logged with its traceback and swallowed (``None``) — the run
@@ -176,6 +218,12 @@ def write_draft_run_log(
                 # their historical shape byte-for-byte (absent == "full", exactly like every artifact
                 # written before scope existed; the report inside ``draft`` carries scope either way).
                 **({"scope": scope} if scope != "full" else {}),
+                **_llm_dials(
+                    research_llm,
+                    decompose_llm,
+                    research_prompts=("tail_sweep",) if scope != "seeds_only" else (),
+                    decompose_prompts=("chain_decompose", "chain_narrate"),
+                ),
             },
             "draft": draft.model_dump(mode="json"),
         }

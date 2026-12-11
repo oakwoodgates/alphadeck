@@ -184,7 +184,8 @@ stored on the card or in the term set.
   thesis and narrative, the term set as used, the dials (both caps, the models, the scope) and the full draft. A
   failed write is logged and swallowed; a failed job writes nothing. The files live on the `appdata:/data` volume.
   Why: once a draft is pruned and saved, what it surfaced and under which dials is otherwise gone. A file with no
-  `discovery_broad_hit_cap` predates per-tier caps.
+  `discovery_broad_hit_cap` predates per-tier caps. `dials.llm` (`llm/provenance.py`) adds each seam's provider,
+  model and prompt SHA-256; so does the Build Studio log.
 - The run loader reads those files back when `run_loader_enabled` is on; it is off by default.
   `GET /workbench/theses/{id}/runs` lists a card's runs and `GET .../runs/{run_id}` returns one as a `ChainDraftOut`
   for the editor to load instead of paying for a fresh draft (`RunPicker.tsx`). Both are 404 when the setting is off
