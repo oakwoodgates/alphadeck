@@ -189,10 +189,12 @@ def write_draft_run_log(
     ``discovery_hit_cap``, the single-cap era in which that one number bounded every term), and the draft
     itself (segments, every placement with its provenance, the honesty report) via
     ``model_dump(mode="json")``, so the ``draft`` key round-trips ``ChainDraftOut.model_validate``
-    byte-honestly. ``dials["llm"]`` adds, per seam the run used (decompose: organizer and narrator; research:
-    the tail-sweep, absent for ``seeds_only``), the resolved provider and model of the client the run used and a
-    SHA-256 per system prompt (``llm/provenance.py``); an artifact written before it simply lacks the key. ``draft`` is typed ``Any`` deliberately — this workbench module never imports the ``app``
-    wire schema (the layering stays one-way); any pydantic model dumps.
+    byte-honestly. ``dials["llm"]`` adds, per seam the run is configured to call (decompose: organizer and
+    narrator; research: the tail-sweep, absent for ``seeds_only``), the resolved provider and model of the client
+    the run was given and a SHA-256 per system prompt (``llm/provenance.py``). It records the configuration, not
+    observed calls: a step the run skipped is still listed. An artifact written before it lacks the key.
+    ``draft`` is typed ``Any`` deliberately — this workbench module never imports the ``app`` wire schema (the
+    layering stays one-way); any pydantic model dumps.
 
     FAIL-OPEN: any fault (assembly or I/O) is logged with its traceback and swallowed (``None``) — the run
     record must never fail the draft it records.
