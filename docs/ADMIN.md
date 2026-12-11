@@ -145,10 +145,10 @@ The stopped-feed inventory's decisions, read live from the repair log; shown onl
 - **Predecessor relevance** ([FEED_MONITORS](FEED_MONITORS.md)). A predecessor row is owed only when
   unlinked, unmarked and left loud by the rules. Quiet rows gray into a fold with the reason ("report older than
   4 years", from `predecessor_link_relevance_days`; "history already on this company's own SEC number"), still
-  linkable. A member whose CIK filed a Form 15 or 25 on or after its report is **wrong direction**: loud, no
-  Link, unless a periodic report followed its newest exit and it lists a ticker. **No link needed** (reason
-  required) grays any row until a new succession report; **Revoke** appends the inverse. Only owed rows page;
-  the count is distinct names.
+  linkable. A member whose CIK filed a Form 15 or 25 on or after its report is **wrong direction** (loud, no
+  Link) unless it kept reporting under a listed ticker. **No link needed** (reason required) grays any row until
+  a new succession report; **Revoke** appends the inverse. Only owed rows page; the count is distinct names.
+  Which to link: [SUCCESSION](SUCCESSION.md).
 
 ### Company list conflicts
 

@@ -113,8 +113,9 @@ The steward's six reads are described in [AGENT_STEWARD](AGENT_STEWARD.md) (Admi
 
 A tool or a prompt carries a scope. Every tool but six needs `read`, which every user holds; the steward reads
 (`get_splits`, `get_admin_status`, `get_shared_facts`, `get_filing_text`, `get_insider_holds` and
-`get_admin_onboarding`) and the seven steward prompts (`splits-review`, `admin-triage`, `facts-review`,
-`share-count-research`, `cash-burn-research`, `insider-review` and `price-feed-review`) need `steward`. Three layers hold the line:
+`get_admin_onboarding`) and the eight steward prompts (`splits-review`, `admin-triage`, `facts-review`,
+`share-count-research`, `cash-burn-research`, `insider-review`, `price-feed-review` and `predecessor-research`) need
+`steward`. Three layers hold the line:
 
 1. The registry: a tool or prompt whose scope the caller lacks is neither listed nor callable (`forbidden` before
    any request; a prompt is refused as invalid params). `get_recipe` applies the prompt rule through the same helper
@@ -124,7 +125,7 @@ A tool or a prompt carries a scope. Every tool but six needs `read`, which every
    its user is a super admin, and both are refused every write ([CONNECTORS](CONNECTORS.md)).
 3. The API: `/admin/*` is `require_super_admin`, and its 403 answers the tool as `forbidden` too.
 
-So a steward's session or a connector granted `read steward` lists 25 tools and 14 prompts; a plain user, or a
+So a steward's session or a connector granted `read steward` lists 25 tools and 15 prompts; a plain user, or a
 steward's app granted `read` only, lists 19 and 7. The stdio server learns its scopes once, from `GET /auth/me`
 with its token.
 
@@ -132,7 +133,7 @@ A steward whose token lacks the `steward` scope sees the plain set, and the serv
 
 ## Prompts, recipes and the Claude Code skill
 
-Fourteen guided reads, one prompt file each under `backend/agent_tools/prompts/`, registered from `PROMPTS`. Each
+Fifteen guided reads, one prompt file each under `backend/agent_tools/prompts/`, registered from `PROMPTS`. Each
 file holds the call plan and its call and character budget; the agent's own reading goes under a separate heading
 and it says what it did not read.
 
@@ -152,12 +153,13 @@ and it says what it did not read.
 | `cash-burn-research` | `t?` | `steward` |
 | `insider-review` | `t?` | `steward` |
 | `price-feed-review` | none | `steward` |
+| `predecessor-research` | `t?` | `steward` |
 
 `compare-rotation` refuses a broken argument rule (`prompt_args.check_compare`) before any read, as an
 invalid-params error; `facts-review` does the same for `check_facts` (`section` one of the queue's, `flag` a slug,
 neither beside `t`, no `flag` with `section=user_flags` or `section=audit_findings`). `test_server.py` caps each prompt file's size.
 
-The seven steward prompts, their modes and what they may propose are in [AGENT_STEWARD](AGENT_STEWARD.md) (The steward's reviews).
+The eight steward prompts, their modes and what they may propose are in [AGENT_STEWARD](AGENT_STEWARD.md) (The steward's reviews).
 
 **Recipes.** A recipe is a prompt read as a tool result, for a client that cannot run an MCP prompt (a Claude Code
 session's model cannot; a hosted client may not offer prompts). `get_recipe()` lists the recipes the caller holds,
@@ -267,7 +269,7 @@ when `ALPHADECK_PUBLIC_ORIGIN` is set. Each user reads only their own workspace.
 An MCP client keeps the tool schemas it loaded when it connected. After a tool changes (a new argument, a renamed
 field, a new tool), reconnect the server in the client (in Claude Code, `/mcp` then reconnect, or a new session).
 The advertised version (`server.VERSION`, pinned in `test_server.py`) changes with the contract: a tool or prompt
-added or removed, or a description whose meaning changes, bumps the MINOR. 2.29.0: a `get_admin_status`
+added or removed, or a description whose meaning changes, bumps the MINOR. 2.30.0: the steward prompt `predecessor-research` ([SUCCESSION](SUCCESSION.md)). 2.29.0: a `get_admin_status`
 predecessor row carries `latest_exit_filing` and `reporting_after_exit`; an exit form the company kept reporting
 after (under a listed ticker) is not wrong direction ([ADMIN](ADMIN.md)). 2.28.0: `cash-burn-research` counts
 unrestricted term deposits and CDs the filed numbers prove, never pledged or restricted ones, and leaves a SPAC
