@@ -1,37 +1,34 @@
-"""A thin, model-agnostic LLM client — the single place the app talks to the model API.
+"""A thin LLM client: the single facade the app uses to talk to a model API.
 
 Mirrors the repo's ``EdgarClient`` idiom (``ingest/edgar/client.py``): live calls are explicit opt-in
-(``allow_live``); the SDK is imported lazily inside the live path so the package imports — and the whole
-test suite runs — with **no** ``anthropic`` installed and **no** API key. With ``allow_live=False`` or no key,
-``draft_structured`` raises ``LLMUnavailable`` (the offline gate), which every caller turns into fail-open.
+(``allow_live``), and the vendor SDK is imported lazily inside the provider's live path, so the package imports
+(and the whole test suite runs) with **no** SDK installed and **no** API key. With ``allow_live=False`` or no key,
+every call raises ``LLMUnavailable`` (the offline gate), which every caller turns into fail-open.
 
-Interface is deliberately generic — ``draft_structured(system, user, tool) -> dict`` (one forced tool call,
-its validated args returned), plus its auto-tool sibling ``research(system, user, tool) -> str`` (a web-search
-pass → free-text synthesis, the Slice-1 research step) — so a different provider is a one-file swap. Prompts +
-schemas live with the feature module (``llm/flag_explanation.py``, ``llm/chain_decomposition.py``), never here
-(CLAUDE.md).
+The interface is deliberately generic: ``draft_structured(system, user, tool) -> dict`` (one forced tool call,
+its validated args returned) plus ``research(system, user, max_searches) -> str`` (a web-search pass returning
+free-text synthesis). The wire format lives in a provider (``llm/providers/``); this facade resolves the dials
+from Settings and picks the provider. Prompts + schemas live with the feature module (``llm/flag_explanation.py``,
+``llm/chain_decomposition.py``), never here (CLAUDE.md). Which seam runs on which dials: ``llm/seams.py``.
 """
 
 from __future__ import annotations
 
-import logging
-import os
 from typing import Any
 
 from domain.settings import get_settings
+from llm.providers import DEFAULT_PROVIDER, build_provider, split_model_setting
+from llm.providers.base import LLMConfigError, LLMProvider, LLMUnavailable, ToolSpec
 
-# Scoped to the LLM seams; WARNINGs propagate to uvicorn's root handler so a truncated structured call is VISIBLE
-# in `docker compose logs` (the #9 discipline — a degraded result must be loud, never a silent empty).
-_log = logging.getLogger("alphadeck.llm")
-
-
-class LLMUnavailable(RuntimeError):
-    """Raised when a live LLM call can't be made (live disabled, or no ``ANTHROPIC_API_KEY``). Callers treat
-    it as fail-open — the feature degrades to no-explanation, never an error to the operator."""
+__all__ = ["LLMClient", "LLMConfigError", "LLMUnavailable", "ToolSpec"]
 
 
 class LLMClient:
-    """Cache-less, fail-open wrapper over the Anthropic Messages API (tool-use for structured output)."""
+    """Cache-less, fail-open facade over one provider (Anthropic unless the model setting names another).
+
+    ``model`` may be written ``provider:model``; the prefix is read as a provider only when it is a registered
+    name, so a bare model id containing a colon stays a model id. ``provider=`` names it explicitly; an
+    unregistered name, or one that contradicts the model's prefix, raises ``LLMConfigError``."""
 
     def __init__(
         self,
@@ -43,108 +40,73 @@ class LLMClient:
         timeout_s: float | None = None,
         base_url: str | None = None,
         max_retries: int | None = None,
+        provider: str | None = None,
     ) -> None:
         self.allow_live = allow_live
-        # read the key inside the client, exactly as EdgarClient reads ALPHADECK_USER_AGENT — a LATE read of
-        # ANTHROPIC_API_KEY (Settings declares it for the inventory, but this env read is the off-switch, so a
-        # test that delenv's the key after import still gates offline). `or` is deliberate: ""/unset -> env.
-        self.api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
         # operational dials default from Settings (the env-overridable home), overridable per call. `is None`
         # (NOT `or`): an explicit 0 / 0.0 / "" override must be honored, never silently coalesced to the default.
         _s = get_settings()
-        self.model = model if model is not None else _s.llm_model
+        prefixed, bare_model = split_model_setting(model if model is not None else _s.llm_model)
+        if provider is not None and prefixed is not None and provider != prefixed:
+            raise LLMConfigError(
+                f"LLM provider {provider!r} contradicts the model setting's prefix {prefixed!r}"
+            )
+        # an explicit provider is taken as given (even "": build_provider rejects it loud, never a silent default)
+        self.provider = provider if provider is not None else (prefixed or DEFAULT_PROVIDER)
+        self.model = bare_model
         self.max_tokens = max_tokens if max_tokens is not None else _s.llm_max_tokens
         self.timeout_s = timeout_s if timeout_s is not None else _s.llm_timeout_s
-        self.base_url = base_url if base_url is not None else _s.anthropic_base_url
-        # SDK auto-retry count. None => the SDK default (2). The RESEARCH client passes 0 (an expensive
-        # web-search one-shot must NEVER auto-repeat at the SDK layer — a retry re-runs the whole search loop
-        # and re-spends; see workbench cost-safety). `is None` keeps an explicit 0 honored, never coalesced.
+        # SDK auto-retry count. None => the SDK default. The RESEARCH seam passes 0 (an expensive web-search
+        # one-shot must NEVER auto-repeat at the SDK layer). `is None` keeps an explicit 0 honored.
         self.max_retries = max_retries
+        # Built now, so an unregistered provider fails at construction (a deploy bug, loud), and the provider's
+        # late key read happens when the client is built, as it always has.
+        self._provider: LLMProvider = build_provider(
+            self.provider,
+            api_key=api_key,
+            timeout_s=self.timeout_s,
+            base_url=base_url,
+            max_retries=max_retries,
+        )
 
-    def _live_client(self) -> Any:
-        """The offline gate + the lazily-imported Anthropic client, shared by ``draft_structured`` and
-        ``research``. Raises ``LLMUnavailable`` when no live call is possible (live disabled / no key) — the
-        SDK is imported HERE so the module (and the whole suite) stays import-clean without it."""
+    @property
+    def api_key(self) -> str | None:
+        """The resolved key (the argument, else the provider's late env read); ``None`` gates offline."""
+        return self._provider.api_key
+
+    @property
+    def base_url(self) -> str | None:
+        """The resolved base URL (the argument, else the provider's Settings default); ``None`` is the SDK's."""
+        return self._provider.base_url
+
+    def _require_live(self) -> None:
         if not self.allow_live:
             raise LLMUnavailable("live LLM calls disabled (allow_live=False)")
-        if not self.api_key:
-            raise LLMUnavailable("ANTHROPIC_API_KEY not set")
 
-        import anthropic  # lazy — like httpx in EdgarClient._fetch
-
-        # base_url only when truthy — None/"" means the SDK default (api.anthropic.com); base_url="" is broken.
-        kwargs: dict[str, Any] = {"api_key": self.api_key, "timeout": self.timeout_s}
-        if self.base_url:
-            kwargs["base_url"] = self.base_url
-        if (
-            self.max_retries is not None
-        ):  # else the SDK default; 0 disables retries (the research one-shot)
-            kwargs["max_retries"] = self.max_retries
-        return anthropic.Anthropic(**kwargs)
-
-    def draft_structured(
-        self, *, system: str, user: str, tool: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    def draft_structured(self, *, system: str, user: str, tool: ToolSpec) -> dict[str, Any] | None:
         """Force the model to call ``tool`` once and return its (schema-validated) input dict.
 
         Raises ``LLMUnavailable`` when no live call is possible (offline gate / no key). Returns ``None`` if
         the model returned no tool call."""
-        client = self._live_client()
-        # STREAM (not create): a large structured call is a LONG generation — the decompose organizer runs
-        # ~70-80s / ~4k tokens on a broad thesis, and a non-streaming request that long is dropped server-side
-        # ("Server disconnected without sending a response") REGARDLESS of the client timeout. Streaming keeps the
-        # connection alive incrementally, so the long organize completes instead of failing open to all-Discovered.
-        # `get_final_message()` returns the same accumulated Message (content / stop_reason / usage) `create` did,
-        # so everything below is unchanged. Harmless for the small Haiku seams (flag / purity / tier-rec).
-        with client.messages.stream(
-            model=self.model,
-            max_tokens=self.max_tokens,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-            tools=[tool],
-            tool_choice={"type": "tool", "name": tool["name"]},  # must call our tool
-        ) as stream:
-            resp = stream.get_final_message()
-        # LOUD truncation guard (#9): a forced tool call that hits max_tokens has its JSON cut off — often to an
-        # EMPTY input `{}` — which every caller then reads as "the model produced nothing" with no error. That is
-        # exactly how a rich decompose silently collapsed to an empty chain. Warn (with the dial to raise) so the
-        # failure is visible, never a mystery. Behavior is unchanged — this only logs.
-        if getattr(resp, "stop_reason", None) == "max_tokens":
-            _log.warning(
-                "LLM tool call '%s' hit max_tokens=%d (output truncated — the tool JSON may be empty/partial); "
-                "raise the caller's max_tokens dial if this recurs.",
-                tool["name"],
-                self.max_tokens,
-            )
-        for block in resp.content:
-            if getattr(block, "type", None) == "tool_use" and block.name == tool["name"]:
-                return dict(block.input)
-        return None
+        self._require_live()
+        return self._provider.draft_structured(
+            system=system, user=user, tool=tool, model=self.model, max_tokens=self.max_tokens
+        )
 
-    def research(self, *, system: str, user: str, tool: dict[str, Any]) -> str | None:
-        """Run a web-search RESEARCH pass and return the model's synthesized TEXT (the concatenated text
-        blocks), or ``None`` if it produced none. ``tool`` is a SERVER-side tool (the ``web_search`` spec); the
-        model MAY use it (``tool_choice=auto``) — the opposite of ``draft_structured``'s one FORCED tool. The
-        result is free text used as CONTEXT for the decompose step, never structured output and never a written
-        fact (INVARIANT #3 — the chain stays value-free by the decompose tool's schema, not by this text).
+    def research(self, *, system: str, user: str, max_searches: int) -> str | None:
+        """Run a web-search RESEARCH pass (up to ``max_searches`` searches) and return the model's synthesized
+        TEXT, or ``None`` if it produced none. The result is free text used as CONTEXT for a drafting step,
+        never structured output and never a written fact (INVARIANT #3: the chain stays value-free by the
+        decompose tool's schema, not by this text).
 
-        Raises ``LLMUnavailable`` when no live call is possible (offline gate / no key) — the caller fails open
+        Raises ``LLMUnavailable`` when no live call is possible (offline gate / no key); the caller fails open
         to the recall-only decompose.
         """
-        client = self._live_client()
-        # STREAM (not create): the web-search pass is also a LONG Opus generation (multiple searches + synthesis),
-        # the same server-disconnect risk as the decompose seam above — streaming keeps it alive to completion.
-        with client.messages.stream(
+        self._require_live()
+        return self._provider.research(
+            system=system,
+            user=user,
+            max_searches=max_searches,
             model=self.model,
             max_tokens=self.max_tokens,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-            tools=[tool],
-            tool_choice={
-                "type": "auto"
-            },  # the model MAY search (vs draft_structured's forced tool)
-        ) as stream:
-            resp = stream.get_final_message()
-        parts = [getattr(b, "text", "") for b in resp.content if getattr(b, "type", None) == "text"]
-        text = "\n".join(p for p in parts if p).strip()
-        return text or None
+        )

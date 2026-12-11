@@ -2,7 +2,7 @@
 
 How to write and edit the Markdown in this repo: the rules, the banned patterns, the doc types with their
 budgets and templates, how to rename or delete a doc, and how to run the checker. Read it before you write
-or edit a doc, a skill, an agent file or a `CLAUDE.md`; it binds people and agents alike.
+or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and agents alike.
 [`scripts/check_docs.py`](../scripts/check_docs.py) enforces what it can; the reviewer checks the rest.
 
 ## Rules
@@ -57,8 +57,8 @@ budget and fails over the hard one.
 | Doc type | Soft / hard | Template |
 |---|---|---|
 | `README.md` | 1,300 / 1,600 | What Alpha Deck is; core concepts; architecture; repo map; run and test; the docs table; one line of trust state |
-| Root `CLAUDE.md` | 2,500 / 3,000 | Safety rules; invariants one line each; interaction principles; how to work; conventions lint misses; naming guards; commands; where to look |
-| `backend/CLAUDE.md`, `frontend/CLAUDE.md` | 1,000 / 1,200 | Rules for work under that folder |
+| Root `AGENTS.md` | 2,500 / 3,000 | Safety rules; invariants one line each; interaction principles; how to work; conventions lint misses; naming guards; commands; where to look |
+| `backend/AGENTS.md`, `frontend/AGENTS.md` | 1,000 / 1,200 | Rules for work under that folder |
 | Subsystem reference | 1,500 to 3,000 / 3,500 | below |
 | Catalog (DETECTORS, [DASHBOARDS](DASHBOARDS.md)) | 4,500 / 5,000 | Table-led; each entry 300 words or fewer |
 | Dashboard doc | 400 / 500 | below |
@@ -67,7 +67,7 @@ budget and fails over the hard one.
 | Archive record | 600 / 800 | below |
 | GLOSSARY | 1,200 / 1,500 | One or two lines per term plus the owner link |
 | [ROADMAP](ROADMAP.md) | 1,500 / 2,000 | One line per item plus the owner link |
-| Always loaded: root `CLAUDE.md` plus every description | 3,200 / 3,300 | Every session pays for these words |
+| Always loaded: root `AGENTS.md` plus every description | 3,200 / 3,300 | Every session pays for these words |
 
 **Subsystem reference:**
 

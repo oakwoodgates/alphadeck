@@ -307,10 +307,10 @@ def test_sanitize_no_numbers_strips_financial_figures_and_bare_digits():
 class _FakeResearchLlm:
     def __init__(self, reply: str | Exception | None) -> None:
         self.reply = reply
-        self.tools_seen: list[dict[str, Any]] = []
+        self.searches_seen: list[int] = []
 
-    def research(self, *, system: str, user: str, tool: dict[str, Any]) -> str | None:
-        self.tools_seen.append(tool)
+    def research(self, *, system: str, user: str, max_searches: int) -> str | None:
+        self.searches_seen.append(max_searches)
         if isinstance(self.reply, Exception):
             raise self.reply
         return self.reply
@@ -397,7 +397,7 @@ def test_draft_blueprint_enforces_no_numbers_non_counting_and_web_budget():
     prop = draft_blueprint(research, decompose, "Psychedelic clinical legalization wave")
     assert prop is not None
     assert prop.web_research_status == "ran"
-    assert research.tools_seen[0]["max_uses"] <= 3
+    assert research.searches_seen[0] <= 3
     assert len(prop.links) == 3
     # Terms keep chemical digits ("5-MeO-DMT"), while all prose is stripped of numbers.
     assert prop.links[0].suggested_terms[0].term == "5-MeO-DMT"

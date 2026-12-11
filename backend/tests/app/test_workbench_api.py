@@ -1894,12 +1894,12 @@ class _FakeLLM:
             raise self._raises
         # the same decompose client serves BOTH the organizer (draft_value_chain) and the prose-fill
         # (narrate_placements); switch on the tool so a test can drive each independently.
-        if tool.get("name") == "narrate_placements" and self._narrate_returns is not None:
+        if tool.name == "narrate_placements" and self._narrate_returns is not None:
             return self._narrate_returns
         return self._returns
 
-    def research(self, *, system, user, tool):
-        self.research_calls.append({"system": system, "user": user, "tool": tool})
+    def research(self, *, system, user, max_searches):
+        self.research_calls.append({"system": system, "user": user, "max_searches": max_searches})
         if self._research_raises is not None:
             raise self._research_raises
         return self._research_returns
@@ -2780,7 +2780,7 @@ class _EchoNarrateLLM(_FakeLLM):
     """
 
     def draft_structured(self, *, system, user, tool):
-        if tool.get("name") != "narrate_placements":
+        if tool.name != "narrate_placements":
             return super().draft_structured(system=system, user=user, tool=tool)
         self.calls.append({"system": system, "user": user, "tool": tool})
         placements = []
@@ -2845,7 +2845,7 @@ def test_draft_endpoint_organizer_placed_name_is_narrated_with_its_real_segment(
     _override_draft(edgar=edgar, decompose=decompose)
     body = _draft(client, tid)["result"]
     # the narrate call SAW the real segment label on the name's numbered line
-    narrate_calls = [c for c in decompose.calls if c["tool"].get("name") == "narrate_placements"]
+    narrate_calls = [c for c in decompose.calls if c["tool"].name == "narrate_placements"]
     assert len(narrate_calls) == 1
     assert "1. Oklo Inc. (OKLO) — segment: reactors" in narrate_calls[0]["user"]
     # ...and the merge kept the narrated prose ON the real-segment placement (never rerouted to 'Discovered')

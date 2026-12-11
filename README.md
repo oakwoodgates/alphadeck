@@ -59,7 +59,7 @@ ingest --> Postgres: append-only, bitemporal facts --> call assembler (pure) -->
 | Database | PostgreSQL 16 through psycopg 3; migrations in `backend/db/migrations/` |
 | Replay and backtests | DuckDB over Parquet mirrors (the `replay` extra) |
 | Backend | Python 3.11+, FastAPI, Pydantic, httpx; one API worker |
-| LLM | Anthropic API through `backend/llm` (five modules); never sources a number |
+| LLM | Anthropic API through `backend/llm` (a provider layer and six feature modules); never sources a number |
 | Agent tools | MCP server `backend/agent_tools`: local stdio, and `/mcp` in the API when `ALPHADECK_PUBLIC_ORIGIN` is set; 7 prompts for any user plus the steward's 5 Admin reviews; `read_dashboard` covers 8 dashboards |
 | Frontend | TypeScript, React 18, Vite, Tailwind (base reset only; styles are plain CSS), TanStack Query, `lightweight-charts`; API types generated from `backend/openapi.json` |
 | Ops | Docker Compose: nginx serves the app and proxies the API, a cron sidecar runs the nightly |
@@ -85,7 +85,7 @@ it ([OPERATIONS](docs/OPERATIONS.md)). Longer path: [DATA_FLOW](docs/DATA_FLOW.m
   `radar/`, `settings/`, `auth/`, `oauth/`, `api/`.
 - `docs/`: below, with `docs/dashboards/` (one doc per dashboard). `scripts/`: deploy, forks, venv, docs checker.
   `infra/`: prod's database-only compose file. `.claude/`: skills and the builder agent. Root: `docker-compose*.yml`,
-  `Makefile`, `.env*.example`, [CLAUDE.md](CLAUDE.md) (agent rules).
+  `Makefile`, `.env*.example`, [AGENTS.md](AGENTS.md) (agent rules).
 - Local only, gitignored: `.env*`, `backend/.venv/`, `data/`.
 
 ## Run and test

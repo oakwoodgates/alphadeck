@@ -131,7 +131,7 @@ at least two grade buckets.
 
 | CLI | Who | Enforced by |
 |---|---|---|
-| `python -m replay.run` (flags: `--help`) | anyone with the replay extra, from `backend/` or in the sig stack's backend container. It reads the database in `DATABASE_URL`, exports a record-clock mirror and writes only `--out` | nothing in the app; `db/session.py` defaults to the prod database, so name another. An agent opens no database connection outside pytest (`CLAUDE.md`) |
+| `python -m replay.run` (flags: `--help`) | anyone with the replay extra, from `backend/` or in the sig stack's backend container. It reads the database in `DATABASE_URL`, exports a record-clock mirror and writes only `--out` | nothing in the app; `db/session.py` defaults to the prod database, so name another. An agent opens no database connection outside pytest (`AGENTS.md`) |
 
 `replay.run` is the bare engine: a mirror, `episodes.parquet`, `outcomes.parquet` and `metrics.json`, and
 no identity, nulls or registry row. Numbers to quote come from `backtest.run` and `backtest.sweep`.

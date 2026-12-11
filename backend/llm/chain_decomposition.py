@@ -40,6 +40,7 @@ from typing import Any, Literal
 from domain.settings import get_settings
 from llm.client import LLMUnavailable
 from llm.prompt_loader import load_prompt
+from llm.providers.base import ToolSpec
 
 # Scoped to the LLM seams; WARNINGs propagate to uvicorn's root handler so a narration failure is VISIBLE in
 # `docker compose logs` (the #9 discipline — fail open, but never silently).
@@ -49,14 +50,14 @@ _log = logging.getLogger("alphadeck.llm")
 # + ASSIGNMENT ONLY: no per-name prose field (the prose reroute — per-name sentences made the organize output
 # scale with the universe and truncate; ``narrate_placements`` authors ALL prose, batched) and no
 # value/score/number field anywhere in the schema (INVARIANT #3).
-DECOMPOSE_TOOL: dict[str, Any] = {
-    "name": "draft_value_chain",
-    "description": (
+DECOMPOSE_TOOL = ToolSpec(
+    name="draft_value_chain",
+    description=(
         "Return a value-chain decomposition of an investment narrative: 2-6 segments (links in the chain) and "
         "the publicly-listed US companies in each. Structure and names ONLY — no per-company sentences (a "
         "separate step authors those), and never a number."
     ),
-    "input_schema": {
+    schema={
         "type": "object",
         "properties": {
             "segments": {
@@ -101,7 +102,7 @@ DECOMPOSE_TOOL: dict[str, Any] = {
         },
         "required": ["segments"],
     },
-}
+)
 
 
 def decompose_narrative(
@@ -176,13 +177,13 @@ _NARRATE_MAX_WORKERS = 6
 
 
 # The narration tool — one reasoning sentence per company, NO number (same #3 bound as the decompose prose).
-NARRATE_TOOL: dict[str, Any] = {
-    "name": "narrate_placements",
-    "description": (
+NARRATE_TOOL = ToolSpec(
+    name="narrate_placements",
+    description=(
         "For each given US-listed company, return one short reasoning sentence (<=25 words, NO numbers) on why "
         "it fits the investment narrative and its value-chain segment. Reasoning only — never a number."
     ),
-    "input_schema": {
+    schema={
         "type": "object",
         "properties": {
             "placements": {
@@ -216,7 +217,7 @@ NARRATE_TOOL: dict[str, Any] = {
         },
         "required": ["placements"],
     },
-}
+)
 
 
 def narrate_placements(
@@ -336,16 +337,11 @@ def _narrate_one_batch(
     return res
 
 
-def _web_search_tool() -> dict[str, Any]:
-    """The server-side web_search tool spec for the research pass, built from Settings. The tool VERSION is a
-    CODE-COUPLED capability field (see ``domain/settings.py``) — read here so it is single-source, NOT so it is
-    a free env flip; ``max_uses`` is the per-draft search budget (``llm_research_max_searches``)."""
-    _s = get_settings()
-    return {
-        "type": _s.research_web_search_tool,
-        "name": "web_search",
-        "max_uses": _s.llm_research_max_searches,
-    }
+def _research_max_searches() -> int:
+    """The tail-sweep's web-search budget per draft (``llm_research_max_searches``), passed through as given. The
+    provider builds its own search tool from it (on Anthropic, the server-side web_search tool's ``max_uses``).
+    """
+    return get_settings().llm_research_max_searches
 
 
 TailSweepStatus = Literal["ran", "failed", "skipped"]
@@ -379,7 +375,7 @@ def research_tail_sweep(client: Any, narrative: str, found_names: list[str]) -> 
 
     Framed as a directed sweep, NOT a bare "ignore these" (a bare exclusion makes the model re-list the core and
     stop early). The found list is threaded into the user message. ``client`` only needs a
-    ``research(system, user, tool)`` method. It sources NO number (#3); discovery only PROPOSES (#11 — the
+    ``research(system, user, max_searches)`` method. It sources NO number (#3); discovery only PROPOSES (#11 — the
     resolver + the secondary name/ticker bridges decide membership, never auto-place).
     """
     if not narrative or not narrative.strip():
@@ -391,7 +387,9 @@ def research_tail_sweep(client: Any, narrative: str, found_names: list[str]) -> 
         f"Already-found names (do NOT re-list these — find what's MISSING):\n{found}"
     )
     try:
-        return TailSweep(client.research(system=system, user=user, tool=_web_search_tool()), "ran")
+        return TailSweep(
+            client.research(system=system, user=user, max_searches=_research_max_searches()), "ran"
+        )
     except LLMUnavailable:  # no key / live disabled — the deliberate off switch, not a fault
         return TailSweep(None, "skipped")
     except Exception:  # noqa: BLE001 — timeout / SDK / transport -> fail-open, but ON THE RECORD
