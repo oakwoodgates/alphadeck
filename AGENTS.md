@@ -131,4 +131,4 @@ Ports (app / API / Postgres): prod 8080 / 8000 / 5544 with the cron on; dev 8081
 True of one harness only; the rules above bind every agent.
 
 - **Claude Code** loads `backend/AGENTS.md` and `frontend/AGENTS.md` on demand (through the `CLAUDE.md` stub beside each), lists the skills in `.claude/skills/` automatically, and names the prod MCP server's tools `mcp__alphadeck-prod__*`.
-- **Any harness that does not load skills:** read `.claude/skills/<name>/SKILL.md` directly when a task names a skill.
+- **Any harness that does not load skills:** read `.claude/skills/INDEX.md` to find the runbook for a task, then that skill's `SKILL.md`.

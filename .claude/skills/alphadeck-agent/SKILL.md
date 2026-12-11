@@ -12,8 +12,8 @@ argument-hint: "[morning-brief|board-review|explain-call|ticker-check|compare-ro
 ARGUMENTS: $ARGUMENTS
 
 The first word names the recipe, the rest are its arguments in order; with none, ask which read the operator wants
-(or infer it). A Claude Code session cannot run an MCP prompt itself, so the recipes below are the prompt files
-verbatim, kept equal by `python -m agent_tools.skill_sync --check`. An install with a public address also serves the
+(or infer it). A client that cannot run an MCP prompt itself (Claude Code is one) uses the recipes below, which are
+the prompt files verbatim, kept equal by `python -m agent_tools.skill_sync --check`. An install with a public address also serves the
 same tools over HTTP at `<origin>/mcp`, signed in with the user's own token or an OAuth sign-in
 (every reply is that user's workspace only; docs/AGENT_TOOLS.md §Hosted endpoint); the recipes read the same either way.
 Any client reads the same recipes with the `get_recipe` tool; this skill carries the read ones, and a steward's come
@@ -24,8 +24,8 @@ from the tool only.
 1. **Which server.** `alphadeck-prod` reads the operator's record (API :8000). `alphadeck-dev` reads the dev stack
    (:8001; builds and checks; its record ends at the last prod-to-dev refresh). The `builder` agent is denied prod
    (`.claude/agents/builder.md`): never point a builder at :8000 or :5544.
-2. **Load the tools first.** Only tool names load at session start. One `ToolSearch` call loads all seventeen (dev:
-   `alphadeck-dev` for `alphadeck-prod`):
+2. **Load the tools first.** A harness may list only tool names at session start. Load all seventeen before the
+   first read (dev: `alphadeck-dev` for `alphadeck-prod`). Claude Code only: one `ToolSearch` call, with this line:
 
    ```
    select:mcp__alphadeck-prod__get_clock,mcp__alphadeck-prod__list_theses,mcp__alphadeck-prod__get_thesis,mcp__alphadeck-prod__get_call,mcp__alphadeck-prod__get_data_flags,mcp__alphadeck-prod__get_display_signals,mcp__alphadeck-prod__get_decisions,mcp__alphadeck-prod__lookup_ticker,mcp__alphadeck-prod__list_indicators,mcp__alphadeck-prod__compute_indicator,mcp__alphadeck-prod__list_dashboards,mcp__alphadeck-prod__read_dashboard,mcp__alphadeck-prod__get_triage,mcp__alphadeck-prod__get_discovery,mcp__alphadeck-prod__get_extract,mcp__alphadeck-prod__get_onboarding,mcp__alphadeck-prod__get_recipe
@@ -36,7 +36,7 @@ from the tool only.
    to that line (a plain user's session does not list them), and reads the steward recipes (`splits-review`,
    `admin-triage`, `facts-review`, `share-count-research`, `cash-burn-research`, `insider-review`, `price-feed-review`) with
    `get_recipe(name)`. Read the
-   descriptions first. The recipes name tools without the `mcp__alphadeck-prod__` prefix.
+   descriptions first. The recipes name tools by their bare names (Claude Code adds the `mcp__alphadeck-prod__` prefix).
 3. **The clock.** `get_clock` first. An omitted `asof` is the API's `current_night`; a read at `asof=T` is judged by
    the API on the public clock (the server derives no date). `source: record` is the nightly call of record; `source:
    live` is a recompute.
