@@ -72,10 +72,10 @@ def _usd(text: str) -> float:
     return float(m.group(1)) * {"M": 1e6, "B": 1e9}[m.group(2)]
 
 
-def test_the_bands_mirror_the_table_in_claude_md():
-    """The line ``CLAUDE.md`` states ("nano < $50M · micro $50M–$300M · ...") and the code agree on every bound; if
+def test_the_bands_mirror_the_table_in_agents_md():
+    """The line ``AGENTS.md`` states ("nano < $50M · micro $50M–$300M · ...") and the code agree on every bound; if
     the operator moves a band, this fails until the module follows (they are defined once, here)."""
-    text = (REPO / "CLAUDE.md").read_text(encoding="utf-8")
+    text = (REPO / "AGENTS.md").read_text(encoding="utf-8")
     line = next(ln for ln in text.splitlines() if "**nano**" in ln and "**large**" in ln)
     nano = re.search(r"\*\*nano\*\* < (\$\d+[MB])", line)
     ranges = re.findall(r"\*\*(micro|small|mid)\*\* (\$\d+[MB])–(\$\d+[MB])", line)
