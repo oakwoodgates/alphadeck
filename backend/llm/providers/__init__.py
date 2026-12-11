@@ -1,6 +1,6 @@
 """The model-API providers behind ``LLMClient``, and the registry that names them.
 
-Only ``anthropic`` is registered. A new provider is one module here that satisfies ``LLMProvider`` plus one line
+Registered: ``anthropic`` (the default) and ``openai`` (any OpenAI-compatible Chat Completions endpoint). A new provider is one module here that satisfies ``LLMProvider`` plus one line
 in ``PROVIDERS``; the feature modules and the seam table do not change.
 """
 
@@ -10,10 +10,12 @@ from collections.abc import Callable
 
 from llm.providers.anthropic import AnthropicProvider
 from llm.providers.base import LLMConfigError, LLMProvider, LLMUnavailable, ToolSpec
+from llm.providers.openai_compat import OpenAICompatProvider
 
 # name -> factory. A factory takes the connection dials as keywords: api_key, timeout_s, base_url, max_retries.
 PROVIDERS: dict[str, Callable[..., LLMProvider]] = {
     "anthropic": AnthropicProvider,
+    "openai": OpenAICompatProvider,
 }
 
 DEFAULT_PROVIDER = "anthropic"
@@ -48,6 +50,7 @@ __all__ = [
     "LLMConfigError",
     "LLMProvider",
     "LLMUnavailable",
+    "OpenAICompatProvider",
     "ToolSpec",
     "build_provider",
     "split_model_setting",

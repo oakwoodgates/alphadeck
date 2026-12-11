@@ -19,8 +19,8 @@ def _fresh_settings():
     get_settings.cache_clear()
 
 
-def test_only_anthropic_is_registered():
-    assert set(PROVIDERS) == {"anthropic"}
+def test_the_registered_providers():
+    assert set(PROVIDERS) == {"anthropic", "openai"}
 
 
 @pytest.mark.parametrize(
@@ -30,8 +30,9 @@ def test_only_anthropic_is_registered():
         ("anthropic:claude-sonnet-4-6", ("anthropic", "claude-sonnet-4-6")),
         # only the FIRST colon splits, and only after a registered name
         ("anthropic:vendor:model", ("anthropic", "vendor:model")),
+        ("openai:gpt-x", ("openai", "gpt-x")),
         # a prefix nothing registered is part of the model id (model ids can contain colons)
-        ("openai:gpt-x", (None, "openai:gpt-x")),
+        ("vendor:gpt-x", (None, "vendor:gpt-x")),
         ("ft:base:org:suffix", (None, "ft:base:org:suffix")),
         ("", (None, "")),
     ],
@@ -72,6 +73,16 @@ def test_a_prefixed_env_model_reaches_the_seam_client(monkeypatch):
     get_settings.cache_clear()
     c = client_for("decompose")
     assert (c.provider, c.model) == ("anthropic", "claude-test-decompose")
+
+
+def test_an_openai_prefixed_env_model_reaches_the_seam_client(monkeypatch):
+    monkeypatch.setenv("ALPHADECK_LLM_KEYWORD_MODEL", "openai:some-model")
+    get_settings.cache_clear()
+    c = client_for("keyword")
+    assert (c.provider, c.model) == ("openai", "some-model")
+    # the seam's other dials are unchanged by the provider switch
+    s = get_settings()
+    assert (c.max_tokens, c.timeout_s) == (s.llm_keyword_max_tokens, s.llm_keyword_timeout_s)
 
 
 def test_an_unknown_seam_is_a_configuration_error():

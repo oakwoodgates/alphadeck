@@ -524,6 +524,17 @@ class Settings(BaseSettings):
     # to the SDK by LLMClient ONLY when truthy (base_url="" is a broken URL). Buys a future proxy / self-host
     # + a test seam at zero cost today (nothing sets it). Read at the field name ALPHADECK_ANTHROPIC_BASE_URL.
     anthropic_base_url: str | None = None
+    # The OpenAI-compatible provider (llm/providers/openai_compat.py, registered as ``openai``): the endpoint
+    # family's base URL, without the ``/chat/completions`` path the provider appends. Any server that speaks the
+    # OpenAI Chat Completions format can stand here. Read at ALPHADECK_OPENAI_BASE_URL.
+    openai_base_url: str = "https://api.openai.com/v1"
+    # Which request field carries the output ceiling on that endpoint. OpenAI's reference deprecates
+    # ``max_tokens`` in favor of ``max_completion_tokens`` (and ``max_tokens`` does not work with its reasoning
+    # models), while some OpenAI-compatible servers still read only ``max_tokens``. Read at
+    # ALPHADECK_OPENAI_MAX_TOKENS_FIELD.
+    openai_max_tokens_field: Literal["max_completion_tokens", "max_tokens"] = (
+        "max_completion_tokens"
+    )
 
     # The two LLM SYSTEM_PROMPTs live in files (backend/llm/prompts/*.md, Slice 3) so a prompt tweak is a
     # one-file PR. The loader caches after first read; set ALPHADECK_PROMPT_RELOAD=true in dev to re-read per
@@ -779,6 +790,12 @@ class Settings(BaseSettings):
     )
     anthropic_api_key: str | None = Field(
         default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY")
+    )
+    # The OpenAI-compatible LLM provider's key, declared for the inventory and read late at the edge, exactly like
+    # ANTHROPIC_API_KEY (llm/providers/openai_compat.py). The corpus embedder (corpus/embedder.py) reads the SAME
+    # unprefixed variable for its auto-detect.
+    openai_api_key: str | None = Field(
+        default=None, validation_alias=AliasChoices("OPENAI_API_KEY")
     )
     # Build Studio SEC business-description corpus embedder (corpus/embedder.py):
     # `embedding_provider` ("", "voyage", "openai", "none") — default "" auto-detects voyage -> openai -> none

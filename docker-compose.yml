@@ -65,6 +65,12 @@ services:
       # skipped. DATABASE_URL stays the in-network address on purpose (a `.env` DATABASE_URL is for the
       # local dev loop only; the container must always reach postgres:5432).
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # The OpenAI-compatible LLM provider (a seam whose model setting is written openai:<model>). Fail-open like
+      # the Anthropic key. The corpus embedder below also reads OPENAI_API_KEY: with it set and no VOYAGE_API_KEY,
+      # the embedder's auto-detect picks OpenAI. The two fallbacks equal the Settings defaults (pinned by test).
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ALPHADECK_OPENAI_BASE_URL: ${ALPHADECK_OPENAI_BASE_URL:-https://api.openai.com/v1}
+      ALPHADECK_OPENAI_MAX_TOKENS_FIELD: ${ALPHADECK_OPENAI_MAX_TOKENS_FIELD:-max_completion_tokens}
       # Build Studio SEC business-description corpus embedder (corpus/embedder.py): blank provider auto-detects
       # voyage -> openai -> none (FTS-only fail-open); both match Settings defaults identically.
       ALPHADECK_EMBEDDING_PROVIDER: ${ALPHADECK_EMBEDDING_PROVIDER:-}
