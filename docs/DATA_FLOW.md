@@ -71,10 +71,12 @@ you add a seam or a model provider.
 | Piece | Module |
 |---|---|
 | The contract: `LLMProvider`, `ToolSpec`, `LLMUnavailable`, `LLMConfigError` | `backend/llm/providers/base.py` |
-| The registry (`PROVIDERS`; only `anthropic`) and the `provider:model` split | `backend/llm/providers/__init__.py` |
+| The registry (`PROVIDERS`: `anthropic`, `openai`) and the `provider:model` split | `backend/llm/providers/__init__.py` |
 | The Anthropic wire format | `backend/llm/providers/anthropic.py` |
+| The OpenAI-compatible wire format (Chat Completions) | `backend/llm/providers/openai_compat.py` |
 | The seam table (`SEAMS`, `client_for`) | `backend/llm/seams.py` |
-| The request pin | `backend/tests/llm/test_provider_payloads.py`, `backend/tests/fixtures/llm/provider_payloads.json` |
+| The request pins | `backend/tests/llm/test_provider_payloads.py`, `test_openai_provider.py`, their goldens in `backend/tests/fixtures/llm/` |
+| The live check of one seam on one model | `backend/llm/qualify.py` (`python -m llm.qualify`) |
 
 - **Two calls.** `draft_structured` forces one tool call and returns its arguments; `research` lets the model run
   up to `max_searches` web searches and returns text, used only as drafting context. A tool is a `ToolSpec`
@@ -85,6 +87,13 @@ you add a seam or a model provider.
   SDK nor key, streams every request (a long generation sent without streaming is dropped server-side), and logs
   a warning on `alphadeck.llm` when a forced tool call stops at `max_tokens`, because a truncated call returns an
   empty draft with no error. Its web-search tool version is coupled to code (see `research_web_search_tool`).
+- **The OpenAI-compatible provider** (`openai`) posts to `{ALPHADECK_OPENAI_BASE_URL}/chat/completions` with
+  httpx, forcing one function call (strict mode off: our schemas are not written for it). It reads
+  `ALPHADECK_LLM_OPENAI_API_KEY` late, like the Anthropic key, logs the same truncation warning when the answer stops at the
+  ceiling, and sends the ceiling as `ALPHADECK_OPENAI_MAX_TOKENS_FIELD` (`max_completion_tokens` by default;
+  `max_tokens` for a server that reads only that). It does not stream and never retries, so a paid call is never
+  re-sent. It has no web search: `research` raises `LLMUnavailable`, so the research seam stays on Anthropic. The
+  key has its own variable because the corpus embedder auto-detects on `OPENAI_API_KEY`.
 - **The seam table** names each seam, the Settings fields it reads and its fixed SDK retry count (the research
   seam never retries: a retry re-runs and re-pays the whole search). The `app.deps` factories are one-line
   calls to `client_for`, and tests override those factories with fakes.
@@ -92,8 +101,12 @@ you add a seam or a model provider.
   it is registered; anything else is a bare model id (ids can contain colons) and runs on Anthropic. An explicit
   `provider=` that is not registered raises `LLMConfigError`, never `LLMUnavailable`, so a deploy bug fails loud
   instead of failing open.
-- **The request pin** records every request the seams send to a fake SDK and compares it with the golden file. A
-  change to that file is a change to what the app sends to the model API.
+- **The request pins** record every request the seams send to a fake SDK or transport and compare it with a
+  golden file. A change to one is a change to what the app sends to the model API.
+- **Before a seam's model dial moves**, run `python -m llm.qualify` on the candidate with a real input for that
+  seam: it sends the seam's real prompt and tool and checks each answer against the tool's schema. A switch on
+  the `keyword`, `decompose` or `research` seam is also a recall change (invariant 9): run the `recall-rescore`
+  procedure before that dial moves.
 
 ## Where files live
 

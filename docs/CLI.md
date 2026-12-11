@@ -131,6 +131,7 @@ differ as the skill says.
 | `agent_tools` | the read-only MCP server over stdio (the package's `__main__`) | the agent's MCP client | no | [AGENT_TOOLS](AGENT_TOOLS.md) |
 | `agent_tools.server` | the same server, started by module | the agent's MCP client | no | [AGENT_TOOLS](AGENT_TOOLS.md) |
 | `agent_tools.skill_sync` | checks or rewrites the `alphadeck-agent` skill's recipe blocks | developer | the skill file, on write | [AGENT_TOOLS](AGENT_TOOLS.md) |
+| `llm.qualify` | live-checks one model on one LLM seam with the seam's real prompt and tool, before its model dial moves; every run is a paid API call | operator or developer, with the provider's key | no (no database connection) | [DATA_FLOW](DATA_FLOW.md#the-model-api) |
 | `db.drop_test_dbs` | drops stale per-worktree `alphadeck_test*` databases; never `alphadeck` | developer, opt-in | drops test databases | [test-verify](../.claude/skills/test-verify/SKILL.md) |
 | `pipeline.v2_cutover` | the V2 cutover: `plan` and `verify` read only; `move-platform-facts` and `run` write on apply | operator | DB on apply | [OPERATIONS](OPERATIONS.md#migrations-and-restore) |
 
