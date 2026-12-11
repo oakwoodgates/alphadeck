@@ -231,8 +231,8 @@ The SDK (`mcp`) is a base dependency (the API image mounts the hosted server); t
   with `python -m pipeline.users token create --email <you> --name mcp` (or Settings > Agents): a read-only token
   holding the user's role scopes, which is all the tools need. Prod and dev keep separate users, and the two servers
   share the one variable, so set it to the token of the stack you read.
-- **The stdio command.** Any client runs `alphadeck-mcp --backend-base http://127.0.0.1:<port>` over stdio, with `ALPHADECK_MCP_TOKEN` in its environment. The base must be a
-  loopback origin with an explicit port; `--timeout` and `--trace` are in `--help`.
+- **The stdio command.** Any client runs `alphadeck-mcp --backend-base http://127.0.0.1:<port>` over stdio, with
+  `ALPHADECK_MCP_TOKEN` in its environment. The base must be a loopback origin with an explicit port; `--timeout` and `--trace` are in `--help`.
 
 ### Claude Code
 
@@ -264,14 +264,14 @@ expands `$VAR` in `env`:
   "mcpServers": {
     "alphadeck": {
       "command": "<path to alphadeck-mcp>",
-      "args": ["--backend-base", "http://127.0.0.1:8000"],
+      "args": ["--backend-base", "http://127.0.0.1:<port>"],
       "env": { "ALPHADECK_MCP_TOKEN": "$ALPHADECK_MCP_TOKEN" }
     }
   }
 }
 ```
 
-A client whose config format was not read is not listed. Cursor is one: its page did not load.
+A client whose config format was not read is not listed (Cursor, for one).
 
 ## Hosted endpoint
 
