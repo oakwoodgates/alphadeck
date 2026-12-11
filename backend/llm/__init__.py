@@ -5,9 +5,10 @@ schemas live here; responses are grounded in evidence the operator can see. The 
 sources**: it explains located evidence in plain English; it never invents a trigger, fires a call, or is
 the authority for a number (INVARIANT #3).
 
-The first (and, for this slice, only) seam is the FLAG-explanation drafter — ``flag_explanation``.
+The provider layer (``llm/providers/``) holds each model API's wire format behind one contract; the seam table
+(``llm/seams.py``) names each seam and the Settings dials it runs on.
 """
 
-from llm.client import LLMClient, LLMUnavailable
+from llm.client import LLMClient, LLMConfigError, LLMUnavailable, ToolSpec
 
-__all__ = ["LLMClient", "LLMUnavailable"]
+__all__ = ["LLMClient", "LLMConfigError", "LLMUnavailable", "ToolSpec"]

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from domain.settings import get_settings
 from llm.chain_decomposition import (
     DECOMPOSE_TOOL,
     NARRATE_TOOL,
@@ -47,8 +48,8 @@ class _FakeClient:
             raise self._raises
         return self._returns
 
-    def research(self, *, system, user, tool):
-        self.research_calls.append({"system": system, "user": user, "tool": tool})
+    def research(self, *, system, user, max_searches):
+        self.research_calls.append({"system": system, "user": user, "max_searches": max_searches})
         if self._research_raises is not None:
             raise self._research_raises
         return self._research_returns
@@ -81,7 +82,7 @@ def test_decompose_tool_schema_carries_no_prose_field():
     sentences, and a large universe can't blow the token ceiling into an all-'Discovered' draft. Pinned so a
     helpful future edit can't quietly re-add the per-name sentence (that's what truncated 387 names to 0
     segments live)."""
-    placement = DECOMPOSE_TOOL["input_schema"]["properties"]["segments"]["items"]["properties"][
+    placement = DECOMPOSE_TOOL.schema["properties"]["segments"]["items"]["properties"][
         "placements"
     ]["items"]
     assert placement["required"] == ["name"]
@@ -156,9 +157,7 @@ def test_research_offline_gate_raises_when_live_disabled():
     (which ``research_tail_sweep`` catches -> None). allow_live=False is hermetic — independent of any ambient
     key."""
     with pytest.raises(LLMUnavailable):
-        LLMClient(allow_live=False).research(
-            system="s", user="u", tool={"name": "web_search", "type": "web_search_20250305"}
-        )
+        LLMClient(allow_live=False).research(system="s", user="u", max_searches=3)
 
 
 def test_real_client_research_offline_gate_fails_open(monkeypatch):
@@ -183,7 +182,9 @@ def test_tail_sweep_returns_synthesis_and_threads_the_found_list():
     assert "psychedelic therapy" in user  # the narrative
     assert "Compass Pathways" in user and "GH Research" in user  # the found list is threaded in
     assert "do NOT re-list" in user  # framed as a directed sweep, not a bare exclusion
-    assert fake.research_calls[0]["tool"]["name"] == "web_search"  # the server-side web_search tool
+    assert (  # the per-draft search budget
+        fake.research_calls[0]["max_searches"] == get_settings().llm_research_max_searches
+    )
 
 
 def test_tail_sweep_empty_found_list_still_runs():

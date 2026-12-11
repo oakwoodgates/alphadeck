@@ -33,6 +33,7 @@ from domain.enums import TermTier
 from domain.settings import get_settings
 from llm.client import LLMUnavailable
 from llm.prompt_loader import load_prompt
+from llm.providers.base import ToolSpec
 
 _log = logging.getLogger("alphadeck.llm")
 
@@ -169,14 +170,14 @@ _TERM_ITEM_SCHEMA: dict[str, Any] = {
     "required": ["term", "recommended_tier", "reason"],
 }
 
-BLUEPRINT_TOOL: dict[str, Any] = {
-    "name": "propose_thesis_blueprint",
-    "description": (
+BLUEPRINT_TOOL = ToolSpec(
+    name="propose_thesis_blueprint",
+    description=(
         "Return a structured value-chain blueprint for an investment narrative: 3-6 links with link-scoped "
         "SEC filing terms, 2-5 card-wide umbrella terms, suggested thematic ETFs, non-counting draft catalysts, "
         "and qualitative kill criteria. Never include numbers in prose fields."
     ),
-    "input_schema": {
+    schema={
         "type": "object",
         "properties": {
             "links": {
@@ -270,7 +271,7 @@ BLUEPRINT_TOOL: dict[str, Any] = {
             "draft_kill_criteria",
         ],
     },
-}
+)
 
 _BLUEPRINT_RESEARCH_SYSTEM = (
     "You are an equity value-chain researcher preparing concise qualitative research notes for an investment "
@@ -281,13 +282,11 @@ _BLUEPRINT_RESEARCH_SYSTEM = (
 )
 
 
-def _blueprint_web_search_tool() -> dict[str, Any]:
+def _blueprint_max_searches() -> int:
+    """The blueprint's web-search budget: the research dial, at least 1 and at most
+    ``_BLUEPRINT_MAX_WEB_SEARCHES`` (the tail-sweep passes the dial through unclamped)."""
     s = get_settings()
-    return {
-        "type": s.research_web_search_tool,
-        "name": "web_search",
-        "max_uses": min(_BLUEPRINT_MAX_WEB_SEARCHES, max(1, s.llm_research_max_searches)),
-    }
+    return min(_BLUEPRINT_MAX_WEB_SEARCHES, max(1, s.llm_research_max_searches))
 
 
 def _parse_tier(raw: Any) -> TermTier:
@@ -391,7 +390,7 @@ def draft_blueprint(
             web_notes = research_llm.research(
                 system=_BLUEPRINT_RESEARCH_SYSTEM,
                 user=research_user,
-                tool=_blueprint_web_search_tool(),
+                max_searches=_blueprint_max_searches(),
             )
             web_status = "ran"
         except LLMUnavailable:
@@ -525,14 +524,14 @@ class GroundingOutput(DomainModel):
     est_purity_reason: str | None = None
 
 
-FILING_GROUND_TOOL: dict[str, Any] = {
-    "name": "ground_candidates",
-    "description": (
+FILING_GROUND_TOOL = ToolSpec(
+    name="ground_candidates",
+    description=(
         "Return filing-grounded thesis-fit summaries, best-fit value-chain link proposals, off-thesis "
         "recommendations, and (strictly when supported by explicit segment and total revenue figures in "
         "the provided segment excerpt) unverified purity estimates for each numbered candidate."
     ),
-    "input_schema": {
+    schema={
         "type": "object",
         "properties": {
             "candidates": {
@@ -591,7 +590,7 @@ FILING_GROUND_TOOL: dict[str, Any] = {
         },
         "required": ["candidates"],
     },
-}
+)
 
 
 def _format_grounding_item(ref: int, item: GroundingInput) -> str:
