@@ -59,9 +59,41 @@ theses router, `app/main.py`; `tests/app/test_auth_gate.py`).
 | Thesis, basket, term set, evidence | The Workbench promote and edits, the seed | Operational; the promote writes the basket and rejects any placed id that is not an exact master member (invariant 11) |
 | `calls` | The nightly pass (`record_if_changed`), `pipeline.backfill` (rows marked `reconstructed`), `pipeline.run` (unconditional) | Immutable; never written by a GET |
 
-The model's five uses (`backend/llm/`: flag explanation, chain decomposition, keyword generation, purity
-estimate, tier recommendation) draft prose, structure or a recommendation for a person to accept. None writes a
-fact or a call, and none feeds a detector (invariant 3).
+The model's uses (`backend/llm/`; the seams are listed under "The model API" below) draft prose, structure or
+a recommendation for a person to accept. None writes a fact or a call, and none feeds a detector (invariant 3).
+
+## The model API
+
+Every model call goes through `LLMClient` (`backend/llm/client.py`), the facade the routes and tests use. It
+resolves a seam's dials and the offline gate (`allow_live`), then hands the call to a provider. Read this before
+you add a seam or a model provider.
+
+| Piece | Module |
+|---|---|
+| The contract: `LLMProvider`, `ToolSpec`, `LLMUnavailable`, `LLMConfigError` | `backend/llm/providers/base.py` |
+| The registry (`PROVIDERS`; only `anthropic`) and the `provider:model` split | `backend/llm/providers/__init__.py` |
+| The Anthropic wire format | `backend/llm/providers/anthropic.py` |
+| The seam table (`SEAMS`, `client_for`) | `backend/llm/seams.py` |
+| The request pin | `backend/tests/llm/test_provider_payloads.py`, `backend/tests/fixtures/llm/provider_payloads.json` |
+
+- **Two calls.** `draft_structured` forces one tool call and returns its arguments; `research` lets the model run
+  up to `max_searches` web searches and returns text, used only as drafting context. A tool is a `ToolSpec`
+  (name, description, plain JSON Schema) and each provider translates it, and the search budget, into its own
+  wire format, so a feature module never holds a vendor's tool shape.
+- **The Anthropic provider** reads `ANTHROPIC_API_KEY` when the client is built, never from cached Settings: a
+  missing key is the off switch and every seam fails open. It imports the SDK lazily so the suite needs neither
+  SDK nor key, streams every request (a long generation sent without streaming is dropped server-side), and logs
+  a warning on `alphadeck.llm` when a forced tool call stops at `max_tokens`, because a truncated call returns an
+  empty draft with no error. Its web-search tool version is coupled to code (see `research_web_search_tool`).
+- **The seam table** names each seam, the Settings fields it reads and its fixed SDK retry count (the research
+  seam never retries: a retry re-runs and re-pays the whole search). The `app.deps` factories are one-line
+  calls to `client_for`, and tests override those factories with fakes.
+- **Model settings** may be written `provider:model`. The text before the first colon names a provider only when
+  it is registered; anything else is a bare model id (ids can contain colons) and runs on Anthropic. An explicit
+  `provider=` that is not registered raises `LLMConfigError`, never `LLMUnavailable`, so a deploy bug fails loud
+  instead of failing open.
+- **The request pin** records every request the seams send to a fake SDK and compares it with the golden file. A
+  change to that file is a change to what the app sends to the model API.
 
 ## Where files live
 

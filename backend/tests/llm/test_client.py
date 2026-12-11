@@ -6,9 +6,9 @@ from __future__ import annotations
 
 import logging
 
-from llm.client import LLMClient
+from llm.client import LLMClient, ToolSpec
 
-_TOOL = {"name": "draft_value_chain"}
+_TOOL = ToolSpec(name="draft_value_chain", description="", schema={})
 
 
 class _Block:
@@ -56,7 +56,7 @@ class _FakeAnthropic:
 
 def _client_returning(resp: _Resp) -> LLMClient:
     c = LLMClient(allow_live=True, api_key="x")
-    c._live_client = lambda: _FakeAnthropic(resp)  # bypass the real SDK (no key/network)
+    c._provider._live_client = lambda: _FakeAnthropic(resp)  # bypass the real SDK (no key/network)
     return c
 
 

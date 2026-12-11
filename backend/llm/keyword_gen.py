@@ -16,18 +16,19 @@ from __future__ import annotations
 from typing import Any
 
 from llm.prompt_loader import load_prompt
+from llm.providers.base import ToolSpec
 
 # Structured-output contract — the model MUST call this tool; we read back its validated input. Keyword TERMS
 # only: no company, ticker, or number anywhere in the schema (INVARIANT #3).
-KEYWORD_TOOL: dict[str, Any] = {
-    "name": "thesis_keywords",
-    "description": (
+KEYWORD_TOOL = ToolSpec(
+    name="thesis_keywords",
+    description=(
         "Return the EDGAR full-text search keywords for an investment thesis, split into SIGNAL (specific / "
         "discriminating — a single hit places a company) and BROAD (collision-prone — counts only toward the "
         ">=2-keyword rule, a single BROAD-only match is surfaced to verify). Keyword TERMS only — never a "
         "company name, ticker, or number."
     ),
-    "input_schema": {
+    schema={
         "type": "object",
         "properties": {
             "signal": {
@@ -49,7 +50,7 @@ KEYWORD_TOOL: dict[str, Any] = {
         },
         "required": ["signal"],
     },
-}
+)
 
 
 def _clean(terms: Any) -> list[str]:
