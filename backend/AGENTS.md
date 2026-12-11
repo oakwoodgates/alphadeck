@@ -34,7 +34,7 @@ Run from `backend/` with this checkout's venv (`bash scripts/ensure-venv.sh` fro
 | `dashboards/` | One compute module per dashboard, served from `app/routers/dashboards/` |
 | `workbench/` | Discovery, the term set, the chain draft and member scoring |
 | `radar/`, `notify/` | Fund and SPAC radars, outside the call path; Slack delivery, push policy, the escaper |
-| `llm/`, `agent_tools/` | The model seam: `client.py` (`LLMClient`, behind `allow_live` like `EdgarClient`) and five modules; the read-only MCP server |
+| `llm/`, `agent_tools/` | The model seam: `client.py` (`LLMClient`, behind `allow_live` like `EdgarClient`), `providers/` (the vendor wire format), `seams.py` (which seam reads which dials) and six feature modules; the read-only MCP server |
 
 ## Backend conventions
 
