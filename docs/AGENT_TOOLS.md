@@ -206,6 +206,8 @@ ambiguous thesis adds `candidates`), never exception text, paths or payloads. Th
 
 ## Install and register
 
+### Any MCP client
+
 The SDK (`mcp`) is a base dependency (the API image mounts the hosted server); the empty `mcp` extra stays so
 `-e ".[dev,replay,mcp]"` keeps working.
 
@@ -217,10 +219,6 @@ The SDK (`mcp`) is a base dependency (the API image mounts the hosted server); t
   only the origin's own host in `Host`, so a client on one machine uses the origin's host exactly (`localhost`, not
   `127.0.0.1`, when the origin is `http://localhost:<port>`). Any other `Host` answers 421 with a JSON body that
   names the origin and the connector URL (`error: invalid_host`), and the API logs the refused host.
-- **Claude Code.** `claude mcp add --transport http <name> <url> --header "Authorization: Bearer <token>"` adds the
-  URL. `.claude/agents/builder.md` denies builder agents the name `alphadeck-prod`, so a hosted entry for prod takes
-  that name; an entry with another name is not covered by the deny. Other MCP clients take the same URL and header,
-  or the OAuth sign-in.
 - **The stdio server is a developer tool.** It reads a stack on this machine over the loopback API and needs no
   database URL and no model key, only the API. `.mcp.json` declares `alphadeck-prod` (API on 8000) and
   `alphadeck-dev` (8001). Both launch `${ALPHADECK_MCP_COMMAND}`: set it once, as a user environment variable, to
@@ -233,8 +231,47 @@ The SDK (`mcp`) is a base dependency (the API image mounts the hosted server); t
   with `python -m pipeline.users token create --email <you> --name mcp` (or Settings > Agents): a read-only token
   holding the user's role scopes, which is all the tools need. Prod and dev keep separate users, and the two servers
   share the one variable, so set it to the token of the stack you read.
-- **Another stdio client.** Run `alphadeck-mcp --backend-base http://127.0.0.1:<port>` over stdio. The base must be a
+- **The stdio command.** Any client runs `alphadeck-mcp --backend-base http://127.0.0.1:<port>` over stdio, with `ALPHADECK_MCP_TOKEN` in its environment. The base must be a
   loopback origin with an explicit port; `--timeout` and `--trace` are in `--help`.
+
+### Claude Code
+
+`claude mcp add --transport http <name> <url> --header "Authorization: Bearer <token>"` adds the hosted URL.
+`.claude/agents/builder.md` denies builder agents the name `alphadeck-prod`, so a hosted entry for prod takes that
+name; an entry with another name is not covered by the deny.
+
+### OpenAI Codex CLI and Gemini CLI
+
+Not tested here: the shapes below come from each client's own documentation (read 2026-12-11), and the server's
+tool schemas are linted against the OpenAI and Gemini declaration rules (`tests/agent_tools/test_schema_portability.py`),
+which is not a run against either client.
+
+Codex, `~/.codex/config.toml` ([MCP docs](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)); the token stays in
+the environment variable it names:
+
+```toml
+[mcp_servers.alphadeck]
+url = "https://<origin>/mcp"
+bearer_token_env_var = "ALPHADECK_MCP_TOKEN"
+```
+
+Gemini CLI, `~/.gemini/settings.json` or `.gemini/settings.json`
+([MCP docs](https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md)); a stdio entry
+expands `$VAR` in `env`:
+
+```json
+{
+  "mcpServers": {
+    "alphadeck": {
+      "command": "<path to alphadeck-mcp>",
+      "args": ["--backend-base", "http://127.0.0.1:8000"],
+      "env": { "ALPHADECK_MCP_TOKEN": "$ALPHADECK_MCP_TOKEN" }
+    }
+  }
+}
+```
+
+A client whose config format was not read is not listed. Cursor is one: its page did not load.
 
 ## Hosted endpoint
 
