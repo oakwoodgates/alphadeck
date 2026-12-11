@@ -594,3 +594,21 @@ def test_clean_tree_passes_with_no_findings(cd, tmp_path, capsys):
     assert cd.run_checks(tmp_path) == []
     assert _main(cd, tmp_path) == 0
     assert "check_docs: 0 findings" in capsys.readouterr().out
+
+
+def test_claude_stub_holds_only_the_import(cd, tmp_path):
+    stub = "<!-- The rules live in AGENTS.md. -->\n@AGENTS.md\n"
+    files = {"AGENTS.md": "# R\n", "CLAUDE.md": stub}
+    files |= {"backend/AGENTS.md": "# B\n", "backend/CLAUDE.md": "@AGENTS.md\n"}
+    ok = _tree(tmp_path / "ok", files)
+    assert [f for f in cd.run_checks(ok) if f.key.startswith("stub")] == []
+
+    files = {"AGENTS.md": "# R\n", "CLAUDE.md": "@AGENTS.md\n\nAn extra rule.\n"}
+    files |= {"backend/AGENTS.md": "# B\n", "frontend/CLAUDE.md": "# F\n"}
+    bad = _tree(tmp_path / "bad", files)
+    got = {(f.file, f.key, f.severity) for f in cd.run_checks(bad) if f.key.startswith("stub")}
+    assert got == {
+        ("CLAUDE.md", "stub content", "fail"),
+        ("backend/AGENTS.md", "stub missing: backend/CLAUDE.md", "fail"),
+        ("frontend/CLAUDE.md", "stub without source", "fail"),
+    }

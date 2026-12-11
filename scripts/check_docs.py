@@ -24,7 +24,8 @@ Checks and severities:
   rules but not from the hygiene rules (scratch paths, line numbers, machine-local paths).
 - ``budgets`` (warn over the soft budget, fail over the hard one): words per doc type, the skill
   description, and the always-loaded total (root ``AGENTS.md`` plus every skill and agent description).
-- ``parity`` (fail): every ``frontend/src/dashboards/<slug>/entry.ts`` has its doc
+- ``parity`` (fail): every ``AGENTS.md`` has a ``CLAUDE.md`` stub beside it holding only the import;
+  every ``frontend/src/dashboards/<slug>/entry.ts`` has its doc
   (``docs/dashboards/<slug>.md``, or ``docs/BOARD.md`` for ``board``), every dashboard doc has an
   ``entry.ts``, and every dashboard doc carries the six template headings.
 - ``frontmatter`` (fail): a skill's ``name`` is its folder, an agent's is its file name, and a
@@ -1066,6 +1067,31 @@ def check_parity(repo: Repo) -> list[Finding]:
 # --- the run -------------------------------------------------------------------------------------------
 
 
+def check_stubs(repo: Repo) -> list[Finding]:
+    """Each ``AGENTS.md`` has a ``CLAUDE.md`` beside it holding only the import line (HTML comments and blank
+    lines aside), and no ``CLAUDE.md`` stands alone: a rule written into a stub reaches one harness only.
+    """
+    findings: list[Finding] = []
+    for rel in sorted(repo.file_set):
+        folder, _, name = rel.rpartition("/")
+        prefix = f"{folder}/" if folder else ""
+        if name == "AGENTS.md":
+            stub = f"{prefix}CLAUDE.md"
+            text = repo.text(stub) if stub in repo.file_set else None
+            if text is None:
+                message = f"{rel} has no {stub} stub; Claude Code would not load it"
+                findings.append(Finding(rel, 1, "parity", "fail", f"stub missing: {stub}", message))
+                continue
+            body = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL).split()
+            if body != ["@AGENTS.md"]:
+                message = "a CLAUDE.md stub holds only `@AGENTS.md`; put the rules in AGENTS.md"
+                findings.append(Finding(stub, 1, "parity", "fail", "stub content", message))
+        elif name == "CLAUDE.md" and f"{prefix}AGENTS.md" not in repo.file_set:
+            message = f"{rel} has no AGENTS.md beside it; the rules belong in AGENTS.md"
+            findings.append(Finding(rel, 1, "parity", "fail", "stub without source", message))
+    return findings
+
+
 def run_checks(root: Path, skip: frozenset[str] = frozenset()) -> list[Finding]:
     """Every finding under ``root``; ``skip`` names extra files to leave out (an opt-in baseline file)."""
     repo = Repo(Path(root), walk_files(Path(root)))
@@ -1093,6 +1119,7 @@ def run_checks(root: Path, skip: frozenset[str] = frozenset()) -> list[Finding]:
             if description:
                 descriptions.append(description)
     findings.extend(check_parity(repo))
+    findings.extend(check_stubs(repo))
     claude = repo.text("AGENTS.md") if "AGENTS.md" in repo.file_set else ""
     total = count_words(claude or "") + sum(count_words(d) for d in descriptions)
     always = _budget_finding("AGENTS.md", "always-loaded", total, ALWAYS_LOADED_BUDGET)
