@@ -66,9 +66,9 @@ services:
       # local dev loop only; the container must always reach postgres:5432).
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # The OpenAI-compatible LLM provider (a seam whose model setting is written openai:<model>). Fail-open like
-      # the Anthropic key. The corpus embedder below also reads OPENAI_API_KEY: with it set and no VOYAGE_API_KEY,
-      # the embedder's auto-detect picks OpenAI. The two fallbacks equal the Settings defaults (pinned by test).
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # the Anthropic key. Its own key variable, not OPENAI_API_KEY, which the corpus embedder auto-detects on and
+      # which is not passed to this container. The two fallbacks equal the Settings defaults (pinned by test).
+      ALPHADECK_LLM_OPENAI_API_KEY: ${ALPHADECK_LLM_OPENAI_API_KEY:-}
       ALPHADECK_OPENAI_BASE_URL: ${ALPHADECK_OPENAI_BASE_URL:-https://api.openai.com/v1}
       ALPHADECK_OPENAI_MAX_TOKENS_FIELD: ${ALPHADECK_OPENAI_MAX_TOKENS_FIELD:-max_completion_tokens}
       # Build Studio SEC business-description corpus embedder (corpus/embedder.py): blank provider auto-detects

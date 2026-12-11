@@ -31,7 +31,7 @@ from llm.chain_decomposition import DECOMPOSE_TOOL, NARRATE_TOOL, research_tail_
 from llm.flag_explanation import EXPLAIN_TOOL
 from llm.keyword_gen import KEYWORD_TOOL
 from llm.providers.base import ToolSpec
-from llm.providers.openai_compat import OpenAICompatError, OpenAICompatProvider
+from llm.providers.openai_compat import API_KEY_ENV, OpenAICompatError, OpenAICompatProvider
 from llm.purity_estimate import PURITY_TOOL
 from llm.tier_recommendation import TIER_REC_TOOL
 from tests.llm.test_provider_payloads import _STRUCTURED_CASES as _ANTHROPIC_CASES
@@ -39,7 +39,7 @@ from tests.llm.test_provider_payloads import _STRUCTURED_CASES as _ANTHROPIC_CAS
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures" / "llm" / "openai_provider_payloads.json"
 
 _FAKE_KEY = "test-openai-key-not-real"
-_KEY_PLACEHOLDER = "<the OPENAI_API_KEY under test>"
+_KEY_PLACEHOLDER = "<the key under test>"
 
 _SEAM_MODEL_ENV = (
     "ALPHADECK_LLM_MODEL",
@@ -125,7 +125,10 @@ def _fake_httpx(
 
 
 def _set_env(monkeypatch: pytest.MonkeyPatch, overrides: dict[str, str]) -> None:
-    for name in [n for n in os.environ if n.upper().startswith(_DIAL_PREFIXES)]:
+    # the key shares the ALPHADECK_LLM_ prefix with the dials; it is set by the caller and must survive this reset
+    for name in [
+        n for n in os.environ if n.upper().startswith(_DIAL_PREFIXES) and n != API_KEY_ENV
+    ]:
         monkeypatch.delenv(name, raising=False)
     for name in _SEAM_MODEL_ENV:
         monkeypatch.setenv(name, "openai:pin-model")
@@ -161,7 +164,7 @@ def _structured(factory: Any, tool: ToolSpec) -> Any:
 def _collect(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> list[dict]:
     log: list[dict[str, Any]] = []
     monkeypatch.setitem(sys.modules, "httpx", _fake_httpx(log))
-    monkeypatch.setenv("OPENAI_API_KEY", _FAKE_KEY)
+    monkeypatch.setenv(API_KEY_ENV, _FAKE_KEY)
     caplog.set_level(logging.DEBUG)
 
     cases: list[tuple[str, dict[str, str], Any]] = [
@@ -236,10 +239,10 @@ def _draft(p: OpenAICompatProvider) -> Any:
 def test_no_key_is_the_offline_gate_and_nothing_is_sent(monkeypatch):
     log: list[dict[str, Any]] = []
     monkeypatch.setitem(sys.modules, "httpx", _fake_httpx(log))
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv(API_KEY_ENV, raising=False)
     client = LLMClient(allow_live=True, model="openai:some-model")
     assert client.provider == "openai" and client.api_key is None
-    with pytest.raises(LLMUnavailable, match="OPENAI_API_KEY"):
+    with pytest.raises(LLMUnavailable, match=API_KEY_ENV):
         client.draft_structured(system="s", user="u", tool=_TOOL)
     assert log == []
 

@@ -1161,26 +1161,26 @@ def test_embedding_provider_and_voyage_key_defaults_and_compose_parity(monkeypat
 
 def test_the_openai_provider_settings_defaults_and_compose_parity(monkeypatch):
     """The OpenAI-compatible LLM provider's settings: the base URL and ceiling field default to OpenAI's own,
-    the key keeps its unprefixed name, and compose passes all three to the backend (where ANTHROPIC_API_KEY
-    goes) at the Settings defaults."""
+    the key has its own prefixed name (never the embedder's OPENAI_API_KEY), and compose passes all three to the
+    backend (where ANTHROPIC_API_KEY goes) at the Settings defaults."""
     import re
     from pathlib import Path
 
     for name in (
         "ALPHADECK_OPENAI_BASE_URL",
         "ALPHADECK_OPENAI_MAX_TOKENS_FIELD",
-        "OPENAI_API_KEY",
+        "ALPHADECK_LLM_OPENAI_API_KEY",
     ):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("ALPHADECK_OPENAI_API_KEY", "wrong-prefixed-key")
+    monkeypatch.setenv("OPENAI_API_KEY", "the-embedders-key")
     s = Settings()
     assert s.openai_base_url == "https://api.openai.com/v1"
     assert s.openai_max_tokens_field == "max_completion_tokens"
-    assert s.openai_api_key is None  # not captured by the prefixed name
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-right-var")
+    assert s.llm_openai_api_key is None  # the embedder's variable is not this provider's key
+    monkeypatch.setenv("ALPHADECK_LLM_OPENAI_API_KEY", "sk-right-var")
     monkeypatch.setenv("ALPHADECK_OPENAI_MAX_TOKENS_FIELD", "max_tokens")
     s2 = Settings()
-    assert s2.openai_api_key == "sk-right-var"
+    assert s2.llm_openai_api_key == "sk-right-var"
     assert s2.openai_max_tokens_field == "max_tokens"
     monkeypatch.setenv("ALPHADECK_OPENAI_MAX_TOKENS_FIELD", "max_output_tokens")
     with pytest.raises(ValueError):
@@ -1191,7 +1191,7 @@ def test_the_openai_provider_settings_defaults_and_compose_parity(monkeypatch):
     )
     block = _compose_service_block(compose, "backend")
     for line in (
-        r"OPENAI_API_KEY: \$\{OPENAI_API_KEY:-\}",
+        r"ALPHADECK_LLM_OPENAI_API_KEY: \$\{ALPHADECK_LLM_OPENAI_API_KEY:-\}",
         r"ALPHADECK_OPENAI_BASE_URL: \$\{ALPHADECK_OPENAI_BASE_URL:-https://api\.openai\.com/v1\}",
         r"ALPHADECK_OPENAI_MAX_TOKENS_FIELD: \$\{ALPHADECK_OPENAI_MAX_TOKENS_FIELD:-max_completion_tokens\}",
     ):

@@ -89,11 +89,11 @@ you add a seam or a model provider.
   empty draft with no error. Its web-search tool version is coupled to code (see `research_web_search_tool`).
 - **The OpenAI-compatible provider** (`openai`) posts to `{ALPHADECK_OPENAI_BASE_URL}/chat/completions` with
   httpx, forcing one function call (strict mode off: our schemas are not written for it). It reads
-  `OPENAI_API_KEY` late, like the Anthropic key, logs the same truncation warning when the answer stops at the
+  `ALPHADECK_LLM_OPENAI_API_KEY` late, like the Anthropic key, logs the same truncation warning when the answer stops at the
   ceiling, and sends the ceiling as `ALPHADECK_OPENAI_MAX_TOKENS_FIELD` (`max_completion_tokens` by default;
   `max_tokens` for a server that reads only that). It does not stream and never retries, so a paid call is never
   re-sent. It has no web search: `research` raises `LLMUnavailable`, so the research seam stays on Anthropic. The
-  corpus embedder reads the same key and, with no `VOYAGE_API_KEY`, embeds through OpenAI once it is set.
+  key has its own variable because the corpus embedder auto-detects on `OPENAI_API_KEY`.
 - **The seam table** names each seam, the Settings fields it reads and its fixed SDK retry count (the research
   seam never retries: a retry re-runs and re-pays the whole search). The `app.deps` factories are one-line
   calls to `client_for`, and tests override those factories with fakes.

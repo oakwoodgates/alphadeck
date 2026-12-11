@@ -332,7 +332,7 @@ def run(seam: str, model: str, data: dict[str, Any], repeat: int, out: Any = Non
         raise UsageError(str(exc)) from exc
     if not client.api_key:
         raise UsageError(
-            f"no API key for provider {client.provider!r} (ANTHROPIC_API_KEY or OPENAI_API_KEY); "
+            f"no API key for provider {client.provider!r} (ANTHROPIC_API_KEY or ALPHADECK_LLM_OPENAI_API_KEY); "
             "nothing was sent"
         )
 

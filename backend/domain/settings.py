@@ -791,12 +791,10 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = Field(
         default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY")
     )
-    # The OpenAI-compatible LLM provider's key, declared for the inventory and read late at the edge, exactly like
-    # ANTHROPIC_API_KEY (llm/providers/openai_compat.py). The corpus embedder (corpus/embedder.py) reads the SAME
-    # unprefixed variable for its auto-detect.
-    openai_api_key: str | None = Field(
-        default=None, validation_alias=AliasChoices("OPENAI_API_KEY")
-    )
+    # The OpenAI-compatible LLM provider's key, declared for the inventory and read late at the edge
+    # (llm/providers/openai_compat.py). Read at ALPHADECK_LLM_OPENAI_API_KEY, NOT the unprefixed OPENAI_API_KEY:
+    # the corpus embedder (corpus/embedder.py) auto-detects on that name, so the two stay separate.
+    llm_openai_api_key: str | None = None
     # Build Studio SEC business-description corpus embedder (corpus/embedder.py):
     # `embedding_provider` ("", "voyage", "openai", "none") — default "" auto-detects voyage -> openai -> none
     # (FTS-only fail-open). `voyage_api_key` is declared here for the typed inventory and read late at the edge

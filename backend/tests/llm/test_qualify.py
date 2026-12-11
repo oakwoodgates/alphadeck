@@ -204,7 +204,7 @@ def test_an_unregistered_provider_prefix_is_a_bare_anthropic_id_and_no_key_exits
 
 
 def test_no_openai_key_exits_2_before_any_call(tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ALPHADECK_LLM_OPENAI_API_KEY", raising=False)
     code, _, err = _main(tmp_path, capsys, _KW, model="openai:some-model")
     assert code == 2 and "no API key for provider 'openai'" in err
 

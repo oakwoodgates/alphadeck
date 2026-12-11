@@ -38,6 +38,10 @@ from llm.providers.base import LLMUnavailable, ToolSpec
 _log = logging.getLogger("alphadeck.llm")
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
+# This provider's OWN key variable, on purpose not OPENAI_API_KEY: the corpus embedder auto-detects on that name
+# and always posts to api.openai.com, so sharing it would turn on OpenAI embeddings as a side effect and could
+# send another server's key to OpenAI.
+API_KEY_ENV = "ALPHADECK_LLM_OPENAI_API_KEY"
 
 
 class OpenAICompatError(RuntimeError):
@@ -72,9 +76,9 @@ class OpenAICompatProvider:
         max_retries: int | None = None,
         max_tokens_field: str | None = None,
     ) -> None:
-        # A LATE read of OPENAI_API_KEY, as the Anthropic provider reads its key: the env is the off switch, so a
+        # A LATE read of the key, as the Anthropic provider reads its own: the env is the off switch, so a
         # test that deletes the variable after import still gates offline. `or`: ""/unset -> env.
-        self.api_key = api_key or os.environ.get("OPENAI_API_KEY")
+        self.api_key = api_key or os.environ.get(API_KEY_ENV)
         self.timeout_s = timeout_s
         s = get_settings()
         # `is None` (NOT `or`): an explicit "" is kept as given; it is falsy, so the default URL applies at call time.
@@ -92,7 +96,7 @@ class OpenAICompatProvider:
         """The key gate plus one POST. Raises ``LLMUnavailable`` with no key; httpx is imported HERE so the module
         (and the whole suite) stays import-clean without a live path."""
         if not self.api_key:
-            raise LLMUnavailable("OPENAI_API_KEY not set")
+            raise LLMUnavailable(f"{API_KEY_ENV} not set")
 
         import httpx  # lazy, like EdgarClient._fetch
 

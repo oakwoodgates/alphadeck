@@ -7,7 +7,7 @@
     "post": {
       "url": "https://api.openai.com/v1/chat/completions",
       "headers": {
-        "Authorization": "Bearer <the OPENAI_API_KEY under test>",
+        "Authorization": "Bearer <the key under test>",
         "Content-Type": "application/json"
       },
       "json": {
@@ -69,7 +69,7 @@
     "post": {
       "url": "https://api.openai.com/v1/chat/completions",
       "headers": {
-        "Authorization": "Bearer <the OPENAI_API_KEY under test>",
+        "Authorization": "Bearer <the key under test>",
         "Content-Type": "application/json"
       },
       "json": {
@@ -163,7 +163,7 @@
     "post": {
       "url": "https://api.openai.com/v1/chat/completions",
       "headers": {
-        "Authorization": "Bearer <the OPENAI_API_KEY under test>",
+        "Authorization": "Bearer <the key under test>",
         "Content-Type": "application/json"
       },
       "json": {
@@ -240,7 +240,7 @@
     "post": {
       "url": "https://api.openai.com/v1/chat/completions",
       "headers": {
-        "Authorization": "Bearer <the OPENAI_API_KEY under test>",
+        "Authorization": "Bearer <the key under test>",
         "Content-Type": "application/json"
       },
       "json": {
@@ -441,7 +441,7 @@
     "post": {
       "url": "https://api.openai.com/v1/chat/completions",
       "headers": {
-        "Authorization": "Bearer <the OPENAI_API_KEY under test>",
+        "Authorization": "Bearer <the key under test>",
         "Content-Type": "application/json"
       },
       "json": {
@@ -544,7 +544,7 @@
     "post": {
       "url": "https://api.openai.com/v1/chat/completions",
       "headers": {
-        "Authorization": "Bearer <the OPENAI_API_KEY under test>",
+        "Authorization": "Bearer <the key under test>",
         "Content-Type": "application/json"
       },
       "json": {
@@ -611,7 +611,7 @@
     "post": {
       "url": "https://api.openai.com/v1/chat/completions",
       "headers": {
-        "Authorization": "Bearer <the OPENAI_API_KEY under test>",
+        "Authorization": "Bearer <the key under test>",
         "Content-Type": "application/json"
       },
       "json": {
@@ -692,7 +692,7 @@
     "post": {
       "url": "https://api.openai.com/v1/chat/completions",
       "headers": {
-        "Authorization": "Bearer <the OPENAI_API_KEY under test>",
+        "Authorization": "Bearer <the key under test>",
         "Content-Type": "application/json"
       },
       "json": {
@@ -764,7 +764,7 @@
     "post": {
       "url": "http://llm-proxy.test/v1/chat/completions",
       "headers": {
-        "Authorization": "Bearer <the OPENAI_API_KEY under test>",
+        "Authorization": "Bearer <the key under test>",
         "Content-Type": "application/json"
       },
       "json": {
@@ -826,7 +826,7 @@
     "post": {
       "url": "https://api.openai.com/v1/chat/completions",
       "headers": {
-        "Authorization": "Bearer <the OPENAI_API_KEY under test>",
+        "Authorization": "Bearer <the key under test>",
         "Content-Type": "application/json"
       },
       "json": {
