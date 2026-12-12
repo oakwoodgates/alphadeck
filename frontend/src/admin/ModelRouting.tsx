@@ -149,7 +149,7 @@ function SeamRow({
   const [editing, setEditing] = useState(false);
   const clear = useClearLlmRoute();
   const o = s.override;
-  return (
+  const row = (
     <tr data-testid={`adm-llm-row-${s.seam}`}>
       <td>
         <span className="adm-mono">{s.seam}</span>
@@ -199,28 +199,37 @@ function SeamRow({
         )}
       </td>
       <td>
-        {editing ? (
-          <EditForm s={s} providers={providers} min={min} max={max} onDone={() => setEditing(false)} />
-        ) : (
-          <div className="adm-repair-act">
-            <button type="button" className="adm-minibtn" onClick={() => setEditing(true)}>
-              Change…
+        <div className="adm-repair-act">
+          <button type="button" className="adm-minibtn" disabled={editing} onClick={() => setEditing(true)}>
+            Change…
+          </button>
+          {o && (
+            <button
+              type="button"
+              className="adm-minibtn"
+              disabled={editing || clear.isPending}
+              onClick={() => clear.mutate({ seam: s.seam })}
+            >
+              Use default
             </button>
-            {o && (
-              <button
-                type="button"
-                className="adm-minibtn"
-                disabled={clear.isPending}
-                onClick={() => clear.mutate({ seam: s.seam })}
-              >
-                Use default
-              </button>
-            )}
-          </div>
-        )}
+          )}
+        </div>
         {clear.isError && <div className="adm-err">{errText(clear.error)}</div>}
       </td>
     </tr>
+  );
+  // The form opens in a row of its own across the table, so the columns above never change width.
+  return (
+    <>
+      {row}
+      {editing && (
+        <tr data-testid={`adm-llm-editrow-${s.seam}`}>
+          <td colSpan={3}>
+            <EditForm s={s} providers={providers} min={min} max={max} onDone={() => setEditing(false)} />
+          </td>
+        </tr>
+      )}
+    </>
   );
 }
 
@@ -242,7 +251,12 @@ export function ModelRouting() {
       {q.isLoading && <div className="adm-sub">Reading the routes…</div>}
       {seams.length > 0 && (
         <div className="adm-tblscroll">
-          <table className="sf-table" data-testid="adm-llm-table">
+          <table className="sf-table adm-llm-table" data-testid="adm-llm-table">
+            <colgroup>
+              <col className="adm-llm-c-seam" />
+              <col />
+              <col className="adm-llm-c-act" />
+            </colgroup>
             <thead>
               <tr>
                 <th>Seam</th>
