@@ -9,6 +9,10 @@ A provider turns two calls into one vendor's wire format and back:
   text. The search tool is the provider's own (a server-side tool on Anthropic), so the caller names only the
   budget, never a vendor's tool dict.
 
+A provider may also offer ``check_model(model, *, timeout_s) -> ModelCheck``: one GET of its models listing that
+asks whether a model id exists there. It is no model call and costs nothing; it never raises. It is optional and
+not part of the protocol: ``llm.providers.check_model`` treats a provider without it as ``unverified``.
+
 Model and output ceiling are per call (one provider instance could serve several models); the connection dials
 (key, timeout, base URL, retries) are fixed when the provider is built, as they are on an SDK client. The offline
 gate is split the same way: ``LLMClient`` refuses when live calls are disabled, the provider refuses when it has
@@ -18,7 +22,7 @@ no key. Both raise ``LLMUnavailable``, which every caller turns into fail-open.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 
 class LLMUnavailable(RuntimeError):
@@ -43,6 +47,46 @@ class ToolSpec:
     name: str
     description: str
     schema: dict[str, Any] = field(hash=False)
+
+
+ModelCheckStatus = Literal["found", "not_found", "unverified"]
+
+# The detail sentences every provider shares (the Admin page shows them as written).
+NO_KEY = "No key set for this provider."
+NO_CHECK = "This provider has no model check."
+
+
+def no_answer(timeout_s: float) -> str:
+    return f"The provider did not answer in {timeout_s:g} s."
+
+
+UNREACHABLE = "The provider could not be reached."
+
+
+def answered(status: int) -> str:
+    return f"The provider answered HTTP {status}."
+
+
+def found_words(provider: str, model: str) -> str:
+    return f"{provider} has {model}."
+
+
+def not_found_words(provider: str, model: str) -> str:
+    return f"{provider} has no model named {model}."
+
+
+@dataclass(frozen=True)
+class ModelCheck:
+    """Whether a provider knows a model id, asked of its models listing (one GET, never a model call).
+
+    ``found``: the provider answered that the id exists. ``not_found``: the provider answered, with its documented
+    not-found answer, that it does not: the only status that means the id is wrong. ``unverified``: the check could
+    not be completed (no key, a timeout, a transport error, an auth error, an endpoint with no models route, any
+    other answer). ``detail`` is one short plain sentence a person reads; it never holds the key or a provider's
+    response body."""
+
+    status: ModelCheckStatus
+    detail: str
 
 
 class LLMProvider(Protocol):

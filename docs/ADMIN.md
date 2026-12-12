@@ -310,7 +310,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `/admin/platform-values/*` | Shared facts, Fact coverage, company page | eleven routes: [ADMIN_FACTS](ADMIN_FACTS.md), "Contracts" |
 | `GET /admin/filings/...` | agent tools | cached filing text |
 | `GET /admin/queue-decisions` | Steward decisions per week | per queue, decisions made and undone per week, twelve weeks, from the decision rows (users' flags and audit findings on rows of their own, `value_flags` and `audit_findings`); an uncountable queue says why (`admin_queues.py`) |
-| `/admin/llm/routes`, `/{seam}` | Model routing | read; route (`PUT`); clear (`DELETE`) |
+| `/admin/llm/routes`, `/{seam}`, `/{seam}/check` | Model routing | read; `PUT` route; `DELETE` clear; `POST` check |
 | `/admin/users`, `/admin/workspaces/{workspace_id}/caps` | Users | six routes: [AUTH](AUTH.md), "The routes" |
 
 ## Who can do what

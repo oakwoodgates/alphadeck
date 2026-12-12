@@ -4022,6 +4022,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/llm/routes/{seam}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Llm Route
+         * @description CHECK A MODEL ID with its provider: the one in the body, validated as a save validates it, or with none what
+         *     the seam runs on now (its route in force or its env default, so a default row can be checked too). One GET of
+         *     the provider's models listing, never a model call; nothing is written or stored. **404** no such seam;
+         *     **422** a model setting a save would refuse.
+         */
+        post: operations["check_llm_route_admin_llm_routes__seam__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/llm/routes/{seam}": {
         parameters: {
             query?: never;
@@ -4034,8 +4057,14 @@ export interface paths {
          * Set Llm Route
          * @description ROUTE a seam to a provider and model: appends one row (``provider:model``, stored with the provider named),
          *     and the next client the seam builds runs on it; a draft already running keeps its client. Answers the whole
-         *     tab. **404** no such seam; **422** a model setting that cannot run (no model id, a ceiling out of range, or the
-         *     research seam on a provider with no web search). Calls no model.
+         *     tab. **404** no such seam; **422** a model setting that cannot run (no model id, a ceiling out of range, the
+         *     research seam on a provider with no web search, or a model id the provider answered it does not have).
+         *
+         *     The model id is checked with the provider before the row is written (one GET of its models listing, never a
+         *     model call). "Not found" is refused and nothing is appended. "Found" and "unverified" (no key, a timeout, an
+         *     auth error, no models route) are appended with the outcome stored on the row: an unverifiable route must stay
+         *     savable, because a switch is often made during an incident, when a listing endpoint may be unreachable; it is
+         *     stored and shown as not verified rather than passed off as good.
          */
         put: operations["set_llm_route_admin_llm_routes__seam__put"];
         post?: never;
@@ -18974,6 +19003,34 @@ export interface components {
             /** Order */
             order?: string[] | null;
         };
+        /**
+         * LlmCheckIn
+         * @description ``model_setting``: ``provider:model`` or a bare id on the default provider, read as a save reads it. None
+         *     (or no body) checks what the seam runs on now: its route in force, else its env default.
+         */
+        LlmCheckIn: {
+            /** Model Setting */
+            model_setting?: string | null;
+        };
+        /**
+         * LlmCheckOut
+         * @description A model check: ``found`` (the provider has the id), ``not_found`` (the provider answered that it has no such
+         *     id: the only status that means wrong) or ``unverified`` (the check could not be completed). ``detail`` is one
+         *     plain sentence; never the key and never a provider's response body.
+         */
+        LlmCheckOut: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "found" | "not_found" | "unverified";
+            /** Detail */
+            detail: string;
+        };
         /** LlmProviderOut */
         LlmProviderOut: {
             /** Name */
@@ -18997,7 +19054,9 @@ export interface components {
         /**
          * LlmRouteRowOut
          * @description One routing row. ``model_setting`` None is a clear (the env default applies again). ``set_by_email`` is
-         *     None when the account is gone.
+         *     None when the account is gone. ``model_check``: the model check made when the row was saved, ``found`` or
+         *     ``unverified`` (the check could not be completed), with its one-sentence ``model_check_detail``; None on a
+         *     clear and on a row saved before checks existed (not checked).
          */
         LlmRouteRowOut: {
             /**
@@ -19020,6 +19079,10 @@ export interface components {
             set_by_email?: string | null;
             /** Note */
             note?: string | null;
+            /** Model Check */
+            model_check?: ("found" | "unverified") | null;
+            /** Model Check Detail */
+            model_check_detail?: string | null;
             /**
              * Recorded At
              * Format: date-time
@@ -32794,6 +32857,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LlmRoutesOut"];
+                };
+            };
+        };
+    };
+    check_llm_route_admin_llm_routes__seam__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A seam name (llm/seams.py SEAMS). */
+                seam: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LlmCheckIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmCheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

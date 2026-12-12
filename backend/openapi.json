@@ -8510,13 +8510,77 @@
         }
       }
     },
+    "/admin/llm/routes/{seam}/check": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Check Llm Route",
+        "description": "CHECK A MODEL ID with its provider: the one in the body, validated as a save validates it, or with none what\nthe seam runs on now (its route in force or its env default, so a default row can be checked too). One GET of\nthe provider's models listing, never a model call; nothing is written or stored. **404** no such seam;\n**422** a model setting a save would refuse.",
+        "operationId": "check_llm_route_admin_llm_routes__seam__check_post",
+        "parameters": [
+          {
+            "name": "seam",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "description": "A seam name (llm/seams.py SEAMS).",
+              "title": "Seam"
+            },
+            "description": "A seam name (llm/seams.py SEAMS)."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LlmCheckIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmCheckOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/llm/routes/{seam}": {
       "put": {
         "tags": [
           "admin"
         ],
         "summary": "Set Llm Route",
-        "description": "ROUTE a seam to a provider and model: appends one row (``provider:model``, stored with the provider named),\nand the next client the seam builds runs on it; a draft already running keeps its client. Answers the whole\ntab. **404** no such seam; **422** a model setting that cannot run (no model id, a ceiling out of range, or the\nresearch seam on a provider with no web search). Calls no model.",
+        "description": "ROUTE a seam to a provider and model: appends one row (``provider:model``, stored with the provider named),\nand the next client the seam builds runs on it; a draft already running keeps its client. Answers the whole\ntab. **404** no such seam; **422** a model setting that cannot run (no model id, a ceiling out of range, the\nresearch seam on a provider with no web search, or a model id the provider answered it does not have).\n\nThe model id is checked with the provider before the row is written (one GET of its models listing, never a\nmodel call). \"Not found\" is refused and nothing is appended. \"Found\" and \"unverified\" (no key, a timeout, an\nauth error, no models route) are appended with the outcome stored on the row: an unverifiable route must stay\nsavable, because a switch is often made during an incident, when a listing endpoint may be unreachable; it is\nstored and shown as not verified rather than passed off as good.",
         "operationId": "set_llm_route_admin_llm_routes__seam__put",
         "parameters": [
           {
@@ -43323,6 +43387,59 @@
         ],
         "title": "LinkMutationRequest"
       },
+      "LlmCheckIn": {
+        "properties": {
+          "model_setting": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Setting"
+          }
+        },
+        "type": "object",
+        "title": "LlmCheckIn",
+        "description": "``model_setting``: ``provider:model`` or a bare id on the default provider, read as a save reads it. None\n(or no body) checks what the seam runs on now: its route in force, else its env default."
+      },
+      "LlmCheckOut": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "found",
+              "not_found",
+              "unverified"
+            ],
+            "title": "Status"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "status",
+          "detail"
+        ],
+        "title": "LlmCheckOut",
+        "description": "A model check: ``found`` (the provider has the id), ``not_found`` (the provider answered that it has no such\nid: the only status that means wrong) or ``unverified`` (the check could not be completed). ``detail`` is one\nplain sentence; never the key and never a provider's response body."
+      },
       "LlmProviderOut": {
         "properties": {
           "name": {
@@ -43441,6 +43558,32 @@
             ],
             "title": "Note"
           },
+          "model_check": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "found",
+                  "unverified"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Check"
+          },
+          "model_check_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Check Detail"
+          },
           "recorded_at": {
             "type": "string",
             "format": "date-time",
@@ -43455,7 +43598,7 @@
           "recorded_at"
         ],
         "title": "LlmRouteRowOut",
-        "description": "One routing row. ``model_setting`` None is a clear (the env default applies again). ``set_by_email`` is\nNone when the account is gone."
+        "description": "One routing row. ``model_setting`` None is a clear (the env default applies again). ``set_by_email`` is\nNone when the account is gone. ``model_check``: the model check made when the row was saved, ``found`` or\n``unverified`` (the check could not be completed), with its one-sentence ``model_check_detail``; None on a\nclear and on a row saved before checks existed (not checked)."
       },
       "LlmRoutesOut": {
         "properties": {

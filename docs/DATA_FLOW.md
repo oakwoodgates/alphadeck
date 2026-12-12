@@ -134,6 +134,14 @@ provider nothing registers, logs a warning on `alphadeck.llm` and runs the env d
 refused on a provider without web search (422). No route calls a model; the run logs record the routed provider and
 model (`llm/provenance.py`). Qualify the candidate first where there is time.
 
+**The model check.** A save first asks the provider whether it has the model id: one GET of its models listing
+(`check_model` in `backend/llm/providers/`), never a model call, so it costs nothing and says nothing about quality.
+A model id the provider answers it does not have is refused (422) and nothing is saved. A check that cannot be
+completed (no key, a timeout, an auth error, an endpoint with no models route) still saves, because a switch is
+often made during an outage, and the row is marked not verified with the reason; migration 0238 stores the outcome
+on the row, and a row saved before it shows "not checked". Check, on every row and in the form, tests a model id
+at any time and saves nothing. Opening the tab checks nothing, and nothing re-checks by itself.
+
 **From the `.env` (the fallback, and where the defaults live).** `docker-compose.yml` forwards every seam's
 dials to the backend (not to the cron, which makes no model call), so the switch is an env change with no rebuild.
 

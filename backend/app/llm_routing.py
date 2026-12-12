@@ -15,6 +15,9 @@ only takes the overrides as keywords. ``seam_client`` is the one resolver; every
   as invalid in the readout; the write path refuses one, so that needs a provider removed after the row was set.
 - **Nothing fails over by itself.** Only a steward's action appends a row; nothing here writes.
 - **With no row,** ``seam_client(seam)`` is exactly ``client_for(seam)``.
+- **The model check** (``check_setting``) asks the provider's models listing whether a model id
+  exists: one GET, never a model call. Only the Admin check route and a route's save run it; building a client and
+  reading the readout never do.
 """
 
 from __future__ import annotations
@@ -28,8 +31,14 @@ import psycopg
 from db.session import connect_request
 from domain.settings import get_settings
 from llm.client import LLMClient
-from llm.providers import DEFAULT_PROVIDER, PROVIDERS, build_provider, split_model_setting
-from llm.providers.base import LLMConfigError
+from llm.providers import (
+    DEFAULT_PROVIDER,
+    PROVIDERS,
+    build_provider,
+    check_model,
+    split_model_setting,
+)
+from llm.providers.base import LLMConfigError, ModelCheck
 from llm.seams import SEAMS, client_for
 from repositories import llm_route_repo
 from repositories.llm_route_repo import SeamRoute
@@ -40,6 +49,8 @@ _log = logging.getLogger("alphadeck.llm")
 MAX_TOKENS_MIN = 1
 MAX_TOKENS_MAX = 64000
 MODEL_ID_MAX = 160
+# The longest check detail stored on a row (the table's CHECK holds the same bound).
+CHECK_DETAIL_MAX = 400
 
 # A switch on these seams changes what discovery finds (invariant 9; the recall-rescore skill).
 RECALL_SEAMS = frozenset({"keyword", "decompose", "research"})
@@ -225,3 +236,49 @@ def providers() -> list[dict[str, Any]]:
     """The registered provider names (``llm.providers.PROVIDERS``, so a new one appears here unchanged), sorted,
     each with whether it runs the research seam."""
     return [{"name": n, "supports_research": supports_research(n)} for n in sorted(PROVIDERS)]
+
+
+# --- the model check ---------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CheckedModel:
+    """A model check's answer for one ``provider`` and ``model``: ``status`` ``found``, ``not_found`` or
+    ``unverified`` and its one plain sentence (``llm.providers.base.ModelCheck``)."""
+
+    provider: str
+    model: str
+    status: str
+    detail: str
+
+
+def check_setting(setting: str) -> CheckedModel:
+    """Check a NORMALIZED ``provider:model`` (``normalize``'s answer) with its provider. One GET of the provider's
+    models listing, never a model call; never raises."""
+    provider, _, model = setting.partition(":")
+    result: ModelCheck = check_model(provider, model)
+    return CheckedModel(
+        provider=provider,
+        model=model,
+        status=result.status,
+        detail=(result.detail or "")[:CHECK_DETAIL_MAX],
+    )
+
+
+def runs_on(seam: str, conn: psycopg.Connection) -> tuple[str, str]:
+    """``(provider, model)`` a client built for ``seam`` now runs on: the route in force, else the env dial."""
+    route = _in_force(conn, seam)
+    parsed = parse_stored(route.model_setting) if route is not None else None
+    if parsed is not None:
+        return parsed
+    prefixed, model = split_model_setting(getattr(get_settings(), SEAMS[seam].model))
+    return prefixed or DEFAULT_PROVIDER, model
+
+
+def setting_now(seam: str, conn: psycopg.Connection) -> str:
+    """``provider:model`` a client built for ``seam`` now runs on: its route in force, else its env default (the
+    model check's subject when none is named). Raises ``LookupError`` for an unknown seam."""
+    if seam not in SEAMS:
+        raise LookupError(f"unknown LLM seam {seam!r}")
+    provider, model = runs_on(seam, conn)
+    return f"{provider}:{model}"

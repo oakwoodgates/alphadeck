@@ -41,8 +41,8 @@ import os
 from typing import Any
 
 from domain.settings import get_settings
-from llm.providers.base import ToolSpec
-from llm.providers.openai_common import API_KEY_ENV, DEFAULT_BASE_URL, post_json
+from llm.providers.base import ModelCheck, ToolSpec
+from llm.providers.openai_common import API_KEY_ENV, DEFAULT_BASE_URL, check_model, post_json
 
 # The same logger as the other providers: a truncated structured call must be loud (#9).
 _log = logging.getLogger("alphadeck.llm")
@@ -116,6 +116,16 @@ class OpenAIResponsesProvider:
             api_key=self.api_key,
             timeout_s=self.timeout_s,
             body=body,
+        )
+
+    def check_model(self, model: str, *, timeout_s: float = 5.0) -> ModelCheck:
+        """Whether OpenAI knows ``model`` (``openai_common.check_model``: one GET, no model call)."""
+        return check_model(
+            provider=self.name,
+            base_url=self.base_url,
+            api_key=self.api_key,
+            model=model,
+            timeout_s=timeout_s,
         )
 
     def draft_structured(

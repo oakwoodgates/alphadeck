@@ -12,7 +12,17 @@ import os
 from typing import Any
 
 from domain.settings import get_settings
-from llm.providers.base import LLMUnavailable, ToolSpec
+from llm.providers.base import (
+    NO_KEY,
+    UNREACHABLE,
+    LLMUnavailable,
+    ModelCheck,
+    ToolSpec,
+    answered,
+    found_words,
+    no_answer,
+    not_found_words,
+)
 
 # Scoped to the LLM seams; WARNINGs propagate to uvicorn's root handler so a truncated structured call is VISIBLE
 # in `docker compose logs` (the #9 discipline: a degraded result must be loud, never a silent empty).
@@ -81,6 +91,44 @@ class AnthropicProvider:
         if self.max_retries is not None:  # else the SDK default; 0 disables retries (research)
             kwargs["max_retries"] = self.max_retries
         return anthropic.Anthropic(**kwargs)
+
+    def check_model(self, model: str, *, timeout_s: float = 5.0) -> ModelCheck:
+        """Ask the Models API whether ``model`` exists: ``GET /v1/models/{model_id}`` through the SDK's
+        ``client.models.retrieve`` (it takes an id or an alias). No model call, one request: the SDK's retries are
+        off. Never raises.
+
+        ``found`` on a 200. ``not_found`` only on the documented answer for a missing resource: HTTP 404 with
+        error type ``not_found_error``. A 404 without it (a proxy at a custom base URL with no models route) and
+        every other failure is ``unverified``, with a sentence that holds no key and no response body.
+        """
+        if not self.api_key:
+            return ModelCheck("unverified", NO_KEY)
+        try:
+            import anthropic  # lazy, as in _live_client
+        except ImportError:
+            return ModelCheck("unverified", "The Anthropic SDK is not installed.")
+        kwargs: dict[str, Any] = {"api_key": self.api_key, "timeout": timeout_s, "max_retries": 0}
+        if self.base_url:
+            kwargs["base_url"] = self.base_url
+        try:
+            anthropic.Anthropic(**kwargs).models.retrieve(model)
+        except anthropic.APITimeoutError:
+            return ModelCheck("unverified", no_answer(timeout_s))
+        except anthropic.APIConnectionError:
+            return ModelCheck("unverified", UNREACHABLE)
+        except anthropic.APIStatusError as e:
+            status = getattr(e, "status_code", None)
+            if status == 404 and getattr(e, "type", None) == "not_found_error":
+                return ModelCheck("not_found", not_found_words(self.name, model))
+            if isinstance(status, int):
+                return ModelCheck("unverified", answered(status))
+            return ModelCheck("unverified", UNREACHABLE)
+        except (
+            Exception
+        ) as e:  # noqa: BLE001 - a check never raises; only the error's class is logged
+            _log.warning("Anthropic model check failed: %s", type(e).__name__)
+            return ModelCheck("unverified", "The check failed before the provider answered.")
+        return ModelCheck("found", found_words(self.name, model))
 
     def draft_structured(
         self, *, system: str, user: str, tool: ToolSpec, model: str, max_tokens: int

@@ -2,7 +2,8 @@
 
 Registered: ``anthropic`` (the default), ``openai`` (any OpenAI-compatible Chat Completions endpoint) and
 ``openai-responses`` (OpenAI's Responses API). A new provider is one module here that satisfies ``LLMProvider``
-plus one line in ``PROVIDERS``; the feature modules and the seam table do not change. A registered name never
+plus one line in ``PROVIDERS``; the feature modules and the seam table do not change. ``check_model`` asks a
+provider whether it knows a model id (the Admin page's model check). A registered name never
 contains a colon: ``split_model_setting`` splits at the first one.
 """
 
@@ -11,7 +12,14 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from llm.providers.anthropic import AnthropicProvider
-from llm.providers.base import LLMConfigError, LLMProvider, LLMUnavailable, ToolSpec
+from llm.providers.base import (
+    NO_CHECK,
+    LLMConfigError,
+    LLMProvider,
+    LLMUnavailable,
+    ModelCheck,
+    ToolSpec,
+)
 from llm.providers.openai_compat import OpenAICompatProvider
 from llm.providers.openai_responses import OpenAIResponsesProvider
 
@@ -47,16 +55,47 @@ def build_provider(name: str, **dials: object) -> LLMProvider:
     return factory(**dials)
 
 
+# The model check's wait: one GET of a models listing, never a model call.
+CHECK_TIMEOUT_S = 5.0
+
+
+def check_model(provider: str, model: str, *, timeout_s: float = CHECK_TIMEOUT_S) -> ModelCheck:
+    """Whether the registered ``provider`` knows the model id ``model``: its ``check_model`` (one GET of its
+    models listing, no model call, nothing billed), on its own late key read and base URL. Never raises: an
+    unregistered provider, one that cannot be built, or one with no check answers ``unverified``."""
+    try:
+        p = build_provider(
+            provider, api_key=None, timeout_s=timeout_s, base_url=None, max_retries=None
+        )
+    except Exception:  # noqa: BLE001 - a check never raises
+        return ModelCheck("unverified", "This provider is not registered or cannot be built.")
+    check = getattr(p, "check_model", None)
+    if not callable(check):
+        return ModelCheck("unverified", NO_CHECK)
+    try:
+        result = check(model, timeout_s=timeout_s)
+    except (
+        Exception
+    ):  # noqa: BLE001 - a provider's check should not raise; if it does, it is unverified
+        return ModelCheck("unverified", "The check failed before the provider answered.")
+    if not isinstance(result, ModelCheck):
+        return ModelCheck("unverified", NO_CHECK)
+    return result
+
+
 __all__ = [
+    "CHECK_TIMEOUT_S",
     "DEFAULT_PROVIDER",
     "PROVIDERS",
     "AnthropicProvider",
     "LLMConfigError",
     "LLMProvider",
     "LLMUnavailable",
+    "ModelCheck",
     "OpenAICompatProvider",
     "OpenAIResponsesProvider",
     "ToolSpec",
     "build_provider",
+    "check_model",
     "split_model_setting",
 ]
