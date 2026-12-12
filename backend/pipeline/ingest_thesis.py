@@ -324,6 +324,11 @@ class NameResult:
     filing_index_skips: tuple[tuple[str, str], ...] = ()
     filing_index_accepted_set_aside: int = 0
     filing_index_error: str | None = None
+    # WALK ONCE PER PASS (``pipeline/walk_memo.py``, the nightly only): True = this row is a COPY of the clean walk
+    # an earlier thesis made of the same company this pass, not a walk of its own. It carries that walk's state
+    # facts (edges, stop facts, standing skips) and zero event counts (nothing appended or re-versioned by it), so
+    # nothing is counted twice. False on every row this unit builds itself.
+    reused: bool = False
 
 
 def _tolerable_filing_error(e: Exception) -> bool:

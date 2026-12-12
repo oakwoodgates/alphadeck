@@ -160,6 +160,10 @@ services:
       ALPHADECK_INGEST_FETCH_CONCURRENCY: ${ALPHADECK_INGEST_FETCH_CONCURRENCY:-8}
       ALPHADECK_SEC_GLOBAL_RATE_PER_SEC: ${ALPHADECK_SEC_GLOBAL_RATE_PER_SEC:-8.5}
       ALPHADECK_YAHOO_RATE_PER_SEC: ${ALPHADECK_YAHOO_RATE_PER_SEC:-4.0}
+      # The nightly walks each company once per pass (pipeline/walk_memo.py), the SAME on the cron sidecar below
+      # (the Admin "Run daily now" pass runs here). false = every thesis walks its whole basket (the kill
+      # switch). The fallback MUST EQUAL the Settings default (tests/domain/test_settings.py pins it).
+      ALPHADECK_NIGHTLY_WALK_ONCE: ${ALPHADECK_NIGHTLY_WALK_ONCE:-true}
       # V2 W3a — BACKGROUND EXTRACTION of platform values (docs/PLATFORM_EXTRACTION.md), the SAME five on the cron
       # sidecar below (the nightly leg runs there; the onboarding step runs here). Numeric fallbacks that MUST
       # EQUAL the Settings defaults (tests/domain/test_settings.py pins them).
@@ -372,6 +376,8 @@ services:
       ALPHADECK_INGEST_FETCH_CONCURRENCY: ${ALPHADECK_INGEST_FETCH_CONCURRENCY:-8}
       ALPHADECK_SEC_GLOBAL_RATE_PER_SEC: ${ALPHADECK_SEC_GLOBAL_RATE_PER_SEC:-8.5}
       ALPHADECK_YAHOO_RATE_PER_SEC: ${ALPHADECK_YAHOO_RATE_PER_SEC:-4.0}
+      # walk each company once per pass (the SAME as the backend's; false = the kill switch)
+      ALPHADECK_NIGHTLY_WALK_ONCE: ${ALPHADECK_NIGHTLY_WALK_ONCE:-true}
       # V2 W3a — the background extraction's five dials, the SAME as the backend's (see there): a `.env` change
       # reaches the nightly through `scripts/deploy.sh --env-only cron`. ALPHADECK_PLATFORM_EXTRACTION_MAX_NAMES=0
       # = the kill switch. Numeric fallbacks equal to the Settings defaults (pinned by test).

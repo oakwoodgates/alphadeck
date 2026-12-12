@@ -1245,7 +1245,9 @@ def test_run_daily_tape_monitor_is_OFF_at_stale_days_zero(db, monkeypatch):
     monkeypatch.setattr(
         daily,
         "get_settings",
-        lambda: SimpleNamespace(tape_stale_days=0, fund_shares_stale_days=7, image_sha=None),
+        lambda: SimpleNamespace(
+            tape_stale_days=0, fund_shares_stale_days=7, image_sha=None, nightly_walk_once=True
+        ),
     )
     _thesis(db, "T")
 
@@ -1311,6 +1313,7 @@ def test_run_daily_reads_the_proximity_window_from_SETTINGS(db, monkeypatch):
             tape_closed_before_days=30,
             tape_closed_after_days=after,
             image_sha=None,
+            nightly_walk_once=True,  # run_daily reads the walk-once switch
         )
 
     monkeypatch.setattr(daily, "get_settings", lambda: _settings(30))
@@ -1881,6 +1884,7 @@ def test_run_daily_fund_monitor_is_OFF_at_its_OWN_zero(db, monkeypatch):
             tape_closed_before_days=30,  # T1 — the price monitor reads its proximity window too
             tape_closed_after_days=45,
             image_sha=None,
+            nightly_walk_once=True,  # run_daily reads the walk-once switch
         ),
     )
     _thesis(db, "T")
