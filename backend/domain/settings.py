@@ -714,6 +714,19 @@ class Settings(BaseSettings):
     # earlier. False = every thesis walks its whole basket, the loop exactly as before (the kill switch).
     # ALPHADECK_NIGHTLY_WALK_ONCE.
     nightly_walk_once: bool = True
+    # THE FUNDAMENTALS PREFETCH (``pipeline/ingest_fundamentals.py``, step 1b of the nightly): the companyfacts
+    # documents the filing gate says are DUE are pulled on a pool of ``ingest_fetch_concurrency`` workers before
+    # the serial parse and store, which then read the fresh copies from disk. MEASURED on prod 2026-12: 355 s a
+    # night for the step, 692 live companyfacts requests made one after another. False = step 1b exactly as
+    # before (the kill switch); ``ALPHADECK_INGEST_FETCH_CONCURRENCY=1`` turns it off too.
+    # ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH.
+    nightly_fundamentals_prefetch: bool = True
+    # FETCH FUND SHARE COUNTS AHEAD (``pipeline/fund_shares_ahead.py``): on a live pass one background thread fetches
+    # each ETF member's share count in walk order while the pass walks, instead of the writer sleeping on the
+    # Massive.com free tier's one-request-per-13-s spacing (MEASURED on prod 2026-12: 154 s a night in the leg, 145 s
+    # of it asleep for 34 requests). False = the leg fetches in line, exactly as before (the kill switch).
+    # ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD.
+    nightly_fund_shares_ahead: bool = True
 
     # --- V2 W3a — BACKGROUND EXTRACTION of platform values (``platform_values/extraction.py``; docs/PLATFORM_EXTRACTION.md)
     # THE KILL SWITCH: ``platform_extraction_max_names = 0`` turns the nightly leg AND the onboarding step off (no
