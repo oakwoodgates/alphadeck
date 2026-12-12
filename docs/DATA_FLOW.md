@@ -130,9 +130,10 @@ open and drafts run without research context. A switch on `keyword`, `decompose`
 Qualify first where there is time.
 
 Live checks on 2026-12-11 through the `openai` provider, for schema validity only, not quality: `gpt-5.4-mini` and
-`gpt-5.4` passed. `gpt-6.3-astra` answered HTTP 400: it refuses function tools with a reasoning effort on Chat
-Completions unless `reasoning_effort` is `none`. `gpt-5.5` on the keyword seam returned no tool call at the
-512-token ceiling (reasoning tokens counting against it is likely, not confirmed).
+`gpt-5.4` passed. `gpt-6.3-astra` cannot run on this provider: Chat Completions refuses its function tools with a
+reasoning effort, and the model rejects `reasoning_effort: none`, so it needs the Responses API, which is not
+built. `gpt-5.5` on the keyword seam was truncated at the 512-token ceiling and passed once with the ceiling at
+4000, in 17.6 s against the seam's 20 s timeout.
 
 ## Where files live
 
