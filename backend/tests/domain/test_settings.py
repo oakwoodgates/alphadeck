@@ -1194,8 +1194,88 @@ def test_the_openai_provider_settings_defaults_and_compose_parity(monkeypatch):
         r"ALPHADECK_LLM_OPENAI_API_KEY: \$\{ALPHADECK_LLM_OPENAI_API_KEY:-\}",
         r"ALPHADECK_OPENAI_BASE_URL: \$\{ALPHADECK_OPENAI_BASE_URL:-https://api\.openai\.com/v1\}",
         r"ALPHADECK_OPENAI_MAX_TOKENS_FIELD: \$\{ALPHADECK_OPENAI_MAX_TOKENS_FIELD:-max_completion_tokens\}",
+        r"ALPHADECK_OPENAI_REASONING_EFFORT: \$\{ALPHADECK_OPENAI_REASONING_EFFORT:-\}",
     ):
         assert re.search(r"^\s+" + line, block, re.M), f"backend: {line} not forwarded"
+
+
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_an_unset_or_empty_reasoning_effort_is_not_sent(monkeypatch, value):
+    """Unset, or the "" compose passes when .env leaves it out, reads as None: the provider sends no field."""
+    if value is None:
+        monkeypatch.delenv("ALPHADECK_OPENAI_REASONING_EFFORT", raising=False)
+    else:
+        monkeypatch.setenv("ALPHADECK_OPENAI_REASONING_EFFORT", value)
+    assert Settings().openai_reasoning_effort is None
+
+
+@pytest.mark.parametrize("value", ["none", "minimal", "low", "xhigh", "max", "vendor_level-2"])
+def test_a_reasoning_effort_token_is_accepted_as_given(monkeypatch, value):
+    """Not a closed list: OpenAI's documented values pass, and so does a compatible server's own short token."""
+    monkeypatch.setenv("ALPHADECK_OPENAI_REASONING_EFFORT", value)
+    assert Settings().openai_reasoning_effort == value
+
+
+@pytest.mark.parametrize("value", ["low effort", "none;", '"none"', "x" * 33])
+def test_a_reasoning_effort_that_is_not_a_short_token_fails_at_load(monkeypatch, value):
+    monkeypatch.setenv("ALPHADECK_OPENAI_REASONING_EFFORT", value)
+    with pytest.raises(ValueError, match="ALPHADECK_OPENAI_REASONING_EFFORT"):
+        Settings()
+
+
+# Dials the LLM features read for a model call that are not a seam's model/max-tokens/timeout. Forwarded to the
+# backend like the seam dials. research_web_search_tool is deliberately absent: it is code-coupled (its Settings
+# comment), so it must never become an env flip.
+_LLM_EXTRA_DIALS = (
+    "llm_research_max_searches",  # llm/chain_decomposition.py, llm/blueprint.py
+    "llm_research_cache_ttl_s",  # workbench/discovery_v2.py, app/routers/workbench.py
+    "anthropic_base_url",  # llm/providers/anthropic.py
+)
+
+
+def _llm_dial_fields() -> list[str]:
+    """Every Settings field an LLM seam reads, DERIVED from ``llm.seams.SEAMS`` (so a new seam cannot be added
+    without forwarding its dials), plus the extra dials above."""
+    from llm.seams import SEAMS
+
+    fields = [f for seam in SEAMS.values() for f in (seam.model, seam.max_tokens, seam.timeout_s)]
+    return fields + list(_LLM_EXTRA_DIALS)
+
+
+def test_compose_forwards_every_llm_seam_dial_to_the_backend_at_the_settings_default(monkeypatch):
+    """A Setting reaches a container only through its service's ``environment:`` list. Each seam's model, ceiling
+    and timeout is listed in the backend's block with a fallback EQUAL to the Settings default (compose always
+    injects, so a drifted fallback would silently change a seam), and none of them is on the cron (no LLM there).
+    """
+    import re
+    from pathlib import Path
+
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    backend = _compose_service_block(compose, "backend")
+    cron = _compose_service_block(compose, "cron")
+    fields = _llm_dial_fields()
+    assert len(fields) >= 3 * 6 + len(_LLM_EXTRA_DIALS)  # six seams today; a new one only adds
+    for field in fields:
+        monkeypatch.delenv(f"ALPHADECK_{field.upper()}", raising=False)
+    s = Settings()
+    for field in fields:
+        var = f"ALPHADECK_{field.upper()}"
+        m = re.search(rf"^\s+{var}: \$\{{{var}:-([^}}]*)\}}$", backend, re.M)
+        assert m is not None, f"{var} is not passed to the backend in docker-compose.yml"
+        default = getattr(s, field)
+        got = m.group(1)
+        if default is None:
+            assert (
+                got == ""
+            ), f"{var}: compose fallback {got!r} for an unset (None) Settings default"
+        elif isinstance(default, str):
+            assert got == default, f"{var}: compose fallback {got!r} != Settings {default!r}"
+        else:
+            assert float(got) == default, f"{var}: compose fallback {got} != Settings {default}"
+        assert var not in cron, f"{var} reached the cron, which makes no model call"
+    assert "ALPHADECK_RESEARCH_WEB_SEARCH_TOOL" not in compose
 
 
 def test_the_predecessor_link_relevance_window_defaults_to_four_years_and_compose_passes_it_to_both(

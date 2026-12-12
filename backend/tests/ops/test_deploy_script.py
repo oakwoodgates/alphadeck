@@ -129,6 +129,13 @@ case "$1" in
               if [ "$s" = cron ]; then built="${FAKE_BUILT_SHA_CRON-$built}"; fi   # the cron alone picks up a wrong sha
               case " $* " in *" $s "*) printf '%s' "$built" > "$SHIM_STATE/sha_$s" ;; esac
             done ;;
+          *)
+            # FAKE_RECREATED_SHA: a no-build recreate that came up on a DIFFERENT image (the env-only check)
+            if [ -n "${FAKE_RECREATED_SHA-}" ]; then
+              for s in backend cron; do
+                case " $* " in *" $s "*) printf '%s' "$FAKE_RECREATED_SHA" > "$SHIM_STATE/sha_$s" ;; esac
+              done
+            fi ;;
         esac ;;
       *) echo "fake docker: unexpected compose: $*" >&2; exit 64 ;;
     esac ;;
@@ -303,8 +310,17 @@ def test_the_script_is_LF_with_an_env_bash_shebang():
         (["--label", "pre-deploy", "worker"], "unknown service 'worker'"),
         (["backend"], "a build needs --label"),
         (["--label", "---", "backend"], "UNLABELED, prunable dump"),
-        (["--env-only", "backend"], "--env-only recreates the cron sidecar only"),
-        (["--env-only", "cron", "frontend"], "--env-only recreates the cron sidecar only"),
+        (["--env-only", "frontend"], "--env-only recreates ONE service, cron or backend"),
+        (["--env-only", "cron", "frontend"], "--env-only recreates ONE service, cron or backend"),
+        (["--env-only", "backend", "cron"], "--env-only recreates ONE service, cron or backend"),
+        (
+            ["--env-only", "--backend-only", "backend"],
+            "--backend-only cannot be combined with --env-only",
+        ),
+        (
+            ["--env-only", "--hold-cron", "backend"],
+            "--hold-cron cannot be combined with --env-only",
+        ),
         (["--label", "x"], "name at least one service"),
         (["--label", "x", "--force", "backend"], "unknown option: --force"),
         (["--label", "x", "--backend-only", "frontend"], "--backend-only needs backend named"),
@@ -744,6 +760,109 @@ def test_env_only_recreates_cron_with_no_build_and_no_backup(deploy):
     assert "ok: alphadeck-cron-1 is running and printed its boot lines" in r.out
 
 
+def test_env_only_backend_recreates_the_backend_alone_restarts_the_frontend_and_keeps_the_image(
+    deploy,
+):
+    """A backend env change (an LLM seam's provider or model): no build, no backup without --label, the cron is
+    left alone (no recreate, no editions-lock read), nginx is restarted, and the backend's image sha is unchanged.
+    """
+    r = deploy("--env-only", "backend")
+    assert r.code == 0, r.out
+    assert "deploy backend (env-only: recreate with no build; the image is kept)" in r.out
+    compose = [c for c in r.calls("docker") if " compose " in c]
+    assert compose == [
+        "docker[GIT_SHA=<unset>] compose -f docker-compose.yml -f docker-compose.prod.yml "
+        "up -d --no-deps --no-build backend"
+    ]
+    assert "skipped: --env-only without --label" in r.out
+    # the pass refusals are still read before anything changes; the editions lock is not (the cron stays)
+    assert r.index("LOCK_ID_CALL_OF_RECORD") < r.index(" up -d --no-deps --no-build backend")
+    assert not _editions_reads(r)
+    # the sha is read before the recreate and again after it
+    shas = [i for i, c in enumerate(r.log) if "exec alphadeck-backend-1 printenv" in c]
+    assert len(shas) == 2 and shas[0] < r.index(" up -d --no-deps --no-build backend") < shas[1]
+    assert r.index(" up -d --no-deps --no-build backend") < r.index("restart alphadeck-frontend-1")
+    assert (
+        f"ok: alphadeck-backend-1 ALPHADECK_IMAGE_SHA={OLD} (unchanged: the env-only recreate kept the image)"
+        in r.out
+    )
+    assert f"info: alphadeck-cron-1 ALPHADECK_IMAGE_SHA={OLD} (not rebuilt by this deploy)" in r.out
+    assert "ok: alphadeck-cron-1 is running (not recreated by this deploy)" in r.out
+    assert "ok: alphadeck-backend-1 is healthy" in r.out
+    assert f"ok: {PROXY_V6} -> 200 (the /api proxy)" in r.out
+    assert "ok: /admin/status reads; cron.status=healthy" in r.out
+    assert (
+        "OK: deployed" in r.out
+        and "backend (env-only: recreate with no build" in r.out.splitlines()[-1]
+    )
+
+
+def test_env_only_backend_with_a_label_takes_the_labeled_backup_first(deploy):
+    r = deploy("--env-only", "backend", "--label", "pre-llm-switch")
+    assert r.code == 0, r.out
+    assert (
+        r.index("exec -T backend python -m pipeline.backup --label pre-llm-switch")
+        < r.index(" up -d --no-deps --no-build backend")
+        < r.index("restart alphadeck-frontend-1")
+    )
+
+
+def test_env_only_backend_fails_verification_when_the_image_changed(deploy):
+    r = deploy("--env-only", "backend", FAKE_RECREATED_SHA=OTHER)
+    assert r.code == 5, r.out
+    assert (
+        f"FAIL: alphadeck-backend-1 ALPHADECK_IMAGE_SHA={OTHER}, was {OLD} before the env-only recreate"
+        in r.out
+    )
+
+
+@pytest.mark.parametrize(
+    "fake, says",
+    [
+        (
+            {"FAKE_NOW": "2026-10-16 22:30 EDT"},
+            "REFUSE: it is 2026-10-16 22:30 EDT",
+        ),
+        (
+            {
+                "FAKE_LOCK": "held: pid 4242 (alphadeck-pass:daily, connected 2026-10-16T14:00:00+00:00)"
+            },
+            "REFUSE: the call-of-record lock is held: pid 4242",
+        ),
+    ],
+)
+def test_env_only_backend_keeps_the_clock_and_lock_refusals(deploy, fake, says):
+    r = deploy("--env-only", "backend", **fake)
+    assert r.code == 3, r.out
+    assert says in r.out
+    _no_stack_change(r)
+
+
+def test_env_only_backend_refuses_while_a_pass_is_running(deploy):
+    r = deploy("--env-only", "backend", statuses=_status("running"))
+    assert r.code == 3, r.out
+    assert "REFUSE: a pass is running" in r.out
+    _no_stack_change(r)
+
+
+def test_the_dry_run_of_env_only_backend_prints_the_plan(deploy):
+    r = deploy("--env-only", "backend", "--dry-run")
+    assert r.code == 0, r.out
+    pc = "docker compose -f docker-compose.yml -f docker-compose.prod.yml"
+    for line in [
+        "deploy PLAN for backend (env-only: recreate with no build; the image is kept)",
+        f"would run: {pc} up -d --no-deps --no-build backend",
+        "would run: docker restart alphadeck-frontend-1",
+        "would verify: docker exec alphadeck-backend-1 printenv ALPHADECK_IMAGE_SHA -> unchanged from before",
+        "would show:   docker exec alphadeck-cron-1 printenv ALPHADECK_IMAGE_SHA (not rebuilt",
+        "would verify: docker inspect --format '{{.State.Status}}' alphadeck-cron-1 -> running (the log tail",
+        "OK: dry-run",
+    ]:
+        assert line in r.out, line
+    assert "editions lock" not in r.out
+    assert r.calls("docker") == [] and r.calls("curl") == []
+
+
 # --- verification failures (deployed, exit 5) -------------------------------------------------------------
 
 
@@ -1100,6 +1219,7 @@ def test_refuses_while_an_editions_job_holds_its_lock_and_the_cron_would_be_recr
     [
         (["frontend"], {}),
         (["--backend-only", "backend"], {}),
+        (["--env-only", "backend"], {}),  # recreates the backend alone, with no build
         (["--hold-cron", "backend"], {"FAKE_CRON_STATE": "exited"}),
         (["--hold-cron", "frontend", "backend"], {"FAKE_CRON_STATE": "exited"}),
     ],

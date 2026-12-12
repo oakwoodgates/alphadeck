@@ -16,6 +16,8 @@ What it relies on, from OpenAI's Chat Completions reference:
 - The ceiling field is ``max_completion_tokens`` on current OpenAI models (``max_tokens`` is deprecated and does
   not work with its reasoning models); some compatible servers still read only ``max_tokens``. Which one is sent
   is ``Settings.openai_max_tokens_field``.
+- ``reasoning_effort`` constrains a reasoning model's effort; some models refuse function tools unless it is
+  ``none``. It is sent only when ``Settings.openai_reasoning_effort`` is set.
 
 Not streamed: the reference says nothing about a long non-streaming request being dropped, and the seam's
 timeout bounds the wait. No retries: httpx does not retry, and this provider adds no loop, so a paid call is
@@ -75,6 +77,7 @@ class OpenAICompatProvider:
         base_url: str | None = None,
         max_retries: int | None = None,
         max_tokens_field: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> None:
         # A LATE read of the key, as the Anthropic provider reads its own: the env is the off switch, so a
         # test that deletes the variable after import still gates offline. `or`: ""/unset -> env.
@@ -85,6 +88,10 @@ class OpenAICompatProvider:
         self.base_url = base_url if base_url is not None else s.openai_base_url
         self.max_tokens_field = (
             max_tokens_field if max_tokens_field is not None else s.openai_max_tokens_field
+        )
+        # None or "" = the field is not sent (the request is byte-identical to one without this setting).
+        self.reasoning_effort = (
+            reasoning_effort if reasoning_effort is not None else s.openai_reasoning_effort
         )
         # Kept for the common dials only. There is no retry layer here to configure: nothing re-sends a call.
         self.max_retries = max_retries
@@ -129,6 +136,8 @@ class OpenAICompatProvider:
             "tool_choice": {"type": "function", "function": {"name": tool.name}},
             self.max_tokens_field: max_tokens,
         }
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort
         data = self._post(body)
         choices = data.get("choices") or []
         choice = choices[0] if choices and isinstance(choices[0], dict) else {}

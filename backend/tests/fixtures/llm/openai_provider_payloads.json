@@ -881,6 +881,69 @@
     }
   },
   {
+    "case": "flag/explain with reasoning_effort none",
+    "client": {
+      "timeout": 10.0
+    },
+    "post": {
+      "url": "https://api.openai.com/v1/chat/completions",
+      "headers": {
+        "Authorization": "Bearer <the key under test>",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "model": "pin-model",
+        "messages": [
+          {
+            "role": "system",
+            "content": "SYSTEM TEXT"
+          },
+          {
+            "role": "user",
+            "content": "USER TEXT"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "flag_explanation",
+              "description": "Return a short plain-English explanation of the flagged figure, grounded ONLY in the provided filing passage. Decline (grounded=false) if the passage doesn't support one.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "explanation": {
+                    "type": "string",
+                    "description": "At most two sentences. Name the component the flag points to and restate ITS figure exactly as it appears in the passage; state the direction an adjustment implies. Do NOT state any final adjusted value, and use no number that is not in the passage."
+                  },
+                  "grounded": {
+                    "type": "boolean",
+                    "description": "true only if the passage supports the explanation; false to decline."
+                  }
+                },
+                "required": [
+                  "explanation",
+                  "grounded"
+                ]
+              }
+            }
+          }
+        ],
+        "tool_choice": {
+          "type": "function",
+          "function": {
+            "name": "flag_explanation"
+          }
+        },
+        "max_completion_tokens": 256,
+        "reasoning_effort": "none"
+      }
+    },
+    "returned": {
+      "echo": "flag_explanation"
+    }
+  },
+  {
     "case": "research/tail_sweep",
     "sent": false,
     "returned": {
