@@ -58,6 +58,7 @@ import logging
 import os
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from functools import partial
@@ -87,7 +88,7 @@ from notify import (
     get_notifier,
     notifier_for_workspace,
 )
-from pipeline import onboarding, pass_timings, push_policy
+from pipeline import fund_shares_ahead, onboarding, pass_timings, push_policy
 from pipeline.call_for_thesis import call_for_thesis
 from pipeline.cron_run_log import (
     RUN_STATUS_RUNNING,
@@ -648,6 +649,43 @@ def run_daily(
     split_detector: SplitDetector | None = None,
     gap_source: GapSource | None = None,
 ) -> list[ThesisRunResult]:
+    """Run the daily pass over every thesis (the contract is ``_run_daily_loop``'s docstring). A thin shell: it
+    owns the ``ExitStack`` that shuts down the pass's background fund-shares fetch (``fund_shares_ahead``) however
+    the pass ends, so no thread outlives this call."""
+    with ExitStack() as closers:
+        return _run_daily_loop(
+            conn,
+            asof=asof,
+            known_at=known_at,
+            allow_live=allow_live,
+            force_refresh=force_refresh,
+            user_agent=user_agent,
+            notifier=notifier,
+            run_kind=run_kind,
+            catch_up=catch_up,
+            known_skips=known_skips,
+            split_detector=split_detector,
+            gap_source=gap_source,
+            closers=closers,
+        )
+
+
+def _run_daily_loop(
+    conn: psycopg.Connection,
+    *,
+    asof: date | None = None,
+    known_at: datetime | None = None,
+    allow_live: bool = True,
+    force_refresh: bool = True,
+    user_agent: str | None = None,
+    notifier: Notifier | None = None,
+    run_kind: str = "manual",
+    catch_up: bool = False,
+    known_skips: Collection[str] | None = None,
+    split_detector: SplitDetector | None = None,
+    gap_source: GapSource | None = None,
+    closers: ExitStack,
+) -> list[ThesisRunResult]:
     """Run the daily pass over every thesis. ``asof`` defaults to today, ``known_at`` to now (a live read).
     Returns one ``ThesisRunResult`` per thesis. Never raises for a single thesis — failures are captured.
 
@@ -717,7 +755,17 @@ def run_daily(
     )  # by the card's workspace: each group goes to its own channel
     out: list[ThesisRunResult] = []
     # X5 — `per_thesis` makes each thesis a timing scope on a metered pass (a pass-through otherwise)
-    for thesis in per_thesis(thesis_repo.list_all(conn, workspace=WORKSPACE_ANY)):
+    theses = thesis_repo.list_all(conn, workspace=WORKSPACE_ANY)
+    # FETCH FUND SHARE COUNTS AHEAD (`pipeline/fund_shares_ahead.py`): a live pass only; None = the kill switch
+    # (`Settings.nightly_fund_shares_ahead` false), a --no-live pass or nothing to fetch: the leg reads in line
+    fund_ahead = (
+        fund_shares_ahead.start(conn, theses, skip=skip, force_refresh=force_refresh)
+        if allow_live and get_settings().nightly_fund_shares_ahead
+        else None
+    )
+    if fund_ahead is not None:
+        closers.callback(fund_ahead.close)
+    for thesis in per_thesis(theses):
         res = ThesisRunResult(thesis_id=thesis.id, name=thesis.name)
         on_time_at = skip.get(thesis.id)
         if on_time_at is not None:
@@ -790,6 +838,8 @@ def run_daily(
                     **({"gap_source": gap_source} if gap_source is not None else {}),
                     # walk once per pass — only the members no earlier thesis walked cleanly
                     **({"only_security_ids": to_walk} if to_walk is not None else {}),
+                    # fund share counts fetched ahead on one thread (the first read of each ETF's ticker)
+                    **({"fund_source": fund_ahead.source} if fund_ahead is not None else {}),
                 )
             res.ingested = (
                 walk_memo.merge(thesis, walked, reusable)

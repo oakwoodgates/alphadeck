@@ -114,28 +114,40 @@ whole basket, the loop exactly as before.
 
 Step 1b used to pull each due `companyfacts` document (about 1.7 MB) one after another on the writer: measured on
 prod in December 2026, 355 s a night for 692 live requests. Now, once `ingest_thesis` has returned (so every
-member's submissions index is on disk), the step works out the companies it is about to read: each member it will
-refresh, its CIK and its predecessor CIKs, minus those the pass memo already holds. It asks the client, with no
-request, whether each read would go to the network now (`EdgarClient.would_fetch`: the key class, the filing gate,
-the 404 marker). The due ones are pulled on a pool of `ALPHADECK_INGEST_FETCH_CONCURRENCY` workers through the same
-per-thesis client, so they count in the thesis's `edgar_fetches` and draw on the global SEC budget; each body is
-written to the cache and dropped. Then the serial step runs as before: one name at a time, the parse, the company
-lock and every write on the writer.
+member's submissions index is on disk), the step lists the companies it is about to read: each member's CIK and
+predecessor CIKs, minus those the pass memo already holds. It asks the client, with no request, whether each read
+would go to the network now (`EdgarClient.would_fetch`). The due ones are pulled on a pool of
+`ALPHADECK_INGEST_FETCH_CONCURRENCY` workers through the same per-thesis client, so they count in the thesis's
+`edgar_fetches` and draw on the global SEC budget; each body is written to the cache and dropped. The serial step
+then runs as before: the parse, the company lock and every write on the writer.
 
-- **A pull that succeeded** is read from the copy just written, by the cache-only reader a company pulled earlier
-  in the pass gets. Without that the 24 h grace would make the fresh copy due again and pull it twice.
+- **A pull that succeeded** is read from the copy just written, by a cache-only reader. Without that the 24 h
+  grace would make the fresh copy due again and pull it twice.
 - **A pull that failed** (a 404, a timeout, any error) hands its exception to the name's read, which raises it
-  once in place of a request. The result, the error text and `known_absent` are what the serial read would have
-  produced, and nothing is asked twice: a second live read could meet the 404 marker the pull just wrote and turn
-  a fresh 404 into a quiet "known without companyfacts".
-- **A company the gate leaves alone** is read by the serial step from the cache, as before.
-- **Timings:** the workers' seconds land in `concurrent_s` under `fundamentals` and their requests in the
-  `fundamentals` counts; the writer's wait for the pool stays in the `fundamentals` leg.
+  once in place of a request, so the result, the error text and `known_absent` are what the serial read gives.
+- **A company the gate leaves alone** is read from the cache, as before.
 
-Fail-open: a failed planning read means no prefetch and the step reads every company itself. The pool is always
-shut down before the serial step starts. `ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH=false` or
-`ALPHADECK_INGEST_FETCH_CONCURRENCY=1` turns it off: step 1b runs exactly as before. The CLI
+Fail-open: a failed planning read means no prefetch. The pool is always shut down before the serial step.
+`ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH=false` or `ALPHADECK_INGEST_FETCH_CONCURRENCY=1` turns it off. The CLI
 `pipeline.ingest_fundamentals` and onboarding have no pool.
+
+#### Fetch fund share counts ahead
+
+With a Massive.com key the fund-shares source paces live requests one per 13 s (`ingest/funds/polygon.py`, a
+free-tier limit). Measured on prod in December 2026: 154 s a night in the fund-shares leg, 145 s of it the writer
+asleep for 34 requests. The spacing stays; `pipeline/fund_shares_ahead.py` moves the sleeping off the writer. On a
+live pass, before the loop, `run_daily` lists the distinct tickers of the ETF members the leg applies to, in walk
+order and without the catch-up's skipped theses. One background thread calls the real source's `get_snapshot` for
+each and keeps the snapshot or the exception. `ingest_thesis` gets a wrapping `fund_source`: the first read of a
+ticker waits for its future and returns the snapshot or re-raises the same exception object; any other read goes
+to the real source in line. The thread never touches the database, and `run_daily` cancels what has not started
+and waits for the read in flight before it returns.
+
+Nothing stored changes. Accepted differences: the source's "Massive.com leg failed" warning prints from the
+background thread, so it can appear under another thesis's section of the log; another Massive.com read in the
+pass (split reference, gap fill) can wait an extra 13 s slot behind the thread; a prefetched ticker no walk
+consumes costs one request; a fund is sampled near the start of the pass. `ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD=false`,
+or a `--no-live` pass, reads in line as before.
 
 ### Tenancy
 
@@ -292,6 +304,7 @@ answers 409 while another process holds the call-of-record lock or another "Run 
 | `ALPHADECK_INGEST_LOCK_WAIT_S`, `ALPHADECK_INGEST_LOCK_REQUEST_WAIT_S`, `ALPHADECK_REPAIR_LOCK_WAIT_S` | `domain/settings.py` | No |
 | `ALPHADECK_NIGHTLY_WALK_ONCE` (`nightly_walk_once`, default true; false is the kill switch) | `domain/settings.py` | Yes, and to the backend |
 | `ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH` (`nightly_fundamentals_prefetch`, default true; false is the kill switch) | `domain/settings.py` | Yes, and to the backend |
+| `ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD` (`nightly_fund_shares_ahead`, default true; false is the kill switch) | `domain/settings.py` | Yes, and to the backend |
 | `SLACK_WEBHOOK_URL` | `domain/settings.py` | Yes |
 | `ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES`, `ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS`, `ALPHADECK_VENDOR_SHARE_FILING_SEARCH_MAX_NAMES` | `domain/settings.py` | Yes, and to the backend |
 
