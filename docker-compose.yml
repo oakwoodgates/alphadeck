@@ -65,7 +65,8 @@ services:
       # skipped. DATABASE_URL stays the in-network address on purpose (a `.env` DATABASE_URL is for the
       # local dev loop only; the container must always reach postgres:5432).
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      # The OpenAI-compatible LLM provider (a seam whose model setting is written openai:<model>). Fail-open like
+      # The OpenAI LLM providers (a seam whose model setting is written openai:<model> or
+      # openai-responses:<model>). Fail-open like
       # the Anthropic key. Its own key variable, not OPENAI_API_KEY, which the corpus embedder auto-detects on and
       # which is not passed to this container. The two fallbacks equal the Settings defaults (pinned by test).
       ALPHADECK_LLM_OPENAI_API_KEY: ${ALPHADECK_LLM_OPENAI_API_KEY:-}

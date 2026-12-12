@@ -26,10 +26,12 @@ _log = logging.getLogger("alphadeck.llm")
 
 class _FakeProvider:
     """Answers every forced call with ``_FakeProvider.answer`` (a dict, None, or an exception to raise). With
-    ``truncate`` set it logs the providers' own truncation warning first."""
+    ``truncate`` set it logs the providers' own truncation warning first. A research call answers with
+    ``research_answer`` (text, None, or an exception to raise)."""
 
     name = "fake"
     answer: Any = None
+    research_answer: Any = None
     truncate = False
     sent: list[dict[str, Any]] = []
 
@@ -60,14 +62,27 @@ class _FakeProvider:
             raise ans
         return ans
 
-    def research(self, **_kw):
-        raise AssertionError("research is never called by qualify")
+    def research(self, *, system, user, max_searches, model, max_tokens):
+        type(self).sent.append(
+            {
+                "system": system,
+                "user": user,
+                "max_searches": max_searches,
+                "model": model,
+                "max_tokens": max_tokens,
+            }
+        )
+        ans = type(self).research_answer
+        if isinstance(ans, Exception):
+            raise ans
+        return ans
 
 
 @pytest.fixture(autouse=True)
 def _fake(monkeypatch):
     monkeypatch.setitem(PROVIDERS, "fake", _FakeProvider)
     monkeypatch.setattr(_FakeProvider, "answer", None)
+    monkeypatch.setattr(_FakeProvider, "research_answer", None)
     monkeypatch.setattr(_FakeProvider, "truncate", False)
     monkeypatch.setattr(_FakeProvider, "sent", [])
     get_settings.cache_clear()
@@ -166,7 +181,8 @@ def test_a_batched_feature_reports_each_call(tmp_path, capsys):
 @pytest.mark.parametrize(
     ("args", "data", "msg"),
     [
-        (["--seam", "research"], _KW, "out of scope"),
+        (["--seam", "research"], {}, "narrative"),
+        (["--seam", "research"], {"narrative": "x", "names": "not a list"}, "names"),
         (["--seam", "nope"], _KW, "unknown seam"),
         (["--seam", "keyword", "--repeat", "0"], _KW, "--repeat"),
         (["--seam", "keyword"], {}, "narrative"),
@@ -209,6 +225,58 @@ def test_no_openai_key_exits_2_before_any_call(tmp_path, capsys, monkeypatch):
     assert code == 2 and "no API key for provider 'openai'" in err
 
 
+_RESEARCH = {"narrative": "A test narrative about grid storage.", "names": ["Acme", "Beta Corp"]}
+
+
+def test_research_with_text_passes_and_runs_the_real_tail_sweep(tmp_path, capsys):
+    text = "New name: Gamma Inc (GMMA), a supplier."
+    _FakeProvider.research_answer = f"  {text}  "
+    code, out, _ = _main(tmp_path, capsys, _RESEARCH, "--repeat", "2", seam="research")
+    assert code == 0, out
+    assert "run 1: provider=fake model=m1" in out and "run 2: provider=fake" in out
+    assert f"text=yes length={len(text)} sweep=ran -> OK" in out
+    assert "RESULT: PASS" in out
+    sent = _FakeProvider.sent
+    assert len(sent) == 2
+    s = get_settings()
+    assert sent[0]["system"] == load_prompt("tail_sweep")  # the feature's own prompt
+    assert "Acme, Beta Corp" in sent[0]["user"]
+    assert sent[0]["max_searches"] == s.llm_research_max_searches
+    assert sent[0]["max_tokens"] == s.llm_research_max_tokens  # the seam's own dial
+
+
+@pytest.mark.parametrize("answer", [None, "   "], ids=["none", "blank"])
+def test_research_with_no_text_fails(tmp_path, capsys, answer):
+    _FakeProvider.research_answer = answer
+    code, out, _ = _main(tmp_path, capsys, _RESEARCH, seam="research")
+    assert code == 1
+    assert "text=no length=0 sweep=ran -> FAIL" in out and "RESULT: FAIL" in out
+
+
+def test_a_research_error_is_reported_and_fails(tmp_path, capsys):
+    _FakeProvider.research_answer = RuntimeError("HTTP 400 from the endpoint")
+    code, out, _ = _main(tmp_path, capsys, _RESEARCH, seam="research")
+    assert code == 1
+    assert "sweep=failed -> FAIL" in out
+    assert "error: RuntimeError: HTTP 400 from the endpoint" in out
+
+
+def test_research_names_are_optional(tmp_path, capsys):
+    _FakeProvider.research_answer = "text"
+    code, out, _ = _main(tmp_path, capsys, {"narrative": "A narrative."}, seam="research")
+    assert code == 0, out
+    assert "(none yet)" in _FakeProvider.sent[0]["user"]
+
+
+def test_no_openai_responses_key_exits_2_and_names_the_variable(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("ALPHADECK_LLM_OPENAI_API_KEY", raising=False)
+    code, _, err = _main(
+        tmp_path, capsys, _RESEARCH, seam="research", model="openai-responses:some-model"
+    )
+    assert code == 2
+    assert "no API key for provider 'openai-responses' (ALPHADECK_LLM_OPENAI_API_KEY)" in err
+
+
 def test_the_minimal_validator_checks_required_keys_and_top_level_types():
     schema = {
         "type": "object",
@@ -232,7 +300,7 @@ def test_help_names_every_seam_shape_and_the_cost():
     ).stdout
     for seam in qualify.QUALIFIABLE:
         assert seam in out
-    assert "research seam is not covered" in out and "paid" in out
+    assert '"names"' in out and "paid" in out
 
 
 def test_importing_the_cli_opens_no_database_module():

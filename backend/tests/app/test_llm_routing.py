@@ -144,6 +144,7 @@ def test_the_run_log_records_the_routed_provider_and_model(routes):
         ("keyword", "claude-bare", None, "anthropic:claude-bare"),
         ("keyword", " openai:gpt-x ", 100, "openai:gpt-x"),
         ("research", "anthropic:claude-opus", None, "anthropic:claude-opus"),
+        ("research", "openai-responses:gpt-x", None, "openai-responses:gpt-x"),
         # a prefix nothing registers is part of a bare id, as the env dial reads it
         ("flag", "vendor:model", None, "anthropic:vendor:model"),
     ],
@@ -184,6 +185,7 @@ def test_research_capability_reads_a_declared_attribute_first(monkeypatch):
     monkeypatch.setitem(PROVIDERS, "plain", Plain)
     assert llm_routing.supports_research("anthropic") is True
     assert llm_routing.supports_research("openai") is False
+    assert llm_routing.supports_research("openai-responses") is True
     assert llm_routing.supports_research("searching") is True
     assert llm_routing.supports_research("plain") is False
     assert llm_routing.supports_research("unregistered") is False

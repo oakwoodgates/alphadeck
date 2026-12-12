@@ -23,7 +23,10 @@ Not streamed: the reference says nothing about a long non-streaming request bein
 timeout bounds the wait. No retries: httpx does not retry, and this provider adds no loop, so a paid call is
 never silently re-sent (``max_retries`` is accepted for the common dials and has nothing to turn off).
 ``research`` raises ``LLMUnavailable``: this endpoint family has no standard server-side web search, and every
-research caller fails open on that.
+research caller fails open on that. OpenAI's Responses API (``openai-responses``, ``openai_responses.py``) has one.
+
+The key variable, the default base URL, the error class and the POST are shared with that provider
+(``openai_common.py``).
 """
 
 from __future__ import annotations
@@ -35,20 +38,18 @@ from typing import Any
 
 from domain.settings import get_settings
 from llm.providers.base import LLMUnavailable, ToolSpec
+from llm.providers.openai_common import (
+    API_KEY_ENV,
+    DEFAULT_BASE_URL,
+    OpenAICompatError,
+    post_json,
+)
 
 # The same logger as the Anthropic provider: a truncated structured call must be loud (#9).
 _log = logging.getLogger("alphadeck.llm")
 
-DEFAULT_BASE_URL = "https://api.openai.com/v1"
-# This provider's OWN key variable, on purpose not OPENAI_API_KEY: the corpus embedder auto-detects on that name
-# and always posts to api.openai.com, so sharing it would turn on OpenAI embeddings as a side effect and could
-# send another server's key to OpenAI.
-API_KEY_ENV = "ALPHADECK_LLM_OPENAI_API_KEY"
-
-
-class OpenAICompatError(RuntimeError):
-    """The endpoint answered with an error status. The seams catch it like any SDK error and fail open; the
-    message carries the status and the start of the body, never the key."""
+# Re-exported: callers and tests import these from this module.
+__all__ = ["API_KEY_ENV", "DEFAULT_BASE_URL", "OpenAICompatError", "OpenAICompatProvider"]
 
 
 def openai_tool(tool: ToolSpec) -> dict[str, Any]:
@@ -100,25 +101,14 @@ class OpenAICompatProvider:
         return (self.base_url or DEFAULT_BASE_URL).rstrip("/") + "/chat/completions"
 
     def _post(self, body: dict[str, Any]) -> dict[str, Any]:
-        """The key gate plus one POST. Raises ``LLMUnavailable`` with no key; httpx is imported HERE so the module
-        (and the whole suite) stays import-clean without a live path."""
-        if not self.api_key:
-            raise LLMUnavailable(f"{API_KEY_ENV} not set")
-
-        import httpx  # lazy, like EdgarClient._fetch
-
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
-        with httpx.Client(timeout=self.timeout_s) as client:
-            resp = client.post(self._url(), headers=headers, json=body)
-        if resp.status_code >= 400:
-            raise OpenAICompatError(
-                f"chat/completions answered HTTP {resp.status_code}: {resp.text[:500]}"
-            )
-        data = resp.json()
-        return data if isinstance(data, dict) else {}
+        """The key gate plus one POST (``openai_common.post_json``). Raises ``LLMUnavailable`` with no key."""
+        return post_json(
+            base_url=self.base_url,
+            path="chat/completions",
+            api_key=self.api_key,
+            timeout_s=self.timeout_s,
+            body=body,
+        )
 
     def draft_structured(
         self, *, system: str, user: str, tool: ToolSpec, model: str, max_tokens: int

@@ -47,7 +47,7 @@ RECALL_SEAMS = frozenset({"keyword", "decompose", "research"})
 # Which registered providers run the research seam's web search. A provider class may declare
 # ``supports_research: bool`` itself; one that does not is looked up here, and a provider in neither has none.
 # Kept here, not on the provider classes, so this change touches no provider module.
-_RESEARCH_PROVIDERS = frozenset({"anthropic"})
+_RESEARCH_PROVIDERS = frozenset({"anthropic", "openai-responses"})
 
 
 class RouteInvalid(ValueError):

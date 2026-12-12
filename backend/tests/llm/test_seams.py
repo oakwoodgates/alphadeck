@@ -20,7 +20,9 @@ def _fresh_settings():
 
 
 def test_the_registered_providers():
-    assert set(PROVIDERS) == {"anthropic", "openai"}
+    assert set(PROVIDERS) == {"anthropic", "openai", "openai-responses"}
+    # split_model_setting splits at the first colon, so no registered name may hold one
+    assert not [n for n in PROVIDERS if ":" in n]
 
 
 @pytest.mark.parametrize(
@@ -31,6 +33,10 @@ def test_the_registered_providers():
         # only the FIRST colon splits, and only after a registered name
         ("anthropic:vendor:model", ("anthropic", "vendor:model")),
         ("openai:gpt-x", ("openai", "gpt-x")),
+        # a hyphenated registered name splits the same way, and is not read as "openai" plus a suffix
+        ("openai-responses:gpt-x", ("openai-responses", "gpt-x")),
+        ("openai-responses:vendor:model", ("openai-responses", "vendor:model")),
+        ("openai-other:gpt-x", (None, "openai-other:gpt-x")),
         # a prefix nothing registered is part of the model id (model ids can contain colons)
         ("vendor:gpt-x", (None, "vendor:gpt-x")),
         ("ft:base:org:suffix", (None, "ft:base:org:suffix")),
@@ -83,6 +89,19 @@ def test_an_openai_prefixed_env_model_reaches_the_seam_client(monkeypatch):
     # the seam's other dials are unchanged by the provider switch
     s = get_settings()
     assert (c.max_tokens, c.timeout_s) == (s.llm_keyword_max_tokens, s.llm_keyword_timeout_s)
+
+
+def test_an_openai_responses_prefixed_env_model_reaches_the_seam_client(monkeypatch):
+    monkeypatch.setenv("ALPHADECK_LLM_RESEARCH_MODEL", "openai-responses:some-model")
+    get_settings.cache_clear()
+    c = client_for("research")
+    assert (c.provider, c.model) == ("openai-responses", "some-model")
+    s = get_settings()
+    assert (c.max_tokens, c.timeout_s, c.max_retries) == (
+        s.llm_research_max_tokens,
+        s.llm_research_timeout_s,
+        0,
+    )
 
 
 def test_an_unknown_seam_is_a_configuration_error():

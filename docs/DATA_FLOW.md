@@ -71,12 +71,13 @@ you add a seam or a model provider.
 | Piece | Module |
 |---|---|
 | The contract: `LLMProvider`, `ToolSpec`, `LLMUnavailable`, `LLMConfigError` | `backend/llm/providers/base.py` |
-| The registry (`PROVIDERS`: `anthropic`, `openai`) and the `provider:model` split | `backend/llm/providers/__init__.py` |
+| The registry (`PROVIDERS`: `anthropic`, `openai`, `openai-responses`) and the `provider:model` split | `backend/llm/providers/__init__.py` |
 | The Anthropic wire format | `backend/llm/providers/anthropic.py` |
 | The OpenAI-compatible wire format (Chat Completions) | `backend/llm/providers/openai_compat.py` |
+| The OpenAI Responses API wire format | `backend/llm/providers/openai_responses.py` (shared key, URL and POST: `openai_common.py`) |
 | The seam table (`SEAMS`, `client_for`) | `backend/llm/seams.py` |
 | The steward's route per seam (`seam_client`), its store and its routes | `backend/app/llm_routing.py`, `backend/repositories/llm_route_repo.py`, `backend/app/routers/admin_llm.py` |
-| The request pins | `backend/tests/llm/test_provider_payloads.py`, `test_openai_provider.py`, their goldens in `backend/tests/fixtures/llm/` |
+| The request pins | `backend/tests/llm/test_provider_payloads.py`, `test_openai_provider.py`, `test_openai_responses_provider.py`, their goldens in `backend/tests/fixtures/llm/` |
 | The live check of one seam on one model | `backend/llm/qualify.py` (`python -m llm.qualify`) |
 
 - **Two calls.** `draft_structured` forces one tool call and returns its arguments; `research` lets the model run
@@ -95,8 +96,14 @@ you add a seam or a model provider.
   default; `max_tokens` for a server that reads only that). It sends `reasoning_effort` only when
   `ALPHADECK_OPENAI_REASONING_EFFORT` is set (some models refuse function tools unless it is `none`). It does not
   stream and never retries, so a paid call is never re-sent. It has no web search: `research` raises
-  `LLMUnavailable`, so the research seam stays on Anthropic. The key has its own variable because the corpus
-  embedder auto-detects on `OPENAI_API_KEY`.
+  `LLMUnavailable`. The key has its own variable because the corpus embedder auto-detects on `OPENAI_API_KEY`.
+- **The Responses provider** (`openai-responses`) posts to `{ALPHADECK_OPENAI_BASE_URL}/responses` with the same
+  key, base URL, no-stream, no-retry POST and truncation warning (here on `status: incomplete` for
+  `max_output_tokens`). The system text goes in `instructions`, the function tool is sent with `strict: false`
+  (this API attempts strict mode when `strict` is omitted), the ceiling is `max_output_tokens`, and
+  `ALPHADECK_OPENAI_REASONING_EFFORT`, when set, is sent as `reasoning: {"effort": ...}`. Its `research` offers
+  the built-in `web_search` tool with `max_tool_calls` set to the search budget, the limit OpenAI documents for
+  built-in tool calls, and returns the text of the answer's `output_text` parts.
 - **The seam table** names each seam, the Settings fields it reads and its fixed SDK retry count (the research
   seam never retries: a retry re-runs and re-pays the whole search). The `app.deps` factories call `client_for`
   through `seam_client` (the route in force, below), and tests override those factories with fakes.
@@ -131,8 +138,10 @@ model (`llm/provenance.py`). Qualify the candidate first where there is time.
 dials to the backend (not to the cron, which makes no model call), so the switch is an env change with no rebuild.
 
 1. In the main checkout's `.env`, set the seam's model dial as `provider:model` (`ALPHADECK_LLM_KEYWORD_MODEL`, the
-   names are in `backend/llm/seams.py`). Raise its max-tokens dial if the candidate needs a higher ceiling, and set
-   `ALPHADECK_OPENAI_REASONING_EFFORT` if the model requires one (a process-wide dial, not on the Admin page).
+   names are in `backend/llm/seams.py`). Use `openai-responses:<model>` for OpenAI's own API, which its newer
+   models need, and `openai:<model>` for a server that speaks only Chat Completions. Raise its max-tokens dial if
+   the candidate needs a higher ceiling, and set `ALPHADECK_OPENAI_REASONING_EFFORT` if the model requires one
+   (both OpenAI providers read it; a process-wide dial, not on the Admin page).
 2. Recreate the backend: `bash scripts/deploy.sh --env-only backend` ([OPERATIONS](OPERATIONS.md), "The deploy
    script"). It keeps the image, restarts the frontend and leaves the cron alone.
 3. Confirm inside the container: `docker exec alphadeck-backend-1 python -c "from llm.seams import SEAMS,
@@ -141,16 +150,17 @@ dials to the backend (not to the cron, which makes no model call), so the switch
    way) checks the candidate on that seam.
 4. Switch back: restore the `.env` lines and run step 2 again.
 
-The `openai` provider has no web search: with the research seam on it through the `.env`, or in an Anthropic
-outage, research fails open and drafts run without research context. A switch on `keyword`, `decompose` or
-`research` changes recall (invariant 9): a temporary outage switch is the operator's call, and `recall-rescore`
-applies before a lasting one.
+The `openai` provider has no web search: with the research seam on it through the `.env`, or on Anthropic during
+an Anthropic outage, research fails open and drafts run without research context. In an outage the research seam
+can move to `openai-responses`, which has web search. A switch on `keyword`, `decompose` or `research` changes
+recall (invariant 9): a temporary outage switch is the operator's call, and `recall-rescore` applies before a
+lasting one.
 
 Live checks on 2026-12-11 through the `openai` provider, for schema validity only, not quality: `gpt-5.4-mini` and
 `gpt-5.4` passed. `gpt-6.3-astra` cannot run on this provider: Chat Completions refuses its function tools with a
-reasoning effort, and the model rejects `reasoning_effort: none`, so it needs the Responses API, which is not
-built. `gpt-5.5` on the keyword seam was truncated at the 512-token ceiling and passed once with the ceiling at
-4000, in 17.6 s against the seam's 20 s timeout.
+reasoning effort, and the model rejects `reasoning_effort: none`, so it needs the Responses API (the
+`openai-responses` provider, not yet checked live). `gpt-5.5` on the keyword seam was truncated at the 512-token
+ceiling and passed once with the ceiling at 4000, in 17.6 s against the seam's 20 s timeout.
 
 ## Where files live
 

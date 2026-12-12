@@ -9,11 +9,17 @@ arguments kept; what the feature then does with them is not judged here. Per cal
 latency, whether a tool call came back, whether its arguments validate against the tool's JSON Schema, and
 whether the truncation warning fired.
 
-It opens no database connection and writes nothing. Each run is a live, paid call (more than one for a feature
-that batches). With no key for the provider it exits 2 before any call. The ``research`` seam is out of scope.
+The ``research`` seam returns free text, not a tool call: it runs the tail-sweep
+(``chain_decomposition.research_tail_sweep``, the seam's discovery caller) with the input's narrative and names,
+and per run prints the provider, model, latency, whether text came back and its length.
 
-Exit codes: 0 every call of every run returned valid arguments with no truncation; 1 otherwise; 2 a usage or
-configuration error (bad arguments, an input the feature does not send to the model, no key).
+It opens no database connection and writes nothing. Each run is a live, paid call (more than one for a feature
+that batches; a research run also pays for its web searches). With no key for the provider it exits 2 before any
+call.
+
+Exit codes: 0 every call of every run returned valid arguments with no truncation (research: every run returned
+non-empty text); 1 otherwise; 2 a usage or configuration error (bad arguments, an input the feature does not send
+to the model, no key).
 """
 
 from __future__ import annotations
@@ -32,9 +38,17 @@ from typing import Any
 from domain.settings import get_settings
 from llm.client import LLMClient
 from llm.providers.base import LLMConfigError, ToolSpec
+from llm.providers.openai_common import API_KEY_ENV as _OPENAI_KEY_ENV
 from llm.seams import SEAMS
 
-QUALIFIABLE = ("flag", "decompose", "keyword", "tier_rec", "purity")
+QUALIFIABLE = ("flag", "decompose", "keyword", "tier_rec", "purity", "research")
+
+# The key variable each provider reads, for the no-key message.
+_KEY_ENV = {
+    "anthropic": "ANTHROPIC_API_KEY",
+    "openai": _OPENAI_KEY_ENV,
+    "openai-responses": _OPENAI_KEY_ENV,
+}
 
 _INPUT_HELP = """\
 The --input file is one JSON object: the feature's own inputs for that seam, supplied by the person running it
@@ -51,10 +65,14 @@ The --input file is one JSON object: the feature's own inputs for that seam, sup
                 (the draft step only: no web research runs)
              {"call": "filing_ground", "narrative": "...", "items": [<GroundingInput (llm/blueprint.py)>],
               "available_segments": []}
+  research   {"narrative": "...", "names": ["...", "..."] (optional: the names already found)}
+             runs the tail-sweep web-search pass; it returns free text, so there is no schema check:
+             a run passes when non-empty text came back
 
-The research seam is not covered: the web-search pass returns free text, not a tool call.
-Every run is a live, paid model call; narrate and filing_ground send one call per batch.
-Exit 0: every call returned valid arguments, none truncated. 1: otherwise. 2: usage or configuration error.
+Every run is a live, paid model call; narrate and filing_ground send one call per batch, and a research run
+also pays for each web search it makes.
+Exit 0: every call returned valid arguments, none truncated (research: every run returned text). 1: otherwise.
+2: usage or configuration error.
 """
 
 
@@ -119,6 +137,12 @@ def build_call(seam: str, data: dict[str, Any]) -> Callable[[Any], Any]:
         return lambda c: propose_purity(c, narrative, cand)
     if seam == "decompose":
         return _decompose_call(data)
+    if seam == "research":
+        from llm.chain_decomposition import research_tail_sweep
+
+        narrative = _req_str(data, "narrative")
+        names = [str(n) for n in _req_list(data, "names", required=False)]
+        return lambda c: research_tail_sweep(c, narrative, names)
     raise UsageError(
         f"seam {seam!r} cannot be qualified here; choose one of {', '.join(QUALIFIABLE)}"
     )
@@ -148,7 +172,7 @@ def _decompose_call(data: dict[str, Any]) -> Callable[[Any], Any]:
             k: [str(x) for x in _req_list(data, k, required=False)]
             for k in ("anchor_tickers", "anchor_etfs", "seed_terms")
         }
-        # research_llm=None: the web-search step is skipped (the research seam is out of scope here).
+        # research_llm=None: the web-search step is skipped (the research seam is checked with --seam research).
         return lambda c: draft_blueprint(None, c, narrative, web_search=False, **lists)
     if which == "filing_ground":
         from llm.blueprint import GroundingInput, ground_candidates
@@ -217,6 +241,17 @@ def _minimal_errors(schema: dict[str, Any], args: Any) -> list[str]:
 
 
 @dataclass
+class ResearchRecord:
+    latency_s: float
+    text: str | None = None
+    error: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.error is None and bool(self.text and self.text.strip())
+
+
+@dataclass
 class CallRecord:
     tool: str
     latency_s: float
@@ -266,14 +301,16 @@ class _LogCapture(logging.Handler):
 
 class RecordingClient:
     """Stands in for the seam client inside the feature call: forwards each ``draft_structured`` to the real
-    client and keeps its timing, raw arguments, schema check and truncation warning. Exceptions are recorded and
-    re-raised, so the feature's own fail-open path still runs."""
+    client and keeps its timing, raw arguments, schema check and truncation warning, and each ``research`` with
+    its timing and text. Exceptions are recorded and re-raised, so the feature's own fail-open path still runs.
+    """
 
     def __init__(self, inner: LLMClient, capture: _LogCapture) -> None:
         self._inner = inner
         self._capture = capture
         self._lock = threading.Lock()
         self.calls: list[CallRecord] = []
+        self.research_calls: list[ResearchRecord] = []
 
     def draft_structured(self, *, system: str, user: str, tool: ToolSpec) -> dict[str, Any] | None:
         mark = self._capture.mark()
@@ -294,8 +331,20 @@ class RecordingClient:
             with self._lock:
                 self.calls.append(rec)
 
-    def research(self, **_kw: Any) -> str | None:
-        raise UsageError("the research seam is not qualified by this CLI")
+    def research(self, *, system: str, user: str, max_searches: int) -> str | None:
+        t0 = time.perf_counter()
+        rec = ResearchRecord(latency_s=0.0)
+        try:
+            out = self._inner.research(system=system, user=user, max_searches=max_searches)
+            rec.text = out
+            return out
+        except Exception as exc:
+            rec.error = f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            rec.latency_s = time.perf_counter() - t0
+            with self._lock:
+                self.research_calls.append(rec)
 
 
 # --- the CLI ---------------------------------------------------------------------------------------------------
@@ -321,8 +370,6 @@ def _yn(flag: bool) -> str:
 def run(seam: str, model: str, data: dict[str, Any], repeat: int, out: Any = None) -> int:
     """Qualify ``model`` on ``seam`` with ``repeat`` runs of the feature call; return the exit code."""
     out = out if out is not None else sys.stdout
-    if seam == "research":
-        raise UsageError("the research seam is out of scope for this CLI")
     if seam not in QUALIFIABLE:
         raise UsageError(f"unknown seam {seam!r}; choose one of {', '.join(QUALIFIABLE)}")
     call = build_call(seam, data)
@@ -331,10 +378,8 @@ def run(seam: str, model: str, data: dict[str, Any], repeat: int, out: Any = Non
     except LLMConfigError as exc:
         raise UsageError(str(exc)) from exc
     if not client.api_key:
-        raise UsageError(
-            f"no API key for provider {client.provider!r} (ANTHROPIC_API_KEY or ALPHADECK_LLM_OPENAI_API_KEY); "
-            "nothing was sent"
-        )
+        env = _KEY_ENV.get(client.provider, f"ANTHROPIC_API_KEY or {_OPENAI_KEY_ENV}")
+        raise UsageError(f"no API key for provider {client.provider!r} ({env}); nothing was sent")
 
     print(
         f"seam={seam} provider={client.provider} model={client.model} max_tokens={client.max_tokens} "
@@ -344,47 +389,85 @@ def run(seam: str, model: str, data: dict[str, Any], repeat: int, out: Any = Non
     capture = _LogCapture()
     logger = logging.getLogger("alphadeck.llm")
     logger.addHandler(capture)
-    all_ok = True
     try:
-        for n in range(1, repeat + 1):
-            rec_client = RecordingClient(client, capture)
-            seen = len(capture.all)
-            call(rec_client)
-            if not rec_client.calls:
-                raise UsageError(
-                    "the feature sent nothing to the model for this input (see the input shapes in --help)"
-                )
-            for i, c in enumerate(rec_client.calls, start=1):
-                valid = (
-                    "yes"
-                    if c.tool_call and not c.schema_errors
-                    else ("n/a" if not c.tool_call else "no")
-                )
-                line = (
-                    f"run {n} call {i}: provider={client.provider} model={client.model} tool={c.tool} "
-                    f"latency={c.latency_s:.2f}s tool_call={_yn(c.tool_call)} valid={valid} "
-                    f"truncated={_yn(c.truncated)} -> {'OK' if c.ok else 'FAIL'}"
-                )
-                print(line, file=out)
-                if c.error:
-                    print(f"  error: {c.error}", file=out)
-                for e in c.schema_errors[:10]:
-                    print(f"  schema: {e}", file=out)
-                all_ok = all_ok and c.ok
-            for msg in capture.all[seen:]:
-                print(f"  log: {msg}", file=out)
+        run_all = _run_research if seam == "research" else _run_structured
+        all_ok = run_all(client, call, capture, repeat, out)
     finally:
         logger.removeHandler(capture)
     print("RESULT: PASS" if all_ok else "RESULT: FAIL", file=out)
     return 0 if all_ok else 1
 
 
+def _run_structured(
+    client: LLMClient, call: Callable[[Any], Any], capture: _LogCapture, repeat: int, out: Any
+) -> bool:
+    """A structured seam's runs: every forced tool call of each, checked against the tool's schema."""
+    all_ok = True
+    for n in range(1, repeat + 1):
+        rec_client = RecordingClient(client, capture)
+        seen = len(capture.all)
+        call(rec_client)
+        if not rec_client.calls:
+            raise UsageError(
+                "the feature sent nothing to the model for this input (see the input shapes in --help)"
+            )
+        for i, c in enumerate(rec_client.calls, start=1):
+            valid = (
+                "yes"
+                if c.tool_call and not c.schema_errors
+                else ("n/a" if not c.tool_call else "no")
+            )
+            line = (
+                f"run {n} call {i}: provider={client.provider} model={client.model} tool={c.tool} "
+                f"latency={c.latency_s:.2f}s tool_call={_yn(c.tool_call)} valid={valid} "
+                f"truncated={_yn(c.truncated)} -> {'OK' if c.ok else 'FAIL'}"
+            )
+            print(line, file=out)
+            if c.error:
+                print(f"  error: {c.error}", file=out)
+            for e in c.schema_errors[:10]:
+                print(f"  schema: {e}", file=out)
+            all_ok = all_ok and c.ok
+        for msg in capture.all[seen:]:
+            print(f"  log: {msg}", file=out)
+    return all_ok
+
+
+def _run_research(
+    client: LLMClient, call: Callable[[Any], Any], capture: _LogCapture, repeat: int, out: Any
+) -> bool:
+    """The research seam's runs: one tail-sweep each, reported by whether text came back."""
+    all_ok = True
+    for n in range(1, repeat + 1):
+        rec_client = RecordingClient(client, capture)
+        seen = len(capture.all)
+        sweep = call(rec_client)
+        if not rec_client.research_calls:
+            raise UsageError(
+                "the feature sent nothing to the model for this input (see the input shapes in --help)"
+            )
+        for c in rec_client.research_calls:
+            length = len(c.text.strip()) if c.text else 0
+            print(
+                f"run {n}: provider={client.provider} model={client.model} latency={c.latency_s:.2f}s "
+                f"text={_yn(length > 0)} length={length} sweep={sweep.status} -> {'OK' if c.ok else 'FAIL'}",
+                file=out,
+            )
+            if c.error:
+                print(f"  error: {c.error}", file=out)
+            all_ok = all_ok and c.ok
+        for msg in capture.all[seen:]:
+            print(f"  log: {msg}", file=out)
+    return all_ok
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="python -m llm.qualify",
         description=(
-            "Live-check one model on one LLM seam: send the seam's real prompt and tool and check what comes "
-            "back. Opens no database connection and writes nothing; every run spends API money."
+            "Live-check one model on one LLM seam: send the seam's real prompt and tool (research: the real "
+            "tail-sweep) and check what comes back. Opens no database connection and writes nothing; every run "
+            "spends API money."
         ),
         epilog=_INPUT_HELP,
         formatter_class=argparse.RawDescriptionHelpFormatter,
