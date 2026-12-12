@@ -340,7 +340,15 @@ def _refresh_fundamentals(
     companyfacts pulls count in the thesis's ``edgar_fetches`` — they ARE reaches-out); ``memo`` spans the
     pass, so a company is pulled at most once however many theses hold it. A name the ingest did not walk
     (a stubbed or failed ingest) is not refreshed here, and a member missing from the master was already
-    reported by the ingest."""
+    reported by the ingest.
+
+    THE PREFETCH (``Settings.nightly_fundamentals_prefetch``, on by default): the companyfacts the gate says
+    are DUE for these members (and their predecessor CIKs) are pulled first on a pool of
+    ``fetch_workers(allow_live)`` workers through this same client, then parsed and stored one name at a time
+    on this connection as before, reading the fresh copies from disk; a pull that failed hands its exception to
+    the name's read (``pipeline/ingest_fundamentals.py``). Off, or with ``ALPHADECK_INGEST_FETCH_CONCURRENCY=1``,
+    the step runs exactly as before."""
+    from pipeline.fetch_ahead import fetch_workers
     from pipeline.ingest_fundamentals import ingest_fundamentals_for_securities
 
     secs = []
@@ -356,8 +364,19 @@ def _refresh_fundamentals(
         sec = master.get(conn, n.security_id, tenant_id=DATA_TENANT_ID)
         if sec is not None:
             secs.append(sec)
+    workers = (
+        fetch_workers(bool(getattr(client, "allow_live", False)))
+        if get_settings().nightly_fundamentals_prefetch
+        else 1
+    )
     return ingest_fundamentals_for_securities(
-        conn, secs, client=client, tenant_id=DATA_TENANT_ID, memo=memo
+        conn,
+        secs,
+        client=client,
+        tenant_id=DATA_TENANT_ID,
+        memo=memo,
+        # passed only with a pool: off, the call is exactly the one before the prefetch existed
+        **({"prefetch_workers": workers} if workers > 1 else {}),
     )
 
 

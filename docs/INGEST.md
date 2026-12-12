@@ -43,7 +43,8 @@ The 8-K, 13D/G and filing-index legs read the same cached submissions document t
 they add no enumeration request. The filing index is display only: no detector reads it and the replay mirror
 leaves it out (`db.bitemporal.DISPLAY_ONLY_FACT_TABLES`), so its failure can never withhold a call.
 Fundamentals run per thesis as the nightly's step 1b, filing-gated, under each company's lock; a fault is
-recorded on the thesis's `fundamentals_error` and never costs the record. The nightly walks each company once
+recorded on the thesis's `fundamentals_error` and never costs the record; the due `companyfacts` documents are
+pulled on a pool first ([FEED_LOOP](FEED_LOOP.md), "The fundamentals prefetch"). The nightly walks each company once
 per pass ([FEED_LOOP](FEED_LOOP.md), "Walk each company once").
 
 ### Write rules
@@ -240,6 +241,7 @@ it leads to stay append-only.
 |---|---|---|
 | `ALPHADECK_INGEST_FETCH_CONCURRENCY` | `domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_NIGHTLY_WALK_ONCE` (nightly; false = full walks) | `domain/settings.py` | Yes (backend, cron) |
+| `ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH` (nightly; false = the serial fundamentals step) | `domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`, `ALPHADECK_YAHOO_RATE_PER_SEC` | `domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_USER_AGENT`, `MASSIVE_API_KEY` | `domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_PRICE_SETTLE_TIME`, `ALPHADECK_BENCHMARK_RESTATE_WINDOW` | `domain/settings.py` | No |

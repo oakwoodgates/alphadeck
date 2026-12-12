@@ -210,6 +210,31 @@ def test_the_walk_once_switch_ships_on_and_compose_passes_true_to_both_services(
     assert Settings().nightly_walk_once is False
 
 
+def test_the_fundamentals_prefetch_switch_ships_on_and_compose_passes_true_to_both_services(
+    monkeypatch,
+):
+    """The nightly's companyfacts prefetch (``pipeline/ingest_fundamentals.py``): ON by default, ``false`` is the
+    kill switch. The cron runs the nightly and the backend runs Admin "Run daily now", so both get it from
+    compose, at the Settings default."""
+    import re
+    from pathlib import Path
+
+    var = "ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH"
+    monkeypatch.delenv(var, raising=False)
+    assert Settings().nightly_fundamentals_prefetch is True
+    assert Settings.model_fields["nightly_fundamentals_prefetch"].default is True
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    for service in ("backend", "cron"):
+        block = _compose_service_block(compose, service)
+        m = re.search(rf"^\s+{var}: \$\{{{var}:-(\w+)\}}", block, re.M)
+        assert m is not None, f"{var} is not passed to the {service}"
+        assert m.group(1) == "true", f"{service}: compose fallback {m.group(1)} != true"
+    monkeypatch.setenv(var, "false")
+    assert Settings().nightly_fundamentals_prefetch is False
+
+
 # The security-hardening settings the backend container must receive (PR 2's timeouts and job caps, the login
 # throttle, the daily allowance), each mapped to its Settings field. Compose lists the environment explicitly (no
 # ``env_file``), so a variable missing here never reaches the container and its `.env` value is silently ignored.
