@@ -29,7 +29,8 @@ guides and the ``POST /v1/responses`` reference):
   SDK-only convenience, not in the HTTP body). Those parts carry ``url_citation`` annotations, which are not read.
 
 Not streamed and no retries, as on the ``openai`` provider: the seam's timeout bounds the wait, and a paid call is
-never silently re-sent. ``store`` is left unset (the API's default applies).
+never silently re-sent. ``store: false`` is always sent: the API stores responses by default, and the input
+carries a user's private thesis text.
 """
 
 from __future__ import annotations
@@ -103,6 +104,8 @@ class OpenAIResponsesProvider:
         return (self.base_url or DEFAULT_BASE_URL).rstrip("/") + "/responses"
 
     def _post(self, body: dict[str, Any]) -> dict[str, Any]:
+        # Responses are stored at the provider by default; a narrative is a user's private thesis, so never store.
+        body["store"] = False
         if self.reasoning_effort:
             body["reasoning"] = {"effort": self.reasoning_effort}
         return post_json(

@@ -43,7 +43,8 @@
           "type": "function",
           "name": "flag_explanation"
         },
-        "max_output_tokens": 256
+        "max_output_tokens": 256,
+        "store": false
       }
     },
     "returned": {
@@ -126,7 +127,8 @@
           "type": "function",
           "name": "draft_value_chain"
         },
-        "max_output_tokens": 8000
+        "max_output_tokens": 8000,
+        "store": false
       }
     },
     "returned": {
@@ -192,7 +194,8 @@
           "type": "function",
           "name": "narrate_placements"
         },
-        "max_output_tokens": 8000
+        "max_output_tokens": 8000,
+        "store": false
       }
     },
     "returned": {
@@ -382,7 +385,8 @@
           "type": "function",
           "name": "propose_thesis_blueprint"
         },
-        "max_output_tokens": 8000
+        "max_output_tokens": 8000,
+        "store": false
       }
     },
     "returned": {
@@ -474,7 +478,8 @@
           "type": "function",
           "name": "ground_candidates"
         },
-        "max_output_tokens": 8000
+        "max_output_tokens": 8000,
+        "store": false
       }
     },
     "returned": {
@@ -530,7 +535,8 @@
           "type": "function",
           "name": "thesis_keywords"
         },
-        "max_output_tokens": 512
+        "max_output_tokens": 512,
+        "store": false
       }
     },
     "returned": {
@@ -600,7 +606,8 @@
           "type": "function",
           "name": "tier_recommendations"
         },
-        "max_output_tokens": 2048
+        "max_output_tokens": 2048,
+        "store": false
       }
     },
     "returned": {
@@ -661,7 +668,8 @@
           "type": "function",
           "name": "purity_estimate"
         },
-        "max_output_tokens": 512
+        "max_output_tokens": 512,
+        "store": false
       }
     },
     "returned": {
@@ -712,7 +720,8 @@
           "type": "function",
           "name": "flag_explanation"
         },
-        "max_output_tokens": 256
+        "max_output_tokens": 256,
+        "store": false
       }
     },
     "returned": {
@@ -764,6 +773,7 @@
           "name": "flag_explanation"
         },
         "max_output_tokens": 256,
+        "store": false,
         "reasoning": {
           "effort": "high"
         }
@@ -795,7 +805,8 @@
         ],
         "tool_choice": "auto",
         "max_tool_calls": 3,
-        "max_output_tokens": 4000
+        "max_output_tokens": 4000,
+        "store": false
       }
     },
     "returned": {
@@ -826,6 +837,7 @@
         "tool_choice": "auto",
         "max_tool_calls": 3,
         "max_output_tokens": 4000,
+        "store": false,
         "reasoning": {
           "effort": "low"
         }
