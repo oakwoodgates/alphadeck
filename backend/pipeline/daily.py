@@ -344,7 +344,7 @@ def _refresh_fundamentals(
     reported by the ingest.
 
     THE PREFETCH (``Settings.nightly_fundamentals_prefetch``, on by default): the companyfacts the gate says
-    are DUE for these members (and their predecessor CIKs) are pulled first on a pool of
+    are DUE for these members' current CIKs are pulled first on a pool of
     ``fetch_workers(allow_live)`` workers through this same client, then parsed and stored one name at a time
     on this connection as before, reading the fresh copies from disk; a pull that failed hands its exception to
     the name's read (``pipeline/ingest_fundamentals.py``). Off, or with ``ALPHADECK_INGEST_FETCH_CONCURRENCY=1``,

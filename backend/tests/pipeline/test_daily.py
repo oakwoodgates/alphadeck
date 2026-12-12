@@ -1251,6 +1251,7 @@ def test_run_daily_tape_monitor_is_OFF_at_stale_days_zero(db, monkeypatch):
             image_sha=None,
             nightly_walk_once=True,
             nightly_fund_shares_ahead=False,
+            nightly_fundamentals_prefetch=True,
         ),
     )
     _thesis(db, "T")
@@ -1258,6 +1259,7 @@ def test_run_daily_tape_monitor_is_OFF_at_stale_days_zero(db, monkeypatch):
     out = daily.run_daily(db, asof=_ASOF, allow_live=True)
 
     assert out[0].tape_stale == ()  # the price monitor is off; the name is not an ETF sleeve either
+    assert out[0].fundamentals_error is None  # the stub carries every switch the live loop reads
 
 
 def _delisting(form: str, filed: date) -> DelistingFiling:
@@ -1319,12 +1321,17 @@ def test_run_daily_reads_the_proximity_window_from_SETTINGS(db, monkeypatch):
             image_sha=None,
             nightly_walk_once=True,  # run_daily reads the walk-once switch
             nightly_fund_shares_ahead=False,
+            nightly_fundamentals_prefetch=True,
         )
 
     monkeypatch.setattr(daily, "get_settings", lambda: _settings(30))
-    assert daily.run_daily(db, asof=_ASOF, allow_live=True)[0].tape_stale[0].closed is False
+    (first,) = daily.run_daily(db, asof=_ASOF, allow_live=True)
+    assert first.tape_stale[0].closed is False
     monkeypatch.setattr(daily, "get_settings", lambda: _settings(45))
-    assert daily.run_daily(db, asof=_ASOF, allow_live=True)[0].tape_stale[0].closed is True
+    (second,) = daily.run_daily(db, asof=_ASOF, allow_live=True)
+    assert second.tape_stale[0].closed is True
+    # the stub carries every switch the live loop reads: a missing one would land here silently
+    assert first.fundamentals_error is None and second.fundamentals_error is None
 
 
 def test_run_daily_reads_each_window_FORM_25s_CLASS_through_the_THESIS_client(db, monkeypatch):
@@ -1891,6 +1898,7 @@ def test_run_daily_fund_monitor_is_OFF_at_its_OWN_zero(db, monkeypatch):
             image_sha=None,
             nightly_walk_once=True,  # run_daily reads the walk-once switch
             nightly_fund_shares_ahead=False,
+            nightly_fundamentals_prefetch=True,
         ),
     )
     _thesis(db, "T")
@@ -1900,6 +1908,7 @@ def test_run_daily_fund_monitor_is_OFF_at_its_OWN_zero(db, monkeypatch):
     assert [s.kind for s in out[0].tape_stale] == [
         "price"
     ]  # the fund half is off, the price half isn't
+    assert out[0].fundamentals_error is None  # the stub carries every switch the live loop reads
 
 
 def test_report_lists_each_FEED_KIND_in_its_own_block(capsys):

@@ -287,8 +287,11 @@ def test_switch_on_and_off_store_return_print_and_request_the_same(
     assert by["EE"][3] == "timed out" and by["EE"][4] is False
     assert by["FF"][3] is None and by["FF"][1] == 1  # a not-due predecessor 404 still adds nothing
     assert "fundamentals refresh ERROR: timed out" in on["printed"]
-    # who asked: every pull of the prefetch ran on a pool worker; without it, all ran on the writer
-    assert all(t.startswith(_POOL) for _u, t in on["net"].log)
+    # who asked: every current-CIK pull ran on a pool worker (a predecessor is read by the writer, after its
+    # successor's read succeeded, as before); without the prefetch, all ran on the writer
+    pred_url = f"/companyfacts/CIK{int(P):010d}"
+    assert all(t.startswith(_POOL) for u, t in on["net"].log if pred_url not in u)
+    assert [t for u, t in on["net"].log if pred_url in u] == ["MainThread"]
     assert not any(t.startswith(_POOL) for _u, t in off["net"].log)
 
 
@@ -317,7 +320,7 @@ def test_a_due_company_inside_the_grace_is_requested_ONCE_and_a_not_due_one_neve
         assert len(net.companyfacts(cik)) == 1, cik
     assert net.companyfacts(B) == [] and net.companyfacts(Q) == []
     worker_keys = {k for k, t in reads if t.startswith(_POOL)}
-    assert worker_keys == {_key(c) for c in (A, C, D, P, E, F)}
+    assert worker_keys == {_key(c) for c in (A, C, D, E, F)}  # P: the writer, as before
     assert on["counts"] == (
         6,
         3,
@@ -499,3 +502,171 @@ def test_the_pooled_pulls_land_in_concurrent_s_and_the_legs_still_sum_to_the_tot
     assert abs(sum(t["legs"].values()) - t["total_s"]) < 0.01  # rounded per leg
     assert snap["errors"] == []
     assert len(net.companyfacts(A)) == 1 and len(net.companyfacts(D)) == 1
+
+
+# --- the review's cases: each run with the switch OFF and ON over the same fixtures, then compared ------------
+
+G = "0001990111"  # uncached, 404 (a current-CIK failure), with predecessor R
+R = "0001990112"  # G's predecessor, uncached: the serial step never reads it
+S = "0001990113"  # a predecessor of a company the memo already holds as pulled
+X = "0001990114"  # its company already FAILED this pass (an error in the memo)
+Y = "0001990115"  # uncached, due, whose predecessor Z already failed this pass
+Z = "0001990116"
+
+
+def _index(cache: Path, cik: str, now: datetime) -> None:
+    """Tonight's submissions index on disk, nothing filed since May: a 404 marker written NOW reads as not due."""
+    old = datetime(2026, 5, 1, 16, 30, tzinfo=_ET)
+    subs = _subs(cik, ("10-Q", f"{cik}-26-1", old))
+    _write(cache, f"submissions/CIK{cik}.json", json.dumps(subs), written=now - timedelta(hours=1))
+
+
+def _markers(cache: Path, since: datetime) -> list[tuple[str, bool]]:
+    """Every 404 marker on disk, and whether it was written during the run."""
+    return sorted(
+        (p.name, p.stat().st_mtime >= since.timestamp() - 1)
+        for p in (cache / "companyfacts").glob("*.404")
+    )
+
+
+def _stable(error: str | None) -> str | None:
+    """An error with the busy lock's holder details (its pid and connect time differ per run) cut off."""
+    if error and error.startswith("not refreshed:"):
+        return "not refreshed:"
+    return error
+
+
+def _compare(db, tmp_path, monkeypatch, *, seed, run) -> dict[bool, dict]:
+    """Run ``run(db, make_client)`` with the switch off, then on, each over a fresh copy of ``seed``'s cache and
+    its own master rows; return per mode the results (ticker, appended, error, known_absent per call), the
+    requests, the 404 markers and the memo's companies."""
+    out: dict[bool, dict] = {}
+    for on in (False, True):
+        _switch(monkeypatch, on)
+        cache = tmp_path / ("on" if on else "off")
+        now = datetime.now(timezone.utc)
+        net = _Net(seed(cache, now))
+        calls, memo = run(db, lambda: _client(cache, net))
+        out[on] = {
+            "results": [
+                [(r.ticker, r.appended, _stable(r.error), r.known_absent) for r in call]
+                for call in calls
+            ],
+            "requests": sorted(u for u, _t in net.log),
+            "markers": _markers(cache, now),
+            "memo": sorted((k, v) for k, v in memo.companies.items()),
+        }
+    return out
+
+
+def _refresh(db, client, names, memo):
+    return daily._refresh_fundamentals(db, SimpleNamespace(tenant_id=T), names, client, memo)
+
+
+def test_a_failed_pull_whose_company_lock_is_busy_consumes_nothing(db, tmp_path, monkeypatch):
+    """The pooled pull 404s, but another writer holds the company: the name reports the busy lock and a LATER
+    thesis retries it. That retry must report what the serial step reports there — a FRESH 404 (not the quiet
+    cached one the marker the pull wrote would give) — so the unread pull's marker is put back as it was and the
+    later thesis asks again, exactly when the serial step first asks."""
+    from db.session import connect, name_session
+    from db.write_lock import acquire_company_lock
+
+    monkeypatch.setenv("ALPHADECK_INGEST_LOCK_WAIT_S", "0.3")
+
+    def seed(cache, now):
+        _index(cache, C, now)
+        return {}  # everything 404s
+
+    def run(db, make_client):
+        sid = _sec(db, "CC", C)
+        names = [IT.NameResult("CC", sid, 0, 0)]
+        memo = PassMemo()
+        other = connect()
+        try:
+            name_session(other, "alphadeck-writer:workbench-ingest")
+            acquire_company_lock(other, sid, wait_s=0)
+            first = _refresh(db, make_client(), names, memo)  # thesis 1: the company is held
+        finally:
+            other.close()
+        later = _refresh(db, make_client(), names, memo)  # thesis 2: free again
+        return [first, later], memo
+
+    got = _compare(db, tmp_path, monkeypatch, seed=seed, run=run)
+    off, on = got[False], got[True]
+    assert on["results"] == off["results"]
+    assert off["results"][0] == [("CC", 0, "not refreshed:", False)]
+    assert off["results"][1] == [("CC", 0, "404 Not Found", False)]
+    assert on["markers"] == off["markers"] == [(f"CIK{C}.json.404", True)]
+    assert on["memo"] == off["memo"]
+    # the one difference: the pull made for thesis 1 that the busy lock left unread
+    assert on["requests"] == off["requests"] * 2
+
+
+def test_a_current_cik_failure_never_pulls_its_predecessor(db, tmp_path, monkeypatch):
+    """The serial step raises on the current CIK's read and never reads the predecessor: the prefetch pulls only
+    current CIKs, so no request and no 404 marker is made for it."""
+
+    def seed(cache, now):
+        _index(cache, G, now)
+        _index(cache, R, now)
+        return {}
+
+    def run(db, make_client):
+        sid = _sec(db, "GG", G)
+        _link(db, sid, R, G)
+        memo = PassMemo()
+        return [_refresh(db, make_client(), [IT.NameResult("GG", sid, 0, 0)], memo)], memo
+
+    got = _compare(db, tmp_path, monkeypatch, seed=seed, run=run)
+    assert got[True] == got[False]
+    assert got[True]["markers"] == [(f"CIK{G}.json.404", True)]  # R: none
+    assert not any(f"CIK{R}" in u for u in got[True]["requests"])
+
+
+def test_a_company_the_memo_holds_as_pulled_has_nothing_prefetched_for_its_predecessor(
+    db, tmp_path, monkeypatch
+):
+    """A sibling share class was handled earlier in the pass: the serial step reads this security's company AND
+    its predecessor through the cache-only reader (an uncached predecessor fails the name: pre-existing, kept as
+    is). The prefetch plans nothing for it, so the result is the serial one."""
+
+    def seed(cache, now):
+        _write(cache, _key(A), json.dumps(_facts(A)), written=now - timedelta(minutes=5))
+        _index(cache, S, now)
+        return {f"/companyfacts/CIK{S}": _facts(S)}
+
+    def run(db, make_client):
+        sid = _sec(db, "AH", A)
+        _link(db, sid, S, A)
+        memo = PassMemo()
+        memo.companies[int(A)] = None  # pulled earlier this pass
+        return [_refresh(db, make_client(), [IT.NameResult("AH", sid, 0, 0)], memo)], memo
+
+    got = _compare(db, tmp_path, monkeypatch, seed=seed, run=run)
+    assert got[True] == got[False]
+    assert (
+        got[True]["requests"] == [] and got[True]["results"][0][0][2]
+    )  # the cache-only miss, as before
+
+
+def test_a_security_skipped_for_a_memo_error_is_never_planned(db, tmp_path, monkeypatch):
+    """Its own company, or a predecessor, already failed this pass: the serial step reports the error without a
+    read. Nothing is pulled for it, and its company is never marked pulled in the memo."""
+
+    def seed(cache, now):
+        _index(cache, Y, now)
+        return {f"/companyfacts/CIK{Y}": _facts(Y), f"/companyfacts/CIK{X}": _facts(X)}
+
+    def run(db, make_client):
+        x, y = _sec(db, "XX", X), _sec(db, "YY", Y)
+        _link(db, y, Z, Y)
+        memo = PassMemo()
+        memo.companies[int(X)] = ("boom", False)
+        memo.companies[int(Z)] = ("pboom", False)
+        names = [IT.NameResult("XX", x, 0, 0), IT.NameResult("YY", y, 0, 0)]
+        return [_refresh(db, make_client(), names, memo)], memo
+
+    got = _compare(db, tmp_path, monkeypatch, seed=seed, run=run)
+    assert got[True] == got[False]
+    assert got[True]["requests"] == [] and got[True]["markers"] == []
+    assert int(Y) not in dict(got[True]["memo"])

@@ -114,8 +114,8 @@ whole basket, the loop exactly as before.
 
 Step 1b used to pull each due `companyfacts` document (about 1.7 MB) one after another on the writer: measured on
 prod in December 2026, 355 s a night for 692 live requests. Now, once `ingest_thesis` has returned (so every
-member's submissions index is on disk), the step lists the companies it is about to read: each member's CIK and
-predecessor CIKs, minus those the pass memo already holds. It asks the client, with no request, whether each read
+member's submissions index is on disk), the step lists the companies it is about to read: each member's current
+CIK, minus those the pass memo already holds (predecessors are read in line, as before). It asks the client, with no request, whether each read
 would go to the network now (`EdgarClient.would_fetch`). The due ones are pulled on a pool of
 `ALPHADECK_INGEST_FETCH_CONCURRENCY` workers through the same per-thesis client, so they count in the thesis's
 `edgar_fetches` and draw on the global SEC budget; each body is written to the cache and dropped. The serial step
@@ -126,6 +126,8 @@ then runs as before: the parse, the company lock and every write on the writer.
 - **A pull that failed** (a 404, a timeout, any error) hands its exception to the name's read, which raises it
   once in place of a request, so the result, the error text and `known_absent` are what the serial read gives.
 - **A company the gate leaves alone** is read from the cache, as before.
+- **A busy company lock** takes no outcome; a failed pull's 404 marker is restored, so the later thesis that
+  retries the name asks again, as the serial step would (one extra request).
 
 Fail-open: a failed planning read means no prefetch. The pool is always shut down before the serial step.
 `ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH=false` or `ALPHADECK_INGEST_FETCH_CONCURRENCY=1` turns it off. The CLI

@@ -12,7 +12,7 @@ each, in that order, and keeps the outcome: the snapshot (possibly ``None``) or 
 never touches the database. ``ingest_thesis`` gets a wrapping ``fund_source``: the FIRST read of a ticker, with
 the flags that were prefetched, waits for that ticker's future and returns its snapshot or re-raises the SAME
 exception object, so the leg records the same ``fund_shares: {e}`` text; every other read (a later read of the
-same ticker, a ticker with no future, other flags, a cancelled or broken future) goes to the real source in
+same ticker, a ticker with no future, other flags, a canceled or broken future) goes to the real source in
 line, exactly as before. The ``ReplayingPrices`` shape of ``pipeline/fetch_ahead.py``. Nothing stored changes:
 the same source, the same flags, the same sample, whose date is still the queried market date (Massive.com
 stamps ``market_today()`` at call time; the scrapers stamp the page's own date).
