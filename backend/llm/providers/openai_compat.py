@@ -37,11 +37,12 @@ import os
 from typing import Any
 
 from domain.settings import get_settings
-from llm.providers.base import LLMUnavailable, ToolSpec
+from llm.providers.base import LLMUnavailable, ModelCheck, ToolSpec
 from llm.providers.openai_common import (
     API_KEY_ENV,
     DEFAULT_BASE_URL,
     OpenAICompatError,
+    check_model,
     post_json,
 )
 
@@ -110,6 +111,16 @@ class OpenAICompatProvider:
             api_key=self.api_key,
             timeout_s=self.timeout_s,
             body=body,
+        )
+
+    def check_model(self, model: str, *, timeout_s: float = 5.0) -> ModelCheck:
+        """Whether this endpoint knows ``model`` (``openai_common.check_model``: one GET, no model call)."""
+        return check_model(
+            provider=self.name,
+            base_url=self.base_url,
+            api_key=self.api_key,
+            model=model,
+            timeout_s=timeout_s,
         )
 
     def draft_structured(

@@ -88,3 +88,51 @@ def test_a_row_cannot_be_updated(clean):
 def test_a_clear_carries_no_ceiling(clean):
     with pytest.raises(psycopg.errors.CheckViolation):
         _put(clean, "flag", None, max_tokens=100)
+
+
+def test_a_rows_model_check_is_stored_at_insert(clean):
+    db = clean
+    row = llm_route_repo.append(
+        db,
+        seam="keyword",
+        model_setting="openai:m",
+        max_tokens=None,
+        set_by=STEWARD,
+        note=None,
+        model_check="unverified",
+        model_check_detail="No key set for this provider.",
+    )
+    assert (row.model_check, row.model_check_detail) == (
+        "unverified",
+        "No key set for this provider.",
+    )
+    assert _count(db) == 1
+    got = llm_route_repo.latest(db, "keyword")
+    assert (got.model_check, got.model_check_detail) == (row.model_check, row.model_check_detail)
+    assert _put(db, "flag", "openai:m").model_check is None  # not checked
+
+
+@pytest.mark.parametrize(
+    ("setting", "check", "detail"),
+    [
+        ("openai:m", "not_found", "x"),  # a not-found route is never stored
+        ("openai:m", "maybe", None),
+        ("openai:m", None, "a detail without a status"),
+        (None, "found", None),  # a clear carries no check
+        ("openai:m", "found", "x" * 401),
+    ],
+)
+def test_the_table_refuses_a_check_out_of_shape(clean, setting, check, detail):
+    with pytest.raises(psycopg.errors.CheckViolation):
+        llm_route_repo.append(
+            clean,
+            seam="flag",
+            model_setting=setting,
+            max_tokens=None,
+            set_by=STEWARD,
+            note=None,
+            model_check=check,
+            model_check_detail=detail,
+        )
+    clean.rollback()
+    assert _count(clean) == 0

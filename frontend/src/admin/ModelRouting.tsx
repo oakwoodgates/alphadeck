@@ -1,13 +1,15 @@
 import { useState } from "react";
 
-import type { LlmRouteRowOut, LlmSeamOut } from "../api/hooks";
-import { useClearLlmRoute, useLlmRoutes, useSetLlmRoute } from "../api/hooks";
+import type { LlmCheckOut, LlmRouteRowOut, LlmSeamOut } from "../api/hooks";
+import { useCheckLlmRoute, useClearLlmRoute, useLlmRoutes, useSetLlmRoute } from "../api/hooks";
 import { errText } from "../workbench/format";
 
 // The Model routing tab (docs/DATA_FLOW.md, "Switching a seam's provider or model"; docs/ADMIN.md): which provider and
 // model each LLM seam runs on. A switch appends a row and applies to the next client the seam builds; Use default
 // appends a clear (WB#1: every switch has its visible inverse). Only an overridden row is marked (WB#3). Nothing here
-// calls a model, and nothing switches by itself.
+// calls a model, and nothing switches by itself. Check asks the provider whether it has a model id (one GET of its
+// models listing, never a model call); a save runs the same check on the server, which refuses a model id the
+// provider answered it does not have and stores any other outcome on the row.
 
 export const RECALL_WARNING = "Changing this seam changes discovery recall.";
 
@@ -18,12 +20,74 @@ interface Draft {
   note: string;
 }
 
+type CheckHook = ReturnType<typeof useCheckLlmRoute>;
+
 function setterWords(r: LlmRouteRowOut): string {
   return r.set_by_email ?? `user ${r.set_by.slice(0, 8)}`;
 }
 
 function when(iso: string): string {
   return iso.slice(0, 16).replace("T", " ");
+}
+
+/** A check's answer in one line. The mark is a character with an accessible label, never color alone. */
+export function checkWords(c: LlmCheckOut): { mark: string; label: string; text: string; cls: string } {
+  if (c.status === "found") return { mark: "✓", label: "found", text: `${c.provider} has ${c.model}`, cls: "c-found" };
+  if (c.status === "not_found") return { mark: "✗", label: "not found", text: c.detail, cls: "c-missing" };
+  return { mark: "!", label: "not verified", text: `could not verify: ${c.detail}`, cls: "c-unverified" };
+}
+
+function Mark({ mark, label }: { mark: string; label: string }) {
+  return (
+    <span role="img" aria-label={label}>
+      {mark}
+    </span>
+  );
+}
+
+/** The inline answer of a Check click: pending, the provider's answer, or the request's own refusal. It wraps inside
+ *  its cell, so it adds height and never width. */
+function CheckLine({ check, testid }: { check: CheckHook; testid: string }) {
+  if (check.isPending) {
+    return (
+      <div className="adm-sub adm-llm-checkline" data-testid={testid}>
+        Checking…
+      </div>
+    );
+  }
+  if (check.isError) {
+    return (
+      <div className="adm-err adm-llm-checkline" data-testid={testid}>
+        <Mark mark="✗" label="refused" /> {errText(check.error)}
+      </div>
+    );
+  }
+  if (!check.data) return null;
+  const w = checkWords(check.data);
+  return (
+    <div className={`adm-sub adm-llm-checkline adm-llm-check ${w.cls}`} data-testid={testid}>
+      <Mark mark={w.mark} label={w.label} /> {w.text}
+    </div>
+  );
+}
+
+/** The check stored on an overridden row when it was saved. Nothing when it was saved before checks existed. */
+function StoredCheck({ o }: { o: LlmRouteRowOut }) {
+  if (o.model_check === "found") {
+    return (
+      <span className="adm-llm-check c-found" data-testid="adm-llm-stored-check">
+        <Mark mark="✓" label="found" /> model found
+      </span>
+    );
+  }
+  if (o.model_check === "unverified") {
+    return (
+      <span className="adm-llm-check c-unverified" data-testid="adm-llm-stored-check">
+        <Mark mark="!" label="not verified" /> not verified
+      </span>
+    );
+  }
+  return null;
 }
 
 /** One history line: what a row did, who and when, and why. */
@@ -49,6 +113,7 @@ function EditForm({
   onDone: () => void;
 }) {
   const put = useSetLlmRoute();
+  const check = useCheckLlmRoute();
   const [draft, setDraft] = useState<Draft>({
     provider: s.provider,
     model: s.model,
@@ -56,10 +121,16 @@ function EditForm({
     note: "",
   });
   const busy = put.isPending;
+  const setting = `${draft.provider}:${draft.model.trim()}`;
   const tokens = draft.maxTokens.trim() === "" ? null : Number(draft.maxTokens);
   const tokensOk = tokens === null || (Number.isInteger(tokens) && tokens >= min && tokens <= max);
-  const ready = draft.provider !== "" && draft.model.trim() !== "" && tokensOk;
-  const set = (k: keyof Draft) => (e: { target: { value: string } }) => setDraft({ ...draft, [k]: e.target.value });
+  const named = draft.provider !== "" && draft.model.trim() !== "";
+  const ready = named && tokensOk;
+  const set = (k: keyof Draft) => (e: { target: { value: string } }) => {
+    // a shown answer belongs to the provider and model it checked: changing either clears it (never the text)
+    if (k === "provider" || k === "model") check.reset();
+    setDraft({ ...draft, [k]: e.target.value });
+  };
   return (
     <form
       className="adm-repair-act"
@@ -71,7 +142,7 @@ function EditForm({
           {
             seam: s.seam,
             body: {
-              model_setting: `${draft.provider}:${draft.model.trim()}`,
+              model_setting: setting,
               max_tokens: tokens,
               note: draft.note.trim() || null,
             },
@@ -124,13 +195,26 @@ function EditForm({
         onChange={set("note")}
         disabled={busy}
       />
+      <button
+        type="button"
+        className="adm-minibtn"
+        disabled={busy || check.isPending || !named}
+        onClick={() => check.mutate({ seam: s.seam, modelSetting: setting })}
+      >
+        Check
+      </button>
       <button type="submit" className="adm-minibtn" disabled={busy || !ready}>
         Save route
       </button>
       <button type="button" className="adm-minibtn" disabled={busy} onClick={onDone}>
         Cancel
       </button>
-      {put.isError && <div className="adm-err">{errText(put.error)}</div>}
+      <CheckLine check={check} testid="adm-llm-form-check" />
+      {put.isError && (
+        <div className="adm-err adm-llm-checkline" data-testid="adm-llm-save-err">
+          {errText(put.error)}
+        </div>
+      )}
     </form>
   );
 }
@@ -148,6 +232,7 @@ function SeamRow({
 }) {
   const [editing, setEditing] = useState(false);
   const clear = useClearLlmRoute();
+  const check = useCheckLlmRoute();
   const o = s.override;
   const row = (
     <tr data-testid={`adm-llm-row-${s.seam}`}>
@@ -165,12 +250,15 @@ function SeamRow({
             {" "}
             <span className="adm-badge b-labeled" data-testid="adm-llm-override">
               override
-            </span>
+            </span>{" "}
+            <StoredCheck o={o} />
             <div className="adm-sub">
               {o.model_setting}
               {o.max_tokens != null ? `, max tokens ${o.max_tokens}` : ""} · set by {setterWords(o)} ·{" "}
               {when(o.recorded_at)}
               {o.note ? ` · ${o.note}` : ""}
+              {o.model_check == null ? " · not checked" : ""}
+              {o.model_check === "unverified" && o.model_check_detail ? ` · ${o.model_check_detail}` : ""}
             </div>
             <div className="adm-sub">
               default: {s.env_provider}:{s.env_model} · max tokens {s.env_max_tokens}
@@ -197,11 +285,20 @@ function SeamRow({
             {RECALL_WARNING}
           </div>
         )}
+        <CheckLine check={check} testid={`adm-llm-check-${s.seam}`} />
       </td>
       <td>
         <div className="adm-repair-act">
           <button type="button" className="adm-minibtn" disabled={editing} onClick={() => setEditing(true)}>
             Change…
+          </button>
+          <button
+            type="button"
+            className="adm-minibtn"
+            disabled={check.isPending}
+            onClick={() => check.mutate({ seam: s.seam })}
+          >
+            Check
           </button>
           {o && (
             <button
@@ -245,7 +342,8 @@ export function ModelRouting() {
       <div className="adm-h">Model routing</div>
       <div className="adm-sub">
         Which provider and model each model seam runs on. A change applies to the next draft; a draft already running
-        keeps its model. Use default goes back to the .env setting. Nothing switches by itself.
+        keeps its model. Use default goes back to the .env setting. Nothing switches by itself. Check asks the provider
+        whether it has the model id; it is not a model call and says nothing about quality.
       </div>
       {q.isError && <div className="adm-err">{errText(q.error)}</div>}
       {q.isLoading && <div className="adm-sub">Reading the routes…</div>}

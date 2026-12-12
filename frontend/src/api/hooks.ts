@@ -3473,6 +3473,24 @@ export function useSetLlmRoute() {
   });
 }
 
+// CHECK a model id with its provider (one GET of its models listing, never a model call): the setting given, or with
+// none what the seam runs on now. Writes nothing, so the tab's read is left alone; each caller keeps its own answer.
+export type LlmCheckOut = components["schemas"]["LlmCheckOut"];
+
+export function useCheckLlmRoute() {
+  return useMutation({
+    retry: false, // one request per click; a check is never re-sent by itself
+    mutationFn: async (vars: { seam: string; modelSetting?: string | null }) => {
+      const { data, error } = await api.POST("/admin/llm/routes/{seam}/check", {
+        params: { path: { seam: vars.seam } },
+        body: { model_setting: vars.modelSetting ?? null },
+      });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
 // USE THE DEFAULT again: appends a clearing row; it deletes nothing.
 export function useClearLlmRoute() {
   return useLlmRouteWrite(async (vars: { seam: string }) => {

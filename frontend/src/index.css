@@ -2211,7 +2211,14 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 /* Model routing: fixed columns, so opening a row's form or gaining a Use default button never reflows the table. */
 .adm-llm-table { table-layout: fixed; width: 100%; }
 .adm-llm-table .adm-llm-c-seam { width: 38%; }
-.adm-llm-table .adm-llm-c-act { width: 210px; }
+.adm-llm-table .adm-llm-c-act { width: 250px; }
+/* the model check: a character mark with a label plus words (never color alone); an answer wraps in its cell, so it
+   adds height, never width. Found is quiet --pos, not verified --warm, not found --neg. */
+.adm-llm-check { font-family: var(--mono); font-size: 10px; }
+.adm-llm-check.c-found { color: color-mix(in srgb, var(--pos) 70%, var(--txt-3)); }
+.adm-llm-check.c-unverified { color: var(--warm); }
+.adm-llm-check.c-missing { color: var(--neg); }
+.adm-llm-checkline { overflow-wrap: anywhere; }
 .adm-link { font-size: 11px; color: var(--leader); }
 .adm-quietlist summary { cursor: pointer; list-style-position: inside; }
 .adm-quietrows { color: var(--txt-3); }

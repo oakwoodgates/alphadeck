@@ -4,18 +4,23 @@ which provider and model each LLM seam runs on, and the steward's switch, each w
 - ``GET    /admin/llm/routes`` — every seam: its env default, the steward's route in force (who, when, why), what
   runs now, whether that provider has a key (a boolean only) and can run the seam; the registered providers; and
   the recent history across seams.
-- ``PUT    /admin/llm/routes/{seam}`` — route the seam to a provider and model (and optionally a ceiling): appends a
-  row.
+- ``PUT    /admin/llm/routes/{seam}`` — route the seam to a provider and model (and optionally a ceiling): checks
+  the model id with the provider first; a "not found" answer is refused, any other outcome appends a row that
+  stores it.
+- ``POST   /admin/llm/routes/{seam}/check`` — check a model id with its provider (the one named, or what the seam
+  runs on now). Writes nothing.
 - ``DELETE /admin/llm/routes/{seam}`` — use the env default again: appends a clearing row. It deletes nothing.
 
 Each write answers the whole tab. Steward only (mounted with ``require_super_admin`` in ``app/main.py``).
 Platform-wide configuration (``llm_seam_route`` is ``platform`` in ``domain.scopes.UNSCOPED_TABLES``), never a
-workspace's. No route here calls a model. The resolver every seam client goes through is ``app.llm_routing``.
+workspace's. No route here calls a model: the model check is one GET of a provider's models listing, made only by
+the check route and the save. The resolver every seam client goes through is ``app.llm_routing``.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 import psycopg
@@ -29,9 +34,11 @@ from app.llm_routing import (
     MAX_TOKENS_MIN,
     RouteInvalid,
     SeamReadout,
+    check_setting,
     normalize,
     providers,
     readout,
+    setting_now,
 )
 from domain.text_types import Line
 from llm.seams import SEAMS
@@ -48,7 +55,9 @@ _UNKNOWN_SEAM = "No such model seam."
 
 class LlmRouteRowOut(BaseModel):
     """One routing row. ``model_setting`` None is a clear (the env default applies again). ``set_by_email`` is
-    None when the account is gone."""
+    None when the account is gone. ``model_check``: the model check made when the row was saved, ``found`` or
+    ``unverified`` (the check could not be completed), with its one-sentence ``model_check_detail``; None on a
+    clear and on a row saved before checks existed (not checked)."""
 
     id: UUID
     seam: str
@@ -57,6 +66,8 @@ class LlmRouteRowOut(BaseModel):
     set_by: UUID
     set_by_email: str | None = None
     note: str | None = None
+    model_check: Literal["found", "unverified"] | None = None
+    model_check_detail: str | None = None
     recorded_at: datetime
 
 
@@ -107,6 +118,24 @@ class LlmRouteIn(BaseModel):
     note: Line | None = None
 
 
+class LlmCheckIn(BaseModel):
+    """``model_setting``: ``provider:model`` or a bare id on the default provider, read as a save reads it. None
+    (or no body) checks what the seam runs on now: its route in force, else its env default."""
+
+    model_setting: Line | None = None
+
+
+class LlmCheckOut(BaseModel):
+    """A model check: ``found`` (the provider has the id), ``not_found`` (the provider answered that it has no such
+    id: the only status that means wrong) or ``unverified`` (the check could not be completed). ``detail`` is one
+    plain sentence; never the key and never a provider's response body."""
+
+    provider: str
+    model: str
+    status: Literal["found", "not_found", "unverified"]
+    detail: str
+
+
 def _row(r: SeamRoute) -> LlmRouteRowOut:
     return LlmRouteRowOut(**r.model_dump())
 
@@ -152,6 +181,32 @@ def list_llm_routes(conn: psycopg.Connection = Depends(get_conn)) -> LlmRoutesOu
     return _tab(conn)
 
 
+@router.post("/routes/{seam}/check", response_model=LlmCheckOut)
+def check_llm_route(
+    seam: str = SeamPath,
+    body: LlmCheckIn | None = Body(default=None),
+    conn: psycopg.Connection = Depends(get_conn),
+) -> LlmCheckOut:
+    """CHECK A MODEL ID with its provider: the one in the body, validated as a save validates it, or with none what
+    the seam runs on now (its route in force or its env default, so a default row can be checked too). One GET of
+    the provider's models listing, never a model call; nothing is written or stored. **404** no such seam;
+    **422** a model setting a save would refuse."""
+    conn.rollback()
+    try:
+        if body is not None and body.model_setting is not None:
+            setting = normalize(seam, body.model_setting, None)
+        else:
+            setting = setting_now(seam, conn)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=_UNKNOWN_SEAM) from e
+    except RouteInvalid as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    finally:
+        conn.rollback()  # end the read before the provider is asked: no transaction waits on the network
+    c = check_setting(setting)
+    return LlmCheckOut(provider=c.provider, model=c.model, status=c.status, detail=c.detail)
+
+
 @router.put("/routes/{seam}", response_model=LlmRoutesOut)
 def set_llm_route(
     seam: str = SeamPath,
@@ -161,8 +216,14 @@ def set_llm_route(
 ) -> LlmRoutesOut:
     """ROUTE a seam to a provider and model: appends one row (``provider:model``, stored with the provider named),
     and the next client the seam builds runs on it; a draft already running keeps its client. Answers the whole
-    tab. **404** no such seam; **422** a model setting that cannot run (no model id, a ceiling out of range, or the
-    research seam on a provider with no web search). Calls no model."""
+    tab. **404** no such seam; **422** a model setting that cannot run (no model id, a ceiling out of range, the
+    research seam on a provider with no web search, or a model id the provider answered it does not have).
+
+    The model id is checked with the provider before the row is written (one GET of its models listing, never a
+    model call). "Not found" is refused and nothing is appended. "Found" and "unverified" (no key, a timeout, an
+    auth error, no models route) are appended with the outcome stored on the row: an unverifiable route must stay
+    savable, because a switch is often made during an incident, when a listing endpoint may be unreachable; it is
+    stored and shown as not verified rather than passed off as good."""
     conn.rollback()
     try:
         setting = normalize(seam, body.model_setting, body.max_tokens)
@@ -170,6 +231,9 @@ def set_llm_route(
         raise HTTPException(status_code=404, detail=_UNKNOWN_SEAM) from e
     except RouteInvalid as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+    checked = check_setting(setting)
+    if checked.status == "not_found":
+        raise HTTPException(status_code=422, detail=checked.detail)
     llm_route_repo.append(
         conn,
         seam=seam,
@@ -177,6 +241,8 @@ def set_llm_route(
         max_tokens=body.max_tokens,
         set_by=user.id,
         note=body.note.strip() if body.note and body.note.strip() else None,
+        model_check="found" if checked.status == "found" else "unverified",
+        model_check_detail=checked.detail,
     )
     conn.commit()
     return _tab(conn)

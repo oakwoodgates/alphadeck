@@ -4,14 +4,28 @@
 ``openai_responses.py``) speak different request shapes to the same endpoint family. Both read the same key
 (late, from ``ALPHADECK_LLM_OPENAI_API_KEY``), the same base URL (``Settings.openai_base_url``) and the same
 reasoning-effort setting, and send through this one POST: no retry, no streaming, an error status raised with the
-status and the start of the body, never the key.
+status and the start of the body, never the key. They share the model check too (``check_model``, one GET of the
+models route).
 """
 
 from __future__ import annotations
 
+import logging
 from typing import Any
+from urllib.parse import quote
 
-from llm.providers.base import LLMUnavailable
+from llm.providers.base import (
+    NO_KEY,
+    UNREACHABLE,
+    LLMUnavailable,
+    ModelCheck,
+    answered,
+    found_words,
+    no_answer,
+    not_found_words,
+)
+
+_log = logging.getLogger("alphadeck.llm")
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 # The providers' OWN key variable, on purpose not OPENAI_API_KEY: the corpus embedder auto-detects on that name
@@ -47,3 +61,52 @@ def post_json(
         raise OpenAICompatError(f"{path} answered HTTP {resp.status_code}: {resp.text[:500]}")
     data = resp.json()
     return data if isinstance(data, dict) else {}
+
+
+def _error_code(resp: Any) -> str | None:
+    """``error.code`` of an error body, or None when the body is not that JSON shape."""
+    try:
+        data = resp.json()
+    except Exception:  # noqa: BLE001 - any unreadable body has no code
+        return None
+    err = data.get("error") if isinstance(data, dict) else None
+    code = err.get("code") if isinstance(err, dict) else None
+    return code if isinstance(code, str) else None
+
+
+def check_model(
+    *, provider: str, base_url: str | None, api_key: str | None, model: str, timeout_s: float
+) -> ModelCheck:
+    """Both OpenAI providers' model check: one ``GET {base_url}/models/{model}`` (OpenAI's "Retrieve model"). No
+    model call, no retry. Never raises.
+
+    ``found`` on a 2xx. ``not_found`` only on HTTP 404 whose body's ``error.code`` is ``model_not_found``, what
+    OpenAI answers for a model id it does not have (or the key cannot use). A 404 without that code is
+    ``unverified``: an OpenAI-compatible server may offer no models route at all. Every other answer or failure is
+    ``unverified``, with a sentence that holds no key and no response body (an auth error body can quote the
+    key's start)."""
+    if not api_key:
+        return ModelCheck("unverified", NO_KEY)
+    try:
+        import httpx  # lazy, like post_json
+    except ImportError:
+        return ModelCheck("unverified", "The HTTP client is not installed.")
+    url = (base_url or DEFAULT_BASE_URL).rstrip("/") + "/models/" + quote(model, safe=":")
+    try:
+        with httpx.Client(timeout=timeout_s) as client:
+            resp = client.get(url, headers={"Authorization": f"Bearer {api_key}"})
+    except httpx.TimeoutException:
+        return ModelCheck("unverified", no_answer(timeout_s))
+    except httpx.HTTPError:
+        return ModelCheck("unverified", UNREACHABLE)
+    except Exception as e:  # noqa: BLE001 - a check never raises; only the error's class is logged
+        _log.warning("OpenAI model check failed: %s", type(e).__name__)
+        return ModelCheck("unverified", "The check failed before the provider answered.")
+    status = resp.status_code
+    if 200 <= status < 300:
+        return ModelCheck("found", found_words(provider, model))
+    if status == 404 and _error_code(resp) == "model_not_found":
+        return ModelCheck("not_found", not_found_words(provider, model))
+    if status == 404:
+        return ModelCheck("unverified", "This endpoint offers no model lookup (HTTP 404).")
+    return ModelCheck("unverified", answered(status))
