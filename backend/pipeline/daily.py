@@ -6,7 +6,8 @@ alongside the SPAC-radar leg and shares its discipline — own connection, lazy 
 fail-open (a refresh fault is a passenger, it never fails the call cron).
 
 Once a day, for every thesis (tenant intrinsic per-thesis):
-  1. refresh its back-half facts — ``ingest_thesis`` (incremental + fail-visible; M2a);
+  1. refresh its back-half facts — ``ingest_thesis`` (incremental + fail-visible; M2a), walking only the
+     companies no earlier thesis walked cleanly this pass (``pipeline/walk_memo.py``; the rest reuse that walk);
   1b. refresh its members' quarterly fundamentals (the ``revenue_acceleration`` / ``share_creep`` inputs)
      with the FILING-GATED companyfacts pull (Q17), right after step 1 re-pulled the members' submissions
      indexes, so a quarter filed today reaches tonight's call; fail-open, it never costs the record;
@@ -175,6 +176,7 @@ from pipeline.tape_crosscheck import report_lines as tape_crosscheck_report_line
 from pipeline.tape_health import StaleTape, stale_fund_shares, stale_tapes
 from pipeline.vendor_share_evidence import ShareEvidenceRun, run_vendor_share_evidence
 from pipeline.vendor_share_evidence import report_lines as vendor_share_report_lines
+from pipeline.walk_memo import WalkMemo, print_reuse_line
 from repositories import calls_repo, price_feed_repo, thesis_repo, user_meta_repo
 from securities import master
 
@@ -287,7 +289,8 @@ class ThesisRunResult:
     # THE RATIO FLOOR's per-company facts (``pipeline/edgar_coverage.py``): the CIKs of the EDGAR-ELIGIBLE
     # companies this thesis's ingest walked (a CIK, and its EDGAR legs ran), and those among them with >= 1
     # COMPLETED EDGAR fetch while they ran. SETS, not counts: the pass judges the UNION across its theses (a
-    # company another thesis fetched minutes earlier is a fresh-cache hit here, and fresh for the pass). None =
+    # company another thesis fetched minutes earlier is a fresh-cache hit here, and fresh for the pass; a row
+    # reusing that walk, `pipeline/walk_memo.py`, carries its CIK and completed count). None =
     # not measured — a thesis a --catch-up SKIPPED, and every result rebuilt from an artifact (the Admin
     # history re-judges the floor from the artifact's run-level coverage instead).
     edgar_ciks: frozenset[str] | None = None
@@ -416,7 +419,9 @@ def _print_filing_index(results: list[ThesisRunResult]) -> None:
     """The pass's ONE filing-index line (``ingest_thesis._filing_index_leg``, migration 0070): filings indexed,
     the names they belong to, the index rows skipped (by reason) and the listed acceptance times set aside
     (stored without one) — then one ``filing index ERROR:`` line per company whose leg failed. Deduped by
-    company across theses (a company two theses hold is walked twice; the second walk appends nothing). Loud only
+    company across theses (a company two theses hold is walked once a pass and the later thesis's row is a reused
+    copy with zero appended, ``pipeline/walk_memo.py``; with the kill switch off it is walked twice and the second
+    walk appends nothing: the same counts either way). Loud only
     when nonzero (#7): a night that indexed nothing and failed nothing prints nothing. A failure here is a
     PASSENGER's — it never withheld a call or made ``ingest_fresh`` false."""
     appended: dict[UUID, int] = {}
@@ -679,6 +684,10 @@ def run_daily(
     acknowledged = _acknowledged_ids(conn) if allow_live else set()
     # Q17 — the fundamentals refresh's pass memory: one companyfacts pull per company per pass
     fund_memo = PassMemo()
+    # WALK ONCE PER PASS (`pipeline/walk_memo.py`): a company an earlier thesis walked CLEANLY this pass is not
+    # walked again; its rows reuse that walk's state facts with zero event counts. None = the kill switch
+    # (`Settings.nightly_walk_once` false): every thesis walks its whole basket, the loop exactly as before.
+    walk_memo = WalkMemo() if get_settings().nightly_walk_once else None
     # X1 — the names whose HISTORY is still loading in the staged onboarding job, read ONCE: each thesis walks
     # them with the per-filing legs windowed (never their 300-600 s cold walk) and records ingest_fresh=false
     pending_onboarding = _pending_onboarding(conn)
@@ -734,26 +743,44 @@ def run_daily(
             allow_live=allow_live, user_agent=user_agent, cache_ttl_s=RECURRING_CACHE_TTL_S
         )
         onboarding_windows = onboarding_plan.windows(thesis)
+        # WALK ONCE PER PASS — the members an earlier thesis already walked cleanly (and not onboarding here):
+        # only the rest are walked. None reusable = the unit is called exactly as before (no scope passed).
+        reusable = (
+            walk_memo.reusable(thesis, onboarding_windows) if walk_memo is not None else frozenset()
+        )
+        to_walk = WalkMemo.to_walk(thesis, reusable) if reusable else None
+        walked: list[NameResult] | None = None
         try:
-            res.ingested = ingest_thesis(
-                conn,
-                thesis.id,
-                allow_live=allow_live,
-                force_refresh=force_refresh,
-                user_agent=user_agent,
-                edgar_client=edgar_client,
-                known_skips=known_skips,  # Q18 — mutes the lines of filings known to skip
-                # X1 — the not-yet-warm names, windowed (passed only when there are any: the common night
-                # calls the unit exactly as before X1)
-                **({"onboarding": onboarding_windows} if onboarding_windows else {}),
-                # S4 — the pass's split detector (each company checked once, before its price leg)
-                **({"split_detector": split_detector} if split_detector is not None else {}),
-                # W6-3b — the pass's price gap fill (Massive.com's raw bar for a close the vendor lacks)
-                **({"gap_source": gap_source} if gap_source is not None else {}),
+            if to_walk is not None and not to_walk:
+                walked = []  # every member reused: nothing left to walk
+            else:
+                walked = ingest_thesis(
+                    conn,
+                    thesis.id,
+                    allow_live=allow_live,
+                    force_refresh=force_refresh,
+                    user_agent=user_agent,
+                    edgar_client=edgar_client,
+                    known_skips=known_skips,  # Q18 — mutes the lines of filings known to skip
+                    # X1 — the not-yet-warm names, windowed (passed only when there are any: the common night
+                    # calls the unit exactly as before X1)
+                    **({"onboarding": onboarding_windows} if onboarding_windows else {}),
+                    # S4 — the pass's split detector (each company checked once, before its price leg)
+                    **({"split_detector": split_detector} if split_detector is not None else {}),
+                    # W6-3b — the pass's price gap fill (Massive.com's raw bar for a close the vendor lacks)
+                    **({"gap_source": gap_source} if gap_source is not None else {}),
+                    # walk once per pass — only the members no earlier thesis walked cleanly
+                    **({"only_security_ids": to_walk} if to_walk is not None else {}),
+                )
+            res.ingested = (
+                walk_memo.merge(thesis, walked, reusable)
+                if walk_memo is not None and reusable
+                else walked
             )
         except Exception as e:  # noqa: BLE001 — one thesis's ingest never aborts the cron
             conn.rollback()
             res.error = f"ingest: {e}"
+            walked = None  # a thesis whose ingest raised is never memoized
         # (1b) Q17 — THE FUNDAMENTALS REFRESH, HERE and not before the loop: the companyfacts gate keys off
         # each member's submissions index, and the ingest above JUST re-pulled those at the recurring TTL —
         # so the gate reads TONIGHT's filings and a quarter accepted today is stored before this thesis's
@@ -825,6 +852,11 @@ def run_daily(
                 res.ingested, res.expected_price_misses = excuse_expected_misses(
                     res.ingested, reasons
                 )
+        # WALK ONCE PER PASS — remember this thesis's CLEAN walks for the theses after it, from what the unit
+        # RETURNED (before the T3 excuse: a name whose price 404 was excused is not clean, and is walked again
+        # by the next thesis that holds it, as before)
+        if walk_memo is not None and walked is not None:
+            walk_memo.remember(walked, known_skips)
         # R2a — THE RECORDING GATE: a run that didn't meaningfully refresh must not write the log of record.
         # TWO conditions, closing two do-nothing shapes that a fact-count test can't (a --no-live run over a
         # warm cache is fast, clean, appends nothing, and does NOT error):
@@ -2380,6 +2412,8 @@ def _report(
     print_fill_line(x for r in results for x in r.ingested)
     # the acceptance clock — the new Form 4 / 4/A filings whose listed SEC time was set aside (ONE quiet line)
     print_acceptance_line(x for r in results for x in r.ingested)
+    # walk once per pass — the basket rows that reused an earlier thesis's clean walk (ONE quiet line)
+    print_reuse_line(x for r in results for x in r.ingested)
     if skipped:
         # M2 — one quiet line (lowercase, the known-errors convention): the catch-up left these alone
         print(

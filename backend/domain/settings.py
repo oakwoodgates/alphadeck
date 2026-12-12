@@ -707,6 +707,13 @@ class Settings(BaseSettings):
     # connection under the W1 company lock. 1 = the serial walk exactly as before (the kill switch).
     # ALPHADECK_INGEST_FETCH_CONCURRENCY.
     ingest_fetch_concurrency: int = 8
+    # WALK ONCE PER PASS (``pipeline/walk_memo.py``): the nightly walks each company once, and a later thesis
+    # holding a company an earlier thesis already walked CLEANLY this pass reuses that walk's state facts (its
+    # Yahoo pull, SEC submissions read and Form 4 reads are not repeated). MEASURED on prod 2026-12: 67 theses,
+    # 2,599 basket memberships, 1,768 distinct companies, so 831 company walks a night repeated one made minutes
+    # earlier. False = every thesis walks its whole basket, the loop exactly as before (the kill switch).
+    # ALPHADECK_NIGHTLY_WALK_ONCE.
+    nightly_walk_once: bool = True
 
     # --- V2 W3a — BACKGROUND EXTRACTION of platform values (``platform_values/extraction.py``; docs/PLATFORM_EXTRACTION.md)
     # THE KILL SWITCH: ``platform_extraction_max_names = 0`` turns the nightly leg AND the onboarding step off (no
