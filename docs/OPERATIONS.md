@@ -122,7 +122,7 @@ its backend container (`python -m replay.run`, [REPLAY](REPLAY.md); `python -m b
 - **The frontend restart.** A recreated backend gets a new network address and nginx keeps the one it resolved at
   start, so `/api` answers 502 until the frontend restarts. `deploy.sh` restarts it after a backend rebuild without
   the frontend.
-- **Env changes need a recreate** (`up -d --no-deps --no-build <service>`, which `deploy.sh --env-only cron` runs),
+- **Env changes need a recreate** (`up -d --no-deps --no-build <service>`, which `deploy.sh --env-only` runs),
   never `docker restart`. `PYTHONUNBUFFERED` is set in the image, so it needs a rebuild.
 
 ### The deploy script
@@ -134,7 +134,7 @@ is WSL.
 - **It refuses, changing nothing,** on a linked worktree, no `.env`, a dirty tree, a branch other than `main`, `HEAD`
   not equal to `origin/main`, a New York clock inside 22:20 to 22:50 (it falls back to the `EST5EDT` rule when Git
   for Windows has no zoneinfo), a pass running (`cron.status` running, or an unfinished run inside its timeout) or
-  the call-of-record lock held. When it will recreate the cron (`cron` or `backend` named, or `--env-only`; not
+  the call-of-record lock held. When it will recreate the cron (`cron` or `backend` named, or `--env-only cron`; not
   `--backend-only` or `--hold-cron`) it also refuses while the editions lock is held: a recreate kills a running
   editions job ([EDITIONS](EDITIONS.md), "Cutting by hand"). It reads each lock from `pg_locks` and never takes it.
 - **It does not refuse on** the per-company write lock (an interrupted ingest leg rolls back and the next run
@@ -149,8 +149,10 @@ is WSL.
   any nightly work runs on the new code. It refuses unless the cron is already stopped, and verification expects it
   still stopped. Before holding it, the old code must have recorded the last expected night; otherwise the next
   cron boot's catch-up records that night with the new code.
-- **`--env-only cron`** recreates the cron without a build and backs up only with `--label`; **`--dry-run`** runs
-  the local checks for real and touches no Docker and no endpoint.
+- **`--env-only cron`** or **`--env-only backend`** recreates that one service without a build, backs up only
+  with `--label`, and verifies its `ALPHADECK_IMAGE_SHA` is unchanged. `backend` leaves the cron alone and restarts
+  the frontend; it is how an LLM seam switches provider or model ([DATA_FLOW](DATA_FLOW.md), "Switching a seam's
+  provider or model"). **`--dry-run`** runs the local checks for real and touches no Docker and no endpoint.
 
 ### Migrations and restore
 

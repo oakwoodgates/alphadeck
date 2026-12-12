@@ -71,6 +71,35 @@ services:
       ALPHADECK_LLM_OPENAI_API_KEY: ${ALPHADECK_LLM_OPENAI_API_KEY:-}
       ALPHADECK_OPENAI_BASE_URL: ${ALPHADECK_OPENAI_BASE_URL:-https://api.openai.com/v1}
       ALPHADECK_OPENAI_MAX_TOKENS_FIELD: ${ALPHADECK_OPENAI_MAX_TOKENS_FIELD:-max_completion_tokens}
+      # Sent only when set (a model that requires it, e.g. none); "" = not sent (backend/domain/settings.py).
+      ALPHADECK_OPENAI_REASONING_EFFORT: ${ALPHADECK_OPENAI_REASONING_EFFORT:-}
+      # The LLM seams' dials (backend/llm/seams.py): each seam's model (`provider:model`, a bare id runs on
+      # Anthropic), output ceiling and timeout, plus the research pass's search count and cache TTL and the
+      # Anthropic base URL ("" = the SDK default). Here so an `.env` edit and `scripts/deploy.sh --env-only backend`
+      # move a seam with no rebuild (docs/DATA_FLOW.md, "Switching a seam's provider or model"). Every fallback
+      # equals the Settings default (a test derives the list from SEAMS). Not on the cron: no LLM on its path.
+      # research_web_search_tool is NOT here on purpose: it is code-coupled, never an env flip.
+      ALPHADECK_ANTHROPIC_BASE_URL: ${ALPHADECK_ANTHROPIC_BASE_URL:-}
+      ALPHADECK_LLM_MODEL: ${ALPHADECK_LLM_MODEL:-claude-haiku-4-5-20251001}
+      ALPHADECK_LLM_MAX_TOKENS: ${ALPHADECK_LLM_MAX_TOKENS:-256}
+      ALPHADECK_LLM_TIMEOUT_S: ${ALPHADECK_LLM_TIMEOUT_S:-10.0}
+      ALPHADECK_LLM_DECOMPOSE_MODEL: ${ALPHADECK_LLM_DECOMPOSE_MODEL:-claude-sonnet-4-6}
+      ALPHADECK_LLM_DECOMPOSE_MAX_TOKENS: ${ALPHADECK_LLM_DECOMPOSE_MAX_TOKENS:-8000}
+      ALPHADECK_LLM_DECOMPOSE_TIMEOUT_S: ${ALPHADECK_LLM_DECOMPOSE_TIMEOUT_S:-180.0}
+      ALPHADECK_LLM_RESEARCH_MODEL: ${ALPHADECK_LLM_RESEARCH_MODEL:-claude-opus-4-8}
+      ALPHADECK_LLM_RESEARCH_MAX_TOKENS: ${ALPHADECK_LLM_RESEARCH_MAX_TOKENS:-4000}
+      ALPHADECK_LLM_RESEARCH_TIMEOUT_S: ${ALPHADECK_LLM_RESEARCH_TIMEOUT_S:-300.0}
+      ALPHADECK_LLM_RESEARCH_MAX_SEARCHES: ${ALPHADECK_LLM_RESEARCH_MAX_SEARCHES:-3}
+      ALPHADECK_LLM_RESEARCH_CACHE_TTL_S: ${ALPHADECK_LLM_RESEARCH_CACHE_TTL_S:-21600.0}
+      ALPHADECK_LLM_KEYWORD_MODEL: ${ALPHADECK_LLM_KEYWORD_MODEL:-claude-haiku-4-5-20251001}
+      ALPHADECK_LLM_KEYWORD_MAX_TOKENS: ${ALPHADECK_LLM_KEYWORD_MAX_TOKENS:-512}
+      ALPHADECK_LLM_KEYWORD_TIMEOUT_S: ${ALPHADECK_LLM_KEYWORD_TIMEOUT_S:-20.0}
+      ALPHADECK_LLM_TIER_REC_MODEL: ${ALPHADECK_LLM_TIER_REC_MODEL:-claude-haiku-4-5-20251001}
+      ALPHADECK_LLM_TIER_REC_MAX_TOKENS: ${ALPHADECK_LLM_TIER_REC_MAX_TOKENS:-2048}
+      ALPHADECK_LLM_TIER_REC_TIMEOUT_S: ${ALPHADECK_LLM_TIER_REC_TIMEOUT_S:-30.0}
+      ALPHADECK_LLM_PURITY_MODEL: ${ALPHADECK_LLM_PURITY_MODEL:-claude-haiku-4-5-20251001}
+      ALPHADECK_LLM_PURITY_MAX_TOKENS: ${ALPHADECK_LLM_PURITY_MAX_TOKENS:-512}
+      ALPHADECK_LLM_PURITY_TIMEOUT_S: ${ALPHADECK_LLM_PURITY_TIMEOUT_S:-30.0}
       # Build Studio SEC business-description corpus embedder (corpus/embedder.py): blank provider auto-detects
       # voyage -> openai -> none (FTS-only fail-open); both match Settings defaults identically.
       ALPHADECK_EMBEDDING_PROVIDER: ${ALPHADECK_EMBEDDING_PROVIDER:-}

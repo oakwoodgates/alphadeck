@@ -182,6 +182,11 @@ def _collect(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) 
             {"ALPHADECK_OPENAI_MAX_TOKENS_FIELD": "max_tokens"},
             lambda: _structured(deps.get_llm_client, EXPLAIN_TOOL),
         ),
+        (
+            "flag/explain with reasoning_effort none",
+            {"ALPHADECK_OPENAI_REASONING_EFFORT": "none"},
+            lambda: _structured(deps.get_llm_client, EXPLAIN_TOOL),
+        ),
     ]
 
     recorded: list[dict[str, Any]] = []
@@ -319,6 +324,26 @@ def test_an_error_status_raises_without_the_key(monkeypatch):
     assert len(log) == 1  # one request, no retry
 
 
+@pytest.mark.parametrize("value", ["", "   "])
+def test_an_empty_reasoning_effort_sends_no_field(monkeypatch, value):
+    """Compose passes "" when .env leaves it unset: that must read as not sent, never as an empty field."""
+    log: list[dict[str, Any]] = []
+    monkeypatch.setitem(sys.modules, "httpx", _fake_httpx(log))
+    monkeypatch.setenv("ALPHADECK_OPENAI_REASONING_EFFORT", value)
+    get_settings.cache_clear()
+    _draft(_provider())
+    assert "reasoning_effort" not in log[-1]["post"]["json"]
+
+
+def test_a_set_reasoning_effort_is_sent_as_given(monkeypatch):
+    log: list[dict[str, Any]] = []
+    monkeypatch.setitem(sys.modules, "httpx", _fake_httpx(log))
+    monkeypatch.setenv("ALPHADECK_OPENAI_REASONING_EFFORT", "low")
+    get_settings.cache_clear()
+    _draft(_provider())
+    assert log[-1]["post"]["json"]["reasoning_effort"] == "low"
+
+
 def test_research_raises_llm_unavailable_and_sends_nothing(monkeypatch):
     log: list[dict[str, Any]] = []
     monkeypatch.setitem(sys.modules, "httpx", _fake_httpx(log))
@@ -328,12 +353,17 @@ def test_research_raises_llm_unavailable_and_sends_nothing(monkeypatch):
 
 
 def test_the_connection_dials_default_from_settings(monkeypatch):
-    for name in ("ALPHADECK_OPENAI_BASE_URL", "ALPHADECK_OPENAI_MAX_TOKENS_FIELD"):
+    for name in (
+        "ALPHADECK_OPENAI_BASE_URL",
+        "ALPHADECK_OPENAI_MAX_TOKENS_FIELD",
+        "ALPHADECK_OPENAI_REASONING_EFFORT",
+    ):
         monkeypatch.delenv(name, raising=False)
     get_settings.cache_clear()
     p = OpenAICompatProvider(timeout_s=1.0)
     assert p.base_url == "https://api.openai.com/v1"
     assert p.max_tokens_field == "max_completion_tokens"
+    assert p.reasoning_effort is None
     # an explicit "" is kept as given and falls back to the default URL at call time
     assert OpenAICompatProvider(timeout_s=1.0, base_url="")._url() == (
         "https://api.openai.com/v1/chat/completions"

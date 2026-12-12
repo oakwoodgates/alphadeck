@@ -89,11 +89,13 @@ you add a seam or a model provider.
   empty draft with no error. Its web-search tool version is coupled to code (see `research_web_search_tool`).
 - **The OpenAI-compatible provider** (`openai`) posts to `{ALPHADECK_OPENAI_BASE_URL}/chat/completions` with
   httpx, forcing one function call (strict mode off: our schemas are not written for it). It reads
-  `ALPHADECK_LLM_OPENAI_API_KEY` late, like the Anthropic key, logs the same truncation warning when the answer stops at the
-  ceiling, and sends the ceiling as `ALPHADECK_OPENAI_MAX_TOKENS_FIELD` (`max_completion_tokens` by default;
-  `max_tokens` for a server that reads only that). It does not stream and never retries, so a paid call is never
-  re-sent. It has no web search: `research` raises `LLMUnavailable`, so the research seam stays on Anthropic. The
-  key has its own variable because the corpus embedder auto-detects on `OPENAI_API_KEY`.
+  `ALPHADECK_LLM_OPENAI_API_KEY` late, like the Anthropic key, logs the same truncation warning when the answer
+  stops at the ceiling, and sends the ceiling as `ALPHADECK_OPENAI_MAX_TOKENS_FIELD` (`max_completion_tokens` by
+  default; `max_tokens` for a server that reads only that). It sends `reasoning_effort` only when
+  `ALPHADECK_OPENAI_REASONING_EFFORT` is set (some models refuse function tools unless it is `none`). It does not
+  stream and never retries, so a paid call is never re-sent. It has no web search: `research` raises
+  `LLMUnavailable`, so the research seam stays on Anthropic. The key has its own variable because the corpus
+  embedder auto-detects on `OPENAI_API_KEY`.
 - **The seam table** names each seam, the Settings fields it reads and its fixed SDK retry count (the research
   seam never retries: a retry re-runs and re-pays the whole search). The `app.deps` factories are one-line
   calls to `client_for`, and tests override those factories with fakes.
@@ -104,9 +106,33 @@ you add a seam or a model provider.
 - **The request pins** record every request the seams send to a fake SDK or transport and compare it with a
   golden file. A change to one is a change to what the app sends to the model API.
 - **Before a seam's model dial moves**, run `python -m llm.qualify` on the candidate with a real input for that
-  seam: it sends the seam's real prompt and tool and checks each answer against the tool's schema. A switch on
-  the `keyword`, `decompose` or `research` seam is also a recall change (invariant 9): run the `recall-rescore`
-  procedure before that dial moves.
+  seam: it sends the seam's real prompt and tool and checks each answer against the tool's schema.
+
+### Switching a seam's provider or model
+
+A person switches a seam, for example while one provider's API is down, and switches it back the same way. Nothing
+fails over by itself. `docker-compose.yml` forwards every seam's dials to the backend (not to the cron, which makes
+no model call), so the switch is an env change with no rebuild.
+
+1. In the main checkout's `.env`, set the seam's model dial as `provider:model` (`ALPHADECK_LLM_KEYWORD_MODEL`, the
+   names are in `backend/llm/seams.py`). Raise its max-tokens dial if the candidate needs a higher ceiling, and set
+   `ALPHADECK_OPENAI_REASONING_EFFORT` if the model requires one.
+2. Recreate the backend: `bash scripts/deploy.sh --env-only backend` ([OPERATIONS](OPERATIONS.md), "The deploy
+   script"). It keeps the image, restarts the frontend and leaves the cron alone.
+3. Confirm inside the container: `docker exec alphadeck-backend-1 python -c "from llm.seams import SEAMS,
+   client_for; [print(n, client_for(n).provider, client_for(n).model) for n in SEAMS]"` names each seam's provider
+   and model, and `python -m llm.qualify` (run the same way) checks the candidate on that seam.
+4. Switch back: restore the `.env` lines and run step 2 again.
+
+The `openai` provider has no web search: with the research seam on it, or in an Anthropic outage, research fails
+open and drafts run without research context. A switch on `keyword`, `decompose` or `research` changes recall
+(invariant 9): a temporary outage switch is the operator's call, and `recall-rescore` applies before a lasting one.
+Qualify first where there is time.
+
+Live checks on 2026-12-11 through the `openai` provider, for schema validity only, not quality: `gpt-5.4-mini` and
+`gpt-5.4` passed. `gpt-6.3-astra` answered HTTP 400: it refuses function tools with a reasoning effort on Chat
+Completions unless `reasoning_effort` is `none`. `gpt-5.5` on the keyword seam returned no tool call at the
+512-token ceiling (reasoning tokens counting against it is likely, not confirmed).
 
 ## Where files live
 

@@ -29,7 +29,7 @@ description: >-
 1. `git checkout main && git pull --ff-only origin main`.
 2. Show the plan: `bash scripts/deploy.sh --label pre-deploy-<topic> --dry-run <services>`; it touches no Docker
    and no endpoint.
-3. Ship: the same without `--dry-run`. A cron env-only change: `bash scripts/deploy.sh --env-only cron`. A data
+3. Ship: the same without `--dry-run`. An env-only change: `bash scripts/deploy.sh --env-only cron|backend`. A data
    change that must land before the nightly runs new code: stop the cron, then `--hold-cron frontend backend`,
    once the old code has recorded the last expected night.
 4. A frontend change: open the changed control on `http://localhost:8080`.
@@ -40,8 +40,8 @@ docker-compose.yml -f docker-compose.prod.yml"`:
 
 1. `$P exec -T backend python -m pipeline.backup --label pre-deploy-<topic>`.
 2. `GIT_SHA=$(git rev-parse HEAD) $P up -d --build --no-deps <services>` (`backend cron` together;
-   `--no-build cron` for an env-only change; `docker restart` does not apply env).
-3. After a backend rebuild without `frontend`: `docker restart alphadeck-frontend-1` (nginx keeps the old backend
+   `--no-build <service>` for an env-only change; `docker restart` does not apply env).
+3. After a backend recreate without `frontend`: `docker restart alphadeck-frontend-1` (nginx keeps the old backend
    address).
 
 **Preview on dev.** Dev is app 8081, API 8001; a curl there needs a token minted in the dev backend.

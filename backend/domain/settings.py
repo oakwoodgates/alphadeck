@@ -31,6 +31,7 @@ wrong var). ``env_file`` is deliberately NOT enabled — nothing reads a ``.env`
 from __future__ import annotations
 
 import ipaddress
+import re
 from datetime import time
 from functools import lru_cache
 from typing import Literal
@@ -535,6 +536,25 @@ class Settings(BaseSettings):
     openai_max_tokens_field: Literal["max_completion_tokens", "max_tokens"] = (
         "max_completion_tokens"
     )
+    # The ``reasoning_effort`` field sent with every structured call on that endpoint, for a model that requires
+    # one (e.g. "none" where function tools refuse a reasoning effort). Unset or empty = the field is NOT sent, so
+    # the request is exactly what it was before this setting. OpenAI's Chat Completions reference (read
+    # 2026-12-11) documents none, minimal, low, medium, high, xhigh and max, not every model taking every value;
+    # a compatible server may accept others, so any short token passes (letters, digits, '-', '_') and anything
+    # else fails at load. Read at ALPHADECK_OPENAI_REASONING_EFFORT; compose passes "" when .env does not set it.
+    openai_reasoning_effort: str | None = None
+
+    @field_validator("openai_reasoning_effort", mode="before")
+    @classmethod
+    def _reasoning_effort_is_a_token(cls, v: object) -> object:
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        if not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", v.strip()):
+            raise ValueError(
+                "ALPHADECK_OPENAI_REASONING_EFFORT must be a short token such as none, low or high "
+                "(letters, digits, '-', '_'; at most 32), or empty for not sent"
+            )
+        return v.strip()
 
     # The two LLM SYSTEM_PROMPTs live in files (backend/llm/prompts/*.md, Slice 3) so a prompt tweak is a
     # one-file PR. The loader caches after first read; set ALPHADECK_PROMPT_RELOAD=true in dev to re-read per
