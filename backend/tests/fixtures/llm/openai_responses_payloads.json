@@ -1,0 +1,851 @@
+[
+  {
+    "case": "flag/explain",
+    "client": {
+      "timeout": 10.0
+    },
+    "post": {
+      "url": "https://api.openai.com/v1/responses",
+      "headers": {
+        "Authorization": "Bearer <the key under test>",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "model": "pin-model",
+        "instructions": "SYSTEM TEXT",
+        "input": "USER TEXT",
+        "tools": [
+          {
+            "type": "function",
+            "name": "flag_explanation",
+            "description": "Return a short plain-English explanation of the flagged figure, grounded ONLY in the provided filing passage. Decline (grounded=false) if the passage doesn't support one.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "explanation": {
+                  "type": "string",
+                  "description": "At most two sentences. Name the component the flag points to and restate ITS figure exactly as it appears in the passage; state the direction an adjustment implies. Do NOT state any final adjusted value, and use no number that is not in the passage."
+                },
+                "grounded": {
+                  "type": "boolean",
+                  "description": "true only if the passage supports the explanation; false to decline."
+                }
+              },
+              "required": [
+                "explanation",
+                "grounded"
+              ]
+            },
+            "strict": false
+          }
+        ],
+        "tool_choice": {
+          "type": "function",
+          "name": "flag_explanation"
+        },
+        "max_output_tokens": 256,
+        "store": false
+      }
+    },
+    "returned": {
+      "echo": "flag_explanation"
+    }
+  },
+  {
+    "case": "decompose/organize",
+    "client": {
+      "timeout": 180.0
+    },
+    "post": {
+      "url": "https://api.openai.com/v1/responses",
+      "headers": {
+        "Authorization": "Bearer <the key under test>",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "model": "pin-model",
+        "instructions": "SYSTEM TEXT",
+        "input": "USER TEXT",
+        "tools": [
+          {
+            "type": "function",
+            "name": "draft_value_chain",
+            "description": "Return a value-chain decomposition of an investment narrative: 2-6 segments (links in the chain) and the publicly-listed US companies in each. Structure and names ONLY — no per-company sentences (a separate step authors those), and never a number.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "segments": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 6,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "description": "Short segment name, e.g. 'Enrichment & fuel'."
+                      },
+                      "descriptor": {
+                        "type": "string",
+                        "description": "Optional one-phrase tag for the link's role in the chain (no numbers)."
+                      },
+                      "placements": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "description": "The company's common name."
+                            },
+                            "ticker": {
+                              "type": "string",
+                              "description": "Your best-guess US exchange ticker (we verify it against our own master; omit ONLY if you truly have none — never fabricate one)."
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "placements"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "segments"
+              ]
+            },
+            "strict": false
+          }
+        ],
+        "tool_choice": {
+          "type": "function",
+          "name": "draft_value_chain"
+        },
+        "max_output_tokens": 8000,
+        "store": false
+      }
+    },
+    "returned": {
+      "echo": "draft_value_chain"
+    }
+  },
+  {
+    "case": "decompose/narrate",
+    "client": {
+      "timeout": 180.0
+    },
+    "post": {
+      "url": "https://api.openai.com/v1/responses",
+      "headers": {
+        "Authorization": "Bearer <the key under test>",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "model": "pin-model",
+        "instructions": "SYSTEM TEXT",
+        "input": "USER TEXT",
+        "tools": [
+          {
+            "type": "function",
+            "name": "narrate_placements",
+            "description": "For each given US-listed company, return one short reasoning sentence (<=25 words, NO numbers) on why it fits the investment narrative and its value-chain segment. Reasoning only — never a number.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "placements": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "integer",
+                        "description": "The company's NUMBER in the list (1, 2, 3, …) — the join key."
+                      },
+                      "prose": {
+                        "type": "string",
+                        "description": "At most 25 words: why this company fits the narrative / its segment. NO numbers, prices, %, share counts, cash, or valuations."
+                      },
+                      "off_thesis": {
+                        "type": "boolean",
+                        "description": "TRUE only if this company has NO discernible connection to the thesis — an incidental / boilerplate term-collision, not a real fit. When true, the prose MUST state why it's off-thesis. Default false (a genuine fit)."
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "prose"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "placements"
+              ]
+            },
+            "strict": false
+          }
+        ],
+        "tool_choice": {
+          "type": "function",
+          "name": "narrate_placements"
+        },
+        "max_output_tokens": 8000,
+        "store": false
+      }
+    },
+    "returned": {
+      "echo": "narrate_placements"
+    }
+  },
+  {
+    "case": "decompose/blueprint",
+    "client": {
+      "timeout": 180.0
+    },
+    "post": {
+      "url": "https://api.openai.com/v1/responses",
+      "headers": {
+        "Authorization": "Bearer <the key under test>",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "model": "pin-model",
+        "instructions": "SYSTEM TEXT",
+        "input": "USER TEXT",
+        "tools": [
+          {
+            "type": "function",
+            "name": "propose_thesis_blueprint",
+            "description": "Return a structured value-chain blueprint for an investment narrative: 3-6 links with link-scoped SEC filing terms, 2-5 card-wide umbrella terms, suggested thematic ETFs, non-counting draft catalysts, and qualitative kill criteria. Never include numbers in prose fields.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "links": {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 6,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "description": "Concise value-chain link name."
+                      },
+                      "descriptor": {
+                        "type": "string",
+                        "description": "One-phrase description of this link (NO numbers)."
+                      },
+                      "role": {
+                        "type": "string",
+                        "enum": [
+                          "direct",
+                          "bottleneck",
+                          "ecosystem"
+                        ]
+                      },
+                      "why_capital_rotates": {
+                        "type": "string",
+                        "description": "One sentence on why capital rotates through this link (NO numbers)."
+                      },
+                      "suggested_terms": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "term": {
+                              "type": "string",
+                              "description": "Exact SEC filing search phrase (no company names or boilerplate)."
+                            },
+                            "recommended_tier": {
+                              "type": "string",
+                              "enum": [
+                                "signal",
+                                "broad"
+                              ],
+                              "description": "signal = discriminating domain phrase; broad = on-theme but collision-prone."
+                            },
+                            "reason": {
+                              "type": "string",
+                              "description": "At most 15 words explaining why this phrase surfaces relevant filers (NO numbers)."
+                            }
+                          },
+                          "required": [
+                            "term",
+                            "recommended_tier",
+                            "reason"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "descriptor",
+                      "role",
+                      "why_capital_rotates",
+                      "suggested_terms"
+                    ]
+                  }
+                },
+                "umbrella_terms": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 5,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "term": {
+                        "type": "string",
+                        "description": "Exact SEC filing search phrase (no company names or boilerplate)."
+                      },
+                      "recommended_tier": {
+                        "type": "string",
+                        "enum": [
+                          "signal",
+                          "broad"
+                        ],
+                        "description": "signal = discriminating domain phrase; broad = on-theme but collision-prone."
+                      },
+                      "reason": {
+                        "type": "string",
+                        "description": "At most 15 words explaining why this phrase surfaces relevant filers (NO numbers)."
+                      }
+                    },
+                    "required": [
+                      "term",
+                      "recommended_tier",
+                      "reason"
+                    ]
+                  }
+                },
+                "suggested_etfs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ticker": {
+                        "type": "string",
+                        "description": "US-listed thematic ETF ticker."
+                      },
+                      "reason": {
+                        "type": "string",
+                        "description": "Brief rationale (NO numbers)."
+                      }
+                    },
+                    "required": [
+                      "ticker",
+                      "reason"
+                    ]
+                  }
+                },
+                "draft_catalysts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "date_hint": {
+                        "type": "string",
+                        "description": "Qualitative timing window."
+                      },
+                      "description": {
+                        "type": "string",
+                        "description": "Event or milestone description (NO numbers)."
+                      }
+                    },
+                    "required": [
+                      "date_hint",
+                      "description"
+                    ]
+                  }
+                },
+                "draft_kill_criteria": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Qualitative thesis invalidation criteria (NO numbers)."
+                }
+              },
+              "required": [
+                "links",
+                "umbrella_terms",
+                "suggested_etfs",
+                "draft_catalysts",
+                "draft_kill_criteria"
+              ]
+            },
+            "strict": false
+          }
+        ],
+        "tool_choice": {
+          "type": "function",
+          "name": "propose_thesis_blueprint"
+        },
+        "max_output_tokens": 8000,
+        "store": false
+      }
+    },
+    "returned": {
+      "echo": "propose_thesis_blueprint"
+    }
+  },
+  {
+    "case": "decompose/filing_ground",
+    "client": {
+      "timeout": 180.0
+    },
+    "post": {
+      "url": "https://api.openai.com/v1/responses",
+      "headers": {
+        "Authorization": "Bearer <the key under test>",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "model": "pin-model",
+        "instructions": "SYSTEM TEXT",
+        "input": "USER TEXT",
+        "tools": [
+          {
+            "type": "function",
+            "name": "ground_candidates",
+            "description": "Return filing-grounded thesis-fit summaries, best-fit value-chain link proposals, off-thesis recommendations, and (strictly when supported by explicit segment and total revenue figures in the provided segment excerpt) unverified purity estimates for each numbered candidate.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "candidates": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "integer",
+                        "description": "1-based index of the candidate in the prompt list."
+                      },
+                      "fit_summary": {
+                        "type": "string",
+                        "description": "At most 25 words grounded in the provided filing evidence. ZERO financial numbers."
+                      },
+                      "proposed_segment": {
+                        "type": "string",
+                        "description": "Exact label of the single best-fit link from Available value-chain links, or empty string if off_thesis or none clearly fits."
+                      },
+                      "off_thesis": {
+                        "type": "boolean",
+                        "description": "True only when evidence clearly shows no operational thesis fit."
+                      },
+                      "off_thesis_reason": {
+                        "type": "string",
+                        "description": "Short qualitative reason when off_thesis is true (ZERO financial numbers)."
+                      },
+                      "purity_grounded": {
+                        "type": "boolean",
+                        "description": "True ONLY when the provided segment excerpt contains both the on-thesis segment revenue and total revenue figures."
+                      },
+                      "est_purity_pct": {
+                        "type": "number",
+                        "description": "Computed 0-100 percentage from the segment excerpt alone."
+                      },
+                      "est_purity_segment": {
+                        "type": "string",
+                        "description": "Exact on-thesis segment name printed in the segment excerpt."
+                      },
+                      "est_purity_reason": {
+                        "type": "string",
+                        "description": "One sentence citing the segment and total figures from the excerpt."
+                      }
+                    },
+                    "required": [
+                      "ref",
+                      "fit_summary",
+                      "off_thesis",
+                      "purity_grounded"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "candidates"
+              ]
+            },
+            "strict": false
+          }
+        ],
+        "tool_choice": {
+          "type": "function",
+          "name": "ground_candidates"
+        },
+        "max_output_tokens": 8000,
+        "store": false
+      }
+    },
+    "returned": {
+      "echo": "ground_candidates"
+    }
+  },
+  {
+    "case": "keyword/keywords",
+    "client": {
+      "timeout": 20.0
+    },
+    "post": {
+      "url": "https://api.openai.com/v1/responses",
+      "headers": {
+        "Authorization": "Bearer <the key under test>",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "model": "pin-model",
+        "instructions": "SYSTEM TEXT",
+        "input": "USER TEXT",
+        "tools": [
+          {
+            "type": "function",
+            "name": "thesis_keywords",
+            "description": "Return the EDGAR full-text search keywords for an investment thesis, split into SIGNAL (specific / discriminating — a single hit places a company) and BROAD (collision-prone — counts only toward the >=2-keyword rule, a single BROAD-only match is surfaced to verify). Keyword TERMS only — never a company name, ticker, or number.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "signal": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Specific discriminating terms (drug / compound / mechanism names + adjacent-mechanism terms); a single hit PLACES a company."
+                },
+                "broad": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Collision-prone on-theme terms that ADD recall; count only toward the >=2-keyword rule, never place alone (a single BROAD-only match goes to the verify tier)."
+                }
+              },
+              "required": [
+                "signal"
+              ]
+            },
+            "strict": false
+          }
+        ],
+        "tool_choice": {
+          "type": "function",
+          "name": "thesis_keywords"
+        },
+        "max_output_tokens": 512,
+        "store": false
+      }
+    },
+    "returned": {
+      "echo": "thesis_keywords"
+    }
+  },
+  {
+    "case": "tier_rec/tiers",
+    "client": {
+      "timeout": 30.0
+    },
+    "post": {
+      "url": "https://api.openai.com/v1/responses",
+      "headers": {
+        "Authorization": "Bearer <the key under test>",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "model": "pin-model",
+        "instructions": "SYSTEM TEXT",
+        "input": "USER TEXT",
+        "tools": [
+          {
+            "type": "function",
+            "name": "tier_recommendations",
+            "description": "For each EDGAR full-text discovery keyword, recommend whether it is a SIGNAL term (specific / discriminating — a single hit should PLACE a company) or a BROAD term (collision-prone — counts only toward corroboration, never places alone), with a SHORT, SPECIFIC reason. Judge each term on its own discriminating power for the thesis, independent of any current tiering. NO numbers, NO company or ticker names — a tier label + a brief WHY only.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "recommendations": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "term": {
+                        "type": "string",
+                        "description": "The keyword, echoed back VERBATIM (so it can be matched)."
+                      },
+                      "tier": {
+                        "type": "string",
+                        "enum": [
+                          "signal",
+                          "broad"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "description": "At most ~15 words: the SPECIFIC reason this term is discriminating or collision-prone (e.g. 'a named reactor design' / 'common across unrelated energy filings'), NOT a bare tier restatement. NO number, NO company/ticker."
+                      }
+                    },
+                    "required": [
+                      "term",
+                      "tier",
+                      "reason"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "recommendations"
+              ]
+            },
+            "strict": false
+          }
+        ],
+        "tool_choice": {
+          "type": "function",
+          "name": "tier_recommendations"
+        },
+        "max_output_tokens": 2048,
+        "store": false
+      }
+    },
+    "returned": {
+      "echo": "tier_recommendations"
+    }
+  },
+  {
+    "case": "purity/estimate",
+    "client": {
+      "timeout": 30.0
+    },
+    "post": {
+      "url": "https://api.openai.com/v1/responses",
+      "headers": {
+        "Authorization": "Bearer <the key under test>",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "model": "pin-model",
+        "instructions": "SYSTEM TEXT",
+        "input": "USER TEXT",
+        "tools": [
+          {
+            "type": "function",
+            "name": "purity_estimate",
+            "description": "Propose what % of the company's revenue is ON-THESIS, grounded ONLY in the provided segment passage. Decline (grounded=false) if the passage lacks the segment revenue figures.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "segment": {
+                  "type": "string",
+                  "description": "the on-thesis segment name, exactly as it appears in the passage"
+                },
+                "pct": {
+                  "type": "number",
+                  "description": "that segment's revenue as a % of total revenue (0-100), computed ONLY from the segment $ and total $ shown in the passage — never recalled from memory"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "one sentence naming the segment $ and total $ from the passage that yield the %. Use no number that is not in the passage."
+                },
+                "grounded": {
+                  "type": "boolean",
+                  "description": "true only if the passage contains the segment + total revenue figures; false to decline."
+                }
+              },
+              "required": [
+                "segment",
+                "pct",
+                "reason",
+                "grounded"
+              ]
+            },
+            "strict": false
+          }
+        ],
+        "tool_choice": {
+          "type": "function",
+          "name": "purity_estimate"
+        },
+        "max_output_tokens": 512,
+        "store": false
+      }
+    },
+    "returned": {
+      "echo": "purity_estimate"
+    }
+  },
+  {
+    "case": "flag/explain with a base_url (trailing slash)",
+    "client": {
+      "timeout": 10.0
+    },
+    "post": {
+      "url": "http://llm-proxy.test/v1/responses",
+      "headers": {
+        "Authorization": "Bearer <the key under test>",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "model": "pin-model",
+        "instructions": "SYSTEM TEXT",
+        "input": "USER TEXT",
+        "tools": [
+          {
+            "type": "function",
+            "name": "flag_explanation",
+            "description": "Return a short plain-English explanation of the flagged figure, grounded ONLY in the provided filing passage. Decline (grounded=false) if the passage doesn't support one.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "explanation": {
+                  "type": "string",
+                  "description": "At most two sentences. Name the component the flag points to and restate ITS figure exactly as it appears in the passage; state the direction an adjustment implies. Do NOT state any final adjusted value, and use no number that is not in the passage."
+                },
+                "grounded": {
+                  "type": "boolean",
+                  "description": "true only if the passage supports the explanation; false to decline."
+                }
+              },
+              "required": [
+                "explanation",
+                "grounded"
+              ]
+            },
+            "strict": false
+          }
+        ],
+        "tool_choice": {
+          "type": "function",
+          "name": "flag_explanation"
+        },
+        "max_output_tokens": 256,
+        "store": false
+      }
+    },
+    "returned": {
+      "echo": "flag_explanation"
+    }
+  },
+  {
+    "case": "flag/explain with reasoning effort high",
+    "client": {
+      "timeout": 10.0
+    },
+    "post": {
+      "url": "https://api.openai.com/v1/responses",
+      "headers": {
+        "Authorization": "Bearer <the key under test>",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "model": "pin-model",
+        "instructions": "SYSTEM TEXT",
+        "input": "USER TEXT",
+        "tools": [
+          {
+            "type": "function",
+            "name": "flag_explanation",
+            "description": "Return a short plain-English explanation of the flagged figure, grounded ONLY in the provided filing passage. Decline (grounded=false) if the passage doesn't support one.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "explanation": {
+                  "type": "string",
+                  "description": "At most two sentences. Name the component the flag points to and restate ITS figure exactly as it appears in the passage; state the direction an adjustment implies. Do NOT state any final adjusted value, and use no number that is not in the passage."
+                },
+                "grounded": {
+                  "type": "boolean",
+                  "description": "true only if the passage supports the explanation; false to decline."
+                }
+              },
+              "required": [
+                "explanation",
+                "grounded"
+              ]
+            },
+            "strict": false
+          }
+        ],
+        "tool_choice": {
+          "type": "function",
+          "name": "flag_explanation"
+        },
+        "max_output_tokens": 256,
+        "store": false,
+        "reasoning": {
+          "effort": "high"
+        }
+      }
+    },
+    "returned": {
+      "echo": "flag_explanation"
+    }
+  },
+  {
+    "case": "research/tail_sweep",
+    "client": {
+      "timeout": 300.0
+    },
+    "post": {
+      "url": "https://api.openai.com/v1/responses",
+      "headers": {
+        "Authorization": "Bearer <the key under test>",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "model": "pin-model",
+        "instructions": "You are an equity research assistant running a DIRECTED TAIL-SWEEP to COMPLETE a universe of US-tradeable public companies for an investment thesis. A deterministic EDGAR full-text search has already enumerated the US SEC filers in this theme — that list is given below. Your ONE job is to find the on-thesis, US-tradeable names that search STRUCTURALLY CANNOT see — never to re-list the names already found.\n\nEDGAR full-text search misses exactly these corners. Use web search to sweep each, one at a time:\n- FOREIGN companies that trade in the US via an ADR / dual listing but do little or no SEC filing under the theme keywords.\n- BRAND-NEW listings — recent IPOs / direct listings / de-SPACs that have barely filed yet.\n- Names that operate under a trade name / DBA or a very recent rebrand that a keyword search would miss.\n- US-tradeable names whose theme exposure lives in a subsidiary or a partner, not their own filings.\n\nRules:\n- Do NOT re-list any name already found — only what is MISSING. If a corner genuinely has nothing new, say so.\n- For each NEW company give its CURRENT common name, its CURRENT US ticker (or ADR/OTC symbol), and a one-line role in the chain. Use the company's CURRENT identity.\n- Clearly LABEL any name that is PRIVATE, DELISTED, or FOREIGN-listed-only-with-no-US-trading — mentioned for completeness, not as a US-tradeable name.\n- Stay strictly on-thesis. Do not pad with loosely-related names.\n- NO numbers — no price, market cap, valuation, percentage, share count, revenue, or dollar figure. Size and value come from a separate deterministic system, never from you. Roles in words only.\n\nOutput a concise plain-text list of the NEW companies and their roles, grouped by the corner they came from. This is research CONTEXT for a downstream drafting step — not a ranking, sizing, or recommendation.",
+        "input": "Narrative:\nA narrative.\n\nAlready-found names (do NOT re-list these — find what's MISSING):\nAcme, Beta Corp",
+        "tools": [
+          {
+            "type": "web_search"
+          }
+        ],
+        "tool_choice": "auto",
+        "max_tool_calls": 3,
+        "max_output_tokens": 4000,
+        "store": false
+      }
+    },
+    "returned": {
+      "status": "ran",
+      "synthesis": "Gamma Inc (GMMA): a supplier the found list misses."
+    }
+  },
+  {
+    "case": "research/tail_sweep with reasoning effort low",
+    "client": {
+      "timeout": 300.0
+    },
+    "post": {
+      "url": "https://api.openai.com/v1/responses",
+      "headers": {
+        "Authorization": "Bearer <the key under test>",
+        "Content-Type": "application/json"
+      },
+      "json": {
+        "model": "pin-model",
+        "instructions": "You are an equity research assistant running a DIRECTED TAIL-SWEEP to COMPLETE a universe of US-tradeable public companies for an investment thesis. A deterministic EDGAR full-text search has already enumerated the US SEC filers in this theme — that list is given below. Your ONE job is to find the on-thesis, US-tradeable names that search STRUCTURALLY CANNOT see — never to re-list the names already found.\n\nEDGAR full-text search misses exactly these corners. Use web search to sweep each, one at a time:\n- FOREIGN companies that trade in the US via an ADR / dual listing but do little or no SEC filing under the theme keywords.\n- BRAND-NEW listings — recent IPOs / direct listings / de-SPACs that have barely filed yet.\n- Names that operate under a trade name / DBA or a very recent rebrand that a keyword search would miss.\n- US-tradeable names whose theme exposure lives in a subsidiary or a partner, not their own filings.\n\nRules:\n- Do NOT re-list any name already found — only what is MISSING. If a corner genuinely has nothing new, say so.\n- For each NEW company give its CURRENT common name, its CURRENT US ticker (or ADR/OTC symbol), and a one-line role in the chain. Use the company's CURRENT identity.\n- Clearly LABEL any name that is PRIVATE, DELISTED, or FOREIGN-listed-only-with-no-US-trading — mentioned for completeness, not as a US-tradeable name.\n- Stay strictly on-thesis. Do not pad with loosely-related names.\n- NO numbers — no price, market cap, valuation, percentage, share count, revenue, or dollar figure. Size and value come from a separate deterministic system, never from you. Roles in words only.\n\nOutput a concise plain-text list of the NEW companies and their roles, grouped by the corner they came from. This is research CONTEXT for a downstream drafting step — not a ranking, sizing, or recommendation.",
+        "input": "Narrative:\nA narrative.\n\nAlready-found names (do NOT re-list these — find what's MISSING):\nAcme, Beta Corp",
+        "tools": [
+          {
+            "type": "web_search"
+          }
+        ],
+        "tool_choice": "auto",
+        "max_tool_calls": 3,
+        "max_output_tokens": 4000,
+        "store": false,
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    },
+    "returned": {
+      "status": "ran",
+      "synthesis": "Gamma Inc (GMMA): a supplier the found list misses."
+    }
+  }
+]
