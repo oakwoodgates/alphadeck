@@ -18,6 +18,7 @@ from app.routers import (
     admin_insider_amendments,
     admin_insider_history,
     admin_insider_holds,
+    admin_llm,
     admin_onboarding,
     admin_platform_values,
     admin_price_feed,
@@ -144,6 +145,8 @@ app.include_router(admin_stale_companies.router, dependencies=_STEWARD)
 app.include_router(admin_users.router, dependencies=_STEWARD)
 # steward decisions per week, counted from the queues' append-only decision rows (read-only)
 app.include_router(admin_queues.router, dependencies=_STEWARD)
+# model routing: which provider and model each LLM seam runs on; append-only, each switch with its clear (0237)
+app.include_router(admin_llm.router, dependencies=_STEWARD)
 # V2 W5a — the user's read of the platform values (state, words, the caller's own flag); any signed-in user
 app.include_router(platform_values.router, dependencies=_USER)
 # V2 W5b — a user's flag on a platform value (/value-flags: raise, list your own, withdraw); plain users

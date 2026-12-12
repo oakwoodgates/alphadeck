@@ -25,6 +25,7 @@ import { errText } from "../workbench/format";
 import { InsiderAmendments } from "./InsiderAmendments";
 import { InsiderHistoryFlags } from "./InsiderHistoryFlags";
 import { InsiderHolds } from "./InsiderHolds";
+import { ModelRouting } from "./ModelRouting";
 import { Onboarding } from "./Onboarding";
 import { CompanyListConflicts } from "./CompanyListConflicts";
 import { useAdminOwed, type OwedQueue } from "./owed";
@@ -559,8 +560,10 @@ export function Admin({ header, tab, onSelectTab }: Props) {
   }, [backupJobStatus]);
 
   const status = statusQ.data;
-  // the Users tab draws nothing from the status read (Users has its own), so it never waits on it
+  // the Users and Model routing tabs draw nothing from the status read (each has its own), so neither waits on it
   const usersTab = active === "users";
+  const routingTab = active === "model-routing";
+  const ownReadTab = usersTab || routingTab;
   const runs = runsQ.data?.runs ?? [];
   const backups = backupsQ.data?.backups ?? [];
   // the two long lists, capped to their newest few with "show all N" (the server's order is newest first)
@@ -635,8 +638,8 @@ export function Admin({ header, tab, onSelectTab }: Props) {
       <div role="tabpanel" aria-label={adminTabLabel(active)} className="adm-panel">
         {/* the status read's two notes belong to the tabs whose bodies are drawn from it. The Users tab reads
             nothing from it, so it shows neither: a slow or failed status read never holds or marks that tab. */}
-        {!usersTab && statusQ.isLoading && <div className="center-note">Reading the run record…</div>}
-        {!usersTab && statusQ.error != null && (
+        {!ownReadTab && statusQ.isLoading && <div className="center-note">Reading the run record…</div>}
+        {!ownReadTab && statusQ.error != null && (
           <div className="center-note err">Admin status unavailable — is the backend on :8000?</div>
         )}
 
@@ -652,7 +655,16 @@ export function Admin({ header, tab, onSelectTab }: Props) {
           </div>
         )}
 
-        {status && !usersTab && (
+        {/* MODEL ROUTING, its own tab: which provider and model each LLM seam runs on, the steward's switch and its
+            clear (Use default), and the history. Quiet: nothing here is owed. Its own read, outside the status gate,
+            like Users. */}
+        {routingTab && (
+          <div className="adm-body" data-testid="adm-panel-model-routing">
+            <ModelRouting />
+          </div>
+        )}
+
+        {status && !ownReadTab && (
           <div
             className={`adm-body${factsPanelOpen ? " with-panel" : ""}`}
             data-testid={`adm-panel-${active}`}

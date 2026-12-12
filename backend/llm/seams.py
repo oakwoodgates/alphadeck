@@ -2,7 +2,8 @@
 
 Each seam keeps its OWN dials so tuning one never disturbs another (the Opus research pass, the Sonnet decompose,
 the Haiku flag, keyword, tier and purity drafters). ``client_for(seam)`` builds the live ``LLMClient`` for a seam;
-the ``app.deps`` factories are one-line calls to it, and tests override those factories with fakes.
+the ``app.deps`` factories call it through ``app.llm_routing.seam_client`` (the steward's route in force, read
+outside this package), and tests override those factories with fakes.
 
 A model setting may be written ``provider:model`` (``llm.providers.split_model_setting``); a bare model id runs on
 Anthropic, as every seam does today.
@@ -84,18 +85,24 @@ SEAMS: dict[str, Seam] = {
 }
 
 
-def client_for(seam: str) -> LLMClient:
+def client_for(
+    seam: str, *, model_setting: str | None = None, max_tokens: int | None = None
+) -> LLMClient:
     """The live ``LLMClient`` for ``seam``, on that seam's dials. Fail-open by contract: with no API key every
     call raises ``LLMUnavailable``, which each feature turns into no draft. An unknown seam name is a code bug
-    and raises ``LLMConfigError``."""
+    and raises ``LLMConfigError``.
+
+    ``model_setting`` (``provider:model`` or a bare id) and ``max_tokens``, when given, replace the seam's
+    Settings values: the steward's route in force (``app/llm_routing.py`` reads it; this package reads no
+    database). ``None`` keeps the Settings value."""
     spec = SEAMS.get(seam)
     if spec is None:
         raise LLMConfigError(f"unknown LLM seam {seam!r}; known: {', '.join(SEAMS)}")
     s = get_settings()
     return LLMClient(
         allow_live=True,
-        model=getattr(s, spec.model),
-        max_tokens=getattr(s, spec.max_tokens),
+        model=model_setting if model_setting is not None else getattr(s, spec.model),
+        max_tokens=max_tokens if max_tokens is not None else getattr(s, spec.max_tokens),
         timeout_s=getattr(s, spec.timeout_s),
         max_retries=spec.max_retries,
     )

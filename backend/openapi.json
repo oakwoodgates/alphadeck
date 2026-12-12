@@ -8488,6 +8488,130 @@
         }
       }
     },
+    "/admin/llm/routes": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Llm Routes",
+        "description": "THE MODEL ROUTING TAB: per seam, the env default, the steward's route in force (who set it, when and why),\nwhat a client built now runs on, whether that provider has an API key set (a boolean, never the key) and can run\nthe seam; the registered providers; and the newest routing rows across every seam. Read-only; calls no model.",
+        "operationId": "list_llm_routes_admin_llm_routes_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmRoutesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/llm/routes/{seam}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set Llm Route",
+        "description": "ROUTE a seam to a provider and model: appends one row (``provider:model``, stored with the provider named),\nand the next client the seam builds runs on it; a draft already running keeps its client. Answers the whole\ntab. **404** no such seam; **422** a model setting that cannot run (no model id, a ceiling out of range, or the\nresearch seam on a provider with no web search). Calls no model.",
+        "operationId": "set_llm_route_admin_llm_routes__seam__put",
+        "parameters": [
+          {
+            "name": "seam",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "description": "A seam name (llm/seams.py SEAMS).",
+              "title": "Seam"
+            },
+            "description": "A seam name (llm/seams.py SEAMS)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlmRouteIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmRoutesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Clear Llm Route",
+        "description": "USE THE DEFAULT again: appends a clearing row, so the seam's env dials apply to the next client it builds. It\ndeletes nothing. With no route in force it appends nothing and answers the tab unchanged. **404** no such\nseam.",
+        "operationId": "clear_llm_route_admin_llm_routes__seam__delete",
+        "parameters": [
+          {
+            "name": "seam",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "description": "A seam name (llm/seams.py SEAMS).",
+              "title": "Seam"
+            },
+            "description": "A seam name (llm/seams.py SEAMS)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmRoutesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/platform-values/theses/{thesis_id}": {
       "get": {
         "tags": [
@@ -43198,6 +43322,257 @@
           "action"
         ],
         "title": "LinkMutationRequest"
+      },
+      "LlmProviderOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "supports_research": {
+            "type": "boolean",
+            "title": "Supports Research"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "supports_research"
+        ],
+        "title": "LlmProviderOut"
+      },
+      "LlmRouteIn": {
+        "properties": {
+          "model_setting": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Model Setting"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 64000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_setting"
+        ],
+        "title": "LlmRouteIn",
+        "description": "``model_setting``: ``provider:model``, or a bare model id on the default provider. ``max_tokens``: the\nceiling, or None for the seam's env dial. ``note``: why (optional, one line)."
+      },
+      "LlmRouteRowOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "seam": {
+            "type": "string",
+            "title": "Seam"
+          },
+          "model_setting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Setting"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          },
+          "set_by": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Set By"
+          },
+          "set_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set By Email"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recorded At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "seam",
+          "set_by",
+          "recorded_at"
+        ],
+        "title": "LlmRouteRowOut",
+        "description": "One routing row. ``model_setting`` None is a clear (the env default applies again). ``set_by_email`` is\nNone when the account is gone."
+      },
+      "LlmRoutesOut": {
+        "properties": {
+          "seams": {
+            "items": {
+              "$ref": "#/components/schemas/LlmSeamOut"
+            },
+            "type": "array",
+            "title": "Seams"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/LlmProviderOut"
+            },
+            "type": "array",
+            "title": "Providers"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/LlmRouteRowOut"
+            },
+            "type": "array",
+            "title": "History"
+          },
+          "max_tokens_min": {
+            "type": "integer",
+            "title": "Max Tokens Min",
+            "default": 1
+          },
+          "max_tokens_max": {
+            "type": "integer",
+            "title": "Max Tokens Max",
+            "default": 64000
+          }
+        },
+        "type": "object",
+        "title": "LlmRoutesOut",
+        "description": "The tab: every seam in the seam table's order, the registered providers and the newest routing rows."
+      },
+      "LlmSeamOut": {
+        "properties": {
+          "seam": {
+            "type": "string",
+            "title": "Seam"
+          },
+          "uses": {
+            "type": "string",
+            "title": "Uses"
+          },
+          "env_provider": {
+            "type": "string",
+            "title": "Env Provider"
+          },
+          "env_model": {
+            "type": "string",
+            "title": "Env Model"
+          },
+          "env_max_tokens": {
+            "type": "integer",
+            "title": "Env Max Tokens"
+          },
+          "override": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LlmRouteRowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "override_valid": {
+            "type": "boolean",
+            "title": "Override Valid"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "max_tokens": {
+            "type": "integer",
+            "title": "Max Tokens"
+          },
+          "key_present": {
+            "type": "boolean",
+            "title": "Key Present"
+          },
+          "supports_seam": {
+            "type": "boolean",
+            "title": "Supports Seam"
+          },
+          "changes_recall": {
+            "type": "boolean",
+            "title": "Changes Recall"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seam",
+          "uses",
+          "env_provider",
+          "env_model",
+          "env_max_tokens",
+          "override_valid",
+          "provider",
+          "model",
+          "max_tokens",
+          "key_present",
+          "supports_seam",
+          "changes_recall"
+        ],
+        "title": "LlmSeamOut",
+        "description": "One seam. ``env_*``: the default from the env dials. ``override``: the steward's route in force (None = the\ndefault applies); ``override_valid`` False when it names a provider nothing registers (it is then ignored).\n``provider`` / ``model`` / ``max_tokens``: what a client built now runs on. ``key_present``: whether that\nprovider has an API key set (never the key). ``supports_seam``: whether that provider can run this seam (the\nresearch seam needs web search). ``changes_recall``: a switch here changes what discovery finds."
       },
       "LoadSavedRunOut": {
         "properties": {

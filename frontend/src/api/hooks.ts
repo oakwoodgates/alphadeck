@@ -3426,3 +3426,60 @@ export function useReopenStaleCompany() {
     return data;
   });
 }
+
+// --- model routing ------------------------------------------------------------------------------------------------
+// The Model routing tab (docs/DATA_FLOW.md, "Switching a seam's provider or model"): which provider and model each
+// LLM seam runs on, the steward's route in force and its history. Every write appends a row and answers the whole
+// tab, which replaces this read. No route calls a model.
+export type LlmRoutesOut = components["schemas"]["LlmRoutesOut"];
+export type LlmSeamOut = components["schemas"]["LlmSeamOut"];
+export type LlmRouteRowOut = components["schemas"]["LlmRouteRowOut"];
+export type LlmRouteIn = components["schemas"]["LlmRouteIn"];
+
+export const LLM_ROUTES_KEY = ["admin-llm-routes"] as const;
+
+export function useLlmRoutes() {
+  return useQuery({
+    queryKey: LLM_ROUTES_KEY,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/llm/routes");
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+function useLlmRouteWrite<TVars>(fn: (vars: TVars) => Promise<LlmRoutesOut>) {
+  const qc = useQueryClient();
+  return useMutation({
+    retry: false, // a refused route (422) is shown, never re-sent
+    mutationFn: fn,
+    onSuccess: (data) => {
+      qc.setQueryData(LLM_ROUTES_KEY, data);
+    },
+    onError: () => qc.invalidateQueries({ queryKey: LLM_ROUTES_KEY }),
+  });
+}
+
+// ROUTE a seam to a provider and model (and optionally a ceiling): appends a row.
+export function useSetLlmRoute() {
+  return useLlmRouteWrite(async (vars: { seam: string; body: LlmRouteIn }) => {
+    const { data, error } = await api.PUT("/admin/llm/routes/{seam}", {
+      params: { path: { seam: vars.seam } },
+      body: vars.body,
+    });
+    if (error) throw error;
+    return data;
+  });
+}
+
+// USE THE DEFAULT again: appends a clearing row; it deletes nothing.
+export function useClearLlmRoute() {
+  return useLlmRouteWrite(async (vars: { seam: string }) => {
+    const { data, error } = await api.DELETE("/admin/llm/routes/{seam}", {
+      params: { path: { seam: vars.seam } },
+    });
+    if (error) throw error;
+    return data;
+  });
+}
