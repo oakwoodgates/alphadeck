@@ -37,7 +37,7 @@ Each member's legs run in this order, under its company lock:
 | Filing index (display only) | `fact_filing_index` | Insert-only by accession | Recorded on `filing_index_error`, never a name error |
 | Split detection (nightly only) | `security_split` | One check per company per pass | The detector's fault, never a name error |
 | Price | `fact_price_eod` | Bars after the latest stored, plus restated bars ([The price write path](#the-price-write-path)) | Fails the leg |
-| Fund shares (ETF sleeves only) | `fact_fund_shares` | An unchanged `(date, count)` sample appends nothing | Fails the leg |
+| Fund shares (ETF sleeves only) | `fact_fund_shares` | An unchanged `(date, count)` sample appends nothing | Fails the leg; on a live nightly the source's read is fetched ahead on one thread ([FEED_LOOP](FEED_LOOP.md), "Fetch fund share counts ahead") |
 
 The 8-K, 13D/G and filing-index legs read the same cached submissions document the Form 4 leg just read, so
 they add no enumeration request. The filing index is display only: no detector reads it and the replay mirror
@@ -240,6 +240,7 @@ it leads to stay append-only.
 |---|---|---|
 | `ALPHADECK_INGEST_FETCH_CONCURRENCY` | `domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_NIGHTLY_WALK_ONCE` (nightly; false = full walks) | `domain/settings.py` | Yes (backend, cron) |
+| `ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD` (nightly; false = fund shares read in line) | `domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_SEC_GLOBAL_RATE_PER_SEC`, `ALPHADECK_YAHOO_RATE_PER_SEC` | `domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_USER_AGENT`, `MASSIVE_API_KEY` | `domain/settings.py` | Yes (backend, cron) |
 | `ALPHADECK_PRICE_SETTLE_TIME`, `ALPHADECK_BENCHMARK_RESTATE_WINDOW` | `domain/settings.py` | No |

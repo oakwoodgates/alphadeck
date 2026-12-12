@@ -110,6 +110,31 @@ second walk could itself fail or meet a busy lock and stamp that thesis `ingest_
 rests on the first, clean walk. `ALPHADECK_NIGHTLY_WALK_ONCE=false` turns reuse off: every thesis walks its
 whole basket, the loop exactly as before.
 
+#### Fetch fund share counts ahead
+
+With a Massive.com key the fund-shares source paces live requests one per 13 s (`ingest/funds/polygon.py`, a
+free-tier limit). Measured on prod in December 2026: 154 s a night in step 1's fund-shares leg, 145 s of it the
+writer asleep on that spacing for 34 requests. The spacing stays; `pipeline/fund_shares_ahead.py` moves the
+sleeping off the writer. On a live pass, before the per-thesis loop, `run_daily` lists the distinct tickers of the
+ETF members the leg applies to (`fund_shares_applies`), in walk order and without the catch-up's skipped theses.
+One background thread calls the real source's `get_snapshot` for each, with the flags the leg will pass, and keeps
+the snapshot or the exception. `ingest_thesis` gets a wrapping `fund_source`: the first read of a ticker waits for
+its future and returns the snapshot or re-raises the same exception object (the recorded `fund_shares: ...` text
+is unchanged); a later read of the ticker, a ticker with no future, other flags or a cancelled future read the
+real source in line. The thread never touches the database, and no in-line read of a ticker runs while its
+prefetch is in flight. The thread's seconds and requests land in `concurrent_s` and the counts under
+`fund_shares`. The loop's `finally` cancels futures not started and waits for the one in flight (bounded by the
+HTTP timeout and, on a 429, the source's 61 s retry wait), so no thread outlives the pass.
+
+Nothing stored changes: the same source, flags and sample, dated by the queried market date (Massive.com) or the
+page's own date (the scrapers). Accepted differences: the composite source's "Massive.com leg failed" warning
+prints from the background thread, so it can appear under another thesis's section of the log or for a ticker
+nobody consumes; the Massive.com limiter is shared with the pass's other Massive.com reads (split reference, gap
+fill, reference reads), so one of them can wait an extra 13 s slot; a prefetched ticker no walk consumes (an
+onboarding-deferred ETF, a thesis whose ingest raised) costs one request; a fund is sampled near the start of the
+pass instead of when its thesis is reached. `ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD=false`, or a `--no-live` pass,
+reads in line exactly as before.
+
 ### Tenancy
 
 The ingest legs and master reads use the DATA tenant (`domain.scopes.DATA_TENANT_ID`). The call reads through
@@ -264,6 +289,7 @@ answers 409 while another process holds the call-of-record lock or another "Run 
 | `ALPHADECK_CRON_STATEMENT_TIMEOUT_S` | `domain/settings.py` | No |
 | `ALPHADECK_INGEST_LOCK_WAIT_S`, `ALPHADECK_INGEST_LOCK_REQUEST_WAIT_S`, `ALPHADECK_REPAIR_LOCK_WAIT_S` | `domain/settings.py` | No |
 | `ALPHADECK_NIGHTLY_WALK_ONCE` (`nightly_walk_once`, default true; false is the kill switch) | `domain/settings.py` | Yes, and to the backend |
+| `ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD` (`nightly_fund_shares_ahead`, default true; false is the kill switch) | `domain/settings.py` | Yes, and to the backend |
 | `SLACK_WEBHOOK_URL` | `domain/settings.py` | Yes |
 | `ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES`, `ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS`, `ALPHADECK_VENDOR_SHARE_FILING_SEARCH_MAX_NAMES` | `domain/settings.py` | Yes, and to the backend |
 

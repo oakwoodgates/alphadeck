@@ -31,6 +31,10 @@ def pytest_configure(config):
     # outcome depends on the hour it happens to run; the window's own tests set it (and a clock) explicitly.
     os.environ.setdefault("ALPHADECK_ONBOARD_WINDOW_BEFORE_MIN", "0")
     os.environ.setdefault("ALPHADECK_ONBOARD_WINDOW_AFTER_MIN", "0")
+    # The nightly's fund-shares prefetch (`pipeline/fund_shares_ahead.py`) builds the REAL fund source on a live
+    # pass, so a test that runs `run_daily(allow_live=True)` over an ETF member with the ingest stubbed would reach
+    # the scrapers' sites. Off for the suite by default; its own tests switch it on with a fake source.
+    os.environ.setdefault("ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD", "false")
     # W6-4 — NO LIVE MASSIVE.COM KEY in the suite. A host with MASSIVE_API_KEY set (the one free-plan key prod's
     # jobs share) would otherwise let a test that runs the daily pass send live requests: the split detector,
     # the tape cross-check, the reference reads. Removed for the whole session — before any settings are built —
