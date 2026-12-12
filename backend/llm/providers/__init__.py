@@ -1,7 +1,9 @@
 """The model-API providers behind ``LLMClient``, and the registry that names them.
 
-Registered: ``anthropic`` (the default) and ``openai`` (any OpenAI-compatible Chat Completions endpoint). A new provider is one module here that satisfies ``LLMProvider`` plus one line
-in ``PROVIDERS``; the feature modules and the seam table do not change.
+Registered: ``anthropic`` (the default), ``openai`` (any OpenAI-compatible Chat Completions endpoint) and
+``openai-responses`` (OpenAI's Responses API). A new provider is one module here that satisfies ``LLMProvider``
+plus one line in ``PROVIDERS``; the feature modules and the seam table do not change. A registered name never
+contains a colon: ``split_model_setting`` splits at the first one.
 """
 
 from __future__ import annotations
@@ -11,11 +13,13 @@ from collections.abc import Callable
 from llm.providers.anthropic import AnthropicProvider
 from llm.providers.base import LLMConfigError, LLMProvider, LLMUnavailable, ToolSpec
 from llm.providers.openai_compat import OpenAICompatProvider
+from llm.providers.openai_responses import OpenAIResponsesProvider
 
 # name -> factory. A factory takes the connection dials as keywords: api_key, timeout_s, base_url, max_retries.
 PROVIDERS: dict[str, Callable[..., LLMProvider]] = {
     "anthropic": AnthropicProvider,
     "openai": OpenAICompatProvider,
+    "openai-responses": OpenAIResponsesProvider,
 }
 
 DEFAULT_PROVIDER = "anthropic"
@@ -51,6 +55,7 @@ __all__ = [
     "LLMProvider",
     "LLMUnavailable",
     "OpenAICompatProvider",
+    "OpenAIResponsesProvider",
     "ToolSpec",
     "build_provider",
     "split_model_setting",
