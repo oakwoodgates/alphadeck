@@ -2208,6 +2208,10 @@ tr.adm-row-bad td { background: color-mix(in srgb, var(--warm) 5%, transparent);
 .adm-minibtn:hover:not(:disabled) { border-color: var(--leader); }
 .adm-minibtn:disabled { opacity: 0.5; cursor: default; }
 .adm-input.adm-input-sm { font-size: 11px; padding: 3px 8px; min-width: 170px; }
+/* Model routing: fixed columns, so opening a row's form or gaining a Use default button never reflows the table. */
+.adm-llm-table { table-layout: fixed; width: 100%; }
+.adm-llm-table .adm-llm-c-seam { width: 38%; }
+.adm-llm-table .adm-llm-c-act { width: 210px; }
 .adm-link { font-size: 11px; color: var(--leader); }
 .adm-quietlist summary { cursor: pointer; list-style-position: inside; }
 .adm-quietrows { color: var(--txt-3); }

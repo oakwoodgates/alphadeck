@@ -126,14 +126,19 @@ describe("ModelRouting", () => {
     const user = userEvent.setup();
     render(<ModelRouting />);
     const row = screen.getByTestId("adm-llm-row-purity");
+    expect(screen.queryByTestId("adm-llm-editrow-purity")).toBeNull();
     await user.click(within(row).getByRole("button", { name: "Change…" }));
-    await user.selectOptions(within(row).getByLabelText("provider"), "openai");
-    const model = within(row).getByLabelText("model id");
+    // the form opens in a row of its own; the seam row keeps its button (disabled), so no column changes width
+    expect(within(row).getByRole("button", { name: "Change…" })).toBeDisabled();
+    expect(within(row).queryByTestId("adm-llm-edit")).toBeNull();
+    const form = screen.getByTestId("adm-llm-editrow-purity");
+    await user.selectOptions(within(form).getByLabelText("provider"), "openai");
+    const model = within(form).getByLabelText("model id");
     await user.clear(model);
     await user.type(model, "gpt-x");
-    await user.type(within(row).getByLabelText("max tokens"), "1200");
-    await user.type(within(row).getByLabelText("note"), "trial");
-    await user.click(within(row).getByRole("button", { name: "Save route" }));
+    await user.type(within(form).getByLabelText("max tokens"), "1200");
+    await user.type(within(form).getByLabelText("note"), "trial");
+    await user.click(within(form).getByRole("button", { name: "Save route" }));
     expect(fn(h.put)).toHaveBeenCalledWith(
       { seam: "purity", body: { model_setting: "openai:gpt-x", max_tokens: 1200, note: "trial" } },
       expect.anything(),
@@ -145,7 +150,8 @@ describe("ModelRouting", () => {
     render(<ModelRouting />);
     const row = screen.getByTestId("adm-llm-row-research");
     await user.click(within(row).getByRole("button", { name: "Change…" }));
-    const openai = within(row).getByRole("option", { name: "openai (no web search)" });
+    const form = screen.getByTestId("adm-llm-editrow-research");
+    const openai = within(form).getByRole("option", { name: "openai (no web search)" });
     expect(openai).toBeDisabled();
   });
 
