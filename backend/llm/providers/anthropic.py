@@ -41,6 +41,8 @@ class AnthropicProvider:
     """Cache-less wrapper over the Anthropic Messages API (tool use for structured output)."""
 
     name = "anthropic"
+    # Whether ``research`` runs a web-search pass here; the Admin model routing reads it (app/llm_routing.py).
+    supports_research = True
 
     def __init__(
         self,

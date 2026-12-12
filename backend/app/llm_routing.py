@@ -44,25 +44,18 @@ MODEL_ID_MAX = 160
 # A switch on these seams changes what discovery finds (invariant 9; the recall-rescore skill).
 RECALL_SEAMS = frozenset({"keyword", "decompose", "research"})
 
-# Which registered providers run the research seam's web search. A provider class may declare
-# ``supports_research: bool`` itself; one that does not is looked up here, and a provider in neither has none.
-# Kept here, not on the provider classes, so this change touches no provider module.
-_RESEARCH_PROVIDERS = frozenset({"anthropic", "openai-responses"})
-
 
 class RouteInvalid(ValueError):
     """A route the steward asked for that cannot run: the message is the sentence the API answers."""
 
 
 def supports_research(provider: str) -> bool:
-    """True when the registered ``provider`` runs a web-search research pass."""
+    """True when the registered ``provider`` runs a web-search research pass: its class declares
+    ``supports_research``; one that declares nothing has none."""
     factory = PROVIDERS.get(provider)
     if factory is None:
         return False
-    declared = getattr(factory, "supports_research", None)
-    if isinstance(declared, bool):
-        return declared
-    return provider in _RESEARCH_PROVIDERS
+    return getattr(factory, "supports_research", False) is True
 
 
 def supports_seam(seam: str, provider: str) -> bool:
