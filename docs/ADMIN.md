@@ -12,10 +12,11 @@ in [FEED_MONITORS](FEED_MONITORS.md).
 
 | Piece | Module |
 |---|---|
-| The page: the tabs, record freshness, cron health, the Owed list, Run daily now, backups, run history | `frontend/src/admin/Admin.tsx` |
-| The tab list, the owed count per queue and per tab, the folds and caps | `frontend/src/admin/tabs.ts`, `owed.ts`, `fold.tsx` || Panels | `SharedFacts.tsx`, `PriceFeedRepairs.tsx`, `CompanyListConflicts.tsx`, `InsiderAmendments.tsx`, `InsiderHolds.tsx`, `InsiderHistoryFlags.tsx`, `SplitList.tsx`, `DataFlagList.tsx`, `Onboarding.tsx`, `Users.tsx`, `FactCoverage.tsx`, `QueueDecisions.tsx` (all in `frontend/src/admin/`) |
+| The page: the tabs, the Overview cards, Run daily now, backups, run history | `frontend/src/admin/Admin.tsx` |
+| The tab list, the owed count per queue and per tab, the folds and caps | `frontend/src/admin/tabs.ts`, `owed.ts`, `fold.tsx` |
+| Panels | one file each in `frontend/src/admin/` (`SplitList.tsx`, `ModelRouting.tsx`) |
 | The company page, the Facts & flags list views and pager | [ADMIN_FACTS](ADMIN_FACTS.md), "Code" |
-| Routers | `app/routers/admin.py`, `admin_price_feed.py`, `admin_company_list.py`, `admin_insider_amendments.py`, `admin_insider_holds.py`, `admin_insider_history.py`, `admin_splits.py`, `admin_onboarding.py`, `admin_platform_values.py`, `admin_users.py`, `admin_queues.py` |
+| Routers | `app/routers/admin.py` and `app/routers/admin_*.py`, named for their panel |
 | Schedule and coverage | `pipeline/schedule.py` (the session calendar from `domain/trading_days.py`), `pipeline/night_coverage.py`, `scoreboard/late.py` |
 | Run daily now | `pipeline/daily_job.py`, `pipeline/bounded_pass.py` |
 | Backups | `pipeline/backup.py`, `pipeline/backup_job.py` |
@@ -42,7 +43,7 @@ in [FEED_MONITORS](FEED_MONITORS.md).
 
 ### Layout
 
-The page is nine tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
+The page is ten tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
 canonically; choosing a tab pushes, so Back walks tabs.
 
 | Tab | Holds |
@@ -55,6 +56,7 @@ canonically; choosing a tab pushes, so Back walks tabs.
 | Stale companies | Stale companies |
 | Onboarding | Onboarding |
 | Runs & backups | Run daily now, Backups, Run history |
+| Model routing | Model routing ([DATA_FLOW](DATA_FLOW.md)) |
 | Users | Users, Workspaces |
 
 A tab's label carries what its cards owe, loud, and no badge when nothing is owed (invariant 7). Each count is
@@ -308,6 +310,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 | `/admin/platform-values/*` | Shared facts, Fact coverage, company page | eleven routes: [ADMIN_FACTS](ADMIN_FACTS.md), "Contracts" |
 | `GET /admin/filings/...` | agent tools | cached filing text |
 | `GET /admin/queue-decisions` | Steward decisions per week | per queue, decisions made and undone per week, twelve weeks, from the decision rows (users' flags and audit findings on rows of their own, `value_flags` and `audit_findings`); an uncountable queue says why (`admin_queues.py`) |
+| `/admin/llm/routes`, `/{seam}` | Model routing | read; route (`PUT`); clear (`DELETE`) |
 | `/admin/users`, `/admin/workspaces/{workspace_id}/caps` | Users | six routes: [AUTH](AUTH.md), "The routes" |
 
 ## Who can do what

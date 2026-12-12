@@ -69,6 +69,8 @@ class OpenAICompatProvider:
     structured output)."""
 
     name = "openai"
+    # Whether ``research`` runs a web-search pass here; the Admin model routing reads it (app/llm_routing.py).
+    supports_research = False
 
     def __init__(
         self,

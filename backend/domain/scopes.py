@@ -372,3 +372,11 @@ SCOPE_OF["stale_company_decision"] = Scope.DATA
 # tenant's id, like ``security_split``.
 SCOPE_OF["split_vendor_pull"] = Scope.DATA
 # --- end split confirmation guards block ---------------------------------------------------------------------
+
+
+# --- Model routing (migration 0237) --------------------------------------------------------------------------
+# Additive block. ``llm_seam_route`` (the steward's append-only route per LLM seam: which provider and model it runs
+# on, or a clear back to the env dials) carries no tenant: one row set for the whole platform, like
+# ``sec_request_budget``. Configuration, never a fact or a call input.
+UNSCOPED_TABLES["llm_seam_route"] = "platform"
+# --- end model routing block ---------------------------------------------------------------------------------

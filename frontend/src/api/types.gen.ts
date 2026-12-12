@@ -4000,6 +4000,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/llm/routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Llm Routes
+         * @description THE MODEL ROUTING TAB: per seam, the env default, the steward's route in force (who set it, when and why),
+         *     what a client built now runs on, whether that provider has an API key set (a boolean, never the key) and can run
+         *     the seam; the registered providers; and the newest routing rows across every seam. Read-only; calls no model.
+         */
+        get: operations["list_llm_routes_admin_llm_routes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/llm/routes/{seam}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Llm Route
+         * @description ROUTE a seam to a provider and model: appends one row (``provider:model``, stored with the provider named),
+         *     and the next client the seam builds runs on it; a draft already running keeps its client. Answers the whole
+         *     tab. **404** no such seam; **422** a model setting that cannot run (no model id, a ceiling out of range, or the
+         *     research seam on a provider with no web search). Calls no model.
+         */
+        put: operations["set_llm_route_admin_llm_routes__seam__put"];
+        post?: never;
+        /**
+         * Clear Llm Route
+         * @description USE THE DEFAULT again: appends a clearing row, so the seam's env dials apply to the next client it builds. It
+         *     deletes nothing. With no route in force it appends nothing and answers the tab unchanged. **404** no such
+         *     seam.
+         */
+        delete: operations["clear_llm_route_admin_llm_routes__seam__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/platform-values/theses/{thesis_id}": {
         parameters: {
             query?: never;
@@ -18923,6 +18974,115 @@ export interface components {
             /** Order */
             order?: string[] | null;
         };
+        /** LlmProviderOut */
+        LlmProviderOut: {
+            /** Name */
+            name: string;
+            /** Supports Research */
+            supports_research: boolean;
+        };
+        /**
+         * LlmRouteIn
+         * @description ``model_setting``: ``provider:model``, or a bare model id on the default provider. ``max_tokens``: the
+         *     ceiling, or None for the seam's env dial. ``note``: why (optional, one line).
+         */
+        LlmRouteIn: {
+            /** Model Setting */
+            model_setting: string;
+            /** Max Tokens */
+            max_tokens?: number | null;
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * LlmRouteRowOut
+         * @description One routing row. ``model_setting`` None is a clear (the env default applies again). ``set_by_email`` is
+         *     None when the account is gone.
+         */
+        LlmRouteRowOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Seam */
+            seam: string;
+            /** Model Setting */
+            model_setting?: string | null;
+            /** Max Tokens */
+            max_tokens?: number | null;
+            /**
+             * Set By
+             * Format: uuid
+             */
+            set_by: string;
+            /** Set By Email */
+            set_by_email?: string | null;
+            /** Note */
+            note?: string | null;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+        };
+        /**
+         * LlmRoutesOut
+         * @description The tab: every seam in the seam table's order, the registered providers and the newest routing rows.
+         */
+        LlmRoutesOut: {
+            /** Seams */
+            seams?: components["schemas"]["LlmSeamOut"][];
+            /** Providers */
+            providers?: components["schemas"]["LlmProviderOut"][];
+            /** History */
+            history?: components["schemas"]["LlmRouteRowOut"][];
+            /**
+             * Max Tokens Min
+             * @default 1
+             */
+            max_tokens_min: number;
+            /**
+             * Max Tokens Max
+             * @default 64000
+             */
+            max_tokens_max: number;
+        };
+        /**
+         * LlmSeamOut
+         * @description One seam. ``env_*``: the default from the env dials. ``override``: the steward's route in force (None = the
+         *     default applies); ``override_valid`` False when it names a provider nothing registers (it is then ignored).
+         *     ``provider`` / ``model`` / ``max_tokens``: what a client built now runs on. ``key_present``: whether that
+         *     provider has an API key set (never the key). ``supports_seam``: whether that provider can run this seam (the
+         *     research seam needs web search). ``changes_recall``: a switch here changes what discovery finds.
+         */
+        LlmSeamOut: {
+            /** Seam */
+            seam: string;
+            /** Uses */
+            uses: string;
+            /** Env Provider */
+            env_provider: string;
+            /** Env Model */
+            env_model: string;
+            /** Env Max Tokens */
+            env_max_tokens: number;
+            override?: components["schemas"]["LlmRouteRowOut"] | null;
+            /** Override Valid */
+            override_valid: boolean;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Max Tokens */
+            max_tokens: number;
+            /** Key Present */
+            key_present: boolean;
+            /** Supports Seam */
+            supports_seam: boolean;
+            /** Changes Recall */
+            changes_recall: boolean;
+        };
         /** LoadSavedRunOut */
         LoadSavedRunOut: {
             /** Run Id */
@@ -32614,6 +32774,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QueueDecisionsOut"];
+                };
+            };
+        };
+    };
+    list_llm_routes_admin_llm_routes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmRoutesOut"];
+                };
+            };
+        };
+    };
+    set_llm_route_admin_llm_routes__seam__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A seam name (llm/seams.py SEAMS). */
+                seam: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LlmRouteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmRoutesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_llm_route_admin_llm_routes__seam__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A seam name (llm/seams.py SEAMS). */
+                seam: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmRoutesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

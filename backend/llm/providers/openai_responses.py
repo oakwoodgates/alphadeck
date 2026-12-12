@@ -77,6 +77,8 @@ class OpenAIResponsesProvider:
     built-in web search tool for research)."""
 
     name = "openai-responses"
+    # Whether ``research`` runs a web-search pass here; the Admin model routing reads it (app/llm_routing.py).
+    supports_research = True
 
     def __init__(
         self,

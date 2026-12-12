@@ -7,10 +7,10 @@ from fastapi import Depends, HTTPException, Request
 
 from app.auth import CurrentUser, require_user
 from app.db_conn import get_conn  # re-exported: the one connection dependency (app/db_conn.py)
+from app.llm_routing import seam_client
 from domain.thesis import Thesis
 from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from llm.client import LLMClient
-from llm.seams import client_for
 from repositories import thesis_repo
 
 __all__ = ["get_conn"]  # re-exported from app.db_conn (moved there so app.auth can depend on it)
@@ -61,7 +61,7 @@ def get_llm_client() -> LLMClient:
     """The live LLM client for the FLAG-explanation drafter. Overridden in tests with a fake (no network,
     no key). Live by default, but fail-open: with no ``ANTHROPIC_API_KEY`` set, every call degrades to
     no-explanation rather than erroring (the absence of a key is the feature's off switch)."""
-    return client_for("flag")
+    return seam_client("flag")
 
 
 def get_decompose_client() -> LLMClient:
@@ -69,7 +69,7 @@ def get_decompose_client() -> LLMClient:
     ``get_llm_client``, on its OWN dials (``llm_decompose_*``) so the Haiku flag drafter is undisturbed.
     Overridden in tests with a fake; fail-open by contract (no ``ANTHROPIC_API_KEY`` -> the draft endpoint
     returns an empty draft and hand-authoring is untouched)."""
-    return client_for("decompose")
+    return seam_client("decompose")
 
 
 def get_research_client() -> LLMClient:
@@ -77,7 +77,7 @@ def get_research_client() -> LLMClient:
     (``llm_research_*``, default Opus) so the Sonnet decompose + Haiku flag seams are undisturbed. Overridden in
     tests with a fake; fail-open by contract (no ``ANTHROPIC_API_KEY`` -> the research pass is skipped and the
     draft degrades to the recall-only decompose, never an error)."""
-    return client_for("research")
+    return seam_client("research")
 
 
 def get_edgar_client() -> EdgarClient:
@@ -105,7 +105,7 @@ def get_keyword_client() -> LLMClient:
     (``llm_keyword_*``, default Haiku, no web search) so the other seams are undisturbed. Overridden in tests
     with a fake; fail-open by contract (no ``ANTHROPIC_API_KEY`` -> no EFTS keywords -> the caller degrades to
     the tail-sweep / hand-authoring)."""
-    return client_for("keyword")
+    return seam_client("keyword")
 
 
 def get_tier_rec_client() -> LLMClient:
@@ -113,7 +113,7 @@ def get_tier_rec_client() -> LLMClient:
     (``llm_tier_rec_*``, no web search) so the keyword / flag / decompose seams are undisturbed. Overridden in
     tests with a fake; fail-open by contract (no ``ANTHROPIC_API_KEY`` -> ``recommend_tiers`` returns ``[]`` ->
     the chips render with no recommendation, exactly as today)."""
-    return client_for("tier_rec")
+    return seam_client("tier_rec")
 
 
 def get_purity_client() -> LLMClient:
@@ -121,7 +121,7 @@ def get_purity_client() -> LLMClient:
     (``llm_purity_*``, no web search) so the other seams are undisturbed. Overridden in tests with a fake;
     fail-open by contract (no ``ANTHROPIC_API_KEY`` -> ``propose_purity`` returns ``None`` -> the purity
     candidate stays today's HUMAN: located, no value, the operator authors it)."""
-    return client_for("purity")
+    return seam_client("purity")
 
 
 def body_at_most(max_bytes: int, what: str):  # noqa: ANN201 — returns a FastAPI dependency
