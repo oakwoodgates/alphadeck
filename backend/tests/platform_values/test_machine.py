@@ -1468,3 +1468,51 @@ def test_a_stored_basis_is_never_restated_by_the_machine(db):
     assert (out.applied, out.reason) == (False, "already_on_file")
     assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
     assert _candidates(db, sid, "shares_outstanding") == []  # already on file, nothing to say
+
+
+# --- a decided reading never comes back ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("decide", ["dismiss", "correct"])
+def test_a_decided_reading_is_not_queued_again_until_its_decision_is_undone(db, decide):
+    """The steward closes the flagged reading (dismiss, or a Fix that closes it); a "nothing" read comes between; the
+    same reading again appends NOTHING (the table's rows, not the read). Undo the decision (WB#1): the same reading
+    queues again, once."""
+    from platform_values import steward
+
+    sid = _company(db, "DSMX")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    reading = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"])])
+    first = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (first.reason, first.written) == ("flagged", True)
+    db.rollback()
+    if decide == "dismiss":
+        did = steward.dismiss(db, first.candidate_id, by=STEWARD, reason="dual class", wait_s=0)
+    else:
+        did = steward.correct(
+            db,
+            sid,
+            "shares_outstanding",
+            {"shares": 29_000_000},
+            source_ref=Q2_REF,
+            event_date=D2,
+            by=STEWARD,
+            candidate_id=first.candidate_id,
+            wait_s=0,
+            cache_dir=Path("does-not-exist"),
+        )
+    nothing = _record(
+        db, sid, ExtractionResult(facts=[], empty_reason="cover-not-located"), **only_shares
+    )["shares_outstanding"]
+    assert (nothing.reason, nothing.written) == ("nothing_found", True)
+    before = _counts(db, sid)
+    again = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (again.written, again.candidate_id) == (False, first.candidate_id)
+    assert _counts(db, sid) == before
+    db.rollback()
+    steward.undo(db, did.decision_id, by=STEWARD, wait_s=0)
+    before = _counts(db, sid)
+    requeued = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (requeued.reason, requeued.written) == ("flagged", True)
+    assert requeued.candidate_id != first.candidate_id
+    assert _counts(db, sid)["extraction_candidate"] == before["extraction_candidate"] + 1

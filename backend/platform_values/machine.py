@@ -28,7 +28,9 @@ returns; already fetched — no network here) and, for EACH value type, does exa
 
 A candidate is not a value: it lives outside every fact table, so no meter, as-of read, signal, call or mirror can
 read it (``tests/db/test_v2_schema.py``). A candidate that repeats the company's NEWEST candidate for that type
-(same outcome, reason, filing, date, flags and values) is skipped, so re-clicking get-data adds no rows.
+(same outcome, reason, filing, date, flags and values) is skipped, so re-clicking get-data adds no rows; so is one
+that repeats a candidate a standing steward decision closes (approve, correct, dismiss), so a dismissed reading never
+re-queues after other readings came between; an undone decision closes nothing, and its reading queues again.
 
 THE MODEL NEVER SOURCES A NUMBER (invariant #3): only the extractor's own parse is read. A fact carrying an
 ``estimate_source`` (a model's proposal; today only purity has one) is ignored as if absent, and this module
@@ -328,10 +330,23 @@ def _same_candidate(stored: Mapping[str, Any], cols: Mapping[str, Any]) -> bool:
 def _record_candidate(
     conn: psycopg.Connection, security_id: UUID, fact_type: FactType, cols: dict
 ) -> tuple[UUID, bool]:
-    """Append the candidate unless it repeats the company's newest one for this type. ``(id, written)``."""
+    """Append the candidate unless it repeats the company's newest one for this type, or repeats one a person has
+    DECIDED (a standing approve, correct or dismiss): a dismissed reading never comes back, even after other readings
+    came between. An undone decision decides nothing, so its reading queues again (WB#1). ``(id, written)``: the
+    repeated candidate's id when nothing is written."""
     newest = repo.latest_candidate(conn, security_id, fact_type)
     if newest is not None and _same_candidate(newest, cols):
         return newest["id"], False
+    decided = next(
+        (
+            c
+            for c in repo.decided_candidates_for(conn, security_id, fact_type)
+            if _same_candidate(c, cols)
+        ),
+        None,
+    )
+    if decided is not None:
+        return decided["id"], False
     outcome = cols.pop("outcome")
     cid = repo.append_candidate(
         conn, security_id=security_id, fact_type=fact_type, outcome=outcome, **cols

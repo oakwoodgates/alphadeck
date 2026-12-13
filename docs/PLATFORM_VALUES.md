@@ -152,7 +152,8 @@ the extractor's parse into a value. It takes an already-fetched `ExtractionResul
 `already_on_file` counts every stored version of the filing, set-aside ones too, so an undone approve is never
 re-applied. The filing is matched by its accession as well as its URL (`domain/filing_refs.py`), so a Fix citing it
 under another URL form is the same filing. A strictly newer filing replaces a verified value unless the company is pinned. A candidate identical
-to the newest one is not written again. Only the extractor's own parse is read: a fact with an `estimate_source` is
+to the newest one is not written again, nor one identical to a candidate a standing decision closes (approve,
+correct or dismiss): a dismissed reading never re-queues. Once that decision is undone, the reading queues again. Only the extractor's own parse is read: a fact with an `estimate_source` is
 ignored and the module imports nothing from `llm` (invariant 3;
 `tests/platform_values/test_machine.py::test_the_writer_imports_no_model_code`). Callers: background extraction
 and the steward's Extract now, through `platform_values.extraction.extract_one`, with the request lock wait
