@@ -3,7 +3,8 @@ import { SETTINGS_TABS } from "./registry";
 
 // The Settings page shell (docs/AUTH.md §Settings page), router-free like every page: App.tsx's SettingsRoute
 // reads the URL and hands in the active `tab` and `onSelectTab`. A quiet tablist from the registry, then the
-// active tab's component. A steward-only entry renders only for a super admin.
+// active tab's component. A steward-only entry renders only for a super admin. A tab's `Mark` (registry.ts) renders
+// inside its label whichever tab is open: today only the Notifications tab's failed-delivery error mark.
 export function SettingsPage({
   header,
   tab,
@@ -35,6 +36,7 @@ export function SettingsPage({
               }}
             >
               {t.label}
+              {t.Mark && <t.Mark />}
             </button>
           ))}
         </nav>

@@ -8,9 +8,9 @@ digest (``DigestEvent``), the run-health page (``HealthEvent``), the SPAC radar'
 (``SpacStatusEvent``) and the editions line (``EditionCutEvent``).
 
 Two adapters. ``LogNotifier`` records every event as a log line (a log is a record, not a nag). ``SlackNotifier``
-records through it and then POSTs to incoming webhooks (``post_text``, the one chokepoint that escapes the text):
-each user's own ``user_meta.slack_webhook_url`` for their workspace's pushes (``notifier_for_workspace``), else the
-env ``SLACK_WEBHOOK_URL`` for a workspace holding a super admin and for the ops pages (``get_notifier``). Inverse
+records through it and then POSTs to incoming webhooks (``deliver``, which ``post_text`` wraps: the one
+chokepoint that escapes the text): each user's own ``user_meta.slack_webhook_url`` for their workspace's pushes
+(``notifier_for_workspace``, which also records each user's last delivery, migration 0239), else the env ``SLACK_WEBHOOK_URL`` for a workspace holding a super admin and for the ops pages (``get_notifier``). Inverse
 loudness (#7) lives in the ADAPTER, by the Q13 PUSH POLICY (``notify.policy``, operator 2026-10-17): entering Armed
 and an armed -> armed UPGRADE are loud; an armed -> armed downgrade / mixed / other change is a QUIET push; names
 newly armed inside an already-armed thesis ride ONE quiet digest per pass; a de-arm or any other quiet move is
@@ -616,19 +616,47 @@ def _retry_wait(resp: Any) -> float | None:
     return asked if asked <= RETRY_AFTER_CAP_S else None
 
 
-def post_text(
+@dataclass(frozen=True)
+class Delivery:
+    """One webhook POST's outcome (``deliver``). ``detail`` is the short plain line a person reads ("Slack answered
+    404", "could not reach Slack (ConnectError)"); ``code`` is its machine-safe class, the only part ever stored
+    (``user_meta.slack_last_detail``, migration 0239): ``http_<status>``, ``timeout``, ``connection_failed`` or
+    ``error``. Neither ever carries the URL (a webhook URL is a credential) or a word of Slack's response body.
+    """
+
+    delivered: bool
+    detail: str
+    code: str
+
+
+def _failure_code(exc: BaseException) -> str:
+    """The stored class of a POST that raised: a timeout, a connection failure, else ``error``."""
+    try:
+        import httpx
+
+        if isinstance(exc, httpx.TimeoutException):
+            return "timeout"
+        if isinstance(exc, httpx.TransportError):
+            return "connection_failed"
+    except Exception:  # noqa: BLE001 — a class lookup never raises out of delivery
+        pass
+    return "error"
+
+
+def deliver(
     url: str,
     text: str,
     *,
     timeout: float | None = None,
     sleep: Callable[[float], None] | None = None,
-) -> tuple[bool, str]:
+) -> Delivery:
     """ONE incoming-webhook POST of ``{"text": text}`` — the Slack POST path every push and the Settings page's
     test message share — with at most ONE retry (a 429 or a 5xx; the rule and the worst case are at
-    ``RETRY_AFTER_CAP_S``). Returns ``(delivered, detail)``: delivered when Slack answered 2xx; the detail is a short
-    plain line ("Slack answered 404", "Slack answered 503 (after one retry)", "could not reach Slack
-    (ConnectError)") that never carries the URL (a webhook URL is a credential). NEVER raises. ``timeout``
-    defaults to ``http_timeout_s``; ``sleep`` (default ``_sleep``, looked up per call) is the test seam for the wait.
+    ``RETRY_AFTER_CAP_S``). Delivered when Slack answered 2xx; the detail is a short plain line ("Slack answered
+    404", "Slack answered 503 (after one retry)", "could not reach Slack (ConnectError)") that never carries the
+    URL (a webhook URL is a credential); the code is its machine-safe class (``Delivery``). NEVER raises.
+    ``timeout`` defaults to ``http_timeout_s``; ``sleep`` (default ``_sleep``, looked up per call) is the test seam
+    for the wait.
 
     THE CHOKEPOINT (security PR 4a): ``text`` is made inert here (``notify.escape.slack_message``: ``&``, ``<``,
     ``>`` escaped, other control characters a space, the line breaks kept, the length capped), so no template
@@ -645,20 +673,54 @@ def post_text(
             resp = httpx.post(url, json=body, timeout=timeout)
             status = getattr(resp, "status_code", 200)
             if 200 <= status < 300:
-                return True, f"Slack answered {status}{retried}"
+                return Delivery(True, f"Slack answered {status}{retried}", _http_code(status))
             if attempt == 1 and (status == 429 or status >= 500):
                 wait = _retry_wait(resp)
                 if wait is not None:
                     (sleep or _sleep)(wait)
                     retried = " (after one retry)"
                     continue
-            return False, f"Slack answered {status}{retried}"
-        return False, "Slack did not answer"  # pragma: no cover — the loop always returns
+            return Delivery(False, f"Slack answered {status}{retried}", _http_code(status))
+        return Delivery(
+            False, "Slack did not answer", "error"
+        )  # pragma: no cover — the loop always returns
     except Exception as exc:  # noqa: BLE001 — best-effort delivery, never raises
         status = getattr(getattr(exc, "response", None), "status_code", None)
         if status is not None:
-            return False, f"Slack answered {status}"
-        return False, f"could not reach Slack ({type(exc).__name__})"
+            return Delivery(False, f"Slack answered {status}", _http_code(status))
+        return Delivery(False, f"could not reach Slack ({type(exc).__name__})", _failure_code(exc))
+
+
+def _http_code(status: object) -> str:
+    """``http_<3 digits>`` for a real HTTP status, else ``error`` (the stored column's CHECK allows only these)."""
+    try:
+        n = int(status)  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        return "error"
+    return f"http_{n}" if 100 <= n <= 999 else "error"
+
+
+def post_text(
+    url: str,
+    text: str,
+    *,
+    timeout: float | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> tuple[bool, str]:
+    """``deliver`` as ``(delivered, detail)``: the shape the flag pages and older callers read. NEVER raises."""
+    d = deliver(url, text, timeout=timeout, sleep=sleep)
+    return d.delivered, d.detail
+
+
+# The last-delivery record (``user_meta.slack_last_*``, migration 0239, docs/AUTH.md §Settings page): which of
+# ``SlackNotifier._post``'s posts to a USER's own webhook are recorded, and as what kind. An armed call (a loud or
+# quiet transition push) and the nightly digest; the test message is recorded by its own route as ``test``. The
+# SPAC announced page, the health page and the editions line are not recorded (the operator fixed three kinds).
+RECORDED_KINDS: dict[str, str] = {"notify": "armed_call", "digest": "digest"}
+
+# Called once per recorded post, AFTER the POST returned: ``(url, kind, outcome)``. It owns its own short
+# transaction; ``SlackNotifier`` swallows anything it raises.
+DeliveryRecorder = Callable[[str, str, Delivery], None]
 
 
 def _subject(event: object) -> str:
@@ -692,7 +754,12 @@ class SlackNotifier:
     alone). Delivery is best-effort: a Slack outage, bad URL, or network error is logged and swallowed.
     """
 
-    def __init__(self, webhook_urls: Sequence[str] | None = None) -> None:
+    def __init__(
+        self,
+        webhook_urls: Sequence[str] | None = None,
+        *,
+        recorder: DeliveryRecorder | None = None,
+    ) -> None:
         # the record — every transition, ONCE, however many URLs this notifier posts to: the sink is per
         # NOTIFIER, never per URL (one sink per URL would write each transition N times — the double-log trap)
         self._log_sink = LogNotifier()
@@ -700,6 +767,8 @@ class SlackNotifier:
         self._webhook_urls: tuple[str, ...] | None = (
             None if webhook_urls is None else tuple(webhook_urls)
         )
+        # the users' last-delivery record (``DeliveryRecorder``): only with the users' own URLs, never the env one
+        self._recorder = recorder if webhook_urls is not None else None
 
     def _urls(self) -> tuple[str, ...]:
         """The webhooks this notifier posts to: the ones it was given; else the env ``SLACK_WEBHOOK_URL`` when
@@ -765,17 +834,30 @@ class SlackNotifier:
         except Exception:  # noqa: BLE001 — a settings fault never breaks the cron/record
             _log.warning("slack %s skipped for %s (fail-open, logged only)", what, subject)
             return
+        kind = RECORDED_KINDS.get(what) if self._recorder is not None else None
         for i, url in enumerate(urls):  # no webhook => no push (the event is already logged)
-            delivered, detail = post_text(url, text)
-            if not delivered:
+            outcome = deliver(url, text)
+            if not outcome.delivered:
                 _log.warning(
                     "slack %s failed for %s to destination %d of %d: %s (fail-open, logged only)",
                     what,
                     subject,
                     i + 1,
                     len(urls),
-                    detail,
+                    outcome.detail,
                 )
+            if kind is not None and self._recorder is not None:
+                # after the POST returned; the recorder runs its own short transaction. A fault is swallowed:
+                # the record of a delivery never costs the delivery, the next URL or the pass
+                try:
+                    self._recorder(url, kind, outcome)
+                except Exception:  # noqa: BLE001 — fail-open, like every push
+                    _log.warning(
+                        "slack %s delivery record failed for destination %d of %d (fail-open)",
+                        what,
+                        i + 1,
+                        len(urls),
+                    )
 
     def notify_health(self, event: HealthEvent) -> None:
         """R4 — the DURABLE page on a bad cron night. Unlike ``notify`` (which pushes by the Q13 policy: a move
@@ -925,16 +1007,20 @@ class SlackNotifier:
         return "\n".join(lines)
 
 
-def notifier_for_workspace(urls: Sequence[str], *, has_super_admin: bool) -> Notifier:
+def notifier_for_workspace(
+    urls: Sequence[str], *, has_super_admin: bool, recorder: DeliveryRecorder | None = None
+) -> Notifier:
     """The notifier for ONE workspace's pushes (docs/FEED_LOOP.md step 3): every enabled user's own webhook
     (``user_meta.slack_webhook_url``) when any is set — ONE Slack adapter over all of them (deduplicated, sorted),
     so each push reaches every user once and the log records it once; else the env ``SLACK_WEBHOOK_URL`` ONLY
     when the workspace holds an enabled super admin (the founding operator keeps today's channel with no manual
     step); else the LogNotifier (the record only). A plain user's workspace can never reach the env channel.
+    ``recorder`` (``DeliveryRecorder``) rides only on the users' own URLs: a post to the env channel is never
+    recorded against a user (it is not their webhook).
     """
     unique = tuple(sorted({u for u in urls if u}))
     if unique:
-        return SlackNotifier(unique)
+        return SlackNotifier(unique, recorder=recorder)
     if has_super_admin and get_settings().slack_webhook_url:
         return SlackNotifier()
     return LogNotifier()

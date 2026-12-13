@@ -81,6 +81,8 @@ from ingest.edgar.filing_index import SKIP_REASONS as FILING_INDEX_SKIP_REASONS
 from ingest.edgar.form25 import delisted_class_is_other
 from ingest.prices.gap_fill import GapSource, default_gap_source
 from notify import (
+    Delivery,
+    DeliveryRecorder,
     DigestThesis,
     HealthEvent,
     Notifier,
@@ -611,6 +613,11 @@ class _WorkspaceNotifiers:
     a caller that supplies its own notifier) answers for every workspace unchanged. FAIL-OPEN: a read that fails
     leaves the map empty, so every workspace logs (the record is never at stake, and a push never goes to a
     destination that could not be confirmed).
+
+    The last-delivery record (``user_meta.slack_last_*``, docs/AUTH.md §Settings page): each workspace's Slack
+    notifier carries a recorder over ``conn`` (``_delivery_recorder``) that updates the newest attempt of every
+    enabled user who saved the URL just posted to. Only the users' own URLs carry it: an env-fallback post is
+    never recorded against a user.
     """
 
     def __init__(self, conn: psycopg.Connection, override: Notifier | None = None) -> None:
@@ -622,7 +629,11 @@ class _WorkspaceNotifiers:
         try:
             destinations = user_meta_repo.webhooks_by_workspace(conn)  # ONE query
             self._map = {
-                wid: notifier_for_workspace(d.urls, has_super_admin=d.has_super_admin)
+                wid: notifier_for_workspace(
+                    d.urls,
+                    has_super_admin=d.has_super_admin,
+                    recorder=_delivery_recorder(conn, d.users_by_url),
+                )
                 for wid, d in destinations.items()
             }
         except Exception:  # noqa: BLE001 — fail-open to the record-only notifier
@@ -634,6 +645,44 @@ class _WorkspaceNotifiers:
         if self._override is not None:
             return self._override
         return self._map.get(workspace_id, self._log_only)
+
+
+def _delivery_recorder(
+    conn: psycopg.Connection, users_by_url: dict[str, tuple[UUID, ...]]
+) -> DeliveryRecorder:
+    """The recorder one workspace's Slack notifier calls after each armed-call push or digest POST returned
+    (``notify.RECORDED_KINDS``): ONE short UPDATE + commit on ``conn``, never holding a lock while a POST is in
+    flight. It writes ONLY when ``conn`` is idle: the pass sends after its commits (``_send_transition``,
+    ``push_policy.send_digest``), so a send that ever arrives inside an open transaction (a thesis's record
+    transaction) is left unrecorded and logged, never committed early. NEVER raises: a failed write rolls back
+    its own statement and is logged (``SlackNotifier`` guards the call too), so it costs no delivery and no pass.
+    """
+
+    def record(url: str, kind: str, outcome: Delivery) -> None:
+        ids = users_by_url.get(url)
+        if not ids:
+            return
+        try:
+            if conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+                _log.warning("slack delivery record skipped: the connection is mid-transaction")
+                return
+            user_meta_repo.record_slack_delivery(
+                conn,
+                ids,
+                url,
+                kind=kind,
+                delivered=outcome.delivered,
+                detail=outcome.code,
+            )
+            conn.commit()
+        except Exception:  # noqa: BLE001 — the record of a delivery never costs the pass
+            try:
+                conn.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+            _log.warning("slack delivery record failed (fail-open)", exc_info=True)
+
+    return record
 
 
 def _send_transition(notifier: Notifier, evt: TransitionEvent) -> None:

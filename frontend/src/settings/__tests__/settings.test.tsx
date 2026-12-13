@@ -270,3 +270,101 @@ describe("the Notifications tab", () => {
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   });
 });
+
+describe("the last Slack delivery", () => {
+  const SET = { set: true, updated_at: "2026-11-07T12:00:00Z" };
+  const NOTHING = { last_attempt_at: null, last_kind: null, last_delivered: null, last_detail: null, last_success_at: null };
+  const AT = "2026-12-10T03:30:00Z";
+  const OK_AT = "2026-12-01T03:30:00Z";
+  const day = (iso: string) => new Date(iso).toLocaleDateString();
+  const status = (body: object) => {
+    routes["GET /account/notifications/slack-webhook"] = { status: 200, body };
+  };
+  const mark = () => screen.queryByRole("img", { name: "last Slack message was not delivered" });
+  const line = async () => (await screen.findByTestId("slack-delivery")).textContent;
+
+  it("delivered: one plain line, no advice and no mark", async () => {
+    status({ ...SET, ...NOTHING, last_attempt_at: AT, last_kind: "armed_call", last_delivered: true, last_detail: "http_200", last_success_at: AT });
+    renderAt("/settings/notifications");
+    expect(await line()).toBe(`Last message delivered on ${day(AT)} (an armed call).`);
+    expect(screen.getByTestId("slack-delivery")).not.toHaveClass("login-error");
+    expect(screen.queryByText(/next message will try again|no longer accepts/)).toBeNull();
+    expect(mark()).toBeNull();
+  });
+
+  it("nothing sent yet: the muted line and no mark", async () => {
+    status({ ...SET, ...NOTHING });
+    renderAt("/settings/notifications");
+    expect(await line()).toBe("No message has been sent to this webhook yet.");
+    expect(screen.getByTestId("slack-delivery")).toHaveClass("muted");
+    expect(mark()).toBeNull();
+  });
+
+  it("no webhook: no delivery line and no mark", async () => {
+    status({ set: false, updated_at: null, ...NOTHING });
+    renderAt("/settings/notifications");
+    expect(
+      await screen.findByText("No Slack webhook. Armed calls and the nightly digest for your cards are logged only."),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("slack-delivery")).toBeNull();
+    expect(mark()).toBeNull();
+  });
+
+  it("a gone webhook: the error line, the replace advice with the last arrival, and the error mark on the tab", async () => {
+    status({ ...SET, last_attempt_at: AT, last_kind: "digest", last_delivered: false, last_detail: "http_404", last_success_at: OK_AT });
+    renderAt("/settings/notifications");
+    expect(await line()).toBe(`Last message not delivered on ${day(AT)}: Slack answered 404 (the nightly digest).`);
+    expect(screen.getByTestId("slack-delivery")).toHaveClass("login-error");
+    expect(
+      screen.getByText(
+        `Slack no longer accepts this webhook. Replace it, then send a test message. The last message that did arrive was on ${day(OK_AT)}.`,
+      ),
+    ).toHaveClass("muted");
+    const tab = within(screen.getByRole("tablist", { name: "Settings" })).getByRole("tab", { name: /^Notifications/ });
+    const m = within(tab).getByRole("img", { name: "last Slack message was not delivered" });
+    expect(m).toHaveAttribute("title", "last Slack message was not delivered");
+    expect(m.textContent).not.toMatch(/\d/); // an error mark, never a count
+  });
+
+  it("a transient failure: says Slack could not be reached and will try again, never to replace it", async () => {
+    status({ ...SET, last_attempt_at: AT, last_kind: "test", last_delivered: false, last_detail: "timeout", last_success_at: null });
+    renderAt("/settings/notifications");
+    expect(await line()).toBe(`Last message not delivered on ${day(AT)}: Slack did not answer in time (a test message).`);
+    expect(screen.getByText("Slack could not be reached. The next message will try again.")).toBeInTheDocument();
+    expect(screen.queryByText(/Replace it|no longer accepts|did arrive/)).toBeNull(); // nothing ever arrived
+    expect(mark()).not.toBeNull();
+  });
+
+  it("a 5xx or a 429: names the status and says the next message will try again", async () => {
+    status({ ...SET, last_attempt_at: AT, last_kind: "armed_call", last_delivered: false, last_detail: "http_503", last_success_at: OK_AT });
+    renderAt("/settings/notifications");
+    expect(await line()).toBe(`Last message not delivered on ${day(AT)}: Slack answered 503 (an armed call).`);
+    expect(
+      screen.getByText(
+        `Slack answered 503. The next message will try again. The last message that did arrive was on ${day(OK_AT)}.`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/no longer accepts/)).toBeNull();
+  });
+
+  it("the mark shows on another tab too, and leaves once a test message is delivered", async () => {
+    let delivered = false;
+    routes["GET /account/notifications/slack-webhook"] = () => ({
+      status: 200,
+      body: delivered
+        ? { ...SET, last_attempt_at: AT, last_kind: "test", last_delivered: true, last_detail: "http_200", last_success_at: AT }
+        : { ...SET, last_attempt_at: AT, last_kind: "armed_call", last_delivered: false, last_detail: "http_410", last_success_at: null },
+    });
+    routes["POST /account/notifications/slack-webhook/test"] = () => {
+      delivered = true;
+      return { status: 200, body: { delivered: true, detail: "Slack answered 200" } };
+    };
+    renderAt("/settings/profile");
+    expect(await screen.findByRole("img", { name: "last Slack message was not delivered" })).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: /^Notifications/ }));
+    await user.click(await screen.findByRole("button", { name: "Send a test message" }));
+    expect(await screen.findByText(`Last message delivered on ${day(AT)} (a test message).`)).toBeInTheDocument();
+    await waitFor(() => expect(mark()).toBeNull());
+  });
+});

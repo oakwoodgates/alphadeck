@@ -29,6 +29,16 @@ WEBHOOK = "/account/notifications/slack-webhook"
 SLACK_URL = "https://hooks.slack.com/services/TEST0000/TEST0000/invented-for-tests"
 OTHER_SLACK_URL = "https://hooks.slack.com/services/TEST1111/TEST1111/invented-for-tests"
 _WS_PREFIX = "account-test "
+# the webhook-status read with no webhook: every delivery field null (migration 0239)
+UNSET = {
+    "set": False,
+    "updated_at": None,
+    "last_attempt_at": None,
+    "last_kind": None,
+    "last_delivered": None,
+    "last_detail": None,
+    "last_success_at": None,
+}
 
 
 @pytest.fixture
@@ -322,7 +332,7 @@ def test_the_validation_rules_answer_400(anon, body, detail):
 
 def test_the_webhook_is_unset_by_default_and_never_returned(anon):
     c = _client(anon, "fay@example.test")
-    assert c.get(WEBHOOK).json() == {"set": False, "updated_at": None}
+    assert c.get(WEBHOOK).json() == UNSET
     assert c.put(WEBHOOK, json={"url": SLACK_URL}).status_code == 204
     got = c.get(WEBHOOK)
     assert got.json()["set"] is True and got.json()["updated_at"] is not None
@@ -367,7 +377,7 @@ def test_delete_clears_keeps_the_row_and_is_a_noop_when_unset(anon):
     assert user_meta_repo.get(anon, uid) is None
     c.put(WEBHOOK, json={"url": SLACK_URL})
     assert c.delete(WEBHOOK).status_code == 204
-    assert c.get(WEBHOOK).json() == {"set": False, "updated_at": None}
+    assert c.get(WEBHOOK).json() == UNSET
     row = user_meta_repo.get(anon, uid)
     anon.commit()
     assert row is not None and row.slack_webhook_url is None  # the row stays
@@ -377,7 +387,7 @@ def test_one_users_webhook_never_touches_another_users(anon):
     a = _client(anon, "jo@example.test")
     b = _client(anon, "kit@example.test")
     assert a.put(WEBHOOK, json={"url": SLACK_URL}).status_code == 204
-    assert b.get(WEBHOOK).json() == {"set": False, "updated_at": None}
+    assert b.get(WEBHOOK).json() == UNSET
     uid_b = auth.find_user_by_email(anon, "kit@example.test")["id"]
     assert user_meta_repo.get(anon, uid_b) is None
     b.put(WEBHOOK, json={"url": OTHER_SLACK_URL})
@@ -448,6 +458,163 @@ def test_a_network_error_is_not_delivered_and_never_leaks_the_url(anon, monkeypa
     assert r.status_code == 200
     assert r.json() == {"delivered": False, "detail": "could not reach Slack (ConnectError)"}
     assert "hooks.slack.com" not in r.text
+
+
+# --- the last delivery (migration 0239) ----------------------------------------------------------------------
+
+_DELIVERY = ("last_attempt_at", "last_kind", "last_delivered", "last_detail", "last_success_at")
+FAKE_URL = "https://hooks.slack.com/services/T000/B000/XXXX"
+
+
+def _uid(db, email: str) -> UUID:
+    return auth.find_user_by_email(db, email)["id"]
+
+
+def _raw_delivery(db, uid: UUID) -> dict:
+    with db.cursor() as cur:
+        cur.execute(
+            "SELECT slack_last_attempt_at, slack_last_kind, slack_last_delivered, slack_last_detail, "
+            "slack_last_success_at FROM user_meta WHERE user_id = %s",
+            (uid,),
+        )
+        row = cur.fetchone()
+    db.commit()
+    return dict(row)
+
+
+def _count_meta(db) -> int:
+    with db.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM user_meta")
+        n = cur.fetchone()["n"]
+    db.commit()
+    return n
+
+
+def test_a_set_webhook_with_nothing_sent_reads_all_null(anon):
+    c = _client(anon, "pa@example.test")
+    c.put(WEBHOOK, json={"url": FAKE_URL})
+    got = c.get(WEBHOOK).json()
+    assert got["set"] is True and all(got[k] is None for k in _DELIVERY)
+
+
+def test_a_delivered_test_message_is_the_last_delivery(anon, monkeypatch):
+    _capture_post(monkeypatch)
+    c = _client(anon, "pb@example.test")
+    c.put(WEBHOOK, json={"url": FAKE_URL})
+    rows_before = _count_meta(anon)
+    assert c.post(WEBHOOK + "/test").json()["delivered"] is True
+    got = c.get(WEBHOOK).json()
+    assert got["last_kind"] == "test" and got["last_delivered"] is True
+    assert got["last_detail"] == "http_200"
+    assert got["last_attempt_at"] is not None and got["last_success_at"] == got["last_attempt_at"]
+    assert _count_meta(anon) == rows_before  # updated in place: no row appended
+
+
+def test_a_failed_test_message_keeps_the_last_success(anon, monkeypatch):
+    _capture_post(monkeypatch)
+    c = _client(anon, "pc@example.test")
+    c.put(WEBHOOK, json={"url": FAKE_URL})
+    c.post(WEBHOOK + "/test")
+    success = c.get(WEBHOOK).json()["last_success_at"]
+    _capture_post(monkeypatch, status=404)
+    r = c.post(WEBHOOK + "/test")
+    assert r.json() == {"delivered": False, "detail": "Slack answered 404"}
+    got = c.get(WEBHOOK).json()
+    assert got["last_kind"] == "test" and got["last_delivered"] is False
+    assert got["last_detail"] == "http_404" and got["last_success_at"] == success
+    assert FAKE_URL not in c.get(WEBHOOK).text
+
+
+def test_the_stored_detail_never_holds_the_url(anon, monkeypatch):
+    _capture_post(monkeypatch, raises=httpx.ConnectError(f"cannot connect to {FAKE_URL}"))
+    c = _client(anon, "pd@example.test")
+    c.put(WEBHOOK, json={"url": FAKE_URL})
+    c.post(WEBHOOK + "/test")
+    row = _raw_delivery(anon, _uid(anon, "pd@example.test"))
+    assert row["slack_last_detail"] == "connection_failed"
+    assert all("hooks.slack.com" not in str(v) for v in row.values())
+
+
+def test_the_record_refuses_anything_but_a_status_class(anon):
+    _client(anon, "pe@example.test")
+    uid = _uid(anon, "pe@example.test")
+    user_meta_repo.set_slack_webhook(anon, uid, FAKE_URL)
+    anon.commit()
+    for detail in (FAKE_URL, "Slack answered 404", "invalid_token"):
+        with pytest.raises(ValueError):
+            user_meta_repo.record_slack_delivery(
+                anon, [uid], FAKE_URL, kind="test", delivered=False, detail=detail
+            )
+    with pytest.raises(ValueError):
+        user_meta_repo.record_slack_delivery(
+            anon, [uid], FAKE_URL, kind="health", delivered=True, detail="http_200"
+        )
+    with pytest.raises(ValueError):  # a trailing newline is not a status class either
+        user_meta_repo.record_slack_delivery(
+            anon, [uid], FAKE_URL, kind="test", delivered=False, detail="timeout\n"
+        )
+    anon.rollback()
+
+
+def test_a_delivery_to_a_webhook_since_replaced_is_not_recorded(anon):
+    """A post still in flight to the OLD webhook when the user saves a new one (the nightly posting while
+    Settings is open) must not write onto the new webhook's record: the attempt was not to it."""
+    _client(anon, "pr@example.test")
+    uid = _uid(anon, "pr@example.test")
+    user_meta_repo.set_slack_webhook(anon, uid, FAKE_URL)
+    user_meta_repo.set_slack_webhook(anon, uid, OTHER_SLACK_URL)
+    anon.commit()
+    before = _raw_delivery(anon, uid)
+    n = user_meta_repo.record_slack_delivery(
+        anon, [uid], FAKE_URL, kind="digest", delivered=False, detail="http_404"
+    )
+    anon.commit()
+    assert n == 0
+    assert _raw_delivery(anon, uid) == before
+    assert before["slack_last_attempt_at"] is None
+
+
+def test_replacing_or_removing_the_webhook_clears_the_record(anon, monkeypatch):
+    _capture_post(monkeypatch)
+    c = _client(anon, "pf@example.test")
+    c.put(WEBHOOK, json={"url": FAKE_URL})
+    c.post(WEBHOOK + "/test")
+    c.put(WEBHOOK, json={"url": FAKE_URL})  # the same webhook saved again: the record stays
+    assert c.get(WEBHOOK).json()["last_kind"] == "test"
+    c.put(WEBHOOK, json={"url": OTHER_SLACK_URL})  # a new webhook: nothing sent to it yet
+    got = c.get(WEBHOOK).json()
+    assert got["set"] is True and all(got[k] is None for k in _DELIVERY)
+    c.post(WEBHOOK + "/test")
+    c.delete(WEBHOOK)
+    assert all(v is None for v in _raw_delivery(anon, _uid(anon, "pf@example.test")).values())
+    c.put(WEBHOOK, json={"url": OTHER_SLACK_URL})  # set again after a removal: still nothing sent
+    assert all(c.get(WEBHOOK).json()[k] is None for k in _DELIVERY)
+
+
+def test_a_record_that_fails_never_changes_the_test_answer(anon, monkeypatch):
+    calls = _capture_post(monkeypatch)
+
+    def boom(*a, **k):
+        raise RuntimeError("the record failed")
+
+    monkeypatch.setattr(user_meta_repo, "record_slack_delivery", boom)
+    c = _client(anon, "pg@example.test")
+    c.put(WEBHOOK, json={"url": FAKE_URL})
+    r = c.post(WEBHOOK + "/test")
+    assert r.status_code == 200 and r.json()["delivered"] is True and len(calls) == 1
+    assert c.get(WEBHOOK).json()["last_kind"] is None
+
+
+def test_another_users_delivery_is_never_readable(anon, monkeypatch):
+    _capture_post(monkeypatch, status=404)
+    a = _client(anon, "ph@example.test")
+    b = _client(anon, "pi@example.test")
+    a.put(WEBHOOK, json={"url": FAKE_URL})
+    b.put(WEBHOOK, json={"url": FAKE_URL})  # the same URL: the record is still per user
+    a.post(WEBHOOK + "/test")
+    assert a.get(WEBHOOK).json()["last_detail"] == "http_404"
+    got_b = b.get(WEBHOOK).json()
+    assert got_b["set"] is True and all(got_b[k] is None for k in _DELIVERY)
 
 
 # --- the system principal ------------------------------------------------------------------------------------

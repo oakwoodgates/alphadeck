@@ -1,5 +1,5 @@
 import { AgentsTab } from "./agents/AgentsTab";
-import { SlackTab } from "./notifications/SlackTab";
+import { SlackTab, SlackTabMark } from "./notifications/SlackTab";
 import { ProfileTab } from "./profile/ProfileTab";
 
 // The ONE list of Settings tabs (docs/AUTH.md §Settings page), in display order. The /settings/:tab route
@@ -16,11 +16,14 @@ export type SettingsTab = {
   label: string;
   Component: (p: TabProps) => React.JSX.Element;
   stewardOnly?: boolean;
+  /** An optional mark inside the tab's label: an exception the user should see without opening the tab, and
+   *  null otherwise (WB#3: never a mark true of every user). Today only Notifications' failed-delivery mark. */
+  Mark?: () => React.JSX.Element | null;
 };
 
 export const SETTINGS_TABS: readonly SettingsTab[] = [
   { slug: "profile", label: "Profile", Component: ProfileTab },
-  { slug: "notifications", label: "Notifications", Component: SlackTab },
+  { slug: "notifications", label: "Notifications", Component: SlackTab, Mark: SlackTabMark },
   { slug: "agents", label: "Agents", Component: AgentsTab },
 ];
 

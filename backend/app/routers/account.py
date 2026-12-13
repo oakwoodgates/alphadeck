@@ -10,7 +10,7 @@ a second line, by each writer here.
   does; a change of the display name alone does not.
 * ``/account/notifications/slack-webhook`` sets, reads (whether set, never the URL), clears and tests the user's
   own Slack webhook (``user_meta.slack_webhook_url``, migration 0079), the destination the nightly pushes the
-  user's cards to (docs/FEED_LOOP.md step 3).
+  user's cards to (docs/FEED_LOOP.md step 3), with its last delivery (``user_meta.slack_last_*``, migration 0239).
 * ``GET /account/agents`` says how an AI client reaches the caller's workspace (the hosted connector URL when
   ``ALPHADECK_PUBLIC_ORIGIN`` is set); ``/account/tokens`` lists, creates (the token shown ONCE) and revokes the
   caller's own personal access tokens (docs/AGENT_TOOLS.md §Hosted endpoint). Another user's token is 404. A token
@@ -24,6 +24,7 @@ router: the gate refuses it (``auth.restricted_may``) and ``_refuse_system`` ref
 
 from __future__ import annotations
 
+import logging
 from uuid import UUID
 
 import psycopg
@@ -49,11 +50,12 @@ from app.schemas_api import (
     TokenOut,
 )
 from domain.settings import get_settings
-from notify import post_text
+from notify import deliver
 from notify.escape import one_line
 from repositories import user_meta_repo
 
 router = APIRouter(prefix="/account", tags=["account"])
+_log = logging.getLogger(__name__)
 
 SLACK_WEBHOOK_PREFIX = "https://hooks.slack.com/"
 TEST_TIMEOUT_S = 10.0
@@ -126,14 +128,23 @@ def get_slack_webhook(
     user: CurrentUser = Depends(require_user),
     conn: psycopg.Connection = Depends(get_conn),
 ) -> SlackWebhookOut:
-    """Whether I have a Slack webhook set, and when I last saved it. The URL is never returned (it is a
-    credential)."""
+    """Whether I have a Slack webhook set, when I last saved it, and the newest delivery attempt to it (when,
+    what, whether Slack accepted it, a status class) with when Slack last accepted one. The URL is never returned
+    (it is a credential)."""
     _refuse_system(user)
     meta = user_meta_repo.get(conn, user.id)
     conn.commit()  # end the read transaction
     if meta is None or meta.slack_webhook_url is None:
         return SlackWebhookOut(set=False, updated_at=None)
-    return SlackWebhookOut(set=True, updated_at=meta.updated_at)
+    return SlackWebhookOut(
+        set=True,
+        updated_at=meta.updated_at,
+        last_attempt_at=meta.slack_last_attempt_at,
+        last_kind=meta.slack_last_kind,  # type: ignore[arg-type]  # the column's CHECK holds the three kinds
+        last_delivered=meta.slack_last_delivered,
+        last_detail=meta.slack_last_detail,
+        last_success_at=meta.slack_last_success_at,
+    )
 
 
 @router.put("/notifications/slack-webhook", status_code=204)
@@ -143,7 +154,8 @@ def set_slack_webhook(
     conn: psycopg.Connection = Depends(get_conn),
 ) -> Response:
     """Save my Slack incoming-webhook URL: armed calls and the nightly digest for my cards are pushed there. It
-    must start with `https://hooks.slack.com/` (400 otherwise). Replaces any URL saved before."""
+    must start with `https://hooks.slack.com/` (400 otherwise). Replaces any URL saved before; a different URL
+    starts with no delivery record."""
     _refuse_system(user)
     url = req.url.strip()
     if not url.startswith(SLACK_WEBHOOK_PREFIX) or len(url) <= len(SLACK_WEBHOOK_PREFIX):
@@ -160,7 +172,8 @@ def clear_slack_webhook(
     user: CurrentUser = Depends(require_user),
     conn: psycopg.Connection = Depends(get_conn),
 ) -> Response:
-    """Remove my Slack webhook: my cards' pushes are logged only. A no-op when none is set."""
+    """Remove my Slack webhook (and its delivery record): my cards' pushes are logged only. A no-op when none is
+    set."""
     _refuse_system(user)
     if user_meta_repo.get(conn, user.id) is not None:
         user_meta_repo.set_slack_webhook(conn, user.id, None)
@@ -312,16 +325,32 @@ def test_slack_webhook(
     conn: psycopg.Connection = Depends(get_conn),
 ) -> SlackTestOut:
     """Send one plain test line to my saved Slack webhook and report whether Slack accepted it (`delivered`) with
-    a short `detail`. 404 when no webhook is saved. A delivery failure is an answer, never an error.
+    a short `detail`. 404 when no webhook is saved. A delivery failure is an answer, never an error. The attempt
+    becomes the webhook's newest delivery, labeled a test.
     """
     _refuse_system(user)
     meta = user_meta_repo.get(conn, user.id)
     conn.commit()  # end the read transaction before the outbound POST
     if meta is None or meta.slack_webhook_url is None:
         raise HTTPException(status_code=404, detail="no Slack webhook is saved")
-    delivered, detail = post_text(
+    outcome = deliver(
         meta.slack_webhook_url,
         f"Alpha Deck test message for {one_line(user.display_name)}",
         timeout=TEST_TIMEOUT_S,
     )
-    return SlackTestOut(delivered=delivered, detail=detail)
+    # the record, in its own short transaction after the POST returned; a failure to record is logged and never
+    # changes the answer
+    try:
+        user_meta_repo.record_slack_delivery(
+            conn,
+            [user.id],
+            meta.slack_webhook_url,
+            kind="test",
+            delivered=outcome.delivered,
+            detail=outcome.code,
+        )
+        conn.commit()
+    except Exception:  # noqa: BLE001 — the record never costs the test's answer
+        conn.rollback()
+        _log.warning("slack test delivery record failed (fail-open)", exc_info=True)
+    return SlackTestOut(delivered=outcome.delivered, detail=outcome.detail)
