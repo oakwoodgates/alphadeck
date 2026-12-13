@@ -1,7 +1,7 @@
 """BACKGROUND EXTRACTION (V2 W3a): the attempt record's gate and the runner that keeps platform values current.
 
-``docs/PLATFORM_EXTRACTION.md``. Three pieces, no caller yet (the nightly leg, the backfill
-CLI and the onboarding step are later PRs):
+``docs/PLATFORM_EXTRACTION.md``. Four pieces. Callers: the nightly leg
+(``pipeline.nightly_extraction``), the CLI (``pipeline.extract_values``) and the steward's Extract now:
 
 - **The gate (pure).** ``inputs_key`` names exactly what the extractor reads: the company's CIK plus the newest
   10-Q, 10-K, 20-F and 40-F (``PERIODIC_FORMS``, exact match, like ``ingest.edgar.submissions.filings_of``), and
@@ -738,7 +738,7 @@ def _company_bucket(r: AttemptResult) -> str:
 
 @dataclass
 class ExtractionRun:
-    """The summary of one run (a later PR writes ``to_json()`` into its run artifact and shows ``admin_line()``).
+    """The summary of one run (``to_json()`` goes into the run artifact, ``pipeline.extraction_run_log``; ``admin_line()`` is the Admin line).
 
     ``status``: ``ran`` (the loop ran, perhaps stopped early: ``stopped_by`` = ``cap`` / ``budget`` / ``stop``),
     ``off`` (the kill switch) or ``error`` (no database connection; ``error`` says why). ``attempted`` = attempts

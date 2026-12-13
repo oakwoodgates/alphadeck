@@ -32,7 +32,7 @@ still recorded as `seen_fact_id`, with `seen_withheld` (0233): the record reads 
 count. When a value is shown and a newer candidate is pending, the flag targets the value shown. Screens say
 "current when flagged".
 
-**The table** (`value_flag`; migrations 0202, 0210, 0211, 0228; user-keyed, in `UNSCOPED_TABLES`):
+**The table** (`value_flag`; migrations 0202, 0210, 0211, 0228, 0233; user-keyed, in `UNSCOPED_TABLES`):
 
 - `origin` is `user` (a plain user's flag) or `audit` (an audit finding); no default, so every writer names it (a
   check admits only the two);
