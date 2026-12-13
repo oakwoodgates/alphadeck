@@ -897,7 +897,8 @@ class Settings(BaseSettings):
     # `Secure` on the session cookie (ALPHADECK_COOKIE_SECURE). Default true; the dev overlay sets false because
     # dev is plain http on localhost, where a Secure cookie would never be sent back.
     cookie_secure: bool = True
-    # Idle expiry of a browser session, in days: slid forward on use (at most once per 5 minutes).
+    # Idle expiry of a browser session, in days: the server-side row slides forward on use (at most once per 5 minutes),
+    # but the cookie's max_age is set once at sign-in and never re-issued, so the browser drops it that many days after sign-in.
     session_idle_days: int = 30
     # The SYSTEM token (ALPHADECK_SYSTEM_TOKEN): the cron's dashboard warm-up sends it as a bearer token. It can
     # only GET /dashboards/*, /clock and /health; unset = no system principal at all. Treat it as a secret.
@@ -964,7 +965,7 @@ class Settings(BaseSettings):
     allowance_price_pull_per_day: int = 200
     allowance_holdings_per_day: int = 200  # GET /workbench/securities/{id}/etf-holdings
     allowance_chain_draft_per_day: int = 20  # POST /workbench/theses/{id}/draft-chain
-    # POST /workbench/theses/{id}/terms and .../recommend-tiers, one shared count
+    # POST /workbench/theses/{id}/terms, .../recommend-tiers and POST /build/blueprint, one shared count
     allowance_term_run_per_day: int = 50
     # V2 W5b: POST /value-flags, a user's flag on a share count or cash/burn (each flag sends the steward one Slack
     # message). A withdrawal never refunds; a flag raised again spends a unit. ALPHADECK_ALLOWANCE_FLAG_PER_DAY.
