@@ -3881,9 +3881,10 @@ export interface paths {
         put?: never;
         /**
          * Create User
-         * @description Create an account with a generated password, shown in this reply only and stored only as a hash. Without
-         *     `workspace_id` the user gets a new workspace with the default caps. 409 when the email already has an account
-         *     (nothing is written); 422 when `workspace_id` is not a workspace. A steward's browser session only.
+         * @description Create an account with a generated password, shown in this reply only and stored only as a hash. The user
+         *     always gets a new workspace of their own with the default caps: this route never attaches an account to an
+         *     existing workspace. 409 when the email already has an account (nothing is written). A steward's browser
+         *     session only.
          */
         post: operations["create_user_admin_users_post"];
         delete?: never;
@@ -9596,8 +9597,9 @@ export interface components {
         };
         /**
          * AdminUserCreateIn
-         * @description A new account. ``workspace_id`` attaches it to an existing workspace; without one it gets a new workspace
-         *     named after the display name, with the default caps.
+         * @description A new account. It always gets a new workspace of its own, named after the display name, with the default
+         *     caps: this route cannot attach an account to an existing workspace (a private workspace stays private to its
+         *     users; only the operator's CLI can attach one).
          */
         AdminUserCreateIn: {
             /** Email */
@@ -9610,8 +9612,6 @@ export interface components {
              * @enum {string}
              */
             role: "user" | "super_admin";
-            /** Workspace Id */
-            workspace_id?: string | null;
         };
         /**
          * AdminUserCreatedOut

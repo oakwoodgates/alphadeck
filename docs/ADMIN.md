@@ -1,12 +1,12 @@
 # Admin page
 
-`/admin` is the steward's operations page. It answers three questions from what the nightly already
+`/admin` is the steward's operations page. It answers three questions from what the nightly
 wrote (is the record current, did last night's pass work, which platform-data decisions wait for the steward) and
 carries two triggers: Run daily now and a backup. The steward's company page, `/admin/facts/<security_id>`, holds the
 share-count and cash/burn decisions. Only a steward reaches either: the header hides the tab, `App.tsx` renders a
 "stewards only" page, and every `/admin/*` route answers 403 ("Who can do what").
-Read it before adding a panel, status field or admin route. What each nightly monitor flags, and why, is
-in [FEED_MONITORS](FEED_MONITORS.md).
+Read it before adding a panel, status field or admin route. What each nightly monitor flags, and why:
+[FEED_MONITORS](FEED_MONITORS.md).
 
 ## Code
 
@@ -26,13 +26,13 @@ in [FEED_MONITORS](FEED_MONITORS.md).
 ### Rules of the page
 
 - **Reads write nothing** (`test_admin_reads_write_NOTHING` in `tests/app/test_admin_api.py`). They read the run
-  artifacts under `data/`, the backup directory and a few tables. No model is called on the page.
+  artifacts under `data/`, the backup directory and a few tables, and call no model.
 - **Triggers fire on a click only,** never on a load or a poll.
 - **Every write is a steward's decision on platform data:** an append-only row naming its author, with an exact
   undo that refuses (409) when the value it would restore has moved since. These routes act on the data tenant,
   never on the steward's workspace ([TENANT_SCOPES](TENANT_SCOPES.md)).
-- **The exception: the Users tab's account writes,** session only, each with its inverse ([AUTH](AUTH.md),
-  "The Users tab").
+- **The exception: the Users tab's account writes,** session only, each with its inverse. Only the CLI attaches an
+  account to an existing workspace: a private workspace stays private ([AUTH](AUTH.md), "The Users tab").
 - **Loud only for what the steward must act on** (invariant 7). A list renders only when it has rows. A stopped feed
   pages once but never changes the cron verdict: the run did its job, a feed needs a repair.
 - **Another workspace's card shows as ids,** `workspace <8 hex> · thesis <8 hex>` (`_NameGuard` in `admin.py`);
@@ -43,7 +43,7 @@ in [FEED_MONITORS](FEED_MONITORS.md).
 
 ### Layout
 
-The page is ten tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
+Ten tabs, one address each: `/admin/<tab>` (`tabs.ts`). `/admin` and an unknown tab go to the first
 canonically; choosing a tab pushes, so Back walks tabs.
 
 | Tab | Holds |
@@ -84,11 +84,11 @@ The first card, from `GET /admin/status`.
 
 - **The edge** is the newest as-of in `calls` (`calls_repo.record_edge`), measured against the last expected run:
   the last market session at `RUN_AT` on the market clock. A Friday edge read on Monday morning is current; `stale`
-  means an expected run is missing. No edge at all is the quiet "never begun" state.
+  means an expected run is missing. No edge is the quiet "never begun" state.
 - **Holes.** `record.missed_asofs` lists the sessions in the last `admin_missed_window` scheduled runs, within the
-  record's own span, that have no covering call of record. A night is covered by a row recorded at or after that
-  night's `RUN_AT` (`Settings.cron_run_at`, the variable the sidecar fires on). A night whose only row came from a
-  daytime run is listed and marked so: a pre-open run reads the prior session's bars.
+  record's own span, with no covering call of record. A night is covered by a row recorded at or after its
+  `RUN_AT` (`Settings.cron_run_at`, the variable the sidecar fires on). A night whose only row came from a
+  daytime run is listed and marked: a pre-open run reads the prior session's bars.
 - **Partial nights** (`record.partial_nights`): some card on the night's roster (created before `RUN_AT`, not archived
   before it) has no covering row. The definition is the self-audit's (`pipeline/night_coverage.py`).
 - **Two deliberate asymmetries with the Scoreboard.** A night `pipeline.backfill` reconstructed counts as recorded
@@ -317,7 +317,7 @@ Wire shapes: `backend/openapi.json`. Every route below is steward-only.
 
 | Route, control or CLI | Who | Enforced by |
 |---|---|---|
-| The Admin page, the company page and every `/admin/*` route | steward; the Users tab's routes from a browser session only | `require_super_admin` on each admin router (`app/main.py`); `tests/app/test_auth_gate.py` |
+| The Admin page, the company page and every `/admin/*` route | steward; the Users tab from a browser session only | `require_super_admin` on each admin router (`app/main.py`); `tests/app/test_auth_gate.py` |
 | The explanation on the company page (`POST /workbench/facts/explain`) | steward | `require_super_admin` on the route; `STEWARD_PATHS` in `tests/app/test_auth_gate.py` |
 | The Data flags panel's read (`GET /data-flags`) | anyone signed in, their own workspace | `require_user`, `get_workspace` |
 | The steward's agent tools ([AGENT_STEWARD](AGENT_STEWARD.md)) | a steward's token | the tool scope ([AGENT_TOOLS](AGENT_TOOLS.md)) |
