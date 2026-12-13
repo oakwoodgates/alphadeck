@@ -112,40 +112,51 @@ def _args_text(args: object) -> str:
 def scrub(record: logging.LogRecord) -> None:
     """Redact every webhook URL in ``record`` in place. Never raises; an unredacted line beats a lost one.
 
-    - With arguments: each argument is cleaned (a tuple or mapping keeps its shape), then the message is FORMATTED
-      with the original format string and checked. A URL that survives the join (the format string holds a URL,
-      or a URL split across the string and an argument: ``"https://hooks.slack.com/services/%s"``) collapses the
-      record to its redacted text with no arguments. The format string is never redacted before formatting: that
-      could swallow a ``%s`` and leave an argument with no slot, and logging would then print that argument raw
-      in its "--- Logging error ---" report. A record whose format and arguments do not match is collapsed to the
-      redacted text of both, never left to that report.
-    - Without arguments: the format string is the message, redacted in place.
-    - A traceback or stack text holding a URL is pre-formatted, redacted.
-
-    uvicorn's access record keeps its argument tuple: its format string holds no URL, so it collapses only if a
-    cleaned argument still formed one with it, which positional cleaning leaves no room for."""
+    - With arguments: the message is FORMATTED first, with the original format string and the original arguments,
+      and the whole text is checked. That catches a URL wherever its pieces sit: in an argument, in the format
+      string, or split across both in either order. The format string is never redacted before formatting: that
+      could swallow a ``%s`` and leave an argument with no slot, and logging would then print that argument raw in
+      its "--- Logging error ---" report. When the text holds a URL, the arguments are cleaned one by one; if
+      formatting with the cleaned arguments gives the same redacted text, the record keeps its argument tuple or
+      mapping (uvicorn's access formatter reads the tuple by position), otherwise it collapses to the redacted
+      text with no arguments. A record whose format and arguments do not match is collapsed to the redacted text
+      of both, never left to that report.
+    - Without arguments: the message is redacted, whatever its type (``log.warning(exc)`` logs an exception object
+      whose text can name the URL).
+    - A traceback or stack text holding a URL is pre-formatted, redacted."""
     try:
         args = record.args
         if args:
-            if isinstance(args, tuple):
-                record.args = tuple(_clean_arg(a) for a in args)
-            elif isinstance(args, Mapping):
-                record.args = {k: _clean_arg(v) for k, v in args.items()}
             try:
                 message = record.getMessage()
             except (
                 Exception
             ):  # noqa: BLE001 - format and arguments do not match: keep the line, redacted
-                record.msg, record.args = (
-                    redact(f"{_safe_text(record.msg)} {_args_text(record.args)}"),
-                    None,
-                )
+                text = f"{_safe_text(record.msg)} {_args_text(args)}"
+                record.msg, record.args = redact(text), None
             else:
                 clean = redact(message)
                 if clean != message:
-                    record.msg, record.args = clean, None
-        elif isinstance(record.msg, str):
-            record.msg = redact(record.msg)
+                    cleaned: object = args
+                    if isinstance(args, tuple):
+                        cleaned = tuple(_clean_arg(a) for a in args)
+                    elif isinstance(args, Mapping):
+                        cleaned = {k: _clean_arg(v) for k, v in args.items()}
+                    try:
+                        same = _safe_text(record.msg) % cleaned == clean
+                    except (
+                        Exception
+                    ):  # noqa: BLE001 - cannot prove the cleaned arguments are enough: collapse
+                        same = False
+                    if same:
+                        record.args = cleaned  # type: ignore[assignment]
+                    else:
+                        record.msg, record.args = clean, None
+        else:
+            text = record.msg if isinstance(record.msg, str) else _safe_text(record.msg)
+            clean = redact(text)
+            if clean != text:
+                record.msg = clean
         if record.exc_info and not record.exc_text:
             text = logging.Formatter().formatException(record.exc_info)
             if redact(text) != text:

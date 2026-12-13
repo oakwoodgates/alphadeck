@@ -366,6 +366,36 @@ def test_one_argument_whose_str_raises_does_not_stop_the_others(uvicorn_logging,
     assert "T000/B000/XXXX" not in str(record.args if record.args else record.msg)
 
 
+def test_an_exception_object_logged_as_the_message_is_redacted(uvicorn_logging, capsys):
+    """``log.warning(exc)``: the message is an object, not a str, and there are no arguments. Its text is checked
+    all the same (an httpx error's text can name the URL it was posting to)."""
+    uvicorn_logging()
+    install_redaction()
+
+    class _PostFailed(Exception):
+        def __str__(self):
+            return f"post failed for {_FAKE_HOOK}"
+
+    logging.getLogger("notify").warning(_PostFailed())
+    err = capsys.readouterr().err
+    assert "post failed for" in err and REDACTED in err
+    assert "T000/B000/XXXX" not in err
+
+
+def test_a_url_split_with_its_start_in_the_argument_is_redacted_whole(uvicorn_logging, capsys):
+    """The scheme and host arrive as the argument and the token path sits in the format string. Cleaning the
+    argument alone would leave the token path behind, so the joined message is what gets checked."""
+    uvicorn_logging()
+    install_redaction()
+    logging.getLogger("notify").warning(
+        "split %s/B000/XXXX done", "https://hooks.slack.com/services/T000"
+    )
+    err = capsys.readouterr().err
+    assert "Logging error" not in err
+    assert "split" in err and REDACTED in err
+    assert "B000/XXXX" not in err and "T000" not in err
+
+
 @pytest.mark.parametrize("module", ["pipeline.daily", "editions.run"])
 def test_the_cron_entry_points_install_the_redaction(root_log, module, capsys):
     """The nightly's processes that send pushes and pages (``scripts/daily_cron.sh`` runs both): their ``main``
