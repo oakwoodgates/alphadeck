@@ -16,7 +16,14 @@ count against the company's split list before storing it, with the functions her
 - ``split_ahead``: a count with NO basis while a live split NOT YET IN FORCE falls after its date. Once in force the
   reader applies it, and a post-split count stated before the split's first session reads exactly like a pre-split
   one, so the read side cannot catch it: the steward's write is refused, whatever its acceptance, until the basis is
-  named (the count's own date if pre-split; a post-split count waits for the first session).
+  named (the count's own date if pre-split; a post-split count waits for the first session). The machine holds
+  such a count too (``count-basis-open``), whatever its acceptance.
+- ``split_listed_at_acceptance``: a count WITH an acceptance and NO basis while a live split, in force or not, has
+  its first session after the count's date and was already on the list when the filing was accepted (its first
+  listing on or before the acceptance; unknown counts as listed). The filer knew of the split, so the count may be
+  post-split, and ``count_scale`` withholds only a filing accepted after the first session. The steward's write is
+  refused until the basis is named; the machine stores no fact and records a flagged candidate
+  (``count-basis-open``). A split first listed after the acceptance leaves the count as it is.
 - ``BASIS_HOLDS``: a candidate the machine (or the extractor) holds for its basis is never approved as it stands.
 - ``named_split``: is there a live split within the window on either side of a date a reader named? The machine
   drops a reader's basis that matches none (``count-basis-unread``: the date is not a split the list knows).
@@ -28,7 +35,8 @@ tenant). Rejected and revoked splits are not splits. Display only: a share count
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import date
+from dataclasses import replace
+from datetime import date, datetime, timezone
 from typing import Any
 from uuid import UUID
 
@@ -67,19 +75,21 @@ def held_for_basis(flags: Sequence[str] | None) -> str | None:
 def live_splits_for(
     conn: psycopg.Connection, security_ids: Sequence[UUID]
 ) -> dict[UUID, list[ListedSplit]]:
-    """Each company's live splits (confirmed, announced, in review), oldest first, in ONE read: the list as the
-    readers see it today, with the splits the steward has yet to settle. A company with none maps to ``[]``.
+    """Each company's live splits (confirmed, announced, in review), oldest first, in TWO reads: the list as the
+    readers see it today, with the splits the steward has yet to settle, each carrying when the list first held it
+    (``ListedSplit.first_listed_at``, for ``split_listed_at_acceptance``). A company with none maps to ``[]``.
     """
     from repositories import split_repo
 
     out: dict[UUID, list[ListedSplit]] = {sid: [] for sid in security_ids}
     if not security_ids:
         return out
-    for v in split_repo.latest_versions(
-        conn, tenant_id=DATA_TENANT_ID, security_ids=list(security_ids)
-    ):
+    ids = list(security_ids)
+    first = split_repo.first_listed(conn, tenant_id=DATA_TENANT_ID, security_ids=ids)
+    for v in split_repo.latest_versions(conn, tenant_id=DATA_TENANT_ID, security_ids=ids):
         s = listed_from_row(v.model_dump())
         if s.status in _LIVE:
+            s = replace(s, first_listed_at=first.get((v.security_id, v.key_date)))
             out.setdefault(v.security_id, []).append(s)
     for splits in out.values():
         splits.sort(key=lambda s: (s.effective_date, s.key_date))
@@ -136,6 +146,40 @@ def split_ahead(
     return None
 
 
+def _instant(accepted: datetime | str) -> datetime:
+    if isinstance(accepted, str):
+        accepted = datetime.fromisoformat(accepted)
+    return accepted if accepted.tzinfo is not None else accepted.replace(tzinfo=timezone.utc)
+
+
+def split_listed_at_acceptance(
+    values: Mapping[str, Any],
+    event_date: date,
+    splits: Sequence[ListedSplit],
+    accepted: datetime | str | None,
+) -> ListedSplit | None:
+    """The first live split, in force or not, that leaves a count WITH a filing acceptance and NO basis open: its
+    first session after ``event_date``, and already on the list when the filing was accepted (its first listing,
+    ``ListedSplit.first_listed_at``, on or before ``accepted``). Such a filer knew of the split and may state the count
+    on either basis: ``count_scale`` withholds the cap only when the filing came after the split's first session, so a
+    post-split count filed between the listing and that session would have the split applied again. A split whose
+    first listing is unknown counts as listed (a hold, never an apply). The row's own stated ADS ratio change is
+    exempt (as ``open_basis_split``). None when the values carry a basis or when there is no acceptance (that count
+    is ``open_basis_split``'s)."""
+    if values.get("count_basis_date") is not None or accepted is None:
+        return None
+    at = _instant(accepted)
+    own = _own_change(values)
+    for s in splits:
+        if s.effective_date <= event_date:
+            continue
+        if own is not None and abs(session_distance(s.effective_date, own)) <= SESSION_TOLERANCE:
+            continue
+        if s.first_listed_at is None or s.first_listed_at <= at:
+            return s
+    return None
+
+
 def split_after_basis(
     values: Mapping[str, Any], event_date: date, splits: Sequence[ListedSplit]
 ) -> ListedSplit | None:
@@ -166,4 +210,5 @@ __all__ = [
     "open_basis_split",
     "split_after_basis",
     "split_ahead",
+    "split_listed_at_acceptance",
 ]

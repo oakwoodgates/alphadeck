@@ -60,10 +60,13 @@ basis on another split's listed day is exempt; other days near a second split st
 post-split count with no basis, filed before the split's first session, from a pre-split one, so the writers stop
 it (`platform_values/basis.py`, the live split list, in review included). The machine (`machine.settle`, which
 every reader of a plan sees) stores the listed date; holds the count (`count-basis-unread`) while that date is
-after today or when no listed split is near, and (`count-basis-open`) with no acceptance and no basis before a split.
+after today or when no listed split is near, and (`count-basis-open`) a count with no basis before a split when it
+has no acceptance, when the split is not yet in force, or when the split was already listed at the filing's
+acceptance (its first version recorded by then; unknown counts as listed), in force or not.
 A held plan reads as flagged. A filing on file is never re-saved: one stored with no basis gets a
 `count-basis-open` flag for a Fix (its cap may meanwhile be off by the ratio). The steward: Approve of a held candidate is refused
-(`no_basis`), and so is any count with no basis while a split is not yet in force, acceptance or not.
+(`no_basis`), and so is any count with no basis while a split is not yet in force, acceptance or not, or one whose
+acceptance came after the split was listed (`split_listed_at_acceptance`, the machine's rule too).
 `ads_ratio_read_on`: the ratio's filing date; a later split by the count's date withholds the ratio.
 
 ## The one pick

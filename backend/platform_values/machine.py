@@ -405,7 +405,13 @@ def settle(p: _Planned, splits: Sequence[ListedSplit], today: date) -> _Planned:
     - a reader's basis no live split is near (either side) is not a split the list knows: none is stored, held
       (``count-basis-unread``);
     - a count with no filing acceptance and no basis while a live split falls after its date and on or before today
-      is held: ``count_scale`` would scale it from its own date, unwithheld (``count-basis-open``).
+      is held: ``count_scale`` would scale it from its own date, unwithheld (``count-basis-open``);
+    - a count WITH a filing acceptance and no basis while a live split, in force or not, falls after its date and was
+      already on the split list when the filing was accepted (``basis.split_listed_at_acceptance``) is held: the filer
+      may state it post-split, and ``count_scale`` withholds only a filing accepted after the split's first session
+      (``count-basis-open``);
+    - any count with no basis while a live split not yet in force falls after its date (``basis.split_ahead``, the
+      rule the steward's writes are refused by) is held (``count-basis-open``).
 
     Held (``_hold``): the plan reads as a flagged reading at once, so the verify kit and the audit see the hold the
     writer acts on; ``held`` keeps the kind it had, and ``_decide_and_write`` writes an AUTO reading's hold only where
@@ -461,6 +467,30 @@ def settle(p: _Planned, splits: Sequence[ListedSplit], today: date) -> _Planned:
                 f" No filing on file dates this count, and a split listed on {open_.effective_date.isoformat()} "
                 "falls after its date: which share basis the count is on is open, so it waits for the steward's Fix.",
             )
+    listed = basis.split_listed_at_acceptance(values, f.event_date, splits, p.filing_accepted)
+    if listed is not None and f.count_basis_date is None:
+        return _hold(
+            p,
+            f,
+            basis.COUNT_BASIS_OPEN,
+            f" A split listed on {listed.effective_date.isoformat()} falls after this count's date and was already "
+            "on the split list when its filing was accepted, and the count names no share basis: it may be pre- or "
+            "post-split, so it waits for the steward's Fix.",
+        )
+    ahead = (
+        basis.split_ahead(values, f.event_date, splits, today)
+        if f.count_basis_date is None
+        else None
+    )
+    if ahead is not None:
+        return _hold(
+            p,
+            f,
+            basis.COUNT_BASIS_OPEN,
+            f" A split listed on {ahead.effective_date.isoformat()} is not in force yet and falls after this count's "
+            "date, and the count names no share basis: it may be pre- or post-split, so it waits for the steward's "
+            "Fix.",
+        )
     return p
 
 
