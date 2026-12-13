@@ -116,7 +116,8 @@ def logout(request: Request, conn: psycopg.Connection = Depends(get_conn)) -> Re
 @router.get("/me", response_model=AuthMeOut, response_model_exclude_none=True)
 def me(user: CurrentUser = Depends(require_user)) -> AuthMeOut:
     """The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is
-    and its scopes (an app connected through the OAuth sign-in names its `client_id`). `account_role` is the
+    and its scopes (an app connected through the OAuth sign-in names its `client_id` and the `resource` its
+    token was issued for). `account_role` is the
     account's own role beside the capped `role`. The hosted agent tools
     endpoint reads this to know what the caller may do."""
     token = None
@@ -124,6 +125,7 @@ def me(user: CurrentUser = Depends(require_user)) -> AuthMeOut:
         token = MeTokenOut(
             principal=user.principal,  # type: ignore[arg-type]
             client_id=user.client_id,
+            resource=user.resource,
             scopes=sorted(user.scopes),
         )
     return AuthMeOut(

@@ -395,6 +395,7 @@ def test_the_claude_ai_flow_end_to_end(ow):
     assert me.json()["token"] == {
         "principal": "oauth",
         "client_id": client["client_id"],
+        "resource": MCP_URL,
         "scopes": ["read"],
     }
     # a browser session's /auth/me carries no token object
@@ -1558,3 +1559,166 @@ def test_a_refused_registration_gives_its_places_back(ow):
         "grant_types": ["authorization_code", "refresh_token"],
     }
     assert [c.post("/register", json=ok).status_code for _ in range(3)] == [201, 201, 429]
+
+
+# --- 14. two first consents at once, the token's audience, iss on error redirects ------------------------------
+
+
+def test_two_first_consents_decided_at_once_end_on_one_grant(ow):
+    """Two tabs, two pending requests from one app, the user's FIRST grant for it: both decisions run in real,
+    overlapping transactions. The second waits for the first, then updates the grant the first one made (it once
+    hit the live-grant unique index and the route answered 500)."""
+    import threading
+    import time
+    from uuid import UUID
+
+    from db.session import connect
+
+    redirect = "http://localhost:6000/callback"
+    first = ow.consent_id(CLAUDE_CODE, redirect, _pkce()[1], scope="read steward")
+    second = ow.consent_id(CLAUDE_CODE, redirect, _pkce()[1], scope="read")
+    ow.db.commit()
+    steward = ow.users["s"]
+    one, two = connect(), connect()
+    outcome: dict[str, object] = {}
+
+    def decide(conn, consent_id: str) -> str:
+        return store.decide_consent(
+            conn,
+            UUID(consent_id),
+            user_id=steward,
+            role="super_admin",
+            decision="allow",
+            issuer=ISSUER,
+        )
+
+    def later() -> None:
+        try:
+            outcome["url"] = decide(two, second)
+            two.commit()
+        except (
+            Exception
+        ) as exc:  # noqa: BLE001 - the test reports whatever the second decision raised
+            two.rollback()
+            outcome["error"] = exc
+
+    try:
+        assert "code=" in decide(one, first)  # the first decision's transaction stays open
+        thread = threading.Thread(target=later)
+        thread.start()
+        deadline = time.monotonic() + 30
+        waiting = False
+        while thread.is_alive() and not waiting and time.monotonic() < deadline:
+            with ow.db.cursor() as cur:
+                cur.execute(
+                    "SELECT wait_event_type FROM pg_stat_activity WHERE pid = %s",
+                    (two.info.backend_pid,),
+                )
+                waiting = cur.fetchone()["wait_event_type"] == "Lock"
+            ow.db.commit()
+            if not waiting:
+                time.sleep(0.01)
+        assert waiting, outcome  # the second decision is held by the first one's uncommitted grant
+        one.commit()
+        thread.join(30)
+    finally:
+        one.close()
+        two.close()
+    assert "error" not in outcome, outcome
+    assert "code=" in str(outcome["url"])
+    with ow.db.cursor() as cur:
+        cur.execute(
+            "SELECT id, scopes FROM oauth_grant WHERE user_id = %s AND client_id = %s AND revoked_at IS NULL",
+            (steward, CLAUDE_CODE),
+        )
+        grants = cur.fetchall()
+        cur.execute("SELECT DISTINCT grant_id FROM oauth_code")
+        code_grants = [r["grant_id"] for r in cur.fetchall()]
+    assert len(grants) == 1 and _count(ow.db, "oauth_grant") == 1
+    assert grants[0]["scopes"] == ["read"]  # the later decision's scopes, as for any second consent
+    assert code_grants == [grants[0]["id"]] and _count(ow.db, "oauth_code") == 2
+
+
+def test_a_second_consent_reuses_the_live_grant_and_a_revoked_one_is_replaced(ow):
+    old = store.upsert_grant(ow.db, user_id=ow.users["a"], client_id=CLAUDE_CODE, scopes=["read"])
+    assert (
+        store.upsert_grant(ow.db, user_id=ow.users["a"], client_id=CLAUDE_CODE, scopes=["read"])
+        == old
+    )
+    store.revoke_grant(ow.db, old)
+    new = store.upsert_grant(ow.db, user_id=ow.users["a"], client_id=CLAUDE_CODE, scopes=["read"])
+    assert new != old and store.get_grant(ow.db, new)["revoked_at"] is None
+    assert store.get_grant(ow.db, old)["revoked_at"] is not None
+
+
+def test_mcp_refuses_an_oauth_token_issued_for_another_resource(ow):
+    token = ow.connect("a")["access_token"]
+    me = ow.api("GET", "/auth/me", token).json()
+    assert me["token"]["resource"] == MCP_URL
+    assert "resource" not in ow.api("GET", "/auth/me", ow.pats["a"]).json()["token"]
+    assert ow.mcp_status(token) == 200
+    assert ow.mcp_status(ow.pats["a"]) == 200  # a personal token has no audience and still connects
+    with ow.db.cursor() as cur:
+        cur.execute(
+            "UPDATE oauth_access_token SET resource = %s WHERE token_hash = %s",
+            ("https://elsewhere.example/mcp", store.hash_secret(token)),
+        )
+    ow.db.commit()
+    assert ow.api("GET", "/auth/me", token).json()["token"]["resource"] != MCP_URL
+    assert ow.mcp_status(token) == 401
+    assert ow.mcp_status(ow.pats["a"]) == 200
+
+
+def test_me_verifier_passes_the_stored_resource_through_and_none_when_absent():
+    from starlette.responses import JSONResponse
+
+    from agent_tools.hosted import MeVerifier
+
+    def api(token_info):
+        async def fake_api(scope, receive, send):
+            body = {"id": "u-1", "role": "user", "account_role": "user", "token": token_info}
+            await JSONResponse(body)(scope, receive, send)
+
+        return fake_api
+
+    oauth = {"principal": "oauth", "client_id": "app-1", "scopes": ["read"]}
+    other = "https://elsewhere.example/mcp"
+    seen = asyncio.run(
+        MeVerifier(api({**oauth, "resource": other}), resource=MCP_URL).verify_token("t")
+    )
+    assert seen.resource == other  # never replaced by this endpoint's own
+    assert asyncio.run(MeVerifier(api(oauth), resource=MCP_URL).verify_token("t")).resource is None
+    pat = {"principal": "token", "scopes": ["read"]}
+    assert asyncio.run(MeVerifier(api(pat), resource=MCP_URL).verify_token("t")).resource == MCP_URL
+
+
+def test_an_error_redirect_from_authorize_carries_iss(ow, monkeypatch):
+    """RFC 9207: the metadata advertises ``iss`` on authorization responses, and an error is one."""
+    issuer = str(ow.server.metadata.issuer)
+    assert ow.server.metadata.authorization_response_iss_parameter_supported is True
+
+    def query(r) -> dict:
+        assert r.status_code == 302, r.text
+        return parse_qs(urlsplit(r.headers["location"]).query)
+
+    bad_scope = query(_authorize_query(ow, scope="read bogus", state="keep me"))
+    assert bad_scope["error"] == ["invalid_scope"] and bad_scope["state"] == ["keep me"]
+    assert bad_scope["iss"] == [issuer] == [ISSUER]
+    long_state = query(_authorize_query(ow, state="s" * 600))
+    assert long_state["error"] == ["invalid_request"] and long_state["iss"] == [issuer]
+    monkeypatch.setenv("ALPHADECK_OAUTH_AUTHORIZE_PER_ADDRESS_HOUR", "1")
+    get_settings.cache_clear()
+    stored = _authorize_query(ow)
+    assert "/oauth/consent/" in stored.headers["location"]
+    assert (
+        "iss=" not in stored.headers["location"]
+    )  # our own consent page is not a response to the app
+    refused = query(_authorize_query(ow))
+    assert refused["error"] == ["temporarily_unavailable"] and refused["iss"] == [issuer]
+    # an unknown client or redirect URI is answered directly, never redirected
+    unknown = ow.asx.get(
+        "/authorize",
+        params={"response_type": "code", "client_id": "nobody", "code_challenge": _pkce()[1]},
+        follow_redirects=False,
+    )
+    assert unknown.status_code == 400 and "location" not in unknown.headers

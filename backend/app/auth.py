@@ -108,6 +108,8 @@ class CurrentUser:
     scopes: frozenset[str] = frozenset()
     # the connected app, for an ``oauth`` principal only
     client_id: str | None = None
+    # the resource an ``oauth`` token was issued for (RFC 8707): the hosted ``/mcp`` endpoint refuses any other
+    resource: str | None = None
     # a restricted bearer (every OAuth access token, a read-only personal token): ``restricted_may`` applies
     restricted: bool = False
     # the account's OWN role, before a restricted bearer's cap (``capped_role``); None = same as ``role``
@@ -693,6 +695,7 @@ def _oauth_user(conn: psycopg.Connection, token: str) -> CurrentUser | None:
         principal="oauth",
         scopes=scopes,
         client_id=row["oauth_client_id"],
+        resource=row["oauth_resource"],
         restricted=True,
     )
 

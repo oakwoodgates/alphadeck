@@ -69,7 +69,7 @@
           "auth"
         ],
         "summary": "Me",
-        "description": "The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is\nand its scopes (an app connected through the OAuth sign-in names its `client_id`). `account_role` is the\naccount's own role beside the capped `role`. The hosted agent tools\nendpoint reads this to know what the caller may do.",
+        "description": "The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is\nand its scopes (an app connected through the OAuth sign-in names its `client_id` and the `resource` its\ntoken was issued for). `account_role` is the\naccount's own role beside the capped `role`. The hosted agent tools\nendpoint reads this to know what the caller may do.",
         "operationId": "me_auth_me_get",
         "responses": {
           "200": {
@@ -44420,6 +44420,17 @@
             ],
             "title": "Client Id"
           },
+          "resource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource"
+          },
           "scopes": {
             "items": {
               "type": "string"
@@ -44434,7 +44445,7 @@
           "scopes"
         ],
         "title": "MeTokenOut",
-        "description": "The bearer a request signed in with: `token` (a personal access token) or `oauth` (an app connected through\nthe OAuth sign-in, with its `client_id`). `scopes` are what it may do: `read`, plus `steward` for a super admin's\ntoken or an app the steward granted it."
+        "description": "The bearer a request signed in with: `token` (a personal access token) or `oauth` (an app connected through\nthe OAuth sign-in, with its `client_id`). `scopes` are what it may do: `read`, plus `steward` for a super admin's\ntoken or an app the steward granted it. `resource` is the endpoint an app's token was issued for; a personal\naccess token has none."
       },
       "MemberCallOut": {
         "properties": {
