@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import urllib.request
 from datetime import date
 from uuid import uuid4
@@ -296,3 +297,72 @@ def test_a_newline_in_a_value_never_starts_a_log_line(caplog):
     assert len(caplog.records) == 5
     for rec in caplog.records:
         assert "\n" not in rec.getMessage() and "\r" not in rec.getMessage()
+
+
+# --- an over-long message: capped as SENT, and a list says what it left out ----------------------------------
+
+
+def test_a_long_digest_fits_the_cap_and_counts_every_name_it_left_out(posted):
+    """Hundreds of hostile names (each grows when escaped): the push stays under the cap as sent, stays inert,
+    and every name is either listed or counted in a "+N more" (names, never silently dropped)."""
+    from notify.escape import MAX_MESSAGE_LENGTH
+
+    theses = tuple(
+        DigestThesis(
+            thesis_id=uuid4(),
+            thesis_name=f"{THESIS} {t}",
+            names=tuple(ArmedName(f"{COMPANY} {t}-{i}", ("insider",)) for i in range(60)),
+        )
+        for t in range(12)
+    )
+    SlackNotifier().notify_digest(DigestEvent(asof=date(2026, 11, 12), theses=theses))
+    (text,) = posted
+    assert len(text) <= MAX_MESSAGE_LENGTH
+    _assert_inert(text)
+    listed_names = text.count("insider buy")
+    counted = sum(int(n) for n in re.findall(r"\+(\d+) more(?! theses)", text))
+    summed = re.search(r"\+(\d+) more theses \((\d+) names\)", text)
+    assert summed is not None or counted  # something WAS left out, and said so
+    assert listed_names + counted + (int(summed.group(2)) if summed else 0) == 12 * 60
+
+
+def test_a_long_health_list_ends_with_plus_n_more(posted):
+    from notify import HEALTH_LIST_BUDGET
+    from notify.escape import MAX_MESSAGE_LENGTH, sent_length
+
+    names = tuple(f"{COMPANY} {i} (prices)" for i in range(500))
+    event = HealthEvent(
+        asof=date(2026, 11, 12),
+        theses=1,
+        withheld_no_live=0,
+        withheld_failure=0,
+        errored=0,
+        edgar_fetches=1,
+        frozen=False,
+        name_errors_new=names,
+    )
+    SlackNotifier().notify_health(event)
+    (text,) = posted
+    assert len(text) <= MAX_MESSAGE_LENGTH
+    _assert_inert(text)
+    shown = text.count("(prices)")
+    more = int(re.search(r"\+(\d+) more", text).group(1))
+    assert shown + more == 500 and 0 < shown < 500
+    assert "500 name(s) NEWLY failing to ingest" in text  # the true count stays in the line
+    # the log record (``label``) keeps every name
+    assert event.label.count("(prices)") == 500
+    assert sent_length(event.render(HEALTH_LIST_BUDGET)) < sent_length(event.label)
+
+
+def test_a_message_too_long_for_its_builder_is_marked_shortened(posted):
+    """A text no list builder shaped (one long edition label of markup characters) is cut at the chokepoint with
+    the plain tail, never inside an entity."""
+    from notify.escape import MAX_MESSAGE_LENGTH, SHORTENED
+
+    post_text(_WEBHOOK, "<!channel> " + "&" * 5000 + "<" * 5000)
+    (text,) = posted
+    assert len(text) <= MAX_MESSAGE_LENGTH and text.endswith(SHORTENED)
+    body = text[: -len(SHORTENED)]
+    assert "<" not in body and ">" not in body
+    rest = body.replace("&amp;", "").replace("&lt;", "").replace("&gt;", "")
+    assert "&" not in rest

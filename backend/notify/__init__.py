@@ -30,10 +30,18 @@ from domain.feed_kinds import StaleFeedLabel, stale_feed_bits
 from domain.insider_amendments import page_text
 from domain.insider_holds import page_bit as insider_holds_bit
 from domain.settings import get_settings
-from notify.escape import one_line, slack_message
+from notify.escape import MAX_MESSAGE_LENGTH, listed, one_line, sent_length, slack_message
 from notify.policy import LOUD_KINDS, PushKind, classify, grade_direction, names_direction
 
 _log = logging.getLogger(__name__)
+
+# How much of a Slack message a list may take AS SENT before it ends "+N more" (``notify.escape.listed``): each
+# list on the health page gets HEALTH_LIST_BUDGET; the digest's thesis lines share DIGEST_BUDGET, and a thesis line
+# with less than _DIGEST_MIN_LINE left is summed into the last line instead. Both leave the chokepoint's cap
+# (``MAX_MESSAGE_LENGTH``) headroom, so its plain "(message shortened)" tail is the rare fallback.
+HEALTH_LIST_BUDGET = 1_500
+DIGEST_BUDGET = MAX_MESSAGE_LENGTH - 200
+_DIGEST_MIN_LINE = 80
 
 
 @dataclass(frozen=True)
@@ -410,6 +418,22 @@ class HealthEvent:
 
     @property
     def label(self) -> str:
+        """The whole page, every listed name kept (the log record, the tests)."""
+        return self.render()
+
+    def push_text(self) -> str:
+        """The Slack page's text: ``render(HEALTH_LIST_BUDGET)``. A subclass that writes its own ``label`` (the
+        failure page, the editions pages) is sent as that label: it builds no list of its own."""
+        if type(self).label is not HealthEvent.label:
+            return self.label
+        return self.render(HEALTH_LIST_BUDGET)
+
+    def render(self, list_budget: int | None = None) -> str:
+        """The page text. ``list_budget`` caps each list this page builds (the failed audit checks, the newly
+        failing names, the split-basis defects, the successor CIKs) to that many characters as sent, ending
+        ``+N more`` (``notify.escape.listed``); ``None`` keeps every item (``label``). The Slack push passes
+        ``HEALTH_LIST_BUDGET`` so a long list says what it left out instead of being cut mid-name.
+        """
         bits: list[str] = []
         # alarms first, benign last — the reader should see the real problem before the dev-run note
         if self.crashed:
@@ -432,12 +456,12 @@ class HealthEvent:
             )
         # V1 — the self-audit is an alarm (the night's record is not what the pass claims)
         if self.audit_failed:
-            bits.append(f"SELF-AUDIT FAILED — {'; '.join(self.audit_failed)}")
+            bits.append(f"SELF-AUDIT FAILED — {listed(self.audit_failed, list_budget, sep='; ')}")
         # O1 — benign-class: the thesis recorded; a name's leg needs a look (see the run artifact)
         if self.name_errors_new:
             bits.append(
                 f"{len(self.name_errors_new)} name(s) NEWLY failing to ingest: "
-                f"{', '.join(self.name_errors_new)} — the thesis still recorded, not a cron error"
+                f"{listed(self.name_errors_new, list_budget)} — the thesis still recorded, not a cron error"
             )
         if self.withheld_no_live:
             bits.append(
@@ -457,7 +481,8 @@ class HealthEvent:
         if self.split_defects_new:
             bits.append(
                 f"{len(self.split_defects_new)} NEW split-basis defect(s) on price tapes: "
-                f"{', '.join(self.split_defects_new)} — flag only (the call is unchanged), not a cron error"
+                f"{listed(self.split_defects_new, list_budget)} — flag only (the call is unchanged), not a "
+                "cron error"
             )
         # F10 — a filing calls off a listed split (the steward settles it): told once
         if self.split_called_off_new:
@@ -466,8 +491,8 @@ class HealthEvent:
         if self.successor_cik_new:
             bits.append(
                 f"{len(self.successor_cik_new)} name(s) now file under a NEW CIK (a successor issuer — the "
-                f"filing legs miss the other CIK's filings): {', '.join(self.successor_cik_new)} — Adopt or link "
-                "on the Admin page, not a cron error"
+                f"filing legs miss the other CIK's filings): {listed(self.successor_cik_new, list_budget)} — Adopt "
+                "or link on the Admin page, not a cron error"
             )
         # R8-A / R8-B — a Form 4/A owed the operator's decision (an ambiguous one: pick the original it amends)
         if self.insider_amendments_new or self.insider_amendments_more:
@@ -753,7 +778,7 @@ class SlackNotifier:
         """
         self._log_sink.notify_health(event)  # (1) record — always, before any push
         try:
-            text = f"🚨 {one_line(event.label, limit=None)}"
+            text = f"🚨 {one_line(event.push_text(), limit=None)}"
         except Exception:  # noqa: BLE001 — a formatting fault never breaks the cron
             _log.warning("slack health page could not format (fail-open, logged only)")
             return
@@ -849,9 +874,21 @@ class SlackNotifier:
         if event.timing_note:
             head += f" {event.timing_note}"
         lines = [head]
-        for t in event.theses:
+        # Fit the message under the chokepoint's cap AS SENT: each thesis line lists as many names as the room
+        # left allows, then "+N more"; theses past the room are summed in one last line. Never a silent cut (#9).
+        room = DIGEST_BUDGET - sent_length(head)
+        for i, t in enumerate(event.theses):
             items = [_name_tail(n) for n in t.names] + [_name_tail(n, REARM) for n in t.rearms]
-            lines.append(f"{one_line(t.thesis_name)}: " + " · ".join(items))
+            prefix = f"{one_line(t.thesis_name)}: "
+            space = room - 1 - sent_length(prefix)
+            if space < _DIGEST_MIN_LINE:
+                rest = event.theses[i:]
+                names = sum(len(x.all_names) for x in rest)
+                lines.append(f"+{len(rest)} more theses ({names} names)")
+                break
+            line = prefix + listed(items, space, sep=" · ")
+            lines.append(line)
+            room -= 1 + sent_length(line)
         return "\n".join(lines)
 
     @staticmethod
