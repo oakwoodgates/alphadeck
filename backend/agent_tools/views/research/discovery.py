@@ -52,6 +52,7 @@ REPORT_KEYS = (
     "narration_needed",
     "narration_filled",
     "scope",
+    "organize_truncated",
 )
 COVERAGE_KEYS = ("pages_ok", "pages_attempted", "failed_terms")
 TERM_KEYS = ("term", "tier", "authored_by", "source")
@@ -83,6 +84,8 @@ def _report(run: dict[str, Any]) -> dict[str, Any] | None:
         "tail_sweep": report.get("tail_sweep"),
         "narration_needed": report.get("narration_needed"),
         "narration_filled": report.get("narration_filled"),
+        # the organize call was cut off: its layout is partial (every name kept, the missed ones under Discovered)
+        "organize_truncated": bool(report.get("organize_truncated")),
     }
 
 

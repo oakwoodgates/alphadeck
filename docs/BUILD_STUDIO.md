@@ -42,8 +42,8 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
 - **Measured SEC hit gate:** When the live EFTS probe succeeds, terms with `1` to `BLUEPRINT_SIGNAL_MAX_HITS`
   (`300`) filings keep `SIGNAL`; terms above `300` filings or hitting cap flags (`will_cap_signal`,
   `will_cap_broad`) auto-demote to `BROAD`.
-- **Nothing cut silently:** the parser keeps every link and up to six umbrella terms (the tool schema's
-  `maxItems` is six, as the prompt invites); a link whose label repeats an earlier one has its terms merged into
+- **Nothing cut silently:** the tool schema asks for at most six umbrella terms (`maxItems`, as the prompt
+  invites), and the parser keeps every link and every umbrella term it is given; a link whose label repeats an earlier one has its terms merged into
   the first. Only the first `MAX_PROBED_TERMS_PER_LINK` (`12`, twice the prompt's upper bound) of one link's terms
   are probed; the rest stay on the link unprobed. A link with no usable name and any unprobed term are named in
   `cut_notes`, which the wizard shows.
@@ -80,8 +80,8 @@ commodity grantor trusts matched by `is_etf_or_etp`) are pre-stratified into Tie
 excluded before LLM grounding so they do not consume grounding slots. A single batched filing-grounded LLM pass
 (`llm.blueprint.ground_candidates`, capped at `_MAX_GROUND_CANDIDATES` = `250`, prioritized by `SIGNAL`, corpus, and
 ETF provenance) writes a concise `fit_summary`, evaluates `off_thesis`, proposes the single best-fit value-chain link
-from the card's existing links when no link-scoped term matched, and records ephemeral `~est` purity strictly on
-`thesis_candidate` when explicit segment and total revenue figures appear in the supplied segment excerpt.
+from the card's existing links when no link-scoped term matched, and stores an unconfirmed `~est` purity (`est_purity_pct`, a column
+on the candidate row, never a fact) strictly on `thesis_candidate` when explicit segment and total revenue figures appear in the supplied segment excerpt.
 `sanitize_no_numbers` strips all financial figures and standalone numbers (Invariant #3) while preserving alphanumeric
 chemical, hardware, and form identifiers such as `5-MeO-DMT`, `5-HT2A`, `COMP360`, and `10-K`.
 
@@ -171,7 +171,7 @@ link on a card can be spun out into a sibling card and linked into a Playbook vi
 
 ## Known limits
 
-- Ephemeral `~est` purity requires a stored `security_business_profile` segment excerpt (populated by running
+- The unconfirmed `~est` purity requires a stored `security_business_profile` segment excerpt (populated by running
   `python -m pipeline.business_corpus --backfill --apply` or on-demand extraction per candidate).
 - Semantic vector search in `corpus.search` activates only when `VOYAGE_API_KEY` is configured; otherwise it falls
   back cleanly to Postgres full-text search.

@@ -430,7 +430,7 @@ def draft_blueprint(
         _log.warning(
             "blueprint structured draft was cut off at the token limit (keeping the partial)"
         )
-        raw = exc.partial if isinstance(exc.partial, dict) else None
+        raw = exc.partial if isinstance(exc.partial, dict) else {}
         truncated = True
     except Exception as exc:  # noqa: BLE001 — fail-open
         _log.warning("blueprint structured draft failed: %s", error_summary(exc))
@@ -506,8 +506,10 @@ def draft_blueprint(
         if clean:
             kill_criteria.append(clean)
 
-    if not links and not umbrella_terms:
-        return None
+    if not links and not umbrella_terms and not truncated:
+        return (
+            None  # a cut-off draft with nothing usable still returns, marked, so the user sees why
+        )
 
     return BlueprintProposal(
         links=links,

@@ -120,6 +120,25 @@ def test_a_cut_off_blueprint_keeps_the_partial_and_marks_it():
     assert bp.web_research_status == "truncated"  # the research pass was cut off too
 
 
+def test_a_cut_off_blueprint_with_nothing_usable_still_says_it_was_cut_off():
+    """Not "web research skipped (fallback mode)": the proposal comes back empty, marked truncated."""
+    for partial in (None, {}, {"links": []}):
+        llm = _BlueprintClient(raises=LLMTruncated("cut", partial=partial))
+        bp = draft_blueprint(llm, llm, "a narrative")
+        assert bp is not None and bp.truncated is True and bp.links == []
+        assert bp.web_research_status == "truncated"
+
+
+def test_a_cut_off_blueprint_reaches_the_wizard_payload_marked(monkeypatch):
+    from workbench import blueprint as wb_blueprint
+
+    monkeypatch.setattr(wb_blueprint, "_load_anchor_item1_texts", lambda *a, **kw: [])
+    llm = _BlueprintClient(raises=LLMTruncated("cut", partial=None))
+    out = wb_blueprint.build_thesis_blueprint(None, llm, llm, None, narrative="A narrative")
+    assert out.truncated is True and out.llm_available is True
+    assert out.web_research_status == "truncated"
+
+
 def test_a_whole_blueprint_is_not_marked():
     llm = _BlueprintClient(returns=_PARTIAL_BLUEPRINT)
     bp = draft_blueprint(None, llm, "a narrative", web_search=False)
