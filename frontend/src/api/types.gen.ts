@@ -130,20 +130,23 @@ export interface paths {
         };
         /**
          * Get Slack Webhook
-         * @description Whether I have a Slack webhook set, and when I last saved it. The URL is never returned (it is a
-         *     credential).
+         * @description Whether I have a Slack webhook set, when I last saved it, and the newest delivery attempt to it (when,
+         *     what, whether Slack accepted it, a status class) with when Slack last accepted one. The URL is never returned
+         *     (it is a credential).
          */
         get: operations["get_slack_webhook_account_notifications_slack_webhook_get"];
         /**
          * Set Slack Webhook
          * @description Save my Slack incoming-webhook URL: armed calls and the nightly digest for my cards are pushed there. It
-         *     must start with `https://hooks.slack.com/` (400 otherwise). Replaces any URL saved before.
+         *     must start with `https://hooks.slack.com/` (400 otherwise). Replaces any URL saved before; a different URL
+         *     starts with no delivery record.
          */
         put: operations["set_slack_webhook_account_notifications_slack_webhook_put"];
         post?: never;
         /**
          * Clear Slack Webhook
-         * @description Remove my Slack webhook: my cards' pushes are logged only. A no-op when none is set.
+         * @description Remove my Slack webhook (and its delivery record): my cards' pushes are logged only. A no-op when none is
+         *     set.
          */
         delete: operations["clear_slack_webhook_account_notifications_slack_webhook_delete"];
         options?: never;
@@ -275,7 +278,8 @@ export interface paths {
         /**
          * Test Slack Webhook
          * @description Send one plain test line to my saved Slack webhook and report whether Slack accepted it (`delivered`) with
-         *     a short `detail`. 404 when no webhook is saved. A delivery failure is an answer, never an error.
+         *     a short `detail`. 404 when no webhook is saved. A delivery failure is an answer, never an error. The attempt
+         *     becomes the webhook's newest delivery, labeled a test.
          */
         post: operations["test_slack_webhook_account_notifications_slack_webhook_test_post"];
         delete?: never;
@@ -24826,13 +24830,27 @@ export interface components {
         };
         /**
          * SlackWebhookOut
-         * @description Whether I have a Slack webhook set, and when it was last saved. The URL itself is never returned.
+         * @description Whether I have a Slack webhook set, and when it was last saved. The URL itself is never returned. With a
+         *     webhook set, the newest delivery attempt to it: when (`last_attempt_at`), what (`last_kind`: an armed call,
+         *     the nightly digest or a test message), whether Slack accepted it (`last_delivered`) and a machine-safe
+         *     `last_detail` (`http_<status>`, `timeout`, `connection_failed` or `error`), plus when Slack last accepted one
+         *     (`last_success_at`). All null when nothing has been sent to this webhook yet.
          */
         SlackWebhookOut: {
             /** Set */
             set: boolean;
             /** Updated At */
             updated_at?: string | null;
+            /** Last Attempt At */
+            last_attempt_at?: string | null;
+            /** Last Kind */
+            last_kind?: ("armed_call" | "digest" | "test") | null;
+            /** Last Delivered */
+            last_delivered?: boolean | null;
+            /** Last Detail */
+            last_detail?: string | null;
+            /** Last Success At */
+            last_success_at?: string | null;
         };
         /**
          * Slice

@@ -4198,10 +4198,19 @@ class ProfileUpdate(BaseModel):
 
 
 class SlackWebhookOut(BaseModel):
-    """Whether I have a Slack webhook set, and when it was last saved. The URL itself is never returned."""
+    """Whether I have a Slack webhook set, and when it was last saved. The URL itself is never returned. With a
+    webhook set, the newest delivery attempt to it: when (`last_attempt_at`), what (`last_kind`: an armed call,
+    the nightly digest or a test message), whether Slack accepted it (`last_delivered`) and a machine-safe
+    `last_detail` (`http_<status>`, `timeout`, `connection_failed` or `error`), plus when Slack last accepted one
+    (`last_success_at`). All null when nothing has been sent to this webhook yet."""
 
     set: bool
     updated_at: datetime | None = None
+    last_attempt_at: datetime | None = None
+    last_kind: Literal["armed_call", "digest", "test"] | None = None
+    last_delivered: bool | None = None
+    last_detail: str | None = None
+    last_success_at: datetime | None = None
 
 
 class SlackWebhookIn(BaseModel):

@@ -168,7 +168,7 @@
           "account"
         ],
         "summary": "Get Slack Webhook",
-        "description": "Whether I have a Slack webhook set, and when I last saved it. The URL is never returned (it is a\ncredential).",
+        "description": "Whether I have a Slack webhook set, when I last saved it, and the newest delivery attempt to it (when,\nwhat, whether Slack accepted it, a status class) with when Slack last accepted one. The URL is never returned\n(it is a credential).",
         "operationId": "get_slack_webhook_account_notifications_slack_webhook_get",
         "responses": {
           "200": {
@@ -188,7 +188,7 @@
           "account"
         ],
         "summary": "Set Slack Webhook",
-        "description": "Save my Slack incoming-webhook URL: armed calls and the nightly digest for my cards are pushed there. It\nmust start with `https://hooks.slack.com/` (400 otherwise). Replaces any URL saved before.",
+        "description": "Save my Slack incoming-webhook URL: armed calls and the nightly digest for my cards are pushed there. It\nmust start with `https://hooks.slack.com/` (400 otherwise). Replaces any URL saved before; a different URL\nstarts with no delivery record.",
         "operationId": "set_slack_webhook_account_notifications_slack_webhook_put",
         "requestBody": {
           "content": {
@@ -221,7 +221,7 @@
           "account"
         ],
         "summary": "Clear Slack Webhook",
-        "description": "Remove my Slack webhook: my cards' pushes are logged only. A no-op when none is set.",
+        "description": "Remove my Slack webhook (and its delivery record): my cards' pushes are logged only. A no-op when none is\nset.",
         "operationId": "clear_slack_webhook_account_notifications_slack_webhook_delete",
         "responses": {
           "204": {
@@ -416,7 +416,7 @@
           "account"
         ],
         "summary": "Test Slack Webhook",
-        "description": "Send one plain test line to my saved Slack webhook and report whether Slack accepted it (`delivered`) with\na short `detail`. 404 when no webhook is saved. A delivery failure is an answer, never an error.",
+        "description": "Send one plain test line to my saved Slack webhook and report whether Slack accepted it (`delivered`) with\na short `detail`. 404 when no webhook is saved. A delivery failure is an answer, never an error. The attempt\nbecomes the webhook's newest delivery, labeled a test.",
         "operationId": "test_slack_webhook_account_notifications_slack_webhook_test_post",
         "responses": {
           "200": {
@@ -57925,6 +57925,68 @@
               }
             ],
             "title": "Updated At"
+          },
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          },
+          "last_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "armed_call",
+                  "digest",
+                  "test"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Kind"
+          },
+          "last_delivered": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Delivered"
+          },
+          "last_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Detail"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
           }
         },
         "type": "object",
@@ -57932,7 +57994,7 @@
           "set"
         ],
         "title": "SlackWebhookOut",
-        "description": "Whether I have a Slack webhook set, and when it was last saved. The URL itself is never returned."
+        "description": "Whether I have a Slack webhook set, and when it was last saved. The URL itself is never returned. With a\nwebhook set, the newest delivery attempt to it: when (`last_attempt_at`), what (`last_kind`: an armed call,\nthe nightly digest or a test message), whether Slack accepted it (`last_delivered`) and a machine-safe\n`last_detail` (`http_<status>`, `timeout`, `connection_failed` or `error`), plus when Slack last accepted one\n(`last_success_at`). All null when nothing has been sent to this webhook yet."
       },
       "Slice": {
         "properties": {
