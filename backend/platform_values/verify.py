@@ -97,6 +97,10 @@ FLAG_TO_AUTO = (
 # A had no value (nothing, or no row for the type), B applies one, no steward answer proves it: check by hand. Rule
 # zero: a value applied where none was is as loud as a flag turned AUTO, never the quiet MOVED.
 NOTHING_TO_AUTO = "NOTHING-TO-AUTO"
+# A has NO COMPARABLE RESULT (missing from A, not cached, no CIK, or an error in A) and B applies a value, no steward
+# answer proves it: check by hand. NOTHING-TO-AUTO's sibling: a value applied where A could not say what was there
+# is as loud as one applied where A found none, never the quiet UNCOMPARABLE (kept for a B that applies nothing).
+UNBASED_AUTO = "UNBASED-AUTO"
 AUTO_TO_AUTO_NEW = "AUTO-TO-AUTO-NEW"  # both apply, with a different number, no answer
 AUTO_TO_FLAG = "AUTO-TO-FLAG"  # A applied, B flags (safe; listed)
 DIFFERS_FLAG = "DIFFERS-FLAG"  # B differs from the answer but only flags it (acceptable)
@@ -104,7 +108,7 @@ MATCH = "MATCH"  # B equals the steward's value for that filing exactly
 INPUTS_DIFFER = "INPUTS-DIFFER"  # a cache file both read changed between the snapshots
 MOVED = "MOVED"  # the reading changed (no answer, nothing above applies)
 UNCHANGED = "UNCHANGED"
-UNCOMPARABLE = "UNCOMPARABLE"  # not cached, no CIK, an error in A, or missing from one snapshot
+UNCOMPARABLE = "UNCOMPARABLE"  # not cached, no CIK, an error, or missing from one snapshot, and B applies nothing
 
 # The LOUD classes, in the order the LOUD table lists them (the orchestrator's answer 6: the silent errors first).
 LOUD_ORDER: tuple[str, ...] = (
@@ -115,6 +119,7 @@ LOUD_ORDER: tuple[str, ...] = (
     FLAG_REMOVED,
     FLAG_TO_AUTO,
     NOTHING_TO_AUTO,
+    UNBASED_AUTO,
     AUTO_TO_AUTO_NEW,
 )
 CLASSES: tuple[str, ...] = (
@@ -854,28 +859,39 @@ def classify(
         out["loud"] = cls in LOUD_ORDER
         return out
 
-    if a is None or b is None:
-        return done(UNCOMPARABLE, f"missing from {'A' if a is None else 'B'}")
-    a_st, b_st = a.get("status"), b.get("status")
-    for st, side, ent_ in ((a_st, "A", a), (b_st, "B", b)):
-        if st == NOT_CACHED:
-            return done(UNCOMPARABLE, f"{side}: {st} ({ent_.get('error')})")
-        if st == NO_CIK:
-            return done(UNCOMPARABLE, f"{side}: {st}")
-    a_row = (a.get("values") or {}).get(ft) if a_st == OK else None
+    if b is None:
+        return done(UNCOMPARABLE, "missing from B")
+    a_st, b_st = (a or {}).get("status"), b.get("status")
+    # why A has no comparable result (None: it has one)
+    a_gap: str | None = None
+    if a is None:
+        a_gap = "missing from A"
+    elif a_st == NO_CIK:
+        a_gap = f"A: {a_st}"
+    elif a_st != OK:
+        a_gap = f"A: {a_st} ({a.get('error')})"
+    if b_st in (NOT_CACHED, NO_CIK):
+        if a_gap is not None:
+            return done(UNCOMPARABLE, a_gap)
+        return done(
+            UNCOMPARABLE, f"B: {b_st}" + (f" ({b.get('error')})" if b_st == NOT_CACHED else "")
+        )
+    a_row = (a.get("values") or {}).get(ft) if a is not None and a_st == OK else None
     b_row = (b.get("values") or {}).get(ft) if b_st == OK else None
     a_fact, b_fact = (a_row or {}).get("fact"), (b_row or {}).get("fact")
     a_has = fact_values(ft, a_fact) is not None
     b_has = fact_values(ft, b_fact) is not None
-    drift = drifted_reads(a, b)
+    drift = drifted_reads(a, b) if a is not None else []
     if drift:
         out["tags"].append("inputs-differ")
     if b_row is not None:
         out["b_would_now"] = b_row.get("would_now")
     if b_fact is not None:
         out["filing"] = accession_of(b_fact.get("source_ref")) or b_fact.get("event_date")
-    if a_st != OK:
-        return done(UNCOMPARABLE, f"A: {a_st} ({a.get('error')})")
+    if a_gap is not None and not (
+        b_st == OK and (b_row or {}).get("machine_kind") == "auto" and b_has
+    ):
+        return done(UNCOMPARABLE, a_gap)  # B applies nothing either: nothing to check
     if b_st != OK:
         if a_has:
             return done(LOST, f"A read {out['a']['value']}; B raised {b_st} ({b.get('error')})")
@@ -947,6 +963,11 @@ def classify(
         return done(MATCH, f"B equals the steward's {hit[0].label} {hit[0].action} (by {hit[1]})")
     if a_kind == "flag" and b_kind == "auto":
         return done(FLAG_TO_AUTO, f"A flagged {out['a']['value']}; B applies {out['b']['value']}")
+    if b_auto and a_gap is not None:
+        return done(
+            UNBASED_AUTO,
+            f"A has no comparable result ({a_gap}); B applies {out['b']['value']}",
+        )
     if b_auto and not a_has:
         why = (a_row or {}).get("nothing_reason") or (
             "no reading" if a_row is None else "a reading with no value"
@@ -1159,6 +1180,11 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         lambda r: r["class"] == NOTHING_TO_AUTO,
         lambda r: f"{r['ticker']} {_short(r['fact_type'])}: A {r['a']['kind'] or 'no reading'} -> B "
         f"{r['b']['value']} [{r['b']['flags']}] (filing {r['filing']})",
+    )
+    listing(
+        "UNBASED AUTO: a value applied where A has no comparable result; check each against its filing by hand",
+        lambda r: r["class"] == UNBASED_AUTO,
+        lambda r: f"{r['ticker']} {_short(r['fact_type'])}: {r['why']} [{r['b']['flags']}] (filing {r['filing']})",
     )
     listing(
         "AUTO to FLAG",

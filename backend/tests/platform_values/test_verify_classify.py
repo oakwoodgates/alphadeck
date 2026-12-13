@@ -309,7 +309,40 @@ def test_UNCOMPARABLE_rows_say_why():
     r = cls(ent(shares("auto", 1)), ent(status="not-cached"))
     assert r["class"] == v.UNCOMPARABLE and "not-cached" in r["why"]
     assert cls(ent(status="no-cik"), ent(status="no-cik"))["class"] == v.UNCOMPARABLE
-    assert cls(ent(status="error:KeyError"), ent(shares("auto", 1)))["class"] == v.UNCOMPARABLE
+    # A has no comparable result and B applies NOTHING: still UNCOMPARABLE, A's reason first
+    for a in (None, ent(status="error:KeyError"), ent(status="not-cached"), ent(status="no-cik")):
+        for b in (ent(shares("flag", 1)), ent(nothing()), ent(), ent(status="error:ValueError")):
+            r = cls(a, b)
+            assert r["class"] == v.UNCOMPARABLE and not r["loud"], (a, b)
+            assert ("missing from A" if a is None else "A: ") in r["why"]
+
+
+def test_UNBASED_AUTO_a_value_applied_where_A_has_no_comparable_result_is_loud():
+    """B applies a value and A has no comparable result (missing from A, not cached, no CIK, an error): it used to be
+    the quiet UNCOMPARABLE and exit 0; it is LOUD, ranked after NOTHING-TO-AUTO, with A's reason in the why.
+    """
+    for a, why in (
+        (None, "missing from A"),
+        (ent(status="error:KeyError"), "A: error:KeyError"),
+        (ent(status="not-cached"), "A: not-cached (not cached)"),
+        (ent(status="no-cik"), "A: no-cik"),
+    ):
+        r = cls(a, ent(shares("auto", 1)))
+        assert r["class"] == v.UNBASED_AUTO and r["loud"], why
+        assert why in r["why"] and "B applies 1" in r["why"]
+    # a steward answer still settles it: equal is MATCH, another number is DIFFERS-AUTO, a dismissed filing louder
+    assert cls(None, ent(shares("auto", 100)), KeyEntry([answer(100)]))["class"] == v.MATCH
+    assert cls(None, ent(shares("auto", 90)), KeyEntry([answer(100)]))["class"] == v.DIFFERS_AUTO
+    assert v.LOUD_ORDER.index(v.UNBASED_AUTO) == v.LOUD_ORDER.index(v.NOTHING_TO_AUTO) + 1
+    assert v.UNBASED_AUTO in v.CLASSES
+    # in the compare: listed LOUD and on its own hand-check list
+    a = snap("main", [ent(status="error:KeyError", sid="s1", ticker="ERR")])
+    b = snap("branch", [ent(shares("auto", 5), sid="s1", ticker="ERR")], code="y")
+    rep = v.compare(a, b, {})
+    assert [(r["ticker"], r["class"]) for r in rep["loud"]] == [("ERR", v.UNBASED_AUTO)]
+    md = v.render_markdown(rep)
+    assert "## UNBASED AUTO: a value applied where A has no comparable result" in md
+    assert "- UNBASED-AUTO: 1" in md
 
 
 def test_cash_compares_cash_burn_and_a_recorded_currency_exactly():
