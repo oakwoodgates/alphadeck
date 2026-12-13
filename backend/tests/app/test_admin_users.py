@@ -18,6 +18,7 @@ from app import allowance, auth
 from app.deps import get_conn
 from app.main import app
 from app.oauth import store as oauth_store
+from app.routers import admin_users
 from domain import market_time
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
@@ -80,6 +81,14 @@ def world(db, monkeypatch):
 def _count(db, table: str) -> int:
     with db.cursor() as cur:
         cur.execute(f"SELECT count(*) AS n FROM {table}")  # a fixed name from TABLES
+        n = cur.fetchone()["n"]
+    db.commit()
+    return n
+
+
+def _members(db, workspace_id) -> int:
+    with db.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM app_user WHERE workspace_id = %s", (workspace_id,))
         n = cur.fetchone()["n"]
     db.commit()
     return n
@@ -283,8 +292,13 @@ def test_create_shows_the_password_once_and_stores_only_a_hash(world, db):
     assert password not in str(row) and "argon2" not in str(row)
 
 
-def test_create_into_an_existing_workspace_as_a_steward(world, db):
+def test_create_never_attaches_to_an_existing_workspace(world, db):
+    """The route has no ``workspace_id``: one sent anyway is ignored, as every unknown request field is, and the
+    new account gets a workspace of its own. Only the CLI attaches an account to an existing workspace.
+    """
+    assert "workspace_id" not in admin_users.AdminUserCreateIn.model_fields
     before = _counts(db)
+    members_before = _members(db, world["spaces"]["p"])
     r = world["s"].post(
         "/admin/users",
         json={
@@ -296,9 +310,13 @@ def test_create_into_an_existing_workspace_as_a_steward(world, db):
     )
     assert r.status_code == 201, r.text
     user = r.json()["user"]
-    assert (user["role"], user["workspace_id"]) == ("super_admin", str(world["spaces"]["p"]))
+    assert user["role"] == "super_admin"
+    spaces = {str(w) for w in world["spaces"].values()}
+    assert user["workspace_id"] not in spaces  # not the workspace asked for, nor any other user's
+    assert user["workspace_name"] == "Cy's workspace"
     after = _counts(db)
-    assert after["tenant"] == before["tenant"]  # no new workspace
+    assert after["tenant"] == before["tenant"] + 1  # a new workspace of their own
+    assert _members(db, world["spaces"]["p"]) == members_before
     assert after["account_audit"] == before["account_audit"] + 1
 
 
@@ -308,17 +326,6 @@ def test_a_duplicate_email_is_409_and_writes_nothing(world, db):
     assert r.status_code == 409, r.text
     assert "already exists" in r.json()["detail"]
     assert "password" not in r.json()
-    assert _dump(db) == before
-
-
-def test_a_bad_workspace_is_422_and_writes_nothing(world, db):
-    before = _dump(db)
-    r = world["s"].post(
-        "/admin/users",
-        json={"email": "bo@users-tab.test", "display_name": "Bo", "workspace_id": str(uuid4())},
-    )
-    assert r.status_code == 422, r.text
-    assert "is not a workspace" in r.json()["detail"]
     assert _dump(db) == before
 
 

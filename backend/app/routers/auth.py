@@ -6,6 +6,9 @@ other route here carries ``require_user`` on its own decorator, so the route-gat
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
@@ -34,6 +37,32 @@ def _busy() -> HTTPException:
     )
 
 
+@contextmanager
+def current_password_checked(
+    request: Request, conn: psycopg.Connection, user: CurrentUser, current: str
+) -> Iterator[None]:
+    """Check ``current`` against the caller's password, then run the block: the one check behind every account
+    change that needs the current password (``POST /auth/change-password``, an email change at
+    ``PUT /account/profile``). A wrong one is a password guess: it is counted per user and client address
+    (``auth.password_change_key``) and answers 400; 429 while that key is paused; 503 when every password-check
+    slot stays taken. The attempt is reserved before the slow check and given back when the block ends unless it
+    was counted, so a success, a 503 and an error never count."""
+    key = auth.password_change_key(user.id, client_address(request.scope))
+    attempt = auth.begin_password_change(key)  # reserved before the slow check, as a sign-in is
+    if attempt is None:
+        raise HTTPException(status_code=429, detail=_TOO_MANY_CURRENT)
+    # leaving the block gives the attempt back unless it was counted: only a wrong CURRENT password counts
+    with attempt:
+        row = auth.find_user_by_email(conn, user.email)
+        try:
+            if row is None or not auth.verify_password(row["password_hash"], current):
+                auth.record_password_change_failure(key, attempt)
+                raise HTTPException(status_code=400, detail=_WRONG_CURRENT)
+            yield
+        except auth.PasswordCheckBusy:
+            raise _busy() from None
+
+
 def _me(user: CurrentUser) -> MeOut:
     return MeOut(
         id=user.id,
@@ -45,16 +74,7 @@ def _me(user: CurrentUser) -> MeOut:
 
 
 def _set_cookie(response: Response, token: str) -> None:
-    s = get_settings()
-    response.set_cookie(
-        auth.SESSION_COOKIE,
-        token,
-        max_age=s.session_idle_days * 86400,
-        path="/",
-        httponly=True,
-        samesite="lax",
-        secure=s.cookie_secure,
-    )
+    response.headers.append("set-cookie", auth.session_cookie_header(token))
 
 
 def _clear_cookie(response: Response) -> None:
@@ -150,20 +170,9 @@ def change_password(
         raise HTTPException(status_code=403, detail="the system token has no password")
     if user.restricted:  # the gate refuses it first (auth.restricted_may); this is the second line
         raise HTTPException(status_code=403, detail=auth.account_refusal(user.principal))
-    key = auth.password_change_key(user.id, client_address(request.scope))
-    attempt = auth.begin_password_change(key)  # reserved before the slow check, as a sign-in is
-    if attempt is None:
-        raise HTTPException(status_code=429, detail=_TOO_MANY_CURRENT)
-    # leaving the block gives the attempt back unless it was counted: only a wrong CURRENT password counts
-    with attempt:
-        row = auth.find_user_by_email(conn, user.email)
+    with current_password_checked(request, conn, user, req.current):
         try:
-            if row is None or not auth.verify_password(row["password_hash"], req.current):
-                auth.record_password_change_failure(key, attempt)
-                raise HTTPException(status_code=400, detail=_WRONG_CURRENT)
             auth.set_password(conn, user.id, req.new)
-        except auth.PasswordCheckBusy:
-            raise _busy() from None
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         auth.revoke_other_sessions(conn, user.id, request.cookies.get(auth.SESSION_COOKIE))

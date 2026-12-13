@@ -159,13 +159,13 @@ class AdminUsersOut(BaseModel):
 
 
 class AdminUserCreateIn(BaseModel):
-    """A new account. ``workspace_id`` attaches it to an existing workspace; without one it gets a new workspace
-    named after the display name, with the default caps."""
+    """A new account. It always gets a new workspace of its own, named after the display name, with the default
+    caps: this route cannot attach an account to an existing workspace (a private workspace stays private to its
+    users; only the operator's CLI can attach one)."""
 
     email: EmailIn
     display_name: Line
     role: Role = "user"
-    workspace_id: UUID | None = None
 
 
 class AdminUserCreatedOut(BaseModel):
@@ -456,10 +456,10 @@ def create_user(
     actor: CurrentUser = Depends(require_steward_session),
     conn: psycopg.Connection = Depends(get_conn),
 ) -> AdminUserCreatedOut:
-    """Create an account with a generated password, shown in this reply only and stored only as a hash. Without
-    `workspace_id` the user gets a new workspace with the default caps. 409 when the email already has an account
-    (nothing is written); 422 when `workspace_id` is not a workspace. A steward's browser session only.
-    """
+    """Create an account with a generated password, shown in this reply only and stored only as a hash. The user
+    always gets a new workspace of their own with the default caps: this route never attaches an account to an
+    existing workspace. 409 when the email already has an account (nothing is written). A steward's browser
+    session only."""
     response.headers["Cache-Control"] = "no-store"
     try:
         with conn.transaction():
@@ -473,7 +473,6 @@ def create_user(
                     email=req.email,
                     display_name=req.display_name,
                     super_admin=req.role == "super_admin",
-                    workspace_id=req.workspace_id,
                 )
             except users_cli.UserError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc

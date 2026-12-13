@@ -15,6 +15,7 @@ real ``app_user`` / ``user_session`` / ``api_token`` rows written through the sa
 
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import date
 from uuid import UUID
@@ -27,6 +28,7 @@ from app import auth
 from app.auth import require_super_admin, require_user
 from app.deps import get_conn
 from app.main import app
+from app.session_cookie import SlidingSessionCookie
 from domain.scopes import FOUNDING_WORKSPACE_ID
 from domain.settings import get_settings
 from tests.auth_fixtures import sign_out
@@ -512,6 +514,217 @@ def test_the_session_idle_deadline_slides_forward_on_use(anon, db):
     with db.cursor() as cur:
         cur.execute("SELECT expires_at - now() AS left FROM user_session")
         assert cur.fetchone()["left"].days >= get_settings().session_idle_days - 1
+
+
+# --- the cookie slides with the row --------------------------------------------------------------------------
+# Time is moved on the row itself (``last_seen_at`` set back past ``auth._TOUCH_EVERY``), never by sleeping.
+
+
+def _idle(db, since: str = "1 hour") -> None:
+    """Every session was last seen ``since`` ago and its row has a day left: the next use slides it."""
+    with db.cursor() as cur:
+        cur.execute(
+            "UPDATE user_session SET last_seen_at = now() - %s::interval, "
+            "expires_at = now() + interval '1 day'",
+            (since,),
+        )
+    db.commit()
+
+
+def _session_cookies(r) -> list[str]:
+    return [v for v in r.headers.get_list("set-cookie") if v.startswith(f"{auth.SESSION_COOKIE}=")]
+
+
+def test_a_use_after_the_touch_interval_re_issues_the_sign_in_cookie(anon, db):
+    _user(db, "slide2@test.invalid")
+    at_sign_in = _session_cookies(_login(anon, "slide2@test.invalid"))
+    assert len(at_sign_in) == 1
+    _idle(db)
+    r = anon.get("/auth/me")
+    assert r.status_code == 200
+    # the same name, value and flags as at sign-in and a full max_age again: one function builds both
+    assert _session_cookies(r) == at_sign_in
+    low = at_sign_in[0].lower()
+    assert f"max-age={get_settings().session_idle_days * 86400}" in low
+    assert "httponly" in low and "samesite=lax" in low and "path=/" in low and "secure" in low
+    assert "domain" not in low
+    with db.cursor() as cur:
+        cur.execute("SELECT expires_at - now() AS left FROM user_session")
+        assert cur.fetchone()["left"].days >= get_settings().session_idle_days - 1
+    db.commit()
+    # the row was just touched: the next use is inside the interval and sets nothing
+    assert _session_cookies(anon.get("/auth/me")) == []
+
+
+def test_a_use_inside_the_touch_interval_sets_no_cookie(anon, db):
+    _user(db, "fresh@test.invalid")
+    _login(anon, "fresh@test.invalid")
+    for _ in range(3):
+        r = anon.get("/auth/me")
+        assert r.status_code == 200 and "set-cookie" not in r.headers
+    _idle(db, "4 minutes")  # still inside the five minutes
+    r = anon.get("/auth/me")
+    assert r.status_code == 200 and "set-cookie" not in r.headers
+
+
+def test_the_re_issued_cookie_follows_the_secure_setting(anon, db, monkeypatch):
+    monkeypatch.setenv("ALPHADECK_COOKIE_SECURE", "false")
+    get_settings.cache_clear()
+    _user(db, "plainslide@test.invalid")
+    c = TestClient(app, raise_server_exceptions=False)  # plain http, as on dev
+    at_sign_in = _session_cookies(_login(c, "plainslide@test.invalid"))
+    _idle(db)
+    again = _session_cookies(c.get("/auth/me"))
+    assert again == at_sign_in and "secure" not in again[0].lower()
+
+
+def test_the_cookie_rides_a_response_the_route_built_itself_and_a_refusal(anon, db):
+    """A 204 the route returns directly and an error the route raises both carry it: the row slid either way."""
+    _user(db, "direct204@test.invalid")
+    at_sign_in = _session_cookies(_login(anon, "direct204@test.invalid"))
+    _idle(db)
+    r = anon.delete("/account/notifications/slack-webhook")
+    assert r.status_code == 204 and _session_cookies(r) == at_sign_in
+    _idle(db)
+    r = anon.put("/account/notifications/slack-webhook", json={"url": "https://example.test/x"})
+    assert r.status_code == 400 and _session_cookies(r) == at_sign_in
+    _idle(db)
+    r = anon.put(
+        "/account/notifications/slack-webhook", json={}
+    )  # refused by validation, after the gate
+    assert r.status_code == 422 and _session_cookies(r) == at_sign_in
+
+
+def test_a_bearer_never_gets_the_session_cookie(anon, db, monkeypatch):
+    uid = _user(db, "bearer@test.invalid")
+    _full_id, full = auth.create_api_token(db, uid, "full")
+    _ro_id, read_only = auth.create_api_token(db, uid, "read only", scopes={"read"})
+    db.commit()
+    with db.cursor() as cur:  # both tokens last used long ago: the gate touches them on this use
+        cur.execute("UPDATE api_token SET last_used_at = now() - interval '1 hour'")
+    db.commit()
+    monkeypatch.setenv("ALPHADECK_SYSTEM_TOKEN", "sys-token-for-tests")
+    get_settings.cache_clear()
+    for bearer, path in (
+        (full, "/auth/me"),
+        (read_only, "/auth/me"),
+        ("sys-token-for-tests", "/clock"),
+    ):
+        r = anon.get(path, headers={"Authorization": f"Bearer {bearer}"})
+        assert r.status_code == 200 and "set-cookie" not in r.headers
+    assert (
+        anon.get("/health").status_code == 200 and "set-cookie" not in anon.get("/health").headers
+    )
+
+
+def test_sign_out_clears_the_cookie_even_when_the_row_just_slid(anon, db):
+    _user(db, "outslide@test.invalid")
+    _login(anon, "outslide@test.invalid")
+    token = anon.cookies.get(auth.SESSION_COOKIE)
+    _idle(db)
+    r = anon.post("/auth/logout")
+    assert r.status_code == 204
+    (only,) = _session_cookies(
+        r
+    )  # one cookie header: the one that clears it, never a re-issue beside it
+    assert only.startswith(f'{auth.SESSION_COOKIE}="";') and "max-age=0" in only.lower()
+    assert token not in only
+    assert anon.cookies.get(auth.SESSION_COOKIE) is None
+    replay = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
+    replay.cookies.set(auth.SESSION_COOKIE, token)
+    _idle(db)
+    dead = replay.get("/auth/me")
+    assert (
+        dead.status_code == 401 and "set-cookie" not in dead.headers
+    )  # a revoked session is never re-issued
+
+
+def test_a_401_never_carries_the_cookie(anon, db):
+    uid = _user(db, "gone@test.invalid")
+    _login(anon, "gone@test.invalid")
+    with db.cursor() as cur:
+        cur.execute(
+            "UPDATE user_session SET last_seen_at = now() - interval '1 hour', "
+            "expires_at = now() - interval '1 second'"
+        )
+    db.commit()
+    expired = anon.get("/auth/me")
+    assert expired.status_code == 401 and "set-cookie" not in expired.headers
+    _idle(db)
+    auth.set_disabled(db, uid, True)
+    db.commit()
+    disabled = anon.get("/auth/me")
+    assert disabled.status_code == 401 and "set-cookie" not in disabled.headers
+    nobody = TestClient(app, base_url="https://testserver", raise_server_exceptions=False)
+    nobody.cookies.set(auth.SESSION_COOKIE, "not-a-session")
+    assert "set-cookie" not in nobody.get("/auth/me").headers
+
+
+def _run_middleware(scope: dict, inner) -> list[dict]:
+    sent: list[dict] = []
+
+    async def receive() -> dict:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict) -> None:
+        sent.append(message)
+
+    asyncio.run(SlidingSessionCookie(inner)(scope, receive, send))
+    return sent
+
+
+def test_the_cookie_middleware_passes_every_other_response_through_untouched():
+    """A mounted app that never runs the gate (the hosted agent endpoint, the OAuth server) and a streamed body:
+    each message goes through as the same object, chunk by chunk. With the gate's note set, only the start
+    message gains the header, and a 401 or a response that already sets the cookie gains nothing."""
+    get_settings.cache_clear()
+    start = {
+        "type": "http.response.start",
+        "status": 200,
+        "headers": [(b"content-type", b"text/plain")],
+    }
+    chunks = [
+        {"type": "http.response.body", "body": b"a", "more_body": True},
+        {"type": "http.response.body", "body": b"b", "more_body": False},
+    ]
+
+    def inner(note: str | None, first: dict = start):
+        async def app_(scope, receive, send):
+            if note is not None:
+                scope["state"][auth.SESSION_SLID_STATE] = note
+            for message in (first, *chunks):
+                await send(message)
+
+        return app_
+
+    sent = _run_middleware({"type": "http"}, inner(None))
+    assert len(sent) == 3 and all(a is b for a, b in zip(sent, (start, *chunks)))
+
+    sent = _run_middleware({"type": "http"}, inner("the-cookie-value"))
+    assert sent[0]["headers"] == [
+        (b"content-type", b"text/plain"),
+        (b"set-cookie", auth.session_cookie_header("the-cookie-value").encode("latin-1")),
+    ]
+    assert start["headers"] == [
+        (b"content-type", b"text/plain")
+    ]  # the app's own message is not mutated
+    assert sent[1] is chunks[0] and sent[2] is chunks[1]
+
+    refused = {**start, "status": 401}
+    assert _run_middleware({"type": "http"}, inner("the-cookie-value", refused))[0] is refused
+    cleared = {
+        **start,
+        "headers": [(b"Set-Cookie", f'{auth.SESSION_COOKIE}=""; Max-Age=0'.encode())],
+    }
+    assert _run_middleware({"type": "http"}, inner("the-cookie-value", cleared))[0] is cleared
+
+    seen: list[str] = []
+
+    async def other(scope, receive, send):
+        seen.append(scope["type"])
+
+    asyncio.run(SlidingSessionCookie(other)({"type": "lifespan"}, None, None))  # type: ignore[arg-type]
+    assert seen == ["lifespan"]
 
 
 def test_a_revoked_token_is_401(anon, db):

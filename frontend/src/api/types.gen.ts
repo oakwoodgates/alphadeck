@@ -105,8 +105,11 @@ export interface paths {
         /**
          * Update Profile
          * @description Change my display name and email. The name must not be empty and the email needs an `@` (400 otherwise);
-         *     an email another user already has, in any case, answers 409. Changing only the case of my own email is
-         *     allowed. My sessions and tokens stay signed in.
+         *     an email another user already has, in any case, answers 409. Changing the email, even only its letter case,
+         *     needs `current_password`: 400 when it is missing or wrong (nothing is changed); 429 after too many wrong
+         *     current passwords for my account from this network address, until the short pause ends; 503 "Sign-in is
+         *     busy" when every password-check slot stays taken. Changing only the display name needs no password. My
+         *     sessions and tokens stay signed in.
          */
         put: operations["update_profile_account_profile_put"];
         post?: never;
@@ -3878,9 +3881,10 @@ export interface paths {
         put?: never;
         /**
          * Create User
-         * @description Create an account with a generated password, shown in this reply only and stored only as a hash. Without
-         *     `workspace_id` the user gets a new workspace with the default caps. 409 when the email already has an account
-         *     (nothing is written); 422 when `workspace_id` is not a workspace. A steward's browser session only.
+         * @description Create an account with a generated password, shown in this reply only and stored only as a hash. The user
+         *     always gets a new workspace of their own with the default caps: this route never attaches an account to an
+         *     existing workspace. 409 when the email already has an account (nothing is written). A steward's browser
+         *     session only.
          */
         post: operations["create_user_admin_users_post"];
         delete?: never;
@@ -9593,8 +9597,9 @@ export interface components {
         };
         /**
          * AdminUserCreateIn
-         * @description A new account. ``workspace_id`` attaches it to an existing workspace; without one it gets a new workspace
-         *     named after the display name, with the default caps.
+         * @description A new account. It always gets a new workspace of its own, named after the display name, with the default
+         *     caps: this route cannot attach an account to an existing workspace (a private workspace stays private to its
+         *     users; only the operator's CLI can attach one).
          */
         AdminUserCreateIn: {
             /** Email */
@@ -9607,8 +9612,6 @@ export interface components {
              * @enum {string}
              */
             role: "user" | "super_admin";
-            /** Workspace Id */
-            workspace_id?: string | null;
         };
         /**
          * AdminUserCreatedOut
@@ -22546,13 +22549,16 @@ export interface components {
         /**
          * ProfileUpdate
          * @description My display name and email. The name is trimmed and must not be empty; the email needs an `@` and must not
-         *     be another user's (case-insensitively).
+         *     be another user's (case-insensitively). `current_password` is required when the email differs from my saved
+         *     one, and ignored otherwise.
          */
         ProfileUpdate: {
             /** Display Name */
             display_name: string;
             /** Email */
             email: string;
+            /** Current Password */
+            current_password?: string | null;
         };
         /**
          * PromoteIngestRef

@@ -43,6 +43,7 @@ from app.routers import (
     value_flags,
     workbench,
 )
+from app.session_cookie import SlidingSessionCookie
 from domain.settings import get_settings
 from notify.logsafe import install_redaction, quiet_http_loggers
 from workbench.draft_jobs import assert_single_worker
@@ -107,6 +108,8 @@ _USER = [Depends(require_user), Depends(errors.note_caller)]
 _STEWARD = [Depends(require_super_admin), Depends(errors.note_caller)]
 # The error contract (docs/SECURITY.md §Errors): a fixed sentence + a reference id per class of failure.
 errors.install(app)
+# A session's idle expiry slides on use, the browser's cookie with the server-side row (docs/AUTH.md).
+app.add_middleware(SlidingSessionCookie)
 # /auth decides per route: POST /auth/login is open, the rest carry require_user on their own decorators.
 app.include_router(auth.router)
 # the signed-in user's own settings (the Settings page, docs/AUTH.md)
