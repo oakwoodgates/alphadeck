@@ -77,6 +77,12 @@ Use when asked to merge or land a PR or a set of PRs into main and prove main ha
 
 `.claude/skills/land-pr/SKILL.md`
 
+## predecessor-research
+
+Use when researching the owed predecessor-link rows on Admin, Price feed repairs: brief a research agent and a separate fact-check agent to classify each by succession scenario and return a click list. Read-only; every click is the steward's.
+
+`.claude/skills/predecessor-research/SKILL.md`
+
 ## prune-stale
 
 Use when asked to prune stale worktrees, branches or test databases, or to tidy the repo. Surveys read-only first, then removes merged and superseded ones; the real databases are never dropped.
