@@ -84,7 +84,7 @@ class LLMClient:
             raise LLMUnavailable("live LLM calls disabled (allow_live=False)")
 
     def draft_structured(self, *, system: str, user: str, tool: ToolSpec) -> dict[str, Any] | None:
-        """Force the model to call ``tool`` once and return its (schema-validated) input dict.
+        """Force the model to call ``tool`` once and return its input dict (the provider is asked for the tool's schema; callers parse defensively).
 
         Raises ``LLMUnavailable`` when no live call is possible (offline gate / no key). Returns ``None`` if
         the model returned no tool call."""

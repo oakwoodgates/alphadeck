@@ -1,4 +1,4 @@
-"""The FLAG-explanation drafter — the first (and only, this slice) LLM seam.
+"""The FLAG-explanation drafter — one of the six LLM seams (`llm/seams.py`).
 
 For an extracted **FLAG** candidate, draft a ≤2-sentence plain-English explanation of what the flagged figure
 is composed of, **grounded only in the located passage** the operator can see. It is a reading aid that sits

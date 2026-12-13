@@ -191,7 +191,7 @@ Step 3's destination is per user of the thesis's workspace (`notify.notifier_for
 by `user_meta_repo.webhooks_by_workspace`): every enabled user's own webhook from the Settings page,
 deduplicated; else the env `SLACK_WEBHOOK_URL` only when the workspace holds an enabled super admin; else the
 log. A plain user's workspace never reaches the env channel. Health and crash pages always use the env notifier
-and carry counts and labels, never a card name.
+and carry counts and labels, never a card name; the labels are tickers from every workspace's cards (failed names, stale tapes, split defects, successor CIKs), kept by the operator's ruling and revisited when more users join.
 
 The push policy (`notify/policy.py`, pure; inverse loudness, invariant 7):
 

@@ -46,7 +46,7 @@ from llm.providers.base import ToolSpec
 # `docker compose logs` (the #9 discipline — fail open, but never silently).
 _log = logging.getLogger("alphadeck.llm")
 
-# The structured-output contract — the model MUST call this tool; we read back its validated input. STRUCTURE
+# The structured-output contract — the model MUST call this tool; we read back its input (asked for this schema; parsed defensively, not validated). STRUCTURE
 # + ASSIGNMENT ONLY: no per-name prose field (the prose reroute — per-name sentences made the organize output
 # scale with the universe and truncate; ``narrate_placements`` authors ALL prose, batched) and no
 # value/score/number field anywhere in the schema (INVARIANT #3).
@@ -108,7 +108,7 @@ DECOMPOSE_TOOL = ToolSpec(
 def decompose_narrative(
     client: Any, narrative: str, *, research_context: str | None = None
 ) -> dict[str, Any] | None:
-    """Draft a value-chain decomposition from a narrative. Returns the validated tool input
+    """Draft a value-chain decomposition from a narrative. Returns the model's tool input
     (``{"segments": [...]}``) or ``None`` on ANY failure — fail-open: no key / live disabled / timeout / SDK
     error / no tool call / blank narrative → ``None`` (the draft endpoint then returns an empty draft, and
     hand-authoring is untouched).
