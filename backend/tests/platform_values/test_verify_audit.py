@@ -209,6 +209,21 @@ def test_class_sum_unweighted_is_a_check_on_rows_stored_before_class_weighting()
     assert "class-sum-unweighted" not in _checks(_row(110), note=note)
 
 
+def test_stale_18m_is_the_extractors_one_age_limit():
+    """The audit has no age limit of its own: ``stale-18m`` is ``share_age.past_age_limit`` at
+    ``ExtractorConfig.shares_max_age_days`` (548, strictly greater), and follows the config it is given.
+    """
+    today = date(2026, 7, 23)
+    assert not hasattr(au, "STALE_DAYS")
+    limit = CFG.shares_max_age_days
+    at_limit = date.fromordinal(today.toordinal() - limit)
+    assert "stale-18m" not in _checks(_row(5, valid_from=at_limit), today=today)
+    past = date.fromordinal(at_limit.toordinal() - 1)
+    assert "stale-18m" in _checks(_row(5, valid_from=past), today=today)
+    tighter = CFG.model_copy(update={"shares_max_age_days": limit - 1})
+    assert "stale-18m" in _checks(_row(5, valid_from=at_limit), today=today, cfg=tighter)
+
+
 def test_class_sum_stale_carried_otc_shape_and_single_source():
     assert "class-sum-unweighted" in _checks(_row(5), note="Multiple share classes observed — ...")
     today = date(2026, 7, 23)

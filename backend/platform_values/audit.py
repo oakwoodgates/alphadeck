@@ -28,7 +28,8 @@ Each check is a ``Finding`` with a severity (``high``, ``normal``, ``info``). Th
   itself prints the count (or the classes that sum to it) at the stored date (``cover_prints``: BLRX, PLSM, HLN,
   RVSN), or one the cover does not print; never on a value a standing steward correction wrote (a correction differs
   from the cover by design).
-- ``stale-18m``: dated more than ``STALE_DAYS`` before today.
+- ``stale-18m``: past the extractor's age limit on today (``share_age.past_age_limit``: more than
+  ``ExtractorConfig.shares_max_age_days`` days old, the one limit the extractor's offering and the steward's queue use).
 - ``carried-v1``: a V1 value (``operator``) with no steward decision and no candidate of its filing behind it.
 - ``single-source-auto`` (``info``): a periodic AUTO value read from the companyfacts cover tag alone. Counted in
   the header and listed in the CSV, never in the LOUD table.
@@ -106,6 +107,7 @@ from ingest.edgar import annual_shares as ann
 from ingest.edgar import cover_statements as cs
 from ingest.edgar.client import CachedNotFound, InvalidBody
 from ingest.edgar.converts import clean_filing_text
+from ingest.edgar.share_age import past_age_limit
 from platform_values import machine
 from platform_values.basis import live_splits_for
 from platform_values.extraction import error_reason, extractable
@@ -127,7 +129,6 @@ from platform_values.verify import (
 )
 from repositories import platform_value_repo as repo
 
-STALE_DAYS = 548  # 18 months
 NOTE_MAX = 2000  # the flag note's limit (``app.routers.value_flags``: Prose up to 2,000)
 NOTE_PREFIX = "Audit:"
 
@@ -635,7 +636,7 @@ def audit_value(
             )
         )
     age = (today - row.valid_from).days
-    if age > STALE_DAYS:
+    if past_age_limit(row.valid_from, today, cfg.shares_max_age_days):
         out.append(
             Finding(
                 "stale-18m",
@@ -1355,7 +1356,6 @@ __all__ = [
     "NOTE_PREFIX",
     "SKIP_FINDING",
     "SKIP_USER_FLAG",
-    "STALE_DAYS",
     "STEWARD_CHECK",
     "STEWARD_CLASSES",
     "UNCHECKED",

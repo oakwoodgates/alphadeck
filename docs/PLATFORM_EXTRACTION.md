@@ -252,19 +252,17 @@ audit's `--apply`. Flags and exit codes: `--help`.
   `source_ref`, else by its date, and must equal it exactly: the share count with its ADS divisor, or the cash and
   burn (and the currency when the answer records one). Every company and value type gets one class
   (`verify.CLASSES`). The LOUD ones are `AUTO-ON-DISMISSED`, `DIFFERS-AUTO` (a silent error), `NEWER-FILING-AUTO`,
-  `LOST`, `FLAG-REMOVED`, `FLAG-TO-AUTO` and `NOTHING-TO-AUTO` (a value applied where the baseline had none; each
-  checked by hand against its filing) and `AUTO-TO-AUTO-NEW`. Any LOUD row exits 3. The rest
-  are `AUTO-TO-FLAG`, `DIFFERS-FLAG`, `MATCH` (a count only), `INPUTS-DIFFER` (a cache file both read changed),
+  `LOST`, `FLAG-REMOVED`, `FLAG-TO-AUTO` and `NOTHING-TO-AUTO` (each checked by hand against its filing)
+  and `AUTO-TO-AUTO-NEW`; any exits 3. The rest are `AUTO-TO-FLAG`, `DIFFERS-FLAG`, `MATCH` (a count only),
+  `INPUTS-DIFFER` (a cache file both read changed),
   `MOVED`, `UNCHANGED` and `UNCOMPARABLE` (not cached, no CIK, an error, or missing from one snapshot). Equal code
   hashes print a warning. It writes `.md`, `.csv` (every row) and `.json`.
 - **`audit`** re-reads every share count shown today against its own filing and companyfacts in the cache and
   lists what rule zero names: an unproven ADS ratio of 1, an OTC ADR's shape, one class of several or an unweighted
-  class sum (`class-sum-unweighted`, a check on rows stored before class weighting: it reads the old writers' notes,
-  and a sum weighted by the filing's own words never raises it), an annual count no statement confirms, a count the cover does not print, an 18-month-old value and an
-  unbacked V1 value (each check: `platform_values/audit.py`). A cover-tag-only AUTO is counted, not loud; a value
-  whose documents are not cached is listed unaudited. A statement figure with no `decimals` is read by the
-  extractor's own rounding rule (`cover_statements.companyfacts_precision`, at most `CF_ROUNDED_MAX_GAP`, 0.1%,
-  apart), so the audit never agrees more loosely than the extractor applies: 10,000,000 does not confirm 14,900,000.
+  class sum (rows stored before class weighting), an annual count no statement confirms (at the extractor's
+  rounding rule), a count the cover does not print, a value past the extractor's age limit and an unbacked
+  V1 value (each check: `platform_values/audit.py`). A cover-tag-only AUTO is counted, not loud; a value whose
+  documents are not cached is listed unaudited.
 - **The steward check** re-reads every steward-set count with this checkout's extractor, as `snapshot` does, and
   matches it as `compare` does (exact count and ADS divisor). LOUD: `DIFFERS` (HIGH), `UNCONFIRMED` (no value, or
   the steward's document is newer) and `NEWER` (no candidate waits). Listed: `CONFIRMED-FLAGGED`,
