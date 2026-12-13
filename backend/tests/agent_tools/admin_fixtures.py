@@ -1022,6 +1022,7 @@ def _user_flag(n: int, i: int, fact: str, cand: dict[str, Any]) -> dict[str, Any
         "user_email": USER_EMAIL,
         "note": "Synthetic user note: " + text(500, i),
         "opened_at": f"2026-11-0{i % 9 + 1}T12:00:00Z",
+        "first_opened_at": f"2026-11-0{i % 9 + 1}T12:00:00Z",
         "current_when_flagged": "awaiting",
         "seen_value": None,
         "seen_candidate": cand,
