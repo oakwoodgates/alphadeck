@@ -194,7 +194,7 @@ def redoc_docs(request: Request) -> HTMLResponse:
 
 def _mount_hosted() -> None:
     """ALPHADECK_PUBLIC_ORIGIN set = the agent tools server answers at /mcp (plus its RFC 9728 document) and our own
-    OAuth authorization server answers at /authorize, /token, /register, /revoke and its RFC 8414 document, all
+    OAuth authorization server answers at /authorize, /token, /revoke (and /register, only when dynamic registration is on) and its RFC 8414 document, all
     appended AFTER every route above (docs/AGENT_TOOLS.md §Hosted endpoint, docs/CONNECTORS.md). Unset = nothing
     is imported or mounted. The imports are lazy: with the origin set and the `mcp` package missing, boot FAILS
     with one clear line.

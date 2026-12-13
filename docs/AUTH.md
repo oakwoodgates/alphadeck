@@ -42,10 +42,10 @@ answers 401 before any parameter is validated. It tries, in order:
 
 | Principal | Credential | What it may do |
 |---|---|---|
-| `session` | the `alphadeck_session` cookie of a live session | everything the user's role allows; the idle expiry slides forward on use |
+| `session` | the `alphadeck_session` cookie of a live session | everything the user's role allows; the server-side row's idle expiry slides forward on use, but the cookie's `max_age` is set once at sign-in and never re-issued, so the browser drops it 30 days after sign-in even for an active user |
 | `token` | `Authorization: Bearer <token>` matching an unrevoked `api_token` | a full token (stored `scopes` NULL; only the CLI's `--write` mints one): the same. A read-only token (stored `scopes`: every Settings token, the CLI's default, every token older than migration 0214) follows the `oauth` rules with its own scopes, 403 "this token can only read". Used by the MCP agent tools, the deploy script's probes and curl |
 | `oauth` | a bearer matching a live OAuth access token | read only: any method but `GET`, `HEAD` or `OPTIONS` is 403 (no token carries `write`); the role is `super_admin` only when the user is one and the token carries `steward`; never `/account/*` or `/auth/change-password` (`auth.restricted_may`, shared with a read-only token) |
-| `system` | the `ALPHADECK_SYSTEM_TOKEN` secret (constant-time compare) | `GET` under `/dashboards/`, `/clock` and `/health` only, else 403 (`auth.system_may`); the cron's dashboard warm-up uses it, and with it unset the warm-up prints one line and exits 1 |
+| `system` | the `ALPHADECK_SYSTEM_TOKEN` secret (constant-time compare) | `GET` under `/dashboards/`, `/clock` and `/health` only, else 403 (`auth.system_may`); with the `X-Alphadeck-Workspace` header it reads ANY workspace's dashboards (`deps.get_workspace`), and the token has no expiry and rotates only by changing the env value; the cron's dashboard warm-up uses it, and with it unset the warm-up prints one line and exits 1 |
 
 Else 401. The gate reads `disabled_at` and the role on every request, so disabling a user, revoking a token and a
 role change all take effect on the next request. `last_seen_at` and `last_used_at` are written at most every five
@@ -157,7 +157,7 @@ the Workbench is unusable without it. Each fetch is bounded:
   `user_action_count` for the current market day (`domain.market_time.market_today`). Past the day's allowance the
   route answers 429 naming the reset. The count is one upsert, so racing requests never pass the limit; a request
   is counted when admitted, so a fetch that then fails still spent its unit. `0` means no limit. The steward and
-  the system principal are never counted. The actions are extract, holdings, chain draft, term runs (terms and
+  the system principal are never counted. The actions are extract, holdings, chain draft, term runs (the Build Studio blueprint, terms and
   tier recommendations share one count), flags (they bound the steward's Slack messages; a refused flag spends
   nothing, a withdrawal never refunds) and new names loaded at once. That last one keeps the key
   `ALPHADECK_ALLOWANCE_PRICE_PULL_PER_DAY` so the variable name does not change, though no user route pulls prices.
@@ -182,8 +182,9 @@ the count before the request. Why: a workspace already over a cap must still rea
 re-promote; only a request that adds past a cap is refused. The refusal is a 409 naming the count and the limit,
 raised before any write, so nothing is written and no name is dropped. `workspace_caps.check` takes a
 per-workspace advisory transaction lock and the route commits in that transaction, so two racing adds cannot both
-take the last slot. Every route that adds calls it: the promote, unarchive, the fund and SPAC attaches, and the two
-term routes. Caps belong to the workspace, so the steward is not exempt.
+take the last slot. Every route that adds calls it: both promotes (`POST /workbench/theses`, `POST /build/commit-blueprint`), unarchive,
+the fund and SPAC attaches, and the three term routes (`PUT /workbench/theses/{id}/terms/edit`,
+`PUT /build/theses/{id}/terms`, and `POST /workbench/theses/{id}/terms`, checked before and after the model runs). Caps belong to the workspace, so the steward is not exempt.
 
 `backend/tests/app/test_workspace_caps.py` pins it, including two racing promotes for the last slot.
 
