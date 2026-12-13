@@ -1512,12 +1512,15 @@ def test_a_decided_reading_is_not_queued_again_until_its_decision_is_undone(db, 
     before = _counts(db, sid)
     again = _record(db, sid, reading, **only_shares)["shares_outstanding"]
     assert (again.written, again.candidate_id) == (False, first.candidate_id)
+    assert (
+        again.decided_action == decide
+    )  # nothing awaits: the outcome names the decision, never "awaits you"
     assert _counts(db, sid) == before
     db.rollback()
     steward.undo(db, did.decision_id, by=STEWARD, wait_s=0)
     before = _counts(db, sid)
     requeued = _record(db, sid, reading, **only_shares)["shares_outstanding"]
-    assert (requeued.reason, requeued.written) == ("flagged", True)
+    assert (requeued.reason, requeued.written, requeued.decided_action) == ("flagged", True, None)
     assert requeued.candidate_id != first.candidate_id
     assert _counts(db, sid)["extraction_candidate"] == before["extraction_candidate"] + 1
 
@@ -1543,3 +1546,27 @@ def test_a_dismissed_nothing_does_not_suppress_a_later_identical_nothing(db):
     assert (again.reason, again.written) == ("nothing_found", True)
     assert again.candidate_id != first.candidate_id
     assert _counts(db, sid)["extraction_candidate"] == before["extraction_candidate"] + 1
+
+
+def test_the_newest_candidate_decided_is_named_when_the_same_reading_comes_again(db):
+    """The same flagged reading right after the steward dismissed it (it is still the NEWEST candidate): nothing is
+    written, and the outcome names the dismissal rather than saying the reading awaits. Undecided, it names none.
+    """
+    from platform_values import steward
+
+    sid = _company(db, "DSNW")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    reading = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"])])
+    first = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    waiting = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (waiting.written, waiting.decided_action) == (False, None)
+    db.rollback()
+    steward.dismiss(db, first.candidate_id, by=STEWARD, reason="dual class", wait_s=0)
+    before = _counts(db, sid)
+    again = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (again.written, again.candidate_id, again.decided_action) == (
+        False,
+        first.candidate_id,
+        "dismiss",
+    )
+    assert _counts(db, sid) == before

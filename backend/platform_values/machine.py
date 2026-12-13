@@ -101,13 +101,20 @@ MachineReason = Literal[
 ]
 
 
+# The standing decision that closes a candidate (``domain.platform_values.CLOSING_ACTIONS``).
+DecidedAction = Literal["approve", "correct", "dismiss"]
+
+
 @dataclass(frozen=True)
 class MachineOutcome:
     """What the machine did with one value type of one extraction.
 
     ``applied`` = a fact was written (``fact_id``). ``candidate_id`` = the candidate that stands for this result
-    (the one written now, or the identical newest one already stored when ``written`` is False). ``written`` = any
-    row was appended for this type now."""
+    (the one written now, or the identical one already stored when ``written`` is False). ``written`` = any row was
+    appended for this type now. ``decided_action`` = when nothing was written because the identical FLAG candidate is
+    one a standing steward decision closes, that decision's action (``approve`` / ``correct`` / ``dismiss``): nothing
+    awaits the steward, and undoing that decision lets the reading queue again (WB#1). None otherwise (written, or the
+    identical candidate still waits)."""
 
     fact_type: FactType
     applied: bool
@@ -115,6 +122,7 @@ class MachineOutcome:
     fact_id: UUID | None = None
     candidate_id: UUID | None = None
     written: bool = False
+    decided_action: DecidedAction | None = None
 
 
 @dataclass(frozen=True)
@@ -328,16 +336,33 @@ def _same_candidate(stored: Mapping[str, Any], cols: Mapping[str, Any]) -> bool:
     return True
 
 
+@dataclass(frozen=True)
+class _Recorded:
+    """What ``_record_candidate`` did: the candidate that stands for the result, whether it was written now, and the
+    action of the standing decision that closes it when it was not (``MachineOutcome.decided_action``).
+    """
+
+    candidate_id: UUID
+    written: bool
+    decided_action: DecidedAction | None = None
+
+
 def _record_candidate(
     conn: psycopg.Connection, security_id: UUID, fact_type: FactType, cols: dict
-) -> tuple[UUID, bool]:
-    """Append the candidate unless it repeats the company's newest one for this type, or repeats one a person has
+) -> _Recorded:
+    """Append the candidate unless it repeats the company's newest one for this type, or repeats a FLAG a person has
     DECIDED (a standing approve, correct or dismiss): a dismissed reading never comes back, even after other readings
-    came between. An undone decision decides nothing, so its reading queues again (WB#1). ``(id, written)``: the
-    repeated candidate's id when nothing is written."""
+    came between. An undone decision decides nothing, so its reading queues again (WB#1). When nothing is written the
+    repeated candidate's id is returned, with its standing decision's action when one closes a repeated flag (the
+    newest included), so no one is told a decided reading still awaits them."""
     newest = repo.latest_candidate(conn, security_id, fact_type)
     if newest is not None and _same_candidate(newest, cols):
-        return newest["id"], False
+        closing = (
+            repo.standing_decision_for_candidate(conn, newest["id"])
+            if newest["outcome"] == "flag"
+            else None
+        )
+        return _Recorded(newest["id"], False, closing["action"] if closing is not None else None)
     decided = next(
         (
             c
@@ -347,12 +372,23 @@ def _record_candidate(
         None,
     )
     if decided is not None:
-        return decided["id"], False
+        return _Recorded(decided["id"], False, decided["decided_action"])
     outcome = cols.pop("outcome")
     cid = repo.append_candidate(
         conn, security_id=security_id, fact_type=fact_type, outcome=outcome, **cols
     )
-    return cid, True
+    return _Recorded(cid, True)
+
+
+def _queued(fact_type: FactType, reason: MachineReason, rec: _Recorded) -> MachineOutcome:
+    return MachineOutcome(
+        fact_type,
+        False,
+        reason,
+        candidate_id=rec.candidate_id,
+        written=rec.written,
+        decided_action=rec.decided_action,
+    )
 
 
 def _apply(conn: psycopg.Connection, security_id: UUID, p: _Planned) -> UUID:
@@ -527,11 +563,11 @@ def _decide_and_write(
         p = settle(p, basis.live_splits(conn, security_id), today)
     ft = p.fact_type
     if p.kind == "nothing":
-        cid, written = _record_candidate(conn, security_id, ft, _candidate_columns(p, "nothing"))
-        return MachineOutcome(ft, False, "nothing_found", candidate_id=cid, written=written)
+        rec = _record_candidate(conn, security_id, ft, _candidate_columns(p, "nothing"))
+        return _queued(ft, "nothing_found", rec)
     if p.kind == "flag" and p.held != "auto":
-        cid, written = _record_candidate(conn, security_id, ft, _candidate_columns(p, "flag"))
-        return MachineOutcome(ft, False, "flagged", candidate_id=cid, written=written)
+        rec = _record_candidate(conn, security_id, ft, _candidate_columns(p, "flag"))
+        return _queued(ft, "flagged", rec)
     f = p.fact
     assert f is not None
     st = read_state(conn, security_id, ft, asof=today)  # what the meters show NOW, under the lock
@@ -545,15 +581,14 @@ def _decide_and_write(
         today=today,
     )
     if decision.action == "apply" and p.held is not None:
-        cid, written = _record_candidate(conn, security_id, ft, _candidate_columns(p, "flag"))
-        return MachineOutcome(ft, False, "flagged", candidate_id=cid, written=written)
+        rec = _record_candidate(conn, security_id, ft, _candidate_columns(p, "flag"))
+        return _queued(ft, "flagged", rec)
     if decision.action == "apply":
         fid = _apply(conn, security_id, p)
         return MachineOutcome(ft, True, "applied", fact_id=fid, written=True)
     if decision.action == "candidate":
         cols = _candidate_columns(p, "flag", decision.flags)
-        cid, written = _record_candidate(conn, security_id, ft, cols)
-        return MachineOutcome(ft, False, "pinned", candidate_id=cid, written=written)
+        return _queued(ft, "pinned", _record_candidate(conn, security_id, ft, cols))
     if (
         decision.reason == "already_on_file"
         and p.held is None
@@ -563,8 +598,7 @@ def _decide_and_write(
         cols = _candidate_columns(
             _hold(p, f, basis.COUNT_BASIS_OPEN, _no_basis_sentence(f)), "flag"
         )
-        cid, written = _record_candidate(conn, security_id, ft, cols)
-        return MachineOutcome(ft, False, "flagged", candidate_id=cid, written=written)
+        return _queued(ft, "flagged", _record_candidate(conn, security_id, ft, cols))
     return MachineOutcome(ft, False, decision.reason)  # type: ignore[arg-type] — a skip reason
 
 
@@ -643,6 +677,7 @@ def record_extraction(
 
 __all__ = [
     "NO_CANDIDATE",
+    "DecidedAction",
     "MachineReason",
     "MachineOutcome",
     "plan",

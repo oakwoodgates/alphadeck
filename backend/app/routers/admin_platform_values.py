@@ -757,7 +757,10 @@ ExtractValueOutcome = Literal[
 class PlatformExtractValueOut(BaseModel):
     """What one "Extract now" did for ONE value type. ``outcome`` (above); ``reason`` the extractor's reason for a
     ``nothing_found``, the attempt's one-line error for ``failed``, the detail for ``skipped``; ``written`` = a row
-    was appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it.
+    was appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it;
+    ``decided_action`` = nothing was written because the same flagged reading was already decided (``approve`` /
+    ``correct`` / ``dismiss``, the standing decision on ``candidate_id``): nothing awaits the steward, and undoing
+    that decision lets the reading queue again. None when the reading was written or still awaits.
     """
 
     outcome: ExtractValueOutcome
@@ -765,6 +768,7 @@ class PlatformExtractValueOut(BaseModel):
     written: bool = False
     fact_id: UUID | None = None
     candidate_id: UUID | None = None
+    decided_action: Literal["approve", "correct", "dismiss"] | None = None
 
 
 class PlatformExtractAttemptOut(BaseModel):
@@ -2350,6 +2354,7 @@ def _extract_value(
         written=o.written,
         fact_id=o.fact_id,
         candidate_id=o.candidate_id,
+        decided_action=o.decided_action,
     )
 
 
