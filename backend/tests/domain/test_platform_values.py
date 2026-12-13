@@ -303,6 +303,11 @@ def test_the_settled_reasons_are_cash_generative_only():
     assert SETTLED_NOTHING_REASONS == frozenset({"cash-generative"})
 
 
+def _cg(hours: int, rid: int, on: date | None = date(2026, 9, 30)) -> dict:
+    """A settled "nothing" (``cash-generative``) written ``hours`` after the flag, for the period ending ``on``."""
+    return {**_at(nothing("cash-generative"), hours, rid), "event_date": on}
+
+
 @pytest.mark.parametrize(
     ("flag_decision", "settled", "waits"),
     [
@@ -310,18 +315,18 @@ def test_the_settled_reasons_are_cash_generative_only():
         ("dismiss", None, False),
         ("approve", None, False),
         ("correct", None, False),
+        (None, _cg(1, 11), False),  # a settled "nothing" after it, same period: closes it
+        (None, _cg(1, 11, date(2026, 12, 31)), False),  # a newer period: closes it
+        (None, _cg(1, 11, date(2026, 6, 30)), True),  # an OLDER period, written later: does not
+        (None, _cg(1, 11, None), True),  # no date: does not
+        (None, _cg(-1, 11), True),  # written before the flag: does not
+        (None, _cg(0, 9), True),  # a write tie goes to the greater id: the flag
+        (None, _cg(0, 11), False),
         (
             None,
-            _at(nothing("cash-generative"), 1, 11),
-            False,
-        ),  # a settled "nothing" after it closes it
-        (None, _at(nothing("cash-generative"), -1, 11), True),  # one before it does not
-        (
-            None,
-            _at(nothing("cash-generative"), 0, 9),
+            {**_cg(1, 11), "reason": "cover-not-located"},
             True,
-        ),  # a write tie goes to the greater id: the flag
-        (None, _at(nothing("cash-generative"), 0, 11), False),
+        ),  # a failed read never closes it
     ],
 )
 def test_open_flag(flag_decision, settled, waits):

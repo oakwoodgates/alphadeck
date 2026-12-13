@@ -80,8 +80,8 @@ NOT_SHOWN = (
 CLOSING_ACTIONS: frozenset[str] = frozenset({"approve", "correct", "dismiss"})
 
 # The "nothing" reasons that are a DETERMINED state of the company, not a failed read: a newer "nothing" with one of
-# these closes an older open flag (``open_flag``). Only ``cash-generative`` (the operating cash flow's sign was read:
-# no runway applies). Every other reason says a read failed or found no filing (``no-annual-filing``,
+# these, for a period at least as new as the flag's, closes an older open flag (``settles``, ``open_flag``). Only
+# ``cash-generative`` (the operating cash flow's sign was read: no runway applies). Every other reason says a read failed or found no filing (``no-annual-filing``,
 # ``cover-not-located``, ``no-candidate``, ``financials-in-exhibit``, ``exhibit-ambiguous``,
 # ``statements-not-located``, ``purity-not-covered``, and any reason not named yet): it never hides a flag.
 SETTLED_NOTHING_REASONS: frozenset[str] = frozenset({"cash-generative"})
@@ -180,6 +180,20 @@ def write_key(row: Mapping[str, Any]) -> tuple:
     return (row["recorded_at"], str(row["id"]))
 
 
+def settles(settled: Mapping[str, Any], flag: Mapping[str, Any]) -> bool:
+    """Does a "nothing" with a settled reason (``SETTLED_NOTHING_REASONS``) close ``flag``? Only when it was written
+    after the flag (``write_key``) AND is for a period at least as new as the flag's (its own ``event_date`` on or
+    after the flag's): a settled read of an OLDER period, written later, never hides a flag on a newer one. A settled
+    "nothing" that carries no date closes nothing."""
+    return (
+        settled.get("reason") in SETTLED_NOTHING_REASONS
+        and settled.get("event_date") is not None
+        and flag.get("event_date") is not None
+        and settled["event_date"] >= flag["event_date"]
+        and write_key(settled) > write_key(flag)
+    )
+
+
 def open_flag(
     *,
     newest_flag: Mapping[str, Any] | None,
@@ -190,13 +204,14 @@ def open_flag(
 
     ``newest_flag`` = the newest ``flag`` candidate (``write_key``): a newer flag supersedes an older one, decided or
     not; ``flag_decision`` = the action of its STANDING decision, or None (never decided, or its decision undone);
-    ``newest_settled`` = the newest "nothing" candidate whose reason is a determined state
-    (``SETTLED_NOTHING_REASONS``), or None. The flag waits while no standing decision closes it and no settled
-    "nothing" was written after it; a "nothing" from a failed read (a rescan, a retry, Extract now that found
-    nothing) never closes it. ``platform_value_repo.awaiting`` is the same rule in SQL."""
+    ``newest_settled`` = a "nothing" candidate with a settled reason (``SETTLED_NOTHING_REASONS``) that may close it,
+    or None. The flag waits while no standing decision closes it and that "nothing" does not ``settles`` it; a
+    "nothing" from a failed read (a rescan, a retry, Extract now that found nothing) never closes it.
+    ``platform_value_repo.awaiting`` and ``flag_and_settled_candidates`` are the same rule in SQL.
+    """
     if newest_flag is None or flag_decision in CLOSING_ACTIONS:
         return None
-    if newest_settled is not None and write_key(newest_settled) > write_key(newest_flag):
+    if newest_settled is not None and settles(newest_settled, newest_flag):
         return None
     return newest_flag
 
@@ -415,6 +430,7 @@ __all__ = [
     "CLOSING_ACTIONS",
     "SETTLED_NOTHING_REASONS",
     "write_key",
+    "settles",
     "open_flag",
     "is_steward_email",
     "ratifier_kind",

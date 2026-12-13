@@ -25,12 +25,7 @@ import psycopg
 import pytest
 
 from db.bitemporal import append_fact
-from domain.platform_values import (
-    SETTLED_NOTHING_REASONS,
-    ValueState,
-    derive_state,
-    pick_current,
-)
+from domain.platform_values import ValueState, derive_state, pick_current, settles
 from domain.scopes import DATA_TENANT_ID
 from ingest.cash_burn import ingest_cash_burn
 from ingest.shares import ingest_shares_outstanding
@@ -183,7 +178,9 @@ def _build(db, fact_type: str) -> dict[str, UUID]:
     _flag(db, sid_s, ft, D2)
     db.commit()
     for who, why in ((sid_f, "statements-not-located"), (sid_s, "cash-generative")):
-        repo.append_candidate(db, security_id=who, fact_type=ft, outcome="nothing", reason=why)
+        repo.append_candidate(
+            db, security_id=who, fact_type=ft, outcome="nothing", reason=why, event_date=D2
+        )
     _decide(db, sid, ft, "undo", revokes=approve)
     _decide(db, sid_d, ft, "undo", revokes=dismiss)
     _decide(db, sid_r, ft, "dismiss", candidate_id=_flag(db, sid_r, ft, D2), reason="y")
@@ -205,8 +202,7 @@ def _reference(db, sid: UUID, fact_type: str):
     flag = next((c for c in every if c["outcome"] == "flag"), None)
     flag_standing = repo.standing_decision_for_candidate(db, flag["id"]) if flag else None
     settled_after = flag is not None and any(
-        c["outcome"] == "nothing" and c["reason"] in SETTLED_NOTHING_REASONS
-        for c in every[: every.index(flag)]
+        c["outcome"] == "nothing" and settles(c, flag) for c in every[: every.index(flag)]
     )
     waiting = None if flag is None or flag_standing is not None or settled_after else flag
     return derive_state(

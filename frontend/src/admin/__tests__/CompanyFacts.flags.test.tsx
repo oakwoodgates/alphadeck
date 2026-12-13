@@ -92,6 +92,7 @@ const flag = (o: Record<string, any> = {}) => ({
   user_email: "pat@example.com",
   note: "This looks too low",
   opened_at: "2026-11-12T09:00:00+00:00",
+  first_opened_at: "2026-11-12T09:00:00+00:00",
   current_when_flagged: "value",
   seen_value: version(),
   seen_candidate: null,
@@ -405,9 +406,27 @@ describe("flags from users: Close as fixed", () => {
     );
   });
 
+  it("offers the fix a reopened flag was first closed with: it is judged from when the user first raised it", () => {
+    // flagged 11-12, fixed 11-14 (dec()), closed fixed, reopened 11-16: the reopen row is newer than the fix
+    const reopened = flag({
+      id: FID(6),
+      reopens: FID(1),
+      reopened_by: STEWARD,
+      opened_at: "2026-11-16T09:00:00+00:00",
+      first_opened_at: "2026-11-12T09:00:00+00:00",
+    });
+    serve(company({ open: [reopened] }, { decisions: [dec()] }));
+    renderPage();
+    expect(within(sharesBlock()).getByRole("button", { name: "Close as fixed…" })).toBeEnabled();
+  });
+
   it("names the fix made for each flag: a flag raised after the fix offers Close as kept only", () => {
     const early = flag({ id: FID(1), opened_at: "2026-11-12T09:00:00+00:00" });
-    const late = flag({ id: FID(2), opened_at: "2026-11-15T09:00:00+00:00" });
+    const late = flag({
+      id: FID(2),
+      opened_at: "2026-11-15T09:00:00+00:00",
+      first_opened_at: "2026-11-15T09:00:00+00:00",
+    });
     serve(company({ open: [early, late] }, { decisions: [dec()] }));
     renderPage();
     const [first, second] = within(sharesBlock()).getAllByTestId("cf-flag-open");

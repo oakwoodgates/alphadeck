@@ -432,14 +432,15 @@ export const ORIGIN_WORDS: Record<FlagOrigin, OriginWords> = {
 };
 
 /** The decision a "fixed" close of THIS flag names, from the value's decisions (newest first): the newest STANDING
- *  approve or fix (action `correct`) made for the flag, recorded at or after it was opened and not the decision of
- *  the value the flag saw (that value cannot be its own fix). The server's rule (`platform_values.flags`), so "Close
- *  as fixed" is never offered and then refused. None: the flag is closed as kept. */
+ *  approve or fix (action `correct`) made for the flag, recorded at or after the ORIGINAL flag was raised
+ *  (`first_opened_at`, the root of its reopen chain: a reopen is the same report) and not the decision of the value
+ *  the flag saw (that value cannot be its own fix). The server's rule (`platform_values.flags`), so "Close as fixed"
+ *  is never offered and then refused. None: the flag is closed as kept. */
 export function fixingDecision(
   decisions: PlatformDecisionOut[],
-  flag: Pick<PlatformUserFlagOut, "opened_at" | "seen_value">,
+  flag: Pick<PlatformUserFlagOut, "first_opened_at" | "seen_value">,
 ): PlatformDecisionOut | undefined {
-  const opened = Date.parse(flag.opened_at);
+  const opened = Date.parse(flag.first_opened_at);
   const seen = flag.seen_value?.id ?? null;
   return decisions.find(
     (d) =>

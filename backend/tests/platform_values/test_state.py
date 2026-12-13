@@ -358,9 +358,11 @@ def test_the_awaiting_list_holds_open_flags_newest_first(db):
     assert [i.ticker for i in state.awaiting(db, limit=1)] == ["PEND"]
 
 
-def _nothing(db, sid: UUID, reason: str, fact_type: str = "shares_outstanding") -> UUID:
+def _nothing(
+    db, sid: UUID, reason: str, fact_type: str = "shares_outstanding", on: date | None = None
+) -> UUID:
     return repo.append_candidate(
-        db, security_id=sid, fact_type=fact_type, outcome="nothing", reason=reason
+        db, security_id=sid, fact_type=fact_type, outcome="nothing", reason=reason, event_date=on
     )
 
 
@@ -373,16 +375,30 @@ def test_a_newer_empty_read_never_hides_an_open_flag_and_the_queue_agrees_with_t
     shares, cash = "shares_outstanding", "cash_burn"
     co = {
         label: _company(db, label)
-        for label in ("FAILED", "SETTLED", "DISMISS", "TWOFLAGS", "OLDER", "PENDNOTH")
+        for label in (
+            "FAILED",
+            "SETTLED",
+            "SETOLD",
+            "UNDATED",
+            "SETFIRST",
+            "DISMISS",
+            "TWOFLAGS",
+            "OLDER",
+            "PENDNOTH",
+        )
     }
     first = {
         "FAILED": _flag(db, co["FAILED"], D2),
-        "SETTLED": _flag(db, co["SETTLED"], D2, fact_type=cash),
+        "SETTLED": _flag(db, co["SETTLED"], D1, fact_type=cash),
+        "SETOLD": _flag(db, co["SETOLD"], D2, fact_type=cash),
+        "UNDATED": _flag(db, co["UNDATED"], D2, fact_type=cash),
         "DISMISS": _flag(db, co["DISMISS"], D2),
         "TWOFLAGS": _flag(db, co["TWOFLAGS"], D1, ref=OLD_REF),
         "OLDER": _flag(db, co["OLDER"], D1, ref=OLD_REF),
         "PENDNOTH": _flag(db, co["PENDNOTH"], D2),
     }
+    # a settled read written BEFORE the flag (same period) closes nothing: the flag comes after it
+    _nothing(db, co["SETFIRST"], "cash-generative", fact_type=cash, on=D2)
     _shares(db, co["OLDER"], NEW_REF, D2, 10_000_000)  # the flag is older than the value shown
     _shares(db, co["PENDNOTH"], OLD_REF, D1, 10_000_000)  # the flag is newer than the value shown
     repo.append_decision(
@@ -396,9 +412,13 @@ def test_a_newer_empty_read_never_hides_an_open_flag_and_the_queue_agrees_with_t
     )
     db.commit()
     _nothing(db, co["FAILED"], "cover-not-located")
-    _nothing(db, co["SETTLED"], "cash-generative", fact_type=cash)
+    # a settled read of a period at least as new as the flag's closes it; of an OLDER period, or undated, it does not
+    _nothing(db, co["SETTLED"], "cash-generative", fact_type=cash, on=D2)
+    _nothing(db, co["SETOLD"], "cash-generative", fact_type=cash, on=D1)
+    _nothing(db, co["UNDATED"], "cash-generative", fact_type=cash)
     _nothing(db, co["DISMISS"], "cover-not-located")
     newer = _flag(db, co["TWOFLAGS"], D2)
+    first["SETFIRST"] = _flag(db, co["SETFIRST"], D2, fact_type=cash)
     _nothing(db, co["OLDER"], "cover-not-located")
     _nothing(db, co["PENDNOTH"], "statements-not-located")
     db.commit()
@@ -434,6 +454,10 @@ def test_a_newer_empty_read_never_hides_an_open_flag_and_the_queue_agrees_with_t
         "cash-generative",
     )
     assert (co["SETTLED"], cash) not in queue
+    # a settled read of an OLDER period written later, one with no date, or one written before the flag: it waits
+    for label in ("SETOLD", "UNDATED", "SETFIRST"):
+        assert st(label, cash).state is ValueState.AWAITING_STEWARD, label
+        assert queue[(co[label], cash)].candidate["id"] == first[label], label
     # a dismissed flag then a failed read: the decision stands, the read's reason shows
     assert (st("DISMISS").state, st("DISMISS").reason) == (ValueState.NO_VALUE, "cover-not-located")
     assert (co["DISMISS"], shares) not in queue

@@ -3372,8 +3372,9 @@ export interface paths {
         };
         /**
          * List Awaiting
-         * @description The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is
-         *     an undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).
+         * @description The flagged candidates waiting for the steward, newest first: a company-and-type whose newest FLAG candidate
+         *     is undecided (a newer "nothing" from a failed read does not hide it; a settled one for a period at least as new
+         *     does), with no value shown (``awaiting_steward``) or dated after the value shown (``value``).
          *     Decided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``
          *     share-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``
          *     counts all. Read-only.
@@ -21874,7 +21875,9 @@ export interface components {
          *     - ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user
          *       reads).
          *     - ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,
-         *       plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).
+         *       plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it);
+         *       ``first_opened_at`` when the ORIGINAL flag at the root of its reopen chain was raised (``opened_at`` on a
+         *       flag that reopens nothing): a ``fixed`` close names a decision recorded at or after it.
          *     - ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,
          *       the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward
          *       had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),
@@ -21912,6 +21915,11 @@ export interface components {
              * Format: date-time
              */
             opened_at: string;
+            /**
+             * First Opened At
+             * Format: date-time
+             */
+            first_opened_at: string;
             /**
              * Current When Flagged
              * @enum {string}

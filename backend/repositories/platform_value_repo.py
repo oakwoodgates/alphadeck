@@ -125,17 +125,27 @@ def latest_candidates(
 def flag_and_settled_candidates(
     conn: psycopg.Connection, security_ids: Iterable[UUID], fact_type: FactType
 ) -> dict[UUID, dict[str, dict]]:
-    """``{security_id: {"flag": its newest flag candidate, "settled": its newest "nothing" candidate whose reason is a
-    determined state (``SETTLED_NOTHING_REASONS``)}}``, each key present only when such a row exists, in ONE query
-    (the same order as ``latest_candidates``). The inputs of ``domain.platform_values.open_flag``.
+    """``{security_id: {"flag": its newest flag candidate, "settled": the newest "nothing" that may close it}}`` for
+    every id with a flag candidate, in ONE query: the inputs of ``domain.platform_values.open_flag``. ``settled`` (a
+    key present only when one exists) is the newest "nothing" with a settled reason (``SETTLED_NOTHING_REASONS``)
+    written after the flag and dated on or after the flag's ``event_date`` (``settles``), with only the columns the
+    rule reads (``id``, ``recorded_at``, ``event_date``, ``reason``). The flag keeps every column: it becomes the
+    state's ``awaiting`` / ``pending``, which the screens show (its filing, figures and passages).
     """
     rows = _all(
         conn,
-        "SELECT DISTINCT ON (security_id, kind) * FROM ("
-        "  SELECT c.*, CASE WHEN c.outcome = 'flag' THEN 'flag' ELSE 'settled' END AS kind"
-        "  FROM extraction_candidate c WHERE c.tenant_id = %s AND c.fact_type = %s AND c.security_id = ANY(%s)"
-        "  AND (c.outcome = 'flag' OR (c.outcome = 'nothing' AND c.reason = ANY(%s)))"
-        ") k ORDER BY security_id, kind, recorded_at DESC, id DESC",
+        "SELECT f.*, s.id AS s_id, s.recorded_at AS s_recorded_at, s.event_date AS s_event_date, "
+        "s.reason AS s_reason FROM ("
+        "  SELECT DISTINCT ON (security_id) * FROM extraction_candidate"
+        "  WHERE tenant_id = %s AND fact_type = %s AND security_id = ANY(%s) AND outcome = 'flag'"
+        "  ORDER BY security_id, recorded_at DESC, id DESC"
+        ") f LEFT JOIN LATERAL ("
+        "  SELECT n.id, n.recorded_at, n.event_date, n.reason FROM extraction_candidate n"
+        "  WHERE n.tenant_id = f.tenant_id AND n.security_id = f.security_id AND n.fact_type = f.fact_type"
+        "  AND n.outcome = 'nothing' AND n.reason = ANY(%s) AND n.event_date >= f.event_date"
+        "  AND (n.recorded_at, n.id) > (f.recorded_at, f.id)"
+        "  ORDER BY n.recorded_at DESC, n.id DESC LIMIT 1"
+        ") s ON true",
         (
             DATA_TENANT_ID,
             fact_type,
@@ -145,7 +155,11 @@ def flag_and_settled_candidates(
     )
     out: dict[UUID, dict[str, dict]] = {}
     for r in rows:
-        out.setdefault(r["security_id"], {})[r.pop("kind")] = r
+        settled = {k: r.pop(f"s_{k}") for k in ("id", "recorded_at", "event_date", "reason")}
+        entry: dict[str, dict] = {"flag": r}
+        if settled["id"] is not None:
+            entry["settled"] = settled
+        out[r["security_id"]] = entry
     return out
 
 
@@ -204,8 +218,8 @@ def append_candidate(
 def awaiting(conn: psycopg.Connection, *, limit: int | None = 200) -> list[dict]:
     """Every company-and-type with an OPEN flag (``domain.platform_values.open_flag``'s rule, in SQL): its newest
     ``flag`` candidate, when no standing decision closes it and no "nothing" with a settled reason
-    (``SETTLED_NOTHING_REASONS``) was written after it; a newer "nothing" from a failed read does not hide it. Newest
-    first, with the company's ``ticker`` and ``name`` (``limit`` None = all). Raw: whether it is still awaiting beside
+    (``SETTLED_NOTHING_REASONS``) for a period at least as new as the flag's was written after it (``settles``); a
+    newer "nothing" from a failed read does not hide it. Newest first, with the company's ``ticker`` and ``name`` (``limit`` None = all). Raw: whether it is still awaiting beside
     a shown value (a newer date) is the state's call (``platform_values.state.awaiting``)."""
     closing = sorted(CLOSING_ACTIONS)
     return _all(
@@ -221,7 +235,7 @@ def awaiting(conn: psycopg.Connection, *, limit: int | None = 200) -> list[dict]
         ") AND NOT EXISTS ("
         "  SELECT 1 FROM extraction_candidate n WHERE n.tenant_id = %(t)s AND n.security_id = c.security_id"
         "  AND n.fact_type = c.fact_type AND n.outcome = 'nothing' AND n.reason = ANY(%(settled)s)"
-        "  AND (n.recorded_at, n.id) > (c.recorded_at, c.id)"
+        "  AND n.event_date >= c.event_date AND (n.recorded_at, n.id) > (c.recorded_at, c.id)"
         ") ORDER BY c.recorded_at DESC, c.id DESC LIMIT %(limit)s",
         {
             "t": DATA_TENANT_ID,

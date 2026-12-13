@@ -23,7 +23,8 @@ is not a user's flag, and no user reads it. Every row is written here, through `
 - The steward's side (W5c's routes): ``steward_close`` (the route's entry: it takes the COMPANY WRITE LOCK, the
   one every steward decision takes, then runs ``close`` and commits, so an undo of the linked decision cannot land
   between the check and the close), ``close`` (``fixed`` names a standing approve or correct of the SAME company
-  and value type made for this flag: recorded at or after the flag was opened, and not the decision of the value the
+  and value type made for this flag: recorded at or after the original flag (the root of its ``reopens`` chain) was
+  opened, and not the decision of the value the
   flag saw (``seen_fact_id``), checked in this transaction; else ``wrong_decision``, and the honest close is
   ``kept``, which needs a note that is not blank after trimming), ``reopen``
   (a NEW open row copying the original's user, company, value and what it saw, stamped with the steward who
@@ -311,17 +312,19 @@ def mine(conn: psycopg.Connection, user_id: UUID, *, limit: int, offset: int) ->
 
 def _check_fixing_decision(conn: psycopg.Connection, flag: dict, decision_id: UUID) -> None:
     """The decision behind a ``fixed`` close: a STANDING approve or correct (no undo names it) of the flag's own
-    company and value type, in the data tenant, MADE FOR THIS FLAG: recorded at or after the flag was opened, and not
-    the decision whose fact the flag saw (``seen_fact_id``: the value the reporter saw cannot be its own fix).
-    Otherwise ``wrong_decision``; the honest close is ``kept``."""
+    company and value type, in the data tenant, MADE FOR THIS FLAG: recorded at or after the ORIGINAL flag was opened
+    (the root of its ``reopens`` chain: a reopen is the same report, so the fix it was first closed with still
+    counts), and not the decision whose fact the flag saw (``seen_fact_id``: the value the reporter saw cannot be its
+    own fix). Otherwise ``wrong_decision``; the honest close is ``kept``."""
     d = pv_repo.decision(conn, decision_id)
+    raised = repo.first_opened_at(conn, [flag["id"]]).get(flag["id"], flag["opened_at"])
     if (
         d is None
         or d["security_id"] != flag["security_id"]
         or d["fact_type"] != flag["value_type"]
         or d["action"] not in ("approve", "correct")
         or d["undone"]
-        or d["recorded_at"] < flag["opened_at"]
+        or d["recorded_at"] < raised
         or (flag.get("seen_fact_id") is not None and d["fact_id"] == flag["seen_fact_id"])
     ):
         raise FlagConflict("wrong_decision", f"decision {decision_id}")
