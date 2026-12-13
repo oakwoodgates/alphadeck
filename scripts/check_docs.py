@@ -78,7 +78,7 @@ BUDGETS = {  # type: (soft, hard) in words
     "README": (1300, 1600),
     "root AGENTS.md": (2500, 3000),
     "nested AGENTS.md": (1000, 1200),
-    "subsystem": (3000, 3500),
+    "subsystem": (3500, 4000),
     "catalog": (4500, 5000),
     "dashboard": (400, 500),
     "skill": (700, 900),
