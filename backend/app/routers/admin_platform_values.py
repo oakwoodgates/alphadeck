@@ -757,7 +757,10 @@ ExtractValueOutcome = Literal[
 class PlatformExtractValueOut(BaseModel):
     """What one "Extract now" did for ONE value type. ``outcome`` (above); ``reason`` the extractor's reason for a
     ``nothing_found``, the attempt's one-line error for ``failed``, the detail for ``skipped``; ``written`` = a row
-    was appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it.
+    was appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it;
+    ``decided_action`` = nothing was written because the same flagged reading was already decided (``approve`` /
+    ``correct`` / ``dismiss``, the standing decision on ``candidate_id``): this reading is not queued again (another
+    flag may still wait), and undoing that decision lets it queue again. None when the reading was written or still awaits.
     """
 
     outcome: ExtractValueOutcome
@@ -765,6 +768,7 @@ class PlatformExtractValueOut(BaseModel):
     written: bool = False
     fact_id: UUID | None = None
     candidate_id: UUID | None = None
+    decided_action: Literal["approve", "correct", "dismiss"] | None = None
 
 
 class PlatformExtractAttemptOut(BaseModel):
@@ -1070,12 +1074,15 @@ def _standing(decisions: list[Mapping[str, Any]]) -> dict[UUID, Mapping[str, Any
 def _type_out(tv: state.TypeValues, conn: psycopg.Connection) -> PlatformValueOut:
     st: DerivedState = tv.state
     standing = _standing(tv.decisions)
-    for cand in (st.awaiting, st.pending, *tv.candidates):
-        # a candidate decided by a decision older than the newest 50 still shows its decision
-        if cand is not None and cand["id"] not in standing:
-            d = repo.standing_decision_for_candidate(conn, cand["id"])
-            if d is not None:
-                standing[cand["id"]] = d
+    # a candidate decided by a decision older than the newest 50 still shows its decision: ONE batch read for every
+    # candidate the list did not settle (the same rule, order and row shape as the per-candidate read)
+    missing = [
+        c["id"]
+        for c in (st.awaiting, st.pending, *tv.candidates)
+        if c is not None and c["id"] not in standing
+    ]
+    if missing:
+        standing.update(repo.standing_decisions_for_candidates(conn, missing))
     return PlatformValueOut(
         fact_type=tv.fact_type,
         state=st.state.value,
@@ -1128,7 +1135,8 @@ def _flags_out(
 ) -> PlatformUserFlagsOut:
     """The company's flags of ``origin`` (its users' flags, or its audit findings), each resolved to readable fields
     from the company read already made (its versions, candidates and decisions); a seen candidate or a linked
-    decision older than that read's window is fetched by id (the company page only, never the queue).
+    decision older than that read's window is fetched by id, one batch read per kind whatever the number of flags
+    (the company page only, never the queue).
     """
     cf = flags.for_company(
         conn,
@@ -1149,19 +1157,34 @@ def _flags_out(
                 candidates[c["id"]] = c
         decisions.update({d["id"]: d for d in tv.decisions})
         standing.update(_standing(tv.decisions))
+    # the seen candidates, their standing decisions and the linked decisions older than that window: ONE batch read
+    # each, whatever the number of flags (the same rows the per-flag reads returned)
+    rows = (*cf.open, *cf.closed)
+    seen_ids = list(
+        dict.fromkeys(
+            r["seen_candidate_id"] for r in rows if r.get("seen_candidate_id") is not None
+        )
+    )
+    if missing := [c for c in seen_ids if c not in candidates]:
+        candidates.update(repo.candidates_by_id(conn, missing))
+    if missing := [c for c in seen_ids if c not in standing]:
+        standing.update(repo.standing_decisions_for_candidates(conn, missing))
+    linked = [r["fixed_decision_id"] for r in rows if r.get("fixed_decision_id") is not None]
+    if missing := [d for d in dict.fromkeys(linked) if d not in decisions]:
+        decisions.update(repo.decisions_by_id(conn, missing))
 
     def seen_candidate(cid: UUID) -> PlatformCandidateOut | None:
-        c = candidates.get(cid) or repo.candidate(conn, cid)
+        c = candidates.get(cid)
         if c is None:  # pragma: no cover - a foreign key holds it
             return None
-        d = standing.get(cid) or repo.standing_decision_for_candidate(conn, cid)
+        d = standing.get(cid)
         return _candidate(c, {cid: d} if d is not None else None)
 
     def one(row: Mapping[str, Any]) -> PlatformUserFlagOut:
         seen_fact, seen_cand = row.get("seen_fact_id"), row.get("seen_candidate_id")
         version = versions.get(seen_fact) if seen_fact is not None else None
         did = row.get("fixed_decision_id")
-        decision = (decisions.get(did) or repo.decision(conn, did)) if did is not None else None
+        decision = decisions.get(did) if did is not None else None
         refusal = flags.reopen_refusal(dict(row), cf)
         return PlatformUserFlagOut(
             id=row["id"],
@@ -2350,6 +2373,7 @@ def _extract_value(
         written=o.written,
         fact_id=o.fact_id,
         candidate_id=o.candidate_id,
+        decided_action=o.decided_action,
     )
 
 

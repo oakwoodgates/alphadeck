@@ -252,21 +252,23 @@ audit's `--apply`. Flags and exit codes: `--help`.
   `source_ref`, else by its date, and must equal it exactly: the share count with its ADS divisor, or the cash and
   burn (and the currency when the answer records one). Every company and value type gets one class
   (`verify.CLASSES`). The LOUD ones are `AUTO-ON-DISMISSED`, `DIFFERS-AUTO` (a silent error), `NEWER-FILING-AUTO`,
-  `LOST`, `FLAG-REMOVED`, `FLAG-TO-AUTO` and `NOTHING-TO-AUTO` (each checked by hand against its filing)
-  and `AUTO-TO-AUTO-NEW`; any exits 3. The rest are `AUTO-TO-FLAG`, `DIFFERS-FLAG`, `MATCH` (a count only),
-  `INPUTS-DIFFER` (a cache file both read changed),
-  `MOVED`, `UNCHANGED` and `UNCOMPARABLE` (not cached, no CIK, an error, or missing from one snapshot). Equal code
+  `LOST`, `FLAG-REMOVED`, `FLAG-TO-AUTO`, `NOTHING-TO-AUTO` and `UNBASED-AUTO` (B applies a value where A has no
+  comparable result; both only when B's `would_now` is an apply; each checked by hand against its filing) and `AUTO-TO-AUTO-NEW`; any exits 3. The rest are
+  `AUTO-TO-FLAG`, `DIFFERS-FLAG`, `MATCH` (a count only), `INPUTS-DIFFER` (a cache file both read changed),
+  `MOVED`, `UNCHANGED` and `UNCOMPARABLE` (not cached, no CIK, an error, or missing from one snapshot, and B applies
+  nothing). Equal code
   hashes print a warning. It writes `.md`, `.csv` (every row) and `.json`.
 - **`audit`** re-reads every share count shown today against its own filing and companyfacts in the cache and
   lists what rule zero names: an unproven ADS ratio of 1, an OTC ADR's shape, one class of several or an unweighted
   class sum (rows stored before class weighting), an annual count no statement confirms (at the extractor's
   rounding rule), a count the cover does not print, a value past the extractor's age limit and an unbacked
-  V1 value (each check: `platform_values/audit.py`). A cover-tag-only AUTO is counted, not loud; a value whose
+  V1 value (each check: `platform_values/audit.py`). `split-listed-at-acceptance` (HIGH) finds a count stored with
+  no basis before the writers held one whose split was listed at its acceptance; the steward Fixes it, stating the basis. A cover-tag-only AUTO is counted, not loud; a value whose
   documents are not cached is listed unaudited.
 - **The steward check** re-reads every steward-set count with this checkout's extractor, as `snapshot` does, and
   matches it as `compare` does (exact count and ADS divisor). LOUD: `DIFFERS` (HIGH), `UNCONFIRMED` (no value, or
-  the steward's document is newer) and `NEWER` (no candidate waits). Listed: `CONFIRMED-FLAGGED`,
-  `NEWER-IN-QUEUE`. Quiet: `CONFIRMED`. `UNCHECKED` is unaudited. Structural findings are quiet only when confirmed.
+  the steward's document is newer) and `NEWER` (no candidate of the newer filing waits, or the one that waits reads
+  other figures). Listed: `CONFIRMED-FLAGGED`, `NEWER-IN-QUEUE` (the waiting candidate carries the reading's figures). Quiet: `CONFIRMED`. `UNCHECKED` is unaudited. Structural findings are quiet only when confirmed.
 - **`--apply --as <steward>`** (the operator's, after a backup) raises one audit finding per loud value as that
   steward, note opening `Audit: [key <hex>]`; no allowance, no Slack message, no value changed (invariant 10). It
   refuses in the nightly window and during a pass, and skips, printing why, a value with an open flag or finding,

@@ -1178,6 +1178,19 @@ describe("CompanyFacts: Extract now", () => {
   it.each([
     [{ outcome: "applied" }, "Share count: a newer value from the filing was applied"],
     [{ outcome: "flagged", written: false }, "Share count: the same flagged value already awaits you"],
+    [
+      { outcome: "flagged", written: false, decided_action: "dismiss" },
+      "Share count: you already dismissed this same reading, so it is not queued again; undo that decision to queue it",
+    ],
+    [
+      { outcome: "flagged", written: false, decided_action: "approve" },
+      "Share count: you already approved this same reading, so it is not queued again; undo that decision to queue it",
+    ],
+    [
+      { outcome: "pinned", written: false, decided_action: "correct" },
+      "Share count: you already fixed this same reading, so it is not queued again; undo that decision to queue it",
+    ],
+    [{ outcome: "flagged", written: false, decided_action: null }, "Share count: the same flagged value already awaits you"],
     [{ outcome: "pinned", written: true }, "Share count: a clean value now awaits you because this value is pinned"],
     [{ outcome: "already_on_file", written: false }, "Share count: already on file, nothing changed"],
     [{ outcome: "older_than_on_file", written: false }, "Share count: the filing is not newer than the value shown, nothing changed"],
@@ -1186,6 +1199,22 @@ describe("CompanyFacts: Extract now", () => {
     h.extract = { ...m(), isSuccess: true, data: { attempt: attempted({ shares: outcome(o) }), company: company() } };
     renderPage();
     expect(within(extractArea()).getAllByTestId("cf-extract-line")[0].textContent).toBe(words);
+  });
+
+  it.each(["approve", "correct", "dismiss"])("a decided repeat (%s) never says nothing awaits", (d) => {
+    h.extract = {
+      ...m(),
+      isSuccess: true,
+      data: {
+        attempt: attempted({ shares: outcome({ outcome: "flagged", written: false, decided_action: d }) }),
+        company: company(),
+      },
+    };
+    renderPage();
+    const line = within(extractArea()).getAllByTestId("cf-extract-line")[0].textContent ?? "";
+    expect(line).toContain("this same reading, so it is not queued again");
+    expect(line).not.toMatch(/nothing awaits/i);
+    expect(line).not.toMatch(/awaits you/i);
   });
 
   it("a failed extraction shows the server's reason as given, with no period added", () => {

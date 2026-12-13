@@ -1473,7 +1473,7 @@ def test_a_stored_basis_is_never_restated_by_the_machine(db):
 # --- a decided reading never comes back ------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("decide", ["dismiss", "correct"])
+@pytest.mark.parametrize("decide", ["dismiss", "correct", "approve"])
 def test_a_decided_reading_is_not_queued_again_until_its_decision_is_undone(db, decide):
     """The steward closes the flagged reading (dismiss, or a Fix that closes it); a "nothing" read comes between; the
     same reading again appends NOTHING (the table's rows, not the read). Undo the decision (WB#1): the same reading
@@ -1488,6 +1488,10 @@ def test_a_decided_reading_is_not_queued_again_until_its_decision_is_undone(db, 
     db.rollback()
     if decide == "dismiss":
         did = steward.dismiss(db, first.candidate_id, by=STEWARD, reason="dual class", wait_s=0)
+    elif decide == "approve":
+        did = steward.approve(
+            db, first.candidate_id, by=STEWARD, wait_s=0, cache_dir=Path("does-not-exist")
+        )
     else:
         did = steward.correct(
             db,
@@ -1508,11 +1512,88 @@ def test_a_decided_reading_is_not_queued_again_until_its_decision_is_undone(db, 
     before = _counts(db, sid)
     again = _record(db, sid, reading, **only_shares)["shares_outstanding"]
     assert (again.written, again.candidate_id) == (False, first.candidate_id)
+    assert again.decided_action == decide  # the outcome names the decision, never "awaits you"
     assert _counts(db, sid) == before
     db.rollback()
     steward.undo(db, did.decision_id, by=STEWARD, wait_s=0)
     before = _counts(db, sid)
     requeued = _record(db, sid, reading, **only_shares)["shares_outstanding"]
-    assert (requeued.reason, requeued.written) == ("flagged", True)
+    assert (requeued.reason, requeued.written, requeued.decided_action) == ("flagged", True, None)
     assert requeued.candidate_id != first.candidate_id
     assert _counts(db, sid)["extraction_candidate"] == before["extraction_candidate"] + 1
+
+
+def test_a_dismissed_nothing_does_not_suppress_a_later_identical_nothing(db):
+    """Only a FLAG reading a person decided stays closed (``decided_candidates_for`` reads flags only). A dismissal of
+    a "nothing" candidate (``steward.dismiss`` takes any candidate) decides no later read: after a flagged reading came
+    between, the same "nothing" read is recorded again (the table's rows, not the read)."""
+    from platform_values import steward
+
+    sid = _company(db, "DSNO")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    empty = ExtractionResult(facts=[], empty_reason="cover-not-located")
+    first = _record(db, sid, empty, **only_shares)["shares_outstanding"]
+    assert (first.reason, first.written) == ("nothing_found", True)
+    db.rollback()
+    steward.dismiss(db, first.candidate_id, by=STEWARD, reason="no cover yet", wait_s=0)
+    flagged = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"])])
+    between = _record(db, sid, flagged, **only_shares)["shares_outstanding"]
+    assert (between.reason, between.written) == ("flagged", True)
+    before = _counts(db, sid)
+    again = _record(db, sid, empty, **only_shares)["shares_outstanding"]
+    assert (again.reason, again.written) == ("nothing_found", True)
+    assert again.candidate_id != first.candidate_id
+    assert _counts(db, sid)["extraction_candidate"] == before["extraction_candidate"] + 1
+
+
+def test_the_newest_candidate_decided_is_named_when_the_same_reading_comes_again(db):
+    """The same flagged reading right after the steward dismissed it (it is still the NEWEST candidate): nothing is
+    written, and the outcome names the dismissal rather than saying the reading awaits. Undecided, it names none.
+    """
+    from platform_values import steward
+
+    sid = _company(db, "DSNW")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    reading = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"])])
+    first = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    waiting = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (waiting.written, waiting.decided_action) == (False, None)
+    db.rollback()
+    steward.dismiss(db, first.candidate_id, by=STEWARD, reason="dual class", wait_s=0)
+    before = _counts(db, sid)
+    again = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (again.written, again.candidate_id, again.decided_action) == (
+        False,
+        first.candidate_id,
+        "dismiss",
+    )
+    assert _counts(db, sid) == before
+
+
+def test_an_older_decided_reading_read_again_beside_a_waiting_flag_names_its_decision_only(db):
+    """X is dismissed; a different reading Y is flagged and waits; X is read again. Nothing is written, the outcome
+    names X's dismissal (THIS reading is not queued again), and Y still waits: the signal says nothing about the
+    queue as a whole."""
+    from platform_values import steward
+
+    sid = _company(db, "DSXY")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    x = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"])])
+    y = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"], value=31_000_000.0)])
+    first = _record(db, sid, x, **only_shares)["shares_outstanding"]
+    db.rollback()
+    steward.dismiss(db, first.candidate_id, by=STEWARD, reason="dual class", wait_s=0)
+    waiting = _record(db, sid, y, **only_shares)["shares_outstanding"]
+    assert (waiting.reason, waiting.written, waiting.decided_action) == ("flagged", True, None)
+    before = _counts(db, sid)
+    again = _record(db, sid, x, **only_shares)["shares_outstanding"]
+    assert (again.reason, again.written, again.candidate_id, again.decided_action) == (
+        "flagged",
+        False,
+        first.candidate_id,
+        "dismiss",
+    )
+    assert _counts(db, sid) == before
+    st = state.read_state(db, sid, "shares_outstanding")
+    db.rollback()
+    assert st.awaiting is not None and st.awaiting["id"] == waiting.candidate_id  # Y still waits

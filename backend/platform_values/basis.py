@@ -54,8 +54,11 @@ from domain.splits import (
     session_distance,
 )
 
-# The machine's flag for a count it would store with no acceptance and no basis while a live split falls after its
-# date (``open_basis_split``): a FLAG candidate, never a fact.
+# The machine's flag for a count it would store with no basis while a live split after its date leaves the basis
+# open: a FLAG candidate, never a fact. Three rules raise it: no acceptance and the split in force
+# (``open_basis_split``); a split already listed at the filing's acceptance (``split_listed_at_acceptance``); a split
+# not yet in force, whatever the acceptance (``split_ahead``). The machine also raises it for a filing on file with no
+# basis that a reading now names one for (``machine._on_file_without_basis``).
 COUNT_BASIS_OPEN = "count-basis-open"
 # The extractor's flag for a basis it could not read (``ingest.edgar.annual_shares.COUNT_BASIS_UNREAD``); the
 # machine raises it too for a named date no live split matches.

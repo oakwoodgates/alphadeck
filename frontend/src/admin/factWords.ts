@@ -282,9 +282,29 @@ export const EXTRACT_NOTE =
   "Reads this company's latest SEC filings. A clean value from a newer filing replaces the one shown, unless that " +
   "value is pinned; a flagged value waits for you; anything else changes nothing.";
 
+const DECIDED_WORDS: Record<string, string> = {
+  approve: "approved",
+  correct: "fixed",
+  dismiss: "dismissed",
+};
+
+/** A repeated reading a standing decision closes: THIS reading is not queued again (another flag may still wait,
+ *  so never "nothing awaits"), and the way back is named (WB#1). */
+function decidedWords(decided: string): string {
+  const done = DECIDED_WORDS[decided] ?? "decided";
+  return `you already ${done} this same reading, so it is not queued again; undo that decision to queue it`;
+}
+
 /** What the machine writer did with one value type, in words (no closing period: a status line). Shared by the
- *  answer of a click (`outcome`, `written`, `reason`) and an attempt row (its stored reason only). */
-export function machineWords(outcome: string, written = true, reason?: string | null): string {
+ *  answer of a click (`outcome`, `written`, `reason`, `decided`: the standing decision that closes the same
+ *  reading when nothing was written) and an attempt row (its stored reason only). */
+export function machineWords(
+  outcome: string,
+  written = true,
+  reason?: string | null,
+  decided?: string | null,
+): string {
+  if (!written && decided && (outcome === "flagged" || outcome === "pinned")) return decidedWords(decided);
   switch (outcome) {
     case "applied":
       return "a newer value from the filing was applied";
@@ -313,7 +333,7 @@ export function machineWords(outcome: string, written = true, reason?: string | 
 
 /** One value's line after a click: "Share count: a newer value from the filing was applied". */
 export function extractLine(factType: PlatformFactType, v: PlatformExtractValueOut): string {
-  return `${FACT_TITLE[factType]}: ${machineWords(v.outcome, v.written ?? true, v.reason)}`;
+  return `${FACT_TITLE[factType]}: ${machineWords(v.outcome, v.written ?? true, v.reason, v.decided_action)}`;
 }
 
 const RUN_KIND_WORDS: Record<string, string> = {

@@ -50079,6 +50079,22 @@
               }
             ],
             "title": "Candidate Id"
+          },
+          "decided_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "correct",
+                  "dismiss"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided Action"
           }
         },
         "type": "object",
@@ -50086,7 +50102,7 @@
           "outcome"
         ],
         "title": "PlatformExtractValueOut",
-        "description": "What one \"Extract now\" did for ONE value type. ``outcome`` (above); ``reason`` the extractor's reason for a\n``nothing_found``, the attempt's one-line error for ``failed``, the detail for ``skipped``; ``written`` = a row\nwas appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it."
+        "description": "What one \"Extract now\" did for ONE value type. ``outcome`` (above); ``reason`` the extractor's reason for a\n``nothing_found``, the attempt's one-line error for ``failed``, the detail for ``skipped``; ``written`` = a row\nwas appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it;\n``decided_action`` = nothing was written because the same flagged reading was already decided (``approve`` /\n``correct`` / ``dismiss``, the standing decision on ``candidate_id``): this reading is not queued again (another\nflag may still wait), and undoing that decision lets it queue again. None when the reading was written or still awaits."
       },
       "PlatformExtractionAttemptOut": {
         "properties": {

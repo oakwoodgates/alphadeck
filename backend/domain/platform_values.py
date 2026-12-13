@@ -36,6 +36,8 @@ from datetime import date
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
+from domain.filing_refs import filing_on_file
+
 if TYPE_CHECKING:
     from domain.extraction import ExtractedFact
 
@@ -83,7 +85,9 @@ CLOSING_ACTIONS: frozenset[str] = frozenset({"approve", "correct", "dismiss"})
 # these, for a period at least as new as the flag's, closes an older open flag (``settles``, ``open_flag``). Only
 # ``cash-generative`` (the operating cash flow's sign was read: no runway applies). Every other reason says a read failed or found no filing (``no-annual-filing``,
 # ``cover-not-located``, ``no-candidate``, ``financials-in-exhibit``, ``exhibit-ambiguous``,
-# ``statements-not-located``, ``purity-not-covered``, and any reason not named yet): it never hides a flag.
+# ``statements-not-located``, ``purity-not-covered``, and any reason not named yet): it never hides a flag. TODAY THE
+# MACHINE WRITES NO DATED "nothing" (its "nothing" candidate carries no ``event_date``, ``machine._candidate_columns``),
+# and ``settles`` closes nothing without one: the cash-generative exception closes no flag yet.
 SETTLED_NOTHING_REASONS: frozenset[str] = frozenset({"cash-generative"})
 
 
@@ -341,8 +345,6 @@ def machine_action(
 
     ``source`` is the value's provenance kind (``ExtractedFact.source``).
     """
-    from domain.filing_refs import filing_on_file
-
     if event_date > today:
         return MachineDecision("skip", "after_today", ())
     if pinned:

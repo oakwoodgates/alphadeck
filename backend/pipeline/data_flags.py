@@ -746,8 +746,11 @@ def market_cap_flag(
                 "Clears when the price tape reaches the split's first session (a split still in review on "
                 "Splits can hold the tape back)."
                 if ads.waits_for_tape(scale)
-                else "Clears when the steward sets the count's share basis (Admin, shared facts) or a newer "
-                "share count is filed."
+                # the window and no-basis withholds: the steward's basis settles them; a basis past the last close
+                # then waits for the tape like any count past a split
+                else "Clears when the steward sets the count's share basis (Admin, shared facts), which settles "
+                "it, or a newer share count is filed; a basis dated after the last close then waits for the price "
+                "tape to reach it."
             ),
             since=sh_date,
             affects=groups,

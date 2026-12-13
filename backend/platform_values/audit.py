@@ -30,6 +30,10 @@ Each check is a ``Finding`` with a severity (``high``, ``normal``, ``info``). Th
   from the cover by design).
 - ``stale-18m``: past the extractor's age limit on today (``share_age.past_age_limit``: more than
   ``ExtractorConfig.shares_max_age_days`` days old, the one limit the extractor's offering and the steward's queue use).
+- ``split-listed-at-acceptance`` (HIGH): a count with no share basis (``count_basis_date``) whose filing was accepted
+  when a live split after the count's date was already on the split list (``basis.split_listed_at_acceptance``, the
+  rule the machine and the steward's writes hold such a count by today). A row stored before that rule may be
+  post-split and have the split applied again; the steward Fixes the value, stating the count basis.
 - ``carried-v1``: a V1 value (``operator``) with no steward decision and no candidate of its filing behind it.
 - ``single-source-auto`` (``info``): a periodic AUTO value read from the companyfacts cover tag alone. Counted in
   the header and listed in the CSV, never in the LOUD table.
@@ -52,8 +56,10 @@ steward's value records one). One class per value (``STEWARD_CLASSES``):
 - ``UNCONFIRMED``: no value (the extractor's reason and flags quoted), or a reading OLDER than the steward's cited
   document (the detail says the steward's document is newer than what the extractor reads). LOUD.
 - ``NEWER-IN-QUEUE``: a reading of a NEWER filing that the steward's queue already holds (the state's pending
-  candidate names that filing). Not loud; listed.
-- ``NEWER``: a newer filing's reading no pending candidate carries. LOUD.
+  candidate names that filing AND carries the reading's figures: its count, ADS divisor and share basis). Not loud;
+  listed.
+- ``NEWER``: a newer filing's reading no pending candidate carries, or one whose pending candidate of that filing
+  holds other figures (an older reading: the queue would show the steward the old number; the detail says so). LOUD.
 - ``UNCHECKED``: the extractor could not run (not cached, no CIK, an error, an ETF). Listed UNAUDITED, never
   confirmed.
 
@@ -89,9 +95,9 @@ import json
 import re
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -101,6 +107,7 @@ import psycopg
 from domain import ads
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.platform_values import ANNUAL_COVER_SOURCE, QUARTERLY_COVER_SOURCE, ratifier_kind
+from domain.splits import ListedSplit
 from ingest import CacheMiss
 from ingest.edgar import ads_ratio, cover_dates
 from ingest.edgar import annual_shares as ann
@@ -109,7 +116,7 @@ from ingest.edgar.client import CachedNotFound, InvalidBody
 from ingest.edgar.converts import clean_filing_text
 from ingest.edgar.share_age import past_age_limit
 from platform_values import machine
-from platform_values.basis import live_splits_for
+from platform_values.basis import live_splits_for, split_listed_at_acceptance
 from platform_values.extraction import error_reason, extractable
 from platform_values.state import read_states
 from platform_values.verify import (
@@ -234,6 +241,11 @@ class AuditRow:
     steward_key: str = ""
     # the closed ``kept`` audit flag that still covers this value (``kept_match``), else None
     kept: dict[str, Any] | None = None
+    # the stored share basis and filing acceptance, for ``split-listed-at-acceptance`` (with the ADS ratio's own
+    # stated change, which that rule exempts)
+    count_basis_date: date | None = None
+    filing_accepted: datetime | None = None
+    ads_ratio_changes_on: date | None = None
 
     @property
     def _flagged(self) -> list[Finding]:
@@ -476,14 +488,14 @@ def statement_agrees(
     ``stated``: the precision is the row's own ``decimals``, so any gap inside it agrees. Otherwise the precision is
     read from the figure's trailing zeros, and the audit applies the extractor's rule for its auto-apply gate
     (``cover_statements.by_companyfacts``), never a looser one: ``value`` rounds half up to ``figure``
-    (``cover_statements._rounds_to``) AND sits within ``CF_ROUNDED_MAX_GAP`` (0.1%) of it. An exact round figure is
+    (``cover_statements.rounds_to``) AND sits within ``CF_ROUNDED_MAX_GAP`` (0.1%) of it. An exact round figure is
     not rounding at its last nonzero place: 10,000,000 does not cover 14,900,000, nor 100,000,000 cover 150,000,000.
     """
     if precision <= 1:
         return value == figure
     if stated:
         return abs(value - figure) <= precision / 2
-    return cs._rounds_to(value, figure, precision) and abs(
+    return cs.rounds_to(value, figure, precision) and abs(
         value - figure
     ) <= cs.CF_ROUNDED_MAX_GAP * abs(figure)
 
@@ -509,6 +521,7 @@ def audit_value(
     today: date,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     raw: str | None = None,
+    splits: Sequence[ListedSplit] = (),
 ) -> list[Finding]:
     """Every check over one standing value. PURE: the caller reads the cache and the database. ``text`` is the
     CLEANED filing (None: not cached); ``raw`` the same document uncleaned, for the statements recheck
@@ -576,11 +589,19 @@ def audit_value(
                 tag, v, p, s = min(rows, key=lambda r: abs(r[1] - value))
                 at = ""
                 if p > 1:
-                    at = f", rounded at {p:,.0f}" + (
-                        ""
-                        if s
-                        else f" (read from its zeros; at most {cs.CF_ROUNDED_MAX_GAP:.1%} apart)"
-                    )
+                    # say WHICH test failed: a value that does not round half up to the figure (an exact half-unit
+                    # tie rounds up, away from it) is not a gap past the 0.1% bound
+                    why = ""  # a stated ``decimals``: the rounding is the row's own
+                    if s:
+                        pass
+                    elif not cs.rounds_to(value, v, p):
+                        why = " (read from its zeros; the value does not round half up to it)"
+                    else:
+                        why = (
+                            " (read from its zeros; the value rounds to it but sits more than "
+                            f"{cs.CF_ROUNDED_MAX_GAP:.1%} away, the extractor's bound)"
+                        )
+                    at = f", rounded at {p:,.0f}{why}"
                 out.append(
                     Finding(
                         "statement-disagrees",
@@ -623,6 +644,27 @@ def audit_value(
                 "value-not-in-passage",
                 NORMAL,
                 "the cover instruction is not found in the cited filing",
+            )
+        )
+    listed = split_listed_at_acceptance(
+        {
+            "count_basis_date": row.count_basis_date,
+            "ads_ratio_status": row.ads_ratio_status,
+            "ads_ratio_changes_on": row.ads_ratio_changes_on,
+        },
+        row.valid_from,
+        splits,
+        row.filing_accepted,
+    )
+    if listed is not None:
+        out.append(
+            Finding(
+                "split-listed-at-acceptance",
+                HIGH,
+                f"the count names no share basis, and a split listed on {listed.effective_date.isoformat()} falls "
+                f"after its date ({row.valid_from.isoformat()}) and was already on the split list when its filing "
+                f"was accepted ({_iso(row.filing_accepted)}): the count may be post-split, so the split may be applied "
+                "twice. Fix the value stating the count basis",
             )
         )
     cited = accession_of(row.source_ref)
@@ -703,6 +745,17 @@ def _filing_text(accession: str | None, day: str | None) -> str:
     return " ".join(x for x in (f"dated {day}" if day else None, accession) if x) or "undated"
 
 
+def _candidate_values(cand: Mapping[str, Any]) -> tuple | None:
+    """A share-count candidate's figures as the compare reads a reading's (``verify.fact_values``: the count, its ADS
+    divisor and its share basis), None with no count."""
+    return fact_values("shares_outstanding", {**cand, "value": cand.get("shares")})
+
+
+def _candidate_text(cand: Mapping[str, Any]) -> str:
+    basis = _day_text(cand.get("count_basis_date"))
+    return value_text("shares_outstanding", cand) + (f" on the basis of {basis}" if basis else "")
+
+
 def steward_check(
     steward: Mapping[str, Any],
     reading: Mapping[str, Any],
@@ -756,7 +809,7 @@ def steward_check(
         )
         return DIFFERS, Finding(STEWARD_CHECK, HIGH, detail), f"{DIFFERS}|{material}"
     if r_day and st_day and r_day > st_day:
-        queued = pending is not None and (
+        same_filing = pending is not None and (
             _same_filing(
                 accession_of(pending.get("source_ref")),
                 _iso(pending.get("event_date")),
@@ -765,17 +818,28 @@ def steward_check(
             )
             is not None
         )
-        if queued:
+        # the queue shows the steward the pending candidate's own figures: it stands for this reading only when they
+        # are the reading's (an OLDER reading of the same filing may hold another count, ADS ratio or basis)
+        queued_values = _candidate_values(pending) if same_filing and pending is not None else None
+        if same_filing and queued_values == got:
             detail = (
                 f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}; a candidate of "
-                "that filing awaits the steward"
+                "that filing with the same figures awaits the steward"
             )
             cls = NEWER_IN_QUEUE
             return cls, Finding(STEWARD_CHECK, INFO, detail), f"{cls}|{material}"
-        detail = (
-            f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}, and no candidate of "
-            f"that filing awaits the steward{tail}"
-        )
+        if same_filing:
+            assert pending is not None
+            detail = (
+                f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}; the candidate of "
+                f"that filing in the steward's queue reads {_candidate_text(pending)}, not today's reading, so "
+                f"the queue shows the steward another figure{tail}"
+            )
+        else:
+            detail = (
+                f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}, and no candidate "
+                f"of that filing awaits the steward{tail}"
+            )
         return NEWER, Finding(STEWARD_CHECK, NORMAL, detail), f"{NEWER}|{material}"
     detail = (
         f"the steward's cited document is newer than what today's extractor reads: the steward's {st_text}; the "
@@ -872,6 +936,9 @@ def audit(
             ads_ratio=ads.ratio_float(v),
             ads_ratio_status=v.get("ads_ratio_status"),
             filing_accession=v.get("filing_accession"),
+            count_basis_date=v.get("count_basis_date"),
+            filing_accepted=v.get("filing_accepted"),
+            ads_ratio_changes_on=v.get("ads_ratio_changes_on"),
         )
         cik = m.get("cik")
         cik_n = int(cik) if cik and str(cik).strip().isdigit() else None
@@ -920,6 +987,7 @@ def audit(
             today=today,
             cfg=cfg,
             raw=raw,
+            splits=splits.get(sid, []),
         )
         rows.append(row)
     conn.rollback()
