@@ -74,16 +74,7 @@ def _me(user: CurrentUser) -> MeOut:
 
 
 def _set_cookie(response: Response, token: str) -> None:
-    s = get_settings()
-    response.set_cookie(
-        auth.SESSION_COOKIE,
-        token,
-        max_age=s.session_idle_days * 86400,
-        path="/",
-        httponly=True,
-        samesite="lax",
-        secure=s.cookie_secure,
-    )
+    response.headers.append("set-cookie", auth.session_cookie_header(token))
 
 
 def _clear_cookie(response: Response) -> None:

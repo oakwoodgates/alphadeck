@@ -4,9 +4,8 @@ Four principals reach the API:
 
 * **session** — a browser sign-in. ``POST /auth/login`` mints a random token, stores only its sha256 in
   ``user_session`` and hands the token to the browser in the ``alphadeck_session`` cookie (HttpOnly, SameSite=Lax).
-  Idle expiry ``session_idle_days``: the server-side row's deadline is slid forward on use (at most once per
-  ``_TOUCH_EVERY``). The cookie's is not: its ``max_age`` is set once, at sign-in, and never re-issued, so the
-  browser drops it ``session_idle_days`` after the sign-in however recently the session was used.
+  Idle expiry ``session_idle_days`` slides forward on use (at most once per ``_TOUCH_EVERY``), for the server-side
+  row and the browser's cookie alike: the response that slid the row re-issues the cookie (``app.session_cookie``).
 * **token** — ``Authorization: Bearer <token>`` against ``api_token`` (sha256 only), minted on the Settings page or
   by ``python -m pipeline.users token create``: the MCP agent tools, the deploy script's probes, curl. A token with
   stored ``scopes`` (every Settings token, the CLI's default, every token older than migration 0214) is READ-ONLY:
@@ -47,13 +46,16 @@ from uuid import UUID
 import psycopg
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 
 from app.db_conn import get_conn
 from app.throttle import FailureLockout, Reservation
 from domain.settings import get_settings
 
 SESSION_COOKIE = "alphadeck_session"
+# Where the gate leaves the cookie value on ``request.state`` when the session's idle deadline slid, for
+# ``app.session_cookie.SlidingSessionCookie`` to re-issue the cookie on that response.
+SESSION_SLID_STATE = "session_cookie_slid"
 ROLES = ("user", "super_admin")
 MIN_PASSWORD_LEN = 12
 # `last_seen_at` / `last_used_at` (and the sliding idle deadline) are written at most this often per session or
@@ -401,6 +403,25 @@ def create_session(conn: psycopg.Connection, user_id: UUID) -> str:
     return token
 
 
+def session_cookie_header(token: str) -> str:
+    """The ``Set-Cookie`` value for a session cookie holding ``token``: the ONE place its name, flags and lifetime
+    are written (HttpOnly, SameSite=Lax, Path=/, no Domain, Secure per ``cookie_secure``, ``max_age`` the idle
+    expiry). Sign-in sets it and a response that slid the session's deadline sets it again, identical but for the
+    fresh ``max_age``."""
+    s = get_settings()
+    carrier = Response()
+    carrier.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=s.session_idle_days * 86400,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=s.cookie_secure,
+    )
+    return carrier.headers["set-cookie"]
+
+
 def revoke_session(conn: psycopg.Connection, token: str) -> None:
     """Revoke the session this cookie value names (a no-op when it names none). The caller commits."""
     with conn.cursor() as cur:
@@ -617,7 +638,11 @@ _UNAUTHORIZED = HTTPException(
 )
 
 
-def _session_user(conn: psycopg.Connection, token: str) -> tuple[CurrentUser, str] | None:
+def _session_user(conn: psycopg.Connection, token: str) -> tuple[CurrentUser, bool] | None:
+    """The live session ``token`` names, as ``(user, slid)``, or None. ``slid`` is True when this call moved the
+    row's idle deadline forward (at most once per ``_TOUCH_EVERY``): the browser's cookie then slides with it.
+    """
+    slid = False
     with conn.cursor() as cur:
         cur.execute(
             "SELECT u.*, s.id AS session_id, s.last_seen_at AS session_last_seen "
@@ -631,10 +656,12 @@ def _session_user(conn: psycopg.Connection, token: str) -> tuple[CurrentUser, st
             return None
         if row["session_last_seen"] < datetime.now(timezone.utc) - _TOUCH_EVERY:
             cur.execute(
-                "UPDATE user_session SET last_seen_at = now(), expires_at = now() + %s WHERE id = %s",
+                "UPDATE user_session SET last_seen_at = now(), expires_at = now() + %s "
+                "WHERE id = %s AND revoked_at IS NULL",
                 (timedelta(days=get_settings().session_idle_days), row["session_id"]),
             )
-    return _user_from_row(row, "session"), row["session_id"]
+            slid = cur.rowcount == 1
+    return _user_from_row(row, "session"), slid
 
 
 def _token_user(conn: psycopg.Connection, token: str) -> CurrentUser | None:
@@ -748,13 +775,20 @@ def require_user(request: Request, conn: psycopg.Connection = Depends(get_conn))
     The gate ENDS the transaction it opened (``commit``): its own reads and the occasional ``last_seen_at`` /
     ``last_used_at`` touch are committed before the route runs, so the route starts on an idle connection exactly
     as it did before the gate existed (a route's ``with conn.transaction()`` stays a top-level transaction, never a
-    savepoint inside the gate's read)."""
+    savepoint inside the gate's read).
+
+    When a session's idle deadline slid, the gate notes the cookie value on ``request.state`` and
+    ``app.session_cookie`` re-issues the cookie on the response. Only a session does: no bearer sets it.
+    """
     try:
         cookie = request.cookies.get(SESSION_COOKIE)
         if cookie:
             found = _session_user(conn, cookie)
             if found is not None:
-                return found[0]
+                user, slid = found
+                if slid:
+                    setattr(request.state, SESSION_SLID_STATE, cookie)
+                return user
         bearer = _bearer(request)
         if bearer:
             user = _token_user(conn, bearer)

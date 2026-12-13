@@ -897,8 +897,8 @@ class Settings(BaseSettings):
     # `Secure` on the session cookie (ALPHADECK_COOKIE_SECURE). Default true; the dev overlay sets false because
     # dev is plain http on localhost, where a Secure cookie would never be sent back.
     cookie_secure: bool = True
-    # Idle expiry of a browser session, in days: the server-side row slides forward on use (at most once per 5 minutes),
-    # but the cookie's max_age is set once at sign-in and never re-issued, so the browser drops it that many days after sign-in.
+    # Idle expiry of a browser session, in days: it slides forward on use (at most once per 5 minutes), for the
+    # server-side row and the browser's cookie alike.
     session_idle_days: int = 30
     # The SYSTEM token (ALPHADECK_SYSTEM_TOKEN): the cron's dashboard warm-up sends it as a bearer token. It can
     # only GET /dashboards/*, /clock and /health; unset = no system principal at all. Treat it as a secret.
