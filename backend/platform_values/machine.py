@@ -67,6 +67,7 @@ from db.write_lock import acquire_company_lock
 from domain import ads
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, ExtractionResult, Tier
+from domain.filing_refs import filing_on_file
 from domain.market_time import market_today
 from domain.platform_values import (
     FACT_TYPES,
@@ -569,7 +570,12 @@ def _on_file_without_basis(conn: psycopg.Connection, security_id: UUID, f: Extra
     """
     if f.fact_type != "shares_outstanding" or f.count_basis_date is None:
         return False
-    rows = repo.share_versions_of_filing(conn, security_id, f.source_ref)
+    refs = [
+        r
+        for r in repo.stored_source_refs(conn, security_id, f.fact_type)
+        if filing_on_file(f.source_ref, [r])
+    ]  # the filing under every URL form it is stored with (``machine_action`` matches it the same way)
+    rows = [row for r in refs for row in repo.share_versions_of_filing(conn, security_id, r)]
     return (
         bool(rows)
         and all(not r["set_aside"] and r["count_basis_date"] is None for r in rows)

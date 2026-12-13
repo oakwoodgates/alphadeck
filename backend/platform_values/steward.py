@@ -60,6 +60,7 @@ from db.change_stamp import mark_changed
 from db.write_lock import acquire_company_lock
 from domain import ads, market_time
 from domain.burn_pace import drop_pace
+from domain.filing_refs import filing_accession
 from domain.platform_values import (
     TABLE_OF,
     FactType,
@@ -381,14 +382,6 @@ def _same_count_versions(
         return list(cur.fetchall())
 
 
-_ARCHIVE_ACCESSION = re.compile(r"/edgar/data/\d+/(\d{10})-?(\d{2})-?(\d{6})/")
-
-
-def _cited_accession(source_ref: str) -> str | None:
-    m = _ARCHIVE_ACCESSION.search(source_ref or "")
-    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
-
-
 def _on_or_before_filing(d: date, accepted: datetime) -> bool:
     """Is ``d`` on or before the filing's own day, computed STRICTLY? The filing's day is the ET date of its
     acceptance, or, for an acceptance between 17:30 and 22:00 ET (EDGAR's close), the NEXT WEEKDAY (Regulation S-T
@@ -434,7 +427,7 @@ def _read_by(
         values.get("ads_ratio_status") == ads.STATUS_KNOWN
         and values.get("ads_ratio_read_on") is None
     ):
-        if found is None or found != _cited_accession(source_ref):
+        if found is None or found != filing_accession(source_ref):
             return False
     return all(
         d is None or _on_or_before_filing(d, accepted)

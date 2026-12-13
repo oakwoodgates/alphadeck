@@ -270,7 +270,8 @@ def machine_action(
     1. a value dated after ``today`` is never written (it could never be shown): skip ``after_today``;
     2. a pinned company: a flagged candidate with flag ``pinned``, never a fact;
     3. a filing with ANY stored version (``stored_refs`` includes set-aside versions, so a filing whose approve the
-       steward undid is never re-applied): skip ``already_on_file``;
+       steward undid is never re-applied): skip ``already_on_file``. The same filing is matched by its accession too
+       (``domain.filing_refs.filing_on_file``), so a steward's Fix citing it under another URL form counts;
     4. a date on or before the shown value's (``shown`` = ``pick_current``'s row): skip ``older_than_on_file`` —
        except THE SAME-DAY ANNUAL TIE (``annual_cover_replaces``): an ``annual-cover`` count dated the SAME day as
        a shown value the MACHINE wrote from the quarterly cover (``10-q-cover``) is applied, so a form switcher's
@@ -279,11 +280,13 @@ def machine_action(
 
     ``source`` is the value's provenance kind (``ExtractedFact.source``).
     """
+    from domain.filing_refs import filing_on_file
+
     if event_date > today:
         return MachineDecision("skip", "after_today", ())
     if pinned:
         return MachineDecision("candidate", "pinned", ("pinned",))
-    if source_ref in stored_refs:
+    if filing_on_file(source_ref, stored_refs):
         return MachineDecision("skip", "already_on_file", ())
     if shown is not None and event_date <= shown["valid_from"]:
         if not annual_cover_replaces(source=source, event_date=event_date, shown=shown):

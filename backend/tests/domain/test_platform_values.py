@@ -368,6 +368,34 @@ def test_machine_skips_a_filing_already_stored_set_aside_or_not():
     assert auto(A, date(2026, 9, 30), stored={A}).reason == "already_on_file"
 
 
+MACHINE_FORM = "https://www.sec.gov/Archives/edgar/data/1234567/000123456726000042/q3.htm"
+
+
+@pytest.mark.parametrize(
+    "steward_form",
+    [
+        "https://www.sec.gov/Archives/edgar/data/1234567/0001234567-26-000042/q3.htm",  # dashed folder
+        "https://www.sec.gov/Archives/edgar/data/0001234567/000123456726000042/",  # padded CIK, the index
+        "https://www.sec.gov/ix?doc=/Archives/edgar/data/1234567/000123456726000042/q3.htm",  # inline viewer
+        "http://sec.gov/Archives/edgar/data/1234567/000123456726000042/ex99.htm",  # another document, host
+    ],
+    ids=["dashed", "padded-cik-index", "inline-viewer", "other-document"],
+)
+def test_machine_skips_a_filing_on_file_under_another_url_form(steward_form):
+    """A steward's Fix citing the same filing under another URL form is that filing: never applied again, in either
+    direction (the machine's form against the steward's, and the reverse)."""
+    assert auto(MACHINE_FORM, date(2026, 9, 30), stored={steward_form}).reason == "already_on_file"
+    assert auto(steward_form, date(2026, 9, 30), stored={MACHINE_FORM}).reason == "already_on_file"
+
+
+def test_machine_applies_another_filing_and_a_reference_with_no_accession():
+    other = "https://www.sec.gov/Archives/edgar/data/1234567/000123456726000043/q3.htm"
+    assert auto(other, date(2026, 9, 30), stored={MACHINE_FORM}).action == "apply"
+    # no archive path: matched only as written
+    assert auto("10-Q for Q3", date(2026, 9, 30), stored={"10-Q for Q3 "}).action == "apply"
+    assert auto("10-Q for Q3", date(2026, 9, 30), stored={"10-Q for Q3"}).action == "skip"
+
+
 @pytest.mark.parametrize("d", [date(2026, 3, 31), date(2026, 6, 30)])
 def test_machine_skips_an_older_or_equal_date(d):
     assert tuple(auto(B, d, stored={A}, shown=SHOWN)) == ("skip", "older_than_on_file", ())
