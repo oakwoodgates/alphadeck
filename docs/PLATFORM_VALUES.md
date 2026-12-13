@@ -68,7 +68,9 @@ A held plan reads as flagged. A filing on file is never re-saved: one stored wit
 A count dated past the last close (the price tape behind) with a live split between withholds the cap too
 (`basis_unsettled`): a split not rejected or revoked, its first session after the close and on or before the count's
 basis day (`count_basis_date`, else the count's date). The count is post-split and the close pre-split; the reader
-never scales it back by inverting the split. It clears when the tape reaches the split.
+never scales it back by inverting the split. It clears when the tape reaches the split. The five-session window and
+the filing-after-split rule also read the live splits the tape has not reached, so a row is never priced before a
+split and withheld after it.
 
 ## The one pick
 
