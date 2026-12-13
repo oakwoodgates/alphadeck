@@ -552,6 +552,63 @@ def test_a_company_with_no_current_count_is_listed_and_keep_drops_its_queue_item
     assert queued()
 
 
+def test_every_company_the_tab_lists_can_be_decided_and_one_it_does_not_list_cannot(db):
+    """The Stale tab's population and the steward's stale check share one read (the newest FLAG candidate carrying
+    ``no-current-sec-count``): a newer "nothing" from a failed read neither drops a company from the tab nor makes
+    its decisions refused (``stale_not_stale``). Each step is its own transaction, so a later row is newer.
+    """
+    old_day = market_today() - timedelta(days=900)
+
+    def no_count_flag(sid: UUID) -> UUID:
+        return repo.append_candidate(
+            db,
+            security_id=sid,
+            fact_type="shares_outstanding",
+            outcome="flag",
+            flags=["no-current-sec-count"],
+            source="cover",
+            source_ref=OLD_REF,
+            event_date=old_day,
+        )
+
+    open_then_nothing = _company(db, "OPNN", cik="0000000011")
+    dismissed_then_nothing = _company(db, "DSNN", cik="0000000012")
+    nothing_only = _company(db, "NONE", cik="0000000013")
+    no_count_flag(open_then_nothing)
+    repo.append_decision(
+        db,
+        security_id=dismissed_then_nothing,
+        fact_type="shares_outstanding",
+        action="dismiss",
+        candidate_id=no_count_flag(dismissed_then_nothing),
+        reason="no count to read",
+        decided_by=STEWARD,
+    )
+    db.commit()
+    for sid in (open_then_nothing, dismissed_then_nothing, nothing_only):
+        repo.append_candidate(
+            db,
+            security_id=sid,
+            fact_type="shares_outstanding",
+            outcome="nothing",
+            reason="cover-not-located",
+        )
+    db.commit()
+    listed = {c.security_id for c in _read(db, stale.stale_companies)}
+    assert {open_then_nothing, dismissed_then_nothing} <= listed
+    assert nothing_only not in listed
+    for sid in sorted(listed):  # every company the tab lists
+        out = steward.stale_decide(
+            db, sid, action="keep", reason="delisted", note="left the exchange", by=STEWARD
+        )
+        assert out.decision_id is not None
+    with pytest.raises(PlatformValueConflict) as e:
+        steward.stale_decide(
+            db, nothing_only, action="keep", reason="delisted", note="x", by=STEWARD
+        )
+    assert e.value.kind == "stale_not_stale"
+
+
 def test_the_stale_read_runs_a_fixed_number_of_statements(db, gone, monkeypatch):
     import psycopg
 

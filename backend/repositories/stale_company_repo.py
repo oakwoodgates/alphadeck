@@ -143,18 +143,26 @@ def ending_filings(
     return out
 
 
-def no_current_count_companies(conn: psycopg.Connection, flag: str) -> list[UUID]:
+def no_current_count_companies(
+    conn: psycopg.Connection, flag: str, security_ids: Iterable[UUID] | None = None
+) -> list[UUID]:
     """The companies whose NEWEST share-count FLAG candidate carries ``flag`` (the extractor's
     ``no-current-sec-count``): the caller reads their states and keeps those with no count shown. A newer "nothing"
-    (a failed read) does not hide it, the state's rule (``domain.platform_values.open_flag``). One query.
+    (a failed read) does not hide it, the state's rule (``domain.platform_values.open_flag``). With
+    ``security_ids``, only those companies: the Stale tab's population and the steward's stale check
+    (``platform_values.steward._is_stale``) share this one definition. One query.
     """
+    where, params = "", [DATA_TENANT_ID]
+    if security_ids is not None:
+        where = "AND security_id = ANY(%s) "
+        params.append(list(dict.fromkeys(security_ids)))
     rows = _all(
         conn,
         "SELECT security_id FROM (SELECT DISTINCT ON (security_id) security_id, flags "
         "FROM extraction_candidate WHERE tenant_id = %s AND fact_type = 'shares_outstanding' "
-        "AND outcome = 'flag' "
+        f"AND outcome = 'flag' {where}"
         "ORDER BY security_id, recorded_at DESC, id DESC) c WHERE %s = ANY(c.flags) ORDER BY security_id",
-        (DATA_TENANT_ID, flag),
+        (*params, flag),
     )
     return [r["security_id"] for r in rows]
 
