@@ -178,16 +178,19 @@ def candidates_for(
 def decided_candidates_for(
     conn: psycopg.Connection, security_id: UUID, fact_type: FactType
 ) -> list[dict]:
-    """Every candidate for (company, type) that a STANDING decision closes (approve / correct / dismiss that no undo
-    names), newest first, each with that decision's ``decided_action``. One query. The machine writer reads it so a
-    reading a person already decided is never queued again (``platform_values.machine._record_candidate``).
+    """Every FLAG candidate for (company, type) that a STANDING decision closes (approve / correct / dismiss that no
+    undo names), newest first, each with that decision's ``decided_action``. One query. The machine writer reads it so
+    a flagged reading a person already decided is never queued again (``platform_values.machine._record_candidate``).
+    Flags only: a "nothing" candidate a person dismissed decides no later read (a dismiss of one is allowed), so an
+    identical "nothing" read is recorded again whenever another reading came between.
     """
     return _all(
         conn,
         "SELECT * FROM ("
         "  SELECT DISTINCT ON (c.id) c.*, d.action AS decided_action, d.recorded_at AS decided_at"
         "  FROM extraction_candidate c JOIN platform_value_decision d ON d.candidate_id = c.id"
-        "  WHERE c.tenant_id = %s AND c.security_id = %s AND c.fact_type = %s AND d.action = ANY(%s)"
+        "  WHERE c.tenant_id = %s AND c.security_id = %s AND c.fact_type = %s AND c.outcome = 'flag'"
+        "  AND d.action = ANY(%s)"
         "  AND NOT EXISTS (SELECT 1 FROM platform_value_decision u WHERE u.revokes = d.id)"
         "  ORDER BY c.id, d.recorded_at DESC, d.id DESC"
         ") x ORDER BY x.recorded_at DESC, x.id DESC",

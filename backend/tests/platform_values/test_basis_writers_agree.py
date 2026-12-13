@@ -221,3 +221,56 @@ def test_a_split_whose_first_listing_is_unknown_holds_the_count():
         split_listed_at_acceptance({}, counted, [s], None) is None
     )  # no acceptance: open_basis_split's
     assert split_listed_at_acceptance({"count_basis_date": counted}, counted, [s], at) is None
+
+
+def test_both_writers_hold_a_no_acceptance_count_while_its_split_is_ahead(
+    db, tmp_path, monkeypatch, pinned_today
+):
+    """A count with NO filing acceptance and no basis, while a live split NOT YET IN FORCE falls after its date
+    (``basis.split_ahead``): nothing on the read side will tell a post-split count from a pre-split one once the split
+    is in force, so both writers hold it. The machine reads no acceptance (the filing is not in the cache: a
+    direct-input contract) and records a flagged candidate; the steward's approve is refused until the basis is
+    named."""
+    split_day, counted = _day(pinned_today, "ahead"), _day(pinned_today, "counted")
+    # the machine
+    sid = _company(db, "NAMH")
+    _list_split(db, sid, split_day, pinned_today)
+    monkeypatch.setattr(machine, "shares_publication", lambda *a, **k: (None, None))
+    fact = ExtractedFact(
+        fact_type="shares_outstanding",
+        tier=Tier.AUTO,
+        source="10-q-cover",
+        source_ref=REF,
+        event_date=counted,
+        value=SHARES,
+        note="Cover-page shares outstanding (single class).",
+    )
+    out = machine.record_extraction(
+        db, sid, ExtractionResult(facts=[fact]), wait_s=0, today=pinned_today
+    )["shares_outstanding"]
+    assert (out.applied, out.reason, out.written) == (False, "flagged", True)
+    assert _count(db, "fact_shares_outstanding", sid) == 0
+    (cand,) = repo.candidates_for(db, sid, "shares_outstanding")
+    db.rollback()
+    assert "count-basis-open" in cand["flags"] and cand["filing_accepted"] is None
+    assert split_day.isoformat() in cand["note"]
+    # the steward
+    sid = _company(db, "NAST")
+    _list_split(db, sid, split_day, pinned_today)
+    cid = repo.append_candidate(
+        db,
+        security_id=sid,
+        fact_type="shares_outstanding",
+        outcome="flag",
+        flags=["dual-class"],  # a flag that holds nothing for its basis
+        source="10-q-cover",
+        source_ref=REF,
+        event_date=counted,
+        shares=SHARES,
+    )
+    db.commit()
+    with pytest.raises(PlatformValueInvalid) as refused:
+        steward.approve(db, cid, by=STEWARD, cache_dir=tmp_path)
+    assert refused.value.kind == "bad_values"
+    assert split_day.isoformat() in str(refused.value) and "count basis" in str(refused.value)
+    assert _count(db, "fact_shares_outstanding", sid) == 0

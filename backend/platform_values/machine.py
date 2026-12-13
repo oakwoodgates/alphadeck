@@ -28,9 +28,10 @@ returns; already fetched — no network here) and, for EACH value type, does exa
 
 A candidate is not a value: it lives outside every fact table, so no meter, as-of read, signal, call or mirror can
 read it (``tests/db/test_v2_schema.py``). A candidate that repeats the company's NEWEST candidate for that type
-(same outcome, reason, filing, date, flags and values) is skipped, so re-clicking get-data adds no rows; so is one
-that repeats a candidate a standing steward decision closes (approve, correct, dismiss), so a dismissed reading never
-re-queues after other readings came between; an undone decision closes nothing, and its reading queues again.
+(same outcome, reason, filing, date, flags and values) is skipped, so re-clicking get-data adds no rows; so is a flag
+that repeats a FLAG candidate a standing steward decision closes (approve, correct, dismiss), so a dismissed reading
+never re-queues after other readings came between; an undone decision closes nothing, and its reading queues again.
+A dismissed "nothing" decides no later read.
 
 THE MODEL NEVER SOURCES A NUMBER (invariant #3): only the extractor's own parse is read. A fact carrying an
 ``estimate_source`` (a model's proposal; today only purity has one) is ignored as if absent, and this module
