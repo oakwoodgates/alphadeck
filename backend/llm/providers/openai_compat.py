@@ -37,7 +37,7 @@ import os
 from typing import Any
 
 from domain.settings import get_settings
-from llm.providers.base import LLMUnavailable, ModelCheck, ToolSpec
+from llm.providers.base import LLMTruncated, LLMUnavailable, ModelCheck, ToolSpec
 from llm.providers.openai_common import (
     API_KEY_ENV,
     DEFAULT_BASE_URL,
@@ -127,7 +127,8 @@ class OpenAICompatProvider:
         self, *, system: str, user: str, tool: ToolSpec, model: str, max_tokens: int
     ) -> dict[str, Any] | None:
         """Force one call of ``tool`` and return its arguments as a dict, or ``None`` when the model made no such
-        call or its arguments do not parse as a JSON object. Raises ``LLMUnavailable`` with no key.
+        call or its arguments do not parse as a JSON object. Raises ``LLMUnavailable`` with no key, and
+        ``LLMTruncated`` when ``finish_reason`` is ``length`` (the output ceiling cut the arguments off).
         """
         body: dict[str, Any] = {
             "model": model,
@@ -144,8 +145,23 @@ class OpenAICompatProvider:
         data = self._post(body)
         choices = data.get("choices") or []
         choice = choices[0] if choices and isinstance(choices[0], dict) else {}
-        # LOUD truncation guard (#9), the same warning the Anthropic provider logs: cut-off arguments read as "the
-        # model produced nothing" with no error unless this line says why.
+        message = choice.get("message") or {}
+        found = False
+        args: dict[str, Any] | None = None
+        for call in message.get("tool_calls") or []:
+            fn = call.get("function") if isinstance(call, dict) else None
+            if not isinstance(fn, dict) or fn.get("name") != tool.name:
+                continue
+            found = True
+            raw = fn.get("arguments")
+            try:
+                parsed = json.loads(raw) if isinstance(raw, str) else raw
+            except ValueError:
+                parsed = None
+            args = parsed if isinstance(parsed, dict) else None
+            break
+        # TRUNCATION is a typed signal (#9), as on the other providers: warn ("hit max_tokens", which `qualify`
+        # scans for) and raise ``LLMTruncated`` with whatever arguments still parse (usually none: cut-off JSON).
         if choice.get("finish_reason") == "length":
             _log.warning(
                 "LLM tool call '%s' hit max_tokens=%d (output truncated — the tool JSON may be empty/partial); "
@@ -153,19 +169,10 @@ class OpenAICompatProvider:
                 tool.name,
                 max_tokens,
             )
-        message = choice.get("message") or {}
-        for call in message.get("tool_calls") or []:
-            fn = call.get("function") if isinstance(call, dict) else None
-            if not isinstance(fn, dict) or fn.get("name") != tool.name:
-                continue
-            raw = fn.get("arguments")
-            try:
-                args = json.loads(raw) if isinstance(raw, str) else raw
-            except ValueError:
-                _log.warning("LLM tool call '%s' returned arguments that are not JSON", tool.name)
-                return None
-            return args if isinstance(args, dict) else None
-        return None
+            raise LLMTruncated(f"tool call '{tool.name}' was cut off", partial=args or None)
+        if found and args is None:
+            _log.warning("LLM tool call '%s' returned arguments that are not JSON", tool.name)
+        return args
 
     def research(
         self, *, system: str, user: str, max_searches: int, model: str, max_tokens: int

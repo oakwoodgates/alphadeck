@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from llm.prompt_loader import load_prompt
-from llm.providers.base import ToolSpec
+from llm.providers.base import LLMTruncated, ToolSpec
 
 # Structured-output contract — the model MUST call this tool; we read back its validated input. Keyword TERMS
 # only: no company, ticker, or number anywhere in the schema (INVARIANT #3).
@@ -82,6 +82,10 @@ def generate_keywords(client: Any, narrative: str) -> tuple[list[str], list[str]
         out = client.draft_structured(
             system=system, user=f"Narrative:\n{narrative.strip()}", tool=KEYWORD_TOOL
         )
+    except LLMTruncated:
+        # a cut-off keyword list is not the model's list: treat it as a failure, so a re-roll KEEPS the stored
+        # drafted terms (``workbench.term_set``) instead of storing a partial set (#9)
+        return None
     except Exception:  # noqa: BLE001 — no key / live disabled / timeout / SDK error -> fail-open
         return None
     if not isinstance(out, dict):

@@ -37,7 +37,7 @@ from typing import Any
 
 from domain.settings import get_settings
 from llm.client import LLMClient
-from llm.providers.base import LLMConfigError, ToolSpec
+from llm.providers.base import LLMConfigError, LLMTruncated, ToolSpec
 from llm.providers.openai_common import API_KEY_ENV as _OPENAI_KEY_ENV
 from llm.seams import SEAMS
 
@@ -245,6 +245,7 @@ class ResearchRecord:
     latency_s: float
     text: str | None = None
     error: str | None = None
+    truncated: bool = False
 
     @property
     def ok(self) -> bool:
@@ -320,12 +321,21 @@ class RecordingClient:
             out = self._inner.draft_structured(system=system, user=user, tool=tool)
             rec.args = out
             return out
+        except (
+            LLMTruncated
+        ) as exc:  # keep the partial so its schema check still prints, then re-raise
+            rec.args = exc.partial
+            rec.truncated = True
+            rec.error = f"{type(exc).__name__}: {exc}"
+            raise
         except Exception as exc:
             rec.error = f"{type(exc).__name__}: {exc}"
             raise
         finally:
             rec.latency_s = time.perf_counter() - t0
-            rec.truncated = any("hit max_tokens" in m for m in self._capture.since(mark))
+            rec.truncated = rec.truncated or any(
+                "hit max_tokens" in m for m in self._capture.since(mark)
+            )
             if rec.tool_call:
                 rec.schema_errors = schema_errors(tool.schema, rec.args)
             with self._lock:
@@ -338,6 +348,11 @@ class RecordingClient:
             out = self._inner.research(system=system, user=user, max_searches=max_searches)
             rec.text = out
             return out
+        except LLMTruncated as exc:  # keep the partial text, marked, then re-raise
+            rec.text = exc.partial if isinstance(exc.partial, str) else None
+            rec.truncated = True
+            rec.error = f"{type(exc).__name__}: {exc}"
+            raise
         except Exception as exc:
             rec.error = f"{type(exc).__name__}: {exc}"
             raise

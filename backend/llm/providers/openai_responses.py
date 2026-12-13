@@ -41,7 +41,7 @@ import os
 from typing import Any
 
 from domain.settings import get_settings
-from llm.providers.base import ModelCheck, ToolSpec
+from llm.providers.base import LLMTruncated, ModelCheck, ToolSpec
 from llm.providers.openai_common import API_KEY_ENV, DEFAULT_BASE_URL, check_model, post_json
 
 # The same logger as the other providers: a truncated structured call must be loud (#9).
@@ -66,6 +66,15 @@ def _truncated(data: dict[str, Any]) -> bool:
         and isinstance(details, dict)
         and details.get("reason") == "max_output_tokens"
     )
+
+
+def _parse_args(raw: Any) -> dict[str, Any] | None:
+    """A function call's arguments as a dict, or ``None`` when they are not a JSON object."""
+    try:
+        args = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        return None
+    return args if isinstance(args, dict) else None
 
 
 def _items(data: dict[str, Any], kind: str) -> list[dict[str, Any]]:
@@ -132,7 +141,8 @@ class OpenAIResponsesProvider:
         self, *, system: str, user: str, tool: ToolSpec, model: str, max_tokens: int
     ) -> dict[str, Any] | None:
         """Force one call of ``tool`` and return its arguments as a dict, or ``None`` when the model made no such
-        call or its arguments do not parse as a JSON object. Raises ``LLMUnavailable`` with no key.
+        call or its arguments do not parse as a JSON object. Raises ``LLMUnavailable`` with no key, and
+        ``LLMTruncated`` when the response is ``incomplete`` for ``max_output_tokens``.
         """
         data = self._post(
             {
@@ -144,8 +154,8 @@ class OpenAIResponsesProvider:
                 "max_output_tokens": max_tokens,
             }
         )
-        # LOUD truncation guard (#9), the same warning the other providers log: cut-off arguments read as "the
-        # model produced nothing" with no error unless this line says why.
+        # TRUNCATION is a typed signal (#9), as on the other providers: warn ("hit max_tokens", which `qualify`
+        # scans for) and raise ``LLMTruncated`` with whatever arguments still parse (usually none: cut-off JSON).
         if _truncated(data):
             _log.warning(
                 "LLM tool call '%s' hit max_tokens=%d (output truncated — the tool JSON may be empty/partial); "
@@ -153,16 +163,19 @@ class OpenAIResponsesProvider:
                 tool.name,
                 max_tokens,
             )
+            partial = None
+            for call in _items(data, "function_call"):
+                if call.get("name") == tool.name:
+                    partial = _parse_args(call.get("arguments"))
+                    break
+            raise LLMTruncated(f"tool call '{tool.name}' was cut off", partial=partial or None)
         for call in _items(data, "function_call"):
             if call.get("name") != tool.name:
                 continue
-            raw = call.get("arguments")
-            try:
-                args = json.loads(raw) if isinstance(raw, str) else raw
-            except ValueError:
+            args = _parse_args(call.get("arguments"))
+            if args is None:
                 _log.warning("LLM tool call '%s' returned arguments that are not JSON", tool.name)
-                return None
-            return args if isinstance(args, dict) else None
+            return args
         return None
 
     def research(
@@ -170,7 +183,8 @@ class OpenAIResponsesProvider:
     ) -> str | None:
         """A web-search pass: the model MAY run the built-in web search tool, up to ``max_searches`` built-in tool
         calls (``max_tool_calls``), and its text comes back (the ``output_text`` parts of its message items,
-        joined), or ``None`` when it wrote none. Raises ``LLMUnavailable`` with no key."""
+        joined), or ``None`` when it wrote none. Raises ``LLMUnavailable`` with no key, and ``LLMTruncated``
+        (carrying the text so far) when the response is ``incomplete`` for ``max_output_tokens``."""
         data = self._post(
             {
                 "model": model,
@@ -189,4 +203,11 @@ class OpenAIResponsesProvider:
             if isinstance(part, dict) and part.get("type") == "output_text"
         ]
         text = "\n".join(p for p in parts if isinstance(p, str) and p).strip()
+        if _truncated(data):
+            _log.warning(
+                "LLM research pass hit max_tokens=%d (output truncated — the text may be partial); "
+                "raise the caller's max_tokens dial if this recurs.",
+                max_tokens,
+            )
+            raise LLMTruncated("research pass was cut off", partial=text or None)
         return text or None

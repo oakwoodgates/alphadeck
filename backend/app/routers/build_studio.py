@@ -299,6 +299,8 @@ class BlueprintResponseOut(BaseModel):
     draft_kill_criteria: list[str] = Field(default_factory=list)
     web_research_status: WebResearchStatus = "skipped"
     llm_available: bool = False
+    # the model's draft was cut off at the token limit: links or terms may be missing (#9)
+    truncated: bool = False
     workspace_overlaps: list[WorkspaceOverlapCardOut] = Field(default_factory=list)
 
 
@@ -1279,6 +1281,7 @@ def generate_blueprint(
         draft_kill_criteria=bp.draft_kill_criteria,
         web_research_status=bp.web_research_status,
         llm_available=bp.llm_available,
+        truncated=bp.truncated,
         workspace_overlaps=overlaps,
     )
 

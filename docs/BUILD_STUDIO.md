@@ -42,6 +42,9 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
 - **Measured SEC hit gate:** When the live EFTS probe succeeds, terms with `1` to `BLUEPRINT_SIGNAL_MAX_HITS`
   (`300`) filings keep `SIGNAL`; terms above `300` filings or hitting cap flags (`will_cap_signal`,
   `will_cap_broad`) auto-demote to `BROAD`.
+- **Cut-off drafts:** a Blueprint draft cut off at the token limit is kept and marked `truncated`, and the wizard
+  says links or terms may be missing; a cut-off web research pass reads `web_research_status = "truncated"` and its
+  partial text is still used as context.
 - **Step 2 defaults:** `BlueprintWizard.tsx` starts `0`-hit probed terms and `will_cap_broad` collision terms
   unchecked (reversible in one click) and persists probe hit counts, operating ratios, and sample tickers onto
   `thesis_term` during `POST /build/commit-blueprint`.

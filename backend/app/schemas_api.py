@@ -1154,8 +1154,9 @@ class DraftCoverageOut(BaseModel):
 class DraftReportOut(BaseModel):
     """The draft run's honesty report — every formerly-silent recall-loss mode, named per run (#9 rules 2/3):
     EFTS coverage, the hit-capped terms (enumeration truncated at the cap — deep hits not searched), the
-    tail-sweep outcome (``ran`` / ``failed`` / ``skipped`` — a failed sweep is no longer indistinguishable from
-    "no foreign names exist"), and the narration fill (M of N placed/verify names carrying thesis-fit prose).
+    tail-sweep outcome (``ran`` / ``truncated`` / ``failed`` / ``busy`` / ``skipped`` — a lost or cut-off sweep is
+    no longer indistinguishable from "no foreign names exist"), the narration fill (M of N placed/verify names
+    carrying thesis-fit prose), and whether the organize call was cut off.
     Value-free (#3) and RESPONSE-ONLY — display run state, never a fact, never persisted; the Workbench strip
     renders it quiet at 100% healthy, loud on any gap (inverse loudness)."""
 
@@ -1163,13 +1164,18 @@ class DraftReportOut(BaseModel):
     capped_terms: list[str] = []
     # terms that returned zero EDGAR hits — a seed here placed no names (compute-on-read, response-only)
     empty_terms: list[str] = []
-    tail_sweep: Literal["ran", "failed", "skipped"]
+    # "truncated" = cut off at the token limit (the text that arrived is used; names may be missing); "busy" =
+    # another discovery for the card was sweeping at that moment; both loud, like "failed"
+    tail_sweep: Literal["ran", "truncated", "failed", "busy", "skipped"]
     narration_needed: int
     narration_filled: int
     # which SCOPE this run used: "seeds_only" = SIGNAL-seeds-only discovery + no tail-sweep (the fast
     # lane). DEFAULTED so a previously-saved run-of-record artifact (written before scope existed) still
     # validates through the run loader as "full" — a required field would 422 every historical run.
     scope: Literal["full", "seeds_only"] = "full"
+    # the organize call was CUT OFF at the token limit: its partial layout is kept and every name it missed is in
+    # "Discovered" (the reconciler owns completeness), but the layout is incomplete. Defaulted for old runs.
+    organize_truncated: bool = False
 
 
 class ChainDraftOut(BaseModel):

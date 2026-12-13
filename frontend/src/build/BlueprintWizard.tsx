@@ -542,8 +542,21 @@ export function BlueprintWizard({
                 Blueprint source:{" "}
                 {blueprint.web_research_status === "ran"
                   ? "web-grounded"
-                  : `web research ${blueprint.web_research_status}`}
+                  : blueprint.web_research_status === "truncated"
+                    ? "web research cut off at the token limit (the draft used what arrived)"
+                    : `web research ${blueprint.web_research_status}`}
                 {!blueprint.llm_available ? " (fallback mode — edit links and terms below)" : ""}.
+              </div>
+            )}
+
+            {/* #9: a cut-off draft is kept but never passes as whole */}
+            {blueprint.truncated && (
+              <div className="bs-job-strip warn" data-testid="blueprint-truncated">
+                <span className="bs-job-stage">⚠ Blueprint cut off</span>
+                <span className="bs-job-detail">
+                  The model's draft was cut off at the token limit; some links or terms may be missing. Add
+                  them below or draft again.
+                </span>
               </div>
             )}
 

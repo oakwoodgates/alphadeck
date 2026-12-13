@@ -1842,3 +1842,68 @@ def test_fail_open_db_helpers_isolate_errors_in_savepoints(monkeypatch):
     assert not conn_bp_prof.aborted
     with conn_bp_prof.cursor() as cur:
         cur.execute("SELECT 1")
+
+
+def test_a_concurrent_sweep_is_reported_busy_never_quietly_skipped(monkeypatch):
+    """#9: when another discovery for the card holds the sweep (``ResearchInFlight``), this run has no sweep. That
+    is not the user's configuration ("skipped", quiet), so the report says ``busy`` (loud)."""
+    from workbench.research_runner import ResearchInFlight
+
+    reset_research_state()
+    sid, cik = uuid4(), "0000002001"
+    page = {
+        _cache_key("psilocybin", 0): {
+            "hits": {
+                "total": {"value": 1},
+                "hits": [
+                    {
+                        "_source": {
+                            "ciks": [cik],
+                            "display_names": [f"Quill Bio Inc  (QBIO)  (CIK {cik})"],
+                            "form": "10-K",
+                            "file_date": market_today().isoformat(),
+                            "adsh": "0000002001-26-000001",
+                        }
+                    }
+                ],
+            }
+        }
+    }
+    sec = Security(id=sid, tenant_id=DATA_TENANT_ID, ticker="QBIO", name="Quill Bio Inc", cik=cik)
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_ciks",
+        lambda conn, ciks, tenant_id=DATA_TENANT_ID: {cik: sid} if cik in set(ciks) else {},
+    )
+    monkeypatch.setattr(
+        discovery_v2.master, "ids_for_tickers", lambda conn, tickers, tenant_id=DATA_TENANT_ID: {}
+    )
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "get_many",
+        lambda conn, ids, tenant_id=DATA_TENANT_ID: {i: sec for i in ids if i == sid},
+    )
+    monkeypatch.setattr(discovery_v2, "identities_for_ciks", lambda edgar, ciks: {})
+    monkeypatch.setattr(discovery_v2, "_run_radar_nets", lambda *a, **kw: (0, 0))
+    monkeypatch.setattr(
+        discovery_v2, "_load_corpus_profiles", lambda conn, sids, tenant_id=DATA_TENANT_ID: {}
+    )
+
+    def _busy(*a: Any, **kw: Any) -> Any:
+        raise ResearchInFlight("t")
+
+    monkeypatch.setattr(discovery_v2, "run_research", _busy)
+    thesis = Thesis(
+        id=uuid4(), name="Psy", narrative="Psychedelics thesis", tenant_id=DATA_TENANT_ID
+    )
+    res = run_multinet_discovery(
+        object(),  # type: ignore[arg-type]
+        edgar=_FakeEfts(page),
+        research_llm=_FakeResearchLlm("- never called (NCAL) — x"),
+        decompose_llm=_FakeStructuredLlm(None),
+        thesis=thesis,
+        terms=[TermSetEntry(term="psilocybin", tier=TermTier.SIGNAL)],
+    )
+    assert res.report.tail_sweep_status == "busy"
+    assert [c.ticker for c in res.candidates] == ["QBIO"]  # the discovered name is unaffected
+    reset_research_state()

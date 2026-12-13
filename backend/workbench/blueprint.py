@@ -214,6 +214,8 @@ class BlueprintOut(DomainModel):
     draft_kill_criteria: list[str] = Field(default_factory=list)
     web_research_status: WebResearchStatus = "skipped"
     llm_available: bool = False
+    # the model's draft was cut off at the token limit: links or terms may be missing (#9)
+    truncated: bool = False
 
 
 def _savepoint(conn: Any) -> contextlib.AbstractContextManager[Any]:
@@ -504,6 +506,7 @@ def build_thesis_blueprint(
         draft_kill_criteria=list(proposal.draft_kill_criteria) if proposal is not None else [],
         web_research_status=proposal.web_research_status if proposal is not None else "skipped",
         llm_available=proposal is not None,
+        truncated=proposal.truncated if proposal is not None else False,
     )
 
 

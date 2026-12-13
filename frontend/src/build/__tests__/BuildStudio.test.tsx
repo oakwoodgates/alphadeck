@@ -800,6 +800,28 @@ describe("BlueprintWizard — single-card vs Playbook commit", () => {
     h.apiPost.mockResolvedValue({ data: { job_id: "job-1" }, error: undefined });
   });
 
+  it("a cut-off blueprint is kept but says so (#9)", async () => {
+    const user = userEvent.setup();
+    h.generateBlueprintMutateAsync.mockResolvedValueOnce({
+      ...sampleBlueprint,
+      truncated: true,
+      web_research_status: "truncated",
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BlueprintWizard mode="create" onCreated={vi.fn()} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByLabelText("Blueprint thesis name"), "Cut");
+    await user.type(screen.getByLabelText("Blueprint thesis narrative"), "A narrative.");
+    await user.click(screen.getByRole("button", { name: /Generate Blueprint/i }));
+    expect(await screen.findByTestId("blueprint-truncated")).toHaveTextContent(
+      /cut off at the token limit; some links or terms may be missing/i,
+    );
+    expect(screen.getByText(/web research cut off at the token limit/i)).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Uranium Fuel")).toBeInTheDocument(); // the partial is kept
+  });
+
   it("commits blueprint as a single card or splits into a Playbook of N sibling cards", async () => {
     const user = userEvent.setup();
     const onCreated = vi.fn();
@@ -1081,5 +1103,44 @@ describe("PuritySprintModal — reactive queue advancement", () => {
     expect(strip.className).toContain("warn");
     expect(strip).toHaveTextContent(/2 tail-sweep lines not read/i);
     expect(strip).toHaveTextContent(/kept under Unresolved/i);
+  });
+
+  it.each([
+    ["truncated", /Tail-sweep cut off at the token limit/i],
+    ["busy", /another discovery for this card was sweeping/i],
+  ])("a %s tail-sweep is a gap: the strip goes loud (#9)", (status, text) => {
+    const base = makeStudio([makeCandidate({ id: "c1", state: "inbox", sub_tier: "1a" })]);
+    h.studioData = {
+      ...base,
+      latest_job: {
+        job_id: `job-${status}`,
+        thesis_id: "thesis-1",
+        job_kind: "discovery",
+        status: "done",
+        stage: "done",
+        progress_json: {},
+        result_json: {
+          efts_pages_ok: 24,
+          efts_pages_attempted: 24,
+          grounded_count: 80,
+          tail_sweep_status: status,
+          capped_terms: [],
+          empty_terms: [],
+          efts_failed_terms: [],
+        },
+        error: null,
+        created_at: "2026-05-10T00:00:00Z",
+        updated_at: "2026-05-10T00:01:00Z",
+        finished_at: "2026-05-10T00:01:00Z",
+      },
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BuildStudio thesisId="thesis-1" asof="2026-05-10" />
+      </QueryClientProvider>,
+    );
+    const strip = screen.getByTestId("discovery-honesty-strip");
+    expect(strip.className).toContain("warn");
+    expect(strip).toHaveTextContent(text);
   });
 });

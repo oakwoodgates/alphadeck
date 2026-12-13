@@ -1344,9 +1344,21 @@ def run_multinet_discovery(
             return ts.synthesis
 
         try:
-            cached_or_fresh = run_research(thesis.id, thesis.narrative, ttl_s=ttl_s, run=_invoke)
+            cached_or_fresh = run_research(
+                thesis.id,
+                thesis.narrative,
+                ttl_s=ttl_s,
+                run=_invoke,
+                should_cache=lambda: holder["result"].status
+                == "ran",  # never cache a truncated sweep
+            )
         except ResearchInFlight:
-            return TailSweep(None, "skipped")
+            # another discovery for this card is sweeping right now: this run has NO sweep. Not the user's
+            # configuration (that is "skipped"), so it is its own loud state (#9)
+            _log.warning(
+                "discovery_v2: tail-sweep not run — another sweep for this card was in flight"
+            )
+            return TailSweep(None, "busy")
         if "result" in holder:
             return holder["result"]
         return TailSweep(cached_or_fresh, "ran")

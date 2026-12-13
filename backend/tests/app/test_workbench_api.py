@@ -2488,6 +2488,32 @@ def test_draft_endpoint_tail_sweep_failure_still_drafts_on_edgar_context(client,
     assert body["result"]["report"]["tail_sweep"] == "failed"
 
 
+def test_draft_report_names_a_cut_off_sweep_and_a_cut_off_organize(client, db):
+    """#9: a tail-sweep cut off at the token limit keeps the text that arrived (threaded into the organize) and
+    reads "truncated"; a cut-off organize keeps its partial layout, every discovered name is still placed, and the
+    report says the organize was cut off. Nothing reads as whole."""
+    from llm.providers.base import LLMTruncated
+
+    oklo = _insert_security(db, "OKLO", name="Oklo Inc.", cik="0001849056")
+    tid = _thesis_for_draft(db)
+    edgar = _FakeEfts(
+        {"efts/nuclear_0.json": _efts_page(("0001849056", "Oklo Inc.  (OKLO)  (CIK 0001849056)"))}
+    )
+    research = _FakeLLM(
+        research_raises=LLMTruncated("cut", partial="Foreign tail: Nuclear ADR Co (NADR).")
+    )
+    decompose = _FakeLLM(raises=LLMTruncated("cut", partial=_decomp(("Oklo Inc.", "OKLO"))))
+    _override_draft(edgar=edgar, research=research, decompose=decompose)
+    body = _draft(client, tid)
+    assert body["status"] == "done"
+    report = body["result"]["report"]
+    assert report["tail_sweep"] == "truncated"
+    assert report["organize_truncated"] is True
+    assert "Nuclear ADR Co" in decompose.calls[0]["user"]  # the partial sweep text was used
+    by_name = {p["name"]: p for p in body["result"]["placements"]}
+    assert by_name["Oklo Inc."]["security_id"] == str(oklo)  # no name lost to the cut-off
+
+
 def test_draft_report_rides_the_response(client, db):
     """The run's honesty report rides EVERY draft (#9 rules 2/3 on the wire): a healthy run reads full
     coverage (pages_ok == pages_attempted, no failed term), no capped term, the sweep outcome ("ran" — the

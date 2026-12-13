@@ -22933,6 +22933,7 @@
             "type": "string",
             "enum": [
               "ran",
+              "truncated",
               "failed",
               "skipped"
             ],
@@ -22942,6 +22943,11 @@
           "llm_available": {
             "type": "boolean",
             "title": "Llm Available",
+            "default": false
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
             "default": false
           },
           "workspace_overlaps": {
@@ -31519,7 +31525,9 @@
             "type": "string",
             "enum": [
               "ran",
+              "truncated",
               "failed",
+              "busy",
               "skipped"
             ],
             "title": "Tail Sweep"
@@ -31540,6 +31548,11 @@
             ],
             "title": "Scope",
             "default": "full"
+          },
+          "organize_truncated": {
+            "type": "boolean",
+            "title": "Organize Truncated",
+            "default": false
           }
         },
         "type": "object",
@@ -31550,7 +31563,7 @@
           "narration_filled"
         ],
         "title": "DraftReportOut",
-        "description": "The draft run's honesty report \u2014 every formerly-silent recall-loss mode, named per run (#9 rules 2/3):\nEFTS coverage, the hit-capped terms (enumeration truncated at the cap \u2014 deep hits not searched), the\ntail-sweep outcome (``ran`` / ``failed`` / ``skipped`` \u2014 a failed sweep is no longer indistinguishable from\n\"no foreign names exist\"), and the narration fill (M of N placed/verify names carrying thesis-fit prose).\nValue-free (#3) and RESPONSE-ONLY \u2014 display run state, never a fact, never persisted; the Workbench strip\nrenders it quiet at 100% healthy, loud on any gap (inverse loudness)."
+        "description": "The draft run's honesty report \u2014 every formerly-silent recall-loss mode, named per run (#9 rules 2/3):\nEFTS coverage, the hit-capped terms (enumeration truncated at the cap \u2014 deep hits not searched), the\ntail-sweep outcome (``ran`` / ``truncated`` / ``failed`` / ``busy`` / ``skipped`` \u2014 a lost or cut-off sweep is\nno longer indistinguishable from \"no foreign names exist\"), the narration fill (M of N placed/verify names\ncarrying thesis-fit prose), and whether the organize call was cut off.\nValue-free (#3) and RESPONSE-ONLY \u2014 display run state, never a fact, never persisted; the Workbench strip\nrenders it quiet at 100% healthy, loud on any gap (inverse loudness)."
       },
       "EditTermsRequest": {
         "properties": {

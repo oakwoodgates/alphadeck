@@ -30,7 +30,7 @@ from llm.blueprint import BLUEPRINT_TOOL, FILING_GROUND_TOOL
 from llm.chain_decomposition import DECOMPOSE_TOOL, NARRATE_TOOL, research_tail_sweep
 from llm.flag_explanation import EXPLAIN_TOOL
 from llm.keyword_gen import KEYWORD_TOOL
-from llm.providers.base import ToolSpec
+from llm.providers.base import LLMTruncated, ToolSpec
 from llm.providers.openai_compat import API_KEY_ENV, OpenAICompatError, OpenAICompatProvider
 from llm.purity_estimate import PURITY_TOOL
 from llm.tier_recommendation import TIER_REC_TOOL
@@ -290,12 +290,14 @@ def test_no_usable_tool_call_returns_none(monkeypatch, answer):
     assert _draft(_provider()) is None
 
 
-def test_a_cut_off_output_logs_the_truncation_warning(monkeypatch, caplog):
+def test_a_cut_off_output_raises_truncated_and_logs_the_warning(monkeypatch, caplog):
     log: list[dict[str, Any]] = []
     answer = _tool_call_answer("echo_tool", '{"x": "trunc', finish_reason="length")
     monkeypatch.setitem(sys.modules, "httpx", _fake_httpx(log, answer))
     with caplog.at_level(logging.WARNING, logger="alphadeck.llm"):
-        assert _draft(_provider()) is None
+        with pytest.raises(LLMTruncated) as ei:
+            _draft(_provider())
+    assert ei.value.partial is None  # cut-off JSON does not parse: no partial
     hits = [
         r
         for r in caplog.records

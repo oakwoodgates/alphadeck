@@ -103,6 +103,7 @@ from ingest.prices.ingest_security import ingest_bars_for_security
 from ingest.prices.resolve_symbol import resolve_price_symbol
 from ingest.revenue_mix import ingest_revenue_mix
 from llm.chain_decomposition import (
+    DECOMPOSE_TRUNCATED,
     TailSweepStatus,
     decompose_narrative,
     narrate_placements,
@@ -1747,7 +1748,8 @@ def execute_draft(
     # indistinguishable from "no foreign names exist"). run_research's Callable contract stays str|None (its
     # cache-only-non-None property is load-bearing), so the status travels via a cell the thunk writes; a TTL
     # cache HIT never runs the thunk but IS a prior successful run -> "ran".
-    sweep_status: list[TailSweepStatus] = ["skipped"]
+    # None until the thunk runs: a cache HIT never runs it (and the cache only holds a whole prior sweep)
+    sweep_status: list[TailSweepStatus | None] = [None]
 
     if scope == "seeds_only":
         # the fast lane SKIPS the tail-sweep OUTRIGHT — neither ``run_research`` nor
@@ -1766,12 +1768,18 @@ def execute_draft(
             thesis.narrative,
             ttl_s=get_settings().llm_research_cache_ttl_s,
             run=_sweep,
+            should_cache=lambda: sweep_status[0]
+            == "ran",  # a truncated sweep is used, never cached
         )
-    tail_status: TailSweepStatus = "ran" if sweep is not None else sweep_status[0]
-    context = discovery_context(universe, sweep)
-    segments = proposed_from_decomposition(
-        decompose_narrative(decompose_llm, thesis.narrative, research_context=context)
+    tail_status: TailSweepStatus = (
+        sweep_status[0]
+        if sweep_status[0] is not None
+        else ("ran" if sweep is not None else "skipped")
     )
+    context = discovery_context(universe, sweep)
+    decomposition = decompose_narrative(decompose_llm, thesis.narrative, research_context=context)
+    organize_truncated = bool(decomposition and decomposition.get(DECOMPOSE_TRUNCATED))
+    segments = proposed_from_decomposition(decomposition)
     chain = resolve_discovered_chain(
         conn, segments, universe, tenant_id=DATA_TENANT_ID, identity=identity
     )
@@ -1843,6 +1851,7 @@ def execute_draft(
         narration_needed=len(needs),
         narration_filled=narration_filled,
         scope=scope,
+        organize_truncated=organize_truncated,
     )
     return ChainDraftOut(
         thesis_id=thesis.id, segments=chain.segments, placements=placements, report=report

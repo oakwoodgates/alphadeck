@@ -48,6 +48,24 @@ export function DraftStatusStrip({ counts, report }: Props) {
   if (report.tail_sweep === "failed") {
     gaps.push("Tail-sweep failed — foreign / newly-listed names may be missing; re-draft to retry it.");
   }
+  if (report.tail_sweep === "truncated") {
+    gaps.push(
+      "Tail-sweep cut off at the token limit; some names may be missing (the names it did list are kept). " +
+        "Re-draft to retry it.",
+    );
+  }
+  if (report.tail_sweep === "busy") {
+    gaps.push(
+      "Tail-sweep not run — another discovery for this card was sweeping at the same time; " +
+        "foreign / newly-listed names may be missing. Re-draft to run it.",
+    );
+  }
+  if (report.organize_truncated) {
+    gaps.push(
+      "Organizing cut off at the token limit; some names were not placed in a link and are under " +
+        "Discovered (every name is kept).",
+    );
+  }
   if (report.narration_filled < report.narration_needed) {
     gaps.push(
       `Narration ${report.narration_filled} of ${report.narration_needed} — some names lack thesis-fit ` +

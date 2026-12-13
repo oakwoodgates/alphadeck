@@ -10694,12 +10694,17 @@ export interface components {
              * @default skipped
              * @enum {string}
              */
-            web_research_status: "ran" | "failed" | "skipped";
+            web_research_status: "ran" | "truncated" | "failed" | "skipped";
             /**
              * Llm Available
              * @default false
              */
             llm_available: boolean;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
             /** Workspace Overlaps */
             workspace_overlaps?: components["schemas"]["WorkspaceOverlapCardOut"][];
         };
@@ -14055,8 +14060,9 @@ export interface components {
          * DraftReportOut
          * @description The draft run's honesty report — every formerly-silent recall-loss mode, named per run (#9 rules 2/3):
          *     EFTS coverage, the hit-capped terms (enumeration truncated at the cap — deep hits not searched), the
-         *     tail-sweep outcome (``ran`` / ``failed`` / ``skipped`` — a failed sweep is no longer indistinguishable from
-         *     "no foreign names exist"), and the narration fill (M of N placed/verify names carrying thesis-fit prose).
+         *     tail-sweep outcome (``ran`` / ``truncated`` / ``failed`` / ``busy`` / ``skipped`` — a lost or cut-off sweep is
+         *     no longer indistinguishable from "no foreign names exist"), the narration fill (M of N placed/verify names
+         *     carrying thesis-fit prose), and whether the organize call was cut off.
          *     Value-free (#3) and RESPONSE-ONLY — display run state, never a fact, never persisted; the Workbench strip
          *     renders it quiet at 100% healthy, loud on any gap (inverse loudness).
          */
@@ -14076,7 +14082,7 @@ export interface components {
              * Tail Sweep
              * @enum {string}
              */
-            tail_sweep: "ran" | "failed" | "skipped";
+            tail_sweep: "ran" | "truncated" | "failed" | "busy" | "skipped";
             /** Narration Needed */
             narration_needed: number;
             /** Narration Filled */
@@ -14087,6 +14093,11 @@ export interface components {
              * @enum {string}
              */
             scope: "full" | "seeds_only";
+            /**
+             * Organize Truncated
+             * @default false
+             */
+            organize_truncated: boolean;
         };
         /**
          * EditTermsRequest

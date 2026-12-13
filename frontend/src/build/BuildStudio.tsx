@@ -1069,6 +1069,8 @@ export function BuildStudio({
           emptyTerms.length > 0 ||
           failedTerms.length > 0 ||
           tailStatus === "failed" ||
+          tailStatus === "truncated" ||
+          tailStatus === "busy" ||
           tailUnparsed > 0 ||
           (pagesOk !== null && pagesAttempted !== null && pagesOk < pagesAttempted);
         const summaryParts: string[] = [];
@@ -1103,6 +1105,18 @@ export function BuildStudio({
               )}
               {tailStatus === "failed" && (
                 <> · <strong>Tail-sweep failed</strong></>
+              )}
+              {tailStatus === "truncated" && (
+                <>
+                  {" · "}
+                  <strong>Tail-sweep cut off at the token limit; some names may be missing</strong>
+                </>
+              )}
+              {tailStatus === "busy" && (
+                <>
+                  {" · "}
+                  <strong>Tail-sweep not run: another discovery for this card was sweeping; run again</strong>
+                </>
               )}
               {tailUnparsed > 0 && (
                 <>

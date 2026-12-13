@@ -33,7 +33,7 @@ from domain.enums import TermTier
 from domain.settings import get_settings
 from llm.client import LLMUnavailable
 from llm.prompt_loader import load_prompt
-from llm.providers.base import ToolSpec
+from llm.providers.base import LLMTruncated, ToolSpec
 
 _log = logging.getLogger("alphadeck.llm")
 
@@ -103,7 +103,7 @@ def _truncate_words(text: str, max_words: int) -> str:
 # ---------------------------------------------------------------------------------------------------------
 
 LinkRole = Literal["direct", "bottleneck", "ecosystem"]
-WebResearchStatus = Literal["ran", "failed", "skipped"]
+WebResearchStatus = Literal["ran", "truncated", "failed", "skipped"]
 
 
 class ProposedTerm(DomainModel):
@@ -148,6 +148,8 @@ class BlueprintProposal(DomainModel):
     draft_catalysts: list[DraftCatalyst] = Field(default_factory=list)
     draft_kill_criteria: list[str] = Field(default_factory=list)
     web_research_status: WebResearchStatus = "skipped"
+    # the structured draft was CUT OFF at the token limit: what arrived is kept, but links or terms may be missing
+    truncated: bool = False
 
 
 _TERM_ITEM_SCHEMA: dict[str, Any] = {
@@ -395,6 +397,12 @@ def draft_blueprint(
             web_status = "ran"
         except LLMUnavailable:
             web_status = "skipped"
+        except LLMTruncated as exc:  # keep the text that arrived as context, on the record (#9)
+            _log.warning(
+                "blueprint web search was cut off at the token limit (keeping the partial text)"
+            )
+            web_notes = exc.partial if isinstance(exc.partial, str) else None
+            web_status = "truncated"
         except (
             Exception
         ) as exc:  # noqa: BLE001 — web search is fail-open; structured call still runs
@@ -410,10 +418,18 @@ def draft_blueprint(
         seed_terms=seed_terms,
         web_notes=web_notes,
     )
+    truncated = False
     try:
         raw = decompose_llm.draft_structured(system=system, user=user, tool=BLUEPRINT_TOOL)
     except LLMUnavailable:
         return None
+    except LLMTruncated as exc:
+        # KEEP the partial blueprint and MARK it: the user sees it was cut off and may be missing links (#9)
+        _log.warning(
+            "blueprint structured draft was cut off at the token limit (keeping the partial)"
+        )
+        raw = exc.partial if isinstance(exc.partial, dict) else None
+        truncated = True
     except Exception as exc:  # noqa: BLE001 — fail-open
         _log.warning("blueprint structured draft failed: %s: %s", type(exc).__name__, exc)
         return None
@@ -485,6 +501,7 @@ def draft_blueprint(
         draft_catalysts=draft_catalysts,
         draft_kill_criteria=kill_criteria,
         web_research_status=web_status,
+        truncated=truncated,
     )
 
 
@@ -650,6 +667,15 @@ def _ground_one_batch(
     try:
         out = llm.draft_structured(system=system, user=user, tool=FILING_GROUND_TOOL)
     except LLMUnavailable:
+        return {}
+    except LLMTruncated:
+        # a cut-off batch is a FAILED batch: its rows stay unscreened (``grounded`` false), never half-screened
+        _log.warning(
+            "ground_candidates: batch %d-%d of %d was cut off at the token limit (rows left unscreened)",
+            start,
+            start + len(batch),
+            total,
+        )
         return {}
     except Exception as exc:  # noqa: BLE001 — fail-open per batch, loud in logs (#9)
         _log.warning(
