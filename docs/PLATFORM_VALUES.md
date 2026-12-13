@@ -30,7 +30,7 @@ cap, the runway meter and the Peer Table; neither is a call input. Read this bef
 | `steward_pin` | 0201 | pin and unpin events |
 | `platform_value_decision` | 0205 | the steward's approve, correct, dismiss and undo |
 | `platform_extraction_attempt` | 0207 | one row per extraction attempt |
-| `value_flag` | 0202, 0210, 0211, 0228 | users' flags, audit findings |
+| `value_flag` | 0202, 0210, 0211, 0228, 0233 | users' flags, audit findings; 0233 adds `seen_withheld` (the flagged count was withheld) |
 | `vendor_share_reading`, `vendor_share_filing_search` | 0230, 0231 | [VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md): evidence |
 | `stale_company_decision` | 0232 | [STALE_COMPANIES](STALE_COMPANIES.md): why a count is old |
 
@@ -128,9 +128,12 @@ otherwise only by the exceptions below. Both writers take the company write lock
 (`db.write_lock.acquire_company_lock`), re-read the state under it, append, stamp the company changed
 (`db.change_stamp.mark_changed`) in the same transaction, and commit. Any SEC fetch happens before the lock.
 
-`tests/ingest/test_platform_value_writers.py` reads the source (no database) with three rules: only named files call
+`tests/ingest/test_platform_value_writers.py` reads the source (no database) with five rules: only named files call
 `ingest_shares_outstanding` or `ingest_cash_burn`; only named files write either table directly; only
-`pipeline/seed.py` stamps `operator`. A stale entry fails too. The allowed exceptions:
+`pipeline/seed.py` stamps `operator`; the appends to the candidate, decision, pin and stale-company tables
+(`append_candidate`, `append_decision`, `append_pin`, `stale_company_repo.append`) are called only by the writer
+that owns them (the machine writes candidates, the steward the rest) and defined only in `platform_value_repo.py`
+and `stale_company_repo.py`. A stale entry fails too. The allowed exceptions for the two fact tables:
 
 | File | Why it may write |
 |---|---|
@@ -275,8 +278,8 @@ or no CIK, 422 for an ETF, 409 when busy (`tests/app/test_admin_platform_values_
 `platform_values/cards.card_counts(conn, security_ids)` gives, in one statement, how many live cards in any
 workspace hold each company (every link included; a card counts once) and whether every row is the Discovered pen
 (`pen_only`); `live_card_counts(conn)` is the same read over every company on a live card. It is the one platform-value read that crosses workspaces, so it returns those two numbers only and
-logs nothing. `tests/app/test_card_count_guard.py` allows two callers: the steward router (the queue order and Fact Coverage) and
-`platform_values/extraction.py` (the extraction work order, never served). A new caller joins that guard's
+logs nothing. `tests/app/test_card_count_guard.py` allows three callers: the steward router (the queue order and Fact Coverage), the Stale companies router
+(`app/routers/admin_stale_companies.py`) and `platform_values/extraction.py` (the extraction work order, never served). A new caller joins that guard's
 `ALLOWED` with the reason it is steward-side.
 
 ### Fact Coverage
@@ -360,7 +363,7 @@ Display only: the call path never imports it.
 | Route, control or CLI | Who | Enforced by |
 |---|---|---|
 | `GET /platform-values/...` | anyone signed in | `require_user` (`_USER`, `app/main.py`) |
-| `/admin/platform-values/*` (12 routes) | steward | `require_super_admin` (`_STEWARD`); `test_admin_platform_values_api.py` |
+| `/admin/platform-values/*` (14 routes) | steward | `require_super_admin` (`_STEWARD`); `test_admin_platform_values_api.py` |
 | `POST /workbench/facts`, share count or cash | steward | the route's `is_super_admin` check |
 | Nightly and onboarding extraction | machine | [PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md) |
 | `pipeline.extract_values`, the two repair CLIs | operator | by hand; dry run by default |

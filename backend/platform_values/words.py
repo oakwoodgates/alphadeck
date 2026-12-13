@@ -46,12 +46,6 @@ NO_VALUE_WORDS: dict[str, str] = {
 WITHHELD = "withheld"
 NO_VALUE = "No value yet"
 
-_SET_BY_WORDS: dict[SetBy, str] = {
-    "machine": "from the filing",
-    "steward": "verified by the steward",
-    "carried": "verified (carried over from V1)",
-}
-
 _STATE_LABELS: dict[tuple[str, SetBy | None], str] = {
     (ValueState.FROM_FILING.value, "machine"): "From the filing",
     (ValueState.VERIFIED.value, "steward"): "Verified by the steward",
@@ -75,11 +69,6 @@ def set_by(ratified_by: str | None) -> SetBy:
     row, ``operator``). The one vocabulary (``domain.platform_values.ratifier_kind``); never the email itself.
     """
     return ratifier_kind(ratified_by)
-
-
-def set_by_words(ratified_by: str | None) -> str:
-    """``from the filing`` / ``verified by the steward`` / ``verified (carried over from V1)``. Never an email."""
-    return _SET_BY_WORDS[set_by(ratified_by)]
 
 
 def no_value_words(reason: str | None) -> str:
@@ -185,6 +174,5 @@ __all__ = [
     "pending_line",
     "set_by",
     "set_by_line",
-    "set_by_words",
     "state_label",
 ]
