@@ -45,7 +45,7 @@ def test_ticker_forms_parse(line, name, ticker, role):
     assert e.raw is None and unparsed == []
 
 
-@pytest.mark.parametrize("marker", ["PRIVATE", "DELISTED", "NO US TICKER", "private", "None"])
+@pytest.mark.parametrize("marker", ["PRIVATE", "DELISTED", "NO US TICKER", "private", "N/A"])
 def test_no_ticker_markers_are_no_ticker(marker):
     e, unparsed = _one(f"- Quill Grove Labs ({marker}) — supplies parts")
     assert e.name == "Quill Grove Labs" and e.ticker is None
@@ -113,9 +113,46 @@ def test_dedup_by_ticker_then_name():
     assert [(e.name, e.ticker) for e in entries] == [("Acme Bio", "ACMB"), ("Quill", None)]
 
 
-def test_a_listing_word_alone_is_not_a_ticker():
+def test_the_last_parenthetical_before_the_separator_is_the_ticker():
     e, _ = _one("- Acme Bio (ADR) (ACMY) — x")
-    assert e.ticker == "ACMY"
+    assert (e.name, e.ticker) == ("Acme Bio (ADR)", "ACMY")
+
+
+@pytest.mark.parametrize("sym", ["NA", "USA", "IPO", "ADR", "ETF", "NONE"])
+def test_a_short_upper_case_word_is_a_ticker_as_at_base(sym):
+    """Listed US symbols (NA, USA, IPO are) bind as tickers, as the base parser bound them; no word is refused."""
+    e, unparsed = _one(f"- Nano Labs ({sym}) — x")
+    assert e.ticker == sym and unparsed == []
+
+
+@pytest.mark.parametrize(
+    "line, name, ticker",
+    [
+        ("- Acme Robotics (AI) (ACMB) — x", "Acme Robotics (AI)", "ACMB"),
+        ("- Acme (UK) Ltd (ACMB)", "Acme (UK) Ltd", "ACMB"),
+        ("- Acme (private until its listing) (ACMB)", "Acme (private until its listing)", "ACMB"),
+    ],
+)
+def test_an_earlier_label_parenthetical_stays_in_the_name(line, name, ticker):
+    e, unparsed = _one(line)
+    assert (e.name, e.ticker) == (name, ticker) and unparsed == []
+
+
+def test_a_ticker_only_after_the_separator_is_never_bound():
+    """It could name another company in the role (#11): the line stays unread, its raw text kept."""
+    raw = "- Acme Clinics — a partner of Beta Holdings (BETA)"
+    e, unparsed = _one(raw)
+    assert e.ticker is None and e.name == "Acme Clinics" and e.raw == raw and unparsed == [raw]
+
+
+def test_a_lowercase_none_is_unread_not_a_ticker():
+    e, unparsed = _one("- Quill Labs (None) — x")
+    assert e.ticker is None and len(unparsed) == 1
+
+
+def test_duplicate_unread_lines_count_once():
+    entries, unparsed = _parse_tail_sweep_lines("- Quill Labs — one\n- Quill Labs — two")
+    assert len(entries) == 1 and len(unparsed) == 1
 
 
 def test_empty_input():
