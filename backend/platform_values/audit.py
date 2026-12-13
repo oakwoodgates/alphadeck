@@ -13,7 +13,9 @@ Each check is a ``Finding`` with a severity (``high``, ``normal``, ``info``). Th
   letters ending in Y (an OTC ADR's shape) on an OTC or unknown exchange.
 - ``first-of-multi-class``: the value is the first printed count of a cover that prints several (all are shown),
   unless the first is the total of the others.
-- ``class-sum-unweighted``: the value is a sum of classes (its note says so), every class weighted 1.
+- ``class-sum-unweighted``: the value is a sum of classes (its note says so), every class weighted 1. A check on rows
+  stored before class weighting: it keys on the old writers' notes (``_CLASS_SUM_NOTES``), which no writer produces
+  any more; a weighted sum ("Share classes, each weighted by the filing's own words:") never raises it.
 - ``no-statement-crosscheck`` / ``statement-disagrees``: a 20-F/40-F count with no companyfacts statement tag
   (``us-gaap:CommonStockSharesOutstanding``, ``ifrs-full:NumberOfSharesOutstanding``) dated the same day, or one
   that disagrees beyond its rounding (``statement_precision``: the row's ``decimals``, else the place a figure
@@ -184,6 +186,10 @@ _STATEMENT_TAGS: tuple[tuple[str, str], ...] = (
     ("us-gaap", "CommonStockSharesOutstanding"),
     ("ifrs-full", "NumberOfSharesOutstanding"),
 )
+# ``class-sum-unweighted`` is a check on rows STORED BEFORE CLASS WEIGHTING (steward W1, 2026-11-30): the notes below
+# are the wording the writers produced when every class of a sum was weighted 1. No writer produces them any more;
+# today's weighted sum says "Share classes, each weighted by the filing's own words:" (``class_economics.describe``)
+# and never raises it. Kept, not re-keyed: share rows stored before the weighting still carry these notes.
 _CLASS_SUM_NOTES = (
     "Multiple share classes",  # the periodic path (companyfacts dual-class or the inline per-class sum)
     "their SUM is offered",  # the annual path's inline per-class cover (D5)

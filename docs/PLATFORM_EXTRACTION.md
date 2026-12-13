@@ -259,7 +259,8 @@ audit's `--apply`. Flags and exit codes: `--help`.
   hashes print a warning. It writes `.md`, `.csv` (every row) and `.json`.
 - **`audit`** re-reads every share count shown today against its own filing and companyfacts in the cache and
   lists what rule zero names: an unproven ADS ratio of 1, an OTC ADR's shape, one class of several or an unweighted
-  class sum, an annual count no statement confirms, a count the cover does not print, an 18-month-old value and an
+  class sum (`class-sum-unweighted`, a check on rows stored before class weighting: it reads the old writers' notes,
+  and a sum weighted by the filing's own words never raises it), an annual count no statement confirms, a count the cover does not print, an 18-month-old value and an
   unbacked V1 value (each check: `platform_values/audit.py`). A cover-tag-only AUTO is counted, not loud; a value
   whose documents are not cached is listed unaudited. A statement figure with no `decimals` is read by the
   extractor's own rounding rule (`cover_statements.companyfacts_precision`, at most `CF_ROUNDED_MAX_GAP`, 0.1%,

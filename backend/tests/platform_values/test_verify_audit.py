@@ -32,6 +32,7 @@ from domain.platform_values import ratifier_kind
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from ingest.edgar import annual_shares as ann
+from ingest.edgar import class_economics as ce
 from ingest.edgar.converts import clean_filing_text
 from ingest.shares import ingest_shares_outstanding
 from pipeline import verify_values as cli
@@ -185,6 +186,27 @@ def test_the_statement_cross_check():
     assert "no-statement-crosscheck" not in _checks(
         _row(100), annual=True
     )  # not cached: UNAUDITED instead
+
+
+def test_class_sum_unweighted_is_a_check_on_rows_stored_before_class_weighting():
+    """``class-sum-unweighted`` keys on the old writers' notes, which no writer produces any more: an old-wording row
+    raises it; a row today's writer weighted (``class_economics.describe``, even with every weight 1) does not.
+    """
+    for old in (
+        "Multiple share classes observed (dual-class); their sum is offered.",
+        "The cover prints each class; their SUM is offered (D5).",
+    ):
+        assert "class-sum-unweighted" in _checks(_row(110), note=old), old
+    ev = ce.Evidence("Class A and Class B shares share equally in dividends.", 0, "equal")
+    weighted = ce.Weighting(
+        (
+            ce.ClassWeight(ce.ShareClass("Class A", 100, letter="A"), 1.0, "equal", (ev,)),
+            ce.ClassWeight(ce.ShareClass("Class B", 10, letter="B"), 1.0, "equal", (ev,)),
+        )
+    )
+    note = ce.describe(weighted)
+    assert note.startswith("Share classes, each weighted by the filing's own words:")
+    assert "class-sum-unweighted" not in _checks(_row(110), note=note)
 
 
 def test_class_sum_stale_carried_otc_shape_and_single_source():
