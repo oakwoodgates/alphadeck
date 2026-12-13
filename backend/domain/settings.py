@@ -556,9 +556,10 @@ class Settings(BaseSettings):
             )
         return v.strip()
 
-    # The two LLM SYSTEM_PROMPTs live in files (backend/llm/prompts/*.md, Slice 3) so a prompt tweak is a
-    # one-file PR. The loader caches after first read; set ALPHADECK_PROMPT_RELOAD=true in dev to re-read per
-    # call (iterate the prose without a restart). Prod leaves it off — load once.
+    # The LLM SYSTEM_PROMPTs live in files (backend/llm/prompts/*.md) so a prompt tweak is a one-file PR. The
+    # loader caches after first read; set ALPHADECK_PROMPT_RELOAD=true to re-read per call (iterate the prose
+    # without a restart). It works for a backend run on the host; no compose file passes it, so the Docker
+    # stacks never see it. Prod leaves it off — load once.
     prompt_reload: bool = False
 
     # --- Base URLs (Slice 2): the host/prefix is config, the PATH is logic (the builders append it) ---
