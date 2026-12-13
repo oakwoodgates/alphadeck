@@ -1,38 +1,49 @@
-"""The notify seam (slice C) — the PIPE is built; the DELIVERY is deferred (operator call, 2026-07-11).
+"""The notify seam: what the platform tells a person, and how it reaches them.
 
-``pipeline.daily`` detects MATERIAL TRANSITIONS — the state or verdict changed vs the PRIOR as-of's
-call-of-record — and emits each through a ``Notifier``. "Material" is deliberately this compare and
-nothing subtler: trigger churn, provenance reorders, and confidence drift all version the calls log
-via ``record_if_changed`` without being transitions; a state/verdict move is the thing an operator
-would want to be woken for (the calls-log material-change question, answered where it bites).
+``pipeline.daily`` detects MATERIAL TRANSITIONS — the state or verdict changed vs the call-of-record at or before
+the as-of — and sends each, once its record is committed, through the thesis's workspace ``Notifier``. "Material"
+is deliberately this compare and nothing subtler: trigger churn, provenance reorders, and confidence drift all
+version the calls log via ``record_if_changed`` without being transitions. The same seam carries the pass-end
+digest (``DigestEvent``), the run-health page (``HealthEvent``), the SPAC radar's announced page
+(``SpacStatusEvent``) and the editions line (``EditionCutEvent``).
 
-v1 ships ONE adapter: ``LogNotifier`` — a loud log line + the transitions block in the daily
-summary. No email / push / webhook until the operator picks a channel; when they do, it is one new
-adapter behind ``get_notifier()`` and zero rework in the cron. Inverse loudness (#7) lives in the
-ADAPTER: the log notifier records every transition (a log is a record, not a nag); the push adapter
-(``SlackNotifier``) pushes by the Q13 PUSH POLICY (``notify.policy``, operator 2026-10-17): entering Armed
-and an armed -> armed UPGRADE are loud; an armed -> armed downgrade / mixed / other change is a QUIET push;
-names newly armed inside an already-armed thesis ride ONE quiet digest per pass (``DigestEvent``); a de-arm
-or any other quiet move is recorded only. A SPAC announcement is ONE push listing every matched thesis.
+Two adapters. ``LogNotifier`` records every event as a log line (a log is a record, not a nag). ``SlackNotifier``
+records through it and then POSTs to incoming webhooks (``post_text``, the one chokepoint that escapes the text):
+each user's own ``user_meta.slack_webhook_url`` for their workspace's pushes (``notifier_for_workspace``), else the
+env ``SLACK_WEBHOOK_URL`` for a workspace holding a super admin and for the ops pages (``get_notifier``). Inverse
+loudness (#7) lives in the ADAPTER, by the Q13 PUSH POLICY (``notify.policy``, operator 2026-10-17): entering Armed
+and an armed -> armed UPGRADE are loud; an armed -> armed downgrade / mixed / other change is a QUIET push; names
+newly armed inside an already-armed thesis ride ONE quiet digest per pass; a de-arm or any other quiet move is
+recorded only. A SPAC announcement is ONE push listing every matched thesis. Delivery is best-effort and never
+raises (``SlackNotifier``).
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from domain.feed_kinds import StaleFeedLabel, stale_feed_bits
 from domain.insider_amendments import page_text
 from domain.insider_holds import page_bit as insider_holds_bit
 from domain.settings import get_settings
-from notify.escape import one_line, slack_message
+from notify.escape import MAX_MESSAGE_LENGTH, listed, one_line, sent_length, slack_message
 from notify.policy import LOUD_KINDS, PushKind, classify, grade_direction, names_direction
 
 _log = logging.getLogger(__name__)
+
+# How much of a Slack message a list may take AS SENT before it ends "+N more" (``notify.escape.listed``): each
+# list on the health page gets HEALTH_LIST_BUDGET; the digest's thesis lines share DIGEST_BUDGET, and a thesis line
+# with less than _DIGEST_MIN_LINE left is summed into the last line instead. Both leave the chokepoint's cap
+# (``MAX_MESSAGE_LENGTH``) headroom, so its plain "(message shortened)" tail is the rare fallback.
+HEALTH_LIST_BUDGET = 1_500
+DIGEST_BUDGET = MAX_MESSAGE_LENGTH - 200
+_DIGEST_MIN_LINE = 80
 
 
 @dataclass(frozen=True)
@@ -181,10 +192,6 @@ class DigestEvent:
     @property
     def timing_note(self) -> str:
         return _timing_note(self.timing, self.asof)
-
-    @property
-    def name_count(self) -> int:
-        return sum(len(t.all_names) for t in self.theses)
 
     @property
     def label(self) -> str:
@@ -409,6 +416,22 @@ class HealthEvent:
 
     @property
     def label(self) -> str:
+        """The whole page, every listed name kept (the log record, the tests)."""
+        return self.render()
+
+    def push_text(self) -> str:
+        """The Slack page's text: ``render(HEALTH_LIST_BUDGET)``. A subclass that writes its own ``label`` (the
+        failure page, the editions pages) is sent as that label: it builds no list of its own."""
+        if type(self).label is not HealthEvent.label:
+            return self.label
+        return self.render(HEALTH_LIST_BUDGET)
+
+    def render(self, list_budget: int | None = None) -> str:
+        """The page text. ``list_budget`` caps each list this page builds (the failed audit checks, the newly
+        failing names, the split-basis defects, the successor CIKs) to that many characters as sent, ending
+        ``+N more`` (``notify.escape.listed``); ``None`` keeps every item (``label``). The Slack push passes
+        ``HEALTH_LIST_BUDGET`` so a long list says what it left out instead of being cut mid-name.
+        """
         bits: list[str] = []
         # alarms first, benign last — the reader should see the real problem before the dev-run note
         if self.crashed:
@@ -431,12 +454,12 @@ class HealthEvent:
             )
         # V1 — the self-audit is an alarm (the night's record is not what the pass claims)
         if self.audit_failed:
-            bits.append(f"SELF-AUDIT FAILED — {'; '.join(self.audit_failed)}")
+            bits.append(f"SELF-AUDIT FAILED — {listed(self.audit_failed, list_budget, sep='; ')}")
         # O1 — benign-class: the thesis recorded; a name's leg needs a look (see the run artifact)
         if self.name_errors_new:
             bits.append(
                 f"{len(self.name_errors_new)} name(s) NEWLY failing to ingest: "
-                f"{', '.join(self.name_errors_new)} — the thesis still recorded, not a cron error"
+                f"{listed(self.name_errors_new, list_budget)} — the thesis still recorded, not a cron error"
             )
         if self.withheld_no_live:
             bits.append(
@@ -456,7 +479,8 @@ class HealthEvent:
         if self.split_defects_new:
             bits.append(
                 f"{len(self.split_defects_new)} NEW split-basis defect(s) on price tapes: "
-                f"{', '.join(self.split_defects_new)} — flag only (the call is unchanged), not a cron error"
+                f"{listed(self.split_defects_new, list_budget)} — flag only (the call is unchanged), not a "
+                "cron error"
             )
         # F10 — a filing calls off a listed split (the steward settles it): told once
         if self.split_called_off_new:
@@ -465,8 +489,8 @@ class HealthEvent:
         if self.successor_cik_new:
             bits.append(
                 f"{len(self.successor_cik_new)} name(s) now file under a NEW CIK (a successor issuer — the "
-                f"filing legs miss the other CIK's filings): {', '.join(self.successor_cik_new)} — Adopt or link "
-                "on the Admin page, not a cron error"
+                f"filing legs miss the other CIK's filings): {listed(self.successor_cik_new, list_budget)} — Adopt "
+                "or link on the Admin page, not a cron error"
             )
         # R8-A / R8-B — a Form 4/A owed the operator's decision (an ambiguous one: pick the original it amends)
         if self.insider_amendments_new or self.insider_amendments_more:
@@ -569,11 +593,42 @@ def _improved(event: TransitionEvent) -> str:
     return ", ".join(bits)
 
 
-def post_text(url: str, text: str, *, timeout: float | None = None) -> tuple[bool, str]:
+# ONE retry for a 429 or a 5xx (Slack's rate limit, a transient outage), never for another 4xx (a dead or wrong
+# webhook stays dead) and never for a timeout or a connection failure (each already spent its own wait). The wait is
+# Slack's ``Retry-After`` (whole seconds) when it is at most the cap, else no retry at all (Slack asked for longer
+# than a pass should stall); with no usable ``Retry-After``, the short default. Worst case added to one POST: the
+# cap plus one more attempt's timeout.
+RETRY_DEFAULT_WAIT_S = 1.0
+RETRY_AFTER_CAP_S = 5.0
+_sleep = time.sleep  # the module's wait (tests replace it, so no test sleeps)
+
+
+def _retry_wait(resp: Any) -> float | None:
+    """The wait before the one retry of a 429 / 5xx answer, or ``None`` = do not retry (Slack asked for longer
+    than ``RETRY_AFTER_CAP_S``)."""
+    raw = (getattr(resp, "headers", None) or {}).get("Retry-After")
+    try:
+        asked = float(str(raw).strip()) if raw is not None else None
+    except ValueError:
+        asked = None  # an HTTP-date or junk: the short default
+    if asked is None or asked < 0:
+        return RETRY_DEFAULT_WAIT_S
+    return asked if asked <= RETRY_AFTER_CAP_S else None
+
+
+def post_text(
+    url: str,
+    text: str,
+    *,
+    timeout: float | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> tuple[bool, str]:
     """ONE incoming-webhook POST of ``{"text": text}`` — the Slack POST path every push and the Settings page's
-    test message share. Returns ``(delivered, detail)``: delivered when Slack answered 2xx; the detail is a short
-    plain line ("Slack answered 404", "could not reach Slack (ConnectError)") that never carries the URL (a
-    webhook URL is a credential). NEVER raises. ``timeout`` defaults to ``http_timeout_s``.
+    test message share — with at most ONE retry (a 429 or a 5xx; the rule and the worst case are at
+    ``RETRY_AFTER_CAP_S``). Returns ``(delivered, detail)``: delivered when Slack answered 2xx; the detail is a short
+    plain line ("Slack answered 404", "Slack answered 503 (after one retry)", "could not reach Slack
+    (ConnectError)") that never carries the URL (a webhook URL is a credential). NEVER raises. ``timeout``
+    defaults to ``http_timeout_s``; ``sleep`` (default ``_sleep``, looked up per call) is the test seam for the wait.
 
     THE CHOKEPOINT (security PR 4a): ``text`` is made inert here (``notify.escape.slack_message``: ``&``, ``<``,
     ``>`` escaped, other control characters a space, the line breaks kept, the length capped), so no template
@@ -584,14 +639,35 @@ def post_text(url: str, text: str, *, timeout: float | None = None) -> tuple[boo
 
         if timeout is None:
             timeout = get_settings().http_timeout_s
-        resp = httpx.post(url, json={"text": slack_message(text)}, timeout=timeout)
-        resp.raise_for_status()
-        return True, f"Slack answered {getattr(resp, 'status_code', '2xx')}"
+        body = {"text": slack_message(text)}
+        retried = ""
+        for attempt in (1, 2):
+            resp = httpx.post(url, json=body, timeout=timeout)
+            status = getattr(resp, "status_code", 200)
+            if 200 <= status < 300:
+                return True, f"Slack answered {status}{retried}"
+            if attempt == 1 and (status == 429 or status >= 500):
+                wait = _retry_wait(resp)
+                if wait is not None:
+                    (sleep or _sleep)(wait)
+                    retried = " (after one retry)"
+                    continue
+            return False, f"Slack answered {status}{retried}"
+        return False, "Slack did not answer"  # pragma: no cover — the loop always returns
     except Exception as exc:  # noqa: BLE001 — best-effort delivery, never raises
         status = getattr(getattr(exc, "response", None), "status_code", None)
         if status is not None:
             return False, f"Slack answered {status}"
         return False, f"could not reach Slack ({type(exc).__name__})"
+
+
+def _subject(event: object) -> str:
+    """An event's label for a delivery warning: one line and capped, like every log line built from a value
+    (``notify.escape``); never raises (the warning is written from inside a fail-open guard)."""
+    try:
+        return one_line(getattr(event, "label"))
+    except Exception:  # noqa: BLE001 — a malformed event still gets its warning
+        return f"a {type(event).__name__}"
 
 
 class SlackNotifier:
@@ -607,12 +683,13 @@ class SlackNotifier:
        every move out of or short of armed (a de-arm, warming, incubating, managing) is a no-op for Slack,
        still logged by (1) — Incubating never nags.
 
-    FAIL-OPEN BY CONTRACT: ``notify()`` NEVER raises. Its only caller (``pipeline.daily``) runs it *before*
-    ``record_if_changed`` + ``commit`` inside a shared ``try/except`` that would ``rollback`` on any exception —
-    so a raising notifier would DROP the call-of-record and falsely fail the thesis. The whole POST therefore
-    sits inside a broad fail-open ``except`` (delivery is best-effort; the cron's job is the record). A Slack
-    outage, bad URL, or network error is logged and swallowed — it can never corrupt the record. The same
-    contract holds for every other method here.
+    FAIL-OPEN BY CONTRACT: no method here ever raises. The callers send only after their own writes are
+    committed and outside any open transaction: ``pipeline.daily`` pushes a thesis's move only once its
+    call-of-record is committed (a record that fails sends nothing) and the digest after the loop's commits;
+    the radar's announced page follows the radar's commits; the editions jobs page or announce after the edition
+    is stored; ``notify.page`` and the crash pages touch no database. The per-thesis push, the digest, the radar,
+    the editions jobs and the crash pages also guard the call (the pass-end health page relies on this contract
+    alone). Delivery is best-effort: a Slack outage, bad URL, or network error is logged and swallowed.
     """
 
     def __init__(self, webhook_urls: Sequence[str] | None = None) -> None:
@@ -644,11 +721,11 @@ class SlackNotifier:
         except Exception:  # noqa: BLE001 — a formatting fault never breaks the cron/record
             _log.warning(
                 "slack notify could not format %s (fail-open, logged only)",
-                event.label,
+                _subject(event),
                 exc_info=True,
             )
             return
-        self._post(text, "notify", event.label)
+        self._post(text, "notify", _subject(event))
 
     def notify_digest(self, event: DigestEvent) -> None:
         """O4 — the pass-end QUIET digest of names newly armed inside already-armed theses. Records first,
@@ -701,18 +778,19 @@ class SlackNotifier:
                 )
 
     def notify_health(self, event: HealthEvent) -> None:
-        """R4 — the DURABLE page on a bad cron night. Unlike ``notify`` (which pushes only a→armed), EVERY
-        health event pushes: it fires only when something is wrong (freeze / withheld / errored), so it is by
-        construction the rare exception loudness is for. Records loud first (the log line survives regardless),
+        """R4 — the DURABLE page on a bad cron night. Unlike ``notify`` (which pushes by the Q13 policy: a move
+        into Armed or an armed -> armed upgrade loud, any other armed -> armed move quiet, the rest recorded only),
+        EVERY health event pushes: it fires only when something is notable (an alarm, or a benign item the
+        operator should see once), so it is by construction the exception loudness is for. Records loud first (the log line survives regardless),
         then best-effort pushes. FAIL-OPEN, like ``notify`` — a Slack outage can never break the cron.
         """
         self._log_sink.notify_health(event)  # (1) record — always, before any push
         try:
-            text = f"🚨 {one_line(event.label, limit=None)}"
+            text = f"🚨 {one_line(event.push_text(), limit=None)}"
         except Exception:  # noqa: BLE001 — a formatting fault never breaks the cron
             _log.warning("slack health page could not format (fail-open, logged only)")
             return
-        self._post(text, "health notify", f"'{event.label}'")
+        self._post(text, "health notify", f"'{_subject(event)}'")
 
     def notify_spac_status(self, event: SpacStatusEvent) -> None:
         """A thesis-matched SPAC shell reached ``announced`` (a DA). ANNOUNCED-ONLY loudness (#7): the radar
@@ -728,11 +806,11 @@ class SlackNotifier:
         except Exception:  # noqa: BLE001 — a formatting fault never breaks the radar/cron
             _log.warning(
                 "slack spac-status page could not format %s (fail-open, logged only)",
-                event.label,
+                _subject(event),
                 exc_info=True,
             )
             return
-        self._post(text, "spac-status notify", event.label)
+        self._post(text, "spac-status notify", _subject(event))
 
     @staticmethod
     def _format(event: TransitionEvent) -> str:
@@ -804,9 +882,21 @@ class SlackNotifier:
         if event.timing_note:
             head += f" {event.timing_note}"
         lines = [head]
-        for t in event.theses:
+        # Fit the message under the chokepoint's cap AS SENT: each thesis line lists as many names as the room
+        # left allows, then "+N more"; theses past the room are summed in one last line. Never a silent cut (#9).
+        room = DIGEST_BUDGET - sent_length(head)
+        for i, t in enumerate(event.theses):
             items = [_name_tail(n) for n in t.names] + [_name_tail(n, REARM) for n in t.rearms]
-            lines.append(f"{one_line(t.thesis_name)}: " + " · ".join(items))
+            prefix = f"{one_line(t.thesis_name)}: "
+            space = room - 1 - sent_length(prefix)
+            if space < _DIGEST_MIN_LINE:
+                rest = event.theses[i:]
+                names = sum(len(x.all_names) for x in rest)
+                lines.append(f"+{len(rest)} more theses ({names} names)")
+                break
+            line = prefix + listed(items, space, sep=" · ")
+            lines.append(line)
+            room -= 1 + sent_length(line)
         return "\n".join(lines)
 
     @staticmethod

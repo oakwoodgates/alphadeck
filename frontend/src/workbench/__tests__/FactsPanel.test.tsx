@@ -76,7 +76,7 @@ const PURITY_EST = {
   source: "10-k-segment",
   source_ref: "https://sec.gov/bwxt-10k#seg",
   event_date: "2025-12-31",
-  note: "LLM-PROPOSED purity (UNVERIFIED — confirm or override): Commercial Operations $853,070 of $3,198,425 total. [on-thesis segment: Commercial Operations]. Grounded in the located segment passage.",
+  note: "LLM-PROPOSED purity (UNVERIFIED — confirm or override): Commercial Operations $853,070 of $3,198,425 total. [on-thesis segment: Commercial Operations]. Model estimate from the located segment passage; not checked against the figures.",
   value: 26.7,
   estimate_source: "llm_proposed",
   flags: [],

@@ -1,10 +1,10 @@
-"""The tier RECOMMENDER (INVARIANT #10) — the LLM recommends a tier per term, the operator decides.
+"""The tier RECOMMENDER (INVARIANT #10) — the model recommends a tier per term, a person decides.
 
 Given a thesis's narrative + its term set, recommend ``signal``/``broad`` per term WITH a one-line reason. This
 is a **recommendation, not a decision**: it is VISIBLE + PENDING and changes nothing until the operator confirms
 via the existing tier toggle (where ``stamp_edited_term_set`` stamps ``operator_edited``). It rides DISPLAY-ONLY
 to the FE (like ``matched_terms``), is never persisted, and never mutates ``authored_by``. INVARIANT #10: "The
-LLM recommends; the operator decides."
+model recommends; a person decides."
 
 It catches the nuclear flood at edit time (recommend BROAD for "nuclear power" / "decarbonization" / SMR BEFORE
 they place 380 junk names) and surfaces discriminating terms the operator didn't seed (recommend SIGNAL — the

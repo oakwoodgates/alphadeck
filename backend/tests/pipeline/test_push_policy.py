@@ -237,7 +237,7 @@ def test_the_real_2026_10_16_pass_sends_ONE_digest_grouped_by_thesis(db, monkeyp
         "🔴 Navy Shipbuilding Rebuild — ARMED (warming → armed)"
     )
     (digest,) = cap.digests
-    assert digest.timing == "current" and digest.name_count == 3
+    assert digest.timing == "current" and sum(len(t.all_names) for t in digest.theses) == 3
     assert SlackNotifier._format_digest(digest) == (
         "Newly armed in already-armed theses\n"
         "Modern Defense: LMT catalyst, breakout · HONA (re-arm) insider buy, breakout\n"

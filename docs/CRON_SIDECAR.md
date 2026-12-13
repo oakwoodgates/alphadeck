@@ -111,8 +111,9 @@ The image sets `PYTHONUNBUFFERED=1` and compose caps the service's log, so outpu
 
 No log line carries a webhook URL (a credential). `python -m notify.page` runs the root logger at INFO, where
 `httpx` would log each request's full URL, so `notify/logsafe.py` holds `httpx` and `httpcore` at WARNING and
-redacts webhook-shaped URLs on the root handlers; the backend and the stdio MCP server call it too. A webhook that
-an earlier log already holds is rotated by the operator.
+redacts webhook-shaped URLs in every log record as it is created (the record factory), so the redaction holds
+whatever handler emits the line, uvicorn's included; the backend and the stdio MCP server call it too. A webhook
+that an earlier log already holds is rotated by the operator.
 
 ### Backups
 
