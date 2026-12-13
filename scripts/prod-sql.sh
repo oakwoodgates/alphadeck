@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # prod-sql.sh — run ONE read-only SQL query on a stack's database as the read-only login `alphadeck_ro`.
 #
-# The one sanctioned way to read a real database outside pytest (CLAUDE.md, safety rules). It signs in as
+# The one sanctioned way to read a real database outside pytest (AGENTS.md, safety rules). It signs in as
 # `alphadeck_ro` (scripts/create-readonly-role.sh), a role the database itself stops from writing, over the
 # Postgres container's local socket. It never uses DATABASE_URL, the app's login or the published port.
 # Full model: docs/OPERATIONS.md §Connections.

@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
+from psycopg.pq import TransactionStatus
 
 from db.session import DEFAULT_TENANT_ID, connect
 from domain.call import CallCard, KeyState, MemberCall, TriggerRef
@@ -296,6 +297,91 @@ def test_daily_armed_enrichment_is_FAIL_OPEN(db, security_id, monkeypatch):
     assert by[tid].recorded is True and len(_calls(db, tid)) == 2  # ...the record was NOT dropped
     # the savepoint kept the outer txn writable: the ARMED card actually landed as the call-of-record
     assert calls_repo.latest_for_thesis(db, tid)[0].state is State.ARMED
+
+
+# --- the push follows the record: sent only after the commit, never able to cost it ------------------------
+
+
+def _armed_tomorrow(db, security_id, monkeypatch, name="AI Memory"):
+    """An INCUBATING prior recorded on 06-05, then the assembler stubbed to answer ARMED: the next pass moves."""
+    tid = _thesis(db, name, members=[("DEVCO", security_id)])
+    daily.run_daily(db, asof=date(2026, 6, 5), allow_live=True)
+    monkeypatch.setattr(
+        daily, "call_for_thesis", lambda conn, thid, asof, **k: _armed_card(thid, security_id, asof)
+    )
+    return tid
+
+
+def test_daily_a_record_that_raises_sends_no_push(db, security_id, monkeypatch):
+    """The record raises (a statement timeout, a constraint): the thesis rolls back and NO push goes out, so no
+    user holds an ARMED push with no row behind it. The next pass, against the same prior, pushes the move once.
+    """
+    _no_network(monkeypatch)
+    tid = _armed_tomorrow(db, security_id, monkeypatch)
+    real_record = calls_repo.record_if_changed
+
+    def _boom(*a, **k):
+        raise RuntimeError("canceling statement due to statement timeout")
+
+    monkeypatch.setattr(calls_repo, "record_if_changed", _boom)
+    cap = _Capture()
+    by = {r.thesis_id: r for r in daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=cap)}
+    assert cap.events == []  # no push for a move that has no row
+    assert by[tid].transition is None and "statement timeout" in (by[tid].error or "")
+    assert len(_calls(db, tid)) == 1  # nothing recorded
+
+    monkeypatch.setattr(calls_repo, "record_if_changed", real_record)
+    cap = _Capture()
+    by = {r.thesis_id: r for r in daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=cap)}
+    assert (
+        len(cap.events) == 1 and cap.events[0].to_state == "armed"
+    )  # announced once, now recorded
+    assert by[tid].transition == cap.events[0].label and by[tid].error is None
+    assert len(_calls(db, tid)) == 2
+
+
+def test_daily_a_push_that_raises_leaves_the_record_committed(db, security_id, monkeypatch):
+    """A notifier that breaks its never-raise contract costs nothing: the row is committed, the thesis carries no
+    error, the move is still reported, and the loop goes on to the next thesis."""
+    _no_network(monkeypatch)
+    one = _thesis(db, "A first", members=[("DEVCO", security_id)])
+    two = _armed_tomorrow(
+        db, security_id, monkeypatch, name="B second"
+    )  # both get an INCUBATING prior
+
+    class _Raises(_Capture):
+        def notify(self, event):
+            self.events.append(event)
+            raise RuntimeError("slack exploded")
+
+    cap = _Raises()
+    by = {r.thesis_id: r for r in daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=cap)}
+    assert len(cap.events) == 2  # each move was pushed; the first raise did not stop the loop
+    for tid in (one, two):
+        assert by[tid].error is None and by[tid].recorded is True
+        assert by[tid].transition is not None
+        assert calls_repo.latest_for_thesis(db, tid)[0].state is State.ARMED  # committed
+        assert len(_calls(db, tid)) == 2
+
+
+def test_daily_the_push_is_sent_after_the_commit_outside_any_transaction(
+    db, security_id, monkeypatch
+):
+    """Order: when the notifier runs, the ARMED row is already visible to ANOTHER connection (committed) and the
+    pass's connection has no open transaction (a slow push holds no row lock and no snapshot)."""
+    _no_network(monkeypatch)
+    tid = _armed_tomorrow(db, security_id, monkeypatch)
+    seen: list[tuple[object, int]] = []
+
+    class _Probe(_Capture):
+        def notify(self, event):
+            self.events.append(event)
+            with connect() as other:
+                rows = calls_repo.list_for_thesis(other, tid)
+            seen.append((db.info.transaction_status, len(rows)))
+
+    daily.run_daily(db, asof=_ASOF, allow_live=True, notifier=_Probe())
+    assert seen == [(TransactionStatus.IDLE, 2)]
 
 
 _NY_TZ = ZoneInfo("America/New_York")
@@ -1245,13 +1331,21 @@ def test_run_daily_tape_monitor_is_OFF_at_stale_days_zero(db, monkeypatch):
     monkeypatch.setattr(
         daily,
         "get_settings",
-        lambda: SimpleNamespace(tape_stale_days=0, fund_shares_stale_days=7, image_sha=None),
+        lambda: SimpleNamespace(
+            tape_stale_days=0,
+            fund_shares_stale_days=7,
+            image_sha=None,
+            nightly_walk_once=True,
+            nightly_fund_shares_ahead=False,
+            nightly_fundamentals_prefetch=True,
+        ),
     )
     _thesis(db, "T")
 
     out = daily.run_daily(db, asof=_ASOF, allow_live=True)
 
     assert out[0].tape_stale == ()  # the price monitor is off; the name is not an ETF sleeve either
+    assert out[0].fundamentals_error is None  # the stub carries every switch the live loop reads
 
 
 def _delisting(form: str, filed: date) -> DelistingFiling:
@@ -1311,12 +1405,19 @@ def test_run_daily_reads_the_proximity_window_from_SETTINGS(db, monkeypatch):
             tape_closed_before_days=30,
             tape_closed_after_days=after,
             image_sha=None,
+            nightly_walk_once=True,  # run_daily reads the walk-once switch
+            nightly_fund_shares_ahead=False,
+            nightly_fundamentals_prefetch=True,
         )
 
     monkeypatch.setattr(daily, "get_settings", lambda: _settings(30))
-    assert daily.run_daily(db, asof=_ASOF, allow_live=True)[0].tape_stale[0].closed is False
+    (first,) = daily.run_daily(db, asof=_ASOF, allow_live=True)
+    assert first.tape_stale[0].closed is False
     monkeypatch.setattr(daily, "get_settings", lambda: _settings(45))
-    assert daily.run_daily(db, asof=_ASOF, allow_live=True)[0].tape_stale[0].closed is True
+    (second,) = daily.run_daily(db, asof=_ASOF, allow_live=True)
+    assert second.tape_stale[0].closed is True
+    # the stub carries every switch the live loop reads: a missing one would land here silently
+    assert first.fundamentals_error is None and second.fundamentals_error is None
 
 
 def test_run_daily_reads_each_window_FORM_25s_CLASS_through_the_THESIS_client(db, monkeypatch):
@@ -1881,6 +1982,9 @@ def test_run_daily_fund_monitor_is_OFF_at_its_OWN_zero(db, monkeypatch):
             tape_closed_before_days=30,  # T1 — the price monitor reads its proximity window too
             tape_closed_after_days=45,
             image_sha=None,
+            nightly_walk_once=True,  # run_daily reads the walk-once switch
+            nightly_fund_shares_ahead=False,
+            nightly_fundamentals_prefetch=True,
         ),
     )
     _thesis(db, "T")
@@ -1890,6 +1994,7 @@ def test_run_daily_fund_monitor_is_OFF_at_its_OWN_zero(db, monkeypatch):
     assert [s.kind for s in out[0].tape_stale] == [
         "price"
     ]  # the fund half is off, the price half isn't
+    assert out[0].fundamentals_error is None  # the stub carries every switch the live loop reads
 
 
 def test_report_lists_each_FEED_KIND_in_its_own_block(capsys):

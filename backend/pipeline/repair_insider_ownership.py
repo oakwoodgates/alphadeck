@@ -58,7 +58,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field
@@ -71,7 +70,7 @@ import psycopg
 from psycopg.types.json import Json
 
 from db.bitemporal import append_fact
-from db.session import DEFAULT_TENANT_ID, connect, database_url
+from db.session import DEFAULT_TENANT_ID, connect, database_url, mask_password
 from ingest.edgar.form4 import parse_form4
 from pipeline.backfill_aff10b5_1 import cached_form_doc
 from pipeline.repair_adr_insider_misattribution import _require_security_scoped_natural_key
@@ -220,10 +219,6 @@ class RepairResult:
             "by_code": dict(self.by_code),
             "by_security": dict(self.by_security),
         }
-
-
-def _redact(url: str) -> str:
-    return re.sub(r"://([^:/@]+):[^@]+@", r"://\1:***@", url)
 
 
 def _count(conn: psycopg.Connection, table: str, tenant_id: UUID) -> int:
@@ -477,7 +472,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--tenant", default=str(DEFAULT_TENANT_ID))
     args = p.parse_args(argv)
     tenant = UUID(args.tenant)
-    print(f"repair_insider_ownership · target {_redact(database_url())} · cache {args.cache_dir}")
+    print(
+        f"repair_insider_ownership · target {mask_password(database_url())} · cache {args.cache_dir}"
+    )
     try:
         lock = acquire_repair_lock(holder="repair_insider_ownership") if args.apply else None
     except PassAlreadyRunning as exc:

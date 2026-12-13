@@ -6,7 +6,8 @@ alongside the SPAC-radar leg and shares its discipline — own connection, lazy 
 fail-open (a refresh fault is a passenger, it never fails the call cron).
 
 Once a day, for every thesis (tenant intrinsic per-thesis):
-  1. refresh its back-half facts — ``ingest_thesis`` (incremental + fail-visible; M2a);
+  1. refresh its back-half facts — ``ingest_thesis`` (incremental + fail-visible; M2a), walking only the
+     companies no earlier thesis walked cleanly this pass (``pipeline/walk_memo.py``; the rest reuse that walk);
   1b. refresh its members' quarterly fundamentals (the ``revenue_acceleration`` / ``share_creep`` inputs)
      with the FILING-GATED companyfacts pull (Q17), right after step 1 re-pulled the members' submissions
      indexes, so a quarter filed today reaches tonight's call; fail-open, it never costs the record;
@@ -57,6 +58,7 @@ import logging
 import os
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from functools import partial
@@ -86,7 +88,9 @@ from notify import (
     get_notifier,
     notifier_for_workspace,
 )
-from pipeline import onboarding, pass_timings, push_policy
+from notify.escape import one_line
+from notify.logsafe import install_redaction, quiet_http_loggers
+from pipeline import fund_shares_ahead, onboarding, pass_timings, push_policy
 from pipeline.call_for_thesis import call_for_thesis
 from pipeline.cron_run_log import (
     RUN_STATUS_RUNNING,
@@ -175,6 +179,7 @@ from pipeline.tape_crosscheck import report_lines as tape_crosscheck_report_line
 from pipeline.tape_health import StaleTape, stale_fund_shares, stale_tapes
 from pipeline.vendor_share_evidence import ShareEvidenceRun, run_vendor_share_evidence
 from pipeline.vendor_share_evidence import report_lines as vendor_share_report_lines
+from pipeline.walk_memo import WalkMemo, print_reuse_line
 from repositories import calls_repo, price_feed_repo, thesis_repo, user_meta_repo
 from securities import master
 
@@ -287,7 +292,8 @@ class ThesisRunResult:
     # THE RATIO FLOOR's per-company facts (``pipeline/edgar_coverage.py``): the CIKs of the EDGAR-ELIGIBLE
     # companies this thesis's ingest walked (a CIK, and its EDGAR legs ran), and those among them with >= 1
     # COMPLETED EDGAR fetch while they ran. SETS, not counts: the pass judges the UNION across its theses (a
-    # company another thesis fetched minutes earlier is a fresh-cache hit here, and fresh for the pass). None =
+    # company another thesis fetched minutes earlier is a fresh-cache hit here, and fresh for the pass; a row
+    # reusing that walk, `pipeline/walk_memo.py`, carries its CIK and completed count). None =
     # not measured — a thesis a --catch-up SKIPPED, and every result rebuilt from an artifact (the Admin
     # history re-judges the floor from the artifact's run-level coverage instead).
     edgar_ciks: frozenset[str] | None = None
@@ -337,7 +343,15 @@ def _refresh_fundamentals(
     companyfacts pulls count in the thesis's ``edgar_fetches`` — they ARE reaches-out); ``memo`` spans the
     pass, so a company is pulled at most once however many theses hold it. A name the ingest did not walk
     (a stubbed or failed ingest) is not refreshed here, and a member missing from the master was already
-    reported by the ingest."""
+    reported by the ingest.
+
+    THE PREFETCH (``Settings.nightly_fundamentals_prefetch``, on by default): the companyfacts the gate says
+    are DUE for these members' current CIKs are pulled first on a pool of
+    ``fetch_workers(allow_live)`` workers through this same client, then parsed and stored one name at a time
+    on this connection as before, reading the fresh copies from disk; a pull that failed hands its exception to
+    the name's read (``pipeline/ingest_fundamentals.py``). Off, or with ``ALPHADECK_INGEST_FETCH_CONCURRENCY=1``,
+    the step runs exactly as before."""
+    from pipeline.fetch_ahead import fetch_workers
     from pipeline.ingest_fundamentals import ingest_fundamentals_for_securities
 
     secs = []
@@ -353,8 +367,19 @@ def _refresh_fundamentals(
         sec = master.get(conn, n.security_id, tenant_id=DATA_TENANT_ID)
         if sec is not None:
             secs.append(sec)
+    workers = (
+        fetch_workers(bool(getattr(client, "allow_live", False)))
+        if get_settings().nightly_fundamentals_prefetch
+        else 1
+    )
     return ingest_fundamentals_for_securities(
-        conn, secs, client=client, tenant_id=DATA_TENANT_ID, memo=memo
+        conn,
+        secs,
+        client=client,
+        tenant_id=DATA_TENANT_ID,
+        memo=memo,
+        # passed only with a pool: off, the call is exactly the one before the prefetch existed
+        **({"prefetch_workers": workers} if workers > 1 else {}),
     )
 
 
@@ -416,7 +441,9 @@ def _print_filing_index(results: list[ThesisRunResult]) -> None:
     """The pass's ONE filing-index line (``ingest_thesis._filing_index_leg``, migration 0070): filings indexed,
     the names they belong to, the index rows skipped (by reason) and the listed acceptance times set aside
     (stored without one) — then one ``filing index ERROR:`` line per company whose leg failed. Deduped by
-    company across theses (a company two theses hold is walked twice; the second walk appends nothing). Loud only
+    company across theses (a company two theses hold is walked once a pass and the later thesis's row is a reused
+    copy with zero appended, ``pipeline/walk_memo.py``; with the kill switch off it is walked twice and the second
+    walk appends nothing: the same counts either way). Loud only
     when nonzero (#7): a night that indexed nothing and failed nothing prints nothing. A failure here is a
     PASSENGER's — it never withheld a call or made ``ingest_fresh`` false."""
     appended: dict[UUID, int] = {}
@@ -609,6 +636,21 @@ class _WorkspaceNotifiers:
         return self._map.get(workspace_id, self._log_only)
 
 
+def _send_transition(notifier: Notifier, evt: TransitionEvent) -> None:
+    """Send one committed transition through its workspace's notifier (timed as the pass's ``notify`` step). Called
+    only AFTER the thesis's record is committed and outside any open transaction. NEVER raises: the notifiers are
+    fail-open by contract, and this guard keeps a notifier that breaks it from failing the thesis or the loop (the
+    record is already safe; a lost push is logged)."""
+    try:
+        timed("notify")(notifier.notify)(evt)
+    except Exception:  # noqa: BLE001 — a push never costs the record or the pass
+        _log.warning(
+            "transition push failed for %s (fail-open; the record is committed)",
+            one_line(evt.label, limit=None),
+            exc_info=True,
+        )
+
+
 def run_daily(
     conn: psycopg.Connection,
     *,
@@ -623,6 +665,43 @@ def run_daily(
     known_skips: Collection[str] | None = None,
     split_detector: SplitDetector | None = None,
     gap_source: GapSource | None = None,
+) -> list[ThesisRunResult]:
+    """Run the daily pass over every thesis (the contract is ``_run_daily_loop``'s docstring). A thin shell: it
+    owns the ``ExitStack`` that shuts down the pass's background fund-shares fetch (``fund_shares_ahead``) however
+    the pass ends, so no thread outlives this call."""
+    with ExitStack() as closers:
+        return _run_daily_loop(
+            conn,
+            asof=asof,
+            known_at=known_at,
+            allow_live=allow_live,
+            force_refresh=force_refresh,
+            user_agent=user_agent,
+            notifier=notifier,
+            run_kind=run_kind,
+            catch_up=catch_up,
+            known_skips=known_skips,
+            split_detector=split_detector,
+            gap_source=gap_source,
+            closers=closers,
+        )
+
+
+def _run_daily_loop(
+    conn: psycopg.Connection,
+    *,
+    asof: date | None = None,
+    known_at: datetime | None = None,
+    allow_live: bool = True,
+    force_refresh: bool = True,
+    user_agent: str | None = None,
+    notifier: Notifier | None = None,
+    run_kind: str = "manual",
+    catch_up: bool = False,
+    known_skips: Collection[str] | None = None,
+    split_detector: SplitDetector | None = None,
+    gap_source: GapSource | None = None,
+    closers: ExitStack,
 ) -> list[ThesisRunResult]:
     """Run the daily pass over every thesis. ``asof`` defaults to today, ``known_at`` to now (a live read).
     Returns one ``ThesisRunResult`` per thesis. Never raises for a single thesis — failures are captured.
@@ -679,6 +758,10 @@ def run_daily(
     acknowledged = _acknowledged_ids(conn) if allow_live else set()
     # Q17 — the fundamentals refresh's pass memory: one companyfacts pull per company per pass
     fund_memo = PassMemo()
+    # WALK ONCE PER PASS (`pipeline/walk_memo.py`): a company an earlier thesis walked CLEANLY this pass is not
+    # walked again; its rows reuse that walk's state facts with zero event counts. None = the kill switch
+    # (`Settings.nightly_walk_once` false): every thesis walks its whole basket, the loop exactly as before.
+    walk_memo = WalkMemo() if get_settings().nightly_walk_once else None
     # X1 — the names whose HISTORY is still loading in the staged onboarding job, read ONCE: each thesis walks
     # them with the per-filing legs windowed (never their 300-600 s cold walk) and records ingest_fresh=false
     pending_onboarding = _pending_onboarding(conn)
@@ -689,7 +772,17 @@ def run_daily(
     )  # by the card's workspace: each group goes to its own channel
     out: list[ThesisRunResult] = []
     # X5 — `per_thesis` makes each thesis a timing scope on a metered pass (a pass-through otherwise)
-    for thesis in per_thesis(thesis_repo.list_all(conn, workspace=WORKSPACE_ANY)):
+    theses = thesis_repo.list_all(conn, workspace=WORKSPACE_ANY)
+    # FETCH FUND SHARE COUNTS AHEAD (`pipeline/fund_shares_ahead.py`): a live pass only; None = the kill switch
+    # (`Settings.nightly_fund_shares_ahead` false), a --no-live pass or nothing to fetch: the leg reads in line
+    fund_ahead = (
+        fund_shares_ahead.start(conn, theses, skip=skip, force_refresh=force_refresh)
+        if allow_live and get_settings().nightly_fund_shares_ahead
+        else None
+    )
+    if fund_ahead is not None:
+        closers.callback(fund_ahead.close)
+    for thesis in per_thesis(theses):
         res = ThesisRunResult(thesis_id=thesis.id, name=thesis.name)
         on_time_at = skip.get(thesis.id)
         if on_time_at is not None:
@@ -734,26 +827,46 @@ def run_daily(
             allow_live=allow_live, user_agent=user_agent, cache_ttl_s=RECURRING_CACHE_TTL_S
         )
         onboarding_windows = onboarding_plan.windows(thesis)
+        # WALK ONCE PER PASS — the members an earlier thesis already walked cleanly (and not onboarding here):
+        # only the rest are walked. None reusable = the unit is called exactly as before (no scope passed).
+        reusable = (
+            walk_memo.reusable(thesis, onboarding_windows) if walk_memo is not None else frozenset()
+        )
+        to_walk = WalkMemo.to_walk(thesis, reusable) if reusable else None
+        walked: list[NameResult] | None = None
         try:
-            res.ingested = ingest_thesis(
-                conn,
-                thesis.id,
-                allow_live=allow_live,
-                force_refresh=force_refresh,
-                user_agent=user_agent,
-                edgar_client=edgar_client,
-                known_skips=known_skips,  # Q18 — mutes the lines of filings known to skip
-                # X1 — the not-yet-warm names, windowed (passed only when there are any: the common night
-                # calls the unit exactly as before X1)
-                **({"onboarding": onboarding_windows} if onboarding_windows else {}),
-                # S4 — the pass's split detector (each company checked once, before its price leg)
-                **({"split_detector": split_detector} if split_detector is not None else {}),
-                # W6-3b — the pass's price gap fill (Massive.com's raw bar for a close the vendor lacks)
-                **({"gap_source": gap_source} if gap_source is not None else {}),
+            if to_walk is not None and not to_walk:
+                walked = []  # every member reused: nothing left to walk
+            else:
+                walked = ingest_thesis(
+                    conn,
+                    thesis.id,
+                    allow_live=allow_live,
+                    force_refresh=force_refresh,
+                    user_agent=user_agent,
+                    edgar_client=edgar_client,
+                    known_skips=known_skips,  # Q18 — mutes the lines of filings known to skip
+                    # X1 — the not-yet-warm names, windowed (passed only when there are any: the common night
+                    # calls the unit exactly as before X1)
+                    **({"onboarding": onboarding_windows} if onboarding_windows else {}),
+                    # S4 — the pass's split detector (each company checked once, before its price leg)
+                    **({"split_detector": split_detector} if split_detector is not None else {}),
+                    # W6-3b — the pass's price gap fill (Massive.com's raw bar for a close the vendor lacks)
+                    **({"gap_source": gap_source} if gap_source is not None else {}),
+                    # walk once per pass — only the members no earlier thesis walked cleanly
+                    **({"only_security_ids": to_walk} if to_walk is not None else {}),
+                    # fund share counts fetched ahead on one thread (the first read of each ETF's ticker)
+                    **({"fund_source": fund_ahead.source} if fund_ahead is not None else {}),
+                )
+            res.ingested = (
+                walk_memo.merge(thesis, walked, reusable)
+                if walk_memo is not None and reusable
+                else walked
             )
         except Exception as e:  # noqa: BLE001 — one thesis's ingest never aborts the cron
             conn.rollback()
             res.error = f"ingest: {e}"
+            walked = None  # a thesis whose ingest raised is never memoized
         # (1b) Q17 — THE FUNDAMENTALS REFRESH, HERE and not before the loop: the companyfacts gate keys off
         # each member's submissions index, and the ingest above JUST re-pulled those at the recurring TTL —
         # so the gate reads TONIGHT's filings and a quarter accepted today is stored before this thesis's
@@ -825,6 +938,11 @@ def run_daily(
                 res.ingested, res.expected_price_misses = excuse_expected_misses(
                     res.ingested, reasons
                 )
+        # WALK ONCE PER PASS — remember this thesis's CLEAN walks for the theses after it, from what the unit
+        # RETURNED (before the T3 excuse: a name whose price 404 was excused is not clean, and is walked again
+        # by the next thesis that holds it, as before)
+        if walk_memo is not None and walked is not None:
+            walk_memo.remember(walked, known_skips)
         # R2a — THE RECORDING GATE: a run that didn't meaningfully refresh must not write the log of record.
         # TWO conditions, closing two do-nothing shapes that a fact-count test can't (a --no-live run over a
         # warm cache is fast, clean, appends nothing, and does NOT error):
@@ -854,6 +972,7 @@ def run_daily(
             out.append(res)
             continue
         # (2)+(3) assemble today's call WITHOUT writing, then append only if it changed.
+        committed_evt: TransitionEvent | None = None  # set only once the record is committed
         try:
             card = timed("call")(call_for_thesis)(
                 conn, thesis.id, asof, known_at=known_at, cfg=cfg, record=False
@@ -892,11 +1011,10 @@ def run_daily(
                 # quiet push's card-carried reasons (`pipeline/push_policy.py` — the SAVEPOINT-in-the-cron-
                 # loop trap is documented there: this runs inside the try that rolls the record back).
                 # N1 — a push about a past or LATE night says so ("asof D, recorded late").
+                # The event is BUILT here and SENT only after the commit below (`_send_transition`).
                 evt = push_policy.transition_event(
                     conn, thesis, prior, card, asof=asof, timing=_push_timing(asof)
                 )
-                timed("notify")(ws_notifiers.for_workspace(thesis.tenant_id).notify)(evt)
-                res.transition = evt.label
             # R2b — stamp the run's ingest health on the recorded row (PROVENANCE, off the card). We reach
             # here only on a healthy OR partial ingest; ingest_fresh False marks the partial one so the
             # Scoreboard can discount a call resting on names that failed to refresh.
@@ -913,6 +1031,8 @@ def run_daily(
                 run_kind=run_kind,
             )
             conn.commit()
+            # the record is committed: only now may its move be pushed (sent below, outside this try)
+            committed_evt = evt
             # O4 (Q13) — names newly armed inside an already-armed thesis, for the pass-end digest. AFTER
             # the commit (the record is safe) and never raising; a name this thesis's push already listed
             # (an upgrade push) is not repeated.
@@ -924,6 +1044,14 @@ def run_daily(
         except Exception as e:  # noqa: BLE001 — one thesis's call never aborts the cron
             conn.rollback()
             res.error = (f"{res.error}; " if res.error else "") + f"call: {e}"
+        # THE PUSH FOLLOWS THE RECORD. A move is pushed only once its call-of-record is committed: a record that
+        # raised (a statement timeout, a constraint, a dropped connection) rolled back above and sends nothing,
+        # so no user holds an "ARMED" push with no row behind it, and the next pass, comparing against the same
+        # prior, announces the move once. Sent outside the try and outside any open transaction (the commit and
+        # the digest read both ended theirs), so a slow or failing push can never roll back or fail the record.
+        if committed_evt is not None:
+            res.transition = committed_evt.label
+            _send_transition(ws_notifiers.for_workspace(thesis.tenant_id), committed_evt)
         out.append(res)
     # O4 (Q13) — ONE quiet digest per pass, after the loop, only when a name newly armed (fail-open: a digest
     # fault never costs a record or another push). A catch-up / late pass carries N1's label.
@@ -2380,6 +2508,8 @@ def _report(
     print_fill_line(x for r in results for x in r.ingested)
     # the acceptance clock — the new Form 4 / 4/A filings whose listed SEC time was set aside (ONE quiet line)
     print_acceptance_line(x for r in results for x in r.ingested)
+    # walk once per pass — the basket rows that reused an earlier thesis's clean walk (ONE quiet line)
+    print_reuse_line(x for r in results for x in r.ingested)
     if skipped:
         # M2 — one quiet line (lowercase, the known-errors convention): the catch-up left these alone
         print(
@@ -2487,6 +2617,9 @@ def past_asof_refusal(asof: date, *, now: datetime, run_at: time) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    # W0/S5: this process sends the pushes and pages; no log line may carry a webhook URL (`notify/logsafe.py`)
+    quiet_http_loggers()
+    install_redaction()
     p = argparse.ArgumentParser(
         description="Daily cron: refresh facts + append the call-of-record per thesis."
     )

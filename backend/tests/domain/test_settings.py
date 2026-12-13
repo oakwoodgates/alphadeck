@@ -187,6 +187,78 @@ def test_compose_injects_the_fetch_and_budget_dials_into_BOTH_services_at_the_se
         assert all(float(v) == default for v in found), f"{var}: {found} != Settings {default}"
 
 
+def test_the_walk_once_switch_ships_on_and_compose_passes_true_to_both_services(monkeypatch):
+    """Walk each company once per nightly pass (``pipeline/walk_memo.py``): ON by default, ``false`` is the kill
+    switch. The cron runs the nightly and the backend runs Admin "Run daily now", so both get it from compose, at
+    the Settings default."""
+    import re
+    from pathlib import Path
+
+    var = "ALPHADECK_NIGHTLY_WALK_ONCE"
+    monkeypatch.delenv(var, raising=False)
+    assert Settings().nightly_walk_once is True
+    assert Settings.model_fields["nightly_walk_once"].default is True
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    for service in ("backend", "cron"):
+        block = _compose_service_block(compose, service)
+        m = re.search(rf"^\s+{var}: \$\{{{var}:-(\w+)\}}", block, re.M)
+        assert m is not None, f"{var} is not passed to the {service}"
+        assert m.group(1) == "true", f"{service}: compose fallback {m.group(1)} != true"
+    monkeypatch.setenv(var, "false")
+    assert Settings().nightly_walk_once is False
+
+
+def test_the_fundamentals_prefetch_switch_ships_on_and_compose_passes_true_to_both_services(
+    monkeypatch,
+):
+    """The nightly's companyfacts prefetch (``pipeline/ingest_fundamentals.py``): ON by default, ``false`` is the
+    kill switch. The cron runs the nightly and the backend runs Admin "Run daily now", so both get it from
+    compose, at the Settings default."""
+    import re
+    from pathlib import Path
+
+    var = "ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH"
+    monkeypatch.delenv(var, raising=False)
+    assert Settings().nightly_fundamentals_prefetch is True
+    assert Settings.model_fields["nightly_fundamentals_prefetch"].default is True
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    for service in ("backend", "cron"):
+        block = _compose_service_block(compose, service)
+        m = re.search(rf"^\s+{var}: \$\{{{var}:-(\w+)\}}", block, re.M)
+        assert m is not None, f"{var} is not passed to the {service}"
+        assert m.group(1) == "true", f"{service}: compose fallback {m.group(1)} != true"
+    monkeypatch.setenv(var, "false")
+    assert Settings().nightly_fundamentals_prefetch is False
+
+
+def test_the_fund_shares_ahead_switch_ships_on_and_compose_passes_true_to_both_services(
+    monkeypatch,
+):
+    """Fetch the pass's fund share counts ahead (``pipeline/fund_shares_ahead.py``): ON by default, ``false`` is
+    the kill switch; the cron and the backend's "Run daily now" both get it from compose."""
+    import re
+    from pathlib import Path
+
+    var = "ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD"
+    monkeypatch.delenv(var, raising=False)
+    assert Settings().nightly_fund_shares_ahead is True
+    assert Settings.model_fields["nightly_fund_shares_ahead"].default is True
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    for service in ("backend", "cron"):
+        block = _compose_service_block(compose, service)
+        m = re.search(rf"^\s+{var}: \$\{{{var}:-(\w+)\}}", block, re.M)
+        assert m is not None, f"{var} is not passed to the {service}"
+        assert m.group(1) == "true", f"{service}: compose fallback {m.group(1)} != true"
+    monkeypatch.setenv(var, "false")
+    assert Settings().nightly_fund_shares_ahead is False
+
+
 # The security-hardening settings the backend container must receive (PR 2's timeouts and job caps, the login
 # throttle, the daily allowance), each mapped to its Settings field. Compose lists the environment explicitly (no
 # ``env_file``), so a variable missing here never reaches the container and its `.env` value is silently ignored.
@@ -1157,6 +1229,125 @@ def test_embedding_provider_and_voyage_key_defaults_and_compose_parity(monkeypat
             block,
             re.M,
         ), f"{service}: VOYAGE_API_KEY not forwarded at default ''"
+
+
+def test_the_openai_provider_settings_defaults_and_compose_parity(monkeypatch):
+    """The OpenAI-compatible LLM provider's settings: the base URL and ceiling field default to OpenAI's own,
+    the key has its own prefixed name (never the embedder's OPENAI_API_KEY), and compose passes all three to the
+    backend (where ANTHROPIC_API_KEY goes) at the Settings defaults."""
+    import re
+    from pathlib import Path
+
+    for name in (
+        "ALPHADECK_OPENAI_BASE_URL",
+        "ALPHADECK_OPENAI_MAX_TOKENS_FIELD",
+        "ALPHADECK_LLM_OPENAI_API_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "the-embedders-key")
+    s = Settings()
+    assert s.openai_base_url == "https://api.openai.com/v1"
+    assert s.openai_max_tokens_field == "max_completion_tokens"
+    assert s.llm_openai_api_key is None  # the embedder's variable is not this provider's key
+    monkeypatch.setenv("ALPHADECK_LLM_OPENAI_API_KEY", "sk-right-var")
+    monkeypatch.setenv("ALPHADECK_OPENAI_MAX_TOKENS_FIELD", "max_tokens")
+    s2 = Settings()
+    assert s2.llm_openai_api_key == "sk-right-var"
+    assert s2.openai_max_tokens_field == "max_tokens"
+    monkeypatch.setenv("ALPHADECK_OPENAI_MAX_TOKENS_FIELD", "max_output_tokens")
+    with pytest.raises(ValueError):
+        Settings()
+
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    block = _compose_service_block(compose, "backend")
+    for line in (
+        r"ALPHADECK_LLM_OPENAI_API_KEY: \$\{ALPHADECK_LLM_OPENAI_API_KEY:-\}",
+        r"ALPHADECK_OPENAI_BASE_URL: \$\{ALPHADECK_OPENAI_BASE_URL:-https://api\.openai\.com/v1\}",
+        r"ALPHADECK_OPENAI_MAX_TOKENS_FIELD: \$\{ALPHADECK_OPENAI_MAX_TOKENS_FIELD:-max_completion_tokens\}",
+        r"ALPHADECK_OPENAI_REASONING_EFFORT: \$\{ALPHADECK_OPENAI_REASONING_EFFORT:-\}",
+    ):
+        assert re.search(r"^\s+" + line, block, re.M), f"backend: {line} not forwarded"
+
+
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_an_unset_or_empty_reasoning_effort_is_not_sent(monkeypatch, value):
+    """Unset, or the "" compose passes when .env leaves it out, reads as None: the provider sends no field."""
+    if value is None:
+        monkeypatch.delenv("ALPHADECK_OPENAI_REASONING_EFFORT", raising=False)
+    else:
+        monkeypatch.setenv("ALPHADECK_OPENAI_REASONING_EFFORT", value)
+    assert Settings().openai_reasoning_effort is None
+
+
+@pytest.mark.parametrize("value", ["none", "minimal", "low", "xhigh", "max", "vendor_level-2"])
+def test_a_reasoning_effort_token_is_accepted_as_given(monkeypatch, value):
+    """Not a closed list: OpenAI's documented values pass, and so does a compatible server's own short token."""
+    monkeypatch.setenv("ALPHADECK_OPENAI_REASONING_EFFORT", value)
+    assert Settings().openai_reasoning_effort == value
+
+
+@pytest.mark.parametrize("value", ["low effort", "none;", '"none"', "x" * 33])
+def test_a_reasoning_effort_that_is_not_a_short_token_fails_at_load(monkeypatch, value):
+    monkeypatch.setenv("ALPHADECK_OPENAI_REASONING_EFFORT", value)
+    with pytest.raises(ValueError, match="ALPHADECK_OPENAI_REASONING_EFFORT"):
+        Settings()
+
+
+# Dials the LLM features read for a model call that are not a seam's model/max-tokens/timeout. Forwarded to the
+# backend like the seam dials. research_web_search_tool is deliberately absent: it is code-coupled (its Settings
+# comment), so it must never become an env flip.
+_LLM_EXTRA_DIALS = (
+    "llm_research_max_searches",  # llm/chain_decomposition.py, llm/blueprint.py
+    "llm_research_cache_ttl_s",  # workbench/discovery_v2.py, app/routers/workbench.py
+    "anthropic_base_url",  # llm/providers/anthropic.py
+)
+
+
+def _llm_dial_fields() -> list[str]:
+    """Every Settings field an LLM seam reads, DERIVED from ``llm.seams.SEAMS`` (so a new seam cannot be added
+    without forwarding its dials), plus the extra dials above."""
+    from llm.seams import SEAMS
+
+    fields = [f for seam in SEAMS.values() for f in (seam.model, seam.max_tokens, seam.timeout_s)]
+    return fields + list(_LLM_EXTRA_DIALS)
+
+
+def test_compose_forwards_every_llm_seam_dial_to_the_backend_at_the_settings_default(monkeypatch):
+    """A Setting reaches a container only through its service's ``environment:`` list. Each seam's model, ceiling
+    and timeout is listed in the backend's block with a fallback EQUAL to the Settings default (compose always
+    injects, so a drifted fallback would silently change a seam), and none of them is on the cron (no LLM there).
+    """
+    import re
+    from pathlib import Path
+
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(
+        encoding="utf-8"
+    )
+    backend = _compose_service_block(compose, "backend")
+    cron = _compose_service_block(compose, "cron")
+    fields = _llm_dial_fields()
+    assert len(fields) >= 3 * 6 + len(_LLM_EXTRA_DIALS)  # six seams today; a new one only adds
+    for field in fields:
+        monkeypatch.delenv(f"ALPHADECK_{field.upper()}", raising=False)
+    s = Settings()
+    for field in fields:
+        var = f"ALPHADECK_{field.upper()}"
+        m = re.search(rf"^\s+{var}: \$\{{{var}:-([^}}]*)\}}$", backend, re.M)
+        assert m is not None, f"{var} is not passed to the backend in docker-compose.yml"
+        default = getattr(s, field)
+        got = m.group(1)
+        if default is None:
+            assert (
+                got == ""
+            ), f"{var}: compose fallback {got!r} for an unset (None) Settings default"
+        elif isinstance(default, str):
+            assert got == default, f"{var}: compose fallback {got!r} != Settings {default!r}"
+        else:
+            assert float(got) == default, f"{var}: compose fallback {got} != Settings {default}"
+        assert var not in cron, f"{var} reached the cron, which makes no model call"
+    assert "ALPHADECK_RESEARCH_WEB_SEARCH_TOOL" not in compose
 
 
 def test_the_predecessor_link_relevance_window_defaults_to_four_years_and_compose_passes_it_to_both(

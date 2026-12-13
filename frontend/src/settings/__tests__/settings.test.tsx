@@ -39,6 +39,8 @@ const CLOCK = {
   market_today: "2026-10-27",
   market_tz: "America/New_York",
 };
+const EMAIL_PASSWORD_LABEL = "Current password, to change your sign-in email";
+const TYPED_PASSWORD = "typed-in-a-test-only";
 const STORED_URL = "https://hooks.slack.com/services/TEST/TEST/invented-for-tests";
 
 type Reply = { status: number; body?: unknown };
@@ -130,6 +132,7 @@ describe("the Profile tab", () => {
     await waitFor(() => expect(document.querySelector(".user-name")).toHaveTextContent("Ana Reyes"));
     const put = calls.find((c) => c.key === "PUT /account/profile");
     expect(put?.body).toEqual({ display_name: "Ana Reyes", email: "ana@example.test" });
+    expect(screen.queryByLabelText(EMAIL_PASSWORD_LABEL)).toBeNull(); // a name-only save asks for no password
     expect(keys().filter((k) => k === "GET /auth/me")).toHaveLength(1); // no refetch: the reply is the cache
   });
 
@@ -140,8 +143,62 @@ describe("the Profile tab", () => {
     const user = userEvent.setup();
     await user.clear(email);
     await user.type(email, "bo@example.test");
+    await user.type(screen.getByLabelText(EMAIL_PASSWORD_LABEL), TYPED_PASSWORD);
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("that email is already in use");
+    expect(document.querySelector(".user-name")).toHaveTextContent("Ana Test");
+  });
+
+  it("asks for the current password only while the email differs from the saved one, and sends it", async () => {
+    routes["PUT /account/profile"] = (body) => {
+      const { display_name, email } = body as { display_name: string; email: string };
+      return { status: 200, body: { ...ME, display_name, email } };
+    };
+    renderAt("/settings/profile");
+    const email = (await screen.findByLabelText("Email")) as HTMLInputElement;
+    expect(screen.queryByLabelText(EMAIL_PASSWORD_LABEL)).toBeNull();
+    const user = userEvent.setup();
+    await user.clear(email);
+    await user.type(email, "Ana@Example.test"); // a change of letter case is a change of the sign-in email
+    expect(screen.getByLabelText(EMAIL_PASSWORD_LABEL)).toBeInTheDocument();
+    await user.clear(email);
+    await user.type(email, " ana@example.test "); // the saved one again (the server trims): the field goes away
+    expect(screen.queryByLabelText(EMAIL_PASSWORD_LABEL)).toBeNull();
+    await user.clear(email);
+    await user.type(email, "ana.r@example.test");
+    await user.type(screen.getByLabelText(EMAIL_PASSWORD_LABEL), TYPED_PASSWORD);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Saved.");
+    const put = calls.find((c) => c.key === "PUT /account/profile");
+    expect(put?.body).toEqual({
+      display_name: "Ana Test",
+      email: "ana.r@example.test",
+      current_password: TYPED_PASSWORD,
+    });
+    // saved: the new email is the saved one now, so the field is gone and holds nothing if it comes back
+    await waitFor(() => expect(screen.queryByLabelText(EMAIL_PASSWORD_LABEL)).toBeNull());
+    await user.type(email, "x");
+    expect((screen.getByLabelText(EMAIL_PASSWORD_LABEL) as HTMLInputElement).value).toBe("");
+  });
+
+  it("shows a refused current password plainly and keeps what was typed", async () => {
+    routes["PUT /account/profile"] = { status: 400, body: { detail: "the current password is wrong" } };
+    renderAt("/settings/profile");
+    const email = (await screen.findByLabelText("Email")) as HTMLInputElement;
+    const user = userEvent.setup();
+    await user.clear(email);
+    await user.type(email, "ana.r@example.test");
+    await user.type(screen.getByLabelText(EMAIL_PASSWORD_LABEL), "short");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    // too short to be any stored password: refused here, with no request
+    expect(await screen.findByRole("alert")).toHaveTextContent("The current password is wrong.");
+    expect(keys()).not.toContain("PUT /account/profile");
+    await user.clear(screen.getByLabelText(EMAIL_PASSWORD_LABEL));
+    await user.type(screen.getByLabelText(EMAIL_PASSWORD_LABEL), TYPED_PASSWORD);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(keys()).toContain("PUT /account/profile"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("the current password is wrong");
+    expect(email.value).toBe("ana.r@example.test");
     expect(document.querySelector(".user-name")).toHaveTextContent("Ana Test");
   });
 

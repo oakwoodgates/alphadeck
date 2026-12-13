@@ -7,6 +7,7 @@ actual ``ChainDraftOut`` wire shape — lives with the endpoint tests (``tests/a
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import uuid
@@ -16,7 +17,9 @@ from pydantic import BaseModel
 from domain.enums import Authorship, TermTier
 from domain.settings import get_settings
 from domain.thesis import TermSetEntry, Thesis
-from workbench.draft_run_log import write_draft_run_log
+from llm import prompt_loader, provenance
+from llm.prompt_loader import load_prompt
+from workbench.draft_run_log import write_build_discovery_run_log, write_draft_run_log
 
 
 class _Draft(BaseModel):
@@ -67,7 +70,9 @@ def test_payload_carries_the_inputs_and_round_trips_the_draft(tmp_path):
         ("mental health", "broad", "system_drafted"),
     ]
     s = get_settings()  # the dials in effect — what makes one run's universe differ from another's
-    assert payload["dials"] == {
+    dials = dict(payload["dials"])
+    dials.pop("llm")  # the additive provenance block has its own tests below
+    assert dials == {
         "discovery_hit_cap": s.discovery_hit_cap,  # the SIGNAL (deep) cap
         "discovery_broad_hit_cap": s.discovery_broad_hit_cap,  # the BROAD (shallow) cap
         "research_model": s.llm_research_model,
@@ -115,3 +120,132 @@ def test_scope_rides_the_dials_only_for_the_non_default_lane(tmp_path):
     assert json.loads(seeded.read_text(encoding="utf-8"))["dials"]["scope"] == "seeds_only"
     full = write_draft_run_log(t, _Draft(thesis_id=t.id), "job7", base_dir=tmp_path)
     assert "scope" not in json.loads(full.read_text(encoding="utf-8"))["dials"]
+
+
+class _Client:
+    """A client double carrying the attributes ``LLMClient`` exposes."""
+
+    def __init__(self, provider, model):
+        self.provider = provider
+        self.model = model
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _llm(path):
+    return json.loads(path.read_text(encoding="utf-8"))["dials"]["llm"]
+
+
+def test_llm_provenance_records_the_clients_provider_model_and_prompt_hashes(tmp_path):
+    t = _thesis()
+    path = write_draft_run_log(
+        t,
+        _Draft(thesis_id=t.id),
+        "p1",
+        base_dir=tmp_path,
+        research_llm=_Client("openai", "gpt-research"),
+        decompose_llm=_Client("anthropic", "claude-decompose"),
+    )
+    llm = _llm(path)
+    assert llm == {
+        "decompose": {
+            "provider": "anthropic",
+            "model": "claude-decompose",
+            "prompts": {
+                "chain_decompose": _sha(load_prompt("chain_decompose")),
+                "chain_narrate": _sha(load_prompt("chain_narrate")),
+            },
+        },
+        "research": {
+            "provider": "openai",
+            "model": "gpt-research",
+            "prompts": {"tail_sweep": _sha(load_prompt("tail_sweep"))},
+        },
+    }
+    # the raw setting keys are untouched
+    s = get_settings()
+    dials = json.loads(path.read_text(encoding="utf-8"))["dials"]
+    assert dials["research_model"] == s.llm_research_model
+    assert dials["decompose_model"] == s.llm_decompose_model
+
+
+def test_llm_provenance_is_none_where_a_fake_lacks_the_attributes(tmp_path):
+    t = _thesis()
+    path = write_draft_run_log(
+        t,
+        _Draft(thesis_id=t.id),
+        "p2",
+        base_dir=tmp_path,
+        research_llm=object(),
+        decompose_llm=object(),
+    )
+    llm = _llm(path)
+    for seam in ("research", "decompose"):
+        assert llm[seam]["provider"] is None and llm[seam]["model"] is None
+
+
+def test_llm_provenance_without_clients_resolves_from_the_setting(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALPHADECK_LLM_RESEARCH_MODEL", "openai:gpt-test")
+    get_settings.cache_clear()
+    try:
+        t = _thesis()
+        path = write_draft_run_log(t, _Draft(thesis_id=t.id), "p3", base_dir=tmp_path)
+        llm = _llm(path)
+        assert (llm["research"]["provider"], llm["research"]["model"]) == ("openai", "gpt-test")
+        assert llm["decompose"]["provider"] == "anthropic"
+        assert llm["decompose"]["model"] == get_settings().llm_decompose_model
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
+
+
+def test_seeds_only_run_records_no_research_seam(tmp_path):
+    t = _thesis()
+    path = write_draft_run_log(
+        t, _Draft(thesis_id=t.id), "p4", base_dir=tmp_path, scope="seeds_only"
+    )
+    assert set(_llm(path)) == {"decompose"}
+
+
+def test_prompt_hash_follows_the_prompt_text(tmp_path, monkeypatch):
+    t = _thesis()
+    before = _llm(write_draft_run_log(t, _Draft(thesis_id=t.id), "p5", base_dir=tmp_path))
+    monkeypatch.setitem(prompt_loader._cache, "tail_sweep", "a different prompt")
+    after = _llm(write_draft_run_log(t, _Draft(thesis_id=t.id), "p6", base_dir=tmp_path))
+    assert after["research"]["prompts"]["tail_sweep"] == _sha("a different prompt")
+    assert after["research"]["prompts"]["tail_sweep"] != before["research"]["prompts"]["tail_sweep"]
+    assert after["decompose"] == before["decompose"]  # only the changed prompt moved
+
+
+def test_a_provenance_failure_warns_and_never_fails_the_run(tmp_path, monkeypatch, caplog):
+    def _boom(name):
+        raise RuntimeError("no prompt")
+
+    monkeypatch.setattr(provenance, "load_prompt", _boom)
+    t = _thesis()
+    with caplog.at_level("WARNING", logger="alphadeck.llm"):
+        path = write_draft_run_log(t, _Draft(thesis_id=t.id), "p7", base_dir=tmp_path)
+    assert path is not None  # the run log still lands
+    dials = json.loads(path.read_text(encoding="utf-8"))["dials"]
+    assert "llm" not in dials and "research_model" in dials
+    assert "provenance" in caplog.text
+
+
+def test_build_discovery_run_log_records_provenance(tmp_path):
+    t = _thesis()
+    kwargs = dict(
+        job_id="d1",
+        terms=t.term_set,
+        candidates=[],
+        report={},
+        base_dir=tmp_path,
+        research_llm=_Client("openai", "gpt-research"),
+        decompose_llm=_Client("anthropic", "claude-decompose"),
+    )
+    llm = _llm(write_build_discovery_run_log(t, **kwargs))
+    assert llm["decompose"]["prompts"] == {"filing_ground": _sha(load_prompt("filing_ground"))}
+    assert llm["research"]["prompts"] == {"tail_sweep": _sha(load_prompt("tail_sweep"))}
+    no_sweep = _llm(write_build_discovery_run_log(t, **{**kwargs, "include_tail_sweep": False}))
+    assert set(no_sweep) == {"decompose"}

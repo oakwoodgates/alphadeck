@@ -65,6 +65,42 @@ services:
       # skipped. DATABASE_URL stays the in-network address on purpose (a `.env` DATABASE_URL is for the
       # local dev loop only; the container must always reach postgres:5432).
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # The OpenAI LLM providers (a seam whose model setting is written openai:<model> or
+      # openai-responses:<model>). Fail-open like
+      # the Anthropic key. Its own key variable, not OPENAI_API_KEY, which the corpus embedder auto-detects on and
+      # which is not passed to this container. The two fallbacks equal the Settings defaults (pinned by test).
+      ALPHADECK_LLM_OPENAI_API_KEY: ${ALPHADECK_LLM_OPENAI_API_KEY:-}
+      ALPHADECK_OPENAI_BASE_URL: ${ALPHADECK_OPENAI_BASE_URL:-https://api.openai.com/v1}
+      ALPHADECK_OPENAI_MAX_TOKENS_FIELD: ${ALPHADECK_OPENAI_MAX_TOKENS_FIELD:-max_completion_tokens}
+      # Sent only when set (a model that requires it, e.g. none); "" = not sent (backend/domain/settings.py).
+      ALPHADECK_OPENAI_REASONING_EFFORT: ${ALPHADECK_OPENAI_REASONING_EFFORT:-}
+      # The LLM seams' dials (backend/llm/seams.py): each seam's model (`provider:model`, a bare id runs on
+      # Anthropic), output ceiling and timeout, plus the research pass's search count and cache TTL and the
+      # Anthropic base URL ("" = the SDK default). Here so an `.env` edit and `scripts/deploy.sh --env-only backend`
+      # move a seam with no rebuild (docs/DATA_FLOW.md, "Switching a seam's provider or model"). Every fallback
+      # equals the Settings default (a test derives the list from SEAMS). Not on the cron: no LLM on its path.
+      # research_web_search_tool is NOT here on purpose: it is code-coupled, never an env flip.
+      ALPHADECK_ANTHROPIC_BASE_URL: ${ALPHADECK_ANTHROPIC_BASE_URL:-}
+      ALPHADECK_LLM_MODEL: ${ALPHADECK_LLM_MODEL:-claude-haiku-4-5-20251001}
+      ALPHADECK_LLM_MAX_TOKENS: ${ALPHADECK_LLM_MAX_TOKENS:-256}
+      ALPHADECK_LLM_TIMEOUT_S: ${ALPHADECK_LLM_TIMEOUT_S:-10.0}
+      ALPHADECK_LLM_DECOMPOSE_MODEL: ${ALPHADECK_LLM_DECOMPOSE_MODEL:-claude-sonnet-4-6}
+      ALPHADECK_LLM_DECOMPOSE_MAX_TOKENS: ${ALPHADECK_LLM_DECOMPOSE_MAX_TOKENS:-8000}
+      ALPHADECK_LLM_DECOMPOSE_TIMEOUT_S: ${ALPHADECK_LLM_DECOMPOSE_TIMEOUT_S:-180.0}
+      ALPHADECK_LLM_RESEARCH_MODEL: ${ALPHADECK_LLM_RESEARCH_MODEL:-claude-opus-4-8}
+      ALPHADECK_LLM_RESEARCH_MAX_TOKENS: ${ALPHADECK_LLM_RESEARCH_MAX_TOKENS:-4000}
+      ALPHADECK_LLM_RESEARCH_TIMEOUT_S: ${ALPHADECK_LLM_RESEARCH_TIMEOUT_S:-300.0}
+      ALPHADECK_LLM_RESEARCH_MAX_SEARCHES: ${ALPHADECK_LLM_RESEARCH_MAX_SEARCHES:-3}
+      ALPHADECK_LLM_RESEARCH_CACHE_TTL_S: ${ALPHADECK_LLM_RESEARCH_CACHE_TTL_S:-21600.0}
+      ALPHADECK_LLM_KEYWORD_MODEL: ${ALPHADECK_LLM_KEYWORD_MODEL:-claude-haiku-4-5-20251001}
+      ALPHADECK_LLM_KEYWORD_MAX_TOKENS: ${ALPHADECK_LLM_KEYWORD_MAX_TOKENS:-512}
+      ALPHADECK_LLM_KEYWORD_TIMEOUT_S: ${ALPHADECK_LLM_KEYWORD_TIMEOUT_S:-20.0}
+      ALPHADECK_LLM_TIER_REC_MODEL: ${ALPHADECK_LLM_TIER_REC_MODEL:-claude-haiku-4-5-20251001}
+      ALPHADECK_LLM_TIER_REC_MAX_TOKENS: ${ALPHADECK_LLM_TIER_REC_MAX_TOKENS:-2048}
+      ALPHADECK_LLM_TIER_REC_TIMEOUT_S: ${ALPHADECK_LLM_TIER_REC_TIMEOUT_S:-30.0}
+      ALPHADECK_LLM_PURITY_MODEL: ${ALPHADECK_LLM_PURITY_MODEL:-claude-haiku-4-5-20251001}
+      ALPHADECK_LLM_PURITY_MAX_TOKENS: ${ALPHADECK_LLM_PURITY_MAX_TOKENS:-512}
+      ALPHADECK_LLM_PURITY_TIMEOUT_S: ${ALPHADECK_LLM_PURITY_TIMEOUT_S:-30.0}
       # Build Studio SEC business-description corpus embedder (corpus/embedder.py): blank provider auto-detects
       # voyage -> openai -> none (FTS-only fail-open); both match Settings defaults identically.
       ALPHADECK_EMBEDDING_PROVIDER: ${ALPHADECK_EMBEDDING_PROVIDER:-}
@@ -124,6 +160,16 @@ services:
       ALPHADECK_INGEST_FETCH_CONCURRENCY: ${ALPHADECK_INGEST_FETCH_CONCURRENCY:-8}
       ALPHADECK_SEC_GLOBAL_RATE_PER_SEC: ${ALPHADECK_SEC_GLOBAL_RATE_PER_SEC:-8.5}
       ALPHADECK_YAHOO_RATE_PER_SEC: ${ALPHADECK_YAHOO_RATE_PER_SEC:-4.0}
+      # The nightly walks each company once per pass (pipeline/walk_memo.py), the SAME on the cron sidecar below
+      # (the Admin "Run daily now" pass runs here). false = every thesis walks its whole basket (the kill
+      # switch). The fallback MUST EQUAL the Settings default (tests/domain/test_settings.py pins it).
+      ALPHADECK_NIGHTLY_WALK_ONCE: ${ALPHADECK_NIGHTLY_WALK_ONCE:-true}
+      # The nightly pulls the DUE companyfacts on a pool before its serial fundamentals step
+      # (pipeline/ingest_fundamentals.py), the SAME on the cron sidecar below. false = the step exactly as before
+      # (the kill switch). The fallback MUST EQUAL the Settings default (tests/domain/test_settings.py pins it).
+      ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH: ${ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH:-true}
+      # fetch the pass's fund share counts ahead on one thread (pipeline/fund_shares_ahead.py); false = in line
+      ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD: ${ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD:-true}
       # V2 W3a — BACKGROUND EXTRACTION of platform values (docs/PLATFORM_EXTRACTION.md), the SAME five on the cron
       # sidecar below (the nightly leg runs there; the onboarding step runs here). Numeric fallbacks that MUST
       # EQUAL the Settings defaults (tests/domain/test_settings.py pins them).
@@ -336,6 +382,12 @@ services:
       ALPHADECK_INGEST_FETCH_CONCURRENCY: ${ALPHADECK_INGEST_FETCH_CONCURRENCY:-8}
       ALPHADECK_SEC_GLOBAL_RATE_PER_SEC: ${ALPHADECK_SEC_GLOBAL_RATE_PER_SEC:-8.5}
       ALPHADECK_YAHOO_RATE_PER_SEC: ${ALPHADECK_YAHOO_RATE_PER_SEC:-4.0}
+      # walk each company once per pass (the SAME as the backend's; false = the kill switch)
+      ALPHADECK_NIGHTLY_WALK_ONCE: ${ALPHADECK_NIGHTLY_WALK_ONCE:-true}
+      # pull the due companyfacts on a pool before the fundamentals step (the SAME as the backend's; false = the
+      # kill switch)
+      ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH: ${ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH:-true}
+      ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD: ${ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD:-true}
       # V2 W3a — the background extraction's five dials, the SAME as the backend's (see there): a `.env` change
       # reaches the nightly through `scripts/deploy.sh --env-only cron`. ALPHADECK_PLATFORM_EXTRACTION_MAX_NAMES=0
       # = the kill switch. Numeric fallbacks equal to the Settings defaults (pinned by test).

@@ -10,7 +10,7 @@ There is no sign-up page and no email delivery: the super admin creates every ac
     python -m pipeline.users set-role --email bo@example.com --role super_admin   # or --role user
     python -m pipeline.users enable --email bo@example.com         # the inverse
     python -m pipeline.users reset-password --email bo@example.com [--password-stdin]
-    python -m pipeline.users list                                  # email, role, workspace, webhook, created, disabled, sessions
+    python -m pipeline.users list                                  # email, role, workspace, webhook, created, disabled, sessions, tokens
     python -m pipeline.users token create --email ana@example.com --name mcp    # read-only; prints the token ONCE
     python -m pipeline.users token create --email ana@example.com --name seed --write   # full: it can change things
     python -m pipeline.users token revoke --id <token uuid>

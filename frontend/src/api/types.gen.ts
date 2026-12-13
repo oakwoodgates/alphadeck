@@ -16,9 +16,10 @@ export interface paths {
         /**
          * Login
          * @description Sign in with email + password: sets the HttpOnly session cookie and returns the user. 401 on a wrong pair
-         *     (the same answer for an unknown email, a wrong password and a disabled account); 429 after too many failed
-         *     sign-ins from this network address, whatever email was typed, until the short pause ends; 503 "Sign-in is
-         *     busy" when every password-check slot stays taken (try again in a moment).
+         *     (the same answer for an unknown email, a wrong password and a disabled account); 429 when failed sign-ins
+         *     and sign-ins still being checked from this network address reach the limit, whatever email was typed, and
+         *     until the short pause after too many failures ends; 503 "Sign-in is busy" when every password-check slot
+         *     stays taken (try again in a moment).
          */
         post: operations["login_auth_login_post"];
         delete?: never;
@@ -57,7 +58,8 @@ export interface paths {
         /**
          * Me
          * @description The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is
-         *     and its scopes (an app connected through the OAuth sign-in names its `client_id`). `account_role` is the
+         *     and its scopes (an app connected through the OAuth sign-in names its `client_id` and the `resource` its
+         *     token was issued for). `account_role` is the
          *     account's own role beside the capped `role`. The hosted agent tools
          *     endpoint reads this to know what the caller may do.
          */
@@ -82,7 +84,9 @@ export interface paths {
         /**
          * Change Password
          * @description Change my password: the current one must match and the new one needs at least 12 characters. Every OTHER
-         *     session of mine is signed out; this one stays signed in. 503 "Sign-in is busy" when every password-check slot
+         *     session of mine is signed out; this one stays signed in. 400 on a wrong current password; 429 when wrong
+         *     current passwords and checks still running for my account from this network address reach the limit, and
+         *     until the short pause after too many wrong ones ends; 503 "Sign-in is busy" when every password-check slot
          *     stays taken.
          */
         post: operations["change_password_auth_change_password_post"];
@@ -103,8 +107,11 @@ export interface paths {
         /**
          * Update Profile
          * @description Change my display name and email. The name must not be empty and the email needs an `@` (400 otherwise);
-         *     an email another user already has, in any case, answers 409. Changing only the case of my own email is
-         *     allowed. My sessions and tokens stay signed in.
+         *     an email another user already has, in any case, answers 409. Changing the email, even only its letter case,
+         *     needs `current_password`: 400 when it is missing or wrong (nothing is changed); 429 when wrong current
+         *     passwords and checks still running for my account from this network address reach the limit, and until the
+         *     short pause after too many wrong ones ends; 503 "Sign-in is busy" when every password-check slot stays taken.
+         *     Changing only the display name needs no password. My sessions and tokens stay signed in.
          */
         put: operations["update_profile_account_profile_put"];
         post?: never;
@@ -1130,8 +1137,10 @@ export interface paths {
          *     RE-ROLLING only the ``system_drafted`` LLM-proposed terms. So the inspect-and-tune loop re-rolls the
          *     augmentation without ever dropping an operator decision (a demoted SIGNAL→BROAD term comes back BROAD, not
          *     re-promoted). New ``req.seeds`` are added as fresh SIGNAL. Returns the thesis so the operator can INSPECT the
-         *     stored SIGNAL/BROAD split. Fail-open: no key / blank narrative + no seeds → an empty set is stored (the draft
-         *     then 503s "term set is empty" — surfaced, never a silent recall fallback). It sources NO number (#3) — terms
+         *     stored SIGNAL/BROAD split. Fail-open: when the model drafts nothing (no key, a timeout, an error, a cut-off
+         *     reply, a blank narrative) the stored ``system_drafted`` terms are KEPT verbatim, never deleted, and the reply's
+         *     ``term_run`` says so (``redrafted`` false, ``kept``, ``reason``); with nothing to keep and no seeds an empty set
+         *     is stored (the draft then 503s "term set is empty" — surfaced, never a silent recall fallback). It sources NO number (#3) — terms
          *     only — and writes ONLY ``term_set`` (the narrow ``set_term_set``). Workspace caps (V2 W7c): when the operator's
          *     own terms and the seeds alone would raise the card past its term cap, 409 before the model runs; when the
          *     generated set would, 409 and nothing is stored (the ``term_run`` unit stays spent either way).
@@ -3876,9 +3885,10 @@ export interface paths {
         put?: never;
         /**
          * Create User
-         * @description Create an account with a generated password, shown in this reply only and stored only as a hash. Without
-         *     `workspace_id` the user gets a new workspace with the default caps. 409 when the email already has an account
-         *     (nothing is written); 422 when `workspace_id` is not a workspace. A steward's browser session only.
+         * @description Create an account with a generated password, shown in this reply only and stored only as a hash. The user
+         *     always gets a new workspace of their own with the default caps: this route never attaches an account to an
+         *     existing workspace. 409 when the email already has an account (nothing is written). A steward's browser
+         *     session only.
          */
         post: operations["create_user_admin_users_post"];
         delete?: never;
@@ -3995,6 +4005,86 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/llm/routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Llm Routes
+         * @description THE MODEL ROUTING TAB: per seam, the env default, the steward's route in force (who set it, when and why),
+         *     what a client built now runs on, whether that provider has an API key set (a boolean, never the key) and can run
+         *     the seam; the registered providers; and the newest routing rows across every seam. Read-only; calls no model.
+         */
+        get: operations["list_llm_routes_admin_llm_routes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/llm/routes/{seam}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Llm Route
+         * @description CHECK A MODEL ID with its provider: the one in the body, validated as a save validates it, or with none what
+         *     the seam runs on now (its route in force or its env default, so a default row can be checked too). One GET of
+         *     the provider's models listing, never a model call; nothing is written or stored. **404** no such seam;
+         *     **422** a model setting a save would refuse.
+         */
+        post: operations["check_llm_route_admin_llm_routes__seam__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/llm/routes/{seam}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Llm Route
+         * @description ROUTE a seam to a provider and model: appends one row (``provider:model``, stored with the provider named),
+         *     and the next client the seam builds runs on it; a draft already running keeps its client. Answers the whole
+         *     tab. **404** no such seam; **422** a model setting that cannot run (no model id, a ceiling out of range, the
+         *     research seam on a provider with no web search, or a model id the provider answered it does not have).
+         *
+         *     The model id is checked with the provider before the row is written (one GET of its models listing, never a
+         *     model call). "Not found" is refused and nothing is appended. "Found" and "unverified" (no key, a timeout, an
+         *     auth error, no models route) are appended with the outcome stored on the row: an unverifiable route must stay
+         *     savable, because a switch is often made during an incident, when a listing endpoint may be unreachable; it is
+         *     stored and shown as not verified rather than passed off as good.
+         */
+        put: operations["set_llm_route_admin_llm_routes__seam__put"];
+        post?: never;
+        /**
+         * Clear Llm Route
+         * @description USE THE DEFAULT again: appends a clearing row, so the seam's env dials apply to the next client it builds. It
+         *     deletes nothing. With no route in force it appends nothing and answers the tab unchanged. **404** no such
+         *     seam.
+         */
+        delete: operations["clear_llm_route_admin_llm_routes__seam__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -9511,8 +9601,10 @@ export interface components {
         };
         /**
          * AdminUserCreateIn
-         * @description A new account. ``workspace_id`` attaches it to an existing workspace; without one it gets a new workspace
-         *     named after the display name, with the default caps.
+         * @description A new account. It always gets a new workspace of its own, named after the display name, with the default
+         *     caps: this route cannot attach an account to an existing workspace (a private workspace stays private to its
+         *     users; only the operator's CLI can attach one). Unknown keys are refused (422), so an old client that still
+         *     sends ``workspace_id`` fails instead of creating an account it did not ask for.
          */
         AdminUserCreateIn: {
             /** Email */
@@ -9525,8 +9617,6 @@ export interface components {
              * @enum {string}
              */
             role: "user" | "super_admin";
-            /** Workspace Id */
-            workspace_id?: string | null;
         };
         /**
          * AdminUserCreatedOut
@@ -10604,12 +10694,19 @@ export interface components {
              * @default skipped
              * @enum {string}
              */
-            web_research_status: "ran" | "failed" | "skipped";
+            web_research_status: "ran" | "truncated" | "failed" | "skipped";
             /**
              * Llm Available
              * @default false
              */
             llm_available: boolean;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+            /** Cut Notes */
+            cut_notes?: string[];
             /** Workspace Overlaps */
             workspace_overlaps?: components["schemas"]["WorkspaceOverlapCardOut"][];
         };
@@ -13965,8 +14062,9 @@ export interface components {
          * DraftReportOut
          * @description The draft run's honesty report — every formerly-silent recall-loss mode, named per run (#9 rules 2/3):
          *     EFTS coverage, the hit-capped terms (enumeration truncated at the cap — deep hits not searched), the
-         *     tail-sweep outcome (``ran`` / ``failed`` / ``skipped`` — a failed sweep is no longer indistinguishable from
-         *     "no foreign names exist"), and the narration fill (M of N placed/verify names carrying thesis-fit prose).
+         *     tail-sweep outcome (``ran`` / ``truncated`` / ``failed`` / ``busy`` / ``skipped`` — a lost or cut-off sweep is
+         *     no longer indistinguishable from "no foreign names exist"), the narration fill (M of N placed/verify names
+         *     carrying thesis-fit prose), and whether the organize call was cut off.
          *     Value-free (#3) and RESPONSE-ONLY — display run state, never a fact, never persisted; the Workbench strip
          *     renders it quiet at 100% healthy, loud on any gap (inverse loudness).
          */
@@ -13986,7 +14084,7 @@ export interface components {
              * Tail Sweep
              * @enum {string}
              */
-            tail_sweep: "ran" | "failed" | "skipped";
+            tail_sweep: "ran" | "truncated" | "failed" | "busy" | "skipped";
             /** Narration Needed */
             narration_needed: number;
             /** Narration Filled */
@@ -13997,6 +14095,11 @@ export interface components {
              * @enum {string}
              */
             scope: "full" | "seeds_only";
+            /**
+             * Organize Truncated
+             * @default false
+             */
+            organize_truncated: boolean;
         };
         /**
          * EditTermsRequest
@@ -18923,6 +19026,149 @@ export interface components {
             /** Order */
             order?: string[] | null;
         };
+        /**
+         * LlmCheckIn
+         * @description ``model_setting``: ``provider:model`` or a bare id on the default provider, read as a save reads it. None
+         *     (or no body) checks what the seam runs on now: its route in force, else its env default.
+         */
+        LlmCheckIn: {
+            /** Model Setting */
+            model_setting?: string | null;
+        };
+        /**
+         * LlmCheckOut
+         * @description A model check: ``found`` (the provider has the id), ``not_found`` (the provider answered that it has no such
+         *     id: the only status that means wrong) or ``unverified`` (the check could not be completed). ``detail`` is one
+         *     plain sentence; never the key and never a provider's response body.
+         */
+        LlmCheckOut: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "found" | "not_found" | "unverified";
+            /** Detail */
+            detail: string;
+        };
+        /** LlmProviderOut */
+        LlmProviderOut: {
+            /** Name */
+            name: string;
+            /** Supports Research */
+            supports_research: boolean;
+        };
+        /**
+         * LlmRouteIn
+         * @description ``model_setting``: ``provider:model``, or a bare model id on the default provider. ``max_tokens``: the
+         *     ceiling, or None for the seam's env dial. ``note``: why (optional, one line).
+         */
+        LlmRouteIn: {
+            /** Model Setting */
+            model_setting: string;
+            /** Max Tokens */
+            max_tokens?: number | null;
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * LlmRouteRowOut
+         * @description One routing row. ``model_setting`` None is a clear (the env default applies again). ``set_by_email`` is
+         *     None when the account is gone. ``model_check``: the model check made when the row was saved, ``found`` or
+         *     ``unverified`` (the check could not be completed), with its one-sentence ``model_check_detail``; None on a
+         *     clear and on a row saved before checks existed (not checked).
+         */
+        LlmRouteRowOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Seam */
+            seam: string;
+            /** Model Setting */
+            model_setting?: string | null;
+            /** Max Tokens */
+            max_tokens?: number | null;
+            /**
+             * Set By
+             * Format: uuid
+             */
+            set_by: string;
+            /** Set By Email */
+            set_by_email?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Model Check */
+            model_check?: ("found" | "unverified") | null;
+            /** Model Check Detail */
+            model_check_detail?: string | null;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+        };
+        /**
+         * LlmRoutesOut
+         * @description The tab: every seam in the seam table's order, the registered providers and the newest routing rows.
+         */
+        LlmRoutesOut: {
+            /** Seams */
+            seams?: components["schemas"]["LlmSeamOut"][];
+            /** Providers */
+            providers?: components["schemas"]["LlmProviderOut"][];
+            /** History */
+            history?: components["schemas"]["LlmRouteRowOut"][];
+            /**
+             * Max Tokens Min
+             * @default 1
+             */
+            max_tokens_min: number;
+            /**
+             * Max Tokens Max
+             * @default 64000
+             */
+            max_tokens_max: number;
+        };
+        /**
+         * LlmSeamOut
+         * @description One seam. ``env_*``: the default from the env dials. ``override``: the steward's route in force (None = the
+         *     default applies); ``override_valid`` False when it names a provider nothing registers (it is then ignored).
+         *     ``provider`` / ``model`` / ``max_tokens``: what a client built now runs on. ``key_present``: whether that
+         *     provider has an API key set (never the key). ``supports_seam``: whether that provider can run this seam (the
+         *     research seam needs web search). ``changes_recall``: a switch here changes what discovery finds.
+         */
+        LlmSeamOut: {
+            /** Seam */
+            seam: string;
+            /** Uses */
+            uses: string;
+            /** Env Provider */
+            env_provider: string;
+            /** Env Model */
+            env_model: string;
+            /** Env Max Tokens */
+            env_max_tokens: number;
+            override?: components["schemas"]["LlmRouteRowOut"] | null;
+            /** Override Valid */
+            override_valid: boolean;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Max Tokens */
+            max_tokens: number;
+            /** Key Present */
+            key_present: boolean;
+            /** Supports Seam */
+            supports_seam: boolean;
+            /** Changes Recall */
+            changes_recall: boolean;
+        };
         /** LoadSavedRunOut */
         LoadSavedRunOut: {
             /** Run Id */
@@ -19209,7 +19455,8 @@ export interface components {
          * MeTokenOut
          * @description The bearer a request signed in with: `token` (a personal access token) or `oauth` (an app connected through
          *     the OAuth sign-in, with its `client_id`). `scopes` are what it may do: `read`, plus `steward` for a super admin's
-         *     token or an app the steward granted it.
+         *     token or an app the steward granted it. `resource` is the endpoint an app's token was issued for; a personal
+         *     access token has none.
          */
         MeTokenOut: {
             /**
@@ -19219,6 +19466,8 @@ export interface components {
             principal: "token" | "oauth";
             /** Client Id */
             client_id?: string | null;
+            /** Resource */
+            resource?: string | null;
             /** Scopes */
             scopes: string[];
         };
@@ -22318,13 +22567,16 @@ export interface components {
         /**
          * ProfileUpdate
          * @description My display name and email. The name is trimmed and must not be empty; the email needs an `@` and must not
-         *     be another user's (case-insensitively).
+         *     be another user's (case-insensitively). `current_password` is required when the email differs from my saved
+         *     one, and ignored otherwise.
          */
         ProfileUpdate: {
             /** Display Name */
             display_name: string;
             /** Email */
             email: string;
+            /** Current Password */
+            current_password?: string | null;
         };
         /**
          * PromoteIngestRef
@@ -22425,6 +22677,7 @@ export interface components {
              * @default []
              */
             catalyst_counting: components["schemas"]["CatalystCountingOut"][];
+            term_run?: components["schemas"]["TermRunOut"] | null;
             ingest?: components["schemas"]["PromoteIngestRef"] | null;
             onboarding?: components["schemas"]["PromoteOnboardingRef"] | null;
         };
@@ -25042,6 +25295,25 @@ export interface components {
             error?: string | null;
         };
         /**
+         * TermRunOut
+         * @description What a term run (``POST .../terms``) did with the model-drafted terms; response-only, never stored.
+         *
+         *     ``redrafted`` = the model answered and the drafted tier was re-rolled. Otherwise ``kept`` prior drafted
+         *     terms were carried over unchanged and ``reason`` says why nothing was drafted (``model_unavailable`` or
+         *     ``blank_narrative``), so a failed re-roll is visible instead of a shorter set (#9).
+         */
+        TermRunOut: {
+            /** Redrafted */
+            redrafted: boolean;
+            /**
+             * Kept
+             * @default 0
+             */
+            kept: number;
+            /** Reason */
+            reason?: ("model_unavailable" | "blank_narrative") | null;
+        };
+        /**
          * TermSetEntry
          * @description One discovery keyword in the thesis's persisted, tiered term set — the SIGNAL/BROAD input the EDGAR
          *     precision filter reads (it decides which EFTS hits PLACE a company).
@@ -25151,6 +25423,7 @@ export interface components {
              * @default []
              */
             catalyst_counting: components["schemas"]["CatalystCountingOut"][];
+            term_run?: components["schemas"]["TermRunOut"] | null;
         };
         /**
          * ThesisEntry
@@ -32614,6 +32887,130 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QueueDecisionsOut"];
+                };
+            };
+        };
+    };
+    list_llm_routes_admin_llm_routes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmRoutesOut"];
+                };
+            };
+        };
+    };
+    check_llm_route_admin_llm_routes__seam__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A seam name (llm/seams.py SEAMS). */
+                seam: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LlmCheckIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmCheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_llm_route_admin_llm_routes__seam__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A seam name (llm/seams.py SEAMS). */
+                seam: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LlmRouteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmRoutesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_llm_route_admin_llm_routes__seam__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A seam name (llm/seams.py SEAMS). */
+                seam: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmRoutesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

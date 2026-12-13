@@ -426,6 +426,7 @@ def test_discovery_default_carries_the_report_the_counts_and_the_first_page_of_p
     assert report["capped_terms"] == rfx.CAPPED_TERMS  # the lists whole: the visibility rule
     assert report["empty_terms"] == rfx.EMPTY_TERMS and report["failed_terms"] == rfx.FAILED_TERMS
     assert report["tail_sweep"] == "ran" and report["narration_needed"] == 1_706
+    assert report["organize_truncated"] is False  # absent on an older run: whole
     counts = reply["counts"]
     assert counts["placements_total"] == 1_735
     assert counts["by_status"] == {"placed": 640, "verify": 1_066, "ambiguous": 27, "absent": 2}

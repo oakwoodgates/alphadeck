@@ -30,7 +30,7 @@ from db.public_clock import (
 )
 from db.set_aside import active_ids, exclusion_sql, has_set_aside
 from domain.scopes import as_tenants, resolve_scopes, tenants_for
-from securities.cik_lineage import STANDING_LINK_SQL
+from securities.cik_lineage import STANDING_PREDECESSOR_SQL
 
 # The bitemporal fact tables, taken from the as-of read's own whitelist (single source of truth — the
 # mirror can never drift from the set of tables the live reader knows) MINUS the display-only tables no detector
@@ -309,8 +309,8 @@ def _read_table_public(
 # --- R8-A — the insider-amendment AUX tables ------------------------------------------------------------
 # What the replay resolver reads BESIDE ``fact_insider_txn`` (``domain.insider_amendments.resolve_insider_rows``,
 # the ONE resolver both engines share): the Form 4/As as filed, their links, the operator's decisions, and
-# every CIK a security has been known by (the other-issuer screen — IDENTITY, materialized from the master +
-# the T7 CIK-change log, never as-of). Not fact tables (no valid-time natural key), so they sit outside
+# each security's CIK lineage (the other-issuer screen — IDENTITY, materialized from the master + its standing
+# predecessors, ``securities.cik_lineage``, never as-of). Not fact tables (no valid-time natural key), so they sit outside
 # ``FACT_TABLES`` and outside the public-clock registry above, with their own export rule below.
 AUX_TABLES: tuple[str, ...] = (
     "insider_amendment",
@@ -342,12 +342,9 @@ HOLD_TABLES: tuple[str, ...] = ("insider_txn_hold", "insider_txn_hold_decision")
 _SECURITY_CIK_SQL = (
     "SELECT id::text AS security_id, ltrim(cik, '0') AS cik FROM security_master "
     "WHERE tenant_id = %(t)s AND cik IS NOT NULL "
-    "UNION SELECT security_id::text, ltrim(prior_cik, '0') FROM security_cik_change "
-    "WHERE tenant_id = %(t)s AND prior_cik IS NOT NULL "
-    "UNION SELECT security_id::text, ltrim(new_cik, '0') FROM security_cik_change "
-    "WHERE tenant_id = %(t)s AND new_cik IS NOT NULL "
-    # S31 — a confirmed predecessor link (standing only), the insider reader's own-issuer set
-    "UNION SELECT l.security_id::text, ltrim(l.cik, '0') FROM (" + STANDING_LINK_SQL + ") l "
+    # S31 — the standing predecessors (a T7 adopt's prior CIK, a confirmed link; an undone one is out): the
+    # insider reader's own-issuer set, the same union ``db.insider_resolution.load_inputs`` reads
+    "UNION SELECT l.security_id::text, ltrim(l.cik, '0') FROM (" + STANDING_PREDECESSOR_SQL + ") l "
     "WHERE l.tenant_id = %(t)s "
     "ORDER BY 1, 2"
 )

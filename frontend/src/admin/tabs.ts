@@ -11,6 +11,7 @@ export const ADMIN_TABS = [
   { slug: "stale-companies", label: "Stale companies" },
   { slug: "onboarding", label: "Onboarding" },
   { slug: "runs-backups", label: "Runs & backups" },
+  { slug: "model-routing", label: "Model routing" },
   { slug: "users", label: "Users" },
 ] as const;
 

@@ -154,12 +154,12 @@ interface CreateForm {
   email: string;
   display_name: string;
   role: Role;
-  workspace_id: string;
 }
 
 /** The Admin "Users" tab (docs/AUTH.md, "The Users tab"): every account and every workspace, and the four
  *  account writes `python -m pipeline.users` also makes: create a user, disable and enable one, change a role, set
- *  a workspace's caps. QUIET throughout: nothing here is owed, so nothing is loud (WB#3). Every action asks once
+ *  a workspace's caps. Create always makes a new private workspace: the tab cannot attach an account to an existing
+ *  one (only the CLI can). QUIET throughout: nothing here is owed, so nothing is loud (WB#3). Every action asks once
  *  before it fires and names its way back (WB#1); a disabled account is grayed and stays in the table (WB#2). A
  *  new account's generated password is shown ONCE, held in this component's state only: leaving the tab drops it. */
 export function Users() {
@@ -224,7 +224,7 @@ export function Users() {
   const openCreate = () => {
     create.reset();
     setConfirmCreate(false);
-    setForm({ email: "", display_name: "", role: "user", workspace_id: "" });
+    setForm({ email: "", display_name: "", role: "user" });
   };
   const reviewCreate = (e: FormEvent) => {
     e.preventDefault();
@@ -237,7 +237,6 @@ export function Users() {
         email: form.email.trim(),
         display_name: form.display_name.trim(),
         role: form.role,
-        workspace_id: form.workspace_id || null,
       },
       {
         onSuccess: (out) => {
@@ -250,7 +249,6 @@ export function Users() {
       },
     );
   };
-  const formWorkspace = form?.workspace_id ? d.workspaces.find((w) => w.id === form.workspace_id) : undefined;
 
   return (
     <>
@@ -386,6 +384,10 @@ export function Users() {
         ) : (
           <form className="adm-users-form" data-testid="adm-users-create" onSubmit={reviewCreate}>
             <div className="adm-line adm-quiet">Create user</div>
+            <div className="adm-sub adm-quiet" data-testid="adm-users-create-note">
+              A new user always gets a workspace of their own. Only the operator's command line can add an account
+              to an existing workspace.
+            </div>
             <label className="adm-sub">
               Email
               <input
@@ -424,28 +426,11 @@ export function Users() {
                 <option value="super_admin">steward</option>
               </select>
             </label>
-            <label className="adm-sub">
-              Workspace
-              <select
-                className="adm-input adm-input-sm"
-                value={form.workspace_id}
-                disabled={confirmCreate}
-                onChange={(e) => setForm({ ...form, workspace_id: e.target.value })}
-              >
-                <option value="">a new workspace of their own</option>
-                {d.workspaces.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-            </label>
             {confirmCreate ? (
               <div className="adm-users-confirm" data-testid="adm-users-create-confirm">
                 <div className="adm-line">
-                  Create {form.email.trim()} as a {ROLE_WORD[form.role]} in{" "}
-                  {formWorkspace ? formWorkspace.name : "a new workspace of their own"}? A password is generated and
-                  shown once. An account is never deleted; Disable is the way back.
+                  Create {form.email.trim()} as a {ROLE_WORD[form.role]} in a new workspace of their own? A password
+                  is generated and shown once. An account is never deleted; Disable is the way back.
                 </div>
                 <div className="adm-repair-act">
                   <button

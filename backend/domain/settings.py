@@ -31,6 +31,7 @@ wrong var). ``env_file`` is deliberately NOT enabled — nothing reads a ``.env`
 from __future__ import annotations
 
 import ipaddress
+import re
 from datetime import time
 from functools import lru_cache
 from typing import Literal
@@ -524,10 +525,41 @@ class Settings(BaseSettings):
     # to the SDK by LLMClient ONLY when truthy (base_url="" is a broken URL). Buys a future proxy / self-host
     # + a test seam at zero cost today (nothing sets it). Read at the field name ALPHADECK_ANTHROPIC_BASE_URL.
     anthropic_base_url: str | None = None
+    # The OpenAI-compatible provider (llm/providers/openai_compat.py, registered as ``openai``): the endpoint
+    # family's base URL, without the ``/chat/completions`` path the provider appends. Any server that speaks the
+    # OpenAI Chat Completions format can stand here. Read at ALPHADECK_OPENAI_BASE_URL.
+    openai_base_url: str = "https://api.openai.com/v1"
+    # Which request field carries the output ceiling on that endpoint. OpenAI's reference deprecates
+    # ``max_tokens`` in favor of ``max_completion_tokens`` (and ``max_tokens`` does not work with its reasoning
+    # models), while some OpenAI-compatible servers still read only ``max_tokens``. Read at
+    # ALPHADECK_OPENAI_MAX_TOKENS_FIELD.
+    openai_max_tokens_field: Literal["max_completion_tokens", "max_tokens"] = (
+        "max_completion_tokens"
+    )
+    # The ``reasoning_effort`` field sent with every structured call on that endpoint, for a model that requires
+    # one (e.g. "none" where function tools refuse a reasoning effort). Unset or empty = the field is NOT sent, so
+    # the request is exactly what it was before this setting. OpenAI's Chat Completions reference (read
+    # 2026-12-11) documents none, minimal, low, medium, high, xhigh and max, not every model taking every value;
+    # a compatible server may accept others, so any short token passes (letters, digits, '-', '_') and anything
+    # else fails at load. Read at ALPHADECK_OPENAI_REASONING_EFFORT; compose passes "" when .env does not set it.
+    openai_reasoning_effort: str | None = None
 
-    # The two LLM SYSTEM_PROMPTs live in files (backend/llm/prompts/*.md, Slice 3) so a prompt tweak is a
-    # one-file PR. The loader caches after first read; set ALPHADECK_PROMPT_RELOAD=true in dev to re-read per
-    # call (iterate the prose without a restart). Prod leaves it off — load once.
+    @field_validator("openai_reasoning_effort", mode="before")
+    @classmethod
+    def _reasoning_effort_is_a_token(cls, v: object) -> object:
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        if not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", v.strip()):
+            raise ValueError(
+                "ALPHADECK_OPENAI_REASONING_EFFORT must be a short token such as none, low or high "
+                "(letters, digits, '-', '_'; at most 32), or empty for not sent"
+            )
+        return v.strip()
+
+    # The LLM SYSTEM_PROMPTs live in files (backend/llm/prompts/*.md) so a prompt tweak is a one-file PR. The
+    # loader caches after first read; set ALPHADECK_PROMPT_RELOAD=true to re-read per call (iterate the prose
+    # without a restart). It works for a backend run on the host; no compose file passes it, so the Docker
+    # stacks never see it. Prod leaves it off — load once.
     prompt_reload: bool = False
 
     # --- Base URLs (Slice 2): the host/prefix is config, the PATH is logic (the builders append it) ---
@@ -676,6 +708,26 @@ class Settings(BaseSettings):
     # connection under the W1 company lock. 1 = the serial walk exactly as before (the kill switch).
     # ALPHADECK_INGEST_FETCH_CONCURRENCY.
     ingest_fetch_concurrency: int = 8
+    # WALK ONCE PER PASS (``pipeline/walk_memo.py``): the nightly walks each company once, and a later thesis
+    # holding a company an earlier thesis already walked CLEANLY this pass reuses that walk's state facts (its
+    # Yahoo pull, SEC submissions read and Form 4 reads are not repeated). MEASURED on prod 2026-12: 67 theses,
+    # 2,599 basket memberships, 1,768 distinct companies, so 831 company walks a night repeated one made minutes
+    # earlier. False = every thesis walks its whole basket, the loop exactly as before (the kill switch).
+    # ALPHADECK_NIGHTLY_WALK_ONCE.
+    nightly_walk_once: bool = True
+    # THE FUNDAMENTALS PREFETCH (``pipeline/ingest_fundamentals.py``, step 1b of the nightly): the companyfacts
+    # documents the filing gate says are DUE are pulled on a pool of ``ingest_fetch_concurrency`` workers before
+    # the serial parse and store, which then read the fresh copies from disk. MEASURED on prod 2026-12: 355 s a
+    # night for the step, 692 live companyfacts requests made one after another. False = step 1b exactly as
+    # before (the kill switch); ``ALPHADECK_INGEST_FETCH_CONCURRENCY=1`` turns it off too.
+    # ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH.
+    nightly_fundamentals_prefetch: bool = True
+    # FETCH FUND SHARE COUNTS AHEAD (``pipeline/fund_shares_ahead.py``): on a live pass one background thread fetches
+    # each ETF member's share count in walk order while the pass walks, instead of the writer sleeping on the
+    # Massive.com free tier's one-request-per-13-s spacing (MEASURED on prod 2026-12: 154 s a night in the leg, 145 s
+    # of it asleep for 34 requests). False = the leg fetches in line, exactly as before (the kill switch).
+    # ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD.
+    nightly_fund_shares_ahead: bool = True
 
     # --- V2 W3a — BACKGROUND EXTRACTION of platform values (``platform_values/extraction.py``; docs/PLATFORM_EXTRACTION.md)
     # THE KILL SWITCH: ``platform_extraction_max_names = 0`` turns the nightly leg AND the onboarding step off (no
@@ -780,6 +832,10 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = Field(
         default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY")
     )
+    # The OpenAI-compatible LLM provider's key, declared for the inventory and read late at the edge
+    # (llm/providers/openai_compat.py). Read at ALPHADECK_LLM_OPENAI_API_KEY, NOT the unprefixed OPENAI_API_KEY:
+    # the corpus embedder (corpus/embedder.py) auto-detects on that name, so the two stay separate.
+    llm_openai_api_key: str | None = None
     # Build Studio SEC business-description corpus embedder (corpus/embedder.py):
     # `embedding_provider` ("", "voyage", "openai", "none") — default "" auto-detects voyage -> openai -> none
     # (FTS-only fail-open). `voyage_api_key` is declared here for the typed inventory and read late at the edge
@@ -842,7 +898,8 @@ class Settings(BaseSettings):
     # `Secure` on the session cookie (ALPHADECK_COOKIE_SECURE). Default true; the dev overlay sets false because
     # dev is plain http on localhost, where a Secure cookie would never be sent back.
     cookie_secure: bool = True
-    # Idle expiry of a browser session, in days: slid forward on use (at most once per 5 minutes).
+    # Idle expiry of a browser session, in days: it slides forward on use (at most once per 5 minutes), for the
+    # server-side row and the browser's cookie alike.
     session_idle_days: int = 30
     # The SYSTEM token (ALPHADECK_SYSTEM_TOKEN): the cron's dashboard warm-up sends it as a bearer token. It can
     # only GET /dashboards/*, /clock and /health; unset = no system principal at all. Treat it as a secret.
@@ -909,7 +966,7 @@ class Settings(BaseSettings):
     allowance_price_pull_per_day: int = 200
     allowance_holdings_per_day: int = 200  # GET /workbench/securities/{id}/etf-holdings
     allowance_chain_draft_per_day: int = 20  # POST /workbench/theses/{id}/draft-chain
-    # POST /workbench/theses/{id}/terms and .../recommend-tiers, one shared count
+    # POST /workbench/theses/{id}/terms, .../recommend-tiers and POST /build/blueprint, one shared count
     allowance_term_run_per_day: int = 50
     # V2 W5b: POST /value-flags, a user's flag on a share count or cash/burn (each flag sends the steward one Slack
     # message). A withdrawal never refunds; a flag raised again spends a unit. ALPHADECK_ALLOWANCE_FLAG_PER_DAY.

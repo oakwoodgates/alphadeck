@@ -2,7 +2,7 @@
 
 The fourteen rules every change keeps. Breaking one is a bug, not a trade-off: if a request seems to need it,
 stop and ask the operator. Read this before you change a data read, the call path, tenancy, discovery or
-anything a model touches. Root `CLAUDE.md` lists the same numbers in one line each; this file holds each rule,
+anything a model touches. Root `AGENTS.md` lists the same numbers in one line each; this file holds each rule,
 its reason where the code does not show it, and the modules and tests that enforce it.
 
 Cite a rule as "invariant N" (`invariant #N` in code). Never renumber or reuse a number. Cites written before
@@ -70,7 +70,7 @@ trigger and grade traces to a deterministic parse or to a person's entry.
 |---|---|
 | Flag explanation | `POST /workbench/facts/explain` writes nothing and is not a ratify field (`tests/app/test_workbench_api.py::test_explaining_writes_no_fact`) |
 | Chain drafter | no value field in the tool schema or `ChainDraftOut`; the draft endpoint writes nothing (`test_draft_endpoint_writes_nothing`); a drafted name is unscored until a person adds it |
-| Purity estimate | grounded only in the passage it carries, else discarded (`tests/llm/test_purity_estimate.py`); computed on read, never a `fact_*` row |
+| Purity estimate | a stored, labeled estimate on the candidate row (`est_purity_pct`), never a `fact_*` row; a decline, an out-of-range percent or a missing segment is discarded (`tests/llm/test_purity_estimate.py`); the model's own flag says it is grounded in the passage, and no code checks the figures against it; no call, signal, replay or scoring code reads it (`tests/llm/test_purity_estimate_unread.py`); it becomes a fact only when a person confirms it |
 | Tier recommender, keyword drafts | no number, company or ticker in the schema; display only (invariant 10) |
 
 The missing write path is the guarantee; the prompt's no-number guard (`tests/llm/test_prompts.py`) is a
@@ -132,7 +132,7 @@ Why: an alert the user learns to ignore is lost when it matters.
 Enforced by: the push policy (`notify/policy.py`): a move that does not land in Armed is logged, never pushed,
 and only entering Armed or an armed upgrade earns the loud header (`LOUD_KINDS`;
 `tests/notify/test_slack_notifier.py::test_does_not_post_on_non_armed_transition`). Interaction principle WB#3
-(`frontend/CLAUDE.md`) is the interface reading of this rule.
+(`frontend/AGENTS.md`) is the interface reading of this rule.
 
 ## 8. The dilution overhang is computed once
 

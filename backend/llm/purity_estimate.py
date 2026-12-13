@@ -25,6 +25,7 @@ from typing import Any
 from domain.base import DomainModel
 from domain.extraction import ExtractedFact
 from llm.prompt_loader import load_prompt
+from llm.providers.base import LLMTruncated, ToolSpec
 
 
 class PurityProposal(DomainModel):
@@ -38,13 +39,13 @@ class PurityProposal(DomainModel):
 
 
 # The structured-output contract — the model MUST call this tool; we read back its validated input.
-PURITY_TOOL: dict[str, Any] = {
-    "name": "purity_estimate",
-    "description": (
+PURITY_TOOL = ToolSpec(
+    name="purity_estimate",
+    description=(
         "Propose what % of the company's revenue is ON-THESIS, grounded ONLY in the provided segment "
         "passage. Decline (grounded=false) if the passage lacks the segment revenue figures."
     ),
-    "input_schema": {
+    schema={
         "type": "object",
         "properties": {
             "segment": {
@@ -72,7 +73,7 @@ PURITY_TOOL: dict[str, Any] = {
         },
         "required": ["segment", "pct", "reason", "grounded"],
     },
-}
+)
 
 
 def _build_user(narrative: str, candidate: ExtractedFact) -> str:
@@ -99,6 +100,8 @@ def propose_purity(client: Any, narrative: str, candidate: ExtractedFact) -> Pur
         out = client.draft_structured(
             system=system, user=_build_user(narrative, candidate), tool=PURITY_TOOL
         )
+    except LLMTruncated:  # a cut-off proposal is no proposal: stay HUMAN (never a partial number)
+        return None
     except Exception:  # noqa: BLE001 — no key / live disabled / timeout / SDK error -> fail-open
         return None
     if not out or not bool(out.get("grounded", False)):

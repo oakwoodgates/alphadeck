@@ -145,7 +145,7 @@ new app connection for up to an hour; existing connections, web sign-in and pers
 
 ## Contracts
 
-- The issuer, the protected-resource document's `authorization_servers` entry and the consent redirect's `iss` are
+- The issuer, the protected-resource document's `authorization_servers` entry and every redirect's `iss` are
   the same string (`store.issuer_for`, pydantic's spelling of the origin with a trailing slash); a test asserts it.
 - nginx (`frontend/nginx.conf`) has exact locations for `/authorize`, `/token`, `/register`, `/revoke` and the
   metadata document, each to the backend at the same path: `location =` beats the SPA's `location /`, so

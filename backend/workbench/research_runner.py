@@ -63,12 +63,15 @@ def run_research(
     *,
     ttl_s: float,
     run: Callable[[], str | None],
+    should_cache: Callable[[], bool] | None = None,
 ) -> str | None:
     """Run the research pass for ``thesis_id`` behind the in-flight guard + the TTL cache.
 
     Returns the synthesis (cached or freshly produced by ``run``), or ``None`` if ``run`` produced none. Raises
     ``ResearchInFlight`` if a pass for this thesis is already running. ``run`` (the slow Opus call) executes
-    OUTSIDE the lock.
+    OUTSIDE the lock. ``should_cache`` (asked after ``run`` returns) can refuse the cache for a result that is
+    not whole: a TRUNCATED synthesis is returned but never cached, so a cache hit is always a complete prior run
+    (#9).
     """
     tid = str(thesis_id)
     ckey = (tid, _narrative_hash(narrative))
@@ -87,8 +90,8 @@ def run_research(
     try:
         result = run()  # the slow research call — OUTSIDE the lock
         if (
-            ttl_s > 0 and result is not None
-        ):  # cache only a real synthesis; never a failed/empty result
+            ttl_s > 0 and result is not None and (should_cache is None or should_cache())
+        ):  # cache only a real, whole synthesis; never a failed/empty/truncated result
             with _lock:
                 _cache[ckey] = (monotonic(), result)
         return result

@@ -70,6 +70,7 @@ packages = [
     "agent_tools.views.research",
     "app", "app.oauth", "app.routers", "app.routers.dashboards",
     "backtest", "calls", "corpus", "dashboards", "db", "domain", "gardener", "indicators", "llm",
+    "llm.providers",
     "ingest", "ingest.doe", "ingest.edgar", "ingest.funds", "ingest.prices",
     "notify",
     "pipeline", "radar", "repositories", "securities", "securities.business_type",

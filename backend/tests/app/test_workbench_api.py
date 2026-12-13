@@ -635,6 +635,32 @@ def test_produce_terms_endpoint_persists_and_is_regenerable(client, db):
     )
     r2 = client.post(f"/workbench/theses/{tid}/terms")
     assert [e["term"] for e in r2.json()["term_set"]] == ["ibogaine"]  # superseded the prior set
+    assert r2.json()["term_run"] == {"redrafted": True, "kept": 0, "reason": None}
+
+
+def test_produce_terms_failed_reroll_keeps_drafted_terms(client, db):
+    """#9: a re-roll whose model call fails keeps every stored drafted term (stored, not just answered) and the
+    reply's ``term_run`` says the model was unavailable and how many were kept."""
+    from app.deps import get_keyword_client
+
+    tid = client.post(
+        "/workbench/theses",
+        json={"name": "t", "narrative": "a theme", "ticker": None, "segments": [], "basket": []},
+    ).json()["id"]
+    app.dependency_overrides[get_keyword_client] = lambda: _FakeLLM(
+        returns={"signal": [], "broad": ["alpha widget", "beta gizmo"]}
+    )
+    client.post(f"/workbench/theses/{tid}/terms", json={"seeds": ["gamma compound"]})
+    app.dependency_overrides[get_keyword_client] = lambda: _FakeLLM(raises=TimeoutError("slow"))
+    r = client.post(f"/workbench/theses/{tid}/terms")
+    assert r.status_code == 200, r.text
+    assert r.json()["term_run"] == {"redrafted": False, "kept": 2, "reason": "model_unavailable"}
+    stored = {e["term"]: e["authored_by"] for e in client.get(f"/theses/{tid}").json()["term_set"]}
+    assert stored == {
+        "gamma compound": "operator_set",
+        "alpha widget": "system_drafted",
+        "beta gizmo": "system_drafted",
+    }
 
 
 def test_produce_terms_seeds_are_operator_signal_and_preserved_on_regenerate(client, db):
@@ -1894,12 +1920,12 @@ class _FakeLLM:
             raise self._raises
         # the same decompose client serves BOTH the organizer (draft_value_chain) and the prose-fill
         # (narrate_placements); switch on the tool so a test can drive each independently.
-        if tool.get("name") == "narrate_placements" and self._narrate_returns is not None:
+        if tool.name == "narrate_placements" and self._narrate_returns is not None:
             return self._narrate_returns
         return self._returns
 
-    def research(self, *, system, user, tool):
-        self.research_calls.append({"system": system, "user": user, "tool": tool})
+    def research(self, *, system, user, max_searches):
+        self.research_calls.append({"system": system, "user": user, "max_searches": max_searches})
         if self._research_raises is not None:
             raise self._research_raises
         return self._research_returns
@@ -2174,12 +2200,19 @@ def test_completed_draft_job_writes_the_run_log_artifact(client, db, draft_runs_
         ("nuclear", "signal", "system_drafted")
     ]
     s = get_settings()  # the dials in effect (run-to-run drift lives at these knobs)
-    assert payload["dials"] == {
+    dials = dict(payload["dials"])
+    llm = dials.pop("llm")  # the additive provenance block
+    assert dials == {
         "discovery_hit_cap": s.discovery_hit_cap,  # the SIGNAL (deep) cap
         "discovery_broad_hit_cap": s.discovery_broad_hit_cap,  # the BROAD (shallow) cap
         "research_model": s.llm_research_model,
         "decompose_model": s.llm_decompose_model,
     }
+    # the fake clients carry no provider or model, so the log says None; the prompt hashes are real
+    assert set(llm) == {"decompose", "research"}
+    assert llm["decompose"]["provider"] is None and llm["decompose"]["model"] is None
+    assert set(llm["decompose"]["prompts"]) == {"chain_decompose", "chain_narrate"}
+    assert set(llm["research"]["prompts"]) == {"tail_sweep"}
     # the round-trip: the artifact's draft re-validates as a ChainDraftOut EQUAL to the polled result
     assert ChainDraftOut.model_validate(payload["draft"]) == ChainDraftOut.model_validate(
         body["result"]
@@ -2453,6 +2486,32 @@ def test_draft_endpoint_tail_sweep_failure_still_drafts_on_edgar_context(client,
     # ...but the LOST sweep is ON THE RECORD (#9 rule 2): a transient fault reads "failed", so the operator
     # can tell "the foreign/ADR tail wasn't searched" from "it was searched and found nothing"
     assert body["result"]["report"]["tail_sweep"] == "failed"
+
+
+def test_draft_report_names_a_cut_off_sweep_and_a_cut_off_organize(client, db):
+    """#9: a tail-sweep cut off at the token limit keeps the text that arrived (threaded into the organize) and
+    reads "truncated"; a cut-off organize keeps its partial layout, every discovered name is still placed, and the
+    report says the organize was cut off. Nothing reads as whole."""
+    from llm.providers.base import LLMTruncated
+
+    oklo = _insert_security(db, "OKLO", name="Oklo Inc.", cik="0001849056")
+    tid = _thesis_for_draft(db)
+    edgar = _FakeEfts(
+        {"efts/nuclear_0.json": _efts_page(("0001849056", "Oklo Inc.  (OKLO)  (CIK 0001849056)"))}
+    )
+    research = _FakeLLM(
+        research_raises=LLMTruncated("cut", partial="Foreign tail: Nuclear ADR Co (NADR).")
+    )
+    decompose = _FakeLLM(raises=LLMTruncated("cut", partial=_decomp(("Oklo Inc.", "OKLO"))))
+    _override_draft(edgar=edgar, research=research, decompose=decompose)
+    body = _draft(client, tid)
+    assert body["status"] == "done"
+    report = body["result"]["report"]
+    assert report["tail_sweep"] == "truncated"
+    assert report["organize_truncated"] is True
+    assert "Nuclear ADR Co" in decompose.calls[0]["user"]  # the partial sweep text was used
+    by_name = {p["name"]: p for p in body["result"]["placements"]}
+    assert by_name["Oklo Inc."]["security_id"] == str(oklo)  # no name lost to the cut-off
 
 
 def test_draft_report_rides_the_response(client, db):
@@ -2780,7 +2839,7 @@ class _EchoNarrateLLM(_FakeLLM):
     """
 
     def draft_structured(self, *, system, user, tool):
-        if tool.get("name") != "narrate_placements":
+        if tool.name != "narrate_placements":
             return super().draft_structured(system=system, user=user, tool=tool)
         self.calls.append({"system": system, "user": user, "tool": tool})
         placements = []
@@ -2845,7 +2904,7 @@ def test_draft_endpoint_organizer_placed_name_is_narrated_with_its_real_segment(
     _override_draft(edgar=edgar, decompose=decompose)
     body = _draft(client, tid)["result"]
     # the narrate call SAW the real segment label on the name's numbered line
-    narrate_calls = [c for c in decompose.calls if c["tool"].get("name") == "narrate_placements"]
+    narrate_calls = [c for c in decompose.calls if c["tool"].name == "narrate_placements"]
     assert len(narrate_calls) == 1
     assert "1. Oklo Inc. (OKLO) — segment: reactors" in narrate_calls[0]["user"]
     # ...and the merge kept the narrated prose ON the real-segment placement (never rerouted to 'Discovered')

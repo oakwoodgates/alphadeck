@@ -5,7 +5,9 @@ and the route-gate walk in ``tests/app/test_auth_gate.py`` covers it. Every rout
 only: there is no user id in any path. The system principal is refused by the gate (``auth.system_may``) and, as
 a second line, by each writer here.
 
-* ``PUT /account/profile`` edits ``app_user.display_name`` / ``email`` in place (``auth.update_profile``).
+* ``PUT /account/profile`` edits ``app_user.display_name`` / ``email`` in place (``auth.update_profile``). A change
+  of the email (the sign-in name) needs the current password, checked and counted as ``/auth/change-password``
+  does; a change of the display name alone does not.
 * ``/account/notifications/slack-webhook`` sets, reads (whether set, never the URL), clears and tests the user's
   own Slack webhook (``user_meta.slack_webhook_url``, migration 0079), the destination the nightly pushes the
   user's cards to (docs/FEED_LOOP.md step 3).
@@ -31,6 +33,7 @@ from app import auth
 from app.auth import CurrentUser, require_user
 from app.db_conn import get_conn
 from app.oauth import store as oauth_store
+from app.routers.auth import current_password_checked
 from app.schemas_api import (
     AgentsOut,
     ConnectionListOut,
@@ -56,6 +59,7 @@ SLACK_WEBHOOK_PREFIX = "https://hooks.slack.com/"
 TEST_TIMEOUT_S = 10.0
 MAX_TOKEN_NAME = 60
 MAX_LIVE_TOKENS = 20
+_EMAIL_NEEDS_PASSWORD = "changing your sign-in email needs your current password"
 
 
 def _refuse_system(user: CurrentUser) -> None:
@@ -65,18 +69,11 @@ def _refuse_system(user: CurrentUser) -> None:
         raise HTTPException(status_code=403, detail=auth.account_refusal(user.principal))
 
 
-@router.put("/profile", response_model=MeOut)
-def update_profile(
-    req: ProfileUpdate,
-    user: CurrentUser = Depends(require_user),
-    conn: psycopg.Connection = Depends(get_conn),
+def _save_profile(
+    conn: psycopg.Connection, user: CurrentUser, display_name: str, email: str
 ) -> MeOut:
-    """Change my display name and email. The name must not be empty and the email needs an `@` (400 otherwise);
-    an email another user already has, in any case, answers 409. Changing only the case of my own email is
-    allowed. My sessions and tokens stay signed in."""
-    _refuse_system(user)
     try:
-        row = auth.update_profile(conn, user.id, display_name=req.display_name, email=req.email)
+        row = auth.update_profile(conn, user.id, display_name=display_name, email=email)
     except ValueError as exc:
         conn.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -91,6 +88,37 @@ def update_profile(
         role=row["role"],
         workspace_id=row["workspace_id"],
     )
+
+
+@router.put("/profile", response_model=MeOut)
+def update_profile(
+    req: ProfileUpdate,
+    request: Request,
+    user: CurrentUser = Depends(require_user),
+    conn: psycopg.Connection = Depends(get_conn),
+) -> MeOut:
+    """Change my display name and email. The name must not be empty and the email needs an `@` (400 otherwise);
+    an email another user already has, in any case, answers 409. Changing the email, even only its letter case,
+    needs `current_password`: 400 when it is missing or wrong (nothing is changed); 429 when wrong current
+    passwords and checks still running for my account from this network address reach the limit, and until the
+    short pause after too many wrong ones ends; 503 "Sign-in is busy" when every password-check slot stays taken.
+    Changing only the display name needs no password. My sessions and tokens stay signed in."""
+    _refuse_system(user)
+    try:
+        email = auth.check_email(req.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # The decision is made on the CURRENT row, locked by id until this transaction writes and commits: the gate's
+    # ``user.email`` was read and committed before this route ran, so an email change committed in between would
+    # let a request carrying the old email pass as "unchanged" and write it back with no password.
+    stored = auth.find_user_by_id(conn, user.id, for_update=True)
+    # the email is the sign-in name: any difference from the stored one, letter case included, is a change of it
+    if stored is not None and email == stored["email"]:
+        return _save_profile(conn, user, req.display_name, email)
+    if req.current_password is None:
+        raise HTTPException(status_code=400, detail=_EMAIL_NEEDS_PASSWORD)
+    with current_password_checked(request, conn, user, req.current_password):
+        return _save_profile(conn, user, req.display_name, email)
 
 
 @router.get("/notifications/slack-webhook", response_model=SlackWebhookOut)

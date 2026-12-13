@@ -9,7 +9,7 @@ value-identical versions ending at the picked one, counting only versions the re
 Every fixture is a real prod version history (``tests/fundamentals_fixtures.py``) stored exactly as prod holds
 it (the ingest's own row values under the pre-0057 per-filing stamp — the honest-stamp twin is
 ``tests/ingest/test_fundamentals_honest_stamp.py``). The few pure contract tests at the bottom state
-``version_knowable_date`` / ``first_knowable_versions`` with direct inputs; they fabricate no outcome.
+``first_knowable_versions`` with direct inputs; they fabricate no outcome.
 DB-backed (skips without Postgres).
 """
 
@@ -27,7 +27,6 @@ from db.bitemporal import (
     as_of,
     as_of_many,
     first_knowable_versions,
-    version_knowable_date,
 )
 from db.session import DEFAULT_TENANT_ID
 from domain.config import DEFAULT_CONFIG
@@ -375,7 +374,7 @@ def _v(value, valid_from, recorded_at, *, accn="a", vid=None, pe=date(2025, 3, 3
     }
 
 
-def test_version_knowable_date_is_the_filing_whatever_the_stamp():
+def test_a_versions_knowable_date_is_the_filing_whatever_the_stamp():
     """A version dates at its PUBLIC date (``valid_from`` = the filing), never at the instant this system
     recorded it (migration 0057). The pre-0057 backdated stamp, an honest same-evening stamp (02:30 UTC =
     22:30 ET), a late ingest after an outage and a name onboarded years after the filing all date at the
@@ -388,7 +387,8 @@ def test_version_knowable_date_is_the_filing_whatever_the_stamp():
         datetime(2026, 5, 1, 3, 0, tzinfo=timezone.utc),  # held a week late (2026-04-30 23:00 ET)
         datetime(2028, 1, 5, 3, 0, tzinfo=timezone.utc),  # onboarded years later
     ):
-        assert version_knowable_date(_v(1, filed, recorded_at)) == filed
+        (row,) = _pick([_v(1, filed, recorded_at)])
+        assert row[KNOWABLE_FROM] == filed
 
 
 def _pick(rows: list[dict]) -> list[dict]:

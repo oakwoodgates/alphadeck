@@ -12,7 +12,7 @@ description: >-
 
 - `backtest.run`, `backtest.sweep`, `rebench` without `--no-db` and `replay.run` open a Postgres
   connection, and `db/session.py` defaults to PROD. An agent opens no database connection outside pytest
-  (`CLAUDE.md`). `pair` and `slice_nulls` read artifacts only.
+  (`AGENTS.md`). `pair` and `slice_nulls` read artifacts only.
 - Never use prod's database or write into the frozen archive `data/backtest_prod`.
 - Pass `--clock public` for anything you will quote; the default is the record clock.
 - Register before launch (`--hypothesis`, `--decision-rule`, with K, window size and plateau rule).
@@ -62,7 +62,7 @@ description: >-
   slice n is composition, not timing.
 - Slice nulls: keep `vs_name` (selection) and `vs_timing` (timing) apart; give the effective n and each
   null's "beat X of M"; on a SHORT WINDOW flag, lean on the name null.
-- Event-outcome reports follow the market-cap rule in `CLAUDE.md`: tiered table first, pooled below it
+- Event-outcome reports follow the market-cap rule in `AGENTS.md`: tiered table first, pooled below it
   and labeled, tiers with n < 10 too small to read, the liquidity cut labeled.
 - A re-read after a correction quotes the correction and the tape's growth separately; it is no new trial.
 

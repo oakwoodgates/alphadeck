@@ -74,6 +74,7 @@ from editions.entry import Entry
 from editions.fingerprint import engine_fingerprint
 from editions.preview import compare_to_record, render
 from editions.selfcheck import live_edge
+from notify.logsafe import install_redaction, quiet_http_loggers
 from repositories import editions_repo
 from repositories.editions_repo import Edition
 
@@ -658,6 +659,9 @@ def _workspaces(conn, named: UUID | None) -> list[UUID]:
 
 
 def main(argv: list[str] | None = None) -> None:
+    # W0/S5: the nightly page and the cut's line go out from this process; no log line may carry a webhook URL
+    quiet_http_loggers()
+    install_redaction()
     ap = argparse.ArgumentParser(prog="python -m editions.run", description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     tr = sub.add_parser("trial", help="re-run everything into a run directory (writes no DB rows)")

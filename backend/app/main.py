@@ -18,6 +18,7 @@ from app.routers import (
     admin_insider_amendments,
     admin_insider_history,
     admin_insider_holds,
+    admin_llm,
     admin_onboarding,
     admin_platform_values,
     admin_price_feed,
@@ -42,6 +43,7 @@ from app.routers import (
     value_flags,
     workbench,
 )
+from app.session_cookie import SlidingSessionCookie
 from domain.settings import get_settings
 from notify.logsafe import install_redaction, quiet_http_loggers
 from workbench.draft_jobs import assert_single_worker
@@ -83,7 +85,9 @@ async def lifespan(app: FastAPI):
 
 
 # W0/S5: no secret URL in any log. httpx logs each request line (the full webhook URL) at INFO, so hold it at
-# WARNING for good, whoever configures the root logger later; the backend sets no basicConfig today.
+# WARNING for good, whoever configures the root logger later; the backend sets no basicConfig today. The redaction
+# sits in the log record factory: at this import uvicorn has configured only its own loggers and the root logger has
+# no handler, so a handler filter would attach to nothing (`notify/logsafe.py`).
 quiet_http_loggers()
 install_redaction()
 
@@ -106,6 +110,8 @@ _USER = [Depends(require_user), Depends(errors.note_caller)]
 _STEWARD = [Depends(require_super_admin), Depends(errors.note_caller)]
 # The error contract (docs/SECURITY.md §Errors): a fixed sentence + a reference id per class of failure.
 errors.install(app)
+# A session's idle expiry slides on use, the browser's cookie with the server-side row (docs/AUTH.md).
+app.add_middleware(SlidingSessionCookie)
 # /auth decides per route: POST /auth/login is open, the rest carry require_user on their own decorators.
 app.include_router(auth.router)
 # the signed-in user's own settings (the Settings page, docs/AUTH.md)
@@ -144,6 +150,8 @@ app.include_router(admin_stale_companies.router, dependencies=_STEWARD)
 app.include_router(admin_users.router, dependencies=_STEWARD)
 # steward decisions per week, counted from the queues' append-only decision rows (read-only)
 app.include_router(admin_queues.router, dependencies=_STEWARD)
+# model routing: which provider and model each LLM seam runs on; append-only, each switch with its clear (0237)
+app.include_router(admin_llm.router, dependencies=_STEWARD)
 # V2 W5a — the user's read of the platform values (state, words, the caller's own flag); any signed-in user
 app.include_router(platform_values.router, dependencies=_USER)
 # V2 W5b — a user's flag on a platform value (/value-flags: raise, list your own, withdraw); plain users
@@ -191,7 +199,7 @@ def redoc_docs(request: Request) -> HTMLResponse:
 
 def _mount_hosted() -> None:
     """ALPHADECK_PUBLIC_ORIGIN set = the agent tools server answers at /mcp (plus its RFC 9728 document) and our own
-    OAuth authorization server answers at /authorize, /token, /register, /revoke and its RFC 8414 document, all
+    OAuth authorization server answers at /authorize, /token, /revoke (and /register, only when dynamic registration is on) and its RFC 8414 document, all
     appended AFTER every route above (docs/AGENT_TOOLS.md §Hosted endpoint, docs/CONNECTORS.md). Unset = nothing
     is imported or mounted. The imports are lazy: with the origin set and the `mcp` package missing, boot FAILS
     with one clear line.

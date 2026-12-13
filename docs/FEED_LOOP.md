@@ -15,6 +15,7 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 | CLI, exit codes, the past-as-of refusal, the catch-up guard | `pipeline/daily.py` (`main`) |
 | The pass under the lock: pre-legs, loop, monitors, artifact, page, passengers | `pipeline/daily.py` (`run_daily_pass`) |
 | The per-thesis loop | `pipeline/daily.py` (`run_daily`) |
+| Walk each company once per pass | `pipeline/walk_memo.py` |
 | The Admin "Run daily now" job and its bounded child process | `pipeline/daily_job.py`, `pipeline/bounded_pass.py` |
 | Recording | `repositories/calls_repo.py` (`record_if_changed`, `_canonical`) |
 | Locks | `pipeline/run_lock.py`, `db/write_lock.py` |
@@ -68,16 +69,88 @@ For each thesis in `thesis_repo.list_all` (every workspace; archived theses are 
 
 | Step | What | Rule |
 |---|---|---|
-| 1 | Refresh facts: `ingest_thesis` with a recurring EDGAR client and `force_refresh` | [INGEST](INGEST.md). A thesis-level raise is captured on the thesis |
-| 1b | Refresh its members' fundamentals (filing-gated `companyfacts`) | Live passes only. A fault lands on `fundamentals_error`, never `error`, so it never withholds the call |
+| 1 | Refresh facts: `ingest_thesis` with a recurring EDGAR client and `force_refresh`, walking only the companies no earlier thesis walked cleanly this pass | [INGEST](INGEST.md); [Walk each company once](#walk-each-company-once). A thesis-level raise is captured on the thesis |
+| 1b | Refresh its members' fundamentals (filing-gated `companyfacts`), pulling the due documents on a pool first | Live passes only; [The fundamentals prefetch](#the-fundamentals-prefetch). A fault lands on `fundamentals_error`, never `error`, so it never withholds the call |
 | 2 | Assemble the call without writing: `call_for_thesis(record=False)` at the as-of, `known_at` now | The same assembler every read uses (invariant 13) |
-| 3 | Detect a transition and notify | The state or verdict differs from the latest call of record at or before this as-of. The event goes to the thesis's workspace destinations under the push policy ([Notifications](#notifications)) |
+| 3 | Detect a transition | The state or verdict differs from the latest call of record at or before this as-of. The event is built here; its enrichment read sits in a savepoint |
 | 4 | Record with `record_if_changed` | Gated ([Recording the call](#recording-the-call)); committed per thesis |
+| 5 | Push the transition | Only after step 4's commit and outside any open transaction, to the thesis's workspace destinations under the push policy ([Notifications](#notifications)). A record that fails sends no push; a push that fails never touches the record |
 
 One thesis's failure is captured on its `ThesisRunResult` and never stops the loop. Step 3's baseline is the
 row `record_if_changed` compares against: `asof <=` this as-of, never `<`. A second pass on the same day
 therefore never re-announces a move, "unchanged card, no row" and "unchanged card, no page" stay one rule,
 and a catch-up for a past night compares against that night's own row, never a later one.
+
+#### Walk each company once
+
+Theses share companies: measured on prod in December 2026, 67 theses held 2,599 basket memberships over 1,768
+distinct companies. Step 1 therefore walks each company once per pass (`pipeline/walk_memo.py`). The pass keeps
+the clean walks it has made. A later thesis's member whose company is among them, and is not in that thesis's
+onboarding windows, is not walked again: `ingest_thesis` gets `only_security_ids` with the rest, and the thesis's
+result list is rebuilt in basket order with one row per resolved basket row, as a full walk returns it.
+
+- **A reused row** is a copy of the first walk (`NameResult.reused` is true). It carries the state facts a second
+  walk would report again: the tape and fund-shares edges, the stop and rename facts, the standing skips and
+  holds, and the EDGAR coverage facts (`edgar_cik`, `edgar_completed`). It zeroes the events only the first walk
+  did: appends, re-versions, new holds, acceptance set-asides, fills, first-night split stamps and the lock wait.
+  Every count, report line and artifact key therefore reads as it did when the company was walked twice.
+- **Clean** means no error or leg error, no busy company lock, not onboarding, no failed filing index or gap
+  fill, no vendor 404, no 13D/G row stored without its filer, and no unparseable Form 4 the previous pass did not
+  also skip. Anything else is walked again by the next thesis, as before. A thesis whose ingest raised adds
+  nothing, and the memo is filled before the expected-404 excuse.
+- **A thesis whose every company is reused** makes no ingest call and no EDGAR fetch of its own. It still
+  records, with `ingest_fresh` true; the freeze rules read the pass-level sum and the per-company union, which
+  the earlier thesis's walk already covers.
+- **One quiet line** counts the reused rows; nothing prints when there are none.
+
+Accepted differences, each picked up by the next pass: a company on a later thesis no longer gets a second walk
+minutes after its first, so within one pass it loses a second Yahoo pull that could catch a late close, a
+re-version of an 8-K, 13D or fund-shares row that changed mid-pass, a filing accepted mid-pass on a daytime
+manual run, and a bar withheld before the settle time that a later walk would store. Where a later thesis's
+second walk could itself fail or meet a busy lock and stamp that thesis `ingest_fresh=false`, the thesis now
+rests on the first, clean walk. `ALPHADECK_NIGHTLY_WALK_ONCE=false` turns reuse off: every thesis walks its
+whole basket, the loop exactly as before.
+
+#### The fundamentals prefetch
+
+Step 1b used to pull each due `companyfacts` document (about 1.7 MB) one after another on the writer: measured on
+prod in December 2026, 355 s a night for 692 live requests. Now, once `ingest_thesis` has returned (so every
+member's submissions index is on disk), the step lists the companies it is about to read: each member's current
+CIK, minus those the pass memo already holds (predecessors are read in line, as before). It asks the client, with no request, whether each read
+would go to the network now (`EdgarClient.would_fetch`). The due ones are pulled on a pool of
+`ALPHADECK_INGEST_FETCH_CONCURRENCY` workers through the same per-thesis client, so they count in the thesis's
+`edgar_fetches` and draw on the global SEC budget; each body is written to the cache and dropped. The serial step
+then runs as before: the parse, the company lock and every write on the writer.
+
+- **A pull that succeeded** is read from the copy just written, by a cache-only reader. Without that the 24 h
+  grace would make the fresh copy due again and pull it twice.
+- **A pull that failed** (a 404, a timeout, any error) hands its exception to the name's read, which raises it
+  once in place of a request, so the result, the error text and `known_absent` are what the serial read gives.
+- **A company the gate leaves alone** is read from the cache, as before.
+- **A busy company lock** takes no outcome; a failed pull's 404 marker is restored, so the later thesis that
+  retries the name asks again, as the serial step would (one extra request).
+
+Fail-open: a failed planning read means no prefetch. The pool is always shut down before the serial step.
+`ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH=false` or `ALPHADECK_INGEST_FETCH_CONCURRENCY=1` turns it off. The CLI
+`pipeline.ingest_fundamentals` and onboarding have no pool.
+
+#### Fetch fund share counts ahead
+
+With a Massive.com key the fund-shares source paces live requests one per 13 s (`ingest/funds/polygon.py`, a
+free-tier limit). Measured on prod in December 2026: 154 s a night in the fund-shares leg, 145 s of it the writer
+asleep for 34 requests. The spacing stays; `pipeline/fund_shares_ahead.py` moves the sleeping off the writer. On a
+live pass, before the loop, `run_daily` lists the distinct tickers of the ETF members the leg applies to, in walk
+order and without the catch-up's skipped theses. One background thread calls the real source's `get_snapshot` for
+each and keeps the snapshot or the exception. `ingest_thesis` gets a wrapping `fund_source`: the first read of a
+ticker waits for its future and returns the snapshot or re-raises the same exception object; any other read goes
+to the real source in line. The thread never touches the database, and `run_daily` cancels what has not started
+and waits for the read in flight before it returns.
+
+Nothing stored changes. Accepted differences: the source's "Massive.com leg failed" warning prints from the
+background thread, so it can appear under another thesis's section of the log; another Massive.com read in the
+pass (split reference, gap fill) can wait an extra 13 s slot behind the thread; a prefetched ticker no walk
+consumes costs one request; a fund is sampled near the start of the pass. `ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD=false`,
+or a `--no-live` pass, reads in line as before.
 
 ### Tenancy
 
@@ -115,11 +188,11 @@ such a change by keeping the field in the model, never by reverting it wholesale
 
 ### Notifications
 
-Step 3's destination is per user of the thesis's workspace (`notify.notifier_for_workspace`, fed once per pass
+Step 5's destination is per user of the thesis's workspace (`notify.notifier_for_workspace`, fed once per pass
 by `user_meta_repo.webhooks_by_workspace`): every enabled user's own webhook from the Settings page,
 deduplicated; else the env `SLACK_WEBHOOK_URL` only when the workspace holds an enabled super admin; else the
 log. A plain user's workspace never reaches the env channel. Health and crash pages always use the env notifier
-and carry counts and labels, never a card name.
+and carry counts and labels, never a card name; the labels name companies from every workspace's cards by ticker, or by id when there is none (failed names, stale tapes, split defects, successor CIKs).
 
 The push policy (`notify/policy.py`, pure; inverse loudness, invariant 7):
 
@@ -131,6 +204,9 @@ The push policy (`notify/policy.py`, pure; inverse loudness, invariant 7):
 | Armed to Armed, something fell and nothing rose | Quiet downgrade, naming the names no longer armed and why |
 | Armed to Armed, moves in opposite directions or neither moved | Quiet, both stated |
 | Names newly armed inside a thesis that stayed Armed | One quiet digest per workspace per pass, first-time arms before re-arms (`push_policy._EVER_ARMED_SQL`) |
+
+A push is sent only after its record commits, so a process that dies between the two, or a push that still fails
+after its one retry, loses that push: the record and the Board are the truth, the push is a courtesy.
 
 Every push lists names (the ticker, else the company name, else the security id), never a count. A push for a
 past or late night says so in its header (`TransitionEvent.timing`). The SPAC radar sends one push per
@@ -232,6 +308,9 @@ answers 409 while another process holds the call-of-record lock or another "Run 
 | `ALPHADECK_CRON_RUN_TIMEOUT_S` | `domain/settings.py` | Yes |
 | `ALPHADECK_CRON_STATEMENT_TIMEOUT_S` | `domain/settings.py` | No |
 | `ALPHADECK_INGEST_LOCK_WAIT_S`, `ALPHADECK_INGEST_LOCK_REQUEST_WAIT_S`, `ALPHADECK_REPAIR_LOCK_WAIT_S` | `domain/settings.py` | No |
+| `ALPHADECK_NIGHTLY_WALK_ONCE` (`nightly_walk_once`, default true; false is the kill switch) | `domain/settings.py` | Yes, and to the backend |
+| `ALPHADECK_NIGHTLY_FUNDAMENTALS_PREFETCH` (`nightly_fundamentals_prefetch`, default true; false is the kill switch) | `domain/settings.py` | Yes, and to the backend |
+| `ALPHADECK_NIGHTLY_FUND_SHARES_AHEAD` (`nightly_fund_shares_ahead`, default true; false is the kill switch) | `domain/settings.py` | Yes, and to the backend |
 | `SLACK_WEBHOOK_URL` | `domain/settings.py` | Yes |
 | `ALPHADECK_VENDOR_SHARE_EVIDENCE_MAX_NAMES`, `ALPHADECK_VENDOR_SHARE_EVIDENCE_FRESH_DAYS`, `ALPHADECK_VENDOR_SHARE_FILING_SEARCH_MAX_NAMES` | `domain/settings.py` | Yes, and to the backend |
 

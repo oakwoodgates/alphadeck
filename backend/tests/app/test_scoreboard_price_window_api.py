@@ -1159,3 +1159,77 @@ def test_price_window_deduplicates_insider_query_and_hits_cache(
     assert r4.status_code == 200
     assert len(r4.json()["insider_buys"]) == 1
     assert as_of_calls.count("fact_insider_txn") == 3
+
+
+def test_price_window_holder_screen_shares_the_one_insider_read(
+    client, db, security_id, monkeypatch
+):
+    """A cold drawer read with an in-window 13D original reads ``fact_insider_txn`` once: the holder screen
+    takes the rows the buy and sell ledgers loaded. The 13D's filer is the buyer, so the "insider" label
+    proves the shared rows reached the screen."""
+    from db import insider_resolution
+    from scoreboard import overlays as overlays_mod
+
+    thesis = persist_thesis(db, security_id)
+    ohlcv_bar(db, security_id, date(2026, 6, 1), 49.0, 52.0, 48.0, 50.0, 10_000.0)
+    rec = datetime(2026, 6, 10, tzinfo=timezone.utc)
+    activist(
+        db,
+        security_id,
+        accession="0001900002-26-000021",
+        filed=date(2026, 6, 5),
+        recorded_at=rec,
+        form="SCHEDULE 13D",
+        filer_cik="0001900002",
+        filer_name="Officer One",
+        pct_owned=9.1,
+    )
+    insider_buy(
+        db,
+        security_id,
+        accession="0001900002-26-000022",
+        valid_from=date(2026, 6, 9),
+        recorded_at=rec,
+        accepted=rec,
+        insider_name="Officer One",
+        role="Chairman and CEO",
+        rpt_owner_cik="1900002",
+    )
+    insider_buy(
+        db,
+        security_id,
+        accession="0001900003-26-000023",
+        valid_from=date(2026, 6, 9),
+        recorded_at=rec,
+        accepted=rec,
+        insider_name="Holder Two",
+        role="Director",
+        txn_code="S",
+        rpt_owner_cik="1900003",
+    )
+
+    tables: list[str] = []
+    loads: list[int] = []
+    orig_as_of = overlays_mod.as_of
+    orig_load = insider_resolution.load_inputs
+
+    def counting_as_of(conn, table, *args, **kwargs):
+        tables.append(table)
+        return orig_as_of(conn, table, *args, **kwargs)
+
+    def counting_load(*args, **kwargs):
+        loads.append(1)
+        return orig_load(*args, **kwargs)
+
+    monkeypatch.setattr(overlays_mod, "as_of", counting_as_of)
+    monkeypatch.setattr(insider_resolution, "load_inputs", counting_load)
+
+    r = _get(client, thesis.id, security_id, "2026-07-15")
+
+    assert r.status_code == 200
+    body = r.json()
+    assert [b["insider_name"] for b in body["insider_buys"]] == ["Officer One"]
+    assert [s["insider_name"] for s in body["insider_sells"]] == ["Holder Two"]
+    assert [s["holder"] for s in body["activist_stakes"]] == ["insider"]
+    assert tables.count("fact_insider_txn") == 1
+    assert len(loads) == 1

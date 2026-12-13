@@ -59,9 +59,119 @@ theses router, `app/main.py`; `tests/app/test_auth_gate.py`).
 | Thesis, basket, term set, evidence | The Workbench promote and edits, the seed | Operational; the promote writes the basket and rejects any placed id that is not an exact master member (invariant 11) |
 | `calls` | The nightly pass (`record_if_changed`), `pipeline.backfill` (rows marked `reconstructed`), `pipeline.run` (unconditional) | Immutable; never written by a GET |
 
-The model's five uses (`backend/llm/`: flag explanation, chain decomposition, keyword generation, purity
-estimate, tier recommendation) draft prose, structure or a recommendation for a person to accept. None writes a
-fact or a call, and none feeds a detector (invariant 3).
+The model's uses (`backend/llm/`; the seams are listed under "The model API" below) draft prose, structure or
+a recommendation for a person to accept. None writes a fact or a call, and none feeds a detector (invariant 3).
+
+## The model API
+
+Every model call goes through `LLMClient` (`backend/llm/client.py`), the facade the routes and tests use. It
+resolves a seam's dials and the offline gate (`allow_live`), then hands the call to a provider. Read this before
+you add a seam or a model provider.
+
+| Piece | Module |
+|---|---|
+| The contract: `LLMProvider`, `ToolSpec`, `LLMUnavailable`, `LLMConfigError` | `backend/llm/providers/base.py` |
+| The registry (`PROVIDERS`: `anthropic`, `openai`, `openai-responses`) and the `provider:model` split | `backend/llm/providers/__init__.py` |
+| The Anthropic wire format | `backend/llm/providers/anthropic.py` |
+| The OpenAI-compatible wire format (Chat Completions) | `backend/llm/providers/openai_compat.py` |
+| The OpenAI Responses API wire format | `backend/llm/providers/openai_responses.py` (shared key, URL and POST: `openai_common.py`) |
+| The seam table (`SEAMS`, `client_for`) | `backend/llm/seams.py` |
+| The steward's route per seam (`seam_client`), its store and its routes | `backend/app/llm_routing.py`, `backend/repositories/llm_route_repo.py`, `backend/app/routers/admin_llm.py` |
+| The request pins | `backend/tests/llm/test_provider_payloads.py`, `test_openai_provider.py`, `test_openai_responses_provider.py`, their goldens in `backend/tests/fixtures/llm/` |
+| The live check of one seam on one model | `backend/llm/qualify.py` (`python -m llm.qualify`) |
+
+- **Two calls.** `draft_structured` forces one tool call and returns its arguments; `research` lets the model run
+  up to `max_searches` web searches and returns text, used only as drafting context. A tool is a `ToolSpec`
+  (name, description, plain JSON Schema) and each provider translates it, and the search budget, into its own
+  wire format, so a feature module never holds a vendor's tool shape.
+- **The Anthropic provider** reads `ANTHROPIC_API_KEY` when the client is built, never from cached Settings: a
+  missing key is the off switch and every seam fails open. It imports the SDK lazily so the suite needs neither
+  SDK nor key, and streams every request (a long generation sent without streaming is dropped server-side). A reply
+  that stops at `max_tokens`, or is paused (`pause_turn`; no continuation loop is built), logs a warning on
+  `alphadeck.llm` and raises `LLMTruncated` carrying the partial, from `draft_structured` and `research` alike, so
+  no caller reads a cut-off answer as whole; each caller catches it and keeps the partial marked or treats it as a
+  failure. Its web-search tool version is coupled to code (see `research_web_search_tool`).
+- **The OpenAI-compatible provider** (`openai`) posts to `{ALPHADECK_OPENAI_BASE_URL}/chat/completions` with
+  httpx, forcing one function call (strict mode off: our schemas are not written for it). It reads
+  `ALPHADECK_LLM_OPENAI_API_KEY` late, like the Anthropic key, logs the same truncation warning and raises the same
+  `LLMTruncated` when the answer stops at the ceiling (`finish_reason` `length`; on the Responses provider, status
+  `incomplete` for `max_output_tokens`), and sends the ceiling as `ALPHADECK_OPENAI_MAX_TOKENS_FIELD` (`max_completion_tokens` by
+  default; `max_tokens` for a server that reads only that). It sends `reasoning_effort` only when
+  `ALPHADECK_OPENAI_REASONING_EFFORT` is set (some models refuse function tools unless it is `none`). It does not
+  stream and never retries, so a paid call is never re-sent. It has no web search: `research` raises
+  `LLMUnavailable`. The key has its own variable because the corpus embedder auto-detects on `OPENAI_API_KEY`.
+- **The Responses provider** (`openai-responses`) posts to `{ALPHADECK_OPENAI_BASE_URL}/responses` with the same
+  key, base URL, no-stream, no-retry POST and truncation warning (here on `status: incomplete` for
+  `max_output_tokens`). The system text goes in `instructions`, the function tool is sent with `strict: false`
+  (this API attempts strict mode when `strict` is omitted), the ceiling is `max_output_tokens`, and
+  `ALPHADECK_OPENAI_REASONING_EFFORT`, when set, is sent as `reasoning: {"effort": ...}`. Its `research` offers
+  the built-in `web_search` tool with `max_tool_calls` set to the search budget, the limit OpenAI documents for
+  built-in tool calls, and returns the text of the answer's `output_text` parts.
+- **The seam table** names each seam, the Settings fields it reads and its fixed SDK retry count (the research
+  seam never retries: a retry re-runs and re-pays the whole search). The `app.deps` factories call `client_for`
+  through `seam_client` (the route in force, below), and tests override those factories with fakes.
+- **Model settings** may be written `provider:model`. The text before the first colon names a provider only when
+  it is registered; anything else is a bare model id (ids can contain colons) and runs on Anthropic. An explicit
+  `provider=` that is not registered raises `LLMConfigError`, never `LLMUnavailable`, so a deploy bug fails loud
+  instead of failing open.
+- **The request pins** record every request the seams send to a fake SDK or transport and compare it with a
+  golden file. A change to one is a change to what the app sends to the model API.
+- **Before a seam's model dial moves**, run `python -m llm.qualify` on the candidate with a real input for that
+  seam: it sends the seam's real prompt and tool and checks each answer against the tool's schema.
+
+### Switching a seam's provider or model
+
+A person switches a seam, for example while one provider's API is down, and switches it back the same way. Nothing
+fails over by itself. Precedence: the steward's route in force (the Admin page), then the seam's env dial, then
+the Settings default.
+
+**From the Admin page (the first way).** The Model routing tab (`/admin/model-routing`, [ADMIN](ADMIN.md)) shows
+each seam's default, its route in force and what runs now. Change… picks a registered provider, a model id and
+optionally a ceiling and a note; Use default goes back to the env dials. Only an overridden row is marked; the
+keyword, decompose and research rows warn that a change moves discovery recall; a provider with no key set says so
+(a boolean, never the key); the history of every switch folds below. Each switch is one append-only row in
+`llm_seam_route` (migration 0237). `app/llm_routing.py` (`seam_client`, called by every `app.deps` seam factory)
+reads the newest row each time a client is built, with no cache, and passes it to `client_for` as keywords, so
+`backend/llm` reads no database. A draft already running keeps its client. A failed lookup, or a row naming a
+provider nothing registers, logs a warning on `alphadeck.llm` and runs the env default. The research seam is
+refused on a provider without web search (422). No route calls a model; the run logs record the routed provider and
+model (`llm/provenance.py`). Qualify the candidate first where there is time.
+
+**The model check.** A save first asks the provider whether it has the model id: one GET of its models listing
+(`check_model` in `backend/llm/providers/`), never a model call, so it costs nothing and says nothing about quality.
+A model id the provider answers it does not have is refused (422) and nothing is saved. A check that cannot be
+completed (no key, a timeout, an auth error, an endpoint with no models route) still saves, because a switch is
+often made during an outage, and the row is marked not verified with the reason; migration 0238 stores the outcome
+on the row, and a row saved before it shows "not checked". Check, on every row and in the form, tests a model id
+at any time and saves nothing. Opening the tab checks nothing, and nothing re-checks by itself.
+
+**From the `.env` (the fallback, and where the defaults live).** `docker-compose.yml` forwards every seam's
+dials to the backend (not to the cron, which makes no model call), so the switch is an env change with no rebuild.
+
+1. In the main checkout's `.env`, set the seam's model dial as `provider:model` (`ALPHADECK_LLM_KEYWORD_MODEL`, the
+   names are in `backend/llm/seams.py`). Use `openai-responses:<model>` for OpenAI's own API, which its newer
+   models need, and `openai:<model>` for a server that speaks only Chat Completions. Raise its max-tokens dial if
+   the candidate needs a higher ceiling, and set `ALPHADECK_OPENAI_REASONING_EFFORT` if the model requires one
+   (both OpenAI providers read it; a process-wide dial, not on the Admin page).
+2. Recreate the backend: `bash scripts/deploy.sh --env-only backend` ([OPERATIONS](OPERATIONS.md), "The deploy
+   script"). It keeps the image, restarts the frontend and leaves the cron alone.
+3. Confirm inside the container: `docker exec alphadeck-backend-1 python -c "from llm.seams import SEAMS,
+   client_for; [print(n, client_for(n).provider, client_for(n).model) for n in SEAMS]"` names each seam's env
+   provider and model (a route in force on the Admin page still wins), and `python -m llm.qualify` (run the same
+   way) checks the candidate on that seam.
+4. Switch back: restore the `.env` lines and run step 2 again.
+
+The `openai` provider has no web search: with the research seam on it through the `.env`, or on Anthropic during
+an Anthropic outage, research fails open and drafts run without research context. In an outage the research seam
+can move to `openai-responses`, which has web search. A switch on `keyword`, `decompose` or `research` changes
+recall (invariant 9): a temporary outage switch is the operator's call, and `recall-rescore` applies before a
+lasting one.
+
+Live checks on 2026-12-11 through the `openai` provider, for schema validity only, not quality: `gpt-5.4-mini` and
+`gpt-5.4` passed. `gpt-6.3-astra` cannot run on this provider: Chat Completions refuses its function tools with a
+reasoning effort, and the model rejects `reasoning_effort: none`, so it needs the Responses API (the
+`openai-responses` provider, not yet checked live). `gpt-5.5` on the keyword seam was truncated at the 512-token
+ceiling and passed once with the ceiling at 4000, in 17.6 s against the seam's 20 s timeout.
 
 ## Where files live
 

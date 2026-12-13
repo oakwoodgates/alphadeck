@@ -15,6 +15,11 @@ from domain.thesis import TermSetEntry
 from workbench.term_set import assign_tier, produce_term_set, stamp_edited_term_set
 
 
+def _entries(*a, **kw) -> list[TermSetEntry]:
+    """The entries half of ``produce_term_set``'s ``(entries, run)`` answer."""
+    return produce_term_set(*a, **kw)[0]
+
+
 @pytest.mark.parametrize(
     "term, expected",
     [
@@ -102,7 +107,7 @@ def test_produce_term_set_discards_the_llm_tiering():
             "broad": ["psychedelic"],
         }
     )
-    by_term = {e.term: e.tier for e in produce_term_set(fake, "psychedelic therapy")}
+    by_term = {e.term: e.tier for e in _entries(fake, "psychedelic therapy")}
     assert (
         by_term["psilocybin"] is TermTier.BROAD
     )  # LLM said SIGNAL -> guard demotes (never SIGNAL)
@@ -114,7 +119,7 @@ def test_produce_term_set_discards_the_llm_tiering():
 
 
 def test_produce_term_set_entries_are_drafted_with_provenance():
-    entries = produce_term_set(_FakeKw({"signal": ["psilocybin"], "broad": []}), "x")
+    entries = _entries(_FakeKw({"signal": ["psilocybin"], "broad": []}), "x")
     assert (
         entries[0].authored_by.value == "system_drafted"
     )  # the guard's default; operator overrides later
@@ -123,16 +128,78 @@ def test_produce_term_set_entries_are_drafted_with_provenance():
 
 
 def test_produce_term_set_failopen_no_candidates():
-    assert (
-        produce_term_set(_FakeKw(None), "x") == []
-    )  # generate_keywords -> None (no key) -> empty set
+    assert _entries(_FakeKw(None), "x") == []  # generate_keywords -> None (no key) -> empty set
+
+
+def _drafted(term: str) -> TermSetEntry:
+    return TermSetEntry(
+        term=term, tier=TermTier.BROAD, authored_by=Authorship.SYSTEM_DRAFTED, source="keyword_gen"
+    )
+
+
+def test_failed_reroll_keeps_the_prior_drafted_terms_verbatim():
+    """#9: a re-roll whose keyword generation fails (no key, timeout, error) KEEPS every stored drafted term,
+    same tier and authorship, instead of storing a shorter set, and says so in the run."""
+    kept_signal = (
+        TermSetEntry(  # a drafted entry on a tier the guard would never assign: carried verbatim
+            term="neuroplastogen",
+            tier=TermTier.SIGNAL,
+            authored_by=Authorship.SYSTEM_DRAFTED,
+            source="keyword_gen",
+        )
+    )
+    prior = [
+        _drafted("psychedelic"),
+        kept_signal,
+        _drafted("MDMA"),
+    ]  # MDMA: the guard would drop it now
+    entries, run = produce_term_set(_FakeKw(None), "a narrative", prior_drafted=prior)
+    assert entries == prior  # verbatim: no re-run of assign_tier
+    assert run.redrafted is False and run.kept == 3 and run.reason == "model_unavailable"
+
+
+def test_failed_reroll_kept_terms_go_through_the_dedup():
+    """A kept drafted term that collides with an operator term or a new seed is skipped (the operator wins)."""
+    op = TermSetEntry(
+        term="Psychedelic",
+        tier=TermTier.SIGNAL,
+        authored_by=Authorship.OPERATOR_EDITED,
+        source="keyword_gen",
+    )
+    prior = [_drafted("psychedelic"), _drafted("ibogaine"), _drafted("ketamine")]
+    entries, run = produce_term_set(
+        _FakeKw(None), "x", seeds=["ibogaine"], operator_terms=[op], prior_drafted=prior
+    )
+    assert [(e.term, e.authored_by) for e in entries] == [
+        ("Psychedelic", Authorship.OPERATOR_EDITED),
+        ("ibogaine", Authorship.OPERATOR_SET),
+        ("ketamine", Authorship.SYSTEM_DRAFTED),
+    ]
+    assert run.kept == 1
+
+
+def test_successful_reroll_replaces_the_prior_drafted_terms():
+    """When the model answers, the drafted tier is re-rolled exactly as before: the prior drafted terms go."""
+    entries, run = produce_term_set(
+        _FakeKw({"signal": [], "broad": ["ibogaine"]}),
+        "x",
+        prior_drafted=[_drafted("psychedelic")],
+    )
+    assert [e.term for e in entries] == ["ibogaine"]
+    assert run.redrafted is True and run.kept == 0 and run.reason is None
+
+
+def test_blank_narrative_run_says_so():
+    entries, run = produce_term_set(_FakeKw(None), "  ", prior_drafted=[_drafted("psychedelic")])
+    assert [e.term for e in entries] == ["psychedelic"]
+    assert run.redrafted is False and run.reason == "blank_narrative"
 
 
 def test_produce_term_set_seeds_are_operator_signal_and_win_dedup():
     """Operator-seeded compounds are anchored as OPERATOR_SET SIGNAL (the recall guarantor) and win the dedup
     over a same-term keyword-gen candidate — even one the guard would have demoted to BROAD."""
     fake = _FakeKw({"signal": [], "broad": ["ibogaine"]})  # the LLM put it broad
-    entries = produce_term_set(fake, "x", seeds=["ibogaine"])
+    entries = _entries(fake, "x", seeds=["ibogaine"])
     (e,) = entries
     assert e.term == "ibogaine"
     assert e.tier is TermTier.SIGNAL  # seed bypasses the guard
@@ -165,7 +232,7 @@ def test_produce_term_set_preserves_operator_terms_verbatim():
         term="psilocybin", tier=TermTier.SIGNAL, authored_by=Authorship.OPERATOR_SET, source="seed"
     )
     fake = _FakeKw({"signal": [], "broad": ["psychedelic"]})  # a fresh keyword-gen roll
-    by = {e.term: e for e in produce_term_set(fake, "x", operator_terms=[demoted, promoted, seed])}
+    by = {e.term: e for e in _entries(fake, "x", operator_terms=[demoted, promoted, seed])}
     assert by["ketamine"].tier is TermTier.BROAD  # demotion survives — NOT re-promoted to SIGNAL
     assert by["ketamine"].authored_by is Authorship.OPERATOR_EDITED
     assert (
@@ -189,7 +256,7 @@ def test_produce_term_set_preserved_operator_term_wins_seed_dedup():
         authored_by=Authorship.OPERATOR_EDITED,
         source="keyword_gen",
     )
-    (e,) = produce_term_set(_FakeKw(None), "x", seeds=["ketamine"], operator_terms=[demoted])
+    (e,) = _entries(_FakeKw(None), "x", seeds=["ketamine"], operator_terms=[demoted])
     assert e.tier is TermTier.BROAD  # the preserved demotion wins over the same-term seed
     assert e.authored_by is Authorship.OPERATOR_EDITED
 
@@ -200,9 +267,7 @@ def test_produce_term_set_operator_terms_listed_first():
     seed = TermSetEntry(
         term="psilocybin", tier=TermTier.SIGNAL, authored_by=Authorship.OPERATOR_SET, source="seed"
     )
-    entries = produce_term_set(
-        _FakeKw({"signal": [], "broad": ["ketamine"]}), "x", operator_terms=[seed]
-    )
+    entries = _entries(_FakeKw({"signal": [], "broad": ["ketamine"]}), "x", operator_terms=[seed])
     assert entries[0].term == "psilocybin"  # operator entry first
     assert entries[-1].term == "ketamine"  # keyword-gen augmentation after
 

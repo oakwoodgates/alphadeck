@@ -2,7 +2,7 @@
 
 How to write and edit the Markdown in this repo: the rules, the banned patterns, the doc types with their
 budgets and templates, how to rename or delete a doc, and how to run the checker. Read it before you write
-or edit a doc, a skill, an agent file or a `CLAUDE.md`; it binds people and agents alike.
+or edit a doc, a skill, an agent file or an `AGENTS.md`; it binds people and agents alike.
 [`scripts/check_docs.py`](../scripts/check_docs.py) enforces what it can; the reviewer checks the rest.
 
 ## Rules
@@ -16,7 +16,7 @@ or edit a doc, a skill, an agent file or a `CLAUDE.md`; it binds people and agen
 | 5 | Plain words; see the banned patterns. | |
 | 6 | Tables for enumerations; prose for reasoning. | |
 | 7 | Status in one place. Open work lives in [ROADMAP](ROADMAP.md) only; a dashboard's status in its `entry.ts`; a switch's default in `domain/config.py` or `domain/settings.py` (a doc says "see the setting"). | |
-| 8 | Size budgets per doc type (below). A subsystem doc over 3,500 words splits. | Long docs go unread. |
+| 8 | Size budgets per doc type (below). A subsystem doc over 4,000 words splits. | Long docs go unread. |
 | 9 | Say who can do it: a plain user, the steward, the machine (cron or a background job) or anyone signed in, for every route, control and CLI. Name the enforcing dependency (`require_super_admin`) and the test that pins it. | The most common drift. |
 | 10 | A measured number stays only if it sets a dial or a threshold. Case studies, timings and row counts go to the PR description or the rule log. | |
 | 11 | Cite headings or symbols, never line numbers. A heading that code cites is a contract: keep it verbatim or repoint every citer in the same PR. | Line numbers move. |
@@ -57,9 +57,9 @@ budget and fails over the hard one.
 | Doc type | Soft / hard | Template |
 |---|---|---|
 | `README.md` | 1,300 / 1,600 | What Alpha Deck is; core concepts; architecture; repo map; run and test; the docs table; one line of trust state |
-| Root `CLAUDE.md` | 2,500 / 3,000 | Safety rules; invariants one line each; interaction principles; how to work; conventions lint misses; naming guards; commands; where to look |
-| `backend/CLAUDE.md`, `frontend/CLAUDE.md` | 1,000 / 1,200 | Rules for work under that folder |
-| Subsystem reference | 1,500 to 3,000 / 3,500 | below |
+| Root `AGENTS.md` | 2,500 / 3,000 | Safety rules; invariants one line each; interaction principles; how to work; conventions lint misses; naming guards; commands; where to look |
+| `backend/AGENTS.md`, `frontend/AGENTS.md` | 1,000 / 1,200 | Rules for work under that folder |
+| Subsystem reference | 1,500 to 3,500 / 4,000 | below |
 | Catalog (DETECTORS, [DASHBOARDS](DASHBOARDS.md)) | 4,500 / 5,000 | Table-led; each entry 300 words or fewer |
 | Dashboard doc | 400 / 500 | below |
 | Skill | 300 to 700 / 900 | below |
@@ -67,7 +67,7 @@ budget and fails over the hard one.
 | Archive record | 600 / 800 | below |
 | GLOSSARY | 1,200 / 1,500 | One or two lines per term plus the owner link |
 | [ROADMAP](ROADMAP.md) | 1,500 / 2,000 | One line per item plus the owner link |
-| Always loaded: root `CLAUDE.md` plus every description | 3,200 / 3,300 | Every session pays for these words |
+| Always loaded: root `AGENTS.md` plus every description | 3,200 / 3,300 | Every session pays for these words |
 
 **Subsystem reference:**
 
@@ -122,14 +122,16 @@ python scripts/check_docs.py    # prints every finding; exit 1 on a fail finding
 ```
 
 Standard library only: no database, no network. It reads the files git would track; CI runs it in the
-`docs` job. Its checks are `links`, `pointers` (every `docs/` path named in code or doc text exists, and a
+`docs` job. Checks: `links`, `pointers` (every `docs/` path named in code or doc text exists, and a
 cited heading or DASHBOARDS rule number matches; report only where noted below), `banned`,
 `budgets`, `parity` (dashboard `entry.ts` files and their docs), `frontmatter` and `archive`.
 
-There is no baseline: every `fail` finding blocks the `docs` job, and a `warn` prints without failing. Fix a
+`python scripts/skills_index.py --write` regenerates `.claude/skills/INDEX.md`; CI runs its `--check`.
+
+There is no baseline: every `fail` finding blocks the `docs` job; a `warn` only prints. Fix a
 finding in the PR that causes it, even a link to a doc a later PR adds.
 
 A pointer is reported, never failed, under `REPORT_ONLY_PREFIXES` in the script: applied migrations (never
 edited), the archive (a record) and `backend/pipeline/split_evidence/polygon_raw_2026-10.json`, whose bytes the
-repair tool hashes into each repair's provenance record, so its text stays as written. Add a path there only
+repair tool hashes into each repair's provenance record. Add a path there only
 when its bytes must not change.

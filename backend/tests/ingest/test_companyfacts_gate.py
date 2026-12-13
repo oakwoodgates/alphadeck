@@ -398,3 +398,62 @@ def test_a_row_without_an_acceptance_falls_back_to_the_END_of_its_filing_date():
 def test_an_undatable_qualifying_row_is_due():
     subs = {"filings": {"recent": {"form": ["10-K"], "accessionNumber": ["acc"]}}}
     assert companyfacts_due(fetched_at=1e9, now=1e9 + 60, submissions=subs).due
+
+
+# --- would_fetch: the prefetch's question, answered by get_text's own rules --------------------------------
+
+
+def _case_missing(cache: Path) -> None:
+    pass  # nothing cached, no marker
+
+
+def _case_fresh(cache: Path) -> None:
+    _write(cache, _CF_KEY, '{"old": true}', age_s=2 * _D)
+    _write(cache, _SUBS_KEY, json.dumps(_subs(("10-Q", "a1", time.time() - 30 * _D))), age_s=60)
+
+
+def _case_gate_due(cache: Path) -> None:
+    _write(cache, _CF_KEY, '{"old": true}', age_s=2 * _D)
+    _write(cache, _SUBS_KEY, json.dumps(_subs(("10-Q", "a2", time.time() - 2 * _H))), age_s=60)
+
+
+def _case_fresh_404(cache: Path) -> None:
+    _write(cache, _CF_KEY + ".404", _CF_URL, age_s=_H)
+    _write(cache, _SUBS_KEY, json.dumps(_subs(("10-Q", "a1", time.time() - 30 * _D))), age_s=60)
+
+
+def _case_due_404(cache: Path) -> None:
+    _write(cache, _CF_KEY + ".404", _CF_URL, age_s=2 * _D)
+    _write(cache, _SUBS_KEY, json.dumps(_subs(("10-Q", "a2", time.time() - 2 * _H))), age_s=60)
+
+
+@pytest.mark.parametrize(
+    ("setup", "expected"),
+    [
+        (_case_missing, True),
+        (_case_fresh, False),
+        (_case_gate_due, True),
+        (_case_fresh_404, False),
+        (_case_due_404, True),
+    ],
+    ids=["missing", "fresh", "gate-due", "fresh-404-marker", "due-404-marker"],
+)
+def test_would_fetch_agrees_with_get_text(tmp_path, setup, expected):
+    """``EdgarClient.would_fetch`` (the nightly prefetch's question, no request) answers what ``get_text`` then
+    DOES for the same key: True exactly when the read goes to the network. It is checked first (it makes no
+    request and counts nothing), then the read runs and its fetches are counted."""
+    setup(tmp_path)
+    c, fetched = _client(tmp_path)
+    answer = c.would_fetch(_CF_KEY)
+    assert fetched == [] and c.live_fetches == 0  # asking made no request
+    try:
+        c.get_text(_CF_URL, _CF_KEY)
+    except CachedNotFound:
+        pass
+    assert answer is expected
+    assert answer is (len(fetched) == 1)
+
+
+def test_would_fetch_is_false_on_a_cache_only_client(tmp_path):
+    c = EdgarClient(cache_dir=tmp_path, allow_live=False, cache_ttl_s=RECURRING_CACHE_TTL_S)
+    assert c.would_fetch(_CF_KEY) is False

@@ -127,7 +127,7 @@ feed, a data fault.
 A view of what happened after an event slices by the market-cap bands, measured at the event, stating per tier the
 horizon, the comparison, n and the hit rate. A pooled number never stands alone; the pooled row follows the tiers.
 Say what happened, never that a signal "works"; label a liquidity cut. The bands live in
-`backend/domain/market_cap.py` (`CapTier`, `cap_tier`), mirrored in `CLAUDE.md`; reasoning in `docs/BACKTEST.md`
+`backend/domain/market_cap.py` (`CapTier`, `cap_tier`), mirrored in `AGENTS.md`; reasoning in `docs/BACKTEST.md`
 §"Sliced by market cap". The Track Record implements it; per-row pages leave the statistic to it.
 
 ### 7. Cache, warm-up and shared readers

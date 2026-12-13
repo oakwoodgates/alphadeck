@@ -58,7 +58,10 @@ model recall: a discovery that cannot enumerate the universe fails.
   collision token. Why: a live draft once placed hundreds of junk names because the model put collision terms in
   SIGNAL; taking the tier off the model made PLACED the same set on every run.
 - `POST /workbench/theses/{id}/terms` produces the set. Every user-authored entry is kept verbatim, new seeds join as
-  SIGNAL, and only the `system_drafted` terms re-roll.
+  SIGNAL, and only the `system_drafted` terms re-roll. When the model drafts nothing (no key, a timeout, an error, a
+  cut-off reply), the stored `system_drafted` terms are kept verbatim instead of deleted, and the reply's `term_run`
+  says how many were kept and why; the term drawer shows that one line and stays quiet after a good re-roll
+  (`test_produce_terms_failed_reroll_keeps_drafted_terms`).
 - `PUT /workbench/theses/{id}/terms/edit` saves the user's edit with no model call; the server stamps authorship by
   diffing the stored set (`stamp_edited_term_set`). A blank or duplicate term is a 422; an empty list clears the set.
 - `POST /workbench/theses/{id}/recommend-tiers` returns a model's tier and reason per term on its own wire type and
@@ -101,8 +104,12 @@ model recall: a discovery that cannot enumerate the universe fails.
 
 `research_tail_sweep`, a web-search model pass, gets the found list and is asked for what is missing: foreign, ADR
 and newly listed names with no US filing. It is framed as a directed sweep, never a bare exclusion (which makes the
-model re-list the core). It fails open and only adds context; its outcome is a tri-state on the report (`ran`,
-`failed`, `skipped`), so a lost sweep never reads as "no foreign names exist". The client runs with `max_retries=0`;
+model re-list the core). It fails open and only adds context; its outcome is named on the report, so a lost or
+cut-off sweep never reads as "no foreign names exist": `ran`; `truncated` (cut off at the token limit: the text
+that arrived is used, never cached, and shown loud); `failed`; `busy` (Build Studio only: another discovery for the
+card held the sweep, shown loud); `skipped` (no key, or a seeds-only draft; quiet). The prompt states one line format per
+company; Build Studio's parser of those lines is described in [BUILD_STUDIO](BUILD_STUDIO.md) "Multi-net discovery
+and grounding". The client runs with `max_retries=0`;
 `run_research` caches the result by thesis and narrative for `llm_research_cache_ttl_s` (zero: always fresh). A
 name it surfaces carries `discovery_source="off_universe"`: its origin, not a claim the sweep found it.
 
@@ -174,7 +181,8 @@ name it surfaces carries `discovery_source="off_universe"`: its origin, not a cl
 ### The run report
 
 Every draft carries `ChainDraftOut.report`: EFTS coverage and failed terms, capped and empty terms, the tail-sweep
-state, the narration fill (M of N) and the scope. `DraftStatusStrip.tsx` shows one quiet line when the run is whole
+state, the narration fill (M of N), the scope, and `organize_truncated` (the organize call was cut off: its partial
+layout is kept and every name it missed is in Discovered). A cut-off narration batch counts as a failed batch. `DraftStatusStrip.tsx` shows one quiet line when the run is whole
 and a loud block on any gap, which also tells a done-but-empty draft from a failed one. It is run state, never
 stored on the card or in the term set.
 
@@ -184,7 +192,8 @@ stored on the card or in the term set.
   thesis and narrative, the term set as used, the dials (both caps, the models, the scope) and the full draft. A
   failed write is logged and swallowed; a failed job writes nothing. The files live on the `appdata:/data` volume.
   Why: once a draft is pruned and saved, what it surfaced and under which dials is otherwise gone. A file with no
-  `discovery_broad_hit_cap` predates per-tier caps.
+  `discovery_broad_hit_cap` predates per-tier caps. `dials.llm` (`llm/provenance.py`) adds each seam's provider,
+  model and prompt SHA-256; so does the Build Studio log.
 - The run loader reads those files back when `run_loader_enabled` is on; it is off by default.
   `GET /workbench/theses/{id}/runs` lists a card's runs and `GET .../runs/{run_id}` returns one as a `ChainDraftOut`
   for the editor to load instead of paying for a fresh draft (`RunPicker.tsx`). Both are 404 when the setting is off
@@ -261,7 +270,7 @@ A setting reaches the stack only when compose passes it; otherwise the default i
 |---|---|---|
 | `discovery_hit_cap`, `discovery_broad_hit_cap` | `domain/settings.py` | yes |
 | `discovery_max_workers`, `discovery_degraded_ratio` | `domain/settings.py` | no |
-| `llm_keyword_*`, `llm_tier_rec_*`, `llm_decompose_*`, `llm_research_*` | `domain/settings.py` | no |
+| `llm_keyword_*`, `llm_tier_rec_*`, `llm_decompose_*`, `llm_research_*` (model, max tokens, timeout; research also searches and cache TTL) | `domain/settings.py` | yes |
 | `draft_job_running_ttl_s`, `draft_job_finished_ttl_s` | `domain/settings.py` | no |
 | `draft_jobs_max_running` | `domain/settings.py` | yes |
 | `allowance_chain_draft_per_day`, `allowance_term_run_per_day` | `domain/settings.py` ([AUTH](AUTH.md) "User-triggered fetches") | yes |
@@ -271,6 +280,8 @@ A setting reaches the stack only when compose passes it; otherwise the default i
 ## Known limits
 
 - One transient fault loses the tail-sweep for that draft (`max_retries=0`); the report shows `failed`.
+- A cut-off reply is never continued: a sweep or organize that hits the token limit (or Anthropic's `pause_turn`)
+  is kept partial and marked `truncated`; the fix is raising that seam's `max_tokens` dial.
 - The single-worker guard cannot see a `--workers` flag typed on the command line.
 - The no-number bound on drafted prose rests on the prompt wherever the schema cannot block a figure; there is no
   post-filter.

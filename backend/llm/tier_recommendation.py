@@ -1,10 +1,10 @@
-"""The tier RECOMMENDER (INVARIANT #10) — the LLM recommends a tier per term, the operator decides.
+"""The tier RECOMMENDER (INVARIANT #10) — the model recommends a tier per term, a person decides.
 
 Given a thesis's narrative + its term set, recommend ``signal``/``broad`` per term WITH a one-line reason. This
 is a **recommendation, not a decision**: it is VISIBLE + PENDING and changes nothing until the operator confirms
 via the existing tier toggle (where ``stamp_edited_term_set`` stamps ``operator_edited``). It rides DISPLAY-ONLY
 to the FE (like ``matched_terms``), is never persisted, and never mutates ``authored_by``. INVARIANT #10: "The
-LLM recommends; the operator decides."
+model recommends; a person decides."
 
 It catches the nuclear flood at edit time (recommend BROAD for "nuclear power" / "decarbonization" / SMR BEFORE
 they place 380 junk names) and surfaces discriminating terms the operator didn't seed (recommend SIGNAL — the
@@ -19,21 +19,22 @@ from typing import Any
 
 from llm.keyword_gen import _clean
 from llm.prompt_loader import load_prompt
+from llm.providers.base import ToolSpec
 
 # Structured-output contract — the model MUST call this tool; we read back its validated input. A tier label +
 # a SHORT reason per term: no number, no company/ticker anywhere in the schema (INVARIANT #3). The reason is
 # the feature's value — DEMAND a specific WHY (what makes the term collision-prone vs discriminating), never a
 # bare tier restatement.
-TIER_REC_TOOL: dict[str, Any] = {
-    "name": "tier_recommendations",
-    "description": (
+TIER_REC_TOOL = ToolSpec(
+    name="tier_recommendations",
+    description=(
         "For each EDGAR full-text discovery keyword, recommend whether it is a SIGNAL term (specific / "
         "discriminating — a single hit should PLACE a company) or a BROAD term (collision-prone — counts only "
         "toward corroboration, never places alone), with a SHORT, SPECIFIC reason. Judge each term on its own "
         "discriminating power for the thesis, independent of any current tiering. NO numbers, NO company or "
         "ticker names — a tier label + a brief WHY only."
     ),
-    "input_schema": {
+    schema={
         "type": "object",
         "properties": {
             "recommendations": {
@@ -61,7 +62,7 @@ TIER_REC_TOOL: dict[str, Any] = {
         },
         "required": ["recommendations"],
     },
-}
+)
 
 
 def recommend_tiers(client: Any, narrative: str, terms: list[str]) -> list[dict[str, str]]:

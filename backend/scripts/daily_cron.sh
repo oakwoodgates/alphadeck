@@ -594,7 +594,7 @@ prune_change_log() {
 # expired OAuth codes and tokens, undecided sign-in requests, unused self-registered clients, long-expired or
 # revoked browser sessions and old daily-allowance counts, each kept ALPHADECK_PRUNE_*_DAYS past its expiry
 # (docs/AUTH.md §Housekeeping); never a grant, an API token or a user. Nothing about it touches the call-of-record,
-# so it sits here, right after `prune_change_log`. Bounded by `timeout` (300 s), FAIL-OPEN and ALWAYS returns 0:
+# so it runs in this scheduling layer, just before `prune_change_log` and the warm-up. Bounded by `timeout` (300 s), FAIL-OPEN and ALWAYS returns 0:
 # the CLI prints its one line of counts; a failure or a timeout is one log line here.
 prune_expired() {
   timeout -k 10 300 python -m db.housekeeping --prune

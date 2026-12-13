@@ -61,6 +61,7 @@ from app.schemas_api import (
     ScoredMemberOut,
     SecurityMatchOut,
     SetBusinessTypeRequest,
+    TermRunOut,
     ThesisDetail,
     TierRecommendation,
     TriageSessionEnvelope,
@@ -102,6 +103,7 @@ from ingest.prices.ingest_security import ingest_bars_for_security
 from ingest.prices.resolve_symbol import resolve_price_symbol
 from ingest.revenue_mix import ingest_revenue_mix
 from llm.chain_decomposition import (
+    DECOMPOSE_TRUNCATED,
     TailSweepStatus,
     decompose_narrative,
     narrate_placements,
@@ -718,7 +720,7 @@ def extract_scoring_facts(
                 c.estimate_source = "llm_proposed"
                 c.note = (
                     f"LLM-PROPOSED purity (UNVERIFIED — confirm or override): {prop.reason} "
-                    f"[on-thesis segment: {prop.segment}]. Grounded in the located segment passage."
+                    f"[on-thesis segment: {prop.segment}]. Model estimate from the located segment passage; not checked against the figures."
                 )
     return result
 
@@ -1529,8 +1531,10 @@ def produce_terms(
     RE-ROLLING only the ``system_drafted`` LLM-proposed terms. So the inspect-and-tune loop re-rolls the
     augmentation without ever dropping an operator decision (a demoted SIGNAL→BROAD term comes back BROAD, not
     re-promoted). New ``req.seeds`` are added as fresh SIGNAL. Returns the thesis so the operator can INSPECT the
-    stored SIGNAL/BROAD split. Fail-open: no key / blank narrative + no seeds → an empty set is stored (the draft
-    then 503s "term set is empty" — surfaced, never a silent recall fallback). It sources NO number (#3) — terms
+    stored SIGNAL/BROAD split. Fail-open: when the model drafts nothing (no key, a timeout, an error, a cut-off
+    reply, a blank narrative) the stored ``system_drafted`` terms are KEPT verbatim, never deleted, and the reply's
+    ``term_run`` says so (``redrafted`` false, ``kept``, ``reason``); with nothing to keep and no seeds an empty set
+    is stored (the draft then 503s "term set is empty" — surfaced, never a silent recall fallback). It sources NO number (#3) — terms
     only — and writes ONLY ``term_set`` (the narrow ``set_term_set``). Workspace caps (V2 W7c): when the operator's
     own terms and the seeds alone would raise the card past its term cap, 409 before the model runs; when the
     generated set would, 409 and nothing is stored (the ``term_run`` unit stays spent either way).
@@ -1558,11 +1562,13 @@ def produce_terms(
     # and the allowance's commits, so the rollback loses nothing, and no request sits idle in a transaction across
     # the network (the request connection's idle-in-transaction timeout, db.session.connect_request).
     conn.rollback()
-    entries = produce_term_set(
+    prior_drafted = [e for e in thesis.term_set if e.authored_by is Authorship.SYSTEM_DRAFTED]
+    entries, run = produce_term_set(
         keyword_llm,
         thesis.narrative,
         seeds=seeds,
         operator_terms=operator_terms,
+        prior_drafted=prior_drafted,
     )
     # and after it: the whole generated set is refused (nothing stored) when it would raise the card past its cap
     workspace_caps.check(
@@ -1574,10 +1580,12 @@ def produce_terms(
     )
     thesis_repo.set_term_set(conn, thesis.id, entries)
     conn.commit()
-    return ThesisDetail.from_thesis(
+    detail = ThesisDetail.from_thesis(
         thesis.model_copy(update={"term_set": entries}),
         thesis_catalyst_repo.current(conn, thesis.id),
     )
+    detail.term_run = TermRunOut(redrafted=run.redrafted, kept=run.kept, reason=run.reason)
+    return detail
 
 
 @router.put("/theses/{thesis_id}/terms/edit", response_model=ThesisDetail)
@@ -1740,7 +1748,8 @@ def execute_draft(
     # indistinguishable from "no foreign names exist"). run_research's Callable contract stays str|None (its
     # cache-only-non-None property is load-bearing), so the status travels via a cell the thunk writes; a TTL
     # cache HIT never runs the thunk but IS a prior successful run -> "ran".
-    sweep_status: list[TailSweepStatus] = ["skipped"]
+    # None until the thunk runs: a cache HIT never runs it (and the cache only holds a whole prior sweep)
+    sweep_status: list[TailSweepStatus | None] = [None]
 
     if scope == "seeds_only":
         # the fast lane SKIPS the tail-sweep OUTRIGHT — neither ``run_research`` nor
@@ -1759,12 +1768,18 @@ def execute_draft(
             thesis.narrative,
             ttl_s=get_settings().llm_research_cache_ttl_s,
             run=_sweep,
+            should_cache=lambda: sweep_status[0]
+            == "ran",  # a truncated sweep is used, never cached
         )
-    tail_status: TailSweepStatus = "ran" if sweep is not None else sweep_status[0]
-    context = discovery_context(universe, sweep)
-    segments = proposed_from_decomposition(
-        decompose_narrative(decompose_llm, thesis.narrative, research_context=context)
+    tail_status: TailSweepStatus = (
+        sweep_status[0]
+        if sweep_status[0] is not None
+        else ("ran" if sweep is not None else "skipped")
     )
+    context = discovery_context(universe, sweep)
+    decomposition = decompose_narrative(decompose_llm, thesis.narrative, research_context=context)
+    organize_truncated = bool(decomposition and decomposition.get(DECOMPOSE_TRUNCATED))
+    segments = proposed_from_decomposition(decomposition)
     chain = resolve_discovered_chain(
         conn, segments, universe, tenant_id=DATA_TENANT_ID, identity=identity
     )
@@ -1836,6 +1851,7 @@ def execute_draft(
         narration_needed=len(needs),
         narration_filled=narration_filled,
         scope=scope,
+        organize_truncated=organize_truncated,
     )
     return ChainDraftOut(
         thesis_id=thesis.id, segments=chain.segments, placements=placements, report=report
@@ -1924,7 +1940,14 @@ def start_draft_chain(
         # workbench/draft_run_log.py). The thesis captured here is the SAME object execute_draft read, so
         # the artifact's term set is the thesis's full stored set (scope + tiers make the used subset
         # unambiguous); ``scope`` rides the dials so the run's mode is readable at a glance.
-        write_draft_run_log(thesis, result, job_id=job.job_id, scope=scope)
+        write_draft_run_log(
+            thesis,
+            result,
+            job_id=job.job_id,
+            scope=scope,
+            research_llm=research_llm,
+            decompose_llm=decompose_llm,
+        )
 
     try:
         job_id = start_draft_job(thesis.id, _run, on_success=_record_run)

@@ -18,6 +18,7 @@ from app import allowance, auth
 from app.deps import get_conn
 from app.main import app
 from app.oauth import store as oauth_store
+from app.routers import admin_users
 from domain import market_time
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
@@ -283,8 +284,12 @@ def test_create_shows_the_password_once_and_stores_only_a_hash(world, db):
     assert password not in str(row) and "argon2" not in str(row)
 
 
-def test_create_into_an_existing_workspace_as_a_steward(world, db):
-    before = _counts(db)
+def test_create_never_attaches_to_an_existing_workspace(world, db):
+    """The route has no ``workspace_id``, and the request model refuses unknown keys: one sent anyway is a 422 that
+    creates no user and no workspace, so an old client fails instead of getting an account it did not ask for.
+    Only the CLI attaches an account to an existing workspace."""
+    assert "workspace_id" not in admin_users.AdminUserCreateIn.model_fields
+    before = _dump(db)
     r = world["s"].post(
         "/admin/users",
         json={
@@ -294,12 +299,11 @@ def test_create_into_an_existing_workspace_as_a_steward(world, db):
             "workspace_id": str(world["spaces"]["p"]),
         },
     )
-    assert r.status_code == 201, r.text
-    user = r.json()["user"]
-    assert (user["role"], user["workspace_id"]) == ("super_admin", str(world["spaces"]["p"]))
-    after = _counts(db)
-    assert after["tenant"] == before["tenant"]  # no new workspace
-    assert after["account_audit"] == before["account_audit"] + 1
+    assert r.status_code == 422, r.text
+    assert "password" not in r.text
+    assert _dump(db) == before  # no user, no workspace, no membership, no audit row
+    assert auth.find_user_by_email(db, "cy@users-tab.test") is None
+    db.commit()
 
 
 def test_a_duplicate_email_is_409_and_writes_nothing(world, db):
@@ -308,17 +312,6 @@ def test_a_duplicate_email_is_409_and_writes_nothing(world, db):
     assert r.status_code == 409, r.text
     assert "already exists" in r.json()["detail"]
     assert "password" not in r.json()
-    assert _dump(db) == before
-
-
-def test_a_bad_workspace_is_422_and_writes_nothing(world, db):
-    before = _dump(db)
-    r = world["s"].post(
-        "/admin/users",
-        json={"email": "bo@users-tab.test", "display_name": "Bo", "workspace_id": str(uuid4())},
-    )
-    assert r.status_code == 422, r.text
-    assert "is not a workspace" in r.json()["detail"]
     assert _dump(db) == before
 
 

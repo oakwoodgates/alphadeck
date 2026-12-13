@@ -40,23 +40,24 @@ from typing import Any, Literal
 from domain.settings import get_settings
 from llm.client import LLMUnavailable
 from llm.prompt_loader import load_prompt
+from llm.providers.base import LLMTruncated, ToolSpec, error_summary
 
 # Scoped to the LLM seams; WARNINGs propagate to uvicorn's root handler so a narration failure is VISIBLE in
 # `docker compose logs` (the #9 discipline — fail open, but never silently).
 _log = logging.getLogger("alphadeck.llm")
 
-# The structured-output contract — the model MUST call this tool; we read back its validated input. STRUCTURE
+# The structured-output contract — the model MUST call this tool; we read back its input (asked for this schema; parsed defensively, not validated). STRUCTURE
 # + ASSIGNMENT ONLY: no per-name prose field (the prose reroute — per-name sentences made the organize output
 # scale with the universe and truncate; ``narrate_placements`` authors ALL prose, batched) and no
 # value/score/number field anywhere in the schema (INVARIANT #3).
-DECOMPOSE_TOOL: dict[str, Any] = {
-    "name": "draft_value_chain",
-    "description": (
+DECOMPOSE_TOOL = ToolSpec(
+    name="draft_value_chain",
+    description=(
         "Return a value-chain decomposition of an investment narrative: 2-6 segments (links in the chain) and "
         "the publicly-listed US companies in each. Structure and names ONLY — no per-company sentences (a "
         "separate step authors those), and never a number."
     ),
-    "input_schema": {
+    schema={
         "type": "object",
         "properties": {
             "segments": {
@@ -101,13 +102,18 @@ DECOMPOSE_TOOL: dict[str, Any] = {
         },
         "required": ["segments"],
     },
-}
+)
+
+
+# The key ``decompose_narrative`` adds to a CUT-OFF organize's partial output (never a tool-schema field: the
+# parser reads ``segments`` only). The draft report reads it (``DraftReportOut.organize_truncated``).
+DECOMPOSE_TRUNCATED = "_truncated"
 
 
 def decompose_narrative(
     client: Any, narrative: str, *, research_context: str | None = None
 ) -> dict[str, Any] | None:
-    """Draft a value-chain decomposition from a narrative. Returns the validated tool input
+    """Draft a value-chain decomposition from a narrative. Returns the model's tool input
     (``{"segments": [...]}``) or ``None`` on ANY failure — fail-open: no key / live disabled / timeout / SDK
     error / no tool call / blank narrative → ``None`` (the draft endpoint then returns an empty draft, and
     hand-authoring is untouched).
@@ -138,6 +144,15 @@ def decompose_narrative(
         )
     try:
         out = client.draft_structured(system=system, user=user, tool=DECOMPOSE_TOOL)
+    except LLMTruncated as exc:
+        # KEEP the partial (the reconciler still owns completeness: a name the cut-off layout misses goes to
+        # 'Discovered'), and MARK it so the draft report says the organize was cut off (#9).
+        _log.warning(
+            "decompose was CUT OFF at the token limit — keeping the partial layout; names it misses go to "
+            "'Discovered'. Raise llm_decompose_max_tokens if this recurs."
+        )
+        partial = exc.partial if isinstance(exc.partial, dict) else {}
+        return {**partial, DECOMPOSE_TRUNCATED: True}
     except (
         Exception
     ) as exc:  # noqa: BLE001 — no key / live disabled / timeout / SDK error -> fail-open
@@ -145,10 +160,9 @@ def decompose_narrative(
         # 'Discovered' catch-all with no visible cause (a timeout on a broad organize looked exactly like "the
         # narrative has no chain"). Log it so the operator/dev can see WHY, never a silent all-Discovered.
         _log.warning(
-            "decompose FAILED (%s: %s) — the draft chain will be EMPTY (all discovered names → 'Discovered'); "
+            "decompose FAILED (%s) — the draft chain will be EMPTY (all discovered names → 'Discovered'); "
             "if this is a timeout on a broad thesis, raise llm_decompose_timeout_s / max_tokens.",
-            type(exc).__name__,
-            exc,
+            error_summary(exc),
         )
         return None
     if not isinstance(out, dict):
@@ -176,13 +190,13 @@ _NARRATE_MAX_WORKERS = 6
 
 
 # The narration tool — one reasoning sentence per company, NO number (same #3 bound as the decompose prose).
-NARRATE_TOOL: dict[str, Any] = {
-    "name": "narrate_placements",
-    "description": (
+NARRATE_TOOL = ToolSpec(
+    name="narrate_placements",
+    description=(
         "For each given US-listed company, return one short reasoning sentence (<=25 words, NO numbers) on why "
         "it fits the investment narrative and its value-chain segment. Reasoning only — never a number."
     ),
-    "input_schema": {
+    schema={
         "type": "object",
         "properties": {
             "placements": {
@@ -216,7 +230,7 @@ NARRATE_TOOL: dict[str, Any] = {
         },
         "required": ["placements"],
     },
-}
+)
 
 
 def narrate_placements(
@@ -304,16 +318,24 @@ def _narrate_one_batch(
     )
     try:
         out = client.draft_structured(system=system, user=user, tool=NARRATE_TOOL)
+    except LLMTruncated:
+        # a cut-off batch is a FAILED batch, as before (its names keep empty prose; the M-of-N fill shows it)
+        _log.warning(
+            "narrate: batch %d-%d of %d was CUT OFF at the token limit — those names keep empty prose",
+            start,
+            start + len(batch),
+            total,
+        )
+        return {}
     except (
         Exception
     ) as exc:  # noqa: BLE001 — no key / timeout / SDK error -> fail open, but LOUD (#9)
         _log.warning(
-            "narrate: batch %d-%d of %d FAILED (%s: %s) — those names keep empty prose",
+            "narrate: batch %d-%d of %d FAILED (%s) — those names keep empty prose",
             start,
             start + len(batch),
             total,
-            type(exc).__name__,
-            exc,
+            error_summary(exc),
         )
         return {}
     if not isinstance(out, dict):
@@ -336,19 +358,14 @@ def _narrate_one_batch(
     return res
 
 
-def _web_search_tool() -> dict[str, Any]:
-    """The server-side web_search tool spec for the research pass, built from Settings. The tool VERSION is a
-    CODE-COUPLED capability field (see ``domain/settings.py``) — read here so it is single-source, NOT so it is
-    a free env flip; ``max_uses`` is the per-draft search budget (``llm_research_max_searches``)."""
-    _s = get_settings()
-    return {
-        "type": _s.research_web_search_tool,
-        "name": "web_search",
-        "max_uses": _s.llm_research_max_searches,
-    }
+def _research_max_searches() -> int:
+    """The tail-sweep's web-search budget per draft (``llm_research_max_searches``), passed through as given. The
+    provider builds its own search tool from it (on Anthropic, the server-side web_search tool's ``max_uses``).
+    """
+    return get_settings().llm_research_max_searches
 
 
-TailSweepStatus = Literal["ran", "failed", "skipped"]
+TailSweepStatus = Literal["ran", "truncated", "failed", "busy", "skipped"]
 
 
 @dataclass(frozen=True)
@@ -359,8 +376,12 @@ class TailSweep:
 
     - ``ran`` — the research call completed; ``synthesis`` is its text, or ``None`` when it found nothing (an
       honest empty, not a failure).
+    - ``truncated`` — the reply was CUT OFF at the token limit: ``synthesis`` is the text that arrived (still
+      parsed and used), but names may be missing; rendered loud, and never cached.
     - ``failed`` — a transient fault (timeout / SDK / transport) lost the sweep; still fail-open, but ON THE
       RECORD (the draft report renders it loud).
+    - ``busy`` — another discovery for the same card was sweeping at that moment (``ResearchInFlight``), so this
+      run has no sweep; not the user's configuration, so rendered loud with "run again".
     - ``skipped`` — the operator's own configuration (no key / live disabled / a blank narrative): deliberate,
       shown quietly, never alarmed.
     """
@@ -379,7 +400,7 @@ def research_tail_sweep(client: Any, narrative: str, found_names: list[str]) -> 
 
     Framed as a directed sweep, NOT a bare "ignore these" (a bare exclusion makes the model re-list the core and
     stop early). The found list is threaded into the user message. ``client`` only needs a
-    ``research(system, user, tool)`` method. It sources NO number (#3); discovery only PROPOSES (#11 — the
+    ``research(system, user, max_searches)`` method. It sources NO number (#3); discovery only PROPOSES (#11 — the
     resolver + the secondary name/ticker bridges decide membership, never auto-place).
     """
     if not narrative or not narrative.strip():
@@ -391,9 +412,19 @@ def research_tail_sweep(client: Any, narrative: str, found_names: list[str]) -> 
         f"Already-found names (do NOT re-list these — find what's MISSING):\n{found}"
     )
     try:
-        return TailSweep(client.research(system=system, user=user, tool=_web_search_tool()), "ran")
+        return TailSweep(
+            client.research(system=system, user=user, max_searches=_research_max_searches()), "ran"
+        )
     except LLMUnavailable:  # no key / live disabled — the deliberate off switch, not a fault
         return TailSweep(None, "skipped")
+    except (
+        LLMTruncated
+    ) as exc:  # cut off: keep what arrived (the parser reads it), but on the record (#9)
+        _log.warning(
+            "tail-sweep was CUT OFF at the token limit (keeping the partial text; names may be missing)"
+        )
+        text = exc.partial if isinstance(exc.partial, str) and exc.partial.strip() else None
+        return TailSweep(text, "truncated")
     except Exception:  # noqa: BLE001 — timeout / SDK / transport -> fail-open, but ON THE RECORD
         _log.warning("tail-sweep failed (fail-open; the draft proceeds on EDGAR context alone)")
         return TailSweep(None, "failed")

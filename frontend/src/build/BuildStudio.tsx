@@ -133,6 +133,10 @@ export function BuildStudio({
   const [tier1bOpen, setTier1bOpen] = useState(true);
   const [tier2aOpen, setTier2aOpen] = useState(true);
   const [tier2aUngroundedOpen, setTier2aUngroundedOpen] = useState(false);
+  // 1A/1B's "Not LLM-screened" sub-drawers start OPEN: these are strong-evidence names, so splitting them out of
+  // the bulk actions must not also tuck them away (WB#2); only 2A's overflow drawer starts collapsed.
+  const [tier1aUngroundedOpen, setTier1aUngroundedOpen] = useState(true);
+  const [tier1bUngroundedOpen, setTier1bUngroundedOpen] = useState(true);
   const [tier2bOpen, setTier2bOpen] = useState(false);
   const [tier3aOpen, setTier3aOpen] = useState(false);
   const [tier3bOpen, setTier3bOpen] = useState(false);
@@ -268,6 +272,14 @@ export function BuildStudio({
     () => inboxCandidates.filter((c) => resolveSubTier(c) === "1b"),
     [inboxCandidates, resolveSubTier],
   );
+  // Operator ruling (#9): a name no model screened (a failed grounding batch, past the grounding cap, or an older
+  // row with no screen) is never taken by a bulk action. 1A and 1B split exactly as 2A does: grounded rows carry
+  // the bulk actions; unscreened rows sit in a "Not LLM-screened" sub-drawer, each still actionable on its own.
+  // No tier, sub-tier or count changes: the header counts every row.
+  const tier1aGrounded = useMemo(() => inbox1a.filter((c) => c.grounded !== false), [inbox1a]);
+  const tier1aUngrounded = useMemo(() => inbox1a.filter((c) => c.grounded === false), [inbox1a]);
+  const tier1bGrounded = useMemo(() => inbox1b.filter((c) => c.grounded !== false), [inbox1b]);
+  const tier1bUngrounded = useMemo(() => inbox1b.filter((c) => c.grounded === false), [inbox1b]);
   const inbox2a = useMemo(
     () => inboxCandidates.filter((c) => resolveSubTier(c) === "2a"),
     [inboxCandidates, resolveSubTier],
@@ -358,8 +370,10 @@ export function BuildStudio({
     if (tab === "inbox") {
       return [
         ...(alertsOpen ? activeAlertsList : []),
-        ...(tier1aOpen ? inbox1a : []),
-        ...(tier1bOpen ? inbox1b : []),
+        ...(tier1aOpen ? tier1aGrounded : []),
+        ...(tier1aOpen && tier1aUngroundedOpen ? tier1aUngrounded : []),
+        ...(tier1bOpen ? tier1bGrounded : []),
+        ...(tier1bOpen && tier1bUngroundedOpen ? tier1bUngrounded : []),
         ...(tier2aOpen ? tier2aGrounded : []),
         ...(tier2aOpen && tier2aUngroundedOpen ? tier2aUngrounded : []),
         ...(tier2bOpen ? inbox2b : []),
@@ -378,7 +392,9 @@ export function BuildStudio({
     alertsOpen,
     activeAlertsList,
     tier1aOpen,
+    tier1aUngroundedOpen,
     tier1bOpen,
+    tier1bUngroundedOpen,
     tier2aOpen,
     tier2aUngroundedOpen,
     tier2bOpen,
@@ -387,8 +403,10 @@ export function BuildStudio({
     tier3cOpen,
     excludedOpen,
     retiredOpen,
-    inbox1a,
-    inbox1b,
+    tier1aGrounded,
+    tier1aUngrounded,
+    tier1bGrounded,
+    tier1bUngrounded,
     tier2aGrounded,
     tier2aUngrounded,
     inbox2b,
@@ -790,6 +808,29 @@ export function BuildStudio({
     );
   };
 
+  // The "Not LLM-screened" sub-drawer of tier 1A or 1B: the rows no model screened, kept visible and actionable
+  // one by one, outside every bulk action of the tier (#9, WB#2). No bulk action of its own.
+  const renderUnscreened = (
+    rows: CandidateOut[],
+    open: boolean,
+    setOpen: (fn: (v: boolean) => boolean) => void,
+    testId: string,
+  ) =>
+    rows.length === 0 ? null : (
+      <div className="bs-subdrawer" data-testid={testId}>
+        <div className="bs-subdrawer-head">
+          <button type="button" className="bs-tier-toggle" onClick={() => setOpen((v) => !v)}>
+            {open ? "▾" : "▸"} Not LLM-screened ({rows.length})
+          </button>
+          <span className="bs-tier-sub">
+            No model screened these (a failed batch, past the grounding cap, or an older run) — review
+            each; Accept all skips them
+          </span>
+        </div>
+        {open && <div className="bs-cand-list">{rows.map((c) => renderInboxRow(c))}</div>}
+      </div>
+    );
+
   if (
     !studio &&
     !studioQ.isError &&
@@ -1055,22 +1096,40 @@ export function BuildStudio({
         const pagesOk = typeof r.efts_pages_ok === "number" ? r.efts_pages_ok : null;
         const pagesAttempted = typeof r.efts_pages_attempted === "number" ? r.efts_pages_attempted : null;
         const groundedCount = typeof r.grounded_count === "number" ? r.grounded_count : null;
+        // how many the run sent to the model: fewer screened than sent means a batch failed (#9)
+        const groundingAttempted =
+          typeof r.grounding_attempted === "number" ? r.grounding_attempted : null;
+        const groundingShort =
+          groundedCount !== null && groundingAttempted !== null && groundedCount < groundingAttempted;
         const tailStatus = typeof r.tail_sweep_status === "string" ? r.tail_sweep_status : null;
         const cappedTerms = Array.isArray(r.capped_terms) ? (r.capped_terms as string[]) : [];
         const emptyTerms = Array.isArray(r.empty_terms) ? (r.empty_terms as string[]) : [];
         const failedTerms = Array.isArray(r.efts_failed_terms) ? (r.efts_failed_terms as string[]) : [];
+        // tail-sweep bullet lines the parser could not read: each is still an Unresolved name (#9)
+        const tailUnparsed = typeof r.tail_unparsed_count === "number" ? r.tail_unparsed_count : 0;
+        const tailUnparsedLines = Array.isArray(r.tail_unparsed_lines)
+          ? (r.tail_unparsed_lines as string[])
+          : [];
         const hasGap =
           cappedTerms.length > 0 ||
           emptyTerms.length > 0 ||
           failedTerms.length > 0 ||
           tailStatus === "failed" ||
+          tailStatus === "truncated" ||
+          tailStatus === "busy" ||
+          tailUnparsed > 0 ||
+          groundingShort ||
           (pagesOk !== null && pagesAttempted !== null && pagesOk < pagesAttempted);
         const summaryParts: string[] = [];
         if (pagesOk !== null && pagesAttempted !== null) {
           summaryParts.push(`${pagesOk}/${pagesAttempted} EFTS pages`);
         }
         if (groundedCount !== null) {
-          summaryParts.push(`${groundedCount} LLM-screened`);
+          summaryParts.push(
+            groundingAttempted !== null
+              ? `${groundedCount} of ${groundingAttempted} LLM-screened`
+              : `${groundedCount} LLM-screened`,
+          );
         }
         if (tailStatus) {
           summaryParts.push(`tail-sweep ${tailStatus}`);
@@ -1097,6 +1156,36 @@ export function BuildStudio({
               )}
               {tailStatus === "failed" && (
                 <> · <strong>Tail-sweep failed</strong></>
+              )}
+              {tailStatus === "truncated" && (
+                <>
+                  {" · "}
+                  <strong>Tail-sweep cut off at the token limit; some names may be missing</strong>
+                </>
+              )}
+              {tailStatus === "busy" && (
+                <>
+                  {" · "}
+                  <strong>Tail-sweep not run: another discovery for this card was sweeping; run again</strong>
+                </>
+              )}
+              {groundingShort && (
+                <>
+                  {" · "}
+                  <strong>
+                    {(groundingAttempted ?? 0) - (groundedCount ?? 0)} names not screened (a model batch
+                    failed; they sit under Not LLM-screened)
+                  </strong>
+                </>
+              )}
+              {tailUnparsed > 0 && (
+                <>
+                  {" · "}
+                  <strong title={tailUnparsedLines.join("\n")}>
+                    {tailUnparsed} tail-sweep line{tailUnparsed === 1 ? "" : "s"} not read
+                  </strong>{" "}
+                  (kept under Unresolved)
+                </>
               )}
             </span>
           </div>
@@ -1366,32 +1455,44 @@ export function BuildStudio({
                     Item 1 / Segment, ≥2 SIGNAL op hits, or 2+ nets · LLM agrees · &lt;$25B
                   </span>
                   <div className="bs-tier-actions">
-                    {inbox1a.length > 0 && (
+                    {tier1aGrounded.length > 0 && (
                       <button
                         type="button"
                         className="bs-btn pos sm"
                         disabled={bulkTransition.isPending}
                         onClick={() =>
                           bulkTransition.mutate({
-                            candidate_ids: inbox1a.map((c) => c.id),
+                            candidate_ids: tier1aGrounded.map((c) => c.id),
                             target_state: "voting",
                             route_etfs_to_etfs_rail: true,
                           })
                         }
                       >
-                        ✓ Accept all Tier 1A ({inbox1a.length})
+                        ✓ Accept all Tier 1A ({tier1aGrounded.length})
                       </button>
                     )}
                   </div>
                 </div>
                 {tier1aOpen && (
-                  <div className="bs-cand-list">
-                    {inbox1a.length === 0 ? (
-                      <div className="bs-rail-empty">No Tier 1A pure-play candidates in Inbox.</div>
-                    ) : (
-                      inbox1a.map((c) => renderInboxRow(c))
+                  <>
+                    <div className="bs-cand-list">
+                      {inbox1a.length === 0 ? (
+                        <div className="bs-rail-empty">No Tier 1A pure-play candidates in Inbox.</div>
+                      ) : tier1aGrounded.length === 0 ? (
+                        <div className="bs-rail-empty">
+                          No LLM-screened Tier 1A candidates — see Not LLM-screened below.
+                        </div>
+                      ) : (
+                        tier1aGrounded.map((c) => renderInboxRow(c))
+                      )}
+                    </div>
+                    {renderUnscreened(
+                      tier1aUngrounded,
+                      tier1aUngroundedOpen,
+                      setTier1aUngroundedOpen,
+                      "inbox-tier-1a-ungrounded",
                     )}
-                  </div>
+                  </>
                 )}
               </section>
 
@@ -1410,41 +1511,59 @@ export function BuildStudio({
                       Strong filing/ETF match · LLM agrees · ≥$25B market cap
                     </span>
                     <div className="bs-tier-actions">
-                      <button
-                        type="button"
-                        className="bs-btn pos sm"
-                        disabled={bulkTransition.isPending}
-                        onClick={() =>
-                          bulkTransition.mutate({
-                            candidate_ids: inbox1b.map((c) => c.id),
-                            target_state: "voting",
-                            route_etfs_to_etfs_rail: true,
-                          })
-                        }
-                      >
-                        ✓ Accept all ({inbox1b.length})
-                      </button>
-                      <button
-                        type="button"
-                        className="bs-btn sm"
-                        disabled={bulkTransition.isPending}
-                        onClick={() =>
-                          bulkTransition.mutate({
-                            candidate_ids: inbox1b.map((c) => c.id),
-                            target_state: "silent",
-                            segments: [CONTEXT],
-                            route_etfs_to_etfs_rail: true,
-                          })
-                        }
-                      >
-                        → Context all ({inbox1b.length})
-                      </button>
+                      {tier1bGrounded.length > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            className="bs-btn pos sm"
+                            disabled={bulkTransition.isPending}
+                            onClick={() =>
+                              bulkTransition.mutate({
+                                candidate_ids: tier1bGrounded.map((c) => c.id),
+                                target_state: "voting",
+                                route_etfs_to_etfs_rail: true,
+                              })
+                            }
+                          >
+                            ✓ Accept all ({tier1bGrounded.length})
+                          </button>
+                          <button
+                            type="button"
+                            className="bs-btn sm"
+                            disabled={bulkTransition.isPending}
+                            onClick={() =>
+                              bulkTransition.mutate({
+                                candidate_ids: tier1bGrounded.map((c) => c.id),
+                                target_state: "silent",
+                                segments: [CONTEXT],
+                                route_etfs_to_etfs_rail: true,
+                              })
+                            }
+                          >
+                            → Context all ({tier1bGrounded.length})
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                   {tier1bOpen && (
-                    <div className="bs-cand-list">
-                      {inbox1b.map((c) => renderInboxRow(c))}
-                    </div>
+                    <>
+                      <div className="bs-cand-list">
+                        {tier1bGrounded.length === 0 ? (
+                          <div className="bs-rail-empty">
+                            No LLM-screened Tier 1B candidates — see Not LLM-screened below.
+                          </div>
+                        ) : (
+                          tier1bGrounded.map((c) => renderInboxRow(c))
+                        )}
+                      </div>
+                      {renderUnscreened(
+                        tier1bUngrounded,
+                        tier1bUngroundedOpen,
+                        setTier1bUngroundedOpen,
+                        "inbox-tier-1b-ungrounded",
+                      )}
+                    </>
                   )}
                 </section>
               )}

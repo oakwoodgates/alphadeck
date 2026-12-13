@@ -75,8 +75,15 @@ fork and sig scripts also copy prod's cache volume, mounted read-only, unless `-
 `--with-cache`.
 
 A restored database is all of prod's, including every user's Slack webhook (`user_meta.slack_webhook_url`). A hand
-`pipeline.daily`, Run daily now or the editions job on that stack pushes to those webhooks ([FEED_LOOP](FEED_LOOP.md),
-"Notifications"). Clear them before anything there can notify; the `fork` skill has the statement.
+`pipeline.daily`, Run daily now or the editions job on that stack would push to those webhooks
+([FEED_LOOP](FEED_LOOP.md), "Notifications"), so each script sets every one to NULL right after `db.migrate` and
+prints `cleared N restored Slack webhook(s)`. There is no opt-out. The statement lives once, in
+`scripts/clear-webhooks.sh`, which refuses unless the database and project are `alphadeck_<name>` and the
+Postgres container's Compose project label is the target's, so it cannot run in prod's container. A dump restored by
+hand outside these scripts runs the statement written out in the `dev-stack` skill's step 3, against that stack's
+database. The env webhooks (`SLACK_WEBHOOK_URL`, `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL`) reach a stack's containers
+through Compose interpolation, which takes a variable from the shell environment ahead of the `--env-file`
+(`.env.dev`, `.env.fork`, `.env.sig`): keep them out of those files and unset in the shell that runs the stack.
 
 ### Forks
 
@@ -122,7 +129,7 @@ its backend container (`python -m replay.run`, [REPLAY](REPLAY.md); `python -m b
 - **The frontend restart.** A recreated backend gets a new network address and nginx keeps the one it resolved at
   start, so `/api` answers 502 until the frontend restarts. `deploy.sh` restarts it after a backend rebuild without
   the frontend.
-- **Env changes need a recreate** (`up -d --no-deps --no-build <service>`, which `deploy.sh --env-only cron` runs),
+- **Env changes need a recreate** (`up -d --no-deps --no-build <service>`, which `deploy.sh --env-only` runs),
   never `docker restart`. `PYTHONUNBUFFERED` is set in the image, so it needs a rebuild.
 
 ### The deploy script
@@ -134,7 +141,7 @@ is WSL.
 - **It refuses, changing nothing,** on a linked worktree, no `.env`, a dirty tree, a branch other than `main`, `HEAD`
   not equal to `origin/main`, a New York clock inside 22:20 to 22:50 (it falls back to the `EST5EDT` rule when Git
   for Windows has no zoneinfo), a pass running (`cron.status` running, or an unfinished run inside its timeout) or
-  the call-of-record lock held. When it will recreate the cron (`cron` or `backend` named, or `--env-only`; not
+  the call-of-record lock held. When it will recreate the cron (`cron` or `backend` named, or `--env-only cron`; not
   `--backend-only` or `--hold-cron`) it also refuses while the editions lock is held: a recreate kills a running
   editions job ([EDITIONS](EDITIONS.md), "Cutting by hand"). It reads each lock from `pg_locks` and never takes it.
 - **It does not refuse on** the per-company write lock (an interrupted ingest leg rolls back and the next run
@@ -149,14 +156,16 @@ is WSL.
   any nightly work runs on the new code. It refuses unless the cron is already stopped, and verification expects it
   still stopped. Before holding it, the old code must have recorded the last expected night; otherwise the next
   cron boot's catch-up records that night with the new code.
-- **`--env-only cron`** recreates the cron without a build and backs up only with `--label`; **`--dry-run`** runs
-  the local checks for real and touches no Docker and no endpoint.
+- **`--env-only cron`** or **`--env-only backend`** recreates that one service without a build, backs up only
+  with `--label`, and verifies its `ALPHADECK_IMAGE_SHA` is unchanged. `backend` leaves the cron alone and restarts
+  the frontend; it is how an LLM seam switches provider or model ([DATA_FLOW](DATA_FLOW.md), "Switching a seam's
+  provider or model"). **`--dry-run`** runs the local checks for real and touches no Docker and no endpoint.
 
 ### Migrations and restore
 
 - `db/migrate.py` applies the files in `backend/db/migrations/` in name order and records each applied file name in
   `schema_migrations`. Never renumber or rename a migration (it would run again) and never edit an applied one. A new
-  migration is numbered after the highest file (0213, so 0214 next); 0085 to 0199 are unused, and a file there
+  migration is numbered after the highest file there (list the folder; no number is written here); 0085 to 0199 are unused, and a file there
   would sort before the 02xx migrations on a fresh database. The table-side rule is
   [TENANT_SCOPES](TENANT_SCOPES.md), "Adding a table".
 - **Restore older images before a pre-migration dump.** A dump taken before the running images' newest migrations
@@ -291,9 +300,9 @@ Not passed by compose, so the code default holds on every Docker stack: `ALPHADE
 `ALPHADECK_FUND_SHARES_STALE_DAYS`, `ALPHADECK_TAPE_CLOSED_BEFORE_DAYS`, `ALPHADECK_TAPE_CLOSED_AFTER_DAYS`,
 `ALPHADECK_FREEZE_COMPLETED_FLOOR`, `ALPHADECK_INSIDER_AMENDMENT_REVIEW_HORIZON_DAYS`; the onboarding job's
 `ALPHADECK_ONBOARD_*` dials (only `ALPHADECK_ONBOARD_EVERY_S` and `_TIMEOUT_S` reach the cron);
-`ALPHADECK_CRON_STATEMENT_TIMEOUT_S`; `ALPHADECK_SCOREBOARD_DEFAULT_EDITION`; and from `.env.example` the
-`ALPHADECK_LLM_*` model dials, the source base URLs, `ALPHADECK_EDGAR_RATE_PER_SEC`, the USASpending rate and the
-HTTP timeouts, and `OPENFIGI_API_KEY`.
+`ALPHADECK_CRON_STATEMENT_TIMEOUT_S`; `ALPHADECK_SCOREBOARD_DEFAULT_EDITION`; `ALPHADECK_SESSION_IDLE_DAYS`; and from `.env.example` the
+source base URLs (the Anthropic and OpenAI ones are passed, and so are the `ALPHADECK_LLM_*` model dials),
+`ALPHADECK_EDGAR_RATE_PER_SEC`, the USASpending rate and the HTTP timeouts, and `OPENFIGI_API_KEY`.
 
 | Knob | Owner | Passed by compose? |
 |---|---|---|

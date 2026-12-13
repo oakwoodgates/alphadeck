@@ -22,7 +22,8 @@ it — the guard sets the DEFAULT, the operator overrides (``authored_by`` carri
 from __future__ import annotations
 
 import re
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from domain.enums import Authorship, TermTier
 from domain.thesis import TermSetEntry
@@ -190,13 +191,31 @@ def assign_tier(term: str) -> TermTier | None:
     return TermTier.BROAD  # every surviving LLM proposal is breadth, never SIGNAL
 
 
+TermRunReason = Literal["model_unavailable", "blank_narrative"]
+
+
+@dataclass(frozen=True)
+class TermRun:
+    """What one term run did with the model-drafted tier, beside the entries (#9: a failed re-roll is loud).
+
+    ``redrafted`` is True when keyword generation answered and the ``system_drafted`` tier was re-rolled. When
+    it did not, ``kept`` counts the prior drafted entries carried over VERBATIM and ``reason`` says why the
+    model produced nothing (``model_unavailable``: no key, timeout, error, a cut-off or empty reply;
+    ``blank_narrative``: there was nothing to draft from)."""
+
+    redrafted: bool
+    kept: int = 0
+    reason: TermRunReason | None = None
+
+
 def produce_term_set(
     keyword_llm: Any,
     narrative: str,
     *,
     seeds: list[str] | None = None,
     operator_terms: list[TermSetEntry] | None = None,
-) -> list[TermSetEntry]:
+    prior_drafted: list[TermSetEntry] | None = None,
+) -> tuple[list[TermSetEntry], TermRun]:
     """Produce the thesis's tiered term set: keyword-gen PROPOSES candidates (the LLM brainstorm — its OWN
     signal/broad split is discarded), the deterministic ``assign_tier`` guard sets each DEFAULT tier, dropped
     terms are removed, and the survivors become ``system_drafted`` ``TermSetEntry``s. PURE (the LLM via the
@@ -212,7 +231,13 @@ def produce_term_set(
     2. ``seeds`` — the OPERATOR-anchored canonical compounds NEW this call (the recall guarantor — keyword-gen is
        non-deterministic, so a compound it fails to propose is simply never discovered; seeds make the SIGNAL set
        COMPLETE + deterministic). Each becomes SIGNAL / ``OPERATOR_SET``.
-    3. keyword-gen proposals — guard-tiered (BROAD or DROP), ``system_drafted`` (re-rollable).
+    3. keyword-gen proposals — guard-tiered (BROAD or DROP), ``system_drafted`` (re-rollable). When keyword
+       generation FAILS (``None``: no key, timeout, any error, a cut-off reply), the ``prior_drafted`` entries
+       (the stored ``system_drafted`` terms) are carried over VERBATIM instead (same tier and authorship, no
+       re-run of ``assign_tier``), through the same dedup, so a failed re-roll never deletes a drafted term
+       (#9). One that now collides with an operator term or a new seed is skipped, as on any run.
+
+    Returns the entries and a ``TermRun`` saying whether the drafted tier was re-rolled or kept, and why.
     """
     out: list[TermSetEntry] = []
     seen: set[str] = set()
@@ -243,25 +268,38 @@ def produce_term_set(
 
     # 3. keyword-gen proposals -> guard-tiered, system_drafted (the only re-rollable tier)
     kws = generate_keywords(keyword_llm, narrative)
-    if kws is not None:
-        signal, broad = kws
-        for term in (*signal, *broad):
-            norm = term.strip().lower()
+    if kws is None:
+        kept = 0
+        for e in prior_drafted or []:
+            norm = e.term.strip().lower()
             if not norm or norm in seen:
                 continue
             seen.add(norm)
-            tier = assign_tier(term)
-            if tier is None:
-                continue  # dropped by the guard
-            out.append(
-                TermSetEntry(
-                    term=term.strip(),
-                    tier=tier,
-                    authored_by=Authorship.SYSTEM_DRAFTED,
-                    source="keyword_gen",
-                )
+            out.append(e)
+            kept += 1
+        reason: TermRunReason = (
+            "blank_narrative" if not (narrative or "").strip() else "model_unavailable"
+        )
+        return out, TermRun(redrafted=False, kept=kept, reason=reason)
+    # the model answered: the drafted tier is RE-ROLLED (the prior drafted entries are replaced)
+    signal, broad = kws
+    for term in (*signal, *broad):
+        norm = term.strip().lower()
+        if not norm or norm in seen:
+            continue
+        seen.add(norm)
+        tier = assign_tier(term)
+        if tier is None:
+            continue  # dropped by the guard
+        out.append(
+            TermSetEntry(
+                term=term.strip(),
+                tier=tier,
+                authored_by=Authorship.SYSTEM_DRAFTED,
+                source="keyword_gen",
             )
-    return out
+        )
+    return out, TermRun(redrafted=True)
 
 
 def stamp_edited_term_set(

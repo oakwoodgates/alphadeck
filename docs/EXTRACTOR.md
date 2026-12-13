@@ -243,8 +243,8 @@ allows components and direction, never the adjusted value. Fail-open: no key, a 
 | Knob | Owner | Passed by compose? |
 |---|---|---|
 | Extractor dials (spans, one-time fraction, reconcile tolerance, pace, annual ages and floors, `exhibit_scan_max`, the AUTO cases) | `ExtractorConfig` in `domain/config.py` | no |
-| `ALPHADECK_LLM_MODEL`, `_MAX_TOKENS`, `_TIMEOUT_S` (explain); `ALPHADECK_LLM_PURITY_*` (purity estimate) | `domain/settings.py` | no |
-| `ANTHROPIC_API_KEY` (absent: both seams return nothing) | `domain/settings.py` | yes |
+| `ALPHADECK_LLM_MODEL`, `_MAX_TOKENS`, `_TIMEOUT_S` (explain); `ALPHADECK_LLM_PURITY_*` (purity estimate) | `domain/settings.py` | yes |
+| `ANTHROPIC_API_KEY` (absent: every seam on the Anthropic provider returns nothing; six seams in `backend/llm/seams.py`) | `domain/settings.py` | yes |
 | `ALPHADECK_USER_AGENT` (SEC requires it) | `domain/settings.py` | yes |
 
 ## Known limits

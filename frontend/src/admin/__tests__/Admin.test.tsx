@@ -417,6 +417,14 @@ vi.mock("../../api/hooks", () => ({
   useSetAdminUserRole: () => h.repair,
   useSetWorkspaceCaps: () => h.repair,
   useCreateAdminUser: () => h.repair,
+  // the Model routing tab (its own behavior is in ModelRouting.test.tsx): its read and its two writes
+  useLlmRoutes: () => ({
+    data: { seams: [], providers: [], history: [], max_tokens_min: 1, max_tokens_max: 64000 },
+    isError: false,
+    error: null,
+  }),
+  useSetLlmRoute: () => h.repair,
+  useClearLlmRoute: () => h.repair,
 }));
 
 beforeEach(() => {
@@ -563,6 +571,14 @@ describe("Admin — loading + guards", () => {
     renderAdmin("users");
     expect(screen.queryByText(/Admin status unavailable/)).toBeNull();
     expect(screen.getByTestId("adm-users")).toHaveTextContent("steward only");
+  });
+
+  it("the Model routing tab is its own read: a status error neither marks nor blanks it", () => {
+    h.status = { data: undefined, isLoading: false, error: new Error("boom"), refetch: vi.fn() };
+    renderAdmin("model-routing");
+    expect(screen.queryByText(/Admin status unavailable/)).toBeNull();
+    expect(screen.getByTestId("adm-llm-routing")).toBeInTheDocument();
+    expect(screen.queryByTestId("adm-users")).toBeNull();
   });
 
   it("the Users body is mounted only on its tab, and once there with the status loaded", () => {
@@ -1762,6 +1778,7 @@ describe("Admin — tabs (/admin/:tab, docs/ADMIN.md Layout)", () => {
       "Stale companies",
       "Onboarding",
       "Runs & backups",
+      "Model routing",
       "Users",
     ]);
     expect(tab("insiders")).toHaveAttribute("aria-selected", "true");

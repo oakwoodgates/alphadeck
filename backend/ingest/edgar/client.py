@@ -301,6 +301,25 @@ class EdgarClient:
             return self._gate_due(path.stat().st_mtime, cache_key)
         return (_now() - path.stat().st_mtime) > self.cache_ttl_s
 
+    def would_fetch(self, cache_key: str) -> bool:
+        """Would a ``get_text`` of ``cache_key`` go to the network NOW? Answered with NO request and no count,
+        by the same rules ``get_text`` applies: never on a cache-only client; a cached key when it is stale
+        (``_is_stale``: the key class, the Q17 gate on a recurring client); an uncached key unless a recurring
+        client's negative-cache marker (X8) is not due (``_gate_due``), which ``get_text`` answers with
+        ``CachedNotFound``. One case answers False although ``get_text`` would fetch: a fresh cached copy that
+        fails the body check (an error reply cached before that check existed) — finding out means reading the
+        whole document, and a caller that skips the key leaves it to its own ``get_text``, which still refetches
+        it. Used by the nightly's fundamentals prefetch (``pipeline/ingest_fundamentals.py``)."""
+        if not self.allow_live:
+            return False
+        path = self.cache_dir / cache_key
+        if path.exists():
+            return self._is_stale(path, cache_key)
+        marker = path.with_name(path.name + _NOT_FOUND_SUFFIX)
+        if self._gated(cache_key) and marker.exists():
+            return self._gate_due(marker.stat().st_mtime, cache_key)
+        return True
+
     def get_text(
         self,
         url: str,

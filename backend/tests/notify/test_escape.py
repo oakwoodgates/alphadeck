@@ -4,10 +4,17 @@ text; a newline or other control character in a value collapses to a space; a va
 
 from __future__ import annotations
 
+import re
+
+import pytest
+
 from notify.escape import (
     MAX_MESSAGE_LENGTH,
     MAX_VALUE_LENGTH,
+    SHORTENED,
+    listed,
     one_line,
+    sent_length,
     slack_escape,
     slack_message,
 )
@@ -66,4 +73,58 @@ def test_slack_message_keeps_the_template_line_breaks_and_escapes_every_line() -
 def test_slack_message_caps_the_whole_message() -> None:
     out = slack_message("z" * (MAX_MESSAGE_LENGTH * 2))
     assert len(out) == MAX_MESSAGE_LENGTH
-    assert out.endswith("…")
+    assert out.endswith(SHORTENED)
+
+
+def test_a_message_within_the_cap_is_not_touched() -> None:
+    text = "a" * MAX_MESSAGE_LENGTH
+    assert slack_message(text) == text
+
+
+def _entities_whole(out: str) -> bool:
+    """No raw ``<`` or ``>`` is left, and every ``&`` starts a whole entity."""
+    return "<" not in out and ">" not in out and not re.search(r"&(?!amp;|lt;|gt;)", out)
+
+
+@pytest.mark.parametrize("char", ["&", "<", ">"])
+def test_the_cap_measures_the_text_as_sent_and_never_cuts_an_entity(char) -> None:
+    """Escaping grows ``&`` five times and ``<`` / ``>`` four: the cap applies to what is SENT, so a message of
+    markup characters under the cap before escaping is still cut to it after, and the cut never splits an entity.
+    """
+    for pad in range(5):  # every alignment of the cut against the entity
+        out = slack_message("x" * pad + char * (MAX_MESSAGE_LENGTH // 2))
+        assert len(out) <= MAX_MESSAGE_LENGTH
+        assert out.endswith(SHORTENED)
+        assert _entities_whole(out[: -len(SHORTENED)])
+
+
+def test_the_old_shape_is_gone_the_cap_held_before_escaping() -> None:
+    """Regression: 11,999 ampersands once passed the cap untouched and were sent as 59,995 characters."""
+    out = slack_message("&" * (MAX_MESSAGE_LENGTH - 1))
+    assert len(out) <= MAX_MESSAGE_LENGTH
+
+
+def test_listed_keeps_whole_items_and_counts_the_rest() -> None:
+    items = ["AAA", "BBB", "CCC", "DDD"]
+    assert listed(items) == "AAA, BBB, CCC, DDD"
+    assert listed(items, 100) == "AAA, BBB, CCC, DDD"
+    assert listed(items, 12) == "AAA +3 more"
+    assert listed(items, 2) == "+4 more"
+    assert listed(items, 12, sep=" · ") == "AAA +3 more"
+
+
+def test_listed_measures_each_item_as_sent() -> None:
+    """``A&B`` is 7 characters once sent: a budget that fits it raw but not escaped leaves it out, counted."""
+    assert sent_length("A&B") == 7
+    assert listed(["A&B", "C"], 6) == "+2 more"
+    assert listed(["A&B", "C"], 7 + 2 + 1) == "A&B, C"
+
+
+def test_listed_output_fits_its_budget() -> None:
+    names = [f"NAME{i:03d} (prices)" for i in range(400)]
+    for budget in (50, 500, 1500):
+        out = listed(names, budget)
+        assert sent_length(out) <= budget
+        kept = out.split(" +")[0].split(", ")
+        dropped = int(out.rsplit("+", 1)[1].split()[0])
+        assert len(kept) + dropped == len(names)  # every name is either listed or counted

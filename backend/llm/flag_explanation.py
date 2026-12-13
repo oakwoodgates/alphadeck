@@ -1,4 +1,4 @@
-"""The FLAG-explanation drafter — the first (and only, this slice) LLM seam.
+"""The FLAG-explanation drafter — one of the six LLM seams (`llm/seams.py`).
 
 For an extracted **FLAG** candidate, draft a ≤2-sentence plain-English explanation of what the flagged figure
 is composed of, **grounded only in the located passage** the operator can see. It is a reading aid that sits
@@ -22,15 +22,16 @@ from typing import Any
 
 from domain.extraction import ExtractedFact, Tier
 from llm.prompt_loader import load_prompt
+from llm.providers.base import ToolSpec
 
 # The structured-output contract — the model MUST call this tool; we read back its validated input.
-EXPLAIN_TOOL: dict[str, Any] = {
-    "name": "flag_explanation",
-    "description": (
+EXPLAIN_TOOL = ToolSpec(
+    name="flag_explanation",
+    description=(
         "Return a short plain-English explanation of the flagged figure, grounded ONLY in the provided "
         "filing passage. Decline (grounded=false) if the passage doesn't support one."
     ),
-    "input_schema": {
+    schema={
         "type": "object",
         "properties": {
             "explanation": {
@@ -48,7 +49,7 @@ EXPLAIN_TOOL: dict[str, Any] = {
         },
         "required": ["explanation", "grounded"],
     },
-}
+)
 
 
 def _flagged_figure(c: ExtractedFact) -> str:

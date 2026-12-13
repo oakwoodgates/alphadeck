@@ -1,10 +1,11 @@
 """The login door (auth PR 1b, docs/AUTH.md): users, server-side sessions, API tokens, and the two gate dependencies.
 
-Three principals reach the API:
+Four principals reach the API:
 
 * **session** — a browser sign-in. ``POST /auth/login`` mints a random token, stores only its sha256 in
   ``user_session`` and hands the token to the browser in the ``alphadeck_session`` cookie (HttpOnly, SameSite=Lax).
-  Idle expiry ``session_idle_days`` (slid forward on use, at most once per ``_TOUCH_EVERY``).
+  Idle expiry ``session_idle_days`` slides forward on use (at most once per ``_TOUCH_EVERY``), for the server-side
+  row and the browser's cookie alike: the response that slid the row re-issues the cookie (``app.session_cookie``).
 * **token** — ``Authorization: Bearer <token>`` against ``api_token`` (sha256 only), minted on the Settings page or
   by ``python -m pipeline.users token create``: the MCP agent tools, the deploy script's probes, curl. A token with
   stored ``scopes`` (every Settings token, the CLI's default, every token older than migration 0214) is READ-ONLY:
@@ -34,7 +35,6 @@ import hashlib
 import hmac
 import secrets
 import threading
-import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
@@ -46,13 +46,16 @@ from uuid import UUID
 import psycopg
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 
 from app.db_conn import get_conn
-from app.throttle import SlidingWindow
+from app.throttle import FailureLockout, Reservation
 from domain.settings import get_settings
 
 SESSION_COOKIE = "alphadeck_session"
+# Where the gate leaves the cookie value on ``request.state`` when the session's idle deadline slid, for
+# ``app.session_cookie.SlidingSessionCookie`` to re-issue the cookie on that response.
+SESSION_SLID_STATE = "session_cookie_slid"
 ROLES = ("user", "super_admin")
 MIN_PASSWORD_LEN = 12
 # `last_seen_at` / `last_used_at` (and the sliding idle deadline) are written at most this often per session or
@@ -87,7 +90,8 @@ def capped_role(role: str, scopes: frozenset[str]) -> str:
 
 
 # argon2id with the library's current defaults (RFC 9106 low-memory profile). The PHC string carries its own
-# parameters, so a later change of defaults still verifies old hashes (and `check_needs_rehash` upgrades them).
+# parameters, so a later change of defaults still verifies old hashes. Nothing re-hashes an old one: no code calls
+# the library's `check_needs_rehash`, so a hash keeps the parameters it was made with until its password changes.
 _HASHER = PasswordHasher()
 _DUMMY_HASH: str | None = None
 
@@ -106,6 +110,8 @@ class CurrentUser:
     scopes: frozenset[str] = frozenset()
     # the connected app, for an ``oauth`` principal only
     client_id: str | None = None
+    # the resource an ``oauth`` token was issued for (RFC 8707): the hosted ``/mcp`` endpoint refuses any other
+    resource: str | None = None
     # a restricted bearer (every OAuth access token, a read-only personal token): ``restricted_may`` applies
     restricted: bool = False
     # the account's OWN role, before a restricted bearer's cap (``capped_role``); None = same as ``role``
@@ -261,6 +267,21 @@ def find_user_by_email(conn: psycopg.Connection, email: str) -> dict[str, Any] |
         return cur.fetchone()
 
 
+def find_user_by_id(
+    conn: psycopg.Connection, user_id: UUID, *, for_update: bool = False
+) -> dict[str, Any] | None:
+    """The CURRENT ``app_user`` row for ``user_id``, or None. ``for_update`` locks the row until the caller's
+    transaction ends, so a decision made on it (``PUT /account/profile``: is the email a change?) still holds when
+    the same transaction writes. Never decide on the gate's ``CurrentUser``: it was read, and committed, before the
+    route ran. The lock is ``FOR NO KEY UPDATE``: it conflicts with itself and with any UPDATE of the row (so two
+    profile writes still queue), but not with the ``FOR KEY SHARE`` a foreign-key insert takes, so a sign-in for
+    the same user is not blocked while a password check holds the row."""
+    sql = "SELECT * FROM app_user WHERE id = %s" + (" FOR NO KEY UPDATE" if for_update else "")
+    with conn.cursor() as cur:
+        cur.execute(sql, (user_id,))
+        return cur.fetchone()
+
+
 def create_user(
     conn: psycopg.Connection,
     *,
@@ -397,6 +418,25 @@ def create_session(conn: psycopg.Connection, user_id: UUID) -> str:
     return token
 
 
+def session_cookie_header(token: str) -> str:
+    """The ``Set-Cookie`` value for a session cookie holding ``token``: the ONE place its name, flags and lifetime
+    are written (HttpOnly, SameSite=Lax, Path=/, no Domain, Secure per ``cookie_secure``, ``max_age`` the idle
+    expiry). Sign-in sets it and a response that slid the session's deadline sets it again, identical but for the
+    fresh ``max_age``."""
+    s = get_settings()
+    carrier = Response()
+    carrier.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=s.session_idle_days * 86400,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=s.cookie_secure,
+    )
+    return carrier.headers["set-cookie"]
+
+
 def revoke_session(conn: psycopg.Connection, token: str) -> None:
     """Revoke the session this cookie value names (a no-op when it names none). The caller commits."""
     with conn.cursor() as cur:
@@ -508,17 +548,28 @@ def revoke_api_token(conn: psycopg.Connection, token_id: UUID) -> bool:
         return cur.rowcount == 1
 
 
-# --- the login throttle (in-process, like the draft-job registry) ------------------------------------------------
+# --- the password throttles (in-process, like the draft-job registry) ---------------------------------------------
 # Failed sign-ins are counted per client ADDRESS (``app.client_address``), whatever email is typed (security PR 5,
 # D3): changing the email cannot dodge it, and a failure from one address can never pause a real user signing in
 # from another. ``login_max_failures`` inside ``login_window_s`` pauses that address for ``login_lockout_s`` (a
 # short pause, not a hard lockout). A success does NOT clear the count: otherwise an attacker holding any account
 # could sign in after every four guesses and never be paused; a real user who mistyped is unaffected, because the
 # count simply ages out. Memory is bounded (``app.throttle``): aged-out addresses are forgotten.
+#
+# An attempt is RESERVED before the argon2 check (``begin_attempt``) and ended after it: a wrong pair counts it
+# (``record_failure``), anything else gives it back (a success, so D3 holds; a 503 "busy"; an error). Counted
+# failures plus attempts still in flight never pass ``login_max_failures``, so a parallel burst gets no more
+# guesses than the limit; the cost is that a burst of honest sign-ins from one address can see a 429 while the
+# others are still being checked.
+#
+# A wrong CURRENT password at ``/auth/change-password`` is counted the same way and with the same three settings,
+# in its own counter, per user AND client address (``password_change_key``). Per user alone, whoever holds a stolen
+# session could keep the owner paused for ever, and changing the password is how the owner ends that session; per
+# address alone, one user's failures would pause every other user behind the same address. The cost: a thief who
+# can change address gets ``login_max_failures`` guesses per window from each one.
 
-_throttle_lock = threading.Lock()
-_failures = SlidingWindow(limit=5, window_s=60)
-_locked_until: dict[str, float] = {}
+_logins = FailureLockout()
+_password_changes = FailureLockout()
 
 
 def throttle_key(client_address: str) -> str:
@@ -526,44 +577,73 @@ def throttle_key(client_address: str) -> str:
     return client_address
 
 
+def password_change_key(user_id: UUID, client_address: str) -> str:
+    """The change-password throttle's key: the signed-in user and the client address, together."""
+    return f"{user_id}|{client_address}"
+
+
 def is_locked_out(key: str, *, now: float | None = None) -> bool:
-    now = time.monotonic() if now is None else now
-    with _throttle_lock:
-        until = _locked_until.get(key)
-        if until is None:
-            return False
-        if now >= until:
-            del _locked_until[key]
-            return False
-        return True
+    return _logins.is_locked_out(key, now=now)
 
 
-def record_failure(key: str, *, now: float | None = None) -> None:
-    """Count one failed sign-in from ``key``; ``login_max_failures`` inside ``login_window_s`` pauses the address
-    for ``login_lockout_s``."""
+def _begin(throttle: FailureLockout, key: str, now: float | None) -> Reservation | None:
     s = get_settings()
-    now = time.monotonic() if now is None else now
-    n = _failures.record(key, window_s=s.login_window_s, now=now)
-    with _throttle_lock:
-        if len(_locked_until) >= _failures.max_keys:
-            for k in [k for k, until in _locked_until.items() if now >= until]:
-                del _locked_until[k]
-        if n >= s.login_max_failures:
-            _locked_until[key] = now + s.login_lockout_s
-            _failures.forget(key)
+    return throttle.begin(
+        key, max_failures=s.login_max_failures, window_s=s.login_window_s, now=now
+    )
+
+
+def _fail(
+    throttle: FailureLockout, key: str, attempt: Reservation | None, now: float | None
+) -> None:
+    s = get_settings()
+    throttle.fail(
+        key,
+        attempt,
+        max_failures=s.login_max_failures,
+        window_s=s.login_window_s,
+        lockout_s=s.login_lockout_s,
+        now=now,
+    )
+
+
+def begin_attempt(key: str, *, now: float | None = None) -> Reservation | None:
+    """Reserve one sign-in attempt for ``key`` before the password check, or None when the address is paused or
+    its failures and attempts in flight already reach ``login_max_failures`` (429). End it with
+    ``record_failure(key, attempt)`` on a wrong pair; leaving the ``with`` block gives it back otherwise.
+    """
+    return _begin(_logins, key, now)
+
+
+def record_failure(
+    key: str, attempt: Reservation | None = None, *, now: float | None = None
+) -> None:
+    """Count one failed sign-in from ``key`` (the reserved ``attempt``, else a new event);
+    ``login_max_failures`` inside ``login_window_s`` pauses the address for ``login_lockout_s``."""
+    _fail(_logins, key, attempt, now)
+
+
+def begin_password_change(key: str, *, now: float | None = None) -> Reservation | None:
+    """``begin_attempt`` for the change-password throttle (``password_change_key``)."""
+    return _begin(_password_changes, key, now)
+
+
+def record_password_change_failure(
+    key: str, attempt: Reservation | None = None, *, now: float | None = None
+) -> None:
+    """Count one wrong current password for ``key``; the same limits and pause as a failed sign-in."""
+    _fail(_password_changes, key, attempt, now)
 
 
 def throttle_size() -> int:
-    """How many addresses the login throttle remembers (its memory bound, tests)."""
-    with _throttle_lock:
-        return len(_failures) + len(_locked_until)
+    """How many keys the two password throttles remember (their memory bound, tests)."""
+    return len(_logins) + len(_password_changes)
 
 
 def reset_throttle() -> None:
-    """Forget every failure and lockout (tests)."""
-    _failures.reset()
-    with _throttle_lock:
-        _locked_until.clear()
+    """Forget every failure, attempt and pause, sign-in and change-password alike (tests)."""
+    _logins.reset()
+    _password_changes.reset()
 
 
 # --- the gate ----------------------------------------------------------------------------------------------------
@@ -573,7 +653,11 @@ _UNAUTHORIZED = HTTPException(
 )
 
 
-def _session_user(conn: psycopg.Connection, token: str) -> tuple[CurrentUser, str] | None:
+def _session_user(conn: psycopg.Connection, token: str) -> tuple[CurrentUser, bool] | None:
+    """The live session ``token`` names, as ``(user, slid)``, or None. ``slid`` is True when this call moved the
+    row's idle deadline forward (at most once per ``_TOUCH_EVERY``): the browser's cookie then slides with it.
+    """
+    slid = False
     with conn.cursor() as cur:
         cur.execute(
             "SELECT u.*, s.id AS session_id, s.last_seen_at AS session_last_seen "
@@ -587,10 +671,12 @@ def _session_user(conn: psycopg.Connection, token: str) -> tuple[CurrentUser, st
             return None
         if row["session_last_seen"] < datetime.now(timezone.utc) - _TOUCH_EVERY:
             cur.execute(
-                "UPDATE user_session SET last_seen_at = now(), expires_at = now() + %s WHERE id = %s",
+                "UPDATE user_session SET last_seen_at = now(), expires_at = now() + %s "
+                "WHERE id = %s AND revoked_at IS NULL",
                 (timedelta(days=get_settings().session_idle_days), row["session_id"]),
             )
-    return _user_from_row(row, "session"), row["session_id"]
+            slid = cur.rowcount == 1
+    return _user_from_row(row, "session"), slid
 
 
 def _token_user(conn: psycopg.Connection, token: str) -> CurrentUser | None:
@@ -651,6 +737,7 @@ def _oauth_user(conn: psycopg.Connection, token: str) -> CurrentUser | None:
         principal="oauth",
         scopes=scopes,
         client_id=row["oauth_client_id"],
+        resource=row["oauth_resource"],
         restricted=True,
     )
 
@@ -703,13 +790,20 @@ def require_user(request: Request, conn: psycopg.Connection = Depends(get_conn))
     The gate ENDS the transaction it opened (``commit``): its own reads and the occasional ``last_seen_at`` /
     ``last_used_at`` touch are committed before the route runs, so the route starts on an idle connection exactly
     as it did before the gate existed (a route's ``with conn.transaction()`` stays a top-level transaction, never a
-    savepoint inside the gate's read)."""
+    savepoint inside the gate's read).
+
+    When a session's idle deadline slid, the gate notes the cookie value on ``request.state`` and
+    ``app.session_cookie`` re-issues the cookie on the response. Only a session does: no bearer sets it.
+    """
     try:
         cookie = request.cookies.get(SESSION_COOKIE)
         if cookie:
             found = _session_user(conn, cookie)
             if found is not None:
-                return found[0]
+                user, slid = found
+                if slid:
+                    setattr(request.state, SESSION_SLID_STATE, cookie)
+                return user
         bearer = _bearer(request)
         if bearer:
             user = _token_user(conn, bearer)

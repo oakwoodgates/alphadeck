@@ -357,6 +357,30 @@ def episode_insider_sells(
     return sells
 
 
+def episode_insider_rows(
+    conn: psycopg.Connection,
+    *,
+    tenant_id: UUID,
+    security_id: UUID,
+    asof: date,
+    known_at: datetime,
+    clock: Clock = "record",
+) -> list[dict[str, Any]]:
+    """The company's insider transactions in one point-in-time view: the single read a request shares between
+    the buy ledger, the sell ledger and the 13D holder screen. A caller hands the rows on only to a function it
+    calls with the SAME tenant, security, ``asof``, ``known_at`` and ``clock``; no consumer mutates them.
+    """
+    return as_of(
+        conn,
+        "fact_insider_txn",
+        security_id=security_id,
+        asof=asof,
+        known_at=known_at,
+        tenant_id=tenant_id,
+        clock=clock,
+    )
+
+
 def episode_insider_overlays(
     conn: psycopg.Connection,
     *,
@@ -370,18 +394,21 @@ def episode_insider_overlays(
     clock: Clock = "record",
     price_scale: Callable[[date], float] | None = None,
     day_highs: dict[date, float] | None = None,
+    rows: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Load ``fact_insider_txn`` and ``security_master.name`` ONCE and return ``(buys, sells)``."""
+    """Load ``fact_insider_txn`` and ``security_master.name`` ONCE and return ``(buys, sells)``. ``rows``
+    are the same view's rows already loaded by ``episode_insider_rows`` (absent = read them here).
+    """
     issuer_name = security_issuer_name(conn, tenant_id, security_id)
-    rows = as_of(
-        conn,
-        "fact_insider_txn",
-        security_id=security_id,
-        asof=asof,
-        known_at=known_at,
-        tenant_id=tenant_id,
-        clock=clock,
-    )
+    if rows is None:
+        rows = episode_insider_rows(
+            conn,
+            tenant_id=tenant_id,
+            security_id=security_id,
+            asof=asof,
+            known_at=known_at,
+            clock=clock,
+        )
     buys = episode_insider_buys(
         conn,
         tenant_id=tenant_id,
@@ -476,6 +503,7 @@ def episode_activist_stakes(
     asof: date,
     known_at: datetime,
     clock: Clock = "record",
+    insider_rows: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """The window's stored 13D/G-family filings (Slice B) — both naming eras, as-of-capped on both axes.
 
@@ -493,7 +521,9 @@ def episode_activist_stakes(
     "control holder" / "insider" — with the detector's OWN pure rule (``signals.activist_stake.holder_screen``)
     over the same as-of tape and the subject's as-of Form 4 rows, so the ledger shows why a 13D did not fire
     (the sell ``character`` precedent); ``None`` for every other row. The FE grays a labeled row, never hides it
-    (WB #2). The Form 4 read happens only when an in-window original exists and the screen is on.
+    (WB #2). The Form 4 read happens only when an in-window original exists and the screen is on,
+    and not at all when the caller hands in ``insider_rows``: the same view's rows from ``episode_insider_rows``
+    (same tenant, security, ``asof``, ``known_at`` and ``clock``), which the screen reads without changing.
     """
     rows = as_of(
         conn,
@@ -508,15 +538,15 @@ def episode_activist_stakes(
     if DEFAULT_CONFIG.activist_affiliate_screen and any(
         activist_stake.is_13d_original(r["form"]) and start <= r["valid_from"] <= end for r in rows
     ):
-        insider_rows = as_of(
-            conn,
-            "fact_insider_txn",
-            security_id=security_id,
-            asof=asof,
-            known_at=known_at,
-            tenant_id=tenant_id,
-            clock=clock,
-        )
+        if insider_rows is None:
+            insider_rows = episode_insider_rows(
+                conn,
+                tenant_id=tenant_id,
+                security_id=security_id,
+                asof=asof,
+                known_at=known_at,
+                clock=clock,
+            )
         screened = activist_stake.holder_screen(rows, insider_rows, asof, DEFAULT_CONFIG)
     stakes: list[dict[str, Any]] = []
     for r in rows:

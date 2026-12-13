@@ -42,6 +42,14 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
 - **Measured SEC hit gate:** When the live EFTS probe succeeds, terms with `1` to `BLUEPRINT_SIGNAL_MAX_HITS`
   (`300`) filings keep `SIGNAL`; terms above `300` filings or hitting cap flags (`will_cap_signal`,
   `will_cap_broad`) auto-demote to `BROAD`.
+- **Nothing cut silently:** the tool schema asks for at most six umbrella terms (`maxItems`, as the prompt
+  invites), and the parser keeps every link and every umbrella term it is given; a link whose label repeats an earlier one has its terms merged into
+  the first. Only the first `MAX_PROBED_TERMS_PER_LINK` (`12`, twice the prompt's upper bound) of one link's terms
+  are probed; the rest stay on the link unprobed. A link with no usable name and any unprobed term are named in
+  `cut_notes`, which the wizard shows.
+- **Cut-off drafts:** a Blueprint draft cut off at the token limit is kept and marked `truncated`, and the wizard
+  says links or terms may be missing; a cut-off web research pass reads `web_research_status = "truncated"` and its
+  partial text is still used as context.
 - **Step 2 defaults:** `BlueprintWizard.tsx` starts `0`-hit probed terms and `will_cap_broad` collision terms
   unchecked (reversible in one click) and persists probe hit counts, operating ratios, and sample tickers onto
   `thesis_term` during `POST /build/commit-blueprint`.
@@ -59,13 +67,21 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
 4. Persisted SPAC DA and Fund Launch radar matches (`radar.fund_repo`, `radar.matcher`).
 5. Bounded SEC submissions enrichment (`_MAX_ENRICH_CIKS`) and cached directed web tail-sweep.
 
+The tail-sweep prompt states one line format per company (`- Name (TICKER) — role`, or `(NO US TICKER)`), and
+`_parse_tail_sweep_lines` reads it tolerantly: exchange-prefixed or -suffixed tickers, hyphenated names, any dash or
+colon separator, and the no-ticker markers. Only a bare or US-exchange ticker binds, by exact match; a symbol under
+a non-US exchange (`TSX: ABC`) is kept as evidence and the name stays unresolved (Invariant #11). A bullet line that
+still does not parse is never skipped: it becomes an `unresolved` row carrying its raw line (shown on the row), and
+the run report counts it (`tail_unparsed_count`, up to ten in `tail_unparsed_lines`), which turns the discovery
+strip loud. An `unresolved` row can be read but not accepted or excluded: it has no `security_id` to bind.
+
 Obvious Tier 3 boilerplate, shell, stale, and ETF/ETP candidates (including spot crypto/commodity ETFs and 1933 Act
 commodity grantor trusts matched by `is_etf_or_etp`) are pre-stratified into Tier 3 before live SEC enrichment and
 excluded before LLM grounding so they do not consume grounding slots. A single batched filing-grounded LLM pass
 (`llm.blueprint.ground_candidates`, capped at `_MAX_GROUND_CANDIDATES` = `250`, prioritized by `SIGNAL`, corpus, and
 ETF provenance) writes a concise `fit_summary`, evaluates `off_thesis`, proposes the single best-fit value-chain link
-from the card's existing links when no link-scoped term matched, and records ephemeral `~est` purity strictly on
-`thesis_candidate` when explicit segment and total revenue figures appear in the supplied segment excerpt.
+from the card's existing links when no link-scoped term matched, and stores an unconfirmed `~est` purity (`est_purity_pct`, a column
+on the candidate row, never a fact) strictly on `thesis_candidate` when explicit segment and total revenue figures appear in the supplied segment excerpt.
 `sanitize_no_numbers` strips all financial figures and standalone numbers (Invariant #3) while preserving alphanumeric
 chemical, hardware, and form identifiers such as `5-MeO-DMT`, `5-HT2A`, `COMP360`, and `10-K`.
 
@@ -97,13 +113,30 @@ operator decision and carries its own bulk controls.
 | Tier | Sub-tier | Name | Deterministic and LLM rule | Default state | Bulk actions |
 |---|---|---|---|---|---|
 | 0 | — | Active Basket Alerts | Existing `voting` or `silent` members with a recent lifecycle alert (bankruptcy, delisting, deregistration, merger close) or 10-K mention drop. | Open when non-empty | Per-row Retire |
-| 1A | `1a` | Core Pure-Plays | Item 1 or Segment corpus match (including Gardener Item 1 entrant), or `>= 2` operating hits on `SIGNAL`, or `>= 2` independent nets corroborating (excluding Blank Checks SPACs with DA); `off_thesis = false`; active ticker; `market_cap_usd < LARGE_CAP_CONTEXT_USD` (`$25B`) or unpriced. | Open | Accept all (auto-places into proposed link) |
-| 1B | `1b` | Large-Cap / Context Proxies | Same core evidence as `1a` with `off_thesis = false` and `market_cap_usd >= LARGE_CAP_CONTEXT_USD` (`$25B`). | Open when non-empty | Accept all, Context all |
+| 1A | `1a` | Core Pure-Plays | Item 1 or Segment corpus match (including Gardener Item 1 entrant), or `>= 2` operating hits on `SIGNAL`, or `>= 2` independent nets corroborating (excluding Blank Checks SPACs with DA); `off_thesis = false`; active ticker; `market_cap_usd < LARGE_CAP_CONTEXT_USD` (`$25B`) or unpriced. A row no model screened (`grounded = false`) stays in `1A` and its count but sits in an open `Not LLM-screened` sub-drawer. | Open | Accept all (auto-places into proposed link; screened rows only) |
+| 1B | `1b` | Large-Cap / Context Proxies | Same core evidence as `1a` with `off_thesis = false` and `market_cap_usd >= LARGE_CAP_CONTEXT_USD` (`$25B`). An unscreened row sits in an open `Not LLM-screened` sub-drawer, as in `1A`. | Open when non-empty | Accept all, Context all (screened rows only) |
 | 2A | `2a` | Verify: Broad & Early-Signal Winners | `BROAD`-only operating hit, single `SIGNAL` operating hit, ETF-only holding (0 filing hits), genuine New IPO (`S-1`/`F-1` with no `10-K`/`20-F`/`10-Q`), Blank Checks SPAC with announced DA (`425`/`S-4`/`DEFM14A`/`PREM14A`, badged `SPAC DA`), or tail-sweep find; `off_thesis = false`. Primary manual verification queue; any unscreened overflow past the grounding cap (`grounded = false`) collapses into a separate `Not LLM-screened` sub-drawer so open `2A` stays LLM-vetted. | Open | Accept all, Context all, Exclude all (plus `Exclude all unscreened` in overflow drawer) |
 | 2B | `2b` | Conflict: Signal Hit, LLM Disagrees | Strong evidence (`SIGNAL` hit, corpus, ETF holding, or `>= 2` distinct `BROAD` terms) with `off_thesis = true`, excluding junk-tell collisions. Sorted by operating hits descending for fast stealth-pivot audit. | Collapsed | Context all, Exclude all |
 | 3A | `3a` | ETFs & Funds | `is_etf_or_etp`: `instrument_kind == 'etf'`, `fund_radar`-only match, company name matching `\bETF\b`, or sector `Commodity Contracts Brokers & Dealers` with name ending in `Trust` or `Fund` (catches spot crypto/commodity grantor trusts without matching REITs). Excluded prior to LLM grounding. | Collapsed | Move all to ETFs, Exclude all |
 | 3B | `3b` | Shells, Stale & Uninvestable | Blank-check SPAC without DA, `listing_status == 'inactive'`, missing ticker, or stale EFTS-only mention (`> 24` months old). | Collapsed | Exclude all |
 | 3C | `3c` | Noise & Collisions | `BROAD`-only with `off_thesis = true`, non-operating-only forms (`424B2`, `497`, `13F`, `DEF 14A`), or `off_thesis = true` paired with `matches_junk_tell` (sole all-caps acronym match or closed-end trust name-token pair). | Collapsed | Exclude all |
+
+#### Not LLM-screened rows
+
+The tier rules read `off_thesis = false`, and an unscreened name has no verdict, so a strong unscreened name lands
+in `1A` or `1B` and a weaker one in `2A`. A name is unscreened when its grounding batch failed or was cut off, a
+row of the model's reply was unusable, it was past the grounding cap, or it predates the screen. The Inbox row's
+`grounded` flag is `evidence.grounded`, or a stored `fit_summary`, or `off_thesis`. The bulk actions of `1A`, `1B`
+and `2A` (Accept all, Context all, Exclude all) take screened rows only; the unscreened rows sit in that tier's
+`Not LLM-screened` sub-drawer, each still actionable on its own. (`2B` holds screened rows by its rule; Tier 3 is
+never grounded by design.) In `1A` and `1B` the sub-drawer starts open and has
+no bulk action; `2A`'s starts collapsed and keeps `Exclude all unscreened`. The discovery strip shows
+`M of N LLM-screened` (`grounded_count` of `grounding_attempted`) and goes loud when M is short. Two semantics:
+
+- `grounded` means "ever screened". A failed re-run keeps the earlier `fit_summary`
+  (`candidate_repo.upsert_candidates`), so the name reads as screened with the earlier verdict.
+- Rows written before `evidence.grounded` existed, with an empty `fit_summary`, appear in the new `1A` and `1B`
+  sub-drawers after this change.
 
 ### Thesis Gardener and Retired state
 
@@ -138,7 +171,7 @@ link on a card can be spun out into a sibling card and linked into a Playbook vi
 
 ## Known limits
 
-- Ephemeral `~est` purity requires a stored `security_business_profile` segment excerpt (populated by running
+- The unconfirmed `~est` purity requires a stored `security_business_profile` segment excerpt (populated by running
   `python -m pipeline.business_corpus --backfill --apply` or on-demand extraction per candidate).
 - Semantic vector search in `corpus.search` activates only when `VOYAGE_API_KEY` is configured; otherwise it falls
   back cleanly to Postgres full-text search.

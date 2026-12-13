@@ -113,6 +113,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "  step (create) : docker exec <sig pg> psql -U $PGUSER -d postgres -c 'CREATE DATABASE $SIG_DB'"
   echo "  step (restore): docker exec -i <sig pg> psql -U $PGUSER -d $SIG_DB -f - < <dump>"
   echo "  step (migrate): docker exec <sig backend> python -m db.migrate   (sig branch may be ahead of the dump)"
+  echo "  step (webhooks): set every user_meta.slack_webhook_url to NULL in $SIG_DB (prod's real webhooks; no opt-out)"
   if [ "$WITH_CACHE" -eq 1 ]; then
     echo "  step (cache)  : copy volume $PROD_APPDATA_VOL -> $SIG_APPDATA_VOL (read-only from prod) [DEFAULT ON]"
   else
@@ -175,6 +176,11 @@ docker exec -i "$SIG_PG" psql -U "$PGUSER" -d "$SIG_DB" -v ON_ERROR_STOP=1 -f - 
 # Migrate forward: the sig branch may carry newer migrations than the prod dump. Idempotent.
 say "applying migrations forward (db.migrate) in the sig backend"
 docker exec "$SIG_BACKEND" python -m db.migrate || fail "db.migrate failed"
+
+# The dump holds every prod user's Slack webhook: clear them on sig's own database (the guards are in the helper).
+# shellcheck source=clear-webhooks.sh
+source "$SCRIPT_DIR/clear-webhooks.sh" || fail "cannot load $SCRIPT_DIR/clear-webhooks.sh"
+clear_restored_webhooks "$SIG_PG" "$SIG_DB" "$SIG_PROJECT" "$PGUSER"
 
 # Optional: copy prod's appdata cache (EDGAR/price/draft_runs) into sig. Read-only mount of prod's volume.
 # DEFAULT ON for the lab (the backtest leans on the caches); pass --no-cache to skip.

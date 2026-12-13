@@ -79,7 +79,8 @@ def test_the_pass_line_counts_each_company_once_and_names_every_failure(capsys):
         _nr(ticker="BBB", security_id=other, filing_index_appended=2),
         _nr(ticker="CCC", security_id=broken, filing_index_error="index exploded"),
     )
-    # a second thesis holding AAA: its walk appended nothing and re-counted the same skipped row
+    # a second thesis holding AAA: its row (a reused copy of the first walk, pipeline/walk_memo.py, or with the
+    # kill switch a second walk) appended nothing and carries the same skipped row
     second = _result(
         _nr(
             ticker="AAA",

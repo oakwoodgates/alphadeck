@@ -15,9 +15,11 @@
 #       the backend ALONE: the cron keeps its image, so the two run different code until the cron is rebuilt too.
 #   scripts/deploy.sh --label <label> --hold-cron <service>... [--dry-run]
 #       the same build with the cron sidecar HELD STOPPED (the V2 cutover): services frontend | backend only.
-#   scripts/deploy.sh --env-only cron [--label <label>] [--dry-run]
-#       a cron ENV change: recreate the sidecar with NO build (`up -d --no-deps --no-build cron` keeps
-#       its image). No backup unless --label is given.
+#   scripts/deploy.sh --env-only cron|backend [--label <label>] [--dry-run]
+#       an ENV change to ONE service: recreate it with NO build (`up -d --no-deps --no-build <service>` keeps
+#       its image). No backup unless --label is given. `backend` (e.g. an LLM seam's provider or model,
+#       docs/DATA_FLOW.md) recreates the backend alone: the cron is not recreated, and the frontend is
+#       restarted (the restart rule below).
 #   scripts/deploy.sh --help
 #
 #   --label L    names the pre-deploy backup (labeled = prune-exempt). Letters, digits, '.', '_', '-'.
@@ -37,11 +39,12 @@
 # .env; the tree is clean; the branch is main; HEAD == origin/main after a fetch (deploy what is merged);
 # the America/New_York clock is outside 22:20-22:50 (the 22:30 nightly pass); no pass is running
 # (/admin/status) and the call-of-record lock is free (pipeline/run_lock.py); and, whenever the cron will be
-# recreated (a build that names cron or backend without --backend-only/--hold-cron, or --env-only), the editions
-# lock is free (an editions job, the nightly page job or a hand `editions.run cut`, dies with the cron).
+# recreated (a build that names cron or backend without --backend-only/--hold-cron, or --env-only cron), the
+# editions lock is free (an editions job, the nightly page job or a hand `editions.run cut`, dies with the cron).
 #
 # Verifies: the backend is healthy; :8080/api/health answers 200 (the /api PROXY); ALPHADECK_IMAGE_SHA
-# in each rebuilt backend/cron container equals the sha built; the cron container runs and printed its
+# in each rebuilt backend/cron container equals the sha built (with --env-only: is unchanged from before the
+# recreate); the cron container runs and printed its
 # boot lines (with --hold-cron: stayed stopped); /admin/status reads, with no new cron.alarms line and no
 # quiet -> loud cron.status.
 #
@@ -338,7 +341,7 @@ SERVICES=(${_want[@]+"${_want[@]}"})
 
 if [ "$BACKEND_ONLY" -eq 1 ]; then
   [ "$ENV_ONLY" -eq 0 ] \
-    || usage_refuse "--backend-only cannot be combined with --env-only: an env-only deploy recreates the cron, and --backend-only keeps it out of the deploy"
+    || usage_refuse "--backend-only cannot be combined with --env-only: --env-only names its one service (--env-only backend already leaves the cron alone)"
   [ "$HOLD_CRON" -eq 0 ] \
     || usage_refuse "--backend-only cannot be combined with --hold-cron: --hold-cron already deploys without the cron (and keeps it stopped)"
   has backend \
@@ -349,14 +352,14 @@ if [ "$BACKEND_ONLY" -eq 1 ]; then
 fi
 if [ "$HOLD_CRON" -eq 1 ]; then
   [ "$ENV_ONLY" -eq 0 ] \
-    || usage_refuse "--hold-cron cannot be combined with --env-only: an env-only deploy recreates (starts) the cron, and --hold-cron keeps it stopped"
+    || usage_refuse "--hold-cron cannot be combined with --env-only: --env-only cron recreates (starts) the cron, and --env-only backend leaves it as it is"
   if has cron; then
     usage_refuse "--hold-cron keeps the cron stopped, so it cannot also deploy cron — name frontend and/or backend (start the cron later with scripts/deploy.sh --label <label> cron)"
   fi
 fi
 if [ "$ENV_ONLY" -eq 1 ]; then
-  [ "${SERVICES[*]}" = "cron" ] \
-    || usage_refuse "--env-only recreates the cron sidecar only (scripts/deploy.sh --env-only cron); a frontend or backend change is a build"
+  [ "${SERVICES[*]}" = "cron" ] || [ "${SERVICES[*]}" = "backend" ] \
+    || usage_refuse "--env-only recreates ONE service, cron or backend (scripts/deploy.sh --env-only cron, or --env-only backend); a frontend change, or more than one service, is a build"
 else
   [ -n "$LABEL" ] \
     || usage_refuse "a build needs --label <label> — the pre-deploy backup is not optional (e.g. --label pre-deploy-pr123)"
@@ -380,8 +383,10 @@ if has cron; then RECREATES_CRON=1; fi
 
 cd "$REPO_ROOT" || step_fail "cannot cd to the repo root: $REPO_ROOT"
 
+ENV_SVC=""   # with --env-only: the one service recreated (cron or backend)
 if [ "$ENV_ONLY" -eq 1 ]; then
-  what="cron (env-only: recreate with no build; the image is kept)"
+  ENV_SVC="${SERVICES[0]}"
+  what="$ENV_SVC (env-only: recreate with no build; the image is kept)"
 else
   what="${SERVICES[*]} (rebuild)"
   if [ "$HOLD_CRON" -eq 1 ]; then what+=" (cron held stopped)"; fi
@@ -462,7 +467,7 @@ fi
 
 PRE_STATUS=""
 PRE_ALARMS=0
-CRON_SHA_BEFORE=""
+ENV_SHA_BEFORE=""
 if [ "$DRY_RUN" -eq 1 ]; then
   say "stack checks — a dry-run touches no stack; the real run makes these READS before it changes anything:"
   echo "    would read: curl -fsS -g --connect-timeout 5 --max-time 60 $ADMIN_URLS $OPS_NOTE ($TRY_NOTE; refuse only if every address fails) | docker exec -i $BACKEND_C python -c <parse> — refuse if a pass is running (cron.status running, or unfinished_run running inside its timeout)"
@@ -543,12 +548,12 @@ else
 fi
 
 if [ "$ENV_ONLY" -eq 1 ]; then
-  say "recreate cron with its new env (no build: it keeps its image)"
+  say "recreate $ENV_SVC with its new env (no build: it keeps its image)"
   if [ "$DRY_RUN" -eq 0 ]; then
-    CRON_SHA_BEFORE="$(image_sha "$CRON_C")"
+    ENV_SHA_BEFORE="$(image_sha "alphadeck-$ENV_SVC-1")"
   fi
-  run docker compose "${PROD[@]}" up -d --no-deps --no-build cron \
-    || step_fail "the cron recreate failed"
+  run docker compose "${PROD[@]}" up -d --no-deps --no-build "$ENV_SVC" \
+    || step_fail "the $ENV_SVC recreate failed"
 else
   say "build ${SERVICES[*]} at ${SHA:0:12} (GIT_SHA from git rev-parse HEAD)"
   if [ "$DRY_RUN" -eq 1 ]; then
@@ -578,8 +583,8 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "    would verify: docker inspect --format '{{.State.Health.Status}}' $BACKEND_C -> healthy"
   echo "    would verify: curl -fsS -g --max-time 10 -w '\\n%{http_code}' $PROXY_URLS ($TRY_NOTE) -> 200 (the /api proxy, not just :8000)"
   for svc in backend cron; do
-    if [ "$ENV_ONLY" -eq 1 ] && [ "$svc" = "cron" ]; then
-      echo "    would verify: docker exec $CRON_C printenv ALPHADECK_IMAGE_SHA -> unchanged from before the recreate"
+    if [ "$ENV_ONLY" -eq 1 ] && [ "$svc" = "$ENV_SVC" ]; then
+      echo "    would verify: docker exec alphadeck-$svc-1 printenv ALPHADECK_IMAGE_SHA -> unchanged from before the recreate"
     elif [ "$HOLD_CRON" -eq 1 ] && [ "$svc" = "cron" ]; then
       echo "    would skip:   docker exec $CRON_C printenv ALPHADECK_IMAGE_SHA (held stopped by --hold-cron)"
     elif has "$svc"; then
@@ -628,13 +633,13 @@ for svc in backend cron; do
   fi
   got="$(image_sha "$c")"
   if [ "$svc" = "backend" ]; then backend_sha="$got"; else cron_sha="$got"; fi
-  if [ "$ENV_ONLY" -eq 1 ] && [ "$svc" = "cron" ]; then
-    if [ -z "$CRON_SHA_BEFORE" ]; then
+  if [ "$ENV_ONLY" -eq 1 ] && [ "$svc" = "$ENV_SVC" ]; then
+    if [ -z "$ENV_SHA_BEFORE" ]; then
       echo "    note: $c ALPHADECK_IMAGE_SHA=${got:-<unset>} — no sha was readable before the recreate, so 'the image was kept' cannot be checked"
-    elif [ "$got" = "$CRON_SHA_BEFORE" ]; then
+    elif [ "$got" = "$ENV_SHA_BEFORE" ]; then
       ok "$c ALPHADECK_IMAGE_SHA=$got (unchanged: the env-only recreate kept the image)"
     else
-      vfail "$c ALPHADECK_IMAGE_SHA=${got:-<unset>}, was $CRON_SHA_BEFORE before the env-only recreate"
+      vfail "$c ALPHADECK_IMAGE_SHA=${got:-<unset>}, was $ENV_SHA_BEFORE before the env-only recreate"
     fi
   elif has "$svc"; then
     if [ "$got" = "$SHA" ]; then

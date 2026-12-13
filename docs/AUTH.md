@@ -42,10 +42,10 @@ answers 401 before any parameter is validated. It tries, in order:
 
 | Principal | Credential | What it may do |
 |---|---|---|
-| `session` | the `alphadeck_session` cookie of a live session | everything the user's role allows; the idle expiry slides forward on use |
+| `session` | the `alphadeck_session` cookie of a live session | everything the user's role allows; the idle expiry (30 days) slides forward on use, for the server-side row and the browser's cookie alike |
 | `token` | `Authorization: Bearer <token>` matching an unrevoked `api_token` | a full token (stored `scopes` NULL; only the CLI's `--write` mints one): the same. A read-only token (stored `scopes`: every Settings token, the CLI's default, every token older than migration 0214) follows the `oauth` rules with its own scopes, 403 "this token can only read". Used by the MCP agent tools, the deploy script's probes and curl |
 | `oauth` | a bearer matching a live OAuth access token | read only: any method but `GET`, `HEAD` or `OPTIONS` is 403 (no token carries `write`); the role is `super_admin` only when the user is one and the token carries `steward`; never `/account/*` or `/auth/change-password` (`auth.restricted_may`, shared with a read-only token) |
-| `system` | the `ALPHADECK_SYSTEM_TOKEN` secret (constant-time compare) | `GET` under `/dashboards/`, `/clock` and `/health` only, else 403 (`auth.system_may`); the cron's dashboard warm-up uses it, and with it unset the warm-up prints one line and exits 1 |
+| `system` | the `ALPHADECK_SYSTEM_TOKEN` secret (constant-time compare) | `GET` under `/dashboards/`, `/clock` and `/health` only, else 403 (`auth.system_may`); with the `X-Alphadeck-Workspace` header it reads ANY workspace's dashboards (`deps.get_workspace`), and the token has no expiry and rotates only by changing the env value; the cron's dashboard warm-up uses it, and with it unset the warm-up prints one line and exits 1 |
 
 Else 401. The gate reads `disabled_at` and the role on every request, so disabling a user, revoking a token and a
 role change all take effect on the next request. `last_seen_at` and `last_used_at` are written at most every five
@@ -66,9 +66,17 @@ authenticates its own way; none reads workspace data without a user's token ([CO
   comes from `app/client_address.py`, [SECURITY](SECURITY.md) "The caller's address"). Past the limit the address
   gets 429 for a short pause. A success does not reset the count: otherwise an attacker holding one account could
   keep guessing between sign-ins.
+- An attempt takes its place under the limit before the password is checked and gives it back unless the check
+  fails (`throttle.FailureLockout`), so requests fired at once get no more guesses than the limit. A burst of
+  honest sign-ins from one address can see a 429 while the others are still being checked.
+- A wrong current password at `POST /auth/change-password` is counted the same way, with the same `login_*`
+  settings, per user and client address together (`auth.password_change_key`): past the limit that pair gets 429
+  for the same short pause. Per user alone, whoever holds a stolen session could keep the owner from changing
+  the password, which is how the owner ends that session. The cost: a thief who can change address gets the
+  limit again from each one.
 - Only a few argon2 checks run at once (`auth.password_check_slot`, sign-in and change-password alike); a check
-  that finds no slot in time answers 503 with `Retry-After`, and a 503 never counts as a failure. The throttle and
-  the slots are in-process (one API worker).
+  that finds no slot in time answers 503 with `Retry-After`, and a 503 never counts as a failure. The throttles
+  and the slots are in-process (one API worker).
 - A new password has at least `auth.MIN_PASSWORD_LEN` characters. Changing it signs out every other session.
 
 ### The cookie and CSRF
@@ -93,9 +101,9 @@ Every `/account` route acts on the caller's own rows (no user id in a path) and 
 | Route | Who | Notes |
 |---|---|---|
 | `POST /auth/login` | anyone | sets the cookie; the protections above |
-| `POST /auth/logout`, `GET /auth/me` | anyone signed in | `/auth/me` adds a `token` object (principal, client id, scopes) for a bearer, and `account_role`, the account's own role beside the bearer's capped `role`; the hosted `/mcp` endpoint reads it |
-| `POST /auth/change-password` | a session or a full personal token | 400 on a wrong current password |
-| `PUT /account/profile` | the user | display name and email; 409 when another user has the email |
+| `POST /auth/logout`, `GET /auth/me` | anyone signed in | `/auth/me` adds a `token` object (principal, client id, scopes, an OAuth token's resource) for a bearer, and `account_role`, the account's own role beside the bearer's capped `role`; the hosted `/mcp` endpoint reads it |
+| `POST /auth/change-password` | a session or a full personal token | 400 on a wrong current password, 429 after too many |
+| `PUT /account/profile` | the user | display name and email; an email change, case included, needs `current_password` (else 400; a wrong one counts as at change-password); 409 on another user's email |
 | `GET`, `PUT`, `DELETE /account/notifications/slack-webhook`; `POST .../test` | the user | the URL is write-only (a webhook URL is a credential) and must be a Slack hooks URL; the test posts one line through the real path |
 | `GET /account/agents` | the user | whether the install is hosted, the connector URL, whether OAuth is mounted |
 | `GET`, `POST /account/tokens`; `DELETE /account/tokens/{id}` | the user | a new token is in the create reply only and can only read (the user's role scopes); at most `account.MAX_LIVE_TOKENS` live; another user's id is 404, never 403 |
@@ -157,7 +165,7 @@ the Workbench is unusable without it. Each fetch is bounded:
   `user_action_count` for the current market day (`domain.market_time.market_today`). Past the day's allowance the
   route answers 429 naming the reset. The count is one upsert, so racing requests never pass the limit; a request
   is counted when admitted, so a fetch that then fails still spent its unit. `0` means no limit. The steward and
-  the system principal are never counted. The actions are extract, holdings, chain draft, term runs (terms and
+  the system principal are never counted. The actions are extract, holdings, chain draft, term runs (the Build Studio blueprint, terms and
   tier recommendations share one count), flags (they bound the steward's Slack messages; a refused flag spends
   nothing, a withdrawal never refunds) and new names loaded at once. That last one keeps the key
   `ALPHADECK_ALLOWANCE_PRICE_PULL_PER_DAY` so the variable name does not change, though no user route pulls prices.
@@ -182,23 +190,25 @@ the count before the request. Why: a workspace already over a cap must still rea
 re-promote; only a request that adds past a cap is refused. The refusal is a 409 naming the count and the limit,
 raised before any write, so nothing is written and no name is dropped. `workspace_caps.check` takes a
 per-workspace advisory transaction lock and the route commits in that transaction, so two racing adds cannot both
-take the last slot. Every route that adds calls it: the promote, unarchive, the fund and SPAC attaches, and the two
-term routes. Caps belong to the workspace, so the steward is not exempt.
+take the last slot. Every route that adds calls it: both promotes (`POST /workbench/theses`, `POST /build/commit-blueprint`), unarchive,
+the fund and SPAC attaches, and the three term routes (`PUT /workbench/theses/{id}/terms/edit`,
+`PUT /build/theses/{id}/terms`, and `POST /workbench/theses/{id}/terms`, checked before and after the model runs). Caps belong to the workspace, so the steward is not exempt.
 
 `backend/tests/app/test_workspace_caps.py` pins it, including two racing promotes for the last slot.
 
 ## The Users tab
 
-`/admin/users` on the Admin page lists every account and every workspace and offers four writes, each the
+`/admin/users` on the Admin page lists every account and workspace and offers four writes, each the
 function the CLI runs, so the two cannot disagree: create a user (a generated password, in the create reply
-only, `Cache-Control: no-store`; no founding option), disable and enable, set a role, and set a workspace's
-caps. Reset-password, another user's tokens and the OAuth clients stay CLI-only.
+only, `Cache-Control: no-store`), disable and enable, set a role, and set a workspace's caps. Create always
+makes a new workspace; attaching to an existing one is CLI-only, so a private workspace stays private.
+Reset-password, another user's tokens and the OAuth clients stay CLI-only.
 
 - **A steward's browser session only, the read included** (`auth.require_steward_session` on the router). Why:
-  the read carries every user's email, and an agent or a script must never manage accounts. A steward's full
-  token answers 403 on all six routes.
+  the read carries every user's email, and no agent or script may manage accounts. A steward's full
+  token answers 403 on all six.
 - **The read writes nothing and carries no hash, token or webhook URL.** `last_seen_at` is the newest of a
-  user's sessions' `last_seen_at` and personal tokens' `last_used_at`; a connected app's use is not in it.
+  user's sessions' `last_seen_at` and personal tokens' `last_used_at`; a connected app's use is not counted.
 - **What else the read carries, names and counts only:** per user, the live personal tokens (name, scopes,
   created, last used) and connected apps (client name, scopes, granted), through the readers the Settings
   Agents tab uses; the allowance use of every market day `user_action_count` still holds (today in the row,
@@ -211,11 +221,11 @@ caps. Reset-password, another user's tokens and the OAuth clients stay CLI-only.
   refusal writes neither: an email that exists is 409, a change that would leave no enabled super admin is
   409, a tenant that is not a workspace is 422. A request that changes nothing appends no row.
 - **Every write has its inverse on the tab:** enable undoes disable, the other role undoes a role change,
-  the caps can be set back. An account is never deleted; disabling one is the way back from a create.
+  the caps can be set back. An account is never deleted: disabling undoes a create.
 - **The audit table is append-only** (a `no_update` trigger) and nothing deletes from it: no route, no CLI,
   not the prune. The CLI writes no row there; it runs in the operator's own shell.
 
-- **The panel** (`frontend/src/admin/Users.tsx`) is quiet throughout and mounted only on its tab. Each action
+- **The panel** (`frontend/src/admin/Users.tsx`) is quiet and mounted only on its tab. Each action
   asks once, naming its way back, before it fires; a disabled account is grayed, never hidden; a refusal shows
   the server's sentence. The one-time password sits in a box that says it will not be shown again, held in
   the panel's state only, so leaving the tab drops it. Edit caps sets the filled fields and leaves the blank

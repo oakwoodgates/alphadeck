@@ -140,3 +140,54 @@ def test_no_key_and_scope_off_read_nothing(db, names, monkeypatch, capsys):
 def test_an_unknown_ticker_is_an_empty_plan_never_an_error(db, names, capsys):
     fpg.main(["--ticker", str(uuid.uuid4())[:8].upper()], now=_night(NOV25))
     assert "PLAN: 0 name(s)" in capsys.readouterr().out
+
+
+def _spy_on_releases(db, monkeypatch) -> list[tuple[str, tuple[int, int]]]:
+    """Record, at each company-lock release, the writer's transaction state and what ANOTHER session (``db``)
+    can read at that moment: only committed rows show there."""
+    from psycopg.pq import TransactionStatus
+
+    from db.write_lock import CompanyLock
+
+    seen: list[tuple[str, tuple[int, int]]] = []
+    real = CompanyLock.release
+
+    def release(self):
+        if not self.released:
+            seen.append((TransactionStatus(self.conn.info.transaction_status).name, _counts(db)))
+        real(self)
+
+    monkeypatch.setattr(CompanyLock, "release", release)
+    return seen
+
+
+def test_apply_commits_before_the_company_lock_is_released(db, names, monkeypatch):
+    """``db/write_lock.py``: a release before the commit reopens the race. At the release another session
+    already reads the new bars and their fill rows, and the writer has no transaction open."""
+    b0, f0 = _counts(db)
+    seen = _spy_on_releases(db, monkeypatch)
+    fpg.main(["--ticker", "SNDK", "--apply"], now=_night(NOV25))
+    assert seen == [("IDLE", (b0 + 4, f0 + 4))]
+
+
+def test_one_companys_fault_rolls_back_under_the_lock_and_the_others_still_land(
+    db, names, monkeypatch, capsys
+):
+    class _FailsForGns(_Vendor):
+        def get_bars(self, ticker, *, allow_live=False, force_refresh=False):
+            if ticker == "GNS":
+                raise RuntimeError("vendor fault")
+            return super().get_bars(ticker, allow_live=allow_live, force_refresh=force_refresh)
+
+    monkeypatch.setattr(fpg, "YahooPriceSource", _FailsForGns)
+    b0, f0 = _counts(db)
+    seen = _spy_on_releases(db, monkeypatch)
+    fpg.main(["--ticker", "SNDK", "--ticker", "GNS", "--apply"], now=_night(NOV25))
+    assert _counts(db) == (b0 + 4, f0 + 4)  # COUNT THE TABLES: SNDK landed, GNS wrote nothing
+    # each company released with no transaction open: the fault was rolled back under GNS's lock
+    assert [state for state, _ in seen] == ["IDLE", "IDLE"]
+    assert (b0 + 4, f0 + 4) in [
+        counts for _, counts in seen
+    ]  # SNDK's bars were committed at its release
+    out = capsys.readouterr().out
+    assert "GNS: ERROR RuntimeError: vendor fault" in out and "1 error(s)" in out

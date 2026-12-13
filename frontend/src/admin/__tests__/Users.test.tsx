@@ -291,7 +291,6 @@ describe("Users (the Admin Users tab)", () => {
       email: "ana@example.com",
       display_name: "Ana",
       role: "user",
-      workspace_id: null,
     });
     const box = screen.getByTestId("adm-users-password");
     expect(box).toHaveTextContent("ana@example.com");
@@ -309,7 +308,7 @@ describe("Users (the Admin Users tab)", () => {
     expect(window.sessionStorage.length).toBe(0);
   });
 
-  it("Create user into an existing workspace as a steward names both, and shows a refusal's sentence", async () => {
+  it("Create user offers no existing workspace, sends none, and shows a refusal's sentence", async () => {
     const u = userEvent.setup();
     const { rerender } = render(<Users />);
     await u.click(screen.getByRole("button", { name: "Create user" }));
@@ -317,17 +316,20 @@ describe("Users (the Admin Users tab)", () => {
     await u.type(within(form).getByLabelText("Email"), "pat@example.com");
     await u.type(within(form).getByLabelText("Display name"), "Pat Two");
     await u.selectOptions(within(form).getByLabelText("Role"), "super_admin");
-    await u.selectOptions(within(form).getByLabelText("Workspace"), W_P);
+    expect(within(form).queryByLabelText("Workspace")).toBeNull();
+    expect(within(form).queryByRole("option", { name: "Pat's workspace" })).toBeNull();
+    expect(screen.getByTestId("adm-users-create-note")).toHaveTextContent(
+      "A new user always gets a workspace of their own.",
+    );
     await u.click(within(form).getByRole("button", { name: "Review" }));
     expect(screen.getByTestId("adm-users-create-confirm")).toHaveTextContent(
-      "Create pat@example.com as a steward in Pat's workspace?",
+      "Create pat@example.com as a steward in a new workspace of their own?",
     );
     await u.click(within(screen.getByTestId("adm-users-create-confirm")).getByRole("button", { name: "Confirm" }));
     expect(m(h.create).mutate.mock.calls[0][0]).toEqual({
       email: "pat@example.com",
       display_name: "Pat Two",
       role: "super_admin",
-      workspace_id: W_P,
     });
 
     h.create = { ...mut(), isError: true, error: { detail: "a user with email 'pat@example.com' already exists" } };

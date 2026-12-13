@@ -465,6 +465,18 @@ def catalyst_counting_out(t: Thesis, rows: list[dict[str, Any]]) -> list[Catalys
     return out
 
 
+class TermRunOut(BaseModel):
+    """What a term run (``POST .../terms``) did with the model-drafted terms; response-only, never stored.
+
+    ``redrafted`` = the model answered and the drafted tier was re-rolled. Otherwise ``kept`` prior drafted
+    terms were carried over unchanged and ``reason`` says why nothing was drafted (``model_unavailable`` or
+    ``blank_narrative``), so a failed re-roll is visible instead of a shorter set (#9)."""
+
+    redrafted: bool
+    kept: int = 0
+    reason: Literal["model_unavailable", "blank_narrative"] | None = None
+
+
 class ThesisDetail(BaseModel):
     """The full thesis for the Cockpit — a wire model (no tenant_id) so generated FE types never bind
     to the domain Thesis. Sub-objects reuse the domain value types (no transform needed, like the
@@ -489,6 +501,8 @@ class ThesisDetail(BaseModel):
     # V2 W6b: the current counting state of each calendar row that has one, keyed by ``entry_id`` = the row's
     # ``id``; additive, response-only, never recorded
     catalyst_counting: list[CatalystCountingOut] = []
+    # set only by ``POST .../terms``: whether the drafted terms were re-rolled or kept (response-only)
+    term_run: TermRunOut | None = None
 
     @classmethod
     def from_thesis(cls, t: Thesis, counting: list[dict[str, Any]] | None = None) -> "ThesisDetail":
@@ -1140,8 +1154,9 @@ class DraftCoverageOut(BaseModel):
 class DraftReportOut(BaseModel):
     """The draft run's honesty report — every formerly-silent recall-loss mode, named per run (#9 rules 2/3):
     EFTS coverage, the hit-capped terms (enumeration truncated at the cap — deep hits not searched), the
-    tail-sweep outcome (``ran`` / ``failed`` / ``skipped`` — a failed sweep is no longer indistinguishable from
-    "no foreign names exist"), and the narration fill (M of N placed/verify names carrying thesis-fit prose).
+    tail-sweep outcome (``ran`` / ``truncated`` / ``failed`` / ``busy`` / ``skipped`` — a lost or cut-off sweep is
+    no longer indistinguishable from "no foreign names exist"), the narration fill (M of N placed/verify names
+    carrying thesis-fit prose), and whether the organize call was cut off.
     Value-free (#3) and RESPONSE-ONLY — display run state, never a fact, never persisted; the Workbench strip
     renders it quiet at 100% healthy, loud on any gap (inverse loudness)."""
 
@@ -1149,13 +1164,18 @@ class DraftReportOut(BaseModel):
     capped_terms: list[str] = []
     # terms that returned zero EDGAR hits — a seed here placed no names (compute-on-read, response-only)
     empty_terms: list[str] = []
-    tail_sweep: Literal["ran", "failed", "skipped"]
+    # "truncated" = cut off at the token limit (the text that arrived is used; names may be missing); "busy" =
+    # another discovery for the card was sweeping at that moment; both loud, like "failed"
+    tail_sweep: Literal["ran", "truncated", "failed", "busy", "skipped"]
     narration_needed: int
     narration_filled: int
     # which SCOPE this run used: "seeds_only" = SIGNAL-seeds-only discovery + no tail-sweep (the fast
     # lane). DEFAULTED so a previously-saved run-of-record artifact (written before scope existed) still
     # validates through the run loader as "full" — a required field would 422 every historical run.
     scope: Literal["full", "seeds_only"] = "full"
+    # the organize call was CUT OFF at the token limit: its partial layout is kept and every name it missed is in
+    # "Discovered" (the reconciler owns completeness), but the layout is incomplete. Defaulted for old runs.
+    organize_truncated: bool = False
 
 
 class ChainDraftOut(BaseModel):
@@ -4144,10 +4164,12 @@ class MeOut(BaseModel):
 class MeTokenOut(BaseModel):
     """The bearer a request signed in with: `token` (a personal access token) or `oauth` (an app connected through
     the OAuth sign-in, with its `client_id`). `scopes` are what it may do: `read`, plus `steward` for a super admin's
-    token or an app the steward granted it."""
+    token or an app the steward granted it. `resource` is the endpoint an app's token was issued for; a personal
+    access token has none."""
 
     principal: Literal["token", "oauth"]
     client_id: str | None = None
+    resource: str | None = None
     scopes: list[str]
 
 
@@ -4167,10 +4189,12 @@ class AuthMeOut(MeOut):
 
 class ProfileUpdate(BaseModel):
     """My display name and email. The name is trimmed and must not be empty; the email needs an `@` and must not
-    be another user's (case-insensitively)."""
+    be another user's (case-insensitively). `current_password` is required when the email differs from my saved
+    one, and ignored otherwise."""
 
     display_name: Line
     email: EmailIn
+    current_password: PasswordIn | None = None
 
 
 class SlackWebhookOut(BaseModel):

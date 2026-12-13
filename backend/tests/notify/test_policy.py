@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from notify.policy import LOUD_KINDS, QUIET_KINDS, classify
+from notify.policy import LOUD_KINDS, classify
 
 
 @pytest.mark.parametrize(
@@ -65,5 +65,3 @@ def test_an_unknown_count_never_moves_and_only_upgrades_and_new_arms_are_loud():
         "changed"
     )
     assert LOUD_KINDS == {"armed", "upgrade"}
-    assert QUIET_KINDS == {"downgrade", "mixed", "changed"}
-    assert not LOUD_KINDS & QUIET_KINDS
