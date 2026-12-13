@@ -1956,3 +1956,93 @@ def test_db_price_window_works_for_company_on_no_card_and_caps_at_asof(db, pinne
     assert page["shared_values"]["cash_burn"]["value"]["cash_usd"] == 120_000_000.0
     assert len(page["catalyst_facts"]) == 1
     assert page["catalyst_facts"][0]["live"] is True
+
+
+def _count_insider_reads(monkeypatch) -> tuple[list[str], list[int]]:
+    """Count the overlay module's as-of reads by table, and every run of the insider resolution loader (one
+    per insider read, whichever module asks for it)."""
+    from db import insider_resolution
+    from scoreboard import overlays as overlays_mod
+
+    tables: list[str] = []
+    loads: list[int] = []
+    orig_as_of = overlays_mod.as_of
+    orig_load = insider_resolution.load_inputs
+
+    def counting_as_of(conn, table, *args, **kwargs):
+        tables.append(table)
+        return orig_as_of(conn, table, *args, **kwargs)
+
+    def counting_load(*args, **kwargs):
+        loads.append(1)
+        return orig_load(*args, **kwargs)
+
+    monkeypatch.setattr(overlays_mod, "as_of", counting_as_of)
+    monkeypatch.setattr(insider_resolution, "load_inputs", counting_load)
+    return tables, loads
+
+
+def test_db_price_window_reads_the_insider_rows_once(db, pinned_today, monkeypatch):
+    """One price-window request reads the company's insider transactions once: the buys, the sells and the
+    13D holder screen share the rows. The 13D is an in-window original, so the holder screen needs them, and
+    its filer is the buyer, so the label proves the shared rows reached the screen."""
+    sid = _security(db, "RDONE", cik="0009997771", name="Read Once Corp")
+    d, seeded = PAST, 0
+    while seeded < 30:
+        if d.weekday() < 5:
+            _price(db, sid, d, 10.0 + seeded * 0.1)
+            seeded += 1
+        d -= timedelta(days=1)
+    public = datetime(2026, 5, 21, 14, tzinfo=UTC)
+    for seq, (code, accession) in enumerate(
+        (("P", "0009997772-26-000001"), ("S", "0009997773-26-000002"))
+    ):
+        append_fact(
+            db,
+            "fact_insider_txn",
+            {
+                "tenant_id": DEFAULT_TENANT_ID,
+                "security_id": sid,
+                "insider_name": "Officer One" if code == "P" else "Holder Two",
+                "insider_role": "Chief Executive Officer" if code == "P" else "Director",
+                "txn_code": code,
+                "shares": 1000.0,
+                "price": 12.0,
+                "usd": 12_000.0,
+                "accession": accession,
+                "valid_from": date(2026, 5, 20),
+                "recorded_at": public,
+                "accepted": public,
+                "txn_seq": seq,
+                "rpt_owner_cik": "9997772" if code == "P" else "9997773",
+            },
+        )
+    append_fact(
+        db,
+        "fact_activist_stake",
+        {
+            "tenant_id": DEFAULT_TENANT_ID,
+            "security_id": sid,
+            "form": "SCHEDULE 13D",
+            "filer_cik": "0009997772",
+            "filer_name": "Officer One",
+            "pct_owned": 9.0,
+            "accession": "0009997772-26-000003",
+            "filed": date(2026, 5, 18),
+            "source_ref": "https://www.sec.gov/Archives/edgar/data/1/0009997772-26-000003-index.htm",
+            "valid_from": date(2026, 5, 18),
+            "recorded_at": datetime(2026, 5, 18, 14, tzinfo=UTC),
+        },
+    )
+    db.commit()
+    tables, loads = _count_insider_reads(monkeypatch)
+
+    pw = _get(db, f"{sid}/price-window", asof=PAST.isoformat())
+
+    assert pw.status_code == 200, pw.text
+    body = pw.json()
+    assert [b["insider_name"] for b in body["insider_buys"]] == ["Officer One"]
+    assert [s["insider_name"] for s in body["insider_sells"]] == ["Holder Two"]
+    assert [s["holder"] for s in body["activist_stakes"]] == ["insider"]
+    assert tables.count("fact_insider_txn") == 1
+    assert len(loads) == 1
