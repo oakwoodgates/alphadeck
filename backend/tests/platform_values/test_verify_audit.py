@@ -483,6 +483,44 @@ def test_a_statement_figure_is_compared_at_its_rounding():
     assert au.statement_precision(2_293_277) == 1
 
 
+def test_a_round_statement_figure_agrees_no_more_loosely_than_the_extractor_applies():
+    """The trailing zeros of an EXACT round figure are not rounding at its last nonzero place: the audit reads a figure
+    with no ``decimals`` by the extractor's own rule (``cover_statements.companyfacts_precision`` and
+    ``CF_ROUNDED_MAX_GAP``, 0.1%), so 10,000,000 never "agrees" with 14,900,000. ARM's real rounding still agrees.
+    """
+    on = "2025-12-31"
+
+    def disagrees(value: float, figure: float) -> bool:
+        got = _checks(
+            _row(value), annual=True, companyfacts=_cf(on, figure), companyfacts_known=True
+        )
+        assert "no-statement-crosscheck" not in got
+        return "statement-disagrees" in got
+
+    assert not disagrees(1_064_300_000, 1_064_000_000)  # rounded at the million, 0.03% apart
+    for value, figure in (
+        (14_900_000, 10_000_000),  # inside half a ten million, 49% apart
+        (5_400_000, 5_000_000),  # inside half a million, 8% apart
+        (150_000_000, 100_000_000),  # exactly half a hundred million, 50% apart
+    ):
+        assert disagrees(value, figure), (value, figure)
+    got = _checks(
+        _row(14_900_000), annual=True, companyfacts=_cf(on, 10_000_000), companyfacts_known=True
+    )
+    assert "rounded at 10,000,000 (read from its zeros; at most 0.1% apart)" in (
+        got["statement-disagrees"].detail
+    )
+    # the pure rule, both ways
+    assert au.statement_agrees(1_064_300_000, 1_064_000_000, 1_000_000)
+    assert not au.statement_agrees(5_400_000, 5_000_000, 1_000_000)
+    # a row that STATES its decimals keeps its own rounding: -7 is the ten million, whatever the gap
+    assert au.statement_agrees(14_900_000, 10_000_000, 10_000_000, stated=True)
+    stated = _cf(on, 10_000_000)
+    stated["facts"]["ifrs-full"]["NumberOfSharesOutstanding"]["units"]["shares"][0]["decimals"] = -7
+    got = _checks(_row(14_900_000), annual=True, companyfacts=stated, companyfacts_known=True)
+    assert "statement-disagrees" not in got
+
+
 def test_a_first_count_that_is_the_total_of_the_rest_is_not_a_class_taken_alone():
     hsai = COVER.replace(
         "64,000,000 ordinary shares.",

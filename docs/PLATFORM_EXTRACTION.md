@@ -260,7 +260,9 @@ audit's `--apply`. Flags and exit codes: `--help`.
   lists what rule zero names: an unproven ADS ratio of 1, an OTC ADR's shape, one class of several or an unweighted
   class sum, an annual count no statement confirms, a count the cover does not print, an 18-month-old value and an
   unbacked V1 value (each check: `platform_values/audit.py`). A cover-tag-only AUTO is counted, not loud; a value
-  whose documents are not cached is listed unaudited.
+  whose documents are not cached is listed unaudited. A statement figure with no `decimals` is read by the
+  extractor's own rounding rule (`cover_statements.companyfacts_precision`, at most `CF_ROUNDED_MAX_GAP`, 0.1%,
+  apart), so the audit never agrees more loosely than the extractor applies: 10,000,000 does not confirm 14,900,000.
 - **The steward check** re-reads every steward-set count with this checkout's extractor, as `snapshot` does, and
   matches it as `compare` does (exact count and ADS divisor). LOUD: `DIFFERS` (HIGH), `UNCONFIRMED` (no value, or
   the steward's document is newer) and `NEWER` (no candidate waits). Listed: `CONFIRMED-FLAGGED`,
