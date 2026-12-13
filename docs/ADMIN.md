@@ -86,7 +86,7 @@ The first card, from `GET /admin/status`.
   the last market session at `RUN_AT` on the market clock. A Friday edge read on Monday morning is current; `stale`
   means an expected run is missing. No edge is the quiet "never begun" state.
 - **Holes.** `record.missed_asofs` lists the sessions in the last `admin_missed_window` scheduled runs, within the
-  record's own span, with no covering call of record. A night is covered by a row recorded at or after its
+  record's own span, with no covering call of record. A night is covered by a row recorded at or after that night's
   `RUN_AT` (`Settings.cron_run_at`, the variable the sidecar fires on). A night whose only row came from a
   daytime run is listed and marked: a pre-open run reads the prior session's bars.
 - **Partial nights** (`record.partial_nights`): some card on the night's roster (created before `RUN_AT`, not archived

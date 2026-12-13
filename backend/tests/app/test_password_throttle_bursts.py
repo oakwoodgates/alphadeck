@@ -25,7 +25,7 @@ from tests.auth_fixtures import sign_out
 PASSWORD = "correct horse battery"
 NEW = "a brand new passphrase"
 WRONG = "not the password at all"
-TOO_MANY_CURRENT = "Too many wrong current passwords from your network. Try again in a minute."
+TOO_MANY_CURRENT = "Too many current-password attempts from your network. Try again in a minute."
 BURST = 12
 
 

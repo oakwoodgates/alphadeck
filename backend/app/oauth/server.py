@@ -40,10 +40,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import SplitResult, parse_qs, unquote, urlencode, urlsplit, urlunsplit
 
 from mcp.server.auth.handlers.metadata import MetadataHandler
-from mcp.server.auth.provider import construct_redirect_uri
 from mcp.server.auth.routes import build_metadata, cors_middleware, create_auth_routes
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import OAuthMetadata
@@ -160,6 +159,16 @@ class _BodyCap:
         await self.app(scope, _replaying(body, receive), send)
 
 
+def _append_query(parts: SplitResult, **params: str) -> str:
+    """The URL ``parts`` with ``params`` appended to its query, every existing parameter kept byte for byte: blank
+    values (an empty ``state=``, a blank parameter in the client's registered redirect URI), repeated keys, their
+    order and the fragment. The MCP SDK's ``construct_redirect_uri`` re-parses the query with ``parse_qs``, which
+    drops a blank value and groups repeated keys, so it is not used here."""
+    added = urlencode(params)
+    query = f"{parts.query}&{added}" if parts.query else added
+    return urlunsplit(parts._replace(query=query))
+
+
 class _Authorize:
     """``/authorize``: the 64 KB body cap on a POST, the caller's address in ``CLIENT_ADDRESS`` for the
     provider's per-address limit, and ``iss`` on every error redirect.
@@ -177,9 +186,10 @@ class _Authorize:
     def _with_iss(self, location: str) -> str:
         if location.startswith(self.consent_prefix):
             return location
-        if "iss" in parse_qs(urlsplit(location).query, keep_blank_values=True):
+        parts = urlsplit(location)
+        if "iss" in parse_qs(parts.query, keep_blank_values=True):
             return location
-        return construct_redirect_uri(location, iss=self.issuer)
+        return _append_query(parts, iss=self.issuer)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         async def with_iss(message: Message) -> None:

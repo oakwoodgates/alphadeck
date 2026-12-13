@@ -1692,6 +1692,33 @@ def test_me_verifier_passes_the_stored_resource_through_and_none_when_absent():
     assert asyncio.run(MeVerifier(api(pat), resource=MCP_URL).verify_token("t")).resource == MCP_URL
 
 
+def test_appending_iss_keeps_blank_and_repeated_parameters_in_order_and_the_fragment():
+    """``iss`` is appended to the redirect's query as is: an empty ``state=``, a blank parameter from the client's
+    registered redirect URI, a repeated key and the fragment all survive, in their order (the SDK's
+    ``construct_redirect_uri`` re-parses with ``parse_qs`` and drops the blanks)."""
+    from app.oauth.server import _Authorize
+
+    authorize = _Authorize(lambda scope, receive, send: None, public_origin=ORIGIN)
+    location = "https://client.example/cb?tenant=&a=1&error=access_denied&a=2&state=#frag"
+    out = authorize._with_iss(location)
+    parts = urlsplit(out)
+    assert parts.fragment == "frag"
+    assert (
+        parts.query
+        == "tenant=&a=1&error=access_denied&a=2&state=&iss=http%3A%2F%2F127.0.0.1%3A8000%2F"
+    )
+    assert parse_qs(parts.query, keep_blank_values=True)["iss"] == [ISSUER]
+    # a bare redirect gets ``iss`` alone; one that already carries it, and our own consent page, are left as they are
+    assert authorize._with_iss("https://client.example/cb") == (
+        "https://client.example/cb?iss=http%3A%2F%2F127.0.0.1%3A8000%2F"
+    )
+    assert authorize._with_iss("https://client.example/cb?iss=x&state=") == (
+        "https://client.example/cb?iss=x&state="
+    )
+    consent = f"{ORIGIN}/oauth/consent/abc?state="
+    assert authorize._with_iss(consent) == consent
+
+
 def test_an_error_redirect_from_authorize_carries_iss(ow, monkeypatch):
     """RFC 9207: the metadata advertises ``iss`` on authorization responses, and an error is one."""
     issuer = str(ow.server.metadata.issuer)

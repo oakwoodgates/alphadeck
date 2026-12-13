@@ -199,7 +199,7 @@ def test_wrong_current_passwords_on_an_email_change_share_the_change_password_pa
     )  # even the RIGHT one
     assert paused.status_code == 429
     assert paused.json()["detail"] == (
-        "Too many wrong current passwords from your network. Try again in a minute."
+        "Too many current-password attempts from your network. Try again in a minute."
     )
     assert c.get("/auth/me").json()["email"] == "ivy@example.test"
     # the pause is on the email change alone: the name still saves
@@ -209,6 +209,61 @@ def test_wrong_current_passwords_on_an_email_change_share_the_change_password_pa
         ).status_code
         == 200
     )
+
+
+def _set_email_once(db, uid: UUID, email: str):
+    """A hook that, the first time it runs, commits a change of ``uid``'s email: the owner's own change landing
+    after the gate read the user and before the route writes (the gate's read is committed, so the request's
+    transaction sees it)."""
+    done: list[bool] = []
+
+    def change() -> None:
+        if not done:
+            done.append(True)
+            with db.cursor() as cur:
+                cur.execute("UPDATE app_user SET email = %s WHERE id = %s", (email, uid))
+            db.commit()
+
+    return change
+
+
+def test_an_email_changed_after_the_gate_is_not_written_back_without_a_password(anon, monkeypatch):
+    """The race: a session-only request carries the OLD email while the owner's email change commits between the
+    gate and the write. "Unchanged" is decided on the current row, so the old email is a change and needs the
+    password; the new email stays."""
+    c = _client(anon, "kit@example.test", "Kit")
+    uid = auth.find_user_by_email(anon, "kit@example.test")["id"]
+    change = _set_email_once(anon, uid, "kit.new@example.test")
+    real_check = auth.check_email
+
+    def check_then_race(email: str) -> str:
+        change()
+        return real_check(email)
+
+    monkeypatch.setattr(auth, "check_email", check_then_race)
+    r = c.put("/account/profile", json={"display_name": "Kit", "email": "kit@example.test"})
+    assert r.status_code == 400 and r.json()["detail"] == EMAIL_NEEDS_PASSWORD
+    assert auth.find_user_by_email(anon, "kit.new@example.test")["id"] == uid
+    assert auth.find_user_by_email(anon, "kit@example.test") is None
+
+
+def test_the_current_password_is_checked_on_the_current_row_after_an_email_change(
+    anon, monkeypatch
+):
+    """``/auth/change-password`` reads the password by id: an email change committed between the gate and the
+    check does not turn the right current password into a wrong one."""
+    c = _client(anon, "lee@example.test", "Lee")
+    uid = auth.find_user_by_email(anon, "lee@example.test")["id"]
+    change = _set_email_once(anon, uid, "lee.new@example.test")
+    real_key = auth.password_change_key
+
+    def key_then_race(user_id, address):
+        change()
+        return real_key(user_id, address)
+
+    monkeypatch.setattr(auth, "password_change_key", key_then_race)
+    r = c.post("/auth/change-password", json={"current": PASSWORD, "new": "a brand new passphrase"})
+    assert r.status_code == 204, r.text
 
 
 def test_an_email_change_waits_for_a_password_check_slot(anon, monkeypatch):

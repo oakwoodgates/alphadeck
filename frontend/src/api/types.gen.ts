@@ -16,9 +16,10 @@ export interface paths {
         /**
          * Login
          * @description Sign in with email + password: sets the HttpOnly session cookie and returns the user. 401 on a wrong pair
-         *     (the same answer for an unknown email, a wrong password and a disabled account); 429 after too many failed
-         *     sign-ins from this network address, whatever email was typed, until the short pause ends; 503 "Sign-in is
-         *     busy" when every password-check slot stays taken (try again in a moment).
+         *     (the same answer for an unknown email, a wrong password and a disabled account); 429 when failed sign-ins
+         *     and sign-ins still being checked from this network address reach the limit, whatever email was typed, and
+         *     until the short pause after too many failures ends; 503 "Sign-in is busy" when every password-check slot
+         *     stays taken (try again in a moment).
          */
         post: operations["login_auth_login_post"];
         delete?: never;
@@ -83,9 +84,10 @@ export interface paths {
         /**
          * Change Password
          * @description Change my password: the current one must match and the new one needs at least 12 characters. Every OTHER
-         *     session of mine is signed out; this one stays signed in. 400 on a wrong current password; 429 after too many
-         *     wrong current passwords for my account from this network address, until the short pause ends; 503 "Sign-in is
-         *     busy" when every password-check slot stays taken.
+         *     session of mine is signed out; this one stays signed in. 400 on a wrong current password; 429 when wrong
+         *     current passwords and checks still running for my account from this network address reach the limit, and
+         *     until the short pause after too many wrong ones ends; 503 "Sign-in is busy" when every password-check slot
+         *     stays taken.
          */
         post: operations["change_password_auth_change_password_post"];
         delete?: never;
@@ -106,10 +108,10 @@ export interface paths {
          * Update Profile
          * @description Change my display name and email. The name must not be empty and the email needs an `@` (400 otherwise);
          *     an email another user already has, in any case, answers 409. Changing the email, even only its letter case,
-         *     needs `current_password`: 400 when it is missing or wrong (nothing is changed); 429 after too many wrong
-         *     current passwords for my account from this network address, until the short pause ends; 503 "Sign-in is
-         *     busy" when every password-check slot stays taken. Changing only the display name needs no password. My
-         *     sessions and tokens stay signed in.
+         *     needs `current_password`: 400 when it is missing or wrong (nothing is changed); 429 when wrong current
+         *     passwords and checks still running for my account from this network address reach the limit, and until the
+         *     short pause after too many wrong ones ends; 503 "Sign-in is busy" when every password-check slot stays taken.
+         *     Changing only the display name needs no password. My sessions and tokens stay signed in.
          */
         put: operations["update_profile_account_profile_put"];
         post?: never;
@@ -9599,7 +9601,8 @@ export interface components {
          * AdminUserCreateIn
          * @description A new account. It always gets a new workspace of its own, named after the display name, with the default
          *     caps: this route cannot attach an account to an existing workspace (a private workspace stays private to its
-         *     users; only the operator's CLI can attach one).
+         *     users; only the operator's CLI can attach one). Unknown keys are refused (422), so an old client that still
+         *     sends ``workspace_id`` fails instead of creating an account it did not ask for.
          */
         AdminUserCreateIn: {
             /** Email */

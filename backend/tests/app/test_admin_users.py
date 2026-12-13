@@ -86,14 +86,6 @@ def _count(db, table: str) -> int:
     return n
 
 
-def _members(db, workspace_id) -> int:
-    with db.cursor() as cur:
-        cur.execute("SELECT count(*) AS n FROM app_user WHERE workspace_id = %s", (workspace_id,))
-        n = cur.fetchone()["n"]
-    db.commit()
-    return n
-
-
 def _counts(db) -> dict[str, int]:
     return {t: _count(db, t) for t in TABLES}
 
@@ -293,12 +285,11 @@ def test_create_shows_the_password_once_and_stores_only_a_hash(world, db):
 
 
 def test_create_never_attaches_to_an_existing_workspace(world, db):
-    """The route has no ``workspace_id``: one sent anyway is ignored, as every unknown request field is, and the
-    new account gets a workspace of its own. Only the CLI attaches an account to an existing workspace.
-    """
+    """The route has no ``workspace_id``, and the request model refuses unknown keys: one sent anyway is a 422 that
+    creates no user and no workspace, so an old client fails instead of getting an account it did not ask for.
+    Only the CLI attaches an account to an existing workspace."""
     assert "workspace_id" not in admin_users.AdminUserCreateIn.model_fields
-    before = _counts(db)
-    members_before = _members(db, world["spaces"]["p"])
+    before = _dump(db)
     r = world["s"].post(
         "/admin/users",
         json={
@@ -308,16 +299,11 @@ def test_create_never_attaches_to_an_existing_workspace(world, db):
             "workspace_id": str(world["spaces"]["p"]),
         },
     )
-    assert r.status_code == 201, r.text
-    user = r.json()["user"]
-    assert user["role"] == "super_admin"
-    spaces = {str(w) for w in world["spaces"].values()}
-    assert user["workspace_id"] not in spaces  # not the workspace asked for, nor any other user's
-    assert user["workspace_name"] == "Cy's workspace"
-    after = _counts(db)
-    assert after["tenant"] == before["tenant"] + 1  # a new workspace of their own
-    assert _members(db, world["spaces"]["p"]) == members_before
-    assert after["account_audit"] == before["account_audit"] + 1
+    assert r.status_code == 422, r.text
+    assert "password" not in r.text
+    assert _dump(db) == before  # no user, no workspace, no membership, no audit row
+    assert auth.find_user_by_email(db, "cy@users-tab.test") is None
+    db.commit()
 
 
 def test_a_duplicate_email_is_409_and_writes_nothing(world, db):

@@ -267,6 +267,19 @@ def find_user_by_email(conn: psycopg.Connection, email: str) -> dict[str, Any] |
         return cur.fetchone()
 
 
+def find_user_by_id(
+    conn: psycopg.Connection, user_id: UUID, *, for_update: bool = False
+) -> dict[str, Any] | None:
+    """The CURRENT ``app_user`` row for ``user_id``, or None. ``for_update`` locks the row until the caller's
+    transaction ends, so a decision made on it (``PUT /account/profile``: is the email a change?) still holds when
+    the same transaction writes. Never decide on the gate's ``CurrentUser``: it was read, and committed, before the
+    route ran."""
+    sql = "SELECT * FROM app_user WHERE id = %s" + (" FOR UPDATE" if for_update else "")
+    with conn.cursor() as cur:
+        cur.execute(sql, (user_id,))
+        return cur.fetchone()
+
+
 def create_user(
     conn: psycopg.Connection,
     *,
