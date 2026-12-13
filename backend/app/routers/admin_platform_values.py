@@ -759,8 +759,8 @@ class PlatformExtractValueOut(BaseModel):
     ``nothing_found``, the attempt's one-line error for ``failed``, the detail for ``skipped``; ``written`` = a row
     was appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it;
     ``decided_action`` = nothing was written because the same flagged reading was already decided (``approve`` /
-    ``correct`` / ``dismiss``, the standing decision on ``candidate_id``): nothing awaits the steward, and undoing
-    that decision lets the reading queue again. None when the reading was written or still awaits.
+    ``correct`` / ``dismiss``, the standing decision on ``candidate_id``): this reading is not queued again (another
+    flag may still wait), and undoing that decision lets it queue again. None when the reading was written or still awaits.
     """
 
     outcome: ExtractValueOutcome

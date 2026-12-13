@@ -288,10 +288,11 @@ const DECIDED_WORDS: Record<string, string> = {
   dismiss: "dismissed",
 };
 
-/** A repeated reading a standing decision closes: nothing awaits, and the way back is named (WB#1). */
+/** A repeated reading a standing decision closes: THIS reading is not queued again (another flag may still wait,
+ *  so never "nothing awaits"), and the way back is named (WB#1). */
 function decidedWords(decided: string): string {
   const done = DECIDED_WORDS[decided] ?? "decided";
-  return `you already ${done} this same reading, so nothing awaits you; undo that decision to queue it again`;
+  return `you already ${done} this same reading, so it is not queued again; undo that decision to queue it`;
 }
 
 /** What the machine writer did with one value type, in words (no closing period: a status line). Shared by the

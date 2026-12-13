@@ -1512,9 +1512,7 @@ def test_a_decided_reading_is_not_queued_again_until_its_decision_is_undone(db, 
     before = _counts(db, sid)
     again = _record(db, sid, reading, **only_shares)["shares_outstanding"]
     assert (again.written, again.candidate_id) == (False, first.candidate_id)
-    assert (
-        again.decided_action == decide
-    )  # nothing awaits: the outcome names the decision, never "awaits you"
+    assert again.decided_action == decide  # the outcome names the decision, never "awaits you"
     assert _counts(db, sid) == before
     db.rollback()
     steward.undo(db, did.decision_id, by=STEWARD, wait_s=0)
@@ -1570,3 +1568,32 @@ def test_the_newest_candidate_decided_is_named_when_the_same_reading_comes_again
         "dismiss",
     )
     assert _counts(db, sid) == before
+
+
+def test_an_older_decided_reading_read_again_beside_a_waiting_flag_names_its_decision_only(db):
+    """X is dismissed; a different reading Y is flagged and waits; X is read again. Nothing is written, the outcome
+    names X's dismissal (THIS reading is not queued again), and Y still waits: the signal says nothing about the
+    queue as a whole."""
+    from platform_values import steward
+
+    sid = _company(db, "DSXY")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    x = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"])])
+    y = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"], value=31_000_000.0)])
+    first = _record(db, sid, x, **only_shares)["shares_outstanding"]
+    db.rollback()
+    steward.dismiss(db, first.candidate_id, by=STEWARD, reason="dual class", wait_s=0)
+    waiting = _record(db, sid, y, **only_shares)["shares_outstanding"]
+    assert (waiting.reason, waiting.written, waiting.decided_action) == ("flagged", True, None)
+    before = _counts(db, sid)
+    again = _record(db, sid, x, **only_shares)["shares_outstanding"]
+    assert (again.reason, again.written, again.candidate_id, again.decided_action) == (
+        "flagged",
+        False,
+        first.candidate_id,
+        "dismiss",
+    )
+    assert _counts(db, sid) == before
+    st = state.read_state(db, sid, "shares_outstanding")
+    db.rollback()
+    assert st.awaiting is not None and st.awaiting["id"] == waiting.candidate_id  # Y still waits

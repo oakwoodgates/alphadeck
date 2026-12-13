@@ -355,8 +355,8 @@ def test_a_flag_result_is_a_candidate_awaiting_the_steward_and_a_second_click_wr
 
 
 def test_a_click_that_repeats_a_decided_reading_says_it_was_decided_not_that_it_awaits(world, db):
-    """The steward dismissed the flagged reading; Extract now reads it again. Nothing is written and nothing awaits:
-    the answer names the standing decision (``decided_action``), so the screen never says the value awaits the
+    """The steward dismissed the flagged reading; Extract now reads it again. Nothing is written and this reading is
+    not queued again: the answer names the standing decision (``decided_action``), so the screen never says the value awaits the
     steward. After an undo the reading waits again (the candidate reopens; no new row)."""
     s, sid = world["s"], world["sid"]
     world["install"](ExtractionResult(facts=[_shares(Tier.FLAG)]))
@@ -372,7 +372,7 @@ def test_a_click_that_repeats_a_decided_reading_says_it_was_decided_not_that_it_
     a2 = again.json()["attempt"]
     assert (a2["shares"]["outcome"], a2["shares"]["written"]) == ("flagged", False)
     assert (a2["shares"]["candidate_id"], a2["shares"]["decided_action"]) == (cid, "dismiss")
-    assert again.json()["company"]["shares"]["awaiting"] is None  # truly nothing awaits
+    assert again.json()["company"]["shares"]["awaiting"] is None  # this reading does not wait
     assert _delta(mid, _counts(db)) == {"platform_extraction_attempt": 1}
 
     r = s.post(f"{BASE}/decisions/{did}/undo", json={"reason": "dismissed by mistake"})

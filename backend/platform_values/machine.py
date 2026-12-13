@@ -112,9 +112,9 @@ class MachineOutcome:
     ``applied`` = a fact was written (``fact_id``). ``candidate_id`` = the candidate that stands for this result
     (the one written now, or the identical one already stored when ``written`` is False). ``written`` = any row was
     appended for this type now. ``decided_action`` = when nothing was written because the identical FLAG candidate is
-    one a standing steward decision closes, that decision's action (``approve`` / ``correct`` / ``dismiss``): nothing
-    awaits the steward, and undoing that decision lets the reading queue again (WB#1). None otherwise (written, or the
-    identical candidate still waits)."""
+    one a standing steward decision closes, that decision's action (``approve`` / ``correct`` / ``dismiss``): THIS
+    reading is not queued again (another, newer flag may still wait), and undoing that decision lets it queue again
+    (WB#1). None otherwise (written, or the identical candidate still waits)."""
 
     fact_type: FactType
     applied: bool
