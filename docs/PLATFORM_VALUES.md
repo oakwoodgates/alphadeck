@@ -108,7 +108,8 @@ correct or dismiss closes it (an undone decision does not count). A newer flag s
 "nothing" does not: a rescan, a retry or an Extract now that found nothing never takes a flag off the steward's
 queue. The one exception is a "nothing" whose reason is a determined state of the company, not a failed read
 (`SETTLED_NOTHING_REASONS`: only `cash-generative`), written after the flag and dated on or after the flag's own
-date (`settles`): a settled read of an older period, or one with no date, closes nothing. Every other reason, and
+date (`settles`): a settled read of an older period, or one with no date, closes nothing. Today the machine writes
+no dated "nothing", so the `cash-generative` exception closes no flag yet. Every other reason, and
 any reason not named yet, leaves the flag waiting. The queue's rows (`platform_value_repo.awaiting`) apply the same rule in SQL, so the queue lists
 exactly what the state says waits (`tests/platform_values/test_state.py`).
 

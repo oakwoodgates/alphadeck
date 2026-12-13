@@ -430,8 +430,10 @@ def count_scale(
     its legal date, or while the split was only announced) but that states a POST-split count. Nothing stored tells
     it from an ordinary pre-split count, so the split is applied to it, unwithheld. The writers are meant to close
     that door (``platform_values.machine``'s ``count-basis-unread`` / ``count-basis-open`` holds, Approve's refusal
-    of a held candidate, and ``platform_values.basis.split_ahead`` for a steward write of a count with no basis
-    while a split is not yet in force); which counts each writer holds is that module's rule, not this one's.
+    of a held candidate, ``platform_values.basis.split_ahead`` for a count with no basis while a split is not yet in
+    force, and ``platform_values.basis.split_listed_at_acceptance`` for one whose filing was accepted when its split
+    was already listed); which counts each writer holds is that module's rule, not this one's. A row stored before
+    those holds is the audit's to find (``split-listed-at-acceptance``).
     """
     counted = _day(fact.get("valid_from"))
     basis = _day(fact.get("count_basis_date"))

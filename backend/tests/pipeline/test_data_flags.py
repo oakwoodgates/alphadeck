@@ -566,3 +566,8 @@ def test_a_basis_the_steward_must_settle_keeps_its_clear_text():
     )
     assert flag is not None and "has not been settled" in flag.reason
     assert flag.clears.startswith("Clears when the steward sets the count's share basis")
+    # setting the basis settles it; a basis past the last close then waits for the tape
+    assert "which settles it" in flag.clears
+    assert flag.clears.endswith(
+        "a basis dated after the last close then waits for the price tape to reach it."
+    )
