@@ -607,12 +607,13 @@ class SlackNotifier:
        every move out of or short of armed (a de-arm, warming, incubating, managing) is a no-op for Slack,
        still logged by (1) — Incubating never nags.
 
-    FAIL-OPEN BY CONTRACT: ``notify()`` NEVER raises. Its only caller (``pipeline.daily``) runs it *before*
-    ``record_if_changed`` + ``commit`` inside a shared ``try/except`` that would ``rollback`` on any exception —
-    so a raising notifier would DROP the call-of-record and falsely fail the thesis. The whole POST therefore
-    sits inside a broad fail-open ``except`` (delivery is best-effort; the cron's job is the record). A Slack
-    outage, bad URL, or network error is logged and swallowed — it can never corrupt the record. The same
-    contract holds for every other method here.
+    FAIL-OPEN BY CONTRACT: no method here ever raises. The callers send only after their own writes are
+    committed and outside any open transaction: ``pipeline.daily`` pushes a thesis's move only once its
+    call-of-record is committed (a record that fails sends nothing) and the digest after the loop's commits;
+    the radar's announced page follows the radar's commits; the editions jobs page or announce after the edition
+    is stored; ``notify.page`` and the crash pages touch no database. The per-thesis push, the digest, the radar,
+    the editions jobs and the crash pages also guard the call (the pass-end health page relies on this contract
+    alone). Delivery is best-effort: a Slack outage, bad URL, or network error is logged and swallowed.
     """
 
     def __init__(self, webhook_urls: Sequence[str] | None = None) -> None:

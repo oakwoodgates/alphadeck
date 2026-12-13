@@ -72,8 +72,9 @@ For each thesis in `thesis_repo.list_all` (every workspace; archived theses are 
 | 1 | Refresh facts: `ingest_thesis` with a recurring EDGAR client and `force_refresh`, walking only the companies no earlier thesis walked cleanly this pass | [INGEST](INGEST.md); [Walk each company once](#walk-each-company-once). A thesis-level raise is captured on the thesis |
 | 1b | Refresh its members' fundamentals (filing-gated `companyfacts`), pulling the due documents on a pool first | Live passes only; [The fundamentals prefetch](#the-fundamentals-prefetch). A fault lands on `fundamentals_error`, never `error`, so it never withholds the call |
 | 2 | Assemble the call without writing: `call_for_thesis(record=False)` at the as-of, `known_at` now | The same assembler every read uses (invariant 13) |
-| 3 | Detect a transition and notify | The state or verdict differs from the latest call of record at or before this as-of. The event goes to the thesis's workspace destinations under the push policy ([Notifications](#notifications)) |
+| 3 | Detect a transition | The state or verdict differs from the latest call of record at or before this as-of. The event is built here; its enrichment read sits in a savepoint |
 | 4 | Record with `record_if_changed` | Gated ([Recording the call](#recording-the-call)); committed per thesis |
+| 5 | Push the transition | Only after step 4's commit and outside any open transaction, to the thesis's workspace destinations under the push policy ([Notifications](#notifications)). A record that fails sends no push; a push that fails never touches the record |
 
 One thesis's failure is captured on its `ThesisRunResult` and never stops the loop. Step 3's baseline is the
 row `record_if_changed` compares against: `asof <=` this as-of, never `<`. A second pass on the same day
@@ -187,7 +188,7 @@ such a change by keeping the field in the model, never by reverting it wholesale
 
 ### Notifications
 
-Step 3's destination is per user of the thesis's workspace (`notify.notifier_for_workspace`, fed once per pass
+Step 5's destination is per user of the thesis's workspace (`notify.notifier_for_workspace`, fed once per pass
 by `user_meta_repo.webhooks_by_workspace`): every enabled user's own webhook from the Settings page,
 deduplicated; else the env `SLACK_WEBHOOK_URL` only when the workspace holds an enabled super admin; else the
 log. A plain user's workspace never reaches the env channel. Health and crash pages always use the env notifier

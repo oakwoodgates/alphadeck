@@ -453,6 +453,9 @@ def _notify_announced(
         conn.rollback()
         ticker_by_sid = {}
     live_theses = thesis_repo.list_all(conn, workspace=workspace)
+    # end the enrichment reads' transaction: no push below runs inside an open transaction (a slow Slack
+    # POST would otherwise hold this read snapshot open for its whole wait)
+    conn.commit()
     thesis_name = {t.id: t.name for t in live_theses}
     thesis_ws = {t.id: t.tenant_id for t in live_theses}
     for cik in sorted(by_cik):
