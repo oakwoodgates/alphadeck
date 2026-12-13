@@ -98,7 +98,9 @@ def _world(db, n: int, today: date) -> UUID:
                 "VALUES ('user', %s, %s, 'shares_outstanding', %s, %s, now(), %s, 'fixed', %s)",
                 (uid, sid, f"flag {i}", cid, STEWARD, did),
             )
-    db.commit()
+        # one transaction per row: ``recorded_at`` / ``opened_at`` are the transaction's ``now()``, and rows sharing
+        # one would order by their random ids, so which rows the narrowed windows hold would change run to run
+        db.commit()
     return sid
 
 
