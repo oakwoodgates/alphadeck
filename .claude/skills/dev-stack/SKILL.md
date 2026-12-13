@@ -18,8 +18,10 @@ and reloads; its frontend is built.
 - Dev is always `-f docker-compose.yml -f docker-compose.dev.yml -p alphadeck_dev --env-file .env.dev`. A bare
   `docker compose up` is prod.
 - Prod is read only through its dumps (`refresh-dev.sh`). Never `down -v` or `DROP DATABASE alphadeck` on prod.
-- A refreshed dev holds every prod user's Slack webhook. Before Run daily now or any `pipeline.daily` on dev, clear
-  them (the statement is in the `fork` skill; use dev's database `alphadeck_dev`).
+- A restored dump carries every prod user's Slack webhook; `refresh-dev.sh` sets them all to NULL after the migrate
+  and prints the count. A dump restored by hand (the PowerShell steps below) needs the same statement before Run
+  daily now or any `pipeline.daily` on dev. Keep `SLACK_WEBHOOK_URL` and `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL` out of
+  `.env.dev`.
 
 ## Steps
 
