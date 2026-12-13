@@ -124,6 +124,9 @@ _US_EXCHANGES = frozenset(
         "USA",
     }
 )
+# Security-type labels a line may carry BESIDE its ticker (``Acme (ACMB) (ADR)``). Alone, such a word binds as a
+# symbol exactly as before (some are listed symbols); next to another ticker it is the label, never the ticker.
+_TAIL_TYPE_LABELS = frozenset({"ADR", "ADS", "ETF", "SPAC", "OTC"})
 _TAIL_RAW_CLIP = 200
 _TAIL_NAME_CLIP = 120
 _TAIL_UNPARSED_SAMPLE = 10
@@ -1011,7 +1014,8 @@ def _parse_tail_line(body: str, raw: str) -> _TailEntry:
     """One bullet's body -> an entry. The role separator is the first dash or colon OUTSIDE parentheses.
 
     - The LAST recognized parenthetical BEFORE the separator is the ticker (or marker or listing); earlier ones stay
-      part of the name (``Acme (UK) Ltd (ACMB)``, ``Acme Robotics (AI) (ACMB)``), so a label never binds (#11).
+      part of the name (``Acme (UK) Ltd (ACMB)``, ``Acme Robotics (AI) (ACMB)``). A security-type label beside
+      another ticker (``Acme (ACMB) (ADR)``) is dropped from the choice and from the name, so it never binds (#11).
     - With none before it, a no-ticker marker AFTER the separator still reads (``Name — role (PRIVATE)``); a
       ticker-shaped parenthetical only after it could be another company named in the role, so the line stays
       unread (unresolved, raw kept) rather than bind a guess.
@@ -1023,8 +1027,20 @@ def _parse_tail_line(body: str, raw: str) -> _TailEntry:
     role_text = body[sep.end() :] if sep else ""
     before = [(m, sp) for m in parens if m.end() <= cut if (sp := _parse_ticker_spec(m.group(1)))]
     if before:
-        m, (ticker, listing) = before[-1]
-        name = _clean_tail_name(body[: m.start()] + " " + body[m.end() : cut]) or (ticker or "")
+        # a type label beside a real ticker is not the ticker: ``Acme (ACMB) (ADR)`` reads ACMB
+        labels = [
+            m
+            for m, _ in before
+            if m.group(1).strip().upper() in _TAIL_TYPE_LABELS and len(before) > 1
+        ]
+        real = [(m, sp) for m, sp in before if m not in labels]
+        if not real:  # only labels: the last one stands as the symbol, the others stay in the name
+            real, labels = [before[-1]], []
+        m, (ticker, listing) = real[-1]
+        head = body[:cut]
+        for gone in sorted([m, *labels], key=lambda x: x.start(), reverse=True):
+            head = head[: gone.start()] + " " + head[gone.end() :]
+        name = _clean_tail_name(head) or (ticker or "")
         if name:
             return _TailEntry(
                 name=name[:_TAIL_NAME_CLIP],

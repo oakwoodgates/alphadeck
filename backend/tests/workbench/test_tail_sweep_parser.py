@@ -138,6 +138,29 @@ def test_an_earlier_label_parenthetical_stays_in_the_name(line, name, ticker):
     assert (e.name, e.ticker) == (name, ticker) and unparsed == []
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "- Acme (ACMB) (ADR) — x",
+        "- Acme (ACMB) (ADR)",
+        "- Acme (ADR) (ACMB) — x",
+        "- Acme (NASDAQ: ACMB) (ADS) — x",
+        "- Acme (ACMB) (ETF) — x",
+    ],
+)
+def test_a_type_label_beside_a_ticker_never_becomes_the_ticker(line):
+    """``(ADR)`` after the real ticker used to win as the LAST parenthetical, so ACMB was never looked up and a
+    listed symbol ADR would have bound another company (#11). Beside another ticker a type label is dropped.
+    """
+    e, unparsed = _one(line)
+    assert (e.name, e.ticker) == ("Acme", "ACMB") and unparsed == []
+
+
+def test_a_type_label_standing_alone_still_binds_as_at_base():
+    e, unparsed = _one("- Acme Holdings (ADR) — x")
+    assert (e.name, e.ticker) == ("Acme Holdings", "ADR") and unparsed == []
+
+
 def test_a_ticker_only_after_the_separator_is_never_bound():
     """It could name another company in the role (#11): the line stays unread, its raw text kept."""
     raw = "- Acme Clinics — a partner of Beta Holdings (BETA)"
