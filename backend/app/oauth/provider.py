@@ -235,9 +235,12 @@ class AlphaDeckAuthProvider:
     ) -> str:
         """Store a pending sign-in request and send the browser to the consent page. Bounded, because it writes a
         row before anyone signs in (security PR 5, D4): the field lengths (``domain/text_types.py``); then the
-        caller's address may start ``oauth_authorize_per_address_hour`` new requests an hour (in-process, checked
-        before any write); then at most ``oauth_authorize_per_hour`` new requests an hour in total, counted from
-        the table in the insert's own transaction. Each refusal is the SDK's error redirect (``state`` kept).
+        caller's address may start ``oauth_authorize_per_address_hour`` new requests an hour (in-process: its
+        place is reserved before any write and counted once the row is stored, so a parallel burst cannot pass
+        the limit; a refusal or an error gives the place back); then at most ``oauth_authorize_per_hour`` new
+        requests an hour in total, counted from the table in the insert's own transaction, under
+        ``store.lock_consent_cap`` so concurrent requests count one at a time. Each refusal is the SDK's error
+        redirect (``state`` kept).
         """
         if params.state is not None and len(params.state) > OAUTH_STATE_MAX:
             raise AuthorizeError(
@@ -261,13 +264,16 @@ class AlphaDeckAuthProvider:
             )
         s = get_settings()
         address = CLIENT_ADDRESS.get()
-        if not self.authorize_limit.allowed(address, limit=s.oauth_authorize_per_address_hour):
+        place = self.authorize_limit.reserve(address, limit=s.oauth_authorize_per_address_hour)
+        if place is None:
             raise AuthorizeError(_BUSY, "too many sign-in requests from your network; try later")
         per_hour = s.oauth_authorize_per_hour
 
         def run(c: psycopg.Connection) -> UUID | None:
-            if per_hour > 0 and store.count_recent_consents(c) >= per_hour:
-                return None
+            if per_hour > 0:
+                store.lock_consent_cap(c)
+                if store.count_recent_consents(c) >= per_hour:
+                    return None
             return store.create_consent(
                 c,
                 client_id=client.client_id,
@@ -279,11 +285,16 @@ class AlphaDeckAuthProvider:
                 resource=self.resource,
             )
 
-        consent_id = await self._db(run)
-        if consent_id is None:
-            log.warning("oauth: the hourly cap on new sign-in requests is reached (%s)", per_hour)
-            raise AuthorizeError(_BUSY, "too many sign-in requests right now; try later")
-        self.authorize_limit.record(address)
+        with (
+            place
+        ):  # given back unless committed below: only a stored request counts for the address
+            consent_id = await self._db(run)
+            if consent_id is None:
+                log.warning(
+                    "oauth: the hourly cap on new sign-in requests is reached (%s)", per_hour
+                )
+                raise AuthorizeError(_BUSY, "too many sign-in requests right now; try later")
+            place.commit()
         return f"{self.public_origin}/oauth/consent/{consent_id}"
 
     # --- codes ----------------------------------------------------------------------------------------------

@@ -4144,10 +4144,12 @@ class MeOut(BaseModel):
 class MeTokenOut(BaseModel):
     """The bearer a request signed in with: `token` (a personal access token) or `oauth` (an app connected through
     the OAuth sign-in, with its `client_id`). `scopes` are what it may do: `read`, plus `steward` for a super admin's
-    token or an app the steward granted it."""
+    token or an app the steward granted it. `resource` is the endpoint an app's token was issued for; a personal
+    access token has none."""
 
     principal: Literal["token", "oauth"]
     client_id: str | None = None
+    resource: str | None = None
     scopes: list[str]
 
 

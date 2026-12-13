@@ -66,9 +66,17 @@ authenticates its own way; none reads workspace data without a user's token ([CO
   comes from `app/client_address.py`, [SECURITY](SECURITY.md) "The caller's address"). Past the limit the address
   gets 429 for a short pause. A success does not reset the count: otherwise an attacker holding one account could
   keep guessing between sign-ins.
+- An attempt takes its place under the limit before the password is checked and gives it back unless the check
+  fails (`throttle.FailureLockout`), so requests fired at once get no more guesses than the limit. A burst of
+  honest sign-ins from one address can see a 429 while the others are still being checked.
+- A wrong current password at `POST /auth/change-password` is counted the same way, with the same `login_*`
+  settings, per user and client address together (`auth.password_change_key`): past the limit that pair gets 429
+  for the same short pause. Per user alone, whoever holds a stolen session could keep the owner from changing
+  the password, which is how the owner ends that session. The cost: a thief who can change address gets the
+  limit again from each one.
 - Only a few argon2 checks run at once (`auth.password_check_slot`, sign-in and change-password alike); a check
-  that finds no slot in time answers 503 with `Retry-After`, and a 503 never counts as a failure. The throttle and
-  the slots are in-process (one API worker).
+  that finds no slot in time answers 503 with `Retry-After`, and a 503 never counts as a failure. The throttles
+  and the slots are in-process (one API worker).
 - A new password has at least `auth.MIN_PASSWORD_LEN` characters. Changing it signs out every other session.
 
 ### The cookie and CSRF

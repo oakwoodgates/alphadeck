@@ -24,7 +24,6 @@ from pydantic import AnyHttpUrl
 
 READ = "read"
 STEWARD = "steward"
-WRITE = "write"  # no token carries it in this phase: an OAuth token without it can never write
 SCOPES = (READ, STEWARD)
 SCOPE_LABELS = {
     READ: "Read your cards, calls, decisions and ratified facts",
@@ -38,6 +37,8 @@ REFRESH_TTL = timedelta(days=30)
 TOUCH_EVERY = timedelta(minutes=5)  # the gate's _TOUCH_EVERY
 MAX_CLIENT_NAME = 60
 MCP_PATH = "/mcp"
+# The two clients migration 0080 seeds (docs/CONNECTORS.md "Clients"). No request path reads this: it names them
+# for the docs and for the test that the nightly prune never removes a client.
 STATIC_CLIENTS = ("https://claude.ai/oauth/claude-code-client-metadata", "alphadeck-claude")
 
 
@@ -220,6 +221,16 @@ def create_consent(
     return cid
 
 
+def lock_consent_cap(conn: psycopg.Connection) -> None:
+    """Take the transaction's turn at the hourly cap on new sign-in requests: a transaction-level advisory lock,
+    held until the caller commits or rolls back. ``/authorize`` takes it before ``count_recent_consents`` and
+    ``create_consent``, so concurrent requests count and insert one at a time and the cap holds (without it each
+    transaction counts the rows committed so far, and all of them fit under the cap at once). A lock rather than
+    one ``INSERT ... SELECT ... WHERE count < cap``: that statement's count is a snapshot too."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ("oauth_consent:cap",))
+
+
 def count_recent_consents(
     conn: psycopg.Connection, *, within: timedelta = timedelta(hours=1)
 ) -> int:
@@ -338,15 +349,31 @@ def upsert_grant(
 ) -> UUID:
     """The user's one LIVE grant for the client: a second consent updates its scopes. When narrowing scopes,
     over-scoped live access tokens are revoked and live unrotated refresh tokens are narrowed in place (without
-    revoking them, so presenting one does not trigger replay revocation of the narrowed grant)."""
+    revoking them, so presenting one does not trigger replay revocation of the narrowed grant).
+
+    A first consent inserts the grant with ``ON CONFLICT DO NOTHING`` on the live-grant index
+    (``oauth_grant_live_uq``), so two first consents decided at once (two tabs) cannot both insert: the second
+    waits for the first's transaction, inserts nothing and then updates the grant the first one made, exactly as
+    a later consent would. (A ``SELECT ... FOR UPDATE`` alone cannot do this: it locks no row before one exists.)
+    """
     with conn.cursor() as cur:
-        cur.execute(
-            "SELECT id, scopes FROM oauth_grant WHERE user_id = %s AND client_id = %s AND revoked_at IS NULL "
-            "FOR UPDATE",
-            (user_id, client_id),
-        )
-        live = cur.fetchone()
-        if live is not None:
+        for _ in range(_GRANT_TRIES):
+            gid = uuid.uuid4()
+            cur.execute(
+                "INSERT INTO oauth_grant (id, user_id, client_id, scopes) VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (user_id, client_id) WHERE revoked_at IS NULL DO NOTHING",
+                (gid, user_id, client_id, scopes),
+            )
+            if cur.rowcount == 1:
+                return gid
+            cur.execute(
+                "SELECT id, scopes FROM oauth_grant WHERE user_id = %s AND client_id = %s "
+                "AND revoked_at IS NULL FOR UPDATE",
+                (user_id, client_id),
+            )
+            live = cur.fetchone()
+            if live is None:
+                continue  # the grant that blocked the insert was revoked meanwhile: insert again
             cur.execute("UPDATE oauth_grant SET scopes = %s WHERE id = %s", (scopes, live["id"]))
             if set(live["scopes"]) - set(scopes):
                 cur.execute(
@@ -362,12 +389,10 @@ def upsert_grant(
                     (scopes, live["id"], scopes),
                 )
             return live["id"]
-        gid = uuid.uuid4()
-        cur.execute(
-            "INSERT INTO oauth_grant (id, user_id, client_id, scopes) VALUES (%s, %s, %s, %s)",
-            (gid, user_id, client_id, scopes),
-        )
-        return gid
+    raise RuntimeError("the live grant kept changing under a consent")
+
+
+_GRANT_TRIES = 5
 
 
 def revoke_grant(conn: psycopg.Connection, grant_id: UUID) -> None:
@@ -639,11 +664,11 @@ def revoke_access(conn: psycopg.Connection, token: str) -> None:
 
 def gate_lookup(conn: psycopg.Connection, token: str) -> dict[str, Any] | None:
     """The login door's fourth branch: the bearer as a live OAuth access token, joined with its user's row
-    (``u.*`` plus the token's ``scopes``, the grant's ``scopes`` and ``client_id``); touches ``last_used_at`` on
+    (``u.*`` plus the token's ``scopes`` and ``resource``, the grant's ``scopes`` and ``client_id``); touches ``last_used_at`` on
     the token and the grant at most every five minutes. None when it is not one."""
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT u.*, t.token_hash AS oauth_token_hash, t.scopes AS oauth_scopes, "
+            "SELECT u.*, t.token_hash AS oauth_token_hash, t.scopes AS oauth_scopes, t.resource AS oauth_resource, "
             "t.last_used_at AS oauth_token_last_used, g.id AS oauth_grant_id, g.client_id AS oauth_client_id, "
             "g.scopes AS oauth_grant_scopes, g.last_used_at AS oauth_grant_last_used "
             "FROM oauth_access_token t JOIN oauth_grant g ON g.id = t.grant_id "
