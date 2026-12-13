@@ -94,6 +94,9 @@ FLAG_REMOVED = (
 FLAG_TO_AUTO = (
     "FLAG-TO-AUTO"  # A flagged it, B applies it, no steward answer proves it: check by hand
 )
+# A had no value (nothing, or no row for the type), B applies one, no steward answer proves it: check by hand. Rule
+# zero: a value applied where none was is as loud as a flag turned AUTO, never the quiet MOVED.
+NOTHING_TO_AUTO = "NOTHING-TO-AUTO"
 AUTO_TO_AUTO_NEW = "AUTO-TO-AUTO-NEW"  # both apply, with a different number, no answer
 AUTO_TO_FLAG = "AUTO-TO-FLAG"  # A applied, B flags (safe; listed)
 DIFFERS_FLAG = "DIFFERS-FLAG"  # B differs from the answer but only flags it (acceptable)
@@ -111,6 +114,7 @@ LOUD_ORDER: tuple[str, ...] = (
     LOST,
     FLAG_REMOVED,
     FLAG_TO_AUTO,
+    NOTHING_TO_AUTO,
     AUTO_TO_AUTO_NEW,
 )
 CLASSES: tuple[str, ...] = (
@@ -943,6 +947,11 @@ def classify(
         return done(MATCH, f"B equals the steward's {hit[0].label} {hit[0].action} (by {hit[1]})")
     if a_kind == "flag" and b_kind == "auto":
         return done(FLAG_TO_AUTO, f"A flagged {out['a']['value']}; B applies {out['b']['value']}")
+    if b_auto and not a_has:
+        why = (a_row or {}).get("nothing_reason") or (
+            "no reading" if a_row is None else "a reading with no value"
+        )
+        return done(NOTHING_TO_AUTO, f"A had no value ({why}); B applies {out['b']['value']}")
     if removed:
         src = "A" if set(removed) & _flags(a_row) else "a worked candidate"
         return done(
@@ -1146,6 +1155,12 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"{r['b']['value']} (filing {r['filing']})",
     )
     listing(
+        "NOTHING to AUTO: a value applied where none was; check each against its filing by hand",
+        lambda r: r["class"] == NOTHING_TO_AUTO,
+        lambda r: f"{r['ticker']} {_short(r['fact_type'])}: A {r['a']['kind'] or 'no reading'} -> B "
+        f"{r['b']['value']} [{r['b']['flags']}] (filing {r['filing']})",
+    )
+    listing(
         "AUTO to FLAG",
         lambda r: "auto-to-flag" in r["tags"],
         lambda r: f"{r['ticker']} {_short(r['fact_type'])}: A {r['a']['value']} -> B {r['b']['value']} "
@@ -1158,7 +1173,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
     )
     listing(
         "Moved values with no answer",
-        lambda r: r["class"] in (MOVED, AUTO_TO_AUTO_NEW) and r["answer"] is None,
+        lambda r: r["class"] in (MOVED, NOTHING_TO_AUTO, AUTO_TO_AUTO_NEW) and r["answer"] is None,
         lambda r: f"{r['ticker']} {_short(r['fact_type'])}: A {r['a']['kind']} {r['a']['value']} -> B "
         f"{r['b']['kind']} {r['b']['value']}",
     )

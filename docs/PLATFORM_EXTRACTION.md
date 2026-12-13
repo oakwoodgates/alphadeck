@@ -252,7 +252,8 @@ audit's `--apply`. Flags and exit codes: `--help`.
   `source_ref`, else by its date, and must equal it exactly: the share count with its ADS divisor, or the cash and
   burn (and the currency when the answer records one). Every company and value type gets one class
   (`verify.CLASSES`). The LOUD ones are `AUTO-ON-DISMISSED`, `DIFFERS-AUTO` (a silent error), `NEWER-FILING-AUTO`,
-  `LOST`, `FLAG-REMOVED`, `FLAG-TO-AUTO` (each checked by hand against its filing) and `AUTO-TO-AUTO-NEW`. The rest
+  `LOST`, `FLAG-REMOVED`, `FLAG-TO-AUTO` and `NOTHING-TO-AUTO` (a value applied where the baseline had none; each
+  checked by hand against its filing) and `AUTO-TO-AUTO-NEW`. Any LOUD row exits 3. The rest
   are `AUTO-TO-FLAG`, `DIFFERS-FLAG`, `MATCH` (a count only), `INPUTS-DIFFER` (a cache file both read changed),
   `MOVED`, `UNCHANGED` and `UNCOMPARABLE` (not cached, no CIK, an error, or missing from one snapshot). Equal code
   hashes print a warning. It writes `.md`, `.csv` (every row) and `.json`.

@@ -235,6 +235,62 @@ def test_the_transitions_with_no_answer():
     assert cls(ent(shares("auto", 100)), ent(shares("auto", 100)))["class"] == v.UNCHANGED
 
 
+def test_NOTHING_TO_AUTO_a_value_applied_where_none_was_is_loud():
+    """Rule zero: A had no value and B applies one with no steward answer proving it. It used to fall through to the
+    quiet MOVED; it is LOUD, ranked after FLAG-TO-AUTO, and on its own hand-check list."""
+    r = cls(ent(nothing("cover-not-located")), ent(shares("auto", 100)))
+    assert r["class"] == v.NOTHING_TO_AUTO and r["loud"]
+    assert "cover-not-located" in r["why"] and r["answer"] is None
+    # A had no row for the type at all: the same
+    r = cls(ent(), ent(shares("auto", 100)))
+    assert r["class"] == v.NOTHING_TO_AUTO and "no reading" in r["why"]
+    # B only flags it: not applied, so not this class
+    assert cls(ent(nothing()), ent(shares("flag", 100)))["class"] == v.MOVED
+    # a steward answer settles it either way: equal is MATCH, another number is DIFFERS-AUTO
+    assert (
+        cls(ent(nothing()), ent(shares("auto", 100)), KeyEntry([answer(100)]))["class"] == v.MATCH
+    )
+    got = cls(ent(nothing()), ent(shares("auto", 90)), KeyEntry([answer(100)]))
+    assert got["class"] == v.DIFFERS_AUTO
+    # a value-less FLAG in A turned AUTO stays FLAG-TO-AUTO
+    flagged = shares("flag", None, flags=("no-companyfacts",))
+    assert cls(ent(flagged), ent(shares("auto", 100)))["class"] == v.FLAG_TO_AUTO
+    assert v.LOUD_ORDER.index(v.NOTHING_TO_AUTO) == v.LOUD_ORDER.index(v.FLAG_TO_AUTO) + 1
+    assert v.NOTHING_TO_AUTO in v.CLASSES
+
+
+def test_NOTHING_TO_AUTO_in_the_compare_the_markdown_and_the_csv():
+    a = snap(
+        "main",
+        [ent(nothing(), sid="s1", ticker="NEW"), ent(shares("flag", 1), sid="s2", ticker="FLG")],
+    )
+    b = snap(
+        "branch",
+        [
+            ent(shares("auto", 5), sid="s1", ticker="NEW"),
+            ent(shares("auto", 2), sid="s2", ticker="FLG"),
+        ],
+        code="y",
+    )
+    rep = v.compare(a, b, {})
+    assert [(r["ticker"], r["class"]) for r in rep["loud"]] == [
+        ("FLG", v.FLAG_TO_AUTO),
+        ("NEW", v.NOTHING_TO_AUTO),
+    ]
+    assert rep["counts"][v.NOTHING_TO_AUTO] == 1
+    md = v.render_markdown(rep)
+    assert "## LOUD (2)" in md
+    assert (
+        "## NOTHING to AUTO: a value applied where none was; check each against its filing by hand (1)"
+        in md
+    )
+    assert "- NEW shares: A nothing -> B 5" in md
+    assert "- NOTHING-TO-AUTO: 1" in md
+    rows = [line.split(",") for line in v.render_csv(rep).strip().splitlines()]
+    new = next(r for r in rows[1:] if r[3] == "NEW" and r[5] == "shares_outstanding")
+    assert new[0] == v.NOTHING_TO_AUTO and new[1] == "yes"
+
+
 def test_INPUTS_DIFFER_is_a_file_both_read_that_changed():
     ra = [{"key": "forms/x/d.htm", "status": "hit", "size": 10, "mtime": 1.0}]
     rb = [{"key": "forms/x/d.htm", "status": "hit", "size": 11, "mtime": 2.0}]
