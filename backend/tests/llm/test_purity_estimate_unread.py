@@ -20,6 +20,8 @@ _DIRS = (
     "backtest",
     "dashboards",
     "domain",
+    "platform_values",
+    "notify",
 )
 _FILES = ("workbench/scoring.py",)
 _NEEDLE = "est_purity"
@@ -35,6 +37,8 @@ def _guarded() -> list[Path]:
 
 def test_guard_scans_real_files() -> None:
     files = _guarded()
+    # A renamed or removed package would otherwise scan nothing and pass.
+    assert all((_BACKEND / d).is_dir() for d in _DIRS)
     assert len(files) > 50
     assert all(f.exists() for f in files)
 
