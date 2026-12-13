@@ -236,7 +236,9 @@ def test_a_filing_before_the_split_or_a_split_after_the_close_keeps_todays_rule(
     assert not s.withheld and s.k == SMX_ALL
     # a close before the first split, the filing after it: the basis is as unsettled as at a later close (review
     # round 2; this line asserted k 1 before)
-    assert ads.count_scale(smx(filing_accepted=SMX_ACCEPTED), SMX_SPLITS, date(2026, 2, 13)).withheld
+    assert ads.count_scale(
+        smx(filing_accepted=SMX_ACCEPTED), SMX_SPLITS, date(2026, 2, 13)
+    ).withheld
     # filed before the first split, a close before it too: nothing applies, nothing to settle
     assert ads.count_scale(smx(filing_accepted=early), SMX_SPLITS, date(2026, 2, 13)).k == 1
     # a split in review is not applied, so it settles nothing either
