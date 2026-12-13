@@ -94,6 +94,24 @@ def test_draft_structured_truncation_carries_the_partial_input():
     assert ei.value.partial == {"segments": [1]}
 
 
+def test_a_context_window_stop_is_treated_as_truncated(caplog):
+    resp = _Resp(
+        "model_context_window_exceeded",
+        [_Block(type="tool_use", name="draft_value_chain", input={"a": 1})],
+    )
+    with caplog.at_level(logging.WARNING, logger="alphadeck.llm"):
+        with pytest.raises(LLMTruncated) as ei:
+            _client_returning(resp).draft_structured(system="s", user="u", tool=_TOOL)
+    assert ei.value.partial == {"a": 1}
+    assert any("model_context_window_exceeded" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("stop", ["end_turn", "tool_use", "stop_sequence"])
+def test_complete_stop_reasons_return_the_input(stop):
+    resp = _Resp(stop, [_Block(type="tool_use", name="draft_value_chain", input={"a": 1})])
+    assert _client_returning(resp).draft_structured(system="s", user="u", tool=_TOOL) == {"a": 1}
+
+
 def test_pause_turn_is_treated_as_truncated(caplog):
     """No continuation loop is built: a paused turn is a cut-off answer, never a complete one."""
     resp = _Resp("pause_turn", [_Block(type="tool_use", name="draft_value_chain", input={"a": 1})])
@@ -104,7 +122,7 @@ def test_pause_turn_is_treated_as_truncated(caplog):
     assert any("pause_turn" in r.getMessage() for r in caplog.records)
 
 
-@pytest.mark.parametrize("stop", ["max_tokens", "pause_turn"])
+@pytest.mark.parametrize("stop", ["max_tokens", "pause_turn", "model_context_window_exceeded"])
 def test_research_raises_truncated_with_the_text_so_far(stop):
     resp = _Resp(stop, [_Block(type="text", text="- Acme Bio (ACMB) — x")])
     with pytest.raises(LLMTruncated) as ei:

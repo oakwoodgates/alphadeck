@@ -166,3 +166,35 @@ def test_run_research_caches_a_whole_result(_clean_runner):
     research_runner.run_research(tid, "n", ttl_s=600, run=run, should_cache=lambda: True)
     assert research_runner.run_research(tid, "n", ttl_s=600, run=run) == "whole text"
     assert len(calls) == 1
+
+
+class _BodyError(RuntimeError):
+    """Like an SDK status error: the message carries the response body."""
+
+    status_code = 400
+
+    def __init__(self) -> None:
+        super().__init__("Error code: 400 - {'echo': 'a private thesis', 'key': 'sk-abc123'}")
+
+
+class _Fails:
+    def draft_structured(self, *, system: str, user: str, tool: Any) -> Any:
+        raise _BodyError()
+
+    def research(self, *, system: str, user: str, max_searches: int) -> Any:
+        raise _BodyError()
+
+
+def test_feature_logs_name_the_error_class_and_status_never_the_body(caplog):
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger="alphadeck.llm"):
+        decompose_narrative(_Fails(), "a narrative")
+        narrate_placements(_Fails(), "a narrative", [{"name": "Acme Bio"}])
+        ground_candidates(_Fails(), "a narrative", [GroundingInput(key="k1", name="Acme Bio")])
+        draft_blueprint(_Fails(), _Fails(), "a narrative")
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert (
+        text.count("_BodyError HTTP 400") >= 5
+    )  # decompose, narrate, ground, web search, blueprint
+    assert "private thesis" not in text and "sk-abc" not in text

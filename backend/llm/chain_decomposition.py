@@ -40,7 +40,7 @@ from typing import Any, Literal
 from domain.settings import get_settings
 from llm.client import LLMUnavailable
 from llm.prompt_loader import load_prompt
-from llm.providers.base import LLMTruncated, ToolSpec
+from llm.providers.base import LLMTruncated, ToolSpec, error_summary
 
 # Scoped to the LLM seams; WARNINGs propagate to uvicorn's root handler so a narration failure is VISIBLE in
 # `docker compose logs` (the #9 discipline — fail open, but never silently).
@@ -160,10 +160,9 @@ def decompose_narrative(
         # 'Discovered' catch-all with no visible cause (a timeout on a broad organize looked exactly like "the
         # narrative has no chain"). Log it so the operator/dev can see WHY, never a silent all-Discovered.
         _log.warning(
-            "decompose FAILED (%s: %s) — the draft chain will be EMPTY (all discovered names → 'Discovered'); "
+            "decompose FAILED (%s) — the draft chain will be EMPTY (all discovered names → 'Discovered'); "
             "if this is a timeout on a broad thesis, raise llm_decompose_timeout_s / max_tokens.",
-            type(exc).__name__,
-            exc,
+            error_summary(exc),
         )
         return None
     if not isinstance(out, dict):
@@ -332,12 +331,11 @@ def _narrate_one_batch(
         Exception
     ) as exc:  # noqa: BLE001 — no key / timeout / SDK error -> fail open, but LOUD (#9)
         _log.warning(
-            "narrate: batch %d-%d of %d FAILED (%s: %s) — those names keep empty prose",
+            "narrate: batch %d-%d of %d FAILED (%s) — those names keep empty prose",
             start,
             start + len(batch),
             total,
-            type(exc).__name__,
-            exc,
+            error_summary(exc),
         )
         return {}
     if not isinstance(out, dict):

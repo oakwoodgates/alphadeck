@@ -47,6 +47,14 @@ class LLMTruncated(RuntimeError):
         self.partial = partial
 
 
+def error_summary(exc: BaseException) -> str:
+    """What a feature module may log about a provider exception: its class and, when it has one, the HTTP status.
+    Never ``str(exc)``: an SDK error's message carries the response body (``Error code: 400 - {...}``), which can
+    echo the request (a user's thesis) or the start of a key."""
+    status = getattr(exc, "status_code", None)
+    return type(exc).__name__ + (f" HTTP {status}" if isinstance(status, int) else "")
+
+
 class LLMConfigError(ValueError):
     """A deploy or code bug in how an LLM client is configured (for example a provider name nothing registered).
 

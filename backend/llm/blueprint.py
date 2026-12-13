@@ -33,7 +33,7 @@ from domain.enums import TermTier
 from domain.settings import get_settings
 from llm.client import LLMUnavailable
 from llm.prompt_loader import load_prompt
-from llm.providers.base import LLMTruncated, ToolSpec
+from llm.providers.base import LLMTruncated, ToolSpec, error_summary
 
 _log = logging.getLogger("alphadeck.llm")
 
@@ -408,7 +408,7 @@ def draft_blueprint(
         except (
             Exception
         ) as exc:  # noqa: BLE001 — web search is fail-open; structured call still runs
-            _log.warning("blueprint web search failed (fail-open): %s: %s", type(exc).__name__, exc)
+            _log.warning("blueprint web search failed (fail-open): %s", error_summary(exc))
             web_status = "failed"
 
     if decompose_llm is None:
@@ -433,7 +433,7 @@ def draft_blueprint(
         raw = exc.partial if isinstance(exc.partial, dict) else None
         truncated = True
     except Exception as exc:  # noqa: BLE001 — fail-open
-        _log.warning("blueprint structured draft failed: %s: %s", type(exc).__name__, exc)
+        _log.warning("blueprint structured draft failed: %s", error_summary(exc))
         return None
 
     if not isinstance(raw, dict):
@@ -695,12 +695,11 @@ def _ground_one_batch(
         return {}
     except Exception as exc:  # noqa: BLE001 — fail-open per batch, loud in logs (#9)
         _log.warning(
-            "ground_candidates: batch %d-%d of %d failed (%s: %s)",
+            "ground_candidates: batch %d-%d of %d failed (%s)",
             start,
             start + len(batch),
             total,
-            type(exc).__name__,
-            exc,
+            error_summary(exc),
         )
         return {}
     if not isinstance(out, dict):

@@ -39,7 +39,11 @@ class OpenAICompatError(RuntimeError):
     """The endpoint answered with an error status. The seams catch it like any SDK error and fail open (and log
     it verbatim), so the message carries only the status and the body's ``error.type`` / ``error.code`` when
     they are short identifiers: never the body itself, which can echo request content or a key prefix.
-    """
+    ``status_code`` holds the HTTP status (``error_summary`` logs it)."""
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def post_json(
@@ -63,7 +67,8 @@ def post_json(
     if resp.status_code >= 400:
         kind = ", ".join(f"{k} {v}" for k, v in _error_fields(resp) if v)
         raise OpenAICompatError(
-            f"{path} answered HTTP {resp.status_code}" + (f" ({kind})" if kind else "")
+            f"{path} answered HTTP {resp.status_code}" + (f" ({kind})" if kind else ""),
+            status_code=resp.status_code,
         )
     data = resp.json()
     return data if isinstance(data, dict) else {}

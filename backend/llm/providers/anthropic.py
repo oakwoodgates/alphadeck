@@ -31,7 +31,10 @@ _log = logging.getLogger("alphadeck.llm")
 
 # The stop reasons that mean the reply did not finish. `pause_turn` (a long server-tool turn the API paused) would
 # need a continuation loop, which is not built: it is treated as cut off, never as a complete answer.
-_CUT_OFF = frozenset({"max_tokens", "pause_turn"})
+# `model_context_window_exceeded` (the reply ran into the context window) did not finish either. The other stop
+# reasons in the SDK's `StopReason` (end_turn, stop_sequence, tool_use) are complete; `refusal` is not cut off and
+# is left to each caller (no tool call -> None; research -> whatever text arrived).
+_CUT_OFF = frozenset({"max_tokens", "pause_turn", "model_context_window_exceeded"})
 
 
 def anthropic_tool(tool: ToolSpec) -> dict[str, Any]:
@@ -177,11 +180,12 @@ class AnthropicProvider:
                 tool.name,
                 max_tokens,
             )
-        elif stop == "pause_turn":
+        elif stop in _CUT_OFF:
             _log.warning(
-                "LLM %s '%s' was paused (pause_turn) before it finished; treated as truncated (no continuation).",
+                "LLM %s '%s' stopped before it finished (%s); treated as truncated (no continuation).",
                 "tool call",
                 tool.name,
+                stop,
             )
         if stop in _CUT_OFF:
             raise LLMTruncated(
@@ -222,11 +226,12 @@ class AnthropicProvider:
                 "raise the caller's max_tokens dial if this recurs.",
                 max_tokens,
             )
-        elif stop == "pause_turn":
+        elif stop in _CUT_OFF:
             _log.warning(
-                "LLM %s '%s' was paused (pause_turn) before it finished; treated as truncated (no continuation).",
+                "LLM %s '%s' stopped before it finished (%s); treated as truncated (no continuation).",
                 "research pass",
                 "web_search",
+                stop,
             )
         if stop in _CUT_OFF:
             raise LLMTruncated(f"research pass was cut off ({stop})", partial=text or None)
