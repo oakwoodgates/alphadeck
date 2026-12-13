@@ -294,3 +294,73 @@ def test_the_record_factory_is_wrapped_once(uvicorn_logging):
     first = logging.getLogRecordFactory()
     install_redaction()
     assert logging.getLogRecordFactory() is first
+
+
+# --- a placeholder inside the URL: format first, then redact ----------------------------------------------------
+
+
+def test_a_url_whose_token_is_a_placeholder_is_redacted_and_never_lost(uvicorn_logging, capsys):
+    """``"posting https://hooks.slack.com/services/%s"`` with the token path as the argument: redacting the format
+    string first swallowed the ``%s``, ``getMessage`` then raised on the leftover argument, and logging printed
+    ``--- Logging error ---`` with the argument (the token) raw. The message is formatted first, then redacted.
+    """
+    uvicorn_logging()
+    install_redaction()
+    logging.getLogger("pipeline.daily").warning(
+        "posting https://hooks.slack.com/services/%s failed", "T000/B000/XXXX"
+    )
+    err = capsys.readouterr().err
+    assert "Logging error" not in err
+    assert "posting" in err and REDACTED in err and "failed" in err
+    assert "T000/B000/XXXX" not in err
+
+
+def test_a_dict_args_record_is_redacted(uvicorn_logging, capsys):
+    uvicorn_logging()
+    install_redaction()
+    logging.getLogger("notify").warning(
+        "posting %(host)s/services/%(path)s for %(who)s",
+        {"host": "https://hooks.slack.com", "path": "T000/B000/XXXX", "who": "a user"},
+    )
+    err = capsys.readouterr().err
+    assert "Logging error" not in err and "for a user" in err
+    assert "T000/B000/XXXX" not in err
+
+
+def test_the_access_record_keeps_its_argument_tuple(uvicorn_logging):
+    """uvicorn's access formatter unpacks ``record.args`` by position: the cleaned record keeps all five."""
+    uvicorn_logging()
+    install_redaction()
+    seen: list[object] = []
+
+    class _Keep(logging.Filter):
+        def filter(self, record):
+            seen.append(record.args)
+            return True
+
+    access = logging.getLogger("uvicorn.access")
+    access.addFilter(_Keep())
+    access.info(
+        '%s - "%s %s HTTP/%s" %d', "127.0.0.1:5000", "GET", f"/x?u={_FAKE_HOOK}", "1.1", 200
+    )
+    (args,) = seen
+    assert isinstance(args, tuple) and len(args) == 5
+    assert args[0] == "127.0.0.1:5000" and args[4] == 200 and REDACTED in args[2]
+
+
+def test_one_argument_whose_str_raises_does_not_stop_the_others(uvicorn_logging, capsys):
+    uvicorn_logging()
+    install_redaction()
+
+    class _Bad:
+        def __str__(self):
+            raise RuntimeError("no text")
+
+        __repr__ = __str__
+
+    record = logging.LogRecord("x", logging.WARNING, "f", 1, "%s %s", (_Bad(), _FAKE_HOOK), None)
+    from notify.logsafe import scrub
+
+    scrub(record)
+    assert REDACTED in str(record.args if record.args else record.msg)
+    assert "T000/B000/XXXX" not in str(record.args if record.args else record.msg)
