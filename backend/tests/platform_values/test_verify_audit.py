@@ -32,6 +32,7 @@ from domain.platform_values import ratifier_kind
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from ingest.edgar import annual_shares as ann
+from ingest.edgar import class_economics as ce
 from ingest.edgar.converts import clean_filing_text
 from ingest.shares import ingest_shares_outstanding
 from pipeline import verify_values as cli
@@ -185,6 +186,42 @@ def test_the_statement_cross_check():
     assert "no-statement-crosscheck" not in _checks(
         _row(100), annual=True
     )  # not cached: UNAUDITED instead
+
+
+def test_class_sum_unweighted_is_a_check_on_rows_stored_before_class_weighting():
+    """``class-sum-unweighted`` keys on the old writers' notes, which no writer produces any more: an old-wording row
+    raises it; a row today's writer weighted (``class_economics.describe``, even with every weight 1) does not.
+    """
+    for old in (
+        "Multiple share classes observed (dual-class); their sum is offered.",
+        "The cover prints each class; their SUM is offered (D5).",
+    ):
+        assert "class-sum-unweighted" in _checks(_row(110), note=old), old
+    ev = ce.Evidence("Class A and Class B shares share equally in dividends.", 0, "equal")
+    weighted = ce.Weighting(
+        (
+            ce.ClassWeight(ce.ShareClass("Class A", 100, letter="A"), 1.0, "equal", (ev,)),
+            ce.ClassWeight(ce.ShareClass("Class B", 10, letter="B"), 1.0, "equal", (ev,)),
+        )
+    )
+    note = ce.describe(weighted)
+    assert note.startswith("Share classes, each weighted by the filing's own words:")
+    assert "class-sum-unweighted" not in _checks(_row(110), note=note)
+
+
+def test_stale_18m_is_the_extractors_one_age_limit():
+    """The audit has no age limit of its own: ``stale-18m`` is ``share_age.past_age_limit`` at
+    ``ExtractorConfig.shares_max_age_days`` (548, strictly greater), and follows the config it is given.
+    """
+    today = date(2026, 7, 23)
+    assert not hasattr(au, "STALE_DAYS")
+    limit = CFG.shares_max_age_days
+    at_limit = date.fromordinal(today.toordinal() - limit)
+    assert "stale-18m" not in _checks(_row(5, valid_from=at_limit), today=today)
+    past = date.fromordinal(at_limit.toordinal() - 1)
+    assert "stale-18m" in _checks(_row(5, valid_from=past), today=today)
+    tighter = CFG.model_copy(update={"shares_max_age_days": limit - 1})
+    assert "stale-18m" in _checks(_row(5, valid_from=at_limit), today=today, cfg=tighter)
 
 
 def test_class_sum_stale_carried_otc_shape_and_single_source():
@@ -481,6 +518,44 @@ def test_a_statement_figure_is_compared_at_its_rounding():
     assert au.statement_precision(1_064_000_000, -3) == 1_000
     assert au.statement_precision(1_064_000_000, "INF") == 1
     assert au.statement_precision(2_293_277) == 1
+
+
+def test_a_round_statement_figure_agrees_no_more_loosely_than_the_extractor_applies():
+    """The trailing zeros of an EXACT round figure are not rounding at its last nonzero place: the audit reads a figure
+    with no ``decimals`` by the extractor's own rule (``cover_statements.companyfacts_precision`` and
+    ``CF_ROUNDED_MAX_GAP``, 0.1%), so 10,000,000 never "agrees" with 14,900,000. ARM's real rounding still agrees.
+    """
+    on = "2025-12-31"
+
+    def disagrees(value: float, figure: float) -> bool:
+        got = _checks(
+            _row(value), annual=True, companyfacts=_cf(on, figure), companyfacts_known=True
+        )
+        assert "no-statement-crosscheck" not in got
+        return "statement-disagrees" in got
+
+    assert not disagrees(1_064_300_000, 1_064_000_000)  # rounded at the million, 0.03% apart
+    for value, figure in (
+        (14_900_000, 10_000_000),  # inside half a ten million, 49% apart
+        (5_400_000, 5_000_000),  # inside half a million, 8% apart
+        (150_000_000, 100_000_000),  # exactly half a hundred million, 50% apart
+    ):
+        assert disagrees(value, figure), (value, figure)
+    got = _checks(
+        _row(14_900_000), annual=True, companyfacts=_cf(on, 10_000_000), companyfacts_known=True
+    )
+    assert "rounded at 10,000,000 (read from its zeros; at most 0.1% apart)" in (
+        got["statement-disagrees"].detail
+    )
+    # the pure rule, both ways
+    assert au.statement_agrees(1_064_300_000, 1_064_000_000, 1_000_000)
+    assert not au.statement_agrees(5_400_000, 5_000_000, 1_000_000)
+    # a row that STATES its decimals keeps its own rounding: -7 is the ten million, whatever the gap
+    assert au.statement_agrees(14_900_000, 10_000_000, 10_000_000, stated=True)
+    stated = _cf(on, 10_000_000)
+    stated["facts"]["ifrs-full"]["NumberOfSharesOutstanding"]["units"]["shares"][0]["decimals"] = -7
+    got = _checks(_row(14_900_000), annual=True, companyfacts=stated, companyfacts_known=True)
+    assert "statement-disagrees" not in got
 
 
 def test_a_first_count_that_is_the_total_of_the_rest_is_not_a_class_taken_alone():

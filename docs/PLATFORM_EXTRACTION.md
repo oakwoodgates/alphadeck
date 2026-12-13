@@ -252,15 +252,17 @@ audit's `--apply`. Flags and exit codes: `--help`.
   `source_ref`, else by its date, and must equal it exactly: the share count with its ADS divisor, or the cash and
   burn (and the currency when the answer records one). Every company and value type gets one class
   (`verify.CLASSES`). The LOUD ones are `AUTO-ON-DISMISSED`, `DIFFERS-AUTO` (a silent error), `NEWER-FILING-AUTO`,
-  `LOST`, `FLAG-REMOVED`, `FLAG-TO-AUTO` (each checked by hand against its filing) and `AUTO-TO-AUTO-NEW`. The rest
-  are `AUTO-TO-FLAG`, `DIFFERS-FLAG`, `MATCH` (a count only), `INPUTS-DIFFER` (a cache file both read changed),
+  `LOST`, `FLAG-REMOVED`, `FLAG-TO-AUTO` and `NOTHING-TO-AUTO` (each checked by hand against its filing)
+  and `AUTO-TO-AUTO-NEW`; any exits 3. The rest are `AUTO-TO-FLAG`, `DIFFERS-FLAG`, `MATCH` (a count only),
+  `INPUTS-DIFFER` (a cache file both read changed),
   `MOVED`, `UNCHANGED` and `UNCOMPARABLE` (not cached, no CIK, an error, or missing from one snapshot). Equal code
   hashes print a warning. It writes `.md`, `.csv` (every row) and `.json`.
 - **`audit`** re-reads every share count shown today against its own filing and companyfacts in the cache and
   lists what rule zero names: an unproven ADS ratio of 1, an OTC ADR's shape, one class of several or an unweighted
-  class sum, an annual count no statement confirms, a count the cover does not print, an 18-month-old value and an
-  unbacked V1 value (each check: `platform_values/audit.py`). A cover-tag-only AUTO is counted, not loud; a value
-  whose documents are not cached is listed unaudited.
+  class sum (rows stored before class weighting), an annual count no statement confirms (at the extractor's
+  rounding rule), a count the cover does not print, a value past the extractor's age limit and an unbacked
+  V1 value (each check: `platform_values/audit.py`). A cover-tag-only AUTO is counted, not loud; a value whose
+  documents are not cached is listed unaudited.
 - **The steward check** re-reads every steward-set count with this checkout's extractor, as `snapshot` does, and
   matches it as `compare` does (exact count and ADS divisor). LOUD: `DIFFERS` (HIGH), `UNCONFIRMED` (no value, or
   the steward's document is newer) and `NEWER` (no candidate waits). Listed: `CONFIRMED-FLAGGED`,

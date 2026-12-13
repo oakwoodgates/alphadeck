@@ -400,6 +400,39 @@ def test_compare_end_to_end_flags_a_branch_that_applies_a_wrong_number(db, tmp_p
     assert len(csv_rows) == 1 + len(rep["rows"])
 
 
+def test_compare_exits_loud_on_a_value_applied_where_none_was(db, tmp_path):
+    """NOTHING-TO-AUTO is LOUD, so the CLI exits 3 on it alone (it used to be the quiet MOVED, exit 0). The answer key
+    is read from the pytest database: an unknown company has none."""
+    sid = str(uuid4())
+
+    def snap(label: str, row: dict[str, Any], code: str) -> dict[str, Any]:
+        return {
+            "kind": v.SNAPSHOT_KIND, "format": v.SNAPSHOT_FORMAT, "label": label, "today": TODAY.isoformat(),
+            "database": "test", "code": {"extractor": code, "machine": "m"},
+            "universe": {"companies": 1, "etf_excluded": []}, "coverage": {"ok": 1}, "errors": [],
+            "live_fetches": 0,
+            "companies": [{"security_id": sid, "ticker": "NEW", "status": "ok", "error": None, "reads": [],
+                           "values": {"shares_outstanding": row}}],
+        }  # fmt: skip
+
+    nothing = {"machine_kind": "nothing", "nothing_reason": "cover-not-located", "fact": None}
+    auto = {
+        "machine_kind": "auto",
+        "nothing_reason": None,
+        "fact": {"fact_type": "shares_outstanding", "tier": "auto", "value": 5, "flags": [],
+                 "source_ref": "https://www.sec.gov/Archives/edgar/data/7/000000000726000001/a.htm",
+                 "event_date": "2026-06-30"},
+    }  # fmt: skip
+    a_path, b_path = tmp_path / "a.json", tmp_path / "b.json"
+    a_path.write_text(json.dumps(snap("main", nothing, "x")), encoding="utf-8")
+    b_path.write_text(json.dumps(snap("branch", auto, "y")), encoding="utf-8")
+    lines: list[str] = []
+    rc = cli.run_compare(a_path=a_path, b_path=b_path, out=tmp_path / "compare", echo=lines.append)
+    assert rc == cli.EXIT_LOUD
+    rep = json.loads((tmp_path / "compare.json").read_text(encoding="utf-8"))
+    assert [(r["ticker"], r["class"]) for r in rep["loud"]] == [("NEW", v.NOTHING_TO_AUTO)]
+
+
 def test_compare_refuses_snapshots_of_two_days(tmp_path):
     a = {"kind": v.SNAPSHOT_KIND, "format": v.SNAPSHOT_FORMAT, "today": "2026-11-30", "live_fetches": 0,
          "companies": []}  # fmt: skip
