@@ -786,6 +786,12 @@ def ground_candidates(
                 list(enumerate(batches)),
             ):
                 result.update(partial)
+    if len(result) < len(clean):  # VISIBLE partial/total miss, as narrate_placements logs it (#9)
+        _log.warning(
+            "ground_candidates: grounded %d of %d names (the rest stay unscreened — see batch warnings)",
+            len(result),
+            len(clean),
+        )
     return result
 
 

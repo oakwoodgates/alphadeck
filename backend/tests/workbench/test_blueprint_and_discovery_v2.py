@@ -1844,9 +1844,8 @@ def test_fail_open_db_helpers_isolate_errors_in_savepoints(monkeypatch):
         cur.execute("SELECT 1")
 
 
-def test_a_concurrent_sweep_is_reported_busy_never_quietly_skipped(monkeypatch):
-    """#9: when another discovery for the card holds the sweep (``ResearchInFlight``), this run has no sweep. That
-    is not the user's configuration ("skipped", quiet), so the report says ``busy`` (loud)."""
+def _one_name_discovery(monkeypatch, *, decompose_llm: Any, busy: bool = False) -> Any:
+    """``run_multinet_discovery`` over one in-master SIGNAL hit (a made-up company), everything else faked."""
     from workbench.research_runner import ResearchInFlight
 
     reset_research_state()
@@ -1888,22 +1887,53 @@ def test_a_concurrent_sweep_is_reported_busy_never_quietly_skipped(monkeypatch):
     monkeypatch.setattr(
         discovery_v2, "_load_corpus_profiles", lambda conn, sids, tenant_id=DATA_TENANT_ID: {}
     )
+    if busy:
 
-    def _busy(*a: Any, **kw: Any) -> Any:
-        raise ResearchInFlight("t")
+        def _busy(*a: Any, **kw: Any) -> Any:
+            raise ResearchInFlight("t")
 
-    monkeypatch.setattr(discovery_v2, "run_research", _busy)
+        monkeypatch.setattr(discovery_v2, "run_research", _busy)
     thesis = Thesis(
         id=uuid4(), name="Psy", narrative="Psychedelics thesis", tenant_id=DATA_TENANT_ID
     )
     res = run_multinet_discovery(
         object(),  # type: ignore[arg-type]
         edgar=_FakeEfts(page),
-        research_llm=_FakeResearchLlm("- never called (NCAL) — x"),
-        decompose_llm=_FakeStructuredLlm(None),
+        research_llm=_FakeResearchLlm(None),
+        decompose_llm=decompose_llm,
         thesis=thesis,
         terms=[TermSetEntry(term="psilocybin", tier=TermTier.SIGNAL)],
     )
+    reset_research_state()
+    return res
+
+
+def test_a_concurrent_sweep_is_reported_busy_never_quietly_skipped(monkeypatch):
+    """#9: when another discovery for the card holds the sweep (``ResearchInFlight``), this run has no sweep. That
+    is not the user's configuration ("skipped", quiet), so the report says ``busy`` (loud)."""
+    res = _one_name_discovery(monkeypatch, decompose_llm=_FakeStructuredLlm(None), busy=True)
     assert res.report.tail_sweep_status == "busy"
     assert [c.ticker for c in res.candidates] == ["QBIO"]  # the discovered name is unaffected
-    reset_research_state()
+
+
+def test_a_failed_grounding_batch_leaves_its_rows_marked_unscreened(monkeypatch):
+    """#9 and the operator ruling: a name whose grounding batch failed is recorded ``grounded: false`` (the Inbox
+    puts it under "Not LLM-screened", outside every bulk action), and the report shows M of N screened. Its tier is
+    unchanged: a failed screen never re-tiers or drops a name."""
+    res = _one_name_discovery(
+        monkeypatch, decompose_llm=_FakeStructuredLlm(RuntimeError("model down"))
+    )
+    (cand,) = res.candidates
+    assert cand.evidence_json["grounded"] is False
+    assert cand.fit_summary is None and cand.off_thesis is False
+    assert res.report.grounding_attempted == 1 and res.report.grounded_count == 0
+    ok = _one_name_discovery(
+        monkeypatch,
+        decompose_llm=_FakeStructuredLlm(
+            {"candidates": [{"ref": 1, "fit_summary": "Fits.", "off_thesis": False}]}
+        ),
+    )
+    (good,) = ok.candidates
+    assert good.evidence_json["grounded"] is True
+    assert good.triage_tier == cand.triage_tier  # same tier either way
+    assert ok.report.grounding_attempted == 1 and ok.report.grounded_count == 1

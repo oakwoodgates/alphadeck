@@ -505,6 +505,9 @@ class MultiNetRunReport(DomainModel):
     tail_unparsed_lines: list[str] = Field(default_factory=list)  # up to ten, clipped
     enriched_count: int = 0
     grounded_count: int = 0
+    # names sent to the grounding model (at most ``_MAX_GROUND_CANDIDATES``): fewer grounded than attempted means a
+    # batch failed or a row was skipped, and those names carry ``grounded: false`` (never shown as screened, #9)
+    grounding_attempted: int = 0
 
 
 class MultiNetDiscoveryResult(DomainModel):
@@ -1571,6 +1574,7 @@ def run_multinet_discovery(
         else {}
     )
     report.grounded_count = len(grounded_map)
+    report.grounding_attempted = len(ground_inputs)
 
     # ------------------------------------------------------------------
     # Assemble CandidatePayloads using the 8-Tier Decision Matrix (1a..3c -> coarse 1/2/3)

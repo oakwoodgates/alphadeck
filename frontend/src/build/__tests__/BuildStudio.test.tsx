@@ -555,6 +555,85 @@ describe("BuildStudio — 3-tier Inbox, keyboard triage, purity, and basket", ()
     await waitFor(() => expect(h.ratifyPurityMutateAsync).toHaveBeenCalled());
   });
 
+  it("Tier 1A: an unscreened row sits in an open Not LLM-screened sub-drawer and Accept all skips it (#9)", async () => {
+    const user = userEvent.setup();
+    const base = makeStudio();
+    const unscreened = makeCandidate({
+      id: "c-1a-ung",
+      security_id: "sec-1a-ung",
+      ticker: "UNSC",
+      company_name: "Unscreened Strong Co",
+      state: "inbox",
+      triage_tier: 1,
+      sub_tier: "1a",
+      grounded: false,
+      fit_summary: "",
+    });
+    h.studioData = { ...base, candidates: [...base.candidates, unscreened] };
+    render(<BuildStudio thesisId="thesis-1" asof="2026-05-10" />);
+
+    const tier1a = screen.getByTestId("inbox-tier-1a");
+    // the header still counts every row (no count changes); the bulk action counts the screened rows only
+    expect(within(tier1a).getByRole("button", { name: /Tier 1A — Core Pure-Plays \(2\)/ })).toBeInTheDocument();
+    const sub = within(tier1a).getByTestId("inbox-tier-1a-ungrounded");
+    expect(within(sub).getByTestId("cand-row-UNSC")).toBeInTheDocument(); // open by default: nothing tucked away
+    await user.click(within(tier1a).getByRole("button", { name: /Accept all Tier 1A \(1\)/i }));
+    expect(h.bulkTransitionMutate).toHaveBeenCalledWith({
+      candidate_ids: ["c-t1"],
+      target_state: "voting",
+      route_etfs_to_etfs_rail: true,
+    });
+    // still individually actionable (WB#2)
+    expect(within(within(sub).getByTestId("cand-row-UNSC")).getByRole("button", { name: /Accept/ })).toBeEnabled();
+  });
+
+  it("Tier 1B: Accept all and Context all skip an unscreened row, which stays visible in its sub-drawer (#9)", async () => {
+    const user = userEvent.setup();
+    const base = makeStudio();
+    const screened = makeCandidate({
+      id: "c-1b-ok",
+      security_id: "sec-1b-ok",
+      ticker: "BIGS",
+      company_name: "Big Screened Co",
+      state: "inbox",
+      triage_tier: 1,
+      sub_tier: "1b",
+      grounded: true,
+      fit_summary: "Fits.",
+    });
+    const unscreened = makeCandidate({
+      id: "c-1b-ung",
+      security_id: "sec-1b-ung",
+      ticker: "BIGU",
+      company_name: "Big Unscreened Co",
+      state: "inbox",
+      triage_tier: 1,
+      sub_tier: "1b",
+      grounded: false,
+      fit_summary: "",
+    });
+    h.studioData = { ...base, candidates: [...base.candidates, screened, unscreened] };
+    render(<BuildStudio thesisId="thesis-1" asof="2026-05-10" />);
+
+    const tier1b = screen.getByTestId("inbox-tier-1b");
+    expect(within(tier1b).getByRole("button", { name: /Tier 1B — Large-Cap \/ Context Proxies \(2\)/ })).toBeInTheDocument();
+    const sub = within(tier1b).getByTestId("inbox-tier-1b-ungrounded");
+    expect(within(sub).getByTestId("cand-row-BIGU")).toBeInTheDocument();
+    await user.click(within(tier1b).getByRole("button", { name: /Accept all \(1\)/i }));
+    expect(h.bulkTransitionMutate).toHaveBeenLastCalledWith({
+      candidate_ids: ["c-1b-ok"],
+      target_state: "voting",
+      route_etfs_to_etfs_rail: true,
+    });
+    await user.click(within(tier1b).getByRole("button", { name: /Context all \(1\)/i }));
+    expect(h.bulkTransitionMutate).toHaveBeenLastCalledWith({
+      candidate_ids: ["c-1b-ok"],
+      target_state: "silent",
+      segments: ["Context"],
+      route_etfs_to_etfs_rail: true,
+    });
+  });
+
   it("separates Tier 2A grounded winners from a collapsed Not LLM-screened sub-drawer for grounded:false overflow", async () => {
     const user = userEvent.setup();
     const base = makeStudio();
@@ -1106,14 +1185,19 @@ describe("PuritySprintModal — reactive queue advancement", () => {
   });
 
   it.each([
-    ["truncated", /Tail-sweep cut off at the token limit/i],
-    ["busy", /another discovery for this card was sweeping/i],
-  ])("a %s tail-sweep is a gap: the strip goes loud (#9)", (status, text) => {
+    ["a truncated tail-sweep", { tail_sweep_status: "truncated" }, /Tail-sweep cut off at the token limit/i],
+    ["a busy tail-sweep", { tail_sweep_status: "busy" }, /another discovery for this card was sweeping/i],
+    [
+      "a short grounding pass",
+      { grounding_attempted: 85 },
+      /80 of 85 LLM-screened.*5 names not screened/i,
+    ],
+  ])("%s is a gap: the strip goes loud (#9)", (label, patch, text) => {
     const base = makeStudio([makeCandidate({ id: "c1", state: "inbox", sub_tier: "1a" })]);
     h.studioData = {
       ...base,
       latest_job: {
-        job_id: `job-${status}`,
+        job_id: `job-${label}`,
         thesis_id: "thesis-1",
         job_kind: "discovery",
         status: "done",
@@ -1123,10 +1207,11 @@ describe("PuritySprintModal — reactive queue advancement", () => {
           efts_pages_ok: 24,
           efts_pages_attempted: 24,
           grounded_count: 80,
-          tail_sweep_status: status,
+          tail_sweep_status: "ran",
           capped_terms: [],
           empty_terms: [],
           efts_failed_terms: [],
+          ...patch,
         },
         error: null,
         created_at: "2026-05-10T00:00:00Z",
