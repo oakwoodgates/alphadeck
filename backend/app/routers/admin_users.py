@@ -32,7 +32,7 @@ from uuid import UUID
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Response
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app import allowance, auth, workspace_caps
 from app.auth import CurrentUser, require_steward_session
@@ -161,7 +161,10 @@ class AdminUsersOut(BaseModel):
 class AdminUserCreateIn(BaseModel):
     """A new account. It always gets a new workspace of its own, named after the display name, with the default
     caps: this route cannot attach an account to an existing workspace (a private workspace stays private to its
-    users; only the operator's CLI can attach one)."""
+    users; only the operator's CLI can attach one). Unknown keys are refused (422), so an old client that still
+    sends ``workspace_id`` fails instead of creating an account it did not ask for."""
+
+    model_config = ConfigDict(extra="forbid")
 
     email: EmailIn
     display_name: Line

@@ -99,17 +99,21 @@ def update_profile(
 ) -> MeOut:
     """Change my display name and email. The name must not be empty and the email needs an `@` (400 otherwise);
     an email another user already has, in any case, answers 409. Changing the email, even only its letter case,
-    needs `current_password`: 400 when it is missing or wrong (nothing is changed); 429 after too many wrong
-    current passwords for my account from this network address, until the short pause ends; 503 "Sign-in is
-    busy" when every password-check slot stays taken. Changing only the display name needs no password. My
-    sessions and tokens stay signed in."""
+    needs `current_password`: 400 when it is missing or wrong (nothing is changed); 429 when wrong current
+    passwords and checks still running for my account from this network address reach the limit, and until the
+    short pause after too many wrong ones ends; 503 "Sign-in is busy" when every password-check slot stays taken.
+    Changing only the display name needs no password. My sessions and tokens stay signed in."""
     _refuse_system(user)
     try:
         email = auth.check_email(req.email)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # The decision is made on the CURRENT row, locked by id until this transaction writes and commits: the gate's
+    # ``user.email`` was read and committed before this route ran, so an email change committed in between would
+    # let a request carrying the old email pass as "unchanged" and write it back with no password.
+    stored = auth.find_user_by_id(conn, user.id, for_update=True)
     # the email is the sign-in name: any difference from the stored one, letter case included, is a change of it
-    if email == user.email:
+    if stored is not None and email == stored["email"]:
         return _save_profile(conn, user, req.display_name, email)
     if req.current_password is None:
         raise HTTPException(status_code=400, detail=_EMAIL_NEEDS_PASSWORD)

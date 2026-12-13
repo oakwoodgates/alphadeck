@@ -12,7 +12,7 @@
           "auth"
         ],
         "summary": "Login",
-        "description": "Sign in with email + password: sets the HttpOnly session cookie and returns the user. 401 on a wrong pair\n(the same answer for an unknown email, a wrong password and a disabled account); 429 after too many failed\nsign-ins from this network address, whatever email was typed, until the short pause ends; 503 \"Sign-in is\nbusy\" when every password-check slot stays taken (try again in a moment).",
+        "description": "Sign in with email + password: sets the HttpOnly session cookie and returns the user. 401 on a wrong pair\n(the same answer for an unknown email, a wrong password and a disabled account); 429 when failed sign-ins\nand sign-ins still being checked from this network address reach the limit, whatever email was typed, and\nuntil the short pause after too many failures ends; 503 \"Sign-in is busy\" when every password-check slot\nstays taken (try again in a moment).",
         "operationId": "login_auth_login_post",
         "requestBody": {
           "content": {
@@ -91,7 +91,7 @@
           "auth"
         ],
         "summary": "Change Password",
-        "description": "Change my password: the current one must match and the new one needs at least 12 characters. Every OTHER\nsession of mine is signed out; this one stays signed in. 400 on a wrong current password; 429 after too many\nwrong current passwords for my account from this network address, until the short pause ends; 503 \"Sign-in is\nbusy\" when every password-check slot stays taken.",
+        "description": "Change my password: the current one must match and the new one needs at least 12 characters. Every OTHER\nsession of mine is signed out; this one stays signed in. 400 on a wrong current password; 429 when wrong\ncurrent passwords and checks still running for my account from this network address reach the limit, and\nuntil the short pause after too many wrong ones ends; 503 \"Sign-in is busy\" when every password-check slot\nstays taken.",
         "operationId": "change_password_auth_change_password_post",
         "requestBody": {
           "content": {
@@ -126,7 +126,7 @@
           "account"
         ],
         "summary": "Update Profile",
-        "description": "Change my display name and email. The name must not be empty and the email needs an `@` (400 otherwise);\nan email another user already has, in any case, answers 409. Changing the email, even only its letter case,\nneeds `current_password`: 400 when it is missing or wrong (nothing is changed); 429 after too many wrong\ncurrent passwords for my account from this network address, until the short pause ends; 503 \"Sign-in is\nbusy\" when every password-check slot stays taken. Changing only the display name needs no password. My\nsessions and tokens stay signed in.",
+        "description": "Change my display name and email. The name must not be empty and the email needs an `@` (400 otherwise);\nan email another user already has, in any case, answers 409. Changing the email, even only its letter case,\nneeds `current_password`: 400 when it is missing or wrong (nothing is changed); 429 when wrong current\npasswords and checks still running for my account from this network address reach the limit, and until the\nshort pause after too many wrong ones ends; 503 \"Sign-in is busy\" when every password-check slot stays taken.\nChanging only the display name needs no password. My sessions and tokens stay signed in.",
         "operationId": "update_profile_account_profile_put",
         "requestBody": {
           "content": {
@@ -20600,13 +20600,14 @@
             "default": "user"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "email",
           "display_name"
         ],
         "title": "AdminUserCreateIn",
-        "description": "A new account. It always gets a new workspace of its own, named after the display name, with the default\ncaps: this route cannot attach an account to an existing workspace (a private workspace stays private to its\nusers; only the operator's CLI can attach one)."
+        "description": "A new account. It always gets a new workspace of its own, named after the display name, with the default\ncaps: this route cannot attach an account to an existing workspace (a private workspace stays private to its\nusers; only the operator's CLI can attach one). Unknown keys are refused (422), so an old client that still\nsends ``workspace_id`` fails instead of creating an account it did not ask for."
       },
       "AdminUserCreatedOut": {
         "properties": {

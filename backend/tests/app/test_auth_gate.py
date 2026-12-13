@@ -418,7 +418,7 @@ def test_failures_with_different_emails_from_one_address_pause_that_address(anon
     assert paused.status_code == 429
     assert (
         paused.json()["detail"]
-        == "Too many failed sign-ins from your network. Try again in a minute."
+        == "Too many sign-in attempts from your network. Try again in a minute."
     )
     assert "set-cookie" not in paused.headers
 

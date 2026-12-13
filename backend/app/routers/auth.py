@@ -22,9 +22,11 @@ from domain.settings import get_settings
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 _BAD_PAIR = "wrong email or password"
-_TOO_MANY = "Too many failed sign-ins from your network. Try again in a minute."
+# The 429 texts stay true whether failures or attempts still being checked filled the limit (an attempt takes
+# its place before the password check), and say only what to do.
+_TOO_MANY = "Too many sign-in attempts from your network. Try again in a minute."
 _WRONG_CURRENT = "the current password is wrong"
-_TOO_MANY_CURRENT = "Too many wrong current passwords from your network. Try again in a minute."
+_TOO_MANY_CURRENT = "Too many current-password attempts from your network. Try again in a minute."
 
 
 def _busy() -> HTTPException:
@@ -46,14 +48,15 @@ def current_password_checked(
     ``PUT /account/profile``). A wrong one is a password guess: it is counted per user and client address
     (``auth.password_change_key``) and answers 400; 429 while that key is paused; 503 when every password-check
     slot stays taken. The attempt is reserved before the slow check and given back when the block ends unless it
-    was counted, so a success, a 503 and an error never count."""
+    was counted, so a success, a 503 and an error never count. The password checked is the CURRENT row's, read by
+    the caller's id in the caller's transaction, never by the gate's (possibly stale) email."""
     key = auth.password_change_key(user.id, client_address(request.scope))
     attempt = auth.begin_password_change(key)  # reserved before the slow check, as a sign-in is
     if attempt is None:
         raise HTTPException(status_code=429, detail=_TOO_MANY_CURRENT)
     # leaving the block gives the attempt back unless it was counted: only a wrong CURRENT password counts
     with attempt:
-        row = auth.find_user_by_email(conn, user.email)
+        row = auth.find_user_by_id(conn, user.id)
         try:
             if row is None or not auth.verify_password(row["password_hash"], current):
                 auth.record_password_change_failure(key, attempt)
@@ -92,9 +95,10 @@ def login(
     conn: psycopg.Connection = Depends(get_conn),
 ) -> MeOut:
     """Sign in with email + password: sets the HttpOnly session cookie and returns the user. 401 on a wrong pair
-    (the same answer for an unknown email, a wrong password and a disabled account); 429 after too many failed
-    sign-ins from this network address, whatever email was typed, until the short pause ends; 503 "Sign-in is
-    busy" when every password-check slot stays taken (try again in a moment)."""
+    (the same answer for an unknown email, a wrong password and a disabled account); 429 when failed sign-ins
+    and sign-ins still being checked from this network address reach the limit, whatever email was typed, and
+    until the short pause after too many failures ends; 503 "Sign-in is busy" when every password-check slot
+    stays taken (try again in a moment)."""
     key = auth.throttle_key(client_address(request.scope))
     # the attempt is reserved BEFORE the slow check, so a parallel burst gets no more guesses than the limit
     attempt = auth.begin_attempt(key)
@@ -163,9 +167,10 @@ def change_password(
     conn: psycopg.Connection = Depends(get_conn),
 ) -> Response:
     """Change my password: the current one must match and the new one needs at least 12 characters. Every OTHER
-    session of mine is signed out; this one stays signed in. 400 on a wrong current password; 429 after too many
-    wrong current passwords for my account from this network address, until the short pause ends; 503 "Sign-in is
-    busy" when every password-check slot stays taken."""
+    session of mine is signed out; this one stays signed in. 400 on a wrong current password; 429 when wrong
+    current passwords and checks still running for my account from this network address reach the limit, and
+    until the short pause after too many wrong ones ends; 503 "Sign-in is busy" when every password-check slot
+    stays taken."""
     if user.principal == "system":
         raise HTTPException(status_code=403, detail="the system token has no password")
     if user.restricted:  # the gate refuses it first (auth.restricted_may); this is the second line
