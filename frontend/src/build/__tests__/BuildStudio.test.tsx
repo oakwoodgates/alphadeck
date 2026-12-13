@@ -1043,4 +1043,43 @@ describe("PuritySprintModal — reactive queue advancement", () => {
     expect(warnStrip).toHaveTextContent(/flaky term/i);
     expect(warnStrip).toHaveTextContent(/Tail-sweep failed/i);
   });
+
+  it("a tail-sweep line the parser could not read is a gap: the strip goes loud and counts it (#9)", () => {
+    const base = makeStudio([makeCandidate({ id: "c1", state: "inbox", sub_tier: "1a" })]);
+    h.studioData = {
+      ...base,
+      latest_job: {
+        job_id: "job-unparsed",
+        thesis_id: "thesis-1",
+        job_kind: "discovery",
+        status: "done",
+        stage: "done",
+        progress_json: {},
+        result_json: {
+          efts_pages_ok: 24,
+          efts_pages_attempted: 24,
+          grounded_count: 80,
+          tail_sweep_status: "ran",
+          capped_terms: [],
+          empty_terms: [],
+          efts_failed_terms: [],
+          tail_unparsed_count: 2,
+          tail_unparsed_lines: ["- odd line one", "- odd line two"],
+        },
+        error: null,
+        created_at: "2026-05-10T00:00:00Z",
+        updated_at: "2026-05-10T00:01:00Z",
+        finished_at: "2026-05-10T00:01:00Z",
+      },
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BuildStudio thesisId="thesis-1" asof="2026-05-10" />
+      </QueryClientProvider>,
+    );
+    const strip = screen.getByTestId("discovery-honesty-strip");
+    expect(strip.className).toContain("warn");
+    expect(strip).toHaveTextContent(/2 tail-sweep lines not read/i);
+    expect(strip).toHaveTextContent(/kept under Unresolved/i);
+  });
 });

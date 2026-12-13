@@ -945,7 +945,8 @@ def _enrich_candidates(
                 source_ref=source_url(raw_alert.get("source_ref"), cik),
             )
 
-        quote = ev.get("quote") or ev.get("excerpt")
+        # a tail-sweep line the parser could not read shows as written, so a person can see it (#9)
+        quote = ev.get("quote") or ev.get("excerpt") or ev.get("tail_sweep_line")
         badges = [str(b) for b in (ev.get("badges") or []) if b]
         gardener_badge = str(ev["gardener_badge"]) if ev.get("gardener_badge") else None
         mention_drop = ev.get("mention_drop") if isinstance(ev.get("mention_drop"), dict) else None

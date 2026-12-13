@@ -59,6 +59,14 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
 4. Persisted SPAC DA and Fund Launch radar matches (`radar.fund_repo`, `radar.matcher`).
 5. Bounded SEC submissions enrichment (`_MAX_ENRICH_CIKS`) and cached directed web tail-sweep.
 
+The tail-sweep prompt states one line format per company (`- Name (TICKER) — role`, or `(NO US TICKER)`), and
+`_parse_tail_sweep_lines` reads it tolerantly: exchange-prefixed or -suffixed tickers, hyphenated names, any dash or
+colon separator, and the no-ticker markers. Only a bare or US-exchange ticker binds, by exact match; a symbol under
+a non-US exchange (`TSX: ABC`) is kept as evidence and the name stays unresolved (Invariant #11). A bullet line that
+still does not parse is never skipped: it becomes an `unresolved` row carrying its raw line (shown on the row), and
+the run report counts it (`tail_unparsed_count`, up to ten in `tail_unparsed_lines`), which turns the discovery
+strip loud. An `unresolved` row can be read but not accepted or excluded: it has no `security_id` to bind.
+
 Obvious Tier 3 boilerplate, shell, stale, and ETF/ETP candidates (including spot crypto/commodity ETFs and 1933 Act
 commodity grantor trusts matched by `is_etf_or_etp`) are pre-stratified into Tier 3 before live SEC enrichment and
 excluded before LLM grounding so they do not consume grounding slots. A single batched filing-grounded LLM pass

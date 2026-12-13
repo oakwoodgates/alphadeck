@@ -13,4 +13,12 @@ Rules:
 - Stay strictly on-thesis. Do not pad with loosely-related names.
 - NO numbers — no price, market cap, valuation, percentage, share count, revenue, or dollar figure. Size and value come from a separate deterministic system, never from you. Roles in words only.
 
-Output a concise plain-text list of the NEW companies and their roles, grouped by the corner they came from. This is research CONTEXT for a downstream drafting step — not a ranking, sizing, or recommendation.
+Output a concise plain-text list of the NEW companies and their roles, grouped by the corner they came from. A corner may have a heading line of its own; a corner with nothing new gets one plain sentence saying so, never a bullet. This is research CONTEXT for a downstream drafting step — not a ranking, sizing, or recommendation.
+
+Write EVERY company as exactly one line in this format, and use bullet lines for companies only:
+
+- Company Name (TICKER) — one-line role
+
+- TICKER is the bare US symbol (common, ADR or OTC), with no exchange prefix: `(ACME)`, not `(NASDAQ: ACME)`.
+- A company with no US ticker (PRIVATE, DELISTED, or foreign-listed only) gets the marker `(NO US TICKER)` in place of the ticker, and its role says which: `- Company Name (NO US TICKER) — private; one-line role`.
+- Use an em dash (—) between the parenthesis and the role. One company per line; no sub-bullets.

@@ -1059,11 +1059,17 @@ export function BuildStudio({
         const cappedTerms = Array.isArray(r.capped_terms) ? (r.capped_terms as string[]) : [];
         const emptyTerms = Array.isArray(r.empty_terms) ? (r.empty_terms as string[]) : [];
         const failedTerms = Array.isArray(r.efts_failed_terms) ? (r.efts_failed_terms as string[]) : [];
+        // tail-sweep bullet lines the parser could not read: each is still an Unresolved name (#9)
+        const tailUnparsed = typeof r.tail_unparsed_count === "number" ? r.tail_unparsed_count : 0;
+        const tailUnparsedLines = Array.isArray(r.tail_unparsed_lines)
+          ? (r.tail_unparsed_lines as string[])
+          : [];
         const hasGap =
           cappedTerms.length > 0 ||
           emptyTerms.length > 0 ||
           failedTerms.length > 0 ||
           tailStatus === "failed" ||
+          tailUnparsed > 0 ||
           (pagesOk !== null && pagesAttempted !== null && pagesOk < pagesAttempted);
         const summaryParts: string[] = [];
         if (pagesOk !== null && pagesAttempted !== null) {
@@ -1097,6 +1103,15 @@ export function BuildStudio({
               )}
               {tailStatus === "failed" && (
                 <> · <strong>Tail-sweep failed</strong></>
+              )}
+              {tailUnparsed > 0 && (
+                <>
+                  {" · "}
+                  <strong title={tailUnparsedLines.join("\n")}>
+                    {tailUnparsed} tail-sweep line{tailUnparsed === 1 ? "" : "s"} not read
+                  </strong>{" "}
+                  (kept under Unresolved)
+                </>
               )}
             </span>
           </div>

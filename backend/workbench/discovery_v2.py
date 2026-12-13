@@ -75,9 +75,58 @@ _JUNK_NAME_TOKEN_PAIRS: tuple[tuple[str, ...], ...] = (
     ("blackrock", "trust"),
     ("royce", "trust"),
 )
-_TAIL_LINE_RE = re.compile(
-    r"^\s*(?:[-*•]|\d+[.)])\s+\**([^(\n*]+?)\**\s*(?:\(([A-Z0-9.\-]{1,8})\))?(?:\s*[-—:]\s*(.+))?$"
+# The tail-sweep's company lines (``prompts/tail_sweep.md`` states the format: ``- Name (TICKER) — role``, or
+# ``(NO US TICKER)``). The parser stays TOLERANT as the backstop, and a bullet it still cannot read is never
+# skipped: it becomes an unresolved name carrying its raw line, and the run report counts it (#9).
+_TAIL_BULLET_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+(.*\S)\s*$")
+_TAIL_PAREN_RE = re.compile(r"\(([^()]*)\)")
+# A separator between name and role: an em or en dash (spaces optional), or a hyphen or colon followed by a space
+# (a hyphen with spaces on both sides; a colon after the name). A hyphen INSIDE a name (``Bio-Techne``) is none.
+_TAIL_SEP_RE = re.compile(r"\s*[—–]\s*|\s+-\s+|:\s+")
+_TAIL_LEAD_SEP_RE = re.compile(r"^\s*(?:[—–:\-]\s*)+")
+_TAIL_TICKER_RE = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,9}$")
+# "No US ticker" markers the prompt asks for (case-insensitive): the name is kept, unresolved, with no ticker.
+_TAIL_NO_TICKER_RE = re.compile(
+    r"^(?:no\s+us\s+ticker|no\s+ticker|none|n/?a|private|delisted|unlisted|foreign[\s-]+only)\b",
+    re.IGNORECASE,
 )
+# Exchange labels that mean a US-tradeable symbol: only these bind by exact ticker against the master. A symbol
+# under another exchange (``TSX: ABC``) is a different market's symbol: binding it to a US row of the same
+# symbol would guess an identity (#11), so it stays unresolved with its listing kept as evidence.
+_US_EXCHANGES = frozenset(
+    {
+        "NASDAQ",
+        "NASDAQGS",
+        "NASDAQGM",
+        "NASDAQCM",
+        "NYSE",
+        "NYSE AMERICAN",
+        "NYSEAMERICAN",
+        "NYSE MKT",
+        "NYSE ARCA",
+        "NYSEARCA",
+        "AMEX",
+        "ARCA",
+        "CBOE",
+        "BATS",
+        "OTC",
+        "OTCQX",
+        "OTCQB",
+        "OTC PINK",
+        "PINK",
+        "OTC MARKETS",
+        "OTCMKTS",
+        "ADR",
+        "ADS",
+        "US",
+        "USA",
+    }
+)
+# Words that are a listing label, never a ticker, when they stand alone in parentheses: ``Acme (ADR) (ACMY)``
+_TAIL_NOT_A_TICKER = frozenset({"ADR", "ADS", "ETF", "SPAC", "IPO", "US", "USA", "OTC"})
+_TAIL_RAW_CLIP = 200
+_TAIL_NAME_CLIP = 120
+_TAIL_UNPARSED_SAMPLE = 10
 
 SubTier = Literal["1a", "1b", "2a", "2b", "3a", "3b", "3c"]
 
@@ -451,6 +500,9 @@ class MultiNetRunReport(DomainModel):
     spac_hits: int = 0
     fund_hits: int = 0
     tail_sweep_status: TailSweepStatus = "skipped"
+    # bullet lines of the tail-sweep that did not parse: each still surfaced as an unresolved name (#9)
+    tail_unparsed_count: int = 0
+    tail_unparsed_lines: list[str] = Field(default_factory=list)  # up to ten, clipped
     enriched_count: int = 0
     grounded_count: int = 0
 
@@ -891,27 +943,125 @@ def _run_radar_nets(
     return spac_hits, fund_hits
 
 
-def _parse_tail_sweep_entries(synthesis: str | None) -> list[tuple[str, str | None, str | None]]:
-    """Extract ``(name, ticker_or_none, role_note_or_none)`` bullets from tail-sweep synthesis text."""
+@dataclass(frozen=True)
+class _TailEntry:
+    """One company line of the tail-sweep. ``ticker`` binds by exact match against the master (#11); ``listing``
+    is a no-ticker marker or a non-US listing kept as evidence; ``raw`` is set (clipped) when the line did not
+    parse, so a person can read what the model wrote."""
+
+    name: str
+    ticker: str | None
+    role: str | None
+    listing: str | None = None
+    raw: str | None = None
+
+
+def _parse_ticker_spec(content: str) -> tuple[str | None, str | None] | None:
+    """Read one parenthetical as a ticker spec: ``(ticker, listing)``, or ``None`` when it is not one.
+
+    ``(ACMB)``, ``(NASDAQ: ACMB)``, ``(NYSE:ACMB)``, ``(ACMB, NASDAQ)`` and ``(OTC: XXXXF)`` give a bindable
+    ticker; a no-ticker marker (``PRIVATE``, ``DELISTED``, ``NO US TICKER``) gives ``(None, marker)``; a symbol
+    under a non-US exchange (``TSX: ABC``) gives ``(None, "TSX: ABC")``. Several specs split by ``;`` or `` / ``
+    (or ``,`` between two ``EXCHANGE: TICKER`` pairs) prefer the first US-bindable one."""
+    text = content.strip()
+    if not text:
+        return None
+    if _TAIL_NO_TICKER_RE.match(text):
+        return None, text
+    splitter = (
+        r";|\s/\s|," if text.count(":") > 1 else r";|\s/\s"
+    )  # "NASDAQ: X, TSX: Y" splits on commas
+    parts = [p.strip() for p in re.split(splitter, text) if p.strip()]
+    if len(parts) > 1:
+        specs = [_parse_ticker_spec(p) for p in parts]
+        found = [sp for sp in specs if sp is not None]
+        for sp in found:
+            if sp[0] is not None:
+                return sp
+        return found[0] if found else None
+    m = re.match(r"^([A-Za-z][A-Za-z .]{0,24}?)\s*:\s*(\S+)$", text)  # EXCHANGE: TICKER
+    if m is None:
+        m2 = re.match(r"^(\S+)\s*,\s*([A-Za-z][A-Za-z .]{0,24})$", text)  # TICKER, EXCHANGE
+        if m2 is not None:
+            exchange, sym = m2.group(2), m2.group(1)
+        else:
+            if _TAIL_TICKER_RE.match(text) and text not in _TAIL_NOT_A_TICKER:
+                return text, None
+            return None
+    else:
+        exchange, sym = m.group(1), m.group(2)
+    sym = sym.strip().upper()
+    if not _TAIL_TICKER_RE.match(sym):
+        return None
+    if " ".join(exchange.upper().split()) in _US_EXCHANGES:
+        return sym, None
+    return None, f"{' '.join(exchange.split())}: {sym}"
+
+
+def _clean_tail_name(text: str) -> str:
+    return " ".join(text.replace("**", "").replace("__", "").strip(" *_-—–:").split())
+
+
+def _parse_tail_sweep_lines(synthesis: str | None) -> tuple[list[_TailEntry], list[str]]:
+    """Extract the company lines of a tail-sweep synthesis, and the bullet lines that did not parse.
+
+    A bullet line is a company line. One with a recognized parenthetical (a ticker, a no-ticker marker or a
+    listing) PARSES: the name is the text before it, the role the text after a separator. Any other bullet is
+    NEVER skipped: it becomes an entry with a cleaned name, no ticker and its raw line, and its raw text is
+    returned among the unparsed (#9). Non-bullet lines (headings, prose) are ignored. Entries dedup by ticker,
+    else by name, case-insensitively."""
     if not synthesis or not synthesis.strip():
-        return []
-    out: list[tuple[str, str | None, str | None]] = []
+        return [], []
+    out: list[_TailEntry] = []
+    unparsed: list[str] = []
     seen: set[str] = set()
     for line in synthesis.splitlines():
-        m = _TAIL_LINE_RE.match(line)
-        if not m:
+        b = _TAIL_BULLET_RE.match(line)
+        if not b:
             continue
-        name = m.group(1).strip(" -—:*")
-        ticker = m.group(2).strip().upper() if m.group(2) else None
-        role = m.group(3).strip() if m.group(3) else None
-        if not name or len(name) < 2:
-            continue
-        key = (ticker or name).casefold()
+        body = b.group(1).replace("**", "").replace("__", "")
+        if not re.search(r"[A-Za-z0-9]", body):
+            continue  # a bare rule or a stray marker: nothing to show
+        entry: _TailEntry | None = None
+        for pm in _TAIL_PAREN_RE.finditer(body):
+            spec = _parse_ticker_spec(pm.group(1))
+            if spec is None:
+                continue
+            ticker, listing = spec
+            head = body[: pm.start()]
+            role = _TAIL_LEAD_SEP_RE.sub("", body[pm.end() :]).strip() or None
+            sep = _TAIL_SEP_RE.search(head)
+            if sep is not None:  # "Name — role (PRIVATE)": the marker trails the role
+                lead = _clean_tail_name(head[sep.end() :])
+                role = " ".join(x for x in (lead, role) if x) or None
+                head = head[: sep.start()]
+            name = _clean_tail_name(head)
+            if not name:
+                name = ticker or ""
+            if name:
+                entry = _TailEntry(
+                    name=name[:_TAIL_NAME_CLIP], ticker=ticker, role=role, listing=listing
+                )
+            break
+        if entry is None:
+            raw = line.strip()[:_TAIL_RAW_CLIP]
+            head = body.split("(", 1)[0]
+            sep = _TAIL_SEP_RE.search(head)
+            name = _clean_tail_name(head[: sep.start()] if sep else head) or _clean_tail_name(body)
+            role = _clean_tail_name(head[sep.end() :]) if sep else None
+            entry = _TailEntry(name=name[:_TAIL_NAME_CLIP], ticker=None, role=role or None, raw=raw)
+            unparsed.append(raw)
+        key = (entry.ticker or entry.name).casefold()
         if key in seen:
             continue
         seen.add(key)
-        out.append((name, ticker, role))
-    return out
+        out.append(entry)
+    return out, unparsed
+
+
+def _parse_tail_sweep_entries(synthesis: str | None) -> list[tuple[str, str | None, str | None]]:
+    """``(name, ticker_or_none, role_note_or_none)`` for every company line (``_parse_tail_sweep_lines``)."""
+    return [(e.name, e.ticker, e.role) for e in _parse_tail_sweep_lines(synthesis)[0]]
 
 
 def _load_corpus_profiles(
@@ -1225,15 +1375,23 @@ def run_multinet_discovery(
 
     # Resolve tail-sweep names strictly via exact ticker allowlist (Invariant #11 — never fuzzy bind).
     if tail_sweep.synthesis:
-        tail_entries = _parse_tail_sweep_entries(tail_sweep.synthesis)
-        tail_tickers = [tkr for _, tkr, _ in tail_entries if tkr]
+        tail_entries, tail_unparsed = _parse_tail_sweep_lines(tail_sweep.synthesis)
+        report.tail_unparsed_count = len(tail_unparsed)
+        report.tail_unparsed_lines = tail_unparsed[:_TAIL_UNPARSED_SAMPLE]
+        if tail_unparsed:
+            _log.warning(
+                "discovery_v2: %d tail-sweep line(s) did not parse; kept as unresolved names",
+                len(tail_unparsed),
+            )
+        tail_tickers = [e.ticker for e in tail_entries if e.ticker]
         tail_ticker_ids = (
             master.ids_for_tickers(conn, tail_tickers, tenant_id=data_tenant_id)
             if tail_tickers
             else {}
         )
         seen_unres = {u.name.casefold() for u in unresolved}
-        for name, tkr, role_note in tail_entries:
+        for te in tail_entries:
+            name, tkr, role_note = te.name, te.ticker, te.role
             sid = tail_ticker_ids.get(tkr) if tkr else None
             if sid is not None:
                 acc = accums.setdefault(
@@ -1252,7 +1410,15 @@ def run_multinet_discovery(
                         state="unresolved",
                         triage_tier=2,
                         discovery_sources=["tail_sweep"],
-                        evidence_json={"tail_sweep_role": role_note} if role_note else {},
+                        evidence_json={
+                            k: v
+                            for k, v in (
+                                ("tail_sweep_role", role_note),
+                                ("tail_sweep_listing", te.listing),
+                                ("tail_sweep_line", te.raw),
+                            )
+                            if v
+                        },
                     )
                 )
 

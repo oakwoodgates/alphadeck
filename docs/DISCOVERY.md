@@ -105,7 +105,9 @@ model recall: a discovery that cannot enumerate the universe fails.
 `research_tail_sweep`, a web-search model pass, gets the found list and is asked for what is missing: foreign, ADR
 and newly listed names with no US filing. It is framed as a directed sweep, never a bare exclusion (which makes the
 model re-list the core). It fails open and only adds context; its outcome is a tri-state on the report (`ran`,
-`failed`, `skipped`), so a lost sweep never reads as "no foreign names exist". The client runs with `max_retries=0`;
+`failed`, `skipped`), so a lost sweep never reads as "no foreign names exist". The prompt states one line format per
+company; Build Studio's parser of those lines is described in [BUILD_STUDIO](BUILD_STUDIO.md) "Multi-net discovery
+and grounding". The client runs with `max_retries=0`;
 `run_research` caches the result by thesis and narrative for `llm_research_cache_ttl_s` (zero: always fresh). A
 name it surfaces carries `discovery_source="off_universe"`: its origin, not a claim the sweep found it.
 

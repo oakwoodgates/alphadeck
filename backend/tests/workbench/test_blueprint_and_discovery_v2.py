@@ -796,7 +796,8 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
 
     research_llm = _FakeResearchLlm(
         "- Foreign ADR Co (ADRC) — European psilocybin clinic operator\n"
-        "- Private Unlisted Labs — Swiss GMP API supplier (PRIVATE)"
+        "- Private Unlisted Labs — Swiss GMP API supplier (PRIVATE)\n"
+        "- a clinic partner of some group (ticker unclear) — clinics"  # off-format: kept, counted
     )
     decompose_llm = _FakeStructuredLlm(
         {
@@ -853,7 +854,11 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
     assert res.report.tier1_count == 1
     assert res.report.tier2_count == 2  # SING (S-1) + ADRC (tail_sweep)
     assert res.report.tier3_count == 1  # NOTE (424B2 only — collapsed, NEVER dropped!)
-    assert res.report.unresolved_count == 1  # Private Unlisted Labs
+    assert res.report.unresolved_count == 2  # Private Unlisted Labs + the off-format line
+    assert res.report.tail_unparsed_count == 1
+    assert res.report.tail_unparsed_lines == [
+        "- a clinic partner of some group (ticker unclear) — clinics"
+    ]
     assert res.report.grounded_count == 3
 
     by_ticker = {c.ticker: c for c in res.candidates if c.ticker}
@@ -865,8 +870,15 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
     assert by_ticker["NOTE"].triage_tier == 3
     assert by_ticker["NOTE"].fit_summary is None  # Tier 3 skipped in initial grounding
     assert by_ticker["ADRC"].discovery_sources == ["tail_sweep"]
-    unresolved_names = [c.name for c in res.candidates if c.state == "unresolved"]
-    assert unresolved_names == ["Private Unlisted Labs"]
+    unresolved = {c.name: c for c in res.candidates if c.state == "unresolved"}
+    assert list(unresolved) == ["Private Unlisted Labs", "a clinic partner of some group"]
+    assert unresolved["Private Unlisted Labs"].evidence_json == {
+        "tail_sweep_role": "Swiss GMP API supplier",
+        "tail_sweep_listing": "PRIVATE",
+    }
+    assert unresolved["a clinic partner of some group"].evidence_json["tail_sweep_line"] == (
+        "- a clinic partner of some group (ticker unclear) — clinics"
+    )
     reset_research_state()
 
 
