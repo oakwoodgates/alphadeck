@@ -88,6 +88,8 @@ from notify import (
     get_notifier,
     notifier_for_workspace,
 )
+from notify.escape import one_line
+from notify.logsafe import install_redaction, quiet_http_loggers
 from pipeline import fund_shares_ahead, onboarding, pass_timings, push_policy
 from pipeline.call_for_thesis import call_for_thesis
 from pipeline.cron_run_log import (
@@ -634,6 +636,21 @@ class _WorkspaceNotifiers:
         return self._map.get(workspace_id, self._log_only)
 
 
+def _send_transition(notifier: Notifier, evt: TransitionEvent) -> None:
+    """Send one committed transition through its workspace's notifier (timed as the pass's ``notify`` step). Called
+    only AFTER the thesis's record is committed and outside any open transaction. NEVER raises: the notifiers are
+    fail-open by contract, and this guard keeps a notifier that breaks it from failing the thesis or the loop (the
+    record is already safe; a lost push is logged)."""
+    try:
+        timed("notify")(notifier.notify)(evt)
+    except Exception:  # noqa: BLE001 — a push never costs the record or the pass
+        _log.warning(
+            "transition push failed for %s (fail-open; the record is committed)",
+            one_line(evt.label, limit=None),
+            exc_info=True,
+        )
+
+
 def run_daily(
     conn: psycopg.Connection,
     *,
@@ -955,6 +972,7 @@ def _run_daily_loop(
             out.append(res)
             continue
         # (2)+(3) assemble today's call WITHOUT writing, then append only if it changed.
+        committed_evt: TransitionEvent | None = None  # set only once the record is committed
         try:
             card = timed("call")(call_for_thesis)(
                 conn, thesis.id, asof, known_at=known_at, cfg=cfg, record=False
@@ -993,11 +1011,10 @@ def _run_daily_loop(
                 # quiet push's card-carried reasons (`pipeline/push_policy.py` — the SAVEPOINT-in-the-cron-
                 # loop trap is documented there: this runs inside the try that rolls the record back).
                 # N1 — a push about a past or LATE night says so ("asof D, recorded late").
+                # The event is BUILT here and SENT only after the commit below (`_send_transition`).
                 evt = push_policy.transition_event(
                     conn, thesis, prior, card, asof=asof, timing=_push_timing(asof)
                 )
-                timed("notify")(ws_notifiers.for_workspace(thesis.tenant_id).notify)(evt)
-                res.transition = evt.label
             # R2b — stamp the run's ingest health on the recorded row (PROVENANCE, off the card). We reach
             # here only on a healthy OR partial ingest; ingest_fresh False marks the partial one so the
             # Scoreboard can discount a call resting on names that failed to refresh.
@@ -1014,6 +1031,8 @@ def _run_daily_loop(
                 run_kind=run_kind,
             )
             conn.commit()
+            # the record is committed: only now may its move be pushed (sent below, outside this try)
+            committed_evt = evt
             # O4 (Q13) — names newly armed inside an already-armed thesis, for the pass-end digest. AFTER
             # the commit (the record is safe) and never raising; a name this thesis's push already listed
             # (an upgrade push) is not repeated.
@@ -1025,6 +1044,14 @@ def _run_daily_loop(
         except Exception as e:  # noqa: BLE001 — one thesis's call never aborts the cron
             conn.rollback()
             res.error = (f"{res.error}; " if res.error else "") + f"call: {e}"
+        # THE PUSH FOLLOWS THE RECORD. A move is pushed only once its call-of-record is committed: a record that
+        # raised (a statement timeout, a constraint, a dropped connection) rolled back above and sends nothing,
+        # so no user holds an "ARMED" push with no row behind it, and the next pass, comparing against the same
+        # prior, announces the move once. Sent outside the try and outside any open transaction (the commit and
+        # the digest read both ended theirs), so a slow or failing push can never roll back or fail the record.
+        if committed_evt is not None:
+            res.transition = committed_evt.label
+            _send_transition(ws_notifiers.for_workspace(thesis.tenant_id), committed_evt)
         out.append(res)
     # O4 (Q13) — ONE quiet digest per pass, after the loop, only when a name newly armed (fail-open: a digest
     # fault never costs a record or another push). A catch-up / late pass carries N1's label.
@@ -2590,6 +2617,9 @@ def past_asof_refusal(asof: date, *, now: datetime, run_at: time) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    # W0/S5: this process sends the pushes and pages; no log line may carry a webhook URL (`notify/logsafe.py`)
+    quiet_http_loggers()
+    install_redaction()
     p = argparse.ArgumentParser(
         description="Daily cron: refresh facts + append the call-of-record per thesis."
     )

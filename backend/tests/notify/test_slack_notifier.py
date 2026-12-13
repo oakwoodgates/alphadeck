@@ -313,7 +313,7 @@ def test_raise_for_status_error_does_not_propagate(monkeypatch):
     monkeypatch.setattr(httpx, "post", fake_post)
 
     SlackNotifier().notify(_event(to_state="armed"))  # must not raise
-    assert calls == [_WEBHOOK]
+    assert calls == [_WEBHOOK, _WEBHOOK]  # a 5xx gets its one retry, then is swallowed
 
 
 # --- R4: notify_health — the durable page on a bad cron night (freeze / withheld / errored) ---

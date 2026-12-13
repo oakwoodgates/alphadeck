@@ -85,7 +85,9 @@ async def lifespan(app: FastAPI):
 
 
 # W0/S5: no secret URL in any log. httpx logs each request line (the full webhook URL) at INFO, so hold it at
-# WARNING for good, whoever configures the root logger later; the backend sets no basicConfig today.
+# WARNING for good, whoever configures the root logger later; the backend sets no basicConfig today. The redaction
+# sits in the log record factory: at this import uvicorn has configured only its own loggers and the root logger has
+# no handler, so a handler filter would attach to nothing (`notify/logsafe.py`).
 quiet_http_loggers()
 install_redaction()
 

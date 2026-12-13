@@ -86,6 +86,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "  step (create) : docker exec <dev pg> psql -U $PGUSER -d postgres -c 'CREATE DATABASE $DEV_DB'"
   echo "  step (restore): docker exec -i <dev pg> psql -U $PGUSER -d $DEV_DB -f - < <dump>"
   echo "  step (migrate): docker exec <dev backend> python -m db.migrate   (dev branch may be ahead of the dump)"
+  echo "  step (webhooks): set every user_meta.slack_webhook_url to NULL in $DEV_DB (prod's real webhooks; no opt-out)"
   [ "$WITH_CACHE" -eq 1 ] && echo "  step (cache)  : copy volume $PROD_APPDATA_VOL -> $DEV_APPDATA_VOL (read-only from prod)"
   echo "  prod writes   : NONE (prod is only ever pg_dump-read)"
   echo "OK: dry-run plan printed (no changes made)"
@@ -137,6 +138,11 @@ docker exec -i "$DEV_PG" psql -U "$PGUSER" -d "$DEV_DB" -v ON_ERROR_STOP=1 -f - 
 # Migrate forward: the dev branch may carry newer migrations than the prod dump. Idempotent.
 say "applying migrations forward (db.migrate) in the dev backend"
 docker exec "$DEV_BACKEND" python -m db.migrate || fail "db.migrate failed"
+
+# The dump holds every prod user's Slack webhook: clear them on dev's own database (the guards are in the helper).
+# shellcheck source=clear-webhooks.sh
+source "$SCRIPT_DIR/clear-webhooks.sh" || fail "cannot load $SCRIPT_DIR/clear-webhooks.sh"
+clear_restored_webhooks "$DEV_PG" "$DEV_DB" "$DEV_PROJECT" "$PGUSER"
 
 # Optional: copy prod's appdata cache (EDGAR/price/draft_runs) into dev. Read-only mount of prod's volume.
 if [ "$WITH_CACHE" -eq 1 ]; then
