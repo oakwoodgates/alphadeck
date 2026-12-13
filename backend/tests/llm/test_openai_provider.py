@@ -326,6 +326,37 @@ def test_an_error_status_raises_without_the_key(monkeypatch):
     assert len(log) == 1  # one request, no retry
 
 
+def test_an_error_message_never_quotes_the_body(monkeypatch):
+    """The seams log this message verbatim: it keeps the status and the error's type and code, never the body,
+    which can echo the request (a user's thesis) or the start of the key."""
+    log: list[dict[str, Any]] = []
+    answer = {
+        "error": {
+            "message": "Incorrect API key provided: sk-abc123***. Narrative: a private thesis",
+            "type": "invalid_request_error",
+            "code": "invalid_api_key",
+        }
+    }
+    monkeypatch.setitem(sys.modules, "httpx", _fake_httpx(log, answer, status=401))
+    with pytest.raises(OpenAICompatError) as exc:
+        _draft(_provider())
+    msg = str(exc.value)
+    assert (
+        msg
+        == "chat/completions answered HTTP 401 (type invalid_request_error, code invalid_api_key)"
+    )
+    assert "sk-abc" not in msg and "private thesis" not in msg
+
+
+def test_an_error_type_that_is_not_an_identifier_is_dropped(monkeypatch):
+    log: list[dict[str, Any]] = []
+    answer = {"error": {"type": "echo of the request text", "code": None}}
+    monkeypatch.setitem(sys.modules, "httpx", _fake_httpx(log, answer, status=400))
+    with pytest.raises(OpenAICompatError) as exc:
+        _draft(_provider())
+    assert str(exc.value) == "chat/completions answered HTTP 400"
+
+
 @pytest.mark.parametrize("value", ["", "   "])
 def test_an_empty_reasoning_effort_sends_no_field(monkeypatch, value):
     """Compose passes "" when .env leaves it unset: that must read as not sent, never as an empty field."""

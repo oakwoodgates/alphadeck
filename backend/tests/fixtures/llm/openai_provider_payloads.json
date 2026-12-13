@@ -333,7 +333,7 @@
                   "umbrella_terms": {
                     "type": "array",
                     "minItems": 2,
-                    "maxItems": 5,
+                    "maxItems": 6,
                     "items": {
                       "type": "object",
                       "properties": {

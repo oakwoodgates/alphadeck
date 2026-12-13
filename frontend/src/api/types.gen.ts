@@ -10705,6 +10705,8 @@ export interface components {
              * @default false
              */
             truncated: boolean;
+            /** Cut Notes */
+            cut_notes?: string[];
             /** Workspace Overlaps */
             workspace_overlaps?: components["schemas"]["WorkspaceOverlapCardOut"][];
         };

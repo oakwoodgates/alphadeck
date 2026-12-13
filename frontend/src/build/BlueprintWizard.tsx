@@ -559,6 +559,17 @@ export function BlueprintWizard({
                 </span>
               </div>
             )}
+            {/* #9: anything left out of the draft or left unprobed is named, never dropped silently */}
+            {(blueprint.cut_notes ?? []).length > 0 && (
+              <div className="bs-job-strip warn" data-testid="blueprint-cut-notes">
+                <span className="bs-job-stage">⚠ Not all kept as drafted</span>
+                <ul className="bs-job-detail">
+                  {(blueprint.cut_notes ?? []).map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {/* Value-Chain Links */}
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

@@ -150,6 +150,8 @@ class BlueprintProposal(DomainModel):
     web_research_status: WebResearchStatus = "skipped"
     # the structured draft was CUT OFF at the token limit: what arrived is kept, but links or terms may be missing
     truncated: bool = False
+    # plain sentences naming anything the parser could not keep, so nothing is cut silently (#9)
+    cut_notes: list[str] = Field(default_factory=list)
 
 
 _TERM_ITEM_SCHEMA: dict[str, Any] = {
@@ -222,7 +224,7 @@ BLUEPRINT_TOOL = ToolSpec(
             "umbrella_terms": {
                 "type": "array",
                 "minItems": 2,
-                "maxItems": 5,
+                "maxItems": 6,
                 "items": _TERM_ITEM_SCHEMA,
             },
             "suggested_etfs": {
@@ -437,28 +439,41 @@ def draft_blueprint(
     if not isinstance(raw, dict):
         return None
 
+    # Recall wins (#9): no link and no term is cut by count. A link past the prompt's six is kept; a link whose label
+    # repeats an earlier one has its terms MERGED into that first link; anything still lost (a link with no usable
+    # label) is named in ``cut_notes``, which the user sees on the blueprint.
     links: list[ProposedLink] = []
-    seen_labels: set[str] = set()
+    by_label: dict[str, ProposedLink] = {}
+    cut_notes: list[str] = []
     for item in raw.get("links") if isinstance(raw.get("links"), list) else []:
         if not isinstance(item, dict):
             continue
         label = sanitize_no_numbers(str(item.get("label") or "")).strip()
-        if not label or label.casefold() in seen_labels:
+        terms = _parse_terms(item.get("suggested_terms"))
+        if not label:
+            if terms:
+                cut_notes.append(
+                    "A proposed link had no usable name and was left out; its terms: "
+                    + ", ".join(t.term for t in terms)
+                    + "."
+                )
             continue
-        seen_labels.add(label.casefold())
-        links.append(
-            ProposedLink(
-                label=label,
-                descriptor=sanitize_no_numbers(str(item.get("descriptor") or "")),
-                role=_parse_role(item.get("role")),
-                why_capital_rotates=sanitize_no_numbers(str(item.get("why_capital_rotates") or "")),
-                suggested_terms=_parse_terms(item.get("suggested_terms")),
-            )
+        first = by_label.get(label.casefold())
+        if first is not None:  # duplicate label: merge its terms into the first link of that label
+            have = {t.term.casefold() for t in first.suggested_terms}
+            first.suggested_terms.extend(t for t in terms if t.term.casefold() not in have)
+            continue
+        link = ProposedLink(
+            label=label,
+            descriptor=sanitize_no_numbers(str(item.get("descriptor") or "")),
+            role=_parse_role(item.get("role")),
+            why_capital_rotates=sanitize_no_numbers(str(item.get("why_capital_rotates") or "")),
+            suggested_terms=terms,
         )
-        if len(links) >= 6:
-            break
+        by_label[label.casefold()] = link
+        links.append(link)
 
-    umbrella_terms = _parse_terms(raw.get("umbrella_terms"))[:5]
+    umbrella_terms = _parse_terms(raw.get("umbrella_terms"))
 
     suggested_etfs: list[SuggestedEtf] = []
     seen_etfs: set[str] = set()
@@ -502,6 +517,7 @@ def draft_blueprint(
         draft_kill_criteria=kill_criteria,
         web_research_status=web_status,
         truncated=truncated,
+        cut_notes=cut_notes,
     )
 
 

@@ -22950,6 +22950,13 @@
             "title": "Truncated",
             "default": false
           },
+          "cut_notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cut Notes"
+          },
           "workspace_overlaps": {
             "items": {
               "$ref": "#/components/schemas/WorkspaceOverlapCardOut"

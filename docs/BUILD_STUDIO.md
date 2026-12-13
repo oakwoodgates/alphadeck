@@ -42,6 +42,11 @@ page-0 SEC EDGAR Full-Text Search (EFTS) probe before any card is saved. Every L
 - **Measured SEC hit gate:** When the live EFTS probe succeeds, terms with `1` to `BLUEPRINT_SIGNAL_MAX_HITS`
   (`300`) filings keep `SIGNAL`; terms above `300` filings or hitting cap flags (`will_cap_signal`,
   `will_cap_broad`) auto-demote to `BROAD`.
+- **Nothing cut silently:** the parser keeps every link and up to six umbrella terms (the tool schema's
+  `maxItems` is six, as the prompt invites); a link whose label repeats an earlier one has its terms merged into
+  the first. Only the first `MAX_PROBED_TERMS_PER_LINK` (`12`, twice the prompt's upper bound) of one link's terms
+  are probed; the rest stay on the link unprobed. A link with no usable name and any unprobed term are named in
+  `cut_notes`, which the wizard shows.
 - **Cut-off drafts:** a Blueprint draft cut off at the token limit is kept and marked `truncated`, and the wizard
   says links or terms may be missing; a cut-off web research pass reads `web_research_status = "truncated"` and its
   partial text is still used as context.

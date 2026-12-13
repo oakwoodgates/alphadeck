@@ -301,6 +301,8 @@ class BlueprintResponseOut(BaseModel):
     llm_available: bool = False
     # the model's draft was cut off at the token limit: links or terms may be missing (#9)
     truncated: bool = False
+    # plain sentences naming anything left out of the draft or left unprobed (#9)
+    cut_notes: list[str] = Field(default_factory=list)
     workspace_overlaps: list[WorkspaceOverlapCardOut] = Field(default_factory=list)
 
 
@@ -1282,6 +1284,7 @@ def generate_blueprint(
         web_research_status=bp.web_research_status,
         llm_available=bp.llm_available,
         truncated=bp.truncated,
+        cut_notes=bp.cut_notes,
         workspace_overlaps=overlaps,
     )
 

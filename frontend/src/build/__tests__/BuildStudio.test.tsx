@@ -879,12 +879,13 @@ describe("BlueprintWizard — single-card vs Playbook commit", () => {
     h.apiPost.mockResolvedValue({ data: { job_id: "job-1" }, error: undefined });
   });
 
-  it("a cut-off blueprint is kept but says so (#9)", async () => {
+  it("a cut-off blueprint is kept but says so, and cut notes are listed (#9)", async () => {
     const user = userEvent.setup();
     h.generateBlueprintMutateAsync.mockResolvedValueOnce({
       ...sampleBlueprint,
       truncated: true,
       web_research_status: "truncated",
+      cut_notes: ["Link A: 2 term(s) past the 12-term probe limit were kept but not probed against SEC filings: x, y."],
     });
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -899,6 +900,7 @@ describe("BlueprintWizard — single-card vs Playbook commit", () => {
     );
     expect(screen.getByText(/web research cut off at the token limit/i)).toBeInTheDocument();
     expect(screen.getByDisplayValue("Uranium Fuel")).toBeInTheDocument(); // the partial is kept
+    expect(screen.getByTestId("blueprint-cut-notes")).toHaveTextContent(/kept but not probed/);
   });
 
   it("commits blueprint as a single card or splits into a Playbook of N sibling cards", async () => {

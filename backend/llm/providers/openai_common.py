@@ -4,13 +4,14 @@
 ``openai_responses.py``) speak different request shapes to the same endpoint family. Both read the same key
 (late, from ``ALPHADECK_LLM_OPENAI_API_KEY``), the same base URL (``Settings.openai_base_url``) and the same
 reasoning-effort setting, and send through this one POST: no retry, no streaming, an error status raised with the
-status and the start of the body, never the key. They share the model check too (``check_model``, one GET of the
+status and the error's ``type`` and ``code`` only, never the body (it can echo request content or a key prefix). They share the model check too (``check_model``, one GET of the
 models route).
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -35,8 +36,10 @@ API_KEY_ENV = "ALPHADECK_LLM_OPENAI_API_KEY"
 
 
 class OpenAICompatError(RuntimeError):
-    """The endpoint answered with an error status. The seams catch it like any SDK error and fail open; the
-    message carries the status and the start of the body, never the key."""
+    """The endpoint answered with an error status. The seams catch it like any SDK error and fail open (and log
+    it verbatim), so the message carries only the status and the body's ``error.type`` / ``error.code`` when
+    they are short identifiers: never the body itself, which can echo request content or a key prefix.
+    """
 
 
 def post_json(
@@ -58,7 +61,10 @@ def post_json(
     with httpx.Client(timeout=timeout_s) as client:
         resp = client.post(url, headers=headers, json=body)
     if resp.status_code >= 400:
-        raise OpenAICompatError(f"{path} answered HTTP {resp.status_code}: {resp.text[:500]}")
+        kind = ", ".join(f"{k} {v}" for k, v in _error_fields(resp) if v)
+        raise OpenAICompatError(
+            f"{path} answered HTTP {resp.status_code}" + (f" ({kind})" if kind else "")
+        )
     data = resp.json()
     return data if isinstance(data, dict) else {}
 
@@ -72,6 +78,26 @@ def _error_code(resp: Any) -> str | None:
     err = data.get("error") if isinstance(data, dict) else None
     code = err.get("code") if isinstance(err, dict) else None
     return code if isinstance(code, str) else None
+
+
+_ERROR_ID_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
+
+
+def _error_fields(resp: Any) -> list[tuple[str, str | None]]:
+    """``[("type", ...), ("code", ...)]`` of an error body, each kept only when it is a short identifier (a value
+    with spaces or other text could be the request echoed back, so it is dropped, never quoted)."""
+    try:
+        data = resp.json()
+    except Exception:  # noqa: BLE001 - any unreadable body has neither
+        return []
+    err = data.get("error") if isinstance(data, dict) else None
+    if not isinstance(err, dict):
+        return []
+    out: list[tuple[str, str | None]] = []
+    for key in ("type", "code"):
+        val = err.get(key)
+        out.append((key, val if isinstance(val, str) and _ERROR_ID_RE.match(val) else None))
+    return out
 
 
 def check_model(
