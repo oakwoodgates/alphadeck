@@ -170,9 +170,10 @@ module only ORDERS by ``accepted`` (the linker's ``made_public_after``); it neve
 THE OTHER-ISSUER SCREEN. A Form 4 on a member's tape whose ISSUER (from the XML) is not the member is not that
 security's insider flow — the member was the REPORTING OWNER of another company's stock (Novartis selling
 Aileron, Honeywell buying Garrett Motion). New ones are no longer stored (the ingest screens them); the rows
-already stored are KEPT and screened here, at read (the ADR keep-and-screen precedent). ``own_ciks`` is every
-CIK the security has been known by (the master's plus the T7 CIK-change log), so a successor-CIK re-point
-never screens the predecessor's own history. An empty ``own_ciks`` or a NULL ``issuer_cik`` keeps the row (#9).
+already stored are KEPT and screened here, at read (the ADR keep-and-screen precedent). ``own_ciks`` is the
+security's CIK lineage (``securities.cik_lineage``: the master's CIK, the prior CIK of each standing T7 adopt
+and each standing predecessor link), so a successor-CIK re-point never screens the predecessor's own history
+and an undone one screens what it brought in. An empty ``own_ciks`` or a NULL ``issuer_cik`` keeps the row (#9).
 """
 
 from __future__ import annotations
@@ -2267,8 +2268,8 @@ def resolve_insider_rows(
     ``rows`` are the as-of ``fact_insider_txn`` rows (the latest version per natural key, already gated on
     ``valid_from <= asof`` / ``recorded_at <= known_at``, and on the event-time floor when the caller applied
     one); ``amendments`` / ``links`` / ``decisions`` are every version of those tables for this security with
-    ``recorded_at <= known_at`` (the caller's gate — the resolver picks the newest itself); ``own_ciks`` every
-    CIK the security has been known by; ``lower`` the floor the caller applied to ``rows``, applied here to the
+    ``recorded_at <= known_at`` (the caller's gate — the resolver picks the newest itself); ``own_ciks`` the
+    security's CIK lineage; ``lower`` the floor the caller applied to ``rows``, applied here to the
     emitted rows too (``asof`` likewise), so a corrected date outside the window stays outside it.
 
     1. Each amendment's effective state (``effective_states``) — the original accessions it SUPPRESSES and

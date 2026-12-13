@@ -8,17 +8,20 @@ decision count from the 4/A's SEC acceptance, an OPERATOR decision from when the
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
 from db.clock import db_now
+from db.insider_resolution import load_inputs
 from db.session import DEFAULT_TENANT_ID
 from domain.market_time import known_at_for_asof
+from domain.security import SecurityIdentity
 from ingest.edgar.form4 import ingest_form4
 from replay.export import AUX_TABLES, export_snapshot
 from replay.pit import ReplayPointInTimeData, connect_mirror
-from repositories import insider_amendment_repo
+from repositories import cik_change_repo, insider_amendment_repo
 from signals.base import PointInTimeData
 from tests.form4a_fixtures import (
     FILINGS,
@@ -239,6 +242,84 @@ def test_parity_is_not_vacuous_the_resolution_moves_rows(db, tmp_path):
     assert {r["txn_code"] for r in pre.insider_txns(sids["ATCH"])} == {
         "A"
     }  # before the link: the original
+
+
+def _mirror_ciks(con) -> dict[str, set[str]]:
+    out: dict[str, set[str]] = {}
+    for sid, cik in con.execute("SELECT security_id, cik FROM security_cik").fetchall():
+        out.setdefault(str(sid), set()).add(str(cik))
+    return out
+
+
+def test_the_mirror_carries_the_same_own_issuer_ciks_as_postgres_across_adopts_and_undos(
+    db, tmp_path
+):
+    """Rule 2026-12-undone-cik-adopt-leaves-insider-read, both engines: the exported ``security_cik`` pairs are
+    the Postgres reader's own-issuer sets (the CIK lineage), and each engine reads the same insider rows. Three
+    placeholder securities through the real writers: an UNDONE adopt whose CIK brought a Form 4 in (the CIK is
+    out, the row screened), a STANDING adopt (its prior CIK is in) and a CHAIN of two standing adopts. The one
+    real input is the fixture Form 4 and its issuer CIK."""
+    filed_under, acc = "0001894693", "0001731122-26-000909"
+
+    def security(ticker: str, cik: str):
+        sid = uuid.uuid4()
+        with db.cursor() as cur:
+            cur.execute(
+                "INSERT INTO security_master (id, tenant_id, ticker, cik, valid_from) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (sid, DEFAULT_TENANT_ID, ticker, cik, "2020-01-01"),
+            )
+        db.commit()
+        return sid
+
+    def adopt(sid, prior: str, new: str):
+        change = cik_change_repo.adopt(
+            db,
+            sid,
+            new_cik=new,
+            expected_cik=prior,
+            identity=SecurityIdentity(),
+            entity_name=None,
+            basis="operator:adopt-cik",
+        )
+        db.commit()
+        return change
+
+    undone = security("ZZUND", "0009999991")
+    wrong = adopt(undone, "0009999991", filed_under)
+    ingest_form4(db, undone, xml(acc), acc, recorded_at=T_ORIG, member_cik=filed_under)
+    db.commit()
+    standing = security("ZZSTD", "0009999992")
+    adopt(standing, "0009999992", "0009999993")
+    chain = security("ZZCHN", "0009999994")
+    adopt(chain, "0009999994", "0009999995")
+    adopt(chain, "0009999995", "0009999996")
+    ids = [undone, standing, chain]
+
+    def check(path, expected: dict) -> None:
+        export_snapshot(db, path, workspace=DEFAULT_TENANT_ID)
+        con = connect_mirror(path)
+        live = load_inputs(db, ids, known_at=FAR, tenant_id=DEFAULT_TENANT_ID).own_ciks
+        assert live == {str(k): v for k, v in expected.items()}
+        assert _mirror_ciks(con) == live
+        kw = dict(asof=date(2026, 7, 31), known_at=FAR, workspace=DEFAULT_TENANT_ID)
+        _assert_equal(
+            PointInTimeData(db, **kw).insider_txns(undone),
+            ReplayPointInTimeData(con, **kw).insider_txns(undone),
+        )
+        con.close()
+
+    rest = {standing: {"9999992", "9999993"}, chain: {"9999994", "9999995", "9999996"}}
+    (tmp_path / "standing").mkdir()
+    check(tmp_path / "standing", {undone: {"9999991", "1894693"}, **rest})
+    kw = dict(asof=date(2026, 7, 31), known_at=FAR, workspace=DEFAULT_TENANT_ID)
+    assert PointInTimeData(db, **kw).insider_txns(undone)  # read while the adopt stands
+
+    cik_change_repo.undo(db, wrong.id, basis="operator:undo")
+    db.commit()
+    (tmp_path / "undone").mkdir()
+    check(tmp_path / "undone", {undone: {"9999991"}, **rest})
+    assert PointInTimeData(db, **kw).insider_txns(undone) == []  # screened in both engines
 
 
 def test_a_mirror_without_the_aux_tables_reads_unresolved(db, tmp_path):

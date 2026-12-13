@@ -9,6 +9,7 @@ real cancellation."""
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -20,8 +21,9 @@ from db.session import DEFAULT_TENANT_ID
 from domain.config import DEFAULT_CONFIG
 from domain.enums import Grade
 from domain.insider_amendments import AMENDS_ACCESSION, INSIDER_TXN_COLUMNS
+from domain.security import SecurityIdentity
 from ingest.edgar.form4 import ingest_form4, other_issuer_cik
-from repositories import insider_amendment_repo
+from repositories import cik_change_repo, insider_amendment_repo
 from signals import insider_conviction
 from signals.base import PointInTimeData
 from tests.form4a_fixtures import (
@@ -1137,21 +1139,104 @@ def test_an_other_issuer_row_stored_before_the_screen_is_kept_and_screened(db):
     assert _rows(db, sid, date(2026, 7, 31)) == []  # screened at read: not VWAV's insider flow
 
 
-def test_the_cik_set_includes_the_cik_change_log(db):
-    """The loader's contract: every CIK the security has been known by — the master's AND each T7 re-point's
-    prior/new — so a successor-CIK adopt never screens the predecessor's own Form 4 history. (A direct-input
-    contract test: the prior CIK is a placeholder, not a claim about VWAV's history.)"""
-    sid = make_security(db, "VWAV")
+# The own-issuer CIK set is the security's CIK LINEAGE (``securities.cik_lineage``): the master's CIK, the prior
+# CIK of each STANDING T7 adopt and each standing predecessor link. Direct-input contract tests through the real
+# writers (``cik_change_repo.adopt`` / ``undo``): the securities and their CIKs are placeholders, no claim about
+# any real company's history. The one real input is the fixture Form 4, whose issuer CIK is ``FILED_UNDER``.
+
+CIK_A = "0009999991"
+CIK_B = "0009999992"
+CIK_C = "0009999993"
+FILED_UNDER = "0001894693"  # the issuerCik of the fixture Form 4 ``_OTHER_ACC``
+_OTHER_ACC = "0001731122-26-000909"
+
+
+def _placeholder_security(db, cik: str, ticker: str = "ZZSUC"):
+    sid = uuid.uuid4()
     with db.cursor() as cur:
         cur.execute(
-            "INSERT INTO security_cik_change (tenant_id, security_id, action, prior_cik, new_cik, "
-            "prior_values, new_values, basis) "
-            "VALUES (%s, %s, 'adopt', %s, %s, '{}', '{}', 'operator:adopt-cik')",
-            (T, sid, "0009999999", CIKS["VWAV"]),
+            "INSERT INTO security_master (id, tenant_id, ticker, cik, name, valid_from) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            (sid, T, ticker, cik, f"{ticker} (placeholder)", "2020-01-01"),
         )
     db.commit()
-    inputs = load_inputs(db, [sid], known_at=FAR, tenant_id=T)
-    assert inputs.own_ciks[str(sid)] == {"2038439", "9999999"}
+    return sid
+
+
+def _adopt(db, sid, *, prior: str, new: str):
+    change = cik_change_repo.adopt(
+        db,
+        sid,
+        new_cik=new,
+        expected_cik=prior,
+        identity=SecurityIdentity(),
+        entity_name=None,
+        basis="operator:adopt-cik",
+    )
+    db.commit()
+    return change
+
+
+def _undo(db, change) -> None:
+    cik_change_repo.undo(db, change.id, basis="operator:undo")
+    db.commit()
+
+
+def _own(db, sid) -> set[str]:
+    return load_inputs(db, [sid], known_at=FAR, tenant_id=T).own_ciks[str(sid)]
+
+
+def test_a_standing_adopt_keeps_the_prior_cik_and_its_form4s_in_the_read(db):
+    """A successor-CIK adopt never screens the predecessor's own Form 4 history: the prior CIK stays in the set
+    while the adopt stands, and is the master's CIK again after an undo."""
+    sid = _placeholder_security(db, FILED_UNDER)
+    ingest_form4(db, sid, xml(_OTHER_ACC), _OTHER_ACC, member_cik=FILED_UNDER)
+    db.commit()
+    before = _rows(db, sid, date(2026, 7, 31))
+    assert before  # the company's own insider flow
+
+    change = _adopt(db, sid, prior=FILED_UNDER, new=CIK_B)
+    assert _own(db, sid) == {"1894693", "9999992"}
+    assert _rows(db, sid, date(2026, 7, 31)) == before  # filed under the prior CIK: still its own
+
+    _undo(db, change)
+    assert _own(db, sid) == {"1894693"}
+    assert _rows(db, sid, date(2026, 7, 31)) == before
+
+
+def test_an_undone_adopt_takes_its_cik_and_the_form4s_it_brought_in_out_of_the_read(db):
+    """Rule 2026-12-undone-cik-adopt-leaves-insider-read: the steward adopts a CIK, the leg stores that CIK's
+    Form 4 under the company, the steward undoes the adopt. The CIK leaves the own-issuer set (neither the
+    adopt row nor its ``undo`` row is a CIK source), so the row is screened at read; it stays stored.
+    """
+    sid = _placeholder_security(db, CIK_A)
+    change = _adopt(db, sid, prior=CIK_A, new=FILED_UNDER)
+    assert _own(db, sid) == {"9999991", "1894693"}
+    ingest_form4(db, sid, xml(_OTHER_ACC), _OTHER_ACC, member_cik=FILED_UNDER)
+    db.commit()
+    stored = _count(db, "fact_insider_txn", sid)
+    assert stored > 0
+    assert _rows(db, sid, date(2026, 7, 31))  # read while the adopt stands
+
+    _undo(db, change)
+    assert _own(db, sid) == {"9999991"}
+    assert _rows(db, sid, date(2026, 7, 31)) == []  # screened: another issuer's filing again
+    assert _count(db, "fact_insider_txn", sid) == stored  # kept (facts are append-only)
+    assert _count(db, "security_cik_change", sid) == 2  # the log keeps the adopt and its undo
+
+
+def test_a_chain_of_standing_adopts_keeps_every_prior_cik(db):
+    """A -> B, then B -> C, both standing: A and B are predecessors, C is the master's. Each undo (newest
+    first: the writer refuses any other order) takes exactly its own new CIK out."""
+    sid = _placeholder_security(db, CIK_A)
+    first = _adopt(db, sid, prior=CIK_A, new=CIK_B)
+    second = _adopt(db, sid, prior=CIK_B, new=CIK_C)
+    assert _own(db, sid) == {"9999991", "9999992", "9999993"}
+
+    _undo(db, second)
+    assert _own(db, sid) == {"9999991", "9999992"}
+    _undo(db, first)
+    assert _own(db, sid) == {"9999991"}
 
 
 def test_a_decision_and_its_revoke_each_move_the_companys_change_stamp(db):

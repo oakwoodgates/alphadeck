@@ -40,6 +40,11 @@ STANDING_LINK_SQL = (
     "SELECT p.security_id, p.predecessor_cik AS cik, p.tenant_id FROM security_predecessor p "
     f"WHERE p.action = 'link' AND {_LINK_STANDING}"
 )
+# Both together: every standing predecessor CIK of a security. With the master's current ``cik`` this IS the
+# lineage, so a reader that needs the set in SQL (the insider reader's own-issuer screen, the replay mirror)
+# unions exactly this with the master and nothing else from the two logs: an undone adopt's or link's CIK is
+# in neither, and an ``undo`` row is never read as a CIK source.
+STANDING_PREDECESSOR_SQL = f"{STANDING_ADOPT_PRIOR_SQL} UNION {STANDING_LINK_SQL}"
 
 
 def cik10(v: object) -> str | None:
@@ -63,7 +68,7 @@ def predecessor_ciks(
     with conn.cursor() as cur:
         cur.execute(
             f"""SELECT x.security_id, x.cik, sm.cik AS current_cik
-                  FROM ({STANDING_ADOPT_PRIOR_SQL} UNION {STANDING_LINK_SQL}) x
+                  FROM ({STANDING_PREDECESSOR_SQL}) x
                   JOIN security_master sm ON sm.id = x.security_id AND sm.tenant_id = x.tenant_id
                  WHERE x.security_id = ANY(%s)""",  # noqa: S608 — module constants
             (ids,),
