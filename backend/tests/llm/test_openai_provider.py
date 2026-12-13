@@ -30,7 +30,7 @@ from llm.blueprint import BLUEPRINT_TOOL, FILING_GROUND_TOOL
 from llm.chain_decomposition import DECOMPOSE_TOOL, NARRATE_TOOL, research_tail_sweep
 from llm.flag_explanation import EXPLAIN_TOOL
 from llm.keyword_gen import KEYWORD_TOOL
-from llm.providers.base import ToolSpec
+from llm.providers.base import LLMTruncated, ToolSpec
 from llm.providers.openai_compat import API_KEY_ENV, OpenAICompatError, OpenAICompatProvider
 from llm.purity_estimate import PURITY_TOOL
 from llm.tier_recommendation import TIER_REC_TOOL
@@ -290,12 +290,14 @@ def test_no_usable_tool_call_returns_none(monkeypatch, answer):
     assert _draft(_provider()) is None
 
 
-def test_a_cut_off_output_logs_the_truncation_warning(monkeypatch, caplog):
+def test_a_cut_off_output_raises_truncated_and_logs_the_warning(monkeypatch, caplog):
     log: list[dict[str, Any]] = []
     answer = _tool_call_answer("echo_tool", '{"x": "trunc', finish_reason="length")
     monkeypatch.setitem(sys.modules, "httpx", _fake_httpx(log, answer))
     with caplog.at_level(logging.WARNING, logger="alphadeck.llm"):
-        assert _draft(_provider()) is None
+        with pytest.raises(LLMTruncated) as ei:
+            _draft(_provider())
+    assert ei.value.partial is None  # cut-off JSON does not parse: no partial
     hits = [
         r
         for r in caplog.records
@@ -322,6 +324,37 @@ def test_an_error_status_raises_without_the_key(monkeypatch):
         _draft(_provider())
     assert _FAKE_KEY not in str(exc.value)
     assert len(log) == 1  # one request, no retry
+
+
+def test_an_error_message_never_quotes_the_body(monkeypatch):
+    """The seams log this message verbatim: it keeps the status and the error's type and code, never the body,
+    which can echo the request (a user's thesis) or the start of the key."""
+    log: list[dict[str, Any]] = []
+    answer = {
+        "error": {
+            "message": "Incorrect API key provided: sk-abc123***. Narrative: a private thesis",
+            "type": "invalid_request_error",
+            "code": "invalid_api_key",
+        }
+    }
+    monkeypatch.setitem(sys.modules, "httpx", _fake_httpx(log, answer, status=401))
+    with pytest.raises(OpenAICompatError) as exc:
+        _draft(_provider())
+    msg = str(exc.value)
+    assert (
+        msg
+        == "chat/completions answered HTTP 401 (type invalid_request_error, code invalid_api_key)"
+    )
+    assert "sk-abc" not in msg and "private thesis" not in msg
+
+
+def test_an_error_type_that_is_not_an_identifier_is_dropped(monkeypatch):
+    log: list[dict[str, Any]] = []
+    answer = {"error": {"type": "echo of the request text", "code": None}}
+    monkeypatch.setitem(sys.modules, "httpx", _fake_httpx(log, answer, status=400))
+    with pytest.raises(OpenAICompatError) as exc:
+        _draft(_provider())
+    assert str(exc.value) == "chat/completions answered HTTP 400"
 
 
 @pytest.mark.parametrize("value", ["", "   "])

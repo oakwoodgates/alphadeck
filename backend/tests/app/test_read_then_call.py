@@ -125,12 +125,13 @@ def test_ingest_prices_ends_the_read_before_the_resolver_and_the_vendor(
 
 def test_terms_end_the_read_before_the_llm(client, db, seen, monkeypatch):
     from app.routers import workbench as wb
+    from workbench.term_set import TermRun
 
     tid = _thesis(client)
 
-    def fake(llm, narrative, *, seeds=None, operator_terms=None):
+    def fake(llm, narrative, *, seeds=None, operator_terms=None, prior_drafted=None):
         seen.mark()
-        return []
+        return [], TermRun(redrafted=True)
 
     monkeypatch.setattr(wb, "produce_term_set", fake)
     r = client.post(f"/workbench/theses/{tid}/terms", json={"seeds": []})

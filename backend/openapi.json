@@ -1987,7 +1987,7 @@
           "workbench"
         ],
         "summary": "Produce Terms",
-        "description": "Produce + PERSIST the thesis's tiered discovery term set \u2014 the SIGNAL/BROAD keywords the EDGAR precision\nfilter reads. Two sources, two authorities: the operator's ``seeds`` (canonical compounds) are anchored as\n``operator_set`` SIGNAL \u2014 the RECALL guarantor against keyword-gen's non-determinism \u2014 and keyword-gen\nPROPOSES the rest, which a DETERMINISTIC guard tiers (``system_drafted``; the \"is this discriminating?\"\ndecision is OFF the LLM, ``workbench.term_set``). This is the WRITER seam: the LLM lives HERE, never in\n``promote`` (the pure structured writer).\n\nREGENERABLE + CONVERGENT: a re-POST PRESERVES every operator-authored entry \u2014 ``operator_set`` seeds AND\n``operator_edited`` promotions/demotions (from the edit-UI), each VERBATIM (term + tier + authorship) \u2014 while\nRE-ROLLING only the ``system_drafted`` LLM-proposed terms. So the inspect-and-tune loop re-rolls the\naugmentation without ever dropping an operator decision (a demoted SIGNAL\u2192BROAD term comes back BROAD, not\nre-promoted). New ``req.seeds`` are added as fresh SIGNAL. Returns the thesis so the operator can INSPECT the\nstored SIGNAL/BROAD split. Fail-open: no key / blank narrative + no seeds \u2192 an empty set is stored (the draft\nthen 503s \"term set is empty\" \u2014 surfaced, never a silent recall fallback). It sources NO number (#3) \u2014 terms\nonly \u2014 and writes ONLY ``term_set`` (the narrow ``set_term_set``). Workspace caps (V2 W7c): when the operator's\nown terms and the seeds alone would raise the card past its term cap, 409 before the model runs; when the\ngenerated set would, 409 and nothing is stored (the ``term_run`` unit stays spent either way).",
+        "description": "Produce + PERSIST the thesis's tiered discovery term set \u2014 the SIGNAL/BROAD keywords the EDGAR precision\nfilter reads. Two sources, two authorities: the operator's ``seeds`` (canonical compounds) are anchored as\n``operator_set`` SIGNAL \u2014 the RECALL guarantor against keyword-gen's non-determinism \u2014 and keyword-gen\nPROPOSES the rest, which a DETERMINISTIC guard tiers (``system_drafted``; the \"is this discriminating?\"\ndecision is OFF the LLM, ``workbench.term_set``). This is the WRITER seam: the LLM lives HERE, never in\n``promote`` (the pure structured writer).\n\nREGENERABLE + CONVERGENT: a re-POST PRESERVES every operator-authored entry \u2014 ``operator_set`` seeds AND\n``operator_edited`` promotions/demotions (from the edit-UI), each VERBATIM (term + tier + authorship) \u2014 while\nRE-ROLLING only the ``system_drafted`` LLM-proposed terms. So the inspect-and-tune loop re-rolls the\naugmentation without ever dropping an operator decision (a demoted SIGNAL\u2192BROAD term comes back BROAD, not\nre-promoted). New ``req.seeds`` are added as fresh SIGNAL. Returns the thesis so the operator can INSPECT the\nstored SIGNAL/BROAD split. Fail-open: when the model drafts nothing (no key, a timeout, an error, a cut-off\nreply, a blank narrative) the stored ``system_drafted`` terms are KEPT verbatim, never deleted, and the reply's\n``term_run`` says so (``redrafted`` false, ``kept``, ``reason``); with nothing to keep and no seeds an empty set\nis stored (the draft then 503s \"term set is empty\" \u2014 surfaced, never a silent recall fallback). It sources NO number (#3) \u2014 terms\nonly \u2014 and writes ONLY ``term_set`` (the narrow ``set_term_set``). Workspace caps (V2 W7c): when the operator's\nown terms and the seeds alone would raise the card past its term cap, 409 before the model runs; when the\ngenerated set would, 409 and nothing is stored (the ``term_run`` unit stays spent either way).",
         "operationId": "produce_terms_workbench_theses__thesis_id__terms_post",
         "parameters": [
           {
@@ -22933,6 +22933,7 @@
             "type": "string",
             "enum": [
               "ran",
+              "truncated",
               "failed",
               "skipped"
             ],
@@ -22943,6 +22944,18 @@
             "type": "boolean",
             "title": "Llm Available",
             "default": false
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          },
+          "cut_notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cut Notes"
           },
           "workspace_overlaps": {
             "items": {
@@ -31519,7 +31532,9 @@
             "type": "string",
             "enum": [
               "ran",
+              "truncated",
               "failed",
+              "busy",
               "skipped"
             ],
             "title": "Tail Sweep"
@@ -31540,6 +31555,11 @@
             ],
             "title": "Scope",
             "default": "full"
+          },
+          "organize_truncated": {
+            "type": "boolean",
+            "title": "Organize Truncated",
+            "default": false
           }
         },
         "type": "object",
@@ -31550,7 +31570,7 @@
           "narration_filled"
         ],
         "title": "DraftReportOut",
-        "description": "The draft run's honesty report \u2014 every formerly-silent recall-loss mode, named per run (#9 rules 2/3):\nEFTS coverage, the hit-capped terms (enumeration truncated at the cap \u2014 deep hits not searched), the\ntail-sweep outcome (``ran`` / ``failed`` / ``skipped`` \u2014 a failed sweep is no longer indistinguishable from\n\"no foreign names exist\"), and the narration fill (M of N placed/verify names carrying thesis-fit prose).\nValue-free (#3) and RESPONSE-ONLY \u2014 display run state, never a fact, never persisted; the Workbench strip\nrenders it quiet at 100% healthy, loud on any gap (inverse loudness)."
+        "description": "The draft run's honesty report \u2014 every formerly-silent recall-loss mode, named per run (#9 rules 2/3):\nEFTS coverage, the hit-capped terms (enumeration truncated at the cap \u2014 deep hits not searched), the\ntail-sweep outcome (``ran`` / ``truncated`` / ``failed`` / ``busy`` / ``skipped`` \u2014 a lost or cut-off sweep is\nno longer indistinguishable from \"no foreign names exist\"), the narration fill (M of N placed/verify names\ncarrying thesis-fit prose), and whether the organize call was cut off.\nValue-free (#3) and RESPONSE-ONLY \u2014 display run state, never a fact, never persisted; the Workbench strip\nrenders it quiet at 100% healthy, loud on any gap (inverse loudness)."
       },
       "EditTermsRequest": {
         "properties": {
@@ -52437,6 +52457,16 @@
             "title": "Catalyst Counting",
             "default": []
           },
+          "term_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TermRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ingest": {
             "anyOf": [
               {
@@ -58994,6 +59024,40 @@
         "title": "TermProbeOut",
         "description": "Serializable pre-flight EFTS metrics attached to a blueprint term."
       },
+      "TermRunOut": {
+        "properties": {
+          "redrafted": {
+            "type": "boolean",
+            "title": "Redrafted"
+          },
+          "kept": {
+            "type": "integer",
+            "title": "Kept",
+            "default": 0
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "model_unavailable",
+                  "blank_narrative"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "redrafted"
+        ],
+        "title": "TermRunOut",
+        "description": "What a term run (``POST .../terms``) did with the model-drafted terms; response-only, never stored.\n\n``redrafted`` = the model answered and the drafted tier was re-rolled. Otherwise ``kept`` prior drafted\nterms were carried over unchanged and ``reason`` says why nothing was drafted (``model_unavailable`` or\n``blank_narrative``), so a failed re-roll is visible instead of a shorter set (#9)."
+      },
       "TermSetEntry": {
         "properties": {
           "term": {
@@ -59189,6 +59253,16 @@
             "type": "array",
             "title": "Catalyst Counting",
             "default": []
+          },
+          "term_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TermRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

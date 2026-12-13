@@ -84,6 +84,21 @@ import { LIMITS } from "../api/limits";
 // job is left to the reaper — the FE only stops polling, never orphans it).
 const DRAFT_POLL_TIMEOUT_MS = 600_000;
 
+// The one plain line a term run shows when the model drafted nothing (#9): the drafted terms were KEPT, never
+// deleted. Only called when `redrafted` is false; a successful re-roll stays quiet (WB#3).
+export function termRunNote(run: NonNullable<ThesisDetail["term_run"]>): string {
+  const n = run.kept ?? 0;
+  if (n > 0) {
+    const what = n === 1 ? "drafted term was" : `${n} drafted terms were`;
+    return run.reason === "blank_narrative"
+      ? `The narrative is blank, so your ${what} kept.`
+      : `The model was unavailable, so your ${what} kept.`;
+  }
+  return run.reason === "blank_narrative"
+    ? "The narrative is blank, so no terms were drafted."
+    : "The model was unavailable, so no terms were drafted.";
+}
+
 interface Props {
   thesis: ThesisDetail;
   asof: string;
@@ -2165,6 +2180,13 @@ export function ChainEditor({
             below; <b>Recommend tiers</b> has the model flag each term (you confirm via the ↑/↓ toggles).
           </span>
         </div>
+        {/* #9: a run whose model call failed KEPT the drafted terms (or drafted none on a first run). One plain
+            line from the last run's reply; quiet when the re-roll succeeded (WB#3). */}
+        {produceTerms.data?.term_run && !produceTerms.data.term_run.redrafted && (
+          <div className="note" role="status">
+            {termRunNote(produceTerms.data.term_run)}
+          </div>
+        )}
         {produceTerms.isError && (
           <ErrorToast>
             {refusalText(produceTerms.error) ??

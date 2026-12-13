@@ -796,7 +796,8 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
 
     research_llm = _FakeResearchLlm(
         "- Foreign ADR Co (ADRC) — European psilocybin clinic operator\n"
-        "- Private Unlisted Labs — Swiss GMP API supplier (PRIVATE)"
+        "- Private Unlisted Labs — Swiss GMP API supplier (PRIVATE)\n"
+        "- a clinic partner of some group (ticker unclear) — clinics"  # off-format: kept, counted
     )
     decompose_llm = _FakeStructuredLlm(
         {
@@ -853,7 +854,11 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
     assert res.report.tier1_count == 1
     assert res.report.tier2_count == 2  # SING (S-1) + ADRC (tail_sweep)
     assert res.report.tier3_count == 1  # NOTE (424B2 only — collapsed, NEVER dropped!)
-    assert res.report.unresolved_count == 1  # Private Unlisted Labs
+    assert res.report.unresolved_count == 2  # Private Unlisted Labs + the off-format line
+    assert res.report.tail_unparsed_count == 1
+    assert res.report.tail_unparsed_lines == [
+        "- a clinic partner of some group (ticker unclear) — clinics"
+    ]
     assert res.report.grounded_count == 3
 
     by_ticker = {c.ticker: c for c in res.candidates if c.ticker}
@@ -865,8 +870,15 @@ def test_run_multinet_discovery_end_to_end_with_fakes(monkeypatch):
     assert by_ticker["NOTE"].triage_tier == 3
     assert by_ticker["NOTE"].fit_summary is None  # Tier 3 skipped in initial grounding
     assert by_ticker["ADRC"].discovery_sources == ["tail_sweep"]
-    unresolved_names = [c.name for c in res.candidates if c.state == "unresolved"]
-    assert unresolved_names == ["Private Unlisted Labs"]
+    unresolved = {c.name: c for c in res.candidates if c.state == "unresolved"}
+    assert list(unresolved) == ["Private Unlisted Labs", "a clinic partner of some group"]
+    assert unresolved["Private Unlisted Labs"].evidence_json == {
+        "tail_sweep_role": "Swiss GMP API supplier",
+        "tail_sweep_listing": "PRIVATE",
+    }
+    assert unresolved["a clinic partner of some group"].evidence_json["tail_sweep_line"] == (
+        "- a clinic partner of some group (ticker unclear) — clinics"
+    )
     reset_research_state()
 
 
@@ -1830,3 +1842,98 @@ def test_fail_open_db_helpers_isolate_errors_in_savepoints(monkeypatch):
     assert not conn_bp_prof.aborted
     with conn_bp_prof.cursor() as cur:
         cur.execute("SELECT 1")
+
+
+def _one_name_discovery(monkeypatch, *, decompose_llm: Any, busy: bool = False) -> Any:
+    """``run_multinet_discovery`` over one in-master SIGNAL hit (a made-up company), everything else faked."""
+    from workbench.research_runner import ResearchInFlight
+
+    reset_research_state()
+    sid, cik = uuid4(), "0000002001"
+    page = {
+        _cache_key("psilocybin", 0): {
+            "hits": {
+                "total": {"value": 1},
+                "hits": [
+                    {
+                        "_source": {
+                            "ciks": [cik],
+                            "display_names": [f"Quill Bio Inc  (QBIO)  (CIK {cik})"],
+                            "form": "10-K",
+                            "file_date": market_today().isoformat(),
+                            "adsh": "0000002001-26-000001",
+                        }
+                    }
+                ],
+            }
+        }
+    }
+    sec = Security(id=sid, tenant_id=DATA_TENANT_ID, ticker="QBIO", name="Quill Bio Inc", cik=cik)
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "ids_for_ciks",
+        lambda conn, ciks, tenant_id=DATA_TENANT_ID: {cik: sid} if cik in set(ciks) else {},
+    )
+    monkeypatch.setattr(
+        discovery_v2.master, "ids_for_tickers", lambda conn, tickers, tenant_id=DATA_TENANT_ID: {}
+    )
+    monkeypatch.setattr(
+        discovery_v2.master,
+        "get_many",
+        lambda conn, ids, tenant_id=DATA_TENANT_ID: {i: sec for i in ids if i == sid},
+    )
+    monkeypatch.setattr(discovery_v2, "identities_for_ciks", lambda edgar, ciks: {})
+    monkeypatch.setattr(discovery_v2, "_run_radar_nets", lambda *a, **kw: (0, 0))
+    monkeypatch.setattr(
+        discovery_v2, "_load_corpus_profiles", lambda conn, sids, tenant_id=DATA_TENANT_ID: {}
+    )
+    if busy:
+
+        def _busy(*a: Any, **kw: Any) -> Any:
+            raise ResearchInFlight("t")
+
+        monkeypatch.setattr(discovery_v2, "run_research", _busy)
+    thesis = Thesis(
+        id=uuid4(), name="Psy", narrative="Psychedelics thesis", tenant_id=DATA_TENANT_ID
+    )
+    res = run_multinet_discovery(
+        object(),  # type: ignore[arg-type]
+        edgar=_FakeEfts(page),
+        research_llm=_FakeResearchLlm(None),
+        decompose_llm=decompose_llm,
+        thesis=thesis,
+        terms=[TermSetEntry(term="psilocybin", tier=TermTier.SIGNAL)],
+    )
+    reset_research_state()
+    return res
+
+
+def test_a_concurrent_sweep_is_reported_busy_never_quietly_skipped(monkeypatch):
+    """#9: when another discovery for the card holds the sweep (``ResearchInFlight``), this run has no sweep. That
+    is not the user's configuration ("skipped", quiet), so the report says ``busy`` (loud)."""
+    res = _one_name_discovery(monkeypatch, decompose_llm=_FakeStructuredLlm(None), busy=True)
+    assert res.report.tail_sweep_status == "busy"
+    assert [c.ticker for c in res.candidates] == ["QBIO"]  # the discovered name is unaffected
+
+
+def test_a_failed_grounding_batch_leaves_its_rows_marked_unscreened(monkeypatch):
+    """#9 and the operator ruling: a name whose grounding batch failed is recorded ``grounded: false`` (the Inbox
+    puts it under "Not LLM-screened", outside every bulk action), and the report shows M of N screened. Its tier is
+    unchanged: a failed screen never re-tiers or drops a name."""
+    res = _one_name_discovery(
+        monkeypatch, decompose_llm=_FakeStructuredLlm(RuntimeError("model down"))
+    )
+    (cand,) = res.candidates
+    assert cand.evidence_json["grounded"] is False
+    assert cand.fit_summary is None and cand.off_thesis is False
+    assert res.report.grounding_attempted == 1 and res.report.grounded_count == 0
+    ok = _one_name_discovery(
+        monkeypatch,
+        decompose_llm=_FakeStructuredLlm(
+            {"candidates": [{"ref": 1, "fit_summary": "Fits.", "off_thesis": False}]}
+        ),
+    )
+    (good,) = ok.candidates
+    assert good.evidence_json["grounded"] is True
+    assert good.triage_tier == cand.triage_tier  # same tier either way
+    assert ok.report.grounding_attempted == 1 and ok.report.grounded_count == 1

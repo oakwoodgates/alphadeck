@@ -635,6 +635,32 @@ def test_produce_terms_endpoint_persists_and_is_regenerable(client, db):
     )
     r2 = client.post(f"/workbench/theses/{tid}/terms")
     assert [e["term"] for e in r2.json()["term_set"]] == ["ibogaine"]  # superseded the prior set
+    assert r2.json()["term_run"] == {"redrafted": True, "kept": 0, "reason": None}
+
+
+def test_produce_terms_failed_reroll_keeps_drafted_terms(client, db):
+    """#9: a re-roll whose model call fails keeps every stored drafted term (stored, not just answered) and the
+    reply's ``term_run`` says the model was unavailable and how many were kept."""
+    from app.deps import get_keyword_client
+
+    tid = client.post(
+        "/workbench/theses",
+        json={"name": "t", "narrative": "a theme", "ticker": None, "segments": [], "basket": []},
+    ).json()["id"]
+    app.dependency_overrides[get_keyword_client] = lambda: _FakeLLM(
+        returns={"signal": [], "broad": ["alpha widget", "beta gizmo"]}
+    )
+    client.post(f"/workbench/theses/{tid}/terms", json={"seeds": ["gamma compound"]})
+    app.dependency_overrides[get_keyword_client] = lambda: _FakeLLM(raises=TimeoutError("slow"))
+    r = client.post(f"/workbench/theses/{tid}/terms")
+    assert r.status_code == 200, r.text
+    assert r.json()["term_run"] == {"redrafted": False, "kept": 2, "reason": "model_unavailable"}
+    stored = {e["term"]: e["authored_by"] for e in client.get(f"/theses/{tid}").json()["term_set"]}
+    assert stored == {
+        "gamma compound": "operator_set",
+        "alpha widget": "system_drafted",
+        "beta gizmo": "system_drafted",
+    }
 
 
 def test_produce_terms_seeds_are_operator_signal_and_preserved_on_regenerate(client, db):
@@ -2460,6 +2486,32 @@ def test_draft_endpoint_tail_sweep_failure_still_drafts_on_edgar_context(client,
     # ...but the LOST sweep is ON THE RECORD (#9 rule 2): a transient fault reads "failed", so the operator
     # can tell "the foreign/ADR tail wasn't searched" from "it was searched and found nothing"
     assert body["result"]["report"]["tail_sweep"] == "failed"
+
+
+def test_draft_report_names_a_cut_off_sweep_and_a_cut_off_organize(client, db):
+    """#9: a tail-sweep cut off at the token limit keeps the text that arrived (threaded into the organize) and
+    reads "truncated"; a cut-off organize keeps its partial layout, every discovered name is still placed, and the
+    report says the organize was cut off. Nothing reads as whole."""
+    from llm.providers.base import LLMTruncated
+
+    oklo = _insert_security(db, "OKLO", name="Oklo Inc.", cik="0001849056")
+    tid = _thesis_for_draft(db)
+    edgar = _FakeEfts(
+        {"efts/nuclear_0.json": _efts_page(("0001849056", "Oklo Inc.  (OKLO)  (CIK 0001849056)"))}
+    )
+    research = _FakeLLM(
+        research_raises=LLMTruncated("cut", partial="Foreign tail: Nuclear ADR Co (NADR).")
+    )
+    decompose = _FakeLLM(raises=LLMTruncated("cut", partial=_decomp(("Oklo Inc.", "OKLO"))))
+    _override_draft(edgar=edgar, research=research, decompose=decompose)
+    body = _draft(client, tid)
+    assert body["status"] == "done"
+    report = body["result"]["report"]
+    assert report["tail_sweep"] == "truncated"
+    assert report["organize_truncated"] is True
+    assert "Nuclear ADR Co" in decompose.calls[0]["user"]  # the partial sweep text was used
+    by_name = {p["name"]: p for p in body["result"]["placements"]}
+    assert by_name["Oklo Inc."]["security_id"] == str(oklo)  # no name lost to the cut-off
 
 
 def test_draft_report_rides_the_response(client, db):

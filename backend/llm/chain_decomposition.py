@@ -40,7 +40,7 @@ from typing import Any, Literal
 from domain.settings import get_settings
 from llm.client import LLMUnavailable
 from llm.prompt_loader import load_prompt
-from llm.providers.base import ToolSpec
+from llm.providers.base import LLMTruncated, ToolSpec, error_summary
 
 # Scoped to the LLM seams; WARNINGs propagate to uvicorn's root handler so a narration failure is VISIBLE in
 # `docker compose logs` (the #9 discipline — fail open, but never silently).
@@ -105,6 +105,11 @@ DECOMPOSE_TOOL = ToolSpec(
 )
 
 
+# The key ``decompose_narrative`` adds to a CUT-OFF organize's partial output (never a tool-schema field: the
+# parser reads ``segments`` only). The draft report reads it (``DraftReportOut.organize_truncated``).
+DECOMPOSE_TRUNCATED = "_truncated"
+
+
 def decompose_narrative(
     client: Any, narrative: str, *, research_context: str | None = None
 ) -> dict[str, Any] | None:
@@ -139,6 +144,15 @@ def decompose_narrative(
         )
     try:
         out = client.draft_structured(system=system, user=user, tool=DECOMPOSE_TOOL)
+    except LLMTruncated as exc:
+        # KEEP the partial (the reconciler still owns completeness: a name the cut-off layout misses goes to
+        # 'Discovered'), and MARK it so the draft report says the organize was cut off (#9).
+        _log.warning(
+            "decompose was CUT OFF at the token limit — keeping the partial layout; names it misses go to "
+            "'Discovered'. Raise llm_decompose_max_tokens if this recurs."
+        )
+        partial = exc.partial if isinstance(exc.partial, dict) else {}
+        return {**partial, DECOMPOSE_TRUNCATED: True}
     except (
         Exception
     ) as exc:  # noqa: BLE001 — no key / live disabled / timeout / SDK error -> fail-open
@@ -146,10 +160,9 @@ def decompose_narrative(
         # 'Discovered' catch-all with no visible cause (a timeout on a broad organize looked exactly like "the
         # narrative has no chain"). Log it so the operator/dev can see WHY, never a silent all-Discovered.
         _log.warning(
-            "decompose FAILED (%s: %s) — the draft chain will be EMPTY (all discovered names → 'Discovered'); "
+            "decompose FAILED (%s) — the draft chain will be EMPTY (all discovered names → 'Discovered'); "
             "if this is a timeout on a broad thesis, raise llm_decompose_timeout_s / max_tokens.",
-            type(exc).__name__,
-            exc,
+            error_summary(exc),
         )
         return None
     if not isinstance(out, dict):
@@ -305,16 +318,24 @@ def _narrate_one_batch(
     )
     try:
         out = client.draft_structured(system=system, user=user, tool=NARRATE_TOOL)
+    except LLMTruncated:
+        # a cut-off batch is a FAILED batch, as before (its names keep empty prose; the M-of-N fill shows it)
+        _log.warning(
+            "narrate: batch %d-%d of %d was CUT OFF at the token limit — those names keep empty prose",
+            start,
+            start + len(batch),
+            total,
+        )
+        return {}
     except (
         Exception
     ) as exc:  # noqa: BLE001 — no key / timeout / SDK error -> fail open, but LOUD (#9)
         _log.warning(
-            "narrate: batch %d-%d of %d FAILED (%s: %s) — those names keep empty prose",
+            "narrate: batch %d-%d of %d FAILED (%s) — those names keep empty prose",
             start,
             start + len(batch),
             total,
-            type(exc).__name__,
-            exc,
+            error_summary(exc),
         )
         return {}
     if not isinstance(out, dict):
@@ -344,7 +365,7 @@ def _research_max_searches() -> int:
     return get_settings().llm_research_max_searches
 
 
-TailSweepStatus = Literal["ran", "failed", "skipped"]
+TailSweepStatus = Literal["ran", "truncated", "failed", "busy", "skipped"]
 
 
 @dataclass(frozen=True)
@@ -355,8 +376,12 @@ class TailSweep:
 
     - ``ran`` — the research call completed; ``synthesis`` is its text, or ``None`` when it found nothing (an
       honest empty, not a failure).
+    - ``truncated`` — the reply was CUT OFF at the token limit: ``synthesis`` is the text that arrived (still
+      parsed and used), but names may be missing; rendered loud, and never cached.
     - ``failed`` — a transient fault (timeout / SDK / transport) lost the sweep; still fail-open, but ON THE
       RECORD (the draft report renders it loud).
+    - ``busy`` — another discovery for the same card was sweeping at that moment (``ResearchInFlight``), so this
+      run has no sweep; not the user's configuration, so rendered loud with "run again".
     - ``skipped`` — the operator's own configuration (no key / live disabled / a blank narrative): deliberate,
       shown quietly, never alarmed.
     """
@@ -392,6 +417,14 @@ def research_tail_sweep(client: Any, narrative: str, found_names: list[str]) -> 
         )
     except LLMUnavailable:  # no key / live disabled — the deliberate off switch, not a fault
         return TailSweep(None, "skipped")
+    except (
+        LLMTruncated
+    ) as exc:  # cut off: keep what arrived (the parser reads it), but on the record (#9)
+        _log.warning(
+            "tail-sweep was CUT OFF at the token limit (keeping the partial text; names may be missing)"
+        )
+        text = exc.partial if isinstance(exc.partial, str) and exc.partial.strip() else None
+        return TailSweep(text, "truncated")
     except Exception:  # noqa: BLE001 — timeout / SDK / transport -> fail-open, but ON THE RECORD
         _log.warning("tail-sweep failed (fail-open; the draft proceeds on EDGAR context alone)")
         return TailSweep(None, "failed")

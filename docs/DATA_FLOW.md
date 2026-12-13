@@ -86,13 +86,16 @@ you add a seam or a model provider.
   wire format, so a feature module never holds a vendor's tool shape.
 - **The Anthropic provider** reads `ANTHROPIC_API_KEY` when the client is built, never from cached Settings: a
   missing key is the off switch and every seam fails open. It imports the SDK lazily so the suite needs neither
-  SDK nor key, streams every request (a long generation sent without streaming is dropped server-side), and logs
-  a warning on `alphadeck.llm` when a forced tool call stops at `max_tokens`, because a truncated call returns an
-  empty draft with no error. Its web-search tool version is coupled to code (see `research_web_search_tool`).
+  SDK nor key, and streams every request (a long generation sent without streaming is dropped server-side). A reply
+  that stops at `max_tokens`, or is paused (`pause_turn`; no continuation loop is built), logs a warning on
+  `alphadeck.llm` and raises `LLMTruncated` carrying the partial, from `draft_structured` and `research` alike, so
+  no caller reads a cut-off answer as whole; each caller catches it and keeps the partial marked or treats it as a
+  failure. Its web-search tool version is coupled to code (see `research_web_search_tool`).
 - **The OpenAI-compatible provider** (`openai`) posts to `{ALPHADECK_OPENAI_BASE_URL}/chat/completions` with
   httpx, forcing one function call (strict mode off: our schemas are not written for it). It reads
-  `ALPHADECK_LLM_OPENAI_API_KEY` late, like the Anthropic key, logs the same truncation warning when the answer
-  stops at the ceiling, and sends the ceiling as `ALPHADECK_OPENAI_MAX_TOKENS_FIELD` (`max_completion_tokens` by
+  `ALPHADECK_LLM_OPENAI_API_KEY` late, like the Anthropic key, logs the same truncation warning and raises the same
+  `LLMTruncated` when the answer stops at the ceiling (`finish_reason` `length`; on the Responses provider, status
+  `incomplete` for `max_output_tokens`), and sends the ceiling as `ALPHADECK_OPENAI_MAX_TOKENS_FIELD` (`max_completion_tokens` by
   default; `max_tokens` for a server that reads only that). It sends `reasoning_effort` only when
   `ALPHADECK_OPENAI_REASONING_EFFORT` is set (some models refuse function tools unless it is `none`). It does not
   stream and never retries, so a paid call is never re-sent. It has no web search: `research` raises

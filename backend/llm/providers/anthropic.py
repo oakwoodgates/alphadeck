@@ -15,6 +15,7 @@ from domain.settings import get_settings
 from llm.providers.base import (
     NO_KEY,
     UNREACHABLE,
+    LLMTruncated,
     LLMUnavailable,
     ModelCheck,
     ToolSpec,
@@ -27,6 +28,13 @@ from llm.providers.base import (
 # Scoped to the LLM seams; WARNINGs propagate to uvicorn's root handler so a truncated structured call is VISIBLE
 # in `docker compose logs` (the #9 discipline: a degraded result must be loud, never a silent empty).
 _log = logging.getLogger("alphadeck.llm")
+
+# The stop reasons that mean the reply did not finish. `pause_turn` (a long server-tool turn the API paused) would
+# need a continuation loop, which is not built: it is treated as cut off, never as a complete answer.
+# `model_context_window_exceeded` (the reply ran into the context window) did not finish either. The other stop
+# reasons in the SDK's `StopReason` (end_turn, stop_sequence, tool_use) are complete; `refusal` is not cut off and
+# is left to each caller (no tool call -> None; research -> whatever text arrived).
+_CUT_OFF = frozenset({"max_tokens", "pause_turn", "model_context_window_exceeded"})
 
 
 def anthropic_tool(tool: ToolSpec) -> dict[str, Any]:
@@ -133,10 +141,12 @@ class AnthropicProvider:
     def draft_structured(
         self, *, system: str, user: str, tool: ToolSpec, model: str, max_tokens: int
     ) -> dict[str, Any] | None:
-        """Force the model to call ``tool`` once and return its (schema-validated) input dict.
+        """Force the model to call ``tool`` once and return its input dict, as the model wrote it: nothing here
+        validates it against the tool's schema (a caller reads each field defensively).
 
-        Raises ``LLMUnavailable`` when no live call is possible (no key). Returns ``None`` if the model returned
-        no tool call."""
+        Raises ``LLMUnavailable`` when no live call is possible (no key), and ``LLMTruncated`` (carrying the
+        partial input, if any) when the reply was cut off at ``max_tokens`` or paused (``pause_turn``). Returns
+        ``None`` if the model returned no tool call."""
         client = self._live_client()
         # STREAM (not create): a large structured call is a LONG generation (the decompose organizer runs
         # ~70-80s / ~4k tokens on a broad thesis), and a non-streaming request that long is dropped server-side
@@ -153,21 +163,35 @@ class AnthropicProvider:
             tool_choice={"type": "tool", "name": tool.name},  # must call our tool
         ) as stream:
             resp = stream.get_final_message()
-        # LOUD truncation guard (#9): a forced tool call that hits max_tokens has its JSON cut off, often to an
-        # EMPTY input `{}`, which every caller then reads as "the model produced nothing" with no error. That is
-        # exactly how a rich decompose silently collapsed to an empty chain. Warn (with the dial to raise) so the
-        # failure is visible, never a mystery. Behavior is unchanged: this only logs.
-        if getattr(resp, "stop_reason", None) == "max_tokens":
+        args: dict[str, Any] | None = None
+        for block in resp.content:
+            if getattr(block, "type", None) == "tool_use" and block.name == tool.name:
+                args = dict(block.input)
+                break
+        # TRUNCATION is a typed signal (#9): a forced tool call that hits max_tokens has its JSON cut off, often to
+        # an EMPTY input `{}`, which a caller used to read as a complete answer (that is how a rich decompose once
+        # collapsed silently to an empty chain). Warn (with the dial to raise; `qualify` scans for "hit
+        # max_tokens") and RAISE, carrying the partial, so each caller decides what a cut-off answer means.
+        stop = getattr(resp, "stop_reason", None)
+        if stop == "max_tokens":
             _log.warning(
                 "LLM tool call '%s' hit max_tokens=%d (output truncated — the tool JSON may be empty/partial); "
                 "raise the caller's max_tokens dial if this recurs.",
                 tool.name,
                 max_tokens,
             )
-        for block in resp.content:
-            if getattr(block, "type", None) == "tool_use" and block.name == tool.name:
-                return dict(block.input)
-        return None
+        elif stop in _CUT_OFF:
+            _log.warning(
+                "LLM %s '%s' stopped before it finished (%s); treated as truncated (no continuation).",
+                "tool call",
+                tool.name,
+                stop,
+            )
+        if stop in _CUT_OFF:
+            raise LLMTruncated(
+                f"tool call '{tool.name}' was cut off ({stop})", partial=args or None
+            )
+        return args
 
     def research(
         self, *, system: str, user: str, max_searches: int, model: str, max_tokens: int
@@ -176,7 +200,9 @@ class AnthropicProvider:
         or ``None`` if it produced none. The server-side web_search tool is offered with ``max_searches`` uses and
         the model MAY use it (``tool_choice=auto``), the opposite of ``draft_structured``'s one FORCED tool.
 
-        Raises ``LLMUnavailable`` when no live call is possible (no key)."""
+        Raises ``LLMUnavailable`` when no live call is possible (no key), and ``LLMTruncated`` (carrying the
+        text so far, if any) when the reply was cut off at ``max_tokens`` or paused (``pause_turn``).
+        """
         client = self._live_client()
         # STREAM (not create): the web-search pass is also a LONG Opus generation (multiple searches + synthesis),
         # the same server-disconnect risk as the decompose seam above; streaming keeps it alive to completion.
@@ -193,4 +219,20 @@ class AnthropicProvider:
             resp = stream.get_final_message()
         parts = [getattr(b, "text", "") for b in resp.content if getattr(b, "type", None) == "text"]
         text = "\n".join(p for p in parts if p).strip()
+        stop = getattr(resp, "stop_reason", None)
+        if stop == "max_tokens":
+            _log.warning(
+                "LLM research pass hit max_tokens=%d (output truncated — the text may be partial); "
+                "raise the caller's max_tokens dial if this recurs.",
+                max_tokens,
+            )
+        elif stop in _CUT_OFF:
+            _log.warning(
+                "LLM %s '%s' stopped before it finished (%s); treated as truncated (no continuation).",
+                "research pass",
+                "web_search",
+                stop,
+            )
+        if stop in _CUT_OFF:
+            raise LLMTruncated(f"research pass was cut off ({stop})", partial=text or None)
         return text or None

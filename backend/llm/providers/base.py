@@ -30,6 +30,31 @@ class LLMUnavailable(RuntimeError):
     the feature degrades to no draft, never an error to the user."""
 
 
+class LLMTruncated(RuntimeError):
+    """The model's reply was cut off before it finished: the output ceiling was reached (Anthropic
+    ``max_tokens``, Responses ``incomplete`` for ``max_output_tokens``, Chat Completions ``finish_reason`` =
+    ``length``), or Anthropic paused the turn (``pause_turn``; there is no continuation loop, so a paused turn is
+    treated as cut off).
+
+    ``partial`` carries what did arrive, when there is any: the tool's argument dict for ``draft_structured``,
+    the text for ``research``; ``None`` otherwise. A partial is never complete, so a caller that keeps it must
+    mark what it shows as truncated (#9); every caller catches this BEFORE its broad fail-open ``except``.
+    Deliberately NOT an ``LLMUnavailable``: that one means "no call was possible", this one means "the call ran
+    and its answer is incomplete"."""
+
+    def __init__(self, message: str, *, partial: Any = None) -> None:
+        super().__init__(message)
+        self.partial = partial
+
+
+def error_summary(exc: BaseException) -> str:
+    """What a feature module may log about a provider exception: its class and, when it has one, the HTTP status.
+    Never ``str(exc)``: an SDK error's message carries the response body (``Error code: 400 - {...}``), which can
+    echo the request (a user's thesis) or the start of a key."""
+    status = getattr(exc, "status_code", None)
+    return type(exc).__name__ + (f" HTTP {status}" if isinstance(status, int) else "")
+
+
 class LLMConfigError(ValueError):
     """A deploy or code bug in how an LLM client is configured (for example a provider name nothing registered).
 
@@ -101,12 +126,14 @@ class LLMProvider(Protocol):
         self, *, system: str, user: str, tool: ToolSpec, model: str, max_tokens: int
     ) -> dict[str, Any] | None:
         """Force one call of ``tool`` and return its arguments, or ``None`` when the model made no such call.
-        Raises ``LLMUnavailable`` when no live call is possible."""
+        Raises ``LLMUnavailable`` when no live call is possible, ``LLMTruncated`` when the reply was cut off.
+        """
         ...
 
     def research(
         self, *, system: str, user: str, max_searches: int, model: str, max_tokens: int
     ) -> str | None:
         """Let the model run up to ``max_searches`` web searches and return its text, or ``None`` when it wrote
-        none. Raises ``LLMUnavailable`` when no live call is possible."""
+        none. Raises ``LLMUnavailable`` when no live call is possible, ``LLMTruncated`` when the reply was cut
+        off."""
         ...

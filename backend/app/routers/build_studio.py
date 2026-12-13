@@ -299,6 +299,10 @@ class BlueprintResponseOut(BaseModel):
     draft_kill_criteria: list[str] = Field(default_factory=list)
     web_research_status: WebResearchStatus = "skipped"
     llm_available: bool = False
+    # the model's draft was cut off at the token limit: links or terms may be missing (#9)
+    truncated: bool = False
+    # plain sentences naming anything left out of the draft or left unprobed (#9)
+    cut_notes: list[str] = Field(default_factory=list)
     workspace_overlaps: list[WorkspaceOverlapCardOut] = Field(default_factory=list)
 
 
@@ -945,7 +949,8 @@ def _enrich_candidates(
                 source_ref=source_url(raw_alert.get("source_ref"), cik),
             )
 
-        quote = ev.get("quote") or ev.get("excerpt")
+        # a tail-sweep line the parser could not read shows as written, so a person can see it (#9)
+        quote = ev.get("quote") or ev.get("excerpt") or ev.get("tail_sweep_line")
         badges = [str(b) for b in (ev.get("badges") or []) if b]
         gardener_badge = str(ev["gardener_badge"]) if ev.get("gardener_badge") else None
         mention_drop = ev.get("mention_drop") if isinstance(ev.get("mention_drop"), dict) else None
@@ -1278,6 +1283,8 @@ def generate_blueprint(
         draft_kill_criteria=bp.draft_kill_criteria,
         web_research_status=bp.web_research_status,
         llm_available=bp.llm_available,
+        truncated=bp.truncated,
+        cut_notes=bp.cut_notes,
         workspace_overlaps=overlaps,
     )
 

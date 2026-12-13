@@ -1137,8 +1137,10 @@ export interface paths {
          *     RE-ROLLING only the ``system_drafted`` LLM-proposed terms. So the inspect-and-tune loop re-rolls the
          *     augmentation without ever dropping an operator decision (a demoted SIGNAL→BROAD term comes back BROAD, not
          *     re-promoted). New ``req.seeds`` are added as fresh SIGNAL. Returns the thesis so the operator can INSPECT the
-         *     stored SIGNAL/BROAD split. Fail-open: no key / blank narrative + no seeds → an empty set is stored (the draft
-         *     then 503s "term set is empty" — surfaced, never a silent recall fallback). It sources NO number (#3) — terms
+         *     stored SIGNAL/BROAD split. Fail-open: when the model drafts nothing (no key, a timeout, an error, a cut-off
+         *     reply, a blank narrative) the stored ``system_drafted`` terms are KEPT verbatim, never deleted, and the reply's
+         *     ``term_run`` says so (``redrafted`` false, ``kept``, ``reason``); with nothing to keep and no seeds an empty set
+         *     is stored (the draft then 503s "term set is empty" — surfaced, never a silent recall fallback). It sources NO number (#3) — terms
          *     only — and writes ONLY ``term_set`` (the narrow ``set_term_set``). Workspace caps (V2 W7c): when the operator's
          *     own terms and the seeds alone would raise the card past its term cap, 409 before the model runs; when the
          *     generated set would, 409 and nothing is stored (the ``term_run`` unit stays spent either way).
@@ -10692,12 +10694,19 @@ export interface components {
              * @default skipped
              * @enum {string}
              */
-            web_research_status: "ran" | "failed" | "skipped";
+            web_research_status: "ran" | "truncated" | "failed" | "skipped";
             /**
              * Llm Available
              * @default false
              */
             llm_available: boolean;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+            /** Cut Notes */
+            cut_notes?: string[];
             /** Workspace Overlaps */
             workspace_overlaps?: components["schemas"]["WorkspaceOverlapCardOut"][];
         };
@@ -14053,8 +14062,9 @@ export interface components {
          * DraftReportOut
          * @description The draft run's honesty report — every formerly-silent recall-loss mode, named per run (#9 rules 2/3):
          *     EFTS coverage, the hit-capped terms (enumeration truncated at the cap — deep hits not searched), the
-         *     tail-sweep outcome (``ran`` / ``failed`` / ``skipped`` — a failed sweep is no longer indistinguishable from
-         *     "no foreign names exist"), and the narration fill (M of N placed/verify names carrying thesis-fit prose).
+         *     tail-sweep outcome (``ran`` / ``truncated`` / ``failed`` / ``busy`` / ``skipped`` — a lost or cut-off sweep is
+         *     no longer indistinguishable from "no foreign names exist"), the narration fill (M of N placed/verify names
+         *     carrying thesis-fit prose), and whether the organize call was cut off.
          *     Value-free (#3) and RESPONSE-ONLY — display run state, never a fact, never persisted; the Workbench strip
          *     renders it quiet at 100% healthy, loud on any gap (inverse loudness).
          */
@@ -14074,7 +14084,7 @@ export interface components {
              * Tail Sweep
              * @enum {string}
              */
-            tail_sweep: "ran" | "failed" | "skipped";
+            tail_sweep: "ran" | "truncated" | "failed" | "busy" | "skipped";
             /** Narration Needed */
             narration_needed: number;
             /** Narration Filled */
@@ -14085,6 +14095,11 @@ export interface components {
              * @enum {string}
              */
             scope: "full" | "seeds_only";
+            /**
+             * Organize Truncated
+             * @default false
+             */
+            organize_truncated: boolean;
         };
         /**
          * EditTermsRequest
@@ -22662,6 +22677,7 @@ export interface components {
              * @default []
              */
             catalyst_counting: components["schemas"]["CatalystCountingOut"][];
+            term_run?: components["schemas"]["TermRunOut"] | null;
             ingest?: components["schemas"]["PromoteIngestRef"] | null;
             onboarding?: components["schemas"]["PromoteOnboardingRef"] | null;
         };
@@ -25279,6 +25295,25 @@ export interface components {
             error?: string | null;
         };
         /**
+         * TermRunOut
+         * @description What a term run (``POST .../terms``) did with the model-drafted terms; response-only, never stored.
+         *
+         *     ``redrafted`` = the model answered and the drafted tier was re-rolled. Otherwise ``kept`` prior drafted
+         *     terms were carried over unchanged and ``reason`` says why nothing was drafted (``model_unavailable`` or
+         *     ``blank_narrative``), so a failed re-roll is visible instead of a shorter set (#9).
+         */
+        TermRunOut: {
+            /** Redrafted */
+            redrafted: boolean;
+            /**
+             * Kept
+             * @default 0
+             */
+            kept: number;
+            /** Reason */
+            reason?: ("model_unavailable" | "blank_narrative") | null;
+        };
+        /**
          * TermSetEntry
          * @description One discovery keyword in the thesis's persisted, tiered term set — the SIGNAL/BROAD input the EDGAR
          *     precision filter reads (it decides which EFTS hits PLACE a company).
@@ -25388,6 +25423,7 @@ export interface components {
              * @default []
              */
             catalyst_counting: components["schemas"]["CatalystCountingOut"][];
+            term_run?: components["schemas"]["TermRunOut"] | null;
         };
         /**
          * ThesisEntry

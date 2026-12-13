@@ -42,6 +42,10 @@ _log = logging.getLogger("alphadeck.workbench")
 # Measured live-EFTS precision threshold: LLM-proposed Blueprint terms hitting >300 SEC filings
 # (or flagging cap) auto-demote from SIGNAL to BROAD; bare 2-5 char acronyms never default to SIGNAL.
 BLUEPRINT_SIGNAL_MAX_HITS = 300
+# A BACKSTOP on how many of one link's suggested terms are probed against EDGAR (each probe is a live page-0 fetch,
+# all for one allowance unit). Twice the prompt's upper bound of six, so a normal run never reaches it; a term past
+# it is KEPT on the blueprint, unprobed, and named in ``cut_notes`` (never silently removed, #9).
+MAX_PROBED_TERMS_PER_LINK = 12
 _REVERSE_SEED_CAP = 6
 _TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9\-]{2,}")
 _STOPWORDS: frozenset[str] = frozenset(
@@ -214,6 +218,10 @@ class BlueprintOut(DomainModel):
     draft_kill_criteria: list[str] = Field(default_factory=list)
     web_research_status: WebResearchStatus = "skipped"
     llm_available: bool = False
+    # the model's draft was cut off at the token limit: links or terms may be missing (#9)
+    truncated: bool = False
+    # plain sentences naming anything left out or left unprobed, so nothing is cut silently (#9)
+    cut_notes: list[str] = Field(default_factory=list)
 
 
 def _savepoint(conn: Any) -> contextlib.AbstractContextManager[Any]:
@@ -399,12 +407,21 @@ def build_thesis_blueprint(
 
     for s in clean_seeds:
         _queue(s)
+    cut_notes: list[str] = list(proposal.cut_notes) if proposal is not None else []
     if proposal is not None:
         for ut in proposal.umbrella_terms:
             _queue(ut.term)
         for link in proposal.links:
-            for lt in link.suggested_terms:
+            for lt in link.suggested_terms[:MAX_PROBED_TERMS_PER_LINK]:
                 _queue(lt.term)
+            unprobed = link.suggested_terms[MAX_PROBED_TERMS_PER_LINK:]
+            if unprobed:
+                cut_notes.append(
+                    f"{link.label}: {len(unprobed)} term(s) past the {MAX_PROBED_TERMS_PER_LINK}-term probe "
+                    "limit were kept but not probed against SEC filings: "
+                    + ", ".join(t.term for t in unprobed)
+                    + "."
+                )
     for rp in reverse_phrases:
         _queue(rp)
 
@@ -504,6 +521,8 @@ def build_thesis_blueprint(
         draft_kill_criteria=list(proposal.draft_kill_criteria) if proposal is not None else [],
         web_research_status=proposal.web_research_status if proposal is not None else "skipped",
         llm_available=proposal is not None,
+        truncated=proposal.truncated if proposal is not None else False,
+        cut_notes=cut_notes,
     )
 
 

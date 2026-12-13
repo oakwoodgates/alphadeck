@@ -33,7 +33,7 @@ from domain.enums import TermTier
 from domain.settings import get_settings
 from llm.client import LLMUnavailable
 from llm.prompt_loader import load_prompt
-from llm.providers.base import ToolSpec
+from llm.providers.base import LLMTruncated, ToolSpec, error_summary
 
 _log = logging.getLogger("alphadeck.llm")
 
@@ -103,7 +103,7 @@ def _truncate_words(text: str, max_words: int) -> str:
 # ---------------------------------------------------------------------------------------------------------
 
 LinkRole = Literal["direct", "bottleneck", "ecosystem"]
-WebResearchStatus = Literal["ran", "failed", "skipped"]
+WebResearchStatus = Literal["ran", "truncated", "failed", "skipped"]
 
 
 class ProposedTerm(DomainModel):
@@ -148,6 +148,10 @@ class BlueprintProposal(DomainModel):
     draft_catalysts: list[DraftCatalyst] = Field(default_factory=list)
     draft_kill_criteria: list[str] = Field(default_factory=list)
     web_research_status: WebResearchStatus = "skipped"
+    # the structured draft was CUT OFF at the token limit: what arrived is kept, but links or terms may be missing
+    truncated: bool = False
+    # plain sentences naming anything the parser could not keep, so nothing is cut silently (#9)
+    cut_notes: list[str] = Field(default_factory=list)
 
 
 _TERM_ITEM_SCHEMA: dict[str, Any] = {
@@ -220,7 +224,7 @@ BLUEPRINT_TOOL = ToolSpec(
             "umbrella_terms": {
                 "type": "array",
                 "minItems": 2,
-                "maxItems": 5,
+                "maxItems": 6,
                 "items": _TERM_ITEM_SCHEMA,
             },
             "suggested_etfs": {
@@ -395,10 +399,16 @@ def draft_blueprint(
             web_status = "ran"
         except LLMUnavailable:
             web_status = "skipped"
+        except LLMTruncated as exc:  # keep the text that arrived as context, on the record (#9)
+            _log.warning(
+                "blueprint web search was cut off at the token limit (keeping the partial text)"
+            )
+            web_notes = exc.partial if isinstance(exc.partial, str) else None
+            web_status = "truncated"
         except (
             Exception
         ) as exc:  # noqa: BLE001 — web search is fail-open; structured call still runs
-            _log.warning("blueprint web search failed (fail-open): %s: %s", type(exc).__name__, exc)
+            _log.warning("blueprint web search failed (fail-open): %s", error_summary(exc))
             web_status = "failed"
 
     if decompose_llm is None:
@@ -410,39 +420,60 @@ def draft_blueprint(
         seed_terms=seed_terms,
         web_notes=web_notes,
     )
+    truncated = False
     try:
         raw = decompose_llm.draft_structured(system=system, user=user, tool=BLUEPRINT_TOOL)
     except LLMUnavailable:
         return None
+    except LLMTruncated as exc:
+        # KEEP the partial blueprint and MARK it: the user sees it was cut off and may be missing links (#9)
+        _log.warning(
+            "blueprint structured draft was cut off at the token limit (keeping the partial)"
+        )
+        raw = exc.partial if isinstance(exc.partial, dict) else {}
+        truncated = True
     except Exception as exc:  # noqa: BLE001 — fail-open
-        _log.warning("blueprint structured draft failed: %s: %s", type(exc).__name__, exc)
+        _log.warning("blueprint structured draft failed: %s", error_summary(exc))
         return None
 
     if not isinstance(raw, dict):
         return None
 
+    # Recall wins (#9): no link and no term is cut by count. A link past the prompt's six is kept; a link whose label
+    # repeats an earlier one has its terms MERGED into that first link; anything still lost (a link with no usable
+    # label) is named in ``cut_notes``, which the user sees on the blueprint.
     links: list[ProposedLink] = []
-    seen_labels: set[str] = set()
+    by_label: dict[str, ProposedLink] = {}
+    cut_notes: list[str] = []
     for item in raw.get("links") if isinstance(raw.get("links"), list) else []:
         if not isinstance(item, dict):
             continue
         label = sanitize_no_numbers(str(item.get("label") or "")).strip()
-        if not label or label.casefold() in seen_labels:
+        terms = _parse_terms(item.get("suggested_terms"))
+        if not label:
+            if terms:
+                cut_notes.append(
+                    "A proposed link had no usable name and was left out; its terms: "
+                    + ", ".join(t.term for t in terms)
+                    + "."
+                )
             continue
-        seen_labels.add(label.casefold())
-        links.append(
-            ProposedLink(
-                label=label,
-                descriptor=sanitize_no_numbers(str(item.get("descriptor") or "")),
-                role=_parse_role(item.get("role")),
-                why_capital_rotates=sanitize_no_numbers(str(item.get("why_capital_rotates") or "")),
-                suggested_terms=_parse_terms(item.get("suggested_terms")),
-            )
+        first = by_label.get(label.casefold())
+        if first is not None:  # duplicate label: merge its terms into the first link of that label
+            have = {t.term.casefold() for t in first.suggested_terms}
+            first.suggested_terms.extend(t for t in terms if t.term.casefold() not in have)
+            continue
+        link = ProposedLink(
+            label=label,
+            descriptor=sanitize_no_numbers(str(item.get("descriptor") or "")),
+            role=_parse_role(item.get("role")),
+            why_capital_rotates=sanitize_no_numbers(str(item.get("why_capital_rotates") or "")),
+            suggested_terms=terms,
         )
-        if len(links) >= 6:
-            break
+        by_label[label.casefold()] = link
+        links.append(link)
 
-    umbrella_terms = _parse_terms(raw.get("umbrella_terms"))[:5]
+    umbrella_terms = _parse_terms(raw.get("umbrella_terms"))
 
     suggested_etfs: list[SuggestedEtf] = []
     seen_etfs: set[str] = set()
@@ -475,8 +506,10 @@ def draft_blueprint(
         if clean:
             kill_criteria.append(clean)
 
-    if not links and not umbrella_terms:
-        return None
+    if not links and not umbrella_terms and not truncated:
+        return (
+            None  # a cut-off draft with nothing usable still returns, marked, so the user sees why
+        )
 
     return BlueprintProposal(
         links=links,
@@ -485,6 +518,8 @@ def draft_blueprint(
         draft_catalysts=draft_catalysts,
         draft_kill_criteria=kill_criteria,
         web_research_status=web_status,
+        truncated=truncated,
+        cut_notes=cut_notes,
     )
 
 
@@ -651,14 +686,22 @@ def _ground_one_batch(
         out = llm.draft_structured(system=system, user=user, tool=FILING_GROUND_TOOL)
     except LLMUnavailable:
         return {}
-    except Exception as exc:  # noqa: BLE001 — fail-open per batch, loud in logs (#9)
+    except LLMTruncated:
+        # a cut-off batch is a FAILED batch: its rows stay unscreened (``grounded`` false), never half-screened
         _log.warning(
-            "ground_candidates: batch %d-%d of %d failed (%s: %s)",
+            "ground_candidates: batch %d-%d of %d was cut off at the token limit (rows left unscreened)",
             start,
             start + len(batch),
             total,
-            type(exc).__name__,
-            exc,
+        )
+        return {}
+    except Exception as exc:  # noqa: BLE001 — fail-open per batch, loud in logs (#9)
+        _log.warning(
+            "ground_candidates: batch %d-%d of %d failed (%s)",
+            start,
+            start + len(batch),
+            total,
+            error_summary(exc),
         )
         return {}
     if not isinstance(out, dict):
@@ -760,6 +803,12 @@ def ground_candidates(
                 list(enumerate(batches)),
             ):
                 result.update(partial)
+    if len(result) < len(clean):  # VISIBLE partial/total miss, as narrate_placements logs it (#9)
+        _log.warning(
+            "ground_candidates: grounded %d of %d names (the rest stay unscreened — see batch warnings)",
+            len(result),
+            len(clean),
+        )
     return result
 
 
