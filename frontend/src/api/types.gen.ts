@@ -3508,13 +3508,14 @@ export interface paths {
         /**
          * Close Flag
          * @description CLOSE an open flag from a user, or an open audit finding, stamped with your email. ``fixed``: name the
-         *     approve or correct that fixed it (``decision_id``: this company's, this value's, not undone; checked under the
-         *     company write lock, so an undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says
-         *     why. On a user's flag the user reads the outcome and the note; on an audit finding the note is for the record,
-         *     and the next audit lists it with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``.
-         *     Answers the company's new state. **404** unknown flag; **409** already closed (or withdrawn), a decision that
-         *     is not a standing approve or correct of this company's value, or the company is busy; **422** ``kept`` with a
-         *     blank note or a decision, ``fixed`` with no decision, a note over 2,000 characters.
+         *     approve or correct that fixed it (``decision_id``: this company's, this value's, not undone, recorded at or after
+         *     the flag was opened, and not the decision of the value the flag saw; checked under the company write lock, so an
+         *     undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says why. On a user's flag the
+         *     user reads the outcome and the note; on an audit finding the note is for the record, and the next audit lists it
+         *     with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``. Answers the company's new
+         *     state. **404** unknown flag; **409** already closed (or withdrawn), a decision that is not a standing approve or
+         *     correct of this company's value made for this flag, or the company is busy; **422** ``kept`` with a blank note
+         *     or a decision, ``fixed`` with no decision, a note over 2,000 characters.
          */
         post: operations["close_flag_admin_platform_values_flags__flag_id__close_post"];
         delete?: never;

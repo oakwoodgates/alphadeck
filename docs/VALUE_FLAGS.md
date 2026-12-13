@@ -100,8 +100,12 @@ new state (`CompanyValuesOut`), and a plain user gets 403 with nothing written:
 | `POST /admin/platform-values/flags/{flag_id}/reopen` | the inverse of a close: a new open row |
 | `GET /admin/platform-values/{security_id}` | the company read, with its users' flags |
 
-**Closing.** `fixed` needs a standing approve or correct of the same company and value type; `kept` needs a note
-that is not blank after trimming and names no decision. Refusal sentences: `app.errors.VALUE_FLAG_SENTENCES`. Nothing
+**Closing.** `fixed` needs a standing approve or correct of the same company and value type made for this flag:
+recorded at or after the flag was opened, and not the decision of the value the flag saw (`seen_fact_id`: the value
+the reporter saw cannot be its own fix). Any other decision is refused (`wrong_decision`); the honest close is then
+`kept`. The Admin page offers "Close as fixed" only when such a decision exists for that flag, else "Close as kept"
+alone (`fixingDecision` in `frontend/src/admin/factWords.ts`). `kept` needs a note that is not blank after trimming
+and names no decision. Refusal sentences: `app.errors.VALUE_FLAG_SENTENCES`. Nothing
 closes or reopens a flag by itself: an approve or correct never closes one.
 
 **Close as fixed is ordered by the company write lock.** `flags.steward_close` takes the company write lock (the one

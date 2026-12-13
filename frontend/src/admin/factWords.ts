@@ -362,7 +362,8 @@ export function paceWords(
 export const FLAGS_HEADING = "Flags from users";
 export const KEPT_NOTE_HINT = "The user reads this note.";
 export const KEPT_NOTE_REQUIRED = "Closing a flag as kept needs a note for the user.";
-export const FIXED_NEEDS_CORRECTION = "Fix the value first, then close the flag as fixed.";
+export const FIXED_NEEDS_CORRECTION =
+  "No fix since this flag was raised: fix the value first, then close the flag as fixed, or close it as kept.";
 export const LINKED_UNDONE_WORDS = "linked fix since undone";
 
 /** The queue row's mark: a count only, never whose or what note. */
@@ -376,7 +377,8 @@ export const FINDINGS_HEADING = "Audit findings";
 export const FINDING_KEPT_NOTE_HINT =
   "The next audit shows this note and does not raise this value again unless the value or a finding changes.";
 export const FINDING_KEPT_NOTE_REQUIRED = "Closing a finding as kept needs a note for the record.";
-export const FINDING_FIXED_NEEDS_CORRECTION = "Fix the value first, then close the finding as fixed.";
+export const FINDING_FIXED_NEEDS_CORRECTION =
+  "No fix since this finding was raised: fix the value first, then close the finding as fixed, or close it as kept.";
 
 /** A queue or coverage row's mark for audit findings: a count only. */
 export function findingCountWords(n: number): string {
@@ -429,10 +431,23 @@ export const ORIGIN_WORDS: Record<FlagOrigin, OriginWords> = {
   },
 };
 
-/** The newest STANDING approve or fix (action `correct`) of a value, from its decisions (newest first): what a "fixed"
- *  close names. */
-export function fixingDecision(decisions: PlatformDecisionOut[]): PlatformDecisionOut | undefined {
-  return decisions.find((d) => (d.action === "approve" || d.action === "correct") && !d.undone);
+/** The decision a "fixed" close of THIS flag names, from the value's decisions (newest first): the newest STANDING
+ *  approve or fix (action `correct`) made for the flag, recorded at or after it was opened and not the decision of
+ *  the value the flag saw (that value cannot be its own fix). The server's rule (`platform_values.flags`), so "Close
+ *  as fixed" is never offered and then refused. None: the flag is closed as kept. */
+export function fixingDecision(
+  decisions: PlatformDecisionOut[],
+  flag: Pick<PlatformUserFlagOut, "opened_at" | "seen_value">,
+): PlatformDecisionOut | undefined {
+  const opened = Date.parse(flag.opened_at);
+  const seen = flag.seen_value?.id ?? null;
+  return decisions.find(
+    (d) =>
+      (d.action === "approve" || d.action === "correct") &&
+      !d.undone &&
+      Date.parse(d.recorded_at) >= opened &&
+      (seen === null || d.fact_id !== seen),
+  );
 }
 
 /** What was current when the user flagged, in the page's own words: the stored value (with its filing date), a share

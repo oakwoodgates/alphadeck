@@ -335,6 +335,56 @@ def test_close_as_fixed_refuses_a_decision_that_does_not_fix_this_value(db):
     assert flags.mine(db, uid, limit=5, offset=0).items[0]["closed_at"] is None
 
 
+def test_close_as_fixed_refuses_a_fix_made_before_the_flag_and_kept_still_closes_it(db):
+    """A ``fixed`` close needs a decision made FOR this flag: one recorded before the flag was opened is refused
+    (``wrong_decision``), and the honest close, ``kept``, still works (nothing strands the steward).
+    """
+    sid, uid = _company(db), _user(db)
+    before = _decision(db, sid)
+    db.commit()  # a later transaction: the flag is opened after the decision
+    fid = _raise(db, uid, sid).flag["id"]
+    with pytest.raises(flags.FlagConflict) as exc:
+        flags.close(db, fid, outcome="fixed", note=None, decision_id=before, closed_by=STEWARD)
+    assert exc.value.kind == "wrong_decision"
+    row = flags.close(
+        db,
+        fid,
+        outcome="kept",
+        note="fixed before you flagged",
+        decision_id=None,
+        closed_by=STEWARD,
+    )
+    assert (row["outcome"], row["fixed_decision_id"]) == ("kept", None)
+
+
+def test_close_as_fixed_refuses_the_decision_of_the_value_the_flag_saw(db):
+    """The value the reporter saw cannot be its own fix, even when its decision is recorded after the flag."""
+    sid, uid = _company(db), _user(db)
+    seen = _shares(db, sid, OLD_REF, D1, 10_000_000)
+    db.commit()
+    raised = _raise(db, uid, sid).flag
+    assert raised["seen_fact_id"] == seen
+    db.commit()
+    own = pv_repo.append_decision(
+        db,
+        security_id=sid,
+        fact_type="shares_outstanding",
+        action="correct",
+        fact_id=seen,
+        decided_by=STEWARD,
+    )
+    with pytest.raises(flags.FlagConflict) as exc:
+        flags.close(
+            db, raised["id"], outcome="fixed", note=None, decision_id=own, closed_by=STEWARD
+        )
+    assert exc.value.kind == "wrong_decision"
+    after = _decision(db, sid)  # a fix that wrote a new version: accepted
+    row = flags.close(
+        db, raised["id"], outcome="fixed", note=None, decision_id=after, closed_by=STEWARD
+    )
+    assert row["fixed_decision_id"] == after
+
+
 @pytest.mark.parametrize("note", [None, "", "   \n\t "])
 def test_close_as_kept_needs_a_note_that_is_not_blank(db, note):
     sid, uid = _company(db), _user(db)
