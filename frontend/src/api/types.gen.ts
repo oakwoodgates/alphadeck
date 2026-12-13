@@ -105,8 +105,11 @@ export interface paths {
         /**
          * Update Profile
          * @description Change my display name and email. The name must not be empty and the email needs an `@` (400 otherwise);
-         *     an email another user already has, in any case, answers 409. Changing only the case of my own email is
-         *     allowed. My sessions and tokens stay signed in.
+         *     an email another user already has, in any case, answers 409. Changing the email, even only its letter case,
+         *     needs `current_password`: 400 when it is missing or wrong (nothing is changed); 429 after too many wrong
+         *     current passwords for my account from this network address, until the short pause ends; 503 "Sign-in is
+         *     busy" when every password-check slot stays taken. Changing only the display name needs no password. My
+         *     sessions and tokens stay signed in.
          */
         put: operations["update_profile_account_profile_put"];
         post?: never;
@@ -22546,13 +22549,16 @@ export interface components {
         /**
          * ProfileUpdate
          * @description My display name and email. The name is trimmed and must not be empty; the email needs an `@` and must not
-         *     be another user's (case-insensitively).
+         *     be another user's (case-insensitively). `current_password` is required when the email differs from my saved
+         *     one, and ignored otherwise.
          */
         ProfileUpdate: {
             /** Display Name */
             display_name: string;
             /** Email */
             email: string;
+            /** Current Password */
+            current_password?: string | null;
         };
         /**
          * PromoteIngestRef

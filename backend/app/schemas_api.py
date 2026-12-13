@@ -4169,10 +4169,12 @@ class AuthMeOut(MeOut):
 
 class ProfileUpdate(BaseModel):
     """My display name and email. The name is trimmed and must not be empty; the email needs an `@` and must not
-    be another user's (case-insensitively)."""
+    be another user's (case-insensitively). `current_password` is required when the email differs from my saved
+    one, and ignored otherwise."""
 
     display_name: Line
     email: EmailIn
+    current_password: PasswordIn | None = None
 
 
 class SlackWebhookOut(BaseModel):

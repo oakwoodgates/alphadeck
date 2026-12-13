@@ -126,7 +126,7 @@
           "account"
         ],
         "summary": "Update Profile",
-        "description": "Change my display name and email. The name must not be empty and the email needs an `@` (400 otherwise);\nan email another user already has, in any case, answers 409. Changing only the case of my own email is\nallowed. My sessions and tokens stay signed in.",
+        "description": "Change my display name and email. The name must not be empty and the email needs an `@` (400 otherwise);\nan email another user already has, in any case, answers 409. Changing the email, even only its letter case,\nneeds `current_password`: 400 when it is missing or wrong (nothing is changed); 429 after too many wrong\ncurrent passwords for my account from this network address, until the short pause ends; 503 \"Sign-in is\nbusy\" when every password-check slot stays taken. Changing only the display name needs no password. My\nsessions and tokens stay signed in.",
         "operationId": "update_profile_account_profile_put",
         "requestBody": {
           "content": {
@@ -52265,6 +52265,19 @@
             "type": "string",
             "maxLength": 254,
             "title": "Email"
+          },
+          "current_password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024,
+                "minLength": 12
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Password"
           }
         },
         "type": "object",
@@ -52273,7 +52286,7 @@
           "email"
         ],
         "title": "ProfileUpdate",
-        "description": "My display name and email. The name is trimmed and must not be empty; the email needs an `@` and must not\nbe another user's (case-insensitively)."
+        "description": "My display name and email. The name is trimmed and must not be empty; the email needs an `@` and must not\nbe another user's (case-insensitively). `current_password` is required when the email differs from my saved\none, and ignored otherwise."
       },
       "PromoteIngestRef": {
         "properties": {
