@@ -100,7 +100,7 @@ def test_the_premise_httpx_logs_the_full_url_at_info(stub_url, root_log):
 def test_no_url_at_info_after_the_quiet_helper(stub_url, root_log):
     quiet_http_loggers()
     delivered, detail = post_text(stub_url, "x", timeout=5)
-    assert delivered is False and detail == "Slack answered 500"
+    assert delivered is False and detail == "Slack answered 500 (after one retry)"
     assert _SECRET not in root_log.getvalue() and stub_url not in root_log.getvalue()
     assert _SECRET not in detail
 

@@ -13,6 +13,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+import notify
 from app import auth
 from app.deps import get_conn
 from app.main import app
@@ -429,12 +430,14 @@ def test_the_test_message_carries_a_hostile_display_name_inert(anon, monkeypatch
 
 
 def test_a_5xx_is_not_delivered(anon, monkeypatch):
-    _capture_post(monkeypatch, status=500)
+    calls = _capture_post(monkeypatch, status=500)
+    monkeypatch.setattr(notify, "_sleep", lambda s: None)  # the one retry's wait, not slept here
     c = _client(anon, "ned@example.test")
     c.put(WEBHOOK, json={"url": SLACK_URL})
     r = c.post(WEBHOOK + "/test")
     assert r.status_code == 200
-    assert r.json() == {"delivered": False, "detail": "Slack answered 500"}
+    assert r.json() == {"delivered": False, "detail": "Slack answered 500 (after one retry)"}
+    assert len(calls) == 2  # the one retry a 5xx gets
 
 
 def test_a_network_error_is_not_delivered_and_never_leaks_the_url(anon, monkeypatch):

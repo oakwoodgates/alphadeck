@@ -19,10 +19,11 @@ or any other quiet move is recorded only. A SPAC announcement is ONE push listin
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from domain.feed_kinds import StaleFeedLabel, stale_feed_bits
@@ -569,11 +570,42 @@ def _improved(event: TransitionEvent) -> str:
     return ", ".join(bits)
 
 
-def post_text(url: str, text: str, *, timeout: float | None = None) -> tuple[bool, str]:
+# ONE retry for a 429 or a 5xx (Slack's rate limit, a transient outage), never for another 4xx (a dead or wrong
+# webhook stays dead) and never for a timeout or a connection failure (each already spent its own wait). The wait is
+# Slack's ``Retry-After`` (whole seconds) when it is at most the cap, else no retry at all (Slack asked for longer
+# than a pass should stall); with no usable ``Retry-After``, the short default. Worst case added to one POST: the
+# cap plus one more attempt's timeout.
+RETRY_DEFAULT_WAIT_S = 1.0
+RETRY_AFTER_CAP_S = 5.0
+_sleep = time.sleep  # the module's wait (tests replace it, so no test sleeps)
+
+
+def _retry_wait(resp: Any) -> float | None:
+    """The wait before the one retry of a 429 / 5xx answer, or ``None`` = do not retry (Slack asked for longer
+    than ``RETRY_AFTER_CAP_S``)."""
+    raw = (getattr(resp, "headers", None) or {}).get("Retry-After")
+    try:
+        asked = float(str(raw).strip()) if raw is not None else None
+    except ValueError:
+        asked = None  # an HTTP-date or junk: the short default
+    if asked is None or asked < 0:
+        return RETRY_DEFAULT_WAIT_S
+    return asked if asked <= RETRY_AFTER_CAP_S else None
+
+
+def post_text(
+    url: str,
+    text: str,
+    *,
+    timeout: float | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> tuple[bool, str]:
     """ONE incoming-webhook POST of ``{"text": text}`` — the Slack POST path every push and the Settings page's
-    test message share. Returns ``(delivered, detail)``: delivered when Slack answered 2xx; the detail is a short
-    plain line ("Slack answered 404", "could not reach Slack (ConnectError)") that never carries the URL (a
-    webhook URL is a credential). NEVER raises. ``timeout`` defaults to ``http_timeout_s``.
+    test message share — with at most ONE retry (a 429 or a 5xx; the rule and the worst case are at
+    ``RETRY_AFTER_CAP_S``). Returns ``(delivered, detail)``: delivered when Slack answered 2xx; the detail is a short
+    plain line ("Slack answered 404", "Slack answered 503 (after one retry)", "could not reach Slack
+    (ConnectError)") that never carries the URL (a webhook URL is a credential). NEVER raises. ``timeout``
+    defaults to ``http_timeout_s``; ``sleep`` (default ``_sleep``, looked up per call) is the test seam for the wait.
 
     THE CHOKEPOINT (security PR 4a): ``text`` is made inert here (``notify.escape.slack_message``: ``&``, ``<``,
     ``>`` escaped, other control characters a space, the line breaks kept, the length capped), so no template
@@ -584,9 +616,21 @@ def post_text(url: str, text: str, *, timeout: float | None = None) -> tuple[boo
 
         if timeout is None:
             timeout = get_settings().http_timeout_s
-        resp = httpx.post(url, json={"text": slack_message(text)}, timeout=timeout)
-        resp.raise_for_status()
-        return True, f"Slack answered {getattr(resp, 'status_code', '2xx')}"
+        body = {"text": slack_message(text)}
+        retried = ""
+        for attempt in (1, 2):
+            resp = httpx.post(url, json=body, timeout=timeout)
+            status = getattr(resp, "status_code", 200)
+            if 200 <= status < 300:
+                return True, f"Slack answered {status}{retried}"
+            if attempt == 1 and (status == 429 or status >= 500):
+                wait = _retry_wait(resp)
+                if wait is not None:
+                    (sleep or _sleep)(wait)
+                    retried = " (after one retry)"
+                    continue
+            return False, f"Slack answered {status}{retried}"
+        return False, "Slack did not answer"  # pragma: no cover — the loop always returns
     except Exception as exc:  # noqa: BLE001 — best-effort delivery, never raises
         status = getattr(getattr(exc, "response", None), "status_code", None)
         if status is not None:
