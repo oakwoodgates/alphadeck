@@ -2685,7 +2685,7 @@ def extract_candidate_purity(
             fact.estimate_source = "llm_proposed"
             fact.note = (
                 f"LLM-PROPOSED purity (UNVERIFIED — confirm or override): {prop.reason} "
-                f"[on-thesis segment: {prop.segment}]. Grounded in the located segment passage."
+                f"[on-thesis segment: {prop.segment}]. Model estimate from the located segment passage; not checked against the figures."
             )
             est_pct = round(float(prop.pct), 2)
             est_seg = prop.segment
