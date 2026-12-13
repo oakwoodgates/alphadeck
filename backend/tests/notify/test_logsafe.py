@@ -27,7 +27,11 @@ _SECRET = "T0AAAAAAA/B0BBBBBBB/xYzSecretTokenValue"
 
 class _Stub500(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802 - the stdlib's name
+        # read the request body first: a socket closed with unread data resets on Windows, and the client then
+        # reads a ReadError instead of the 500 (a flake the one retry made twice as likely)
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
         self.send_response(500)
+        self.send_header("Content-Length", "0")
         self.end_headers()
 
     def log_message(self, *a):  # silence the stub's own stderr

@@ -1,19 +1,21 @@
-"""The notify seam (slice C) — the PIPE is built; the DELIVERY is deferred (operator call, 2026-07-11).
+"""The notify seam: what the platform tells a person, and how it reaches them.
 
-``pipeline.daily`` detects MATERIAL TRANSITIONS — the state or verdict changed vs the PRIOR as-of's
-call-of-record — and emits each through a ``Notifier``. "Material" is deliberately this compare and
-nothing subtler: trigger churn, provenance reorders, and confidence drift all version the calls log
-via ``record_if_changed`` without being transitions; a state/verdict move is the thing an operator
-would want to be woken for (the calls-log material-change question, answered where it bites).
+``pipeline.daily`` detects MATERIAL TRANSITIONS — the state or verdict changed vs the call-of-record at or before
+the as-of — and sends each, once its record is committed, through the thesis's workspace ``Notifier``. "Material"
+is deliberately this compare and nothing subtler: trigger churn, provenance reorders, and confidence drift all
+version the calls log via ``record_if_changed`` without being transitions. The same seam carries the pass-end
+digest (``DigestEvent``), the run-health page (``HealthEvent``), the SPAC radar's announced page
+(``SpacStatusEvent``) and the editions line (``EditionCutEvent``).
 
-v1 ships ONE adapter: ``LogNotifier`` — a loud log line + the transitions block in the daily
-summary. No email / push / webhook until the operator picks a channel; when they do, it is one new
-adapter behind ``get_notifier()`` and zero rework in the cron. Inverse loudness (#7) lives in the
-ADAPTER: the log notifier records every transition (a log is a record, not a nag); the push adapter
-(``SlackNotifier``) pushes by the Q13 PUSH POLICY (``notify.policy``, operator 2026-10-17): entering Armed
-and an armed -> armed UPGRADE are loud; an armed -> armed downgrade / mixed / other change is a QUIET push;
-names newly armed inside an already-armed thesis ride ONE quiet digest per pass (``DigestEvent``); a de-arm
-or any other quiet move is recorded only. A SPAC announcement is ONE push listing every matched thesis.
+Two adapters. ``LogNotifier`` records every event as a log line (a log is a record, not a nag). ``SlackNotifier``
+records through it and then POSTs to incoming webhooks (``post_text``, the one chokepoint that escapes the text):
+each user's own ``user_meta.slack_webhook_url`` for their workspace's pushes (``notifier_for_workspace``), else the
+env ``SLACK_WEBHOOK_URL`` for a workspace holding a super admin and for the ops pages (``get_notifier``). Inverse
+loudness (#7) lives in the ADAPTER, by the Q13 PUSH POLICY (``notify.policy``, operator 2026-10-17): entering Armed
+and an armed -> armed UPGRADE are loud; an armed -> armed downgrade / mixed / other change is a QUIET push; names
+newly armed inside an already-armed thesis ride ONE quiet digest per pass; a de-arm or any other quiet move is
+recorded only. A SPAC announcement is ONE push listing every matched thesis. Delivery is best-effort and never
+raises (``SlackNotifier``).
 """
 
 from __future__ import annotations
@@ -190,10 +192,6 @@ class DigestEvent:
     @property
     def timing_note(self) -> str:
         return _timing_note(self.timing, self.asof)
-
-    @property
-    def name_count(self) -> int:
-        return sum(len(t.all_names) for t in self.theses)
 
     @property
     def label(self) -> str:
@@ -663,6 +661,15 @@ def post_text(
         return False, f"could not reach Slack ({type(exc).__name__})"
 
 
+def _subject(event: object) -> str:
+    """An event's label for a delivery warning: one line and capped, like every log line built from a value
+    (``notify.escape``); never raises (the warning is written from inside a fail-open guard)."""
+    try:
+        return one_line(getattr(event, "label"))
+    except Exception:  # noqa: BLE001 — a malformed event still gets its warning
+        return f"a {type(event).__name__}"
+
+
 class SlackNotifier:
     """The loud DELIVERY channel: an incoming-webhook POST, gated by inverse loudness (#7).
 
@@ -714,11 +721,11 @@ class SlackNotifier:
         except Exception:  # noqa: BLE001 — a formatting fault never breaks the cron/record
             _log.warning(
                 "slack notify could not format %s (fail-open, logged only)",
-                event.label,
+                _subject(event),
                 exc_info=True,
             )
             return
-        self._post(text, "notify", event.label)
+        self._post(text, "notify", _subject(event))
 
     def notify_digest(self, event: DigestEvent) -> None:
         """O4 — the pass-end QUIET digest of names newly armed inside already-armed theses. Records first,
@@ -771,9 +778,10 @@ class SlackNotifier:
                 )
 
     def notify_health(self, event: HealthEvent) -> None:
-        """R4 — the DURABLE page on a bad cron night. Unlike ``notify`` (which pushes only a→armed), EVERY
-        health event pushes: it fires only when something is wrong (freeze / withheld / errored), so it is by
-        construction the rare exception loudness is for. Records loud first (the log line survives regardless),
+        """R4 — the DURABLE page on a bad cron night. Unlike ``notify`` (which pushes by the Q13 policy: a move
+        into Armed or an armed -> armed upgrade loud, any other armed -> armed move quiet, the rest recorded only),
+        EVERY health event pushes: it fires only when something is notable (an alarm, or a benign item the
+        operator should see once), so it is by construction the exception loudness is for. Records loud first (the log line survives regardless),
         then best-effort pushes. FAIL-OPEN, like ``notify`` — a Slack outage can never break the cron.
         """
         self._log_sink.notify_health(event)  # (1) record — always, before any push
@@ -782,7 +790,7 @@ class SlackNotifier:
         except Exception:  # noqa: BLE001 — a formatting fault never breaks the cron
             _log.warning("slack health page could not format (fail-open, logged only)")
             return
-        self._post(text, "health notify", f"'{event.label}'")
+        self._post(text, "health notify", f"'{_subject(event)}'")
 
     def notify_spac_status(self, event: SpacStatusEvent) -> None:
         """A thesis-matched SPAC shell reached ``announced`` (a DA). ANNOUNCED-ONLY loudness (#7): the radar
@@ -798,11 +806,11 @@ class SlackNotifier:
         except Exception:  # noqa: BLE001 — a formatting fault never breaks the radar/cron
             _log.warning(
                 "slack spac-status page could not format %s (fail-open, logged only)",
-                event.label,
+                _subject(event),
                 exc_info=True,
             )
             return
-        self._post(text, "spac-status notify", event.label)
+        self._post(text, "spac-status notify", _subject(event))
 
     @staticmethod
     def _format(event: TransitionEvent) -> str:

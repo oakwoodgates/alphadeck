@@ -39,7 +39,6 @@ PushKind = Literal["armed", "upgrade", "downgrade", "mixed", "changed", "record_
 
 # The two kinds that earn the loud header. Everything else armed -> armed is quiet; record_only never pushes.
 LOUD_KINDS: frozenset[str] = frozenset({"armed", "upgrade"})
-QUIET_KINDS: frozenset[str] = frozenset({"downgrade", "mixed", "changed"})
 
 _ARMED = "armed"
 _GRADE_RANK = {"flip": 1, "core": 2}
