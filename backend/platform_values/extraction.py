@@ -1,7 +1,7 @@
 """BACKGROUND EXTRACTION (V2 W3a): the attempt record's gate and the runner that keeps platform values current.
 
-``docs/PLATFORM_EXTRACTION.md``. Three pieces, no caller yet (the nightly leg, the backfill
-CLI and the onboarding step are later PRs):
+``docs/PLATFORM_EXTRACTION.md``. Four pieces. Callers: the nightly leg
+(``pipeline.nightly_extraction``), the CLI (``pipeline.extract_values``) and the steward's Extract now:
 
 - **The gate (pure).** ``inputs_key`` names exactly what the extractor reads: the company's CIK plus the newest
   10-Q, 10-K, 20-F and 40-F (``PERIODIC_FORMS``, exact match, like ``ingest.edgar.submissions.filings_of``), and
@@ -384,16 +384,24 @@ class RescanList:
     done_since: int = 0
 
 
-def _closed_by_a_decision(conn: psycopg.Connection, ids: Sequence[UUID]) -> set[UUID]:
-    """The companies whose newest candidate of either value a standing decision closes. Two reads per value type,
-    whatever the number of ids."""
+def _closed_by_a_decision(
+    conn: psycopg.Connection, ids: Sequence[UUID], waiting: Mapping[UUID, Mapping[str, str]]
+) -> set[UUID]:
+    """The companies whose newest candidate of a value that does NOT wait (``waiting``: the queue's types per
+    company) a standing decision closes. The waiting value is never asked: its open flag may sit under a newer
+    "nothing" (``domain.platform_values.open_flag``), and that row's decision says nothing of the other value. Two
+    reads per value type, whatever the number of ids."""
     closed: set[UUID] = set()
     for ft in FACT_TYPES:
         newest = value_repo.latest_candidates(conn, ids, ft)
         standing = value_repo.standing_decisions_for_candidates(
             conn, [c["id"] for c in newest.values()]
         )
-        closed |= {sid for sid, c in newest.items() if c["id"] in standing}
+        closed |= {
+            sid
+            for sid, c in newest.items()
+            if c["id"] in standing and ft not in waiting.get(sid, {})
+        }
     return closed
 
 
@@ -403,7 +411,7 @@ def rescan_list(
     now: datetime | None = None,
     since: datetime | None = None,
 ) -> RescanList:
-    """THE RESCAN'S COMPANIES (W1-R): every company whose newest candidate of either value is an undecided flag the
+    """THE RESCAN'S COMPANIES (W1-R): every company with an open flag of either value (``open_flag``) the
     steward's queue lists (``platform_values.state.awaiting``: awaiting the steward, or pending beside an older
     value; the queue's own reading, as of ``now``'s market date), on a live card, re-extracted WHATEVER ``due`` SAYS
     (an up-to-date company too). Every item's reason is ``rescan``; its note names what waits
@@ -415,7 +423,7 @@ def rescan_list(
       re-queue over a dismissal or beside a steward's value. Extract now takes such a company by hand;
     - with ``since``: a company with a ``done`` attempt at or after it (re-extracted since: the resume).
 
-    A dismissed or decided company is never listed: its newest candidate is not waiting. Order: pen-only companies
+    A dismissed or decided company is never listed: its newest flag is not waiting. Order: pen-only companies
     last, then most cards first, then ticker and id (the work list's). A fixed number of queries; no network.
     """
     at = now or datetime.now(timezone.utc)
@@ -428,7 +436,7 @@ def rescan_list(
         c["security_id"]: c for c in repo.on_card_companies(conn) if c["security_id"] in waiting
     }
     counts = card_counts(conn, ids)
-    closed = _closed_by_a_decision(conn, ids)
+    closed = _closed_by_a_decision(conn, ids, waiting)
     filings = repo.periodic_filings(conn, ids)
     attempts = repo.latest_attempts(conn, ids, per_company=_ATTEMPTS_READ) if since else {}
     items: list[WorkItem] = []
@@ -730,7 +738,7 @@ def _company_bucket(r: AttemptResult) -> str:
 
 @dataclass
 class ExtractionRun:
-    """The summary of one run (a later PR writes ``to_json()`` into its run artifact and shows ``admin_line()``).
+    """The summary of one run (``to_json()`` goes into the run artifact, ``pipeline.extraction_run_log``; ``admin_line()`` is the Admin line).
 
     ``status``: ``ran`` (the loop ran, perhaps stopped early: ``stopped_by`` = ``cap`` / ``budget`` / ``stop``),
     ``off`` (the kill switch) or ``error`` (no database connection; ``error`` says why). ``attempted`` = attempts

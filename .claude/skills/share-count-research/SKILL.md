@@ -60,7 +60,7 @@ Agents research flagged share counts; the steward clicks in Admin, Facts & flags
    - Audit finding: Close as kept with a note, or Fix then Close as fixed. A count since replaced by a
      correct one (a standing Approve or Fix): Close as fixed with a note. "Statements disagree" often
      compares another date's number. Deregistered or delisted, stale-only: Close as kept, the note naming
-     the Form 15, 15F or 25 (the Stale companies tab will own this once it ships).
+     the Form 15, 15F or 25 (the Stale companies tab owns this, [STALE_COMPANIES]).
 6. Report, clicks first, one table per action:
    - Fix: ticker, count in digits, as of, share basis, ADS status and ratio, full filing URL or "same as
      prefilled", reason.
@@ -97,3 +97,4 @@ Agents research flagged share counts; the steward clicks in Admin, Facts & flags
 
 [VENDOR_SHARE_CHECK]: ../../../docs/VENDOR_SHARE_CHECK.md
 [SHARE_CLASSES]: ../../../docs/SHARE_CLASSES.md
+[STALE_COMPANIES]: ../../../docs/STALE_COMPANIES.md

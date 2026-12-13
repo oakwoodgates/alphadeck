@@ -95,7 +95,7 @@ from platform_values.steward import (
 )
 from repositories import platform_extraction_repo as extraction_repo
 from repositories import platform_value_repo as repo
-from repositories import split_repo
+from repositories import split_repo, value_flag_repo
 from securities import master
 
 _log = logging.getLogger("alphadeck.platform_values")
@@ -407,7 +407,9 @@ class PlatformUserFlagOut(BaseModel):
     - ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user
       reads).
     - ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,
-      plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).
+      plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it);
+      ``first_opened_at`` when the ORIGINAL flag at the root of its reopen chain was raised (``opened_at`` on a
+      flag that reopens nothing): a ``fixed`` close names a decision recorded at or after it.
     - ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,
       the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward
       had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),
@@ -429,6 +431,7 @@ class PlatformUserFlagOut(BaseModel):
     user_email: str | None = None
     note: str | None = None
     opened_at: datetime
+    first_opened_at: datetime
     current_when_flagged: Literal["value", "withheld", "awaiting", "none"]
     seen_value: PlatformVersionOut | None = None
     seen_candidate: PlatformCandidateOut | None = None
@@ -754,7 +757,10 @@ ExtractValueOutcome = Literal[
 class PlatformExtractValueOut(BaseModel):
     """What one "Extract now" did for ONE value type. ``outcome`` (above); ``reason`` the extractor's reason for a
     ``nothing_found``, the attempt's one-line error for ``failed``, the detail for ``skipped``; ``written`` = a row
-    was appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it.
+    was appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it;
+    ``decided_action`` = nothing was written because the same flagged reading was already decided (``approve`` /
+    ``correct`` / ``dismiss``, the standing decision on ``candidate_id``): this reading is not queued again (another
+    flag may still wait), and undoing that decision lets it queue again. None when the reading was written or still awaits.
     """
 
     outcome: ExtractValueOutcome
@@ -762,6 +768,7 @@ class PlatformExtractValueOut(BaseModel):
     written: bool = False
     fact_id: UUID | None = None
     candidate_id: UUID | None = None
+    decided_action: Literal["approve", "correct", "dismiss"] | None = None
 
 
 class PlatformExtractAttemptOut(BaseModel):
@@ -1067,12 +1074,15 @@ def _standing(decisions: list[Mapping[str, Any]]) -> dict[UUID, Mapping[str, Any
 def _type_out(tv: state.TypeValues, conn: psycopg.Connection) -> PlatformValueOut:
     st: DerivedState = tv.state
     standing = _standing(tv.decisions)
-    for cand in (st.awaiting, st.pending, *tv.candidates):
-        # a candidate decided by a decision older than the newest 50 still shows its decision
-        if cand is not None and cand["id"] not in standing:
-            d = repo.standing_decision_for_candidate(conn, cand["id"])
-            if d is not None:
-                standing[cand["id"]] = d
+    # a candidate decided by a decision older than the newest 50 still shows its decision: ONE batch read for every
+    # candidate the list did not settle (the same rule, order and row shape as the per-candidate read)
+    missing = [
+        c["id"]
+        for c in (st.awaiting, st.pending, *tv.candidates)
+        if c is not None and c["id"] not in standing
+    ]
+    if missing:
+        standing.update(repo.standing_decisions_for_candidates(conn, missing))
     return PlatformValueOut(
         fact_type=tv.fact_type,
         state=st.state.value,
@@ -1125,7 +1135,8 @@ def _flags_out(
 ) -> PlatformUserFlagsOut:
     """The company's flags of ``origin`` (its users' flags, or its audit findings), each resolved to readable fields
     from the company read already made (its versions, candidates and decisions); a seen candidate or a linked
-    decision older than that read's window is fetched by id (the company page only, never the queue).
+    decision older than that read's window is fetched by id, one batch read per kind whatever the number of flags
+    (the company page only, never the queue).
     """
     cf = flags.for_company(
         conn,
@@ -1134,6 +1145,7 @@ def _flags_out(
         closed_limit=closed_limit,
         closed_offset=closed_offset,
     )
+    roots = value_flag_repo.first_opened_at(conn, [r["id"] for r in (*cf.open, *cf.closed)])
     versions: dict[UUID, Mapping[str, Any]] = {}
     candidates: dict[UUID, Mapping[str, Any]] = {}
     decisions: dict[UUID, Mapping[str, Any]] = {}
@@ -1145,19 +1157,34 @@ def _flags_out(
                 candidates[c["id"]] = c
         decisions.update({d["id"]: d for d in tv.decisions})
         standing.update(_standing(tv.decisions))
+    # the seen candidates, their standing decisions and the linked decisions older than that window: ONE batch read
+    # each, whatever the number of flags (the same rows the per-flag reads returned)
+    rows = (*cf.open, *cf.closed)
+    seen_ids = list(
+        dict.fromkeys(
+            r["seen_candidate_id"] for r in rows if r.get("seen_candidate_id") is not None
+        )
+    )
+    if missing := [c for c in seen_ids if c not in candidates]:
+        candidates.update(repo.candidates_by_id(conn, missing))
+    if missing := [c for c in seen_ids if c not in standing]:
+        standing.update(repo.standing_decisions_for_candidates(conn, missing))
+    linked = [r["fixed_decision_id"] for r in rows if r.get("fixed_decision_id") is not None]
+    if missing := [d for d in dict.fromkeys(linked) if d not in decisions]:
+        decisions.update(repo.decisions_by_id(conn, missing))
 
     def seen_candidate(cid: UUID) -> PlatformCandidateOut | None:
-        c = candidates.get(cid) or repo.candidate(conn, cid)
+        c = candidates.get(cid)
         if c is None:  # pragma: no cover - a foreign key holds it
             return None
-        d = standing.get(cid) or repo.standing_decision_for_candidate(conn, cid)
+        d = standing.get(cid)
         return _candidate(c, {cid: d} if d is not None else None)
 
     def one(row: Mapping[str, Any]) -> PlatformUserFlagOut:
         seen_fact, seen_cand = row.get("seen_fact_id"), row.get("seen_candidate_id")
         version = versions.get(seen_fact) if seen_fact is not None else None
         did = row.get("fixed_decision_id")
-        decision = (decisions.get(did) or repo.decision(conn, did)) if did is not None else None
+        decision = decisions.get(did) if did is not None else None
         refusal = flags.reopen_refusal(dict(row), cf)
         return PlatformUserFlagOut(
             id=row["id"],
@@ -1166,6 +1193,7 @@ def _flags_out(
             user_email=row.get("user_email"),
             note=row.get("note"),
             opened_at=row["opened_at"],
+            first_opened_at=roots.get(row["id"], row["opened_at"]),
             current_when_flagged=flags.seen_word(dict(row)),
             seen_value=(
                 PlatformVersionOut(
@@ -1318,8 +1346,9 @@ def list_awaiting(
     limit: int = Query(200, ge=1, le=AWAITING_LIMIT_MAX),
     conn: psycopg.Connection = Depends(get_conn),
 ) -> PlatformAwaitingOut:
-    """The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is
-    an undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).
+    """The flagged candidates waiting for the steward, newest first: a company-and-type whose newest FLAG candidate
+    is undecided (a newer "nothing" from a failed read does not hide it; a settled one for a period at least as new
+    does), with no value shown (``awaiting_steward``) or dated after the value shown (``value``).
     Decided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``
     share-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``
     counts all. Read-only.
@@ -2066,13 +2095,14 @@ def close_flag(
     user: CurrentUser = Depends(require_super_admin),
 ) -> CompanyValuesOut:
     """CLOSE an open flag from a user, or an open audit finding, stamped with your email. ``fixed``: name the
-    approve or correct that fixed it (``decision_id``: this company's, this value's, not undone; checked under the
-    company write lock, so an undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says
-    why. On a user's flag the user reads the outcome and the note; on an audit finding the note is for the record,
-    and the next audit lists it with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``.
-    Answers the company's new state. **404** unknown flag; **409** already closed (or withdrawn), a decision that
-    is not a standing approve or correct of this company's value, or the company is busy; **422** ``kept`` with a
-    blank note or a decision, ``fixed`` with no decision, a note over 2,000 characters."""
+    approve or correct that fixed it (``decision_id``: this company's, this value's, not undone, recorded at or after
+    the flag was opened, and not the decision of the value the flag saw; checked under the company write lock, so an
+    undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says why. On a user's flag the
+    user reads the outcome and the note; on an audit finding the note is for the record, and the next audit lists it
+    with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``. Answers the company's new
+    state. **404** unknown flag; **409** already closed (or withdrawn), a decision that is not a standing approve or
+    correct of this company's value made for this flag, or the company is busy; **422** ``kept`` with a blank note
+    or a decision, ``fixed`` with no decision, a note over 2,000 characters."""
     wait_s = get_settings().ingest_lock_request_wait_s
     return _flag_act(
         conn,
@@ -2343,6 +2373,7 @@ def _extract_value(
         written=o.written,
         fact_id=o.fact_id,
         candidate_id=o.candidate_id,
+        decided_action=o.decided_action,
     )
 
 

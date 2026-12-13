@@ -30,7 +30,7 @@ cap, the runway meter and the Peer Table; neither is a call input. Read this bef
 | `steward_pin` | 0201 | pin and unpin events |
 | `platform_value_decision` | 0205 | the steward's approve, correct, dismiss and undo |
 | `platform_extraction_attempt` | 0207 | one row per extraction attempt |
-| `value_flag` | 0202, 0210, 0211, 0228 | users' flags, audit findings |
+| `value_flag` | 0202, 0210, 0211, 0228, 0233 | users' flags, audit findings; 0233 adds `seen_withheld` (the flagged count was withheld) |
 | `vendor_share_reading`, `vendor_share_filing_search` | 0230, 0231 | [VENDOR_SHARE_CHECK](VENDOR_SHARE_CHECK.md): evidence |
 | `stale_company_decision` | 0232 | [STALE_COMPANIES](STALE_COMPANIES.md): why a count is old |
 
@@ -60,11 +60,20 @@ basis on another split's listed day is exempt; other days near a second split st
 post-split count with no basis, filed before the split's first session, from a pre-split one, so the writers stop
 it (`platform_values/basis.py`, the live split list, in review included). The machine (`machine.settle`, which
 every reader of a plan sees) stores the listed date; holds the count (`count-basis-unread`) while that date is
-after today or when no listed split is near, and (`count-basis-open`) with no acceptance and no basis before a split.
+after today or when no listed split is near, and (`count-basis-open`) a count with no basis before a split when it
+has no acceptance, when the split is not yet in force, or when the split was already listed at the filing's
+acceptance (its first version recorded by then; unknown counts as listed), in force or not.
 A held plan reads as flagged. A filing on file is never re-saved: one stored with no basis gets a
 `count-basis-open` flag for a Fix (its cap may meanwhile be off by the ratio). The steward: Approve of a held candidate is refused
-(`no_basis`), and so is any count with no basis while a split is not yet in force, acceptance or not.
+(`no_basis`), and so is any count with no basis while a split is not yet in force, acceptance or not, or one whose
+acceptance came after the split was listed (`split_listed_at_acceptance`, the machine's rule too).
 `ads_ratio_read_on`: the ratio's filing date; a later split by the count's date withholds the ratio.
+A count dated past the last close (the price tape behind) with a live split between withholds the cap too
+(`basis_unsettled`): a split not rejected or revoked, its first session after the close and on or before the count's
+basis day (`count_basis_date`, else the count's date). The count is post-split and the close pre-split; the reader
+never scales it back by inverting the split. It clears when the tape reaches the split. The five-session window and
+the filing-after-split rule also read the live splits the tape has not reached, so a row is never priced before a
+split and withheld after it.
 
 ## The one pick
 
@@ -81,18 +90,28 @@ key. Why: readers once kept the first row of a date tie, so the alphabetically f
 ## The four states
 
 `platform_values.state.read_states(conn, security_ids, fact_type)` reads, in the data tenant and exactly as the
-meters do (record clock, today's market date), the picked value, the newest candidate per company, its standing
-decision and the newest pin event. `domain.platform_values.derive_state` gives the state:
+meters do (record clock, today's market date), the picked value, the newest candidate per company, the flag that
+waits, their standing decisions and the newest pin event. `domain.platform_values.derive_state` gives the state:
 
-| Picked value | Newest candidate | State |
+| Picked value | Candidates | State |
 |---|---|---|
 | set by the machine | any | `from_filing` |
 | set by the steward or carried | any | `verified` |
-| a value | an undecided flag dated after it | the value's state, plus `pending` |
+| a value | a waiting flag dated after it | the value's state, plus `pending` |
+| none | a waiting flag | `awaiting_steward` |
 | none | none | `no_value`, reason `not-extracted` |
-| none | a "nothing" candidate | `no_value`, the candidate's reason |
-| none | an undecided flag | `awaiting_steward` |
-| none | a dismissed flag | `no_value`, reason `dismissed` |
+| none | newest is a "nothing" candidate | `no_value`, the candidate's reason |
+| none | newest is a dismissed flag | `no_value`, reason `dismissed` |
+
+**The flag that waits** (`domain.platform_values.open_flag`): the newest flag candidate, while no standing approve,
+correct or dismiss closes it (an undone decision does not count). A newer flag supersedes an older one. A newer
+"nothing" does not: a rescan, a retry or an Extract now that found nothing never takes a flag off the steward's
+queue. The one exception is a "nothing" whose reason is a determined state of the company, not a failed read
+(`SETTLED_NOTHING_REASONS`: only `cash-generative`), written after the flag and dated on or after the flag's own
+date (`settles`): a settled read of an older period, or one with no date, closes nothing. Today the machine writes
+no dated "nothing", so the `cash-generative` exception closes no flag yet. Every other reason, and
+any reason not named yet, leaves the flag waiting. The queue's rows (`platform_value_repo.awaiting`) apply the same rule in SQL, so the queue lists
+exactly what the state says waits (`tests/platform_values/test_state.py`).
 
 A candidate is never a fact: it is in no as-of read and no replay mirror
 (`tests/db/test_v2_schema.py::test_a_candidate_is_not_a_fact`), and `DerivedState.meter_value` returns only the
@@ -100,8 +119,8 @@ picked value, so a value awaiting the steward never reaches a meter.
 
 `read_states` runs a fixed number of queries for any set; `read_state` is `read_states` for one company
 (`tests/platform_values/test_state_batched.py`). Never loop over `read_state`. `read_company` adds stored versions
-(with `set_aside`), recent candidates, decisions and the pin event. Only the newest candidate per company and type
-is read (Known limits). A count withheld on the Stale companies tab reads `withheld`: no `meter_value`.
+(with `set_aside`), recent candidates, decisions and the pin event. Per company and type, `read_states` reads the
+newest candidate, the newest flag and the newest settled "nothing" that may close it (Known limits). A count withheld on the Stale companies tab reads `withheld`: no `meter_value`.
 
 ## Who writes
 
@@ -110,9 +129,12 @@ otherwise only by the exceptions below. Both writers take the company write lock
 (`db.write_lock.acquire_company_lock`), re-read the state under it, append, stamp the company changed
 (`db.change_stamp.mark_changed`) in the same transaction, and commit. Any SEC fetch happens before the lock.
 
-`tests/ingest/test_platform_value_writers.py` reads the source (no database) with three rules: only named files call
+`tests/ingest/test_platform_value_writers.py` reads the source (no database) with five rules: only named files call
 `ingest_shares_outstanding` or `ingest_cash_burn`; only named files write either table directly; only
-`pipeline/seed.py` stamps `operator`. A stale entry fails too. The allowed exceptions:
+`pipeline/seed.py` stamps `operator`; the appends to the candidate, decision, pin and stale-company tables
+(`append_candidate`, `append_decision`, `append_pin`, `stale_company_repo.append`) are called only by the writer
+that owns them (the machine writes candidates, the steward the rest) and defined only in `platform_value_repo.py`
+and `stale_company_repo.py`. A stale entry fails too. The allowed exceptions for the two fact tables:
 
 | File | Why it may write |
 |---|---|
@@ -147,8 +169,10 @@ the extractor's parse into a value. It takes an already-fetched `ExtractionResul
 | an exception | nothing; the caller records a failed attempt |
 
 `already_on_file` counts every stored version of the filing, set-aside ones too, so an undone approve is never
-re-applied. A strictly newer filing replaces a verified value unless the company is pinned. A candidate identical
-to the newest one is not written again. Only the extractor's own parse is read: a fact with an `estimate_source` is
+re-applied. The filing is matched by its accession as well as its URL (`domain/filing_refs.py`), so a Fix citing it
+under another URL form is the same filing. A strictly newer filing replaces a verified value unless the company is pinned. A candidate identical
+to the newest one is not written again, nor one identical to a candidate a standing decision closes (approve,
+correct or dismiss): a dismissed reading never re-queues. Once that decision is undone, the reading queues again. Only the extractor's own parse is read: a fact with an `estimate_source` is
 ignored and the module imports nothing from `llm` (invariant 3;
 `tests/platform_values/test_machine.py::test_the_writer_imports_no_model_code`). Callers: background extraction
 and the steward's Extract now, through `platform_values.extraction.extract_one`, with the request lock wait
@@ -255,8 +279,8 @@ or no CIK, 422 for an ETF, 409 when busy (`tests/app/test_admin_platform_values_
 `platform_values/cards.card_counts(conn, security_ids)` gives, in one statement, how many live cards in any
 workspace hold each company (every link included; a card counts once) and whether every row is the Discovered pen
 (`pen_only`); `live_card_counts(conn)` is the same read over every company on a live card. It is the one platform-value read that crosses workspaces, so it returns those two numbers only and
-logs nothing. `tests/app/test_card_count_guard.py` allows two callers: the steward router (the queue order and Fact Coverage) and
-`platform_values/extraction.py` (the extraction work order, never served). A new caller joins that guard's
+logs nothing. `tests/app/test_card_count_guard.py` allows three callers: the steward router (the queue order and Fact Coverage), the Stale companies router
+(`app/routers/admin_stale_companies.py`) and `platform_values/extraction.py` (the extraction work order, never served). A new caller joins that guard's
 `ALLOWED` with the reason it is steward-side.
 
 ### Fact Coverage
@@ -340,7 +364,7 @@ Display only: the call path never imports it.
 | Route, control or CLI | Who | Enforced by |
 |---|---|---|
 | `GET /platform-values/...` | anyone signed in | `require_user` (`_USER`, `app/main.py`) |
-| `/admin/platform-values/*` (12 routes) | steward | `require_super_admin` (`_STEWARD`); `test_admin_platform_values_api.py` |
+| `/admin/platform-values/*` (14 routes) | steward | `require_super_admin` (`_STEWARD`); `test_admin_platform_values_api.py` |
 | `POST /workbench/facts`, share count or cash | steward | the route's `is_super_admin` check |
 | Nightly and onboarding extraction | machine | [PLATFORM_EXTRACTION](PLATFORM_EXTRACTION.md) |
 | `pipeline.extract_values`, the two repair CLIs | operator | by hand; dry run by default |
@@ -358,7 +382,8 @@ Display only: the call path never imports it.
 
 - `pipeline/dedup_identical_versions.py` deletes duplicate versions in every tenant and follows none of the repair
   rules; the writer guard lists it so a new writer still fails and calls its V2 rules a follow-up.
-- An older candidate reopened by an undo waits in no queue.
+- Any older undecided flag waits in no queue once a newer flag exists, whether that newer flag is decided or not:
+  only the newest flag is read.
 - A company fixed by a same-day annual tie is not retaken by the nightly until a new periodic filing (its attempt
   is `done`); the steward presses Extract now.
 - The user's read is current only.

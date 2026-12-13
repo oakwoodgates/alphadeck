@@ -14,7 +14,15 @@ from fractions import Fraction
 import pytest
 
 from domain import ads
-from domain.splits import STATUS_CONFIRMED, STATUS_NEEDS_REVIEW, ListedSplit, scale_after
+from domain.splits import (
+    STATUS_ANNOUNCED,
+    STATUS_CONFIRMED,
+    STATUS_NEEDS_REVIEW,
+    STATUS_REJECTED,
+    STATUS_REVOKED,
+    ListedSplit,
+    scale_after,
+)
 
 COUNTED = date(2025, 12, 31)
 
@@ -226,8 +234,13 @@ def test_a_filing_before_the_split_or_a_split_after_the_close_keeps_todays_rule(
     )  # filed before the first split's session
     s = ads.count_scale(smx(filing_accepted=early), SMX_SPLITS, SMX_CLOSE)
     assert not s.withheld and s.k == SMX_ALL
-    # a close before the first split: nothing applies, nothing to settle
-    assert ads.count_scale(smx(filing_accepted=SMX_ACCEPTED), SMX_SPLITS, date(2026, 2, 13)).k == 1
+    # a close before the first split, the filing after it: the basis is as unsettled as at a later close (review
+    # round 2; this line asserted k 1 before)
+    assert ads.count_scale(
+        smx(filing_accepted=SMX_ACCEPTED), SMX_SPLITS, date(2026, 2, 13)
+    ).withheld
+    # filed before the first split, a close before it too: nothing applies, nothing to settle
+    assert ads.count_scale(smx(filing_accepted=early), SMX_SPLITS, date(2026, 2, 13)).k == 1
     # a split in review is not applied, so it settles nothing either
     held = [reverse(date(2026, 2, 17), "4.8828125", STATUS_NEEDS_REVIEW)]
     assert ads.count_scale(smx(filing_accepted=SMX_ACCEPTED), held, SMX_CLOSE).k == 1
@@ -380,16 +393,18 @@ def test_a_basis_on_the_counts_own_date_is_never_withheld_by_the_window():
     assert not s.withheld and s.k == 10
 
 
-def test_the_window_ends_five_sessions_out_and_reads_only_splits_in_force():
+def test_the_window_ends_five_sessions_out_and_reads_splits_in_force_or_ahead():
     basis = date(2026, 8, 3)  # a Monday
     far = [reverse(date(2026, 8, 11), "10")]  # six sessions later: a separate split, applied
     assert ads.count_scale(_post_split(basis), far, CLOSE_NOV).k == 10
     near = [reverse(date(2026, 8, 10), "10")]  # five sessions: inside the window
     assert ads.count_scale(_post_split(basis), near, CLOSE_NOV).withheld
-    # a split in review is not applied, so it is not read either; a close before the split neither
+    # a split in review before the close is not applied, so it is not read either
     held = [reverse(date(2026, 8, 10), "10", STATUS_NEEDS_REVIEW)]
     assert ads.count_scale(_post_split(basis), held, CLOSE_NOV).k == 1
-    assert ads.count_scale(_post_split(basis), near, date(2026, 8, 7)).k == 1
+    # a close before the split: the window reads it all the same (review round 2; this line asserted k 1 before)
+    assert ads.count_scale(_post_split(basis), near, date(2026, 8, 7)).withheld
+    assert ads.count_scale(_post_split(basis), far, date(2026, 8, 7)).k == 1
 
 
 def test_the_rows_own_stated_ads_change_is_exempt_from_the_window():
@@ -419,3 +434,128 @@ def test_a_basis_on_one_splits_listed_day_is_not_withheld_by_a_second_split_clos
     a, b = reverse(date(2026, 8, 3), "10"), reverse(date(2026, 8, 6), "2")
     s = ads.count_scale(_post_split(date(2026, 8, 3)), [a, b], CLOSE_NOV)
     assert not s.withheld and s.k == 2
+
+
+# --- a count dated past the close with a split between (the price tape behind the count) ------------------------
+#
+# The cap is the last close times the count scaled to that close. ``scale_after`` only scales a count DOWN to a later
+# close; a count dated after the close is never scaled back. When a live split's first session falls after the close
+# and on or before the count's basis day, the count is already post-split and the close pre-split: the cap would be
+# off by the split's factor with nothing withheld. The tape is behind exactly here, because the gap fill fills no
+# bar on or after a pending split's first session. Dates and the 1-for-10 factor are test values: the rule reads
+# only the dates and statuses.
+
+CLOSE_BEHIND = date(2026, 8, 14)  # a Friday: the last bar on the tape
+SPLIT_AHEAD = date(2026, 8, 17)  # the next Monday: the split's listed first session
+COUNT_AFTER = date(2026, 9, 30)  # the count's date, after the split
+
+
+def _behind(counted: date = COUNT_AFTER, **cols) -> dict:
+    return {"shares": 1_000_000, "valid_from": counted, **cols}
+
+
+@pytest.mark.parametrize("status", [STATUS_CONFIRMED, STATUS_ANNOUNCED, STATUS_NEEDS_REVIEW])
+def test_a_count_past_the_close_with_a_live_split_between_is_withheld(status):
+    """Before this rule: k came out 1 (``scale_after`` reads no split after the count), so a post-split count was
+    priced at a pre-split close, ten times off, unflagged. Every live status withholds (a split in review is
+    exactly the one whose first session the gap fill leaves unfilled)."""
+    listed = [reverse(SPLIT_AHEAD, "10", status)]
+    assert scale_after(listed, COUNT_AFTER, through=CLOSE_BEHIND) == 1  # what the old rule applied
+    for row in (
+        _behind(),
+        _behind(filing_accepted=datetime(2026, 10, 30, 20, 0, tzinfo=timezone.utc)),
+    ):
+        s = ads.count_scale(row, listed, CLOSE_BEHIND)
+        assert s.withheld and s.kind == "basis_unsettled" and s.k is None
+        assert "2026-08-14" in s.reason and "2026-08-17" in s.reason
+
+
+@pytest.mark.parametrize("status", [STATUS_REJECTED, STATUS_REVOKED])
+def test_a_set_aside_split_between_the_close_and_a_later_count_withholds_nothing(status):
+    s = ads.count_scale(_behind(), [reverse(SPLIT_AHEAD, "10", status)], CLOSE_BEHIND)
+    assert not s.withheld and s.k == 1
+
+
+def test_a_count_before_the_close_with_a_split_between_is_still_scaled():
+    """The ordinary case, unchanged: a pre-split count put on a post-split close."""
+    close = date(2026, 11, 27)
+    s = ads.count_scale(_behind(date(2026, 6, 30)), [reverse(SPLIT_AHEAD, "10")], close)
+    assert not s.withheld and s.k == 10 and s.basis == date(2026, 6, 30)
+
+
+def test_a_count_past_the_close_with_no_split_is_unchanged():
+    s = ads.count_scale(_behind(), [], CLOSE_BEHIND)
+    assert not s.withheld and s.k == 1 and s.basis == COUNT_AFTER
+
+
+def test_a_split_after_the_counts_basis_day_is_unchanged():
+    """The count is pre-split and so is the close: nothing between them, nothing withheld."""
+    later = [reverse(date(2026, 10, 5), "10", STATUS_ANNOUNCED)]
+    s = ads.count_scale(_behind(), later, CLOSE_BEHIND)
+    assert not s.withheld and s.k == 1
+
+
+def test_the_counts_stated_basis_day_decides_not_its_date():
+    """A count dated before the close but stated on a basis after the split is post-split: withheld. A basis on the
+    count's own date before the split is pre-split: priced at the pre-split close, k 1."""
+    june = date(2026, 6, 30)
+    listed = [reverse(SPLIT_AHEAD, "10")]
+    post = ads.count_scale(_behind(june, count_basis_date=COUNT_AFTER), listed, CLOSE_BEHIND)
+    assert post.withheld and post.kind == "basis_unsettled" and post.basis == COUNT_AFTER
+    on_split = ads.count_scale(_behind(june, count_basis_date=SPLIT_AHEAD), listed, CLOSE_BEHIND)
+    assert on_split.withheld
+    pre = ads.count_scale(_behind(june, count_basis_date=june), listed, CLOSE_BEHIND)
+    assert not pre.withheld and pre.k == 1
+
+
+# --- the tape behind, review round 2: the filing-after-split rule and the basis window read the splits AHEAD of
+# the close too. Without it the same row reads withheld at a later close and k 1, priced, at an earlier one.
+
+COUNT_AUG = date(2026, 8, 1)
+FILED_AFTER = datetime(2026, 8, 20, 20, 0, tzinfo=timezone.utc)  # after the split's first session
+
+
+@pytest.mark.parametrize("status", [STATUS_CONFIRMED, STATUS_ANNOUNCED, STATUS_NEEDS_REVIEW])
+def test_no_basis_filed_after_a_split_the_tape_has_not_reached_is_withheld(status):
+    """No basis, count 2026-08-01, filed 2026-08-20, split first trading 2026-08-17, close 2026-08-14: before, k 1
+    and priced, while the same row at a close of 2026-08-21 was withheld. Now withheld at both."""
+    listed = [reverse(SPLIT_AHEAD, "10", status)]
+    row = _behind(COUNT_AUG, filing_accepted=FILED_AFTER)
+    s = ads.count_scale(row, listed, CLOSE_BEHIND)
+    assert s.withheld and s.kind == "basis_unsettled" and s.basis == COUNT_AUG
+    assert "2026-08-17" in s.reason and "has not been settled" in s.reason
+    if status == STATUS_CONFIRMED:
+        assert ads.count_scale(row, listed, date(2026, 8, 21)).withheld
+
+
+def test_no_basis_filed_before_a_split_ahead_of_the_close_is_unchanged():
+    early = datetime(2026, 8, 12, 20, 0, tzinfo=timezone.utc)
+    s = ads.count_scale(
+        _behind(COUNT_AUG, filing_accepted=early), [reverse(SPLIT_AHEAD, "10")], CLOSE_BEHIND
+    )
+    assert not s.withheld and s.k == 1
+
+
+@pytest.mark.parametrize("status", [STATUS_CONFIRMED, STATUS_ANNOUNCED, STATUS_NEEDS_REVIEW])
+@pytest.mark.parametrize("close", [date(2026, 8, 14), date(2026, 8, 13)])
+def test_a_basis_just_before_a_split_the_tape_has_not_reached_is_withheld(status, close):
+    """Basis Fri 2026-08-14, split first trading Mon 2026-08-17, the close on or before the basis: before, k 1 and
+    priced (``basis_before_split`` read only the splits in force on the close). The basis may be the split's legal
+    date: withheld, as it is once the split is in force."""
+    listed = [reverse(SPLIT_AHEAD, "10", status)]
+    s = ads.count_scale(_post_split(date(2026, 8, 14)), listed, close)
+    assert s.withheld and s.kind == "basis_unsettled"
+    assert "2026-08-14" in s.reason and "2026-08-17" in s.reason
+
+
+def test_a_healthy_basis_with_the_tape_behind_is_not_blanked():
+    """A basis well before a split (outside the window), and a basis before a split far ahead: both stay k 1."""
+    listed = [reverse(SPLIT_AHEAD, "10", STATUS_ANNOUNCED)]
+    well_before = ads.count_scale(_post_split(date(2026, 8, 3)), listed, date(2026, 8, 7))
+    assert not well_before.withheld and well_before.k == 1
+    far = [reverse(date(2026, 12, 14), "10", STATUS_ANNOUNCED)]
+    s = ads.count_scale(_post_split(date(2026, 8, 14)), far, CLOSE_BEHIND)
+    assert not s.withheld and s.k == 1
+    # a basis on the count's own date says pre-split, whatever is ahead
+    own = ads.count_scale(_post_split(COUNT_JUN), listed, CLOSE_BEHIND)
+    assert not own.withheld and own.k == 1

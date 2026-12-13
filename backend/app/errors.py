@@ -152,7 +152,8 @@ VALUE_FLAG_SENTENCES: dict[str, str] = {
     "user_has_open_flag": "The user has a newer open flag on this value, so this one is not reopened.",
     "newer_finding_open": "A newer audit finding is open on this value, so this one is not reopened.",
     "wrong_decision": (
-        "That decision is not a standing approve or correct of this company's value. Nothing was saved."
+        "That decision is not a standing approve or correct of this company's value made after the flag was "
+        "raised, or it set the value the flag reports. Close the flag as kept instead. Nothing was saved."
     ),
     # 422: the request cannot be stored
     "fixed_needs_decision": "Closing a flag as fixed needs the decision that fixed it. Nothing was saved.",

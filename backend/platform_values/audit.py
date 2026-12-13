@@ -13,11 +13,14 @@ Each check is a ``Finding`` with a severity (``high``, ``normal``, ``info``). Th
   letters ending in Y (an OTC ADR's shape) on an OTC or unknown exchange.
 - ``first-of-multi-class``: the value is the first printed count of a cover that prints several (all are shown),
   unless the first is the total of the others.
-- ``class-sum-unweighted``: the value is a sum of classes (its note says so), every class weighted 1.
+- ``class-sum-unweighted``: the value is a sum of classes (its note says so), every class weighted 1. A check on rows
+  stored before class weighting: it keys on the old writers' notes (``_CLASS_SUM_NOTES``), which no writer produces
+  any more; a weighted sum ("Share classes, each weighted by the filing's own words:") never raises it.
 - ``no-statement-crosscheck`` / ``statement-disagrees``: a 20-F/40-F count with no companyfacts statement tag
   (``us-gaap:CommonStockSharesOutstanding``, ``ifrs-full:NumberOfSharesOutstanding``) dated the same day, or one
   that disagrees beyond its rounding (``statement_precision``: the row's ``decimals``, else the place a figure
-  ending in three or more zeros is rounded at).
+  ending in three or more zeros looks rounded at, bounded by the extractor's own 0.1% (``statement_agrees``,
+  ``cover_statements.CF_ROUNDED_MAX_GAP``), so the audit never agrees more loosely than the extractor applies).
 - ``statements-recheck-disagrees`` / ``own-shares-held``: an ``annual-cover`` count that is its cover's own tagged
   count, run through today's statements check again (``recheck_annual_cover``): the statements disagree unexplained,
   or the filing tags shares the company holds itself beside a cover equal to its issued count. Findings only.
@@ -25,7 +28,12 @@ Each check is a ``Finding`` with a severity (``high``, ``normal``, ``info``). Th
   itself prints the count (or the classes that sum to it) at the stored date (``cover_prints``: BLRX, PLSM, HLN,
   RVSN), or one the cover does not print; never on a value a standing steward correction wrote (a correction differs
   from the cover by design).
-- ``stale-18m``: dated more than ``STALE_DAYS`` before today.
+- ``stale-18m``: past the extractor's age limit on today (``share_age.past_age_limit``: more than
+  ``ExtractorConfig.shares_max_age_days`` days old, the one limit the extractor's offering and the steward's queue use).
+- ``split-listed-at-acceptance`` (HIGH): a count with no share basis (``count_basis_date``) whose filing was accepted
+  when a live split after the count's date was already on the split list (``basis.split_listed_at_acceptance``, the
+  rule the machine and the steward's writes hold such a count by today). A row stored before that rule may be
+  post-split and have the split applied again; the steward Fixes the value, stating the count basis.
 - ``carried-v1``: a V1 value (``operator``) with no steward decision and no candidate of its filing behind it.
 - ``single-source-auto`` (``info``): a periodic AUTO value read from the companyfacts cover tag alone. Counted in
   the header and listed in the CSV, never in the LOUD table.
@@ -48,8 +56,10 @@ steward's value records one). One class per value (``STEWARD_CLASSES``):
 - ``UNCONFIRMED``: no value (the extractor's reason and flags quoted), or a reading OLDER than the steward's cited
   document (the detail says the steward's document is newer than what the extractor reads). LOUD.
 - ``NEWER-IN-QUEUE``: a reading of a NEWER filing that the steward's queue already holds (the state's pending
-  candidate names that filing). Not loud; listed.
-- ``NEWER``: a newer filing's reading no pending candidate carries. LOUD.
+  candidate names that filing AND carries the reading's figures: its count, ADS divisor and share basis). Not loud;
+  listed.
+- ``NEWER``: a newer filing's reading no pending candidate carries, or one whose pending candidate of that filing
+  holds other figures (an older reading: the queue would show the steward the old number; the detail says so). LOUD.
 - ``UNCHECKED``: the extractor could not run (not cached, no CIK, an error, an ETF). Listed UNAUDITED, never
   confirmed.
 
@@ -85,9 +95,9 @@ import json
 import re
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -97,14 +107,16 @@ import psycopg
 from domain import ads
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.platform_values import ANNUAL_COVER_SOURCE, QUARTERLY_COVER_SOURCE, ratifier_kind
+from domain.splits import ListedSplit
 from ingest import CacheMiss
 from ingest.edgar import ads_ratio, cover_dates
 from ingest.edgar import annual_shares as ann
 from ingest.edgar import cover_statements as cs
 from ingest.edgar.client import CachedNotFound, InvalidBody
 from ingest.edgar.converts import clean_filing_text
+from ingest.edgar.share_age import past_age_limit
 from platform_values import machine
-from platform_values.basis import live_splits_for
+from platform_values.basis import live_splits_for, split_listed_at_acceptance
 from platform_values.extraction import error_reason, extractable
 from platform_values.state import read_states
 from platform_values.verify import (
@@ -124,7 +136,6 @@ from platform_values.verify import (
 )
 from repositories import platform_value_repo as repo
 
-STALE_DAYS = 548  # 18 months
 NOTE_MAX = 2000  # the flag note's limit (``app.routers.value_flags``: Prose up to 2,000)
 NOTE_PREFIX = "Audit:"
 
@@ -183,6 +194,10 @@ _STATEMENT_TAGS: tuple[tuple[str, str], ...] = (
     ("us-gaap", "CommonStockSharesOutstanding"),
     ("ifrs-full", "NumberOfSharesOutstanding"),
 )
+# ``class-sum-unweighted`` is a check on rows STORED BEFORE CLASS WEIGHTING (steward W1, 2026-11-30): the notes below
+# are the wording the writers produced when every class of a sum was weighted 1. No writer produces them any more;
+# today's weighted sum says "Share classes, each weighted by the filing's own words:" (``class_economics.describe``)
+# and never raises it. Kept, not re-keyed: share rows stored before the weighting still carry these notes.
 _CLASS_SUM_NOTES = (
     "Multiple share classes",  # the periodic path (companyfacts dual-class or the inline per-class sum)
     "their SUM is offered",  # the annual path's inline per-class cover (D5)
@@ -226,6 +241,11 @@ class AuditRow:
     steward_key: str = ""
     # the closed ``kept`` audit flag that still covers this value (``kept_match``), else None
     kept: dict[str, Any] | None = None
+    # the stored share basis and filing acceptance, for ``split-listed-at-acceptance`` (with the ADS ratio's own
+    # stated change, which that rule exempts)
+    count_basis_date: date | None = None
+    filing_accepted: datetime | None = None
+    ads_ratio_changes_on: date | None = None
 
     @property
     def _flagged(self) -> list[Finding]:
@@ -429,45 +449,55 @@ def recheck_annual_cover(raw: str, value: float, on: date, source_ref: str) -> l
 
 def statement_rows(
     companyfacts: Mapping[str, Any] | None, on: date
-) -> list[tuple[str, float, float]]:
-    """The companyfacts statement share counts (``_STATEMENT_TAGS``) dated ``on``: ``(tag, value, precision)``, the
-    precision from ``statement_precision``."""
+) -> list[tuple[str, float, float, bool]]:
+    """The companyfacts statement share counts (``_STATEMENT_TAGS``) dated ``on``: ``(tag, value, precision,
+    stated)``, the precision from ``statement_precision``; ``stated``: the row states its ``decimals`` (else the
+    precision is read from the figure's trailing zeros, and ``statement_agrees`` bounds the gap)."""
     facts = (companyfacts or {}).get("facts", {})
-    out: list[tuple[str, float, float]] = []
+    out: list[tuple[str, float, float, bool]] = []
     for ns, concept in _STATEMENT_TAGS:
         units = facts.get(ns, {}).get(concept, {}).get("units", {})
         for unit_rows in units.values():
             for r in unit_rows:
                 if r.get("end") == on.isoformat() and r.get("val") is not None:
                     v = float(r["val"])
-                    out.append((f"{ns}:{concept}", v, statement_precision(v, r.get("decimals"))))
+                    dec = r.get("decimals")
+                    out.append((f"{ns}:{concept}", v, statement_precision(v, dec), dec is not None))
     return sorted(set(out))
 
 
 def statement_precision(value: float, decimals: Any = None) -> float:
     """The place a statement figure is rounded at: ``10 ** -decimals`` when the row states a negative ``decimals``
-    (zero, a positive one or ``INF`` is exact), else a whole figure ending in three or more zeros is read as rounded
-    at its last nonzero place (ARM's 1,064,000,000: millions), else exact (1)."""
+    (zero, a positive one or ``INF`` is exact), else the extractor's own reading of a companyfacts row
+    (``cover_statements.companyfacts_precision``: a whole figure ending in three or more zeros looks rounded at its
+    last nonzero place, ARM's 1,064,000,000 at the million), else exact (1)."""
     if decimals is not None:
         try:
             d = int(decimals)
         except (TypeError, ValueError):
             return 1.0  # INF: exact
         return float(10**-d) if d < 0 else 1.0
-    if value != int(value):
-        return 1.0
-    n, zeros = int(abs(value)), 0
-    while n and n % 10 == 0:
-        n //= 10
-        zeros += 1
-    return float(10**zeros) if zeros >= 3 else 1.0
+    return cs.companyfacts_precision(value)
 
 
-def statement_agrees(value: float, figure: float, precision: float) -> bool:
-    """Does ``value`` round to ``figure`` at the statement's precision? A gap inside the rounding is agreement."""
+def statement_agrees(
+    value: float, figure: float, precision: float, *, stated: bool = False
+) -> bool:
+    """Does ``value`` round to ``figure`` at the statement's precision? A gap inside the rounding is agreement.
+
+    ``stated``: the precision is the row's own ``decimals``, so any gap inside it agrees. Otherwise the precision is
+    read from the figure's trailing zeros, and the audit applies the extractor's rule for its auto-apply gate
+    (``cover_statements.by_companyfacts``), never a looser one: ``value`` rounds half up to ``figure``
+    (``cover_statements.rounds_to``) AND sits within ``CF_ROUNDED_MAX_GAP`` (0.1%) of it. An exact round figure is
+    not rounding at its last nonzero place: 10,000,000 does not cover 14,900,000, nor 100,000,000 cover 150,000,000.
+    """
     if precision <= 1:
         return value == figure
-    return abs(value - figure) <= precision / 2
+    if stated:
+        return abs(value - figure) <= precision / 2
+    return cs.rounds_to(value, figure, precision) and abs(
+        value - figure
+    ) <= cs.CF_ROUNDED_MAX_GAP * abs(figure)
 
 
 def _is_otc_adr_shape(ticker: str | None, exchange: str | None) -> bool:
@@ -491,6 +521,7 @@ def audit_value(
     today: date,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     raw: str | None = None,
+    splits: Sequence[ListedSplit] = (),
 ) -> list[Finding]:
     """Every check over one standing value. PURE: the caller reads the cache and the database. ``text`` is the
     CLEANED filing (None: not cached); ``raw`` the same document uncleaned, for the statements recheck
@@ -554,9 +585,23 @@ def audit_value(
                         + ("" if companyfacts is not None else " (companyfacts has no document)"),
                     )
                 )
-            elif not any(statement_agrees(value, v, p) for _, v, p in rows):
-                tag, v, p = min(rows, key=lambda r: abs(r[1] - value))
-                at = f", rounded at {p:,.0f}" if p > 1 else ""
+            elif not any(statement_agrees(value, v, p, stated=s) for _, v, p, s in rows):
+                tag, v, p, s = min(rows, key=lambda r: abs(r[1] - value))
+                at = ""
+                if p > 1:
+                    # say WHICH test failed: a value that does not round half up to the figure (an exact half-unit
+                    # tie rounds up, away from it) is not a gap past the 0.1% bound
+                    why = ""  # a stated ``decimals``: the rounding is the row's own
+                    if s:
+                        pass
+                    elif not cs.rounds_to(value, v, p):
+                        why = " (read from its zeros; the value does not round half up to it)"
+                    else:
+                        why = (
+                            " (read from its zeros; the value rounds to it but sits more than "
+                            f"{cs.CF_ROUNDED_MAX_GAP:.1%} away, the extractor's bound)"
+                        )
+                    at = f", rounded at {p:,.0f}{why}"
                 out.append(
                     Finding(
                         "statement-disagrees",
@@ -601,6 +646,27 @@ def audit_value(
                 "the cover instruction is not found in the cited filing",
             )
         )
+    listed = split_listed_at_acceptance(
+        {
+            "count_basis_date": row.count_basis_date,
+            "ads_ratio_status": row.ads_ratio_status,
+            "ads_ratio_changes_on": row.ads_ratio_changes_on,
+        },
+        row.valid_from,
+        splits,
+        row.filing_accepted,
+    )
+    if listed is not None:
+        out.append(
+            Finding(
+                "split-listed-at-acceptance",
+                HIGH,
+                f"the count names no share basis, and a split listed on {listed.effective_date.isoformat()} falls "
+                f"after its date ({row.valid_from.isoformat()}) and was already on the split list when its filing "
+                f"was accepted ({_iso(row.filing_accepted)}): the count may be post-split, so the split may be applied "
+                "twice. Fix the value stating the count basis",
+            )
+        )
     cited = accession_of(row.source_ref)
     if cited is not None and row.filing_accession and row.filing_accession != cited:
         out.append(
@@ -612,7 +678,7 @@ def audit_value(
             )
         )
     age = (today - row.valid_from).days
-    if age > STALE_DAYS:
+    if past_age_limit(row.valid_from, today, cfg.shares_max_age_days):
         out.append(
             Finding(
                 "stale-18m",
@@ -679,6 +745,17 @@ def _filing_text(accession: str | None, day: str | None) -> str:
     return " ".join(x for x in (f"dated {day}" if day else None, accession) if x) or "undated"
 
 
+def _candidate_values(cand: Mapping[str, Any]) -> tuple | None:
+    """A share-count candidate's figures as the compare reads a reading's (``verify.fact_values``: the count, its ADS
+    divisor and its share basis), None with no count."""
+    return fact_values("shares_outstanding", {**cand, "value": cand.get("shares")})
+
+
+def _candidate_text(cand: Mapping[str, Any]) -> str:
+    basis = _day_text(cand.get("count_basis_date"))
+    return value_text("shares_outstanding", cand) + (f" on the basis of {basis}" if basis else "")
+
+
 def steward_check(
     steward: Mapping[str, Any],
     reading: Mapping[str, Any],
@@ -732,7 +809,7 @@ def steward_check(
         )
         return DIFFERS, Finding(STEWARD_CHECK, HIGH, detail), f"{DIFFERS}|{material}"
     if r_day and st_day and r_day > st_day:
-        queued = pending is not None and (
+        same_filing = pending is not None and (
             _same_filing(
                 accession_of(pending.get("source_ref")),
                 _iso(pending.get("event_date")),
@@ -741,17 +818,28 @@ def steward_check(
             )
             is not None
         )
-        if queued:
+        # the queue shows the steward the pending candidate's own figures: it stands for this reading only when they
+        # are the reading's (an OLDER reading of the same filing may hold another count, ADS ratio or basis)
+        queued_values = _candidate_values(pending) if same_filing and pending is not None else None
+        if same_filing and queued_values == got:
             detail = (
                 f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}; a candidate of "
-                "that filing awaits the steward"
+                "that filing with the same figures awaits the steward"
             )
             cls = NEWER_IN_QUEUE
             return cls, Finding(STEWARD_CHECK, INFO, detail), f"{cls}|{material}"
-        detail = (
-            f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}, and no candidate of "
-            f"that filing awaits the steward{tail}"
-        )
+        if same_filing:
+            assert pending is not None
+            detail = (
+                f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}; the candidate of "
+                f"that filing in the steward's queue reads {_candidate_text(pending)}, not today's reading, so "
+                f"the queue shows the steward another figure{tail}"
+            )
+        else:
+            detail = (
+                f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}, and no candidate "
+                f"of that filing awaits the steward{tail}"
+            )
         return NEWER, Finding(STEWARD_CHECK, NORMAL, detail), f"{NEWER}|{material}"
     detail = (
         f"the steward's cited document is newer than what today's extractor reads: the steward's {st_text}; the "
@@ -848,6 +936,9 @@ def audit(
             ads_ratio=ads.ratio_float(v),
             ads_ratio_status=v.get("ads_ratio_status"),
             filing_accession=v.get("filing_accession"),
+            count_basis_date=v.get("count_basis_date"),
+            filing_accepted=v.get("filing_accepted"),
+            ads_ratio_changes_on=v.get("ads_ratio_changes_on"),
         )
         cik = m.get("cik")
         cik_n = int(cik) if cik and str(cik).strip().isdigit() else None
@@ -896,6 +987,7 @@ def audit(
             today=today,
             cfg=cfg,
             raw=raw,
+            splits=splits.get(sid, []),
         )
         rows.append(row)
     conn.rollback()
@@ -1332,7 +1424,6 @@ __all__ = [
     "NOTE_PREFIX",
     "SKIP_FINDING",
     "SKIP_USER_FLAG",
-    "STALE_DAYS",
     "STEWARD_CHECK",
     "STEWARD_CLASSES",
     "UNCHECKED",

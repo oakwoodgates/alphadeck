@@ -113,18 +113,17 @@ def test_every_named_reason_is_in_the_table():
 
 
 @pytest.mark.parametrize(
-    ("ratified_by", "kind", "said"),
+    ("ratified_by", "kind"),
     [
-        ("auto", "machine", "from the filing"),
-        (None, "machine", "from the filing"),
-        ("operator", "carried", "verified (carried over from V1)"),
-        (STEWARD, "steward", "verified by the steward"),
+        ("auto", "machine"),
+        (None, "machine"),
+        ("operator", "carried"),
+        (STEWARD, "steward"),
     ],
 )
-def test_set_by_is_a_kind_and_words_never_the_email(ratified_by, kind, said):
+def test_set_by_is_a_kind_never_the_email(ratified_by, kind):
     assert words.set_by(ratified_by) == kind
-    assert words.set_by_words(ratified_by) == said
-    assert "@" not in words.set_by_words(ratified_by)
+    assert "@" not in words.set_by(ratified_by)
 
 
 # --- the annual line, the pending line, the awaiting line ----------------------------------------------------

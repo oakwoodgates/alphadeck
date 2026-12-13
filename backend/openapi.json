@@ -6929,7 +6929,7 @@
           "admin"
         ],
         "summary": "List Awaiting",
-        "description": "The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is\nan undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).\nDecided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``\nshare-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``\ncounts all. Read-only.",
+        "description": "The flagged candidates waiting for the steward, newest first: a company-and-type whose newest FLAG candidate\nis undecided (a newer \"nothing\" from a failed read does not hide it; a settled one for a period at least as new\ndoes), with no value shown (``awaiting_steward``) or dated after the value shown (``value``).\nDecided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``\nshare-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``\ncounts all. Read-only.",
         "operationId": "list_awaiting_admin_platform_values_awaiting_get",
         "parameters": [
           {
@@ -7329,7 +7329,7 @@
           "admin"
         ],
         "summary": "Close Flag",
-        "description": "CLOSE an open flag from a user, or an open audit finding, stamped with your email. ``fixed``: name the\napprove or correct that fixed it (``decision_id``: this company's, this value's, not undone; checked under the\ncompany write lock, so an undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says\nwhy. On a user's flag the user reads the outcome and the note; on an audit finding the note is for the record,\nand the next audit lists it with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``.\nAnswers the company's new state. **404** unknown flag; **409** already closed (or withdrawn), a decision that\nis not a standing approve or correct of this company's value, or the company is busy; **422** ``kept`` with a\nblank note or a decision, ``fixed`` with no decision, a note over 2,000 characters.",
+        "description": "CLOSE an open flag from a user, or an open audit finding, stamped with your email. ``fixed``: name the\napprove or correct that fixed it (``decision_id``: this company's, this value's, not undone, recorded at or after\nthe flag was opened, and not the decision of the value the flag saw; checked under the company write lock, so an\nundo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says why. On a user's flag the\nuser reads the outcome and the note; on an audit finding the note is for the record, and the next audit lists it\nwith the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``. Answers the company's new\nstate. **404** unknown flag; **409** already closed (or withdrawn), a decision that is not a standing approve or\ncorrect of this company's value made for this flag, or the company is busy; **422** ``kept`` with a blank note\nor a decision, ``fixed`` with no decision, a note over 2,000 characters.",
         "operationId": "close_flag_admin_platform_values_flags__flag_id__close_post",
         "parameters": [
           {
@@ -50079,6 +50079,22 @@
               }
             ],
             "title": "Candidate Id"
+          },
+          "decided_action": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "correct",
+                  "dismiss"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided Action"
           }
         },
         "type": "object",
@@ -50086,7 +50102,7 @@
           "outcome"
         ],
         "title": "PlatformExtractValueOut",
-        "description": "What one \"Extract now\" did for ONE value type. ``outcome`` (above); ``reason`` the extractor's reason for a\n``nothing_found``, the attempt's one-line error for ``failed``, the detail for ``skipped``; ``written`` = a row\nwas appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it."
+        "description": "What one \"Extract now\" did for ONE value type. ``outcome`` (above); ``reason`` the extractor's reason for a\n``nothing_found``, the attempt's one-line error for ``failed``, the detail for ``skipped``; ``written`` = a row\nwas appended for this type now; ``fact_id`` / ``candidate_id`` the fact or candidate that stands for it;\n``decided_action`` = nothing was written because the same flagged reading was already decided (``approve`` /\n``correct`` / ``dismiss``, the standing decision on ``candidate_id``): this reading is not queued again (another\nflag may still wait), and undoing that decision lets it queue again. None when the reading was written or still awaits."
       },
       "PlatformExtractionAttemptOut": {
         "properties": {
@@ -50677,6 +50693,11 @@
             "format": "date-time",
             "title": "Opened At"
           },
+          "first_opened_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Opened At"
+          },
           "current_when_flagged": {
             "type": "string",
             "enum": [
@@ -50824,10 +50845,11 @@
           "id",
           "value_type",
           "opened_at",
+          "first_opened_at",
           "current_when_flagged"
         ],
         "title": "PlatformUserFlagOut",
-        "description": "One flag on a value of this company, as the steward reads it (W5c): a user's flag or an audit finding\n(``origin``, 0228). Steward routes only: it names the raiser (``user_email``, decision B4 (a); on an audit\nfinding, the steward who ran the audit).\n\n- ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user\n  reads).\n- ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,\n  plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).\n- ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,\n  the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward\n  had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),\n  ``awaiting`` (``seen_candidate``, the candidate that was awaiting the steward) or ``none`` (no value yet). None\n  of the two when the row is gone.\n- ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);\n  ``reopened_as`` the row that later reopened THIS one.\n- Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),\n  ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note, plain text: to the\n  user on a user's flag, for the record on an audit finding). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that\n  decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer\n  stands).\n- ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can)."
+        "description": "One flag on a value of this company, as the steward reads it (W5c): a user's flag or an audit finding\n(``origin``, 0228). Steward routes only: it names the raiser (``user_email``, decision B4 (a); on an audit\nfinding, the steward who ran the audit).\n\n- ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user\n  reads).\n- ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,\n  plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it);\n  ``first_opened_at`` when the ORIGINAL flag at the root of its reopen chain was raised (``opened_at`` on a\n  flag that reopens nothing): a ``fixed`` close names a decision recorded at or after it.\n- ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,\n  the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward\n  had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),\n  ``awaiting`` (``seen_candidate``, the candidate that was awaiting the steward) or ``none`` (no value yet). None\n  of the two when the row is gone.\n- ``reopens`` the closed flag this row reopens and ``reopened_by`` the steward who reopened it (0211);\n  ``reopened_as`` the row that later reopened THIS one.\n- Closed: ``closed_at``, ``closed_by`` (a steward's email, or ``user`` for the user's own withdrawal),\n  ``outcome`` ``fixed`` / ``kept`` / ``withdrawn``, ``outcome_note`` (the steward's note, plain text: to the\n  user on a user's flag, for the record on an audit finding). ``fixed_decision`` the approve or correct a ``fixed`` close names; ``fixed_decision_undone`` = that\n  decision has since been undone (the closed row is never rewritten: reopen the flag if the fix no longer\n  stands).\n- ``can_reopen``; ``reopen_refusal`` the fixed sentence the reopen route would answer (None when it can)."
       },
       "PlatformUserFlagsOut": {
         "properties": {

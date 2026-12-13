@@ -60,6 +60,7 @@ from db.change_stamp import mark_changed
 from db.write_lock import acquire_company_lock
 from domain import ads, market_time
 from domain.burn_pace import drop_pace
+from domain.filing_refs import filing_accession
 from domain.platform_values import (
     TABLE_OF,
     FactType,
@@ -322,6 +323,8 @@ def _write_fact(
             filing_accession, filing_accepted = None, None
         if filing_accepted is None:
             _refuse_an_open_basis(values, event_date, splits)
+        else:
+            _refuse_a_split_listed_at_acceptance(values, event_date, splits, filing_accepted)
         return ingest_shares_outstanding(
             conn,
             security_id,
@@ -379,14 +382,6 @@ def _same_count_versions(
         return list(cur.fetchall())
 
 
-_ARCHIVE_ACCESSION = re.compile(r"/edgar/data/\d+/(\d{10})-?(\d{2})-?(\d{6})/")
-
-
-def _cited_accession(source_ref: str) -> str | None:
-    m = _ARCHIVE_ACCESSION.search(source_ref or "")
-    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
-
-
 def _on_or_before_filing(d: date, accepted: datetime) -> bool:
     """Is ``d`` on or before the filing's own day, computed STRICTLY? The filing's day is the ET date of its
     acceptance, or, for an acceptance between 17:30 and 22:00 ET (EDGAR's close), the NEXT WEEKDAY (Regulation S-T
@@ -432,7 +427,7 @@ def _read_by(
         values.get("ads_ratio_status") == ads.STATUS_KNOWN
         and values.get("ads_ratio_read_on") is None
     ):
-        if found is None or found != _cited_accession(source_ref):
+        if found is None or found != filing_accession(source_ref):
             return False
     return all(
         d is None or _on_or_before_filing(d, accepted)
@@ -462,7 +457,8 @@ def _refuse_an_open_basis(values: Mapping[str, Any], event_date: date, splits: l
     the steward states after the split). The write is refused (``bad_values``) until the Fix sets the basis. The
     rule is ``platform_values.basis.open_basis_split``, the machine's too. Not refused: a count dated on or after
     the newest live split, a count with a basis, a write carrying a filing acceptance (the reader's own rule
-    withholds that cap when the filing came after the split; a split not yet in force is ``_refuse_a_split_ahead``'s,
+    withholds that cap when the filing came after the split; a split already listed at the acceptance is
+    ``_refuse_a_split_listed_at_acceptance``'s; a split not yet in force is ``_refuse_a_split_ahead``'s,
     acceptance or not), a company with no live split after the count's date. Never a save time stored as an
     acceptance."""
     open_ = basis.open_basis_split(values, event_date, splits, _today())
@@ -489,6 +485,31 @@ def _refuse_a_split_ahead(values: Mapping[str, Any], event_date: date, splits: l
     if ahead is not None:
         raise PlatformValueInvalid(
             "bad_values", BASIS_AHEAD.format(d=ahead.effective_date.isoformat())
+        )
+
+
+BASIS_LISTED = (
+    "a split listed on {d} (its first trading session) falls after this count's date and was already on the split "
+    "list when the count's filing was accepted ({accepted}), so the filing may state the count on either basis; set "
+    "the count basis in the same Fix (the count's own date when the count is pre-split; {d} or later when it is "
+    "post-split, once {d} has passed)"
+)
+
+
+def _refuse_a_split_listed_at_acceptance(
+    values: Mapping[str, Any], event_date: date, splits: list, accepted: Any
+) -> None:
+    """A share count WITH a filing acceptance and no basis while a live split, in force or not, has its first session
+    after the count's date and was already listed when the filing was accepted (``platform_values.basis.
+    split_listed_at_acceptance``, the machine's rule too): the filer may state it post-split, and the reader withholds
+    the cap only for a filing accepted after that first session, so stored as it stands the split could be applied
+    twice. Refused (``bad_values``) until the Fix names the basis. A split first listed after the acceptance leaves
+    the write as it is."""
+    listed = basis.split_listed_at_acceptance(values, event_date, splits, accepted)
+    if listed is not None:
+        raise PlatformValueInvalid(
+            "bad_values",
+            BASIS_LISTED.format(d=listed.effective_date.isoformat(), accepted=str(accepted)),
         )
 
 
@@ -802,8 +823,9 @@ def correct(
     only); else the save itself. Late, never early: a derived count (weighted, net of treasury) counts from the save,
     and so does a version that changes only the ADS or basis fields of a count and date already on file, whatever
     filing states that count and date (``_same_count_versions``). Any count it would store with no acceptance and no
-    basis, when a live split falls after the count's date, is refused (``bad_values``, ``_refuse_an_open_basis``).
-    The Admin page calls this action Fix.
+    basis, when a live split falls after the count's date, is refused (``bad_values``, ``_refuse_an_open_basis``),
+    and so is a count with an acceptance and no basis when such a split was already listed at that acceptance
+    (``_refuse_a_split_listed_at_acceptance``). The Admin page calls this action Fix.
     """
     _require_email(by)
     if not source_ref or not source_ref.strip():
@@ -1051,16 +1073,20 @@ def _is_stale(
     conn: psycopg.Connection, security_id: UUID, picked: Mapping[str, Any] | None
 ) -> bool:
     """Is the company stale now: its picked share count past the age limit, or no count picked while its newest
-    candidate carries ``no-current-sec-count``?"""
+    FLAG candidate carries ``no-current-sec-count`` (a newer "nothing" does not hide it)? The Stale tab lists by the
+    same read (``stale_company_repo.no_current_count_companies``), so every company it lists can be decided.
+    """
     from domain.config import DEFAULT_EXTRACTOR_CONFIG
     from ingest.edgar.share_age import NO_CURRENT_SEC_COUNT, past_age_limit
+    from repositories import stale_company_repo as stale_repo
 
     if picked is not None:
         return past_age_limit(
             picked["valid_from"], _today(), DEFAULT_EXTRACTOR_CONFIG.shares_max_age_days
         )
-    cand = repo.latest_candidate(conn, security_id, "shares_outstanding")
-    return cand is not None and NO_CURRENT_SEC_COUNT in (cand.get("flags") or ())
+    return security_id in stale_repo.no_current_count_companies(
+        conn, NO_CURRENT_SEC_COUNT, [security_id]
+    )
 
 
 def stale_decide(

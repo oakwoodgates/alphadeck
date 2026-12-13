@@ -349,8 +349,37 @@ def test_a_flag_result_is_a_candidate_awaiting_the_steward_and_a_second_click_wr
     # the same flag is already waiting: no second candidate; the applied cash value is already on file
     assert (a2["shares"]["outcome"], a2["shares"]["written"]) == ("flagged", False)
     assert a2["shares"]["candidate_id"] == a1["shares"]["candidate_id"]
+    assert a2["shares"]["decided_action"] is None  # it still awaits the steward
     assert a2["cash_burn"]["outcome"] == "already_on_file"
     assert _delta(mid, _counts(db)) == {"platform_extraction_attempt": 1}
+
+
+def test_a_click_that_repeats_a_decided_reading_says_it_was_decided_not_that_it_awaits(world, db):
+    """The steward dismissed the flagged reading; Extract now reads it again. Nothing is written and this reading is
+    not queued again: the answer names the standing decision (``decided_action``), so the screen never says the value awaits the
+    steward. After an undo the reading waits again (the candidate reopens; no new row)."""
+    s, sid = world["s"], world["sid"]
+    world["install"](ExtractionResult(facts=[_shares(Tier.FLAG)]))
+    a1 = s.post(f"{BASE}/{sid}/extract").json()["attempt"]
+    cid = a1["shares"]["candidate_id"]
+    r = s.post(f"{BASE}/candidates/{cid}/dismiss", json={"reason": "the other class"})
+    assert r.status_code == 200, r.text
+    did = r.json()["shares"]["decisions"][0]["id"]
+    mid = _counts(db)
+
+    again = s.post(f"{BASE}/{sid}/extract")
+    assert again.status_code == 200, again.text
+    a2 = again.json()["attempt"]
+    assert (a2["shares"]["outcome"], a2["shares"]["written"]) == ("flagged", False)
+    assert (a2["shares"]["candidate_id"], a2["shares"]["decided_action"]) == (cid, "dismiss")
+    assert again.json()["company"]["shares"]["awaiting"] is None  # this reading does not wait
+    assert _delta(mid, _counts(db)) == {"platform_extraction_attempt": 1}
+
+    r = s.post(f"{BASE}/decisions/{did}/undo", json={"reason": "dismissed by mistake"})
+    assert r.status_code == 200, r.text
+    a3 = s.post(f"{BASE}/{sid}/extract").json()["attempt"]
+    assert (a3["shares"]["written"], a3["shares"]["decided_action"]) == (False, None)
+    assert a3["shares"]["candidate_id"] == cid
 
 
 def test_nothing_found_and_a_pinned_company(world, db):
@@ -397,6 +426,7 @@ def test_an_extraction_failure_answers_200_with_its_one_line_reason_and_writes_o
             "written": False,
             "fact_id": None,
             "candidate_id": None,
+            "decided_action": None,
         }
     # the failure hides nothing: the flag waiting before still waits
     assert r.json()["company"]["shares"]["state"] == "awaiting_steward"

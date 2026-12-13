@@ -125,9 +125,11 @@ function OpenFlag({
         </div>
       )}
       <div className="cf-row">
-        <button type="button" className="adm-minibtn" disabled={busy || !fixer} onClick={() => pick("fixed")}>
-          Close as fixed…
-        </button>
+        {fixer && (
+          <button type="button" className="adm-minibtn" disabled={busy} onClick={() => pick("fixed")}>
+            Close as fixed…
+          </button>
+        )}
         <button type="button" className="adm-minibtn" disabled={busy} onClick={() => pick("kept")}>
           Close as kept…
         </button>
@@ -194,7 +196,6 @@ export function OpenFlags({
   origin?: FlagOrigin;
 }) {
   if (flags.length === 0) return null;
-  const fixer = fixingDecision(decisions);
   return (
     <div className="cf-flags" data-testid={origin === "audit" ? "cf-findings" : "cf-flags"}>
       <div className="cf-loud">{ORIGIN_WORDS[origin].heading}</div>
@@ -205,7 +206,7 @@ export function OpenFlags({
             securityId={securityId}
             flag={f}
             origin={origin}
-            fixer={fixer}
+            fixer={fixingDecision(decisions, f)}
             busy={busy}
             close={close}
             reopen={reopen}

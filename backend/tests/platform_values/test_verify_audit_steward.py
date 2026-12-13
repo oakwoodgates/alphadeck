@@ -217,12 +217,30 @@ def test_the_classes(readings):
     laes = _steward(199_024_129, date(2025, 12, 31), LAES_REF)
     cls, f, _ = au.steward_check(laes, readings["LAES"])
     assert (cls, f.severity) == (au.NEWER, au.NORMAL) and "no candidate" in f.detail
+    read = readings["LAES"]["fact"]
     pending = {
-        "source_ref": readings["LAES"]["fact"]["source_ref"],
+        "source_ref": read["source_ref"],
         "event_date": date(2026, 6, 30),
+        # the candidate's own figures, as the queue shows them: today's reading's
+        "shares": read["value"],
+        "ads_ratio": read["ads_ratio"],
+        "ads_shares_per_ads": read["ads_shares_per_ads"],
+        "ads_ratio_status": read["ads_ratio_status"],
+        "count_basis_date": read["count_basis_date"],
     }
     cls, f, _ = au.steward_check(laes, readings["LAES"], pending=pending)
     assert (cls, f.severity) == (au.NEWER_IN_QUEUE, au.INFO)
+    # the queued candidate of that filing is an OLDER reading with another count, ADS ratio or basis: the queue
+    # shows the steward the old figure, so it is LOUD and says so
+    for change in (
+        {"shares": float(read["value"]) + 1},
+        {"ads_ratio": 2, "ads_shares_per_ads": 2, "ads_ratio_status": "known"},
+        {"count_basis_date": date(2026, 6, 30)},
+        {"shares": None},
+    ):
+        cls, f, _ = au.steward_check(laes, readings["LAES"], pending={**pending, **change})
+        assert (cls, f.severity) == (au.NEWER, au.NORMAL), change
+        assert "not today's reading" in f.detail, change
     other = {
         "source_ref": LAES_REF,
         "event_date": date(2025, 12, 31),

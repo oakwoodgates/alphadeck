@@ -282,9 +282,29 @@ export const EXTRACT_NOTE =
   "Reads this company's latest SEC filings. A clean value from a newer filing replaces the one shown, unless that " +
   "value is pinned; a flagged value waits for you; anything else changes nothing.";
 
+const DECIDED_WORDS: Record<string, string> = {
+  approve: "approved",
+  correct: "fixed",
+  dismiss: "dismissed",
+};
+
+/** A repeated reading a standing decision closes: THIS reading is not queued again (another flag may still wait,
+ *  so never "nothing awaits"), and the way back is named (WB#1). */
+function decidedWords(decided: string): string {
+  const done = DECIDED_WORDS[decided] ?? "decided";
+  return `you already ${done} this same reading, so it is not queued again; undo that decision to queue it`;
+}
+
 /** What the machine writer did with one value type, in words (no closing period: a status line). Shared by the
- *  answer of a click (`outcome`, `written`, `reason`) and an attempt row (its stored reason only). */
-export function machineWords(outcome: string, written = true, reason?: string | null): string {
+ *  answer of a click (`outcome`, `written`, `reason`, `decided`: the standing decision that closes the same
+ *  reading when nothing was written) and an attempt row (its stored reason only). */
+export function machineWords(
+  outcome: string,
+  written = true,
+  reason?: string | null,
+  decided?: string | null,
+): string {
+  if (!written && decided && (outcome === "flagged" || outcome === "pinned")) return decidedWords(decided);
   switch (outcome) {
     case "applied":
       return "a newer value from the filing was applied";
@@ -313,7 +333,7 @@ export function machineWords(outcome: string, written = true, reason?: string | 
 
 /** One value's line after a click: "Share count: a newer value from the filing was applied". */
 export function extractLine(factType: PlatformFactType, v: PlatformExtractValueOut): string {
-  return `${FACT_TITLE[factType]}: ${machineWords(v.outcome, v.written ?? true, v.reason)}`;
+  return `${FACT_TITLE[factType]}: ${machineWords(v.outcome, v.written ?? true, v.reason, v.decided_action)}`;
 }
 
 const RUN_KIND_WORDS: Record<string, string> = {
@@ -362,7 +382,8 @@ export function paceWords(
 export const FLAGS_HEADING = "Flags from users";
 export const KEPT_NOTE_HINT = "The user reads this note.";
 export const KEPT_NOTE_REQUIRED = "Closing a flag as kept needs a note for the user.";
-export const FIXED_NEEDS_CORRECTION = "Fix the value first, then close the flag as fixed.";
+export const FIXED_NEEDS_CORRECTION =
+  "No fix since this flag was raised: fix the value first, then close the flag as fixed, or close it as kept.";
 export const LINKED_UNDONE_WORDS = "linked fix since undone";
 
 /** The queue row's mark: a count only, never whose or what note. */
@@ -376,7 +397,8 @@ export const FINDINGS_HEADING = "Audit findings";
 export const FINDING_KEPT_NOTE_HINT =
   "The next audit shows this note and does not raise this value again unless the value or a finding changes.";
 export const FINDING_KEPT_NOTE_REQUIRED = "Closing a finding as kept needs a note for the record.";
-export const FINDING_FIXED_NEEDS_CORRECTION = "Fix the value first, then close the finding as fixed.";
+export const FINDING_FIXED_NEEDS_CORRECTION =
+  "No fix since this finding was raised: fix the value first, then close the finding as fixed, or close it as kept.";
 
 /** A queue or coverage row's mark for audit findings: a count only. */
 export function findingCountWords(n: number): string {
@@ -429,10 +451,24 @@ export const ORIGIN_WORDS: Record<FlagOrigin, OriginWords> = {
   },
 };
 
-/** The newest STANDING approve or fix (action `correct`) of a value, from its decisions (newest first): what a "fixed"
- *  close names. */
-export function fixingDecision(decisions: PlatformDecisionOut[]): PlatformDecisionOut | undefined {
-  return decisions.find((d) => (d.action === "approve" || d.action === "correct") && !d.undone);
+/** The decision a "fixed" close of THIS flag names, from the value's decisions (newest first): the newest STANDING
+ *  approve or fix (action `correct`) made for the flag, recorded at or after the ORIGINAL flag was raised
+ *  (`first_opened_at`, the root of its reopen chain: a reopen is the same report) and not the decision of the value
+ *  the flag saw (that value cannot be its own fix). The server's rule (`platform_values.flags`), so "Close as fixed"
+ *  is never offered and then refused. None: the flag is closed as kept. */
+export function fixingDecision(
+  decisions: PlatformDecisionOut[],
+  flag: Pick<PlatformUserFlagOut, "first_opened_at" | "seen_value">,
+): PlatformDecisionOut | undefined {
+  const opened = Date.parse(flag.first_opened_at);
+  const seen = flag.seen_value?.id ?? null;
+  return decisions.find(
+    (d) =>
+      (d.action === "approve" || d.action === "correct") &&
+      !d.undone &&
+      Date.parse(d.recorded_at) >= opened &&
+      (seen === null || d.fact_id !== seen),
+  );
 }
 
 /** What was current when the user flagged, in the page's own words: the stored value (with its filing date), a share

@@ -694,8 +694,9 @@ def market_cap_flag(
 
     - the ADS ratio could not be read → the cap is WITHHELD (known wrong — it already reads "—"; the flag says
       why on the Cockpit);
-    - the filing came after a split dated after the count and the count's share basis is not settled
-      (``domain.ads.count_scale``) → WITHHELD the same way;
+    - the filing came after a split dated after the count and the count's share basis is not settled, or the count
+      is past a split the price tape has not reached (``domain.ads.count_scale``) → WITHHELD the same way, the clear
+      text saying which (the steward's basis, or the tape);
     - the count is dated before a split the list has NOT applied (``needs_review``), or before an unlisted
       split-shaped step (``steps``: the hold's step, a T4 cliff), with the newest close after it → in doubt:
       the cap may be off by that factor. A split IN FORCE is applied by the cap itself (S2) and flags nothing.
@@ -741,8 +742,15 @@ def market_cap_flag(
             level=KNOWN_WRONG,
             reason=f"Market cap withheld: {scale.reason}.",
             clears=(
-                "Clears when the steward sets the count's share basis (Admin, shared facts) or a newer share "
-                "count is filed."
+                # the count is past a split the price tape has not reached: the tape settles it, not the steward
+                "Clears when the price tape reaches the split's first session (a split still in review on "
+                "Splits can hold the tape back)."
+                if ads.waits_for_tape(scale)
+                # the window and no-basis withholds: the steward's basis settles them; a basis past the last close
+                # then waits for the tape like any count past a split
+                else "Clears when the steward sets the count's share basis (Admin, shared facts), which settles "
+                "it, or a newer share count is filed; a basis dated after the last close then waits for the price "
+                "tape to reach it."
             ),
             since=sh_date,
             affects=groups,

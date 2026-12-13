@@ -2,8 +2,9 @@
 with no id list, ``live_card_counts``).
 
 The card count is the one W4 read that looks into every workspace's baskets. It answers two numbers per company,
-and it may run only behind the steward: its one product caller is the steward-only router
-``app/routers/admin_platform_values.py`` (mounted with ``require_super_admin``). A new caller (W3's backfill, for
+and it may run only behind the steward or in the pipeline: its callers are the steward-only routers
+``app/routers/admin_platform_values.py`` and ``app/routers/admin_stale_companies.py`` (mounted with
+``require_super_admin``) and the extraction work order. A new caller (W3's backfill, for
 its order) is added to ``ALLOWED`` in the same change, with the reason it is steward-side.
 """
 

@@ -277,6 +277,24 @@ def latest_versions(
         return [SplitVersion(**r) for r in cur.fetchall()]
 
 
+def first_listed(
+    conn: psycopg.Connection, *, tenant_id: UUID, security_ids: list[UUID]
+) -> dict[tuple[UUID, date], datetime]:
+    """When the list FIRST carried each logical split (``security_id, key_date``): its earliest version's
+    ``recorded_at``, whatever that version's status. One query; a split with no version is absent. The share-basis
+    writers read it (``platform_values.basis``): a count with no basis whose filing was accepted after the split was
+    listed is held."""
+    if not security_ids:
+        return {}
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT security_id, key_date, min(recorded_at) AS first_at FROM security_split "
+            "WHERE tenant_id = %s AND security_id = ANY(%s) GROUP BY security_id, key_date",
+            (tenant_id, list(security_ids)),
+        )
+        return {(r["security_id"], r["key_date"]): r["first_at"] for r in cur.fetchall()}
+
+
 def current_rows(
     conn: psycopg.Connection, *, tenant_id: UUID, security_ids: list[UUID]
 ) -> dict[UUID, list[dict[str, Any]]]:
