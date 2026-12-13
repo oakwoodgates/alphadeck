@@ -31,7 +31,6 @@ import hashlib
 import inspect
 import io
 import json
-import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -44,6 +43,7 @@ from uuid import UUID
 import psycopg
 
 from domain import ads
+from domain.filing_refs import filing_accession
 from domain.platform_values import FACT_TYPES, FactType, machine_action
 from ingest import CacheMiss
 from ingest.edgar.client import (
@@ -193,13 +193,9 @@ class RecordingClient(EdgarClient):
 
 # --- small helpers ---------------------------------------------------------------------------------------------------
 
-_ACCESSION_RE = re.compile(r"/edgar/data/\d+/(\d{10})-?(\d{2})-?(\d{6})/")
-
-
-def accession_of(source_ref: str | None) -> str | None:
-    """The accession (``0001234567-25-000123``) an EDGAR archive URL names, else None."""
-    m = _ACCESSION_RE.search(source_ref or "")
-    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
+# The accession (``0001234567-25-000123``) an EDGAR archive URL names, else None: the one reader the writers use
+# (``domain.filing_refs``), so the kit and the machine name a filing the same way.
+accession_of = filing_accession
 
 
 def doc_cache_key(source_ref: str | None) -> str | None:

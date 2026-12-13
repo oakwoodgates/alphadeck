@@ -488,14 +488,14 @@ def statement_agrees(
     ``stated``: the precision is the row's own ``decimals``, so any gap inside it agrees. Otherwise the precision is
     read from the figure's trailing zeros, and the audit applies the extractor's rule for its auto-apply gate
     (``cover_statements.by_companyfacts``), never a looser one: ``value`` rounds half up to ``figure``
-    (``cover_statements._rounds_to``) AND sits within ``CF_ROUNDED_MAX_GAP`` (0.1%) of it. An exact round figure is
+    (``cover_statements.rounds_to``) AND sits within ``CF_ROUNDED_MAX_GAP`` (0.1%) of it. An exact round figure is
     not rounding at its last nonzero place: 10,000,000 does not cover 14,900,000, nor 100,000,000 cover 150,000,000.
     """
     if precision <= 1:
         return value == figure
     if stated:
         return abs(value - figure) <= precision / 2
-    return cs._rounds_to(value, figure, precision) and abs(
+    return cs.rounds_to(value, figure, precision) and abs(
         value - figure
     ) <= cs.CF_ROUNDED_MAX_GAP * abs(figure)
 
@@ -589,11 +589,19 @@ def audit_value(
                 tag, v, p, s = min(rows, key=lambda r: abs(r[1] - value))
                 at = ""
                 if p > 1:
-                    at = f", rounded at {p:,.0f}" + (
-                        ""
-                        if s
-                        else f" (read from its zeros; at most {cs.CF_ROUNDED_MAX_GAP:.1%} apart)"
-                    )
+                    # say WHICH test failed: a value that does not round half up to the figure (an exact half-unit
+                    # tie rounds up, away from it) is not a gap past the 0.1% bound
+                    why = ""  # a stated ``decimals``: the rounding is the row's own
+                    if s:
+                        pass
+                    elif not cs.rounds_to(value, v, p):
+                        why = " (read from its zeros; the value does not round half up to it)"
+                    else:
+                        why = (
+                            " (read from its zeros; the value rounds to it but sits more than "
+                            f"{cs.CF_ROUNDED_MAX_GAP:.1%} away, the extractor's bound)"
+                        )
+                    at = f", rounded at {p:,.0f}{why}"
                 out.append(
                     Finding(
                         "statement-disagrees",

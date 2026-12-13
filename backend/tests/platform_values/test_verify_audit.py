@@ -544,9 +544,24 @@ def test_a_round_statement_figure_agrees_no_more_loosely_than_the_extractor_appl
     got = _checks(
         _row(14_900_000), annual=True, companyfacts=_cf(on, 10_000_000), companyfacts_known=True
     )
-    assert "rounded at 10,000,000 (read from its zeros; at most 0.1% apart)" in (
-        got["statement-disagrees"].detail
+    # 14,900,000 rounds half up to 10,000,000 but is 49% away: the detail names the 0.1% bound as the cause
+    assert (
+        "rounded at 10,000,000 (read from its zeros; the value rounds to it but sits more than 0.1% away, "
+        "the extractor's bound)"
+    ) in got["statement-disagrees"].detail
+    # an EXACT half-unit tie (150,000,000 against 100,000,000) rounds half UP, away from the figure: the cause is the
+    # rounding, never "at most 0.1% apart"
+    tie = _checks(
+        _row(150_000_000),
+        annual=True,
+        companyfacts=_cf(on, 100_000_000),
+        companyfacts_known=True,
+    )["statement-disagrees"].detail
+    assert (
+        "rounded at 100,000,000 (read from its zeros; the value does not round half up to it)"
+        in tie
     )
+    assert "0.1%" not in tie
     # the pure rule, both ways
     assert au.statement_agrees(1_064_300_000, 1_064_000_000, 1_000_000)
     assert not au.statement_agrees(5_400_000, 5_000_000, 1_000_000)
@@ -813,3 +828,31 @@ def test_the_audit_reads_the_stored_basis_acceptance_and_split_list(db, tmp_path
     assert set(found) == set(ids)
     assert found["NOBASIS"]["split-listed-at-acceptance"].severity == au.HIGH
     assert "split-listed-at-acceptance" not in found["BASIS"]
+
+
+def test_the_kits_accession_reader_is_the_writers_one():
+    """``verify.accession_of`` is ``domain.filing_refs.filing_accession`` (one reader of an EDGAR archive path), and
+    reads every URL form of the archive the same way: dashes or none, a document or the index, the inline viewer.
+    """
+    from domain.filing_refs import filing_accession
+    from platform_values import verify
+
+    assert verify.accession_of is filing_accession
+    for url, want in (
+        (
+            "https://www.sec.gov/Archives/edgar/data/7/000000000726000001/a.htm",
+            "0000000007-26-000001",
+        ),
+        (
+            "https://www.sec.gov/Archives/edgar/data/0000000007/0000000007-26-000001/",
+            "0000000007-26-000001",
+        ),
+        (
+            "https://www.sec.gov/ix?doc=/Archives/edgar/data/7/000000000726000001/a.htm",
+            "0000000007-26-000001",
+        ),
+        ("https://example.test/v1", None),
+        (None, None),
+        ("", None),
+    ):
+        assert verify.accession_of(url) == want, url

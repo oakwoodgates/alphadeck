@@ -36,6 +36,8 @@ from datetime import date
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
+from domain.filing_refs import filing_on_file
+
 if TYPE_CHECKING:
     from domain.extraction import ExtractedFact
 
@@ -341,8 +343,6 @@ def machine_action(
 
     ``source`` is the value's provenance kind (``ExtractedFact.source``).
     """
-    from domain.filing_refs import filing_on_file
-
     if event_date > today:
         return MachineDecision("skip", "after_today", ())
     if pinned:
