@@ -19,8 +19,11 @@ sig hold slots 0 to 2, so forks use 3 to 9.
   `[a-z0-9_]` before any Docker call. Do not edit `.env.fork` to get around that.
 - The fork has no SEC User-Agent by design: `/health` reads degraded and live pulls are skipped. Setting one is the
   operator's decision.
-- A restored fork holds every prod user's Slack webhook. Clear them right after `init` and after every
-  `refresh --reset` (step 2), and keep `SLACK_WEBHOOK_URL` out of `.env.fork`.
+- A restored fork would hold every prod user's Slack webhook; `refresh-fork.sh` (run by `init` and
+  `refresh --reset`) sets them all to NULL after the migrate and prints the count. A dump restored by hand runs the
+  statement in the `dev-stack` skill's step 3 against the fork's database. Keep `SLACK_WEBHOOK_URL` and
+  `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL` out of `.env.fork` and unset in the shell (Compose takes the shell's value
+  ahead of `--env-file`).
 - `refresh --reset` drops the fork's database: its own cards, decisions and calls are gone.
 
 ## Steps
@@ -29,11 +32,9 @@ With `F="-f docker-compose.yml -f docker-compose.fork.yml -p alphadeck_<name> --
 
 1. Create, from the main checkout: `scripts/fork.sh init <name> --slot <N>` (pick a free slot; `--branch` or
    `--from` to start elsewhere). It makes the worktree, scaffolds `.env.fork`, starts the stack and seeds it.
-2. Clear the copied webhooks, from the fork worktree:
-   `docker compose $F exec postgres psql -U alphadeck -d alphadeck_<name> -c "update user_meta set
-   slack_webhook_url = null where slack_webhook_url is not null"`.
+2. Read the seed's `cleared N restored Slack webhook(s)` line; the copied webhooks are gone.
 3. Start and stop: `scripts/fork.sh up`, `scripts/fork.sh down` (keeps the volumes).
-4. Re-seed from prod: `scripts/fork.sh refresh --reset`, then step 2 again.
+4. Re-seed from prod: `scripts/fork.sh refresh --reset`; it clears the webhooks again.
 5. Destroy: `scripts/fork.sh destroy --yes` (`down -v`); it prints the worktree and branch removal to run from the
    main checkout.
 
@@ -55,14 +56,14 @@ the fork runs no cron, and the next `refresh --reset` restores prod's own attemp
 
 **The sig stack** works the same way from its own worktree, with `G="-f docker-compose.yml -f
 docker-compose.sig.yml -p alphadeck_sig --env-file .env.sig"` and `.env.sig` copied from `.env.sig.example`:
-`docker compose $G up -d --build`, then `bash scripts/refresh-sig.sh` (copies the cache unless `--no-cache`), then
-clear the webhooks in `alphadeck_sig` as in step 2. Teardown is `docker compose $G down -v`.
+`docker compose $G up -d --build`, then `bash scripts/refresh-sig.sh` (copies the cache unless `--no-cache`, and
+clears the webhooks in `alphadeck_sig` as the fork refresh does). Teardown is `docker compose $G down -v`.
 
 ## Checks
 
 - `curl http://localhost:800<N>/health` answers, `degraded` for the missing User-Agent.
 - `docker compose $F ps` lists backend, frontend and postgres, and no cron.
-- After step 2, `select count(*) from user_meta where slack_webhook_url is not null` is 0.
+- The seed printed `cleared N restored Slack webhook(s)` before its `OK:` line; a refusal there fails the seed.
 - After a rehearsal: the run summary and `data/extraction_runs/` (per-company time is `seconds / attempted`, which
   sizes the nightly cap and budget); `platform_extraction_attempt` grouped by `status` and `error` (how many are
   not cached); the steward's queue on the fork's Admin page.

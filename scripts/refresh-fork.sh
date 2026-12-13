@@ -162,6 +162,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "  step (create) : docker exec <fork pg> psql -U $PGUSER -d postgres -c 'CREATE DATABASE $FORK_DB'"
   echo "  step (restore): docker exec -i <fork pg> psql -U $PGUSER -d $FORK_DB -f - < <dump>"
   echo "  step (migrate): docker exec <fork backend> python -m db.migrate   (the fork branch may be ahead of the dump)"
+  echo "  step (webhooks): set every user_meta.slack_webhook_url to NULL in $FORK_DB (prod's real webhooks; no opt-out)"
   if [ "$V1_STATE" -eq 1 ]; then
     echo "  step (v2 move): SKIPPED (--v1-state: a cutover rehearsal)"
   else
@@ -229,6 +230,12 @@ docker exec -i "$FORK_PG" psql -U "$PGUSER" -d "$FORK_DB" -v ON_ERROR_STOP=1 -f 
 # Migrate forward: the fork branch may carry newer migrations than the prod dump. Idempotent.
 say "applying migrations forward (db.migrate) in the fork backend"
 docker exec "$FORK_BACKEND" python -m db.migrate || fail "db.migrate failed"
+
+# The dump holds every prod user's Slack webhook: clear them on the fork's own database (the guards are in the
+# helper; the name guards above already refused prod's project and database).
+# shellcheck source=clear-webhooks.sh
+source "$SCRIPT_DIR/clear-webhooks.sh" || fail "cannot load $SCRIPT_DIR/clear-webhooks.sh"
+clear_restored_webhooks "$FORK_PG" "$FORK_DB" "$FORK_PROJECT" "$PGUSER"
 
 # V2 (branch v2 only): move the founding workspace's share counts and cash/burn to the data tenant (and data-tenant
 # ratified purity to the founding workspace), the same relabel the V2 cutover runs on prod, so every re-seed

@@ -16,6 +16,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
+import notify
 from domain.settings import get_settings
 from notify import (
     LogNotifier,
@@ -153,3 +154,93 @@ def test_post_text_reports_delivery_and_never_raises(monkeypatch):
     _capture(monkeypatch, failing={_U1})
     delivered, detail = post_text(_U1, "hi")
     assert delivered is False and detail == "could not reach Slack (ConnectError)"
+
+
+# --- the one retry: a 429 or a 5xx, after Retry-After (capped) -------------------------------------------------
+
+
+def _answers(monkeypatch, *responses):
+    """``httpx.post`` answers each call with the next ``(status, headers)`` (or raises an exception given instead);
+    returns the list of calls made."""
+    calls: list[str] = []
+    queue = list(responses)
+
+    def fake_post(url, **kw):
+        calls.append(url)
+        nxt = queue.pop(0)
+        if isinstance(nxt, BaseException):
+            raise nxt
+        status, headers = nxt
+        return httpx.Response(status, headers=headers, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    return calls
+
+
+def _waits():
+    waits: list[float] = []
+    return waits, waits.append
+
+
+def test_a_429_is_retried_once_after_retry_after(monkeypatch):
+    calls = _answers(monkeypatch, (429, {"Retry-After": "3"}), (200, {}))
+    waits, sleep = _waits()
+    assert post_text(_U1, "hi", sleep=sleep) == (True, "Slack answered 200 (after one retry)")
+    assert len(calls) == 2 and waits == [3.0]
+
+
+@pytest.mark.parametrize("status", [500, 502, 503])
+def test_a_5xx_is_retried_once_after_the_short_default(monkeypatch, status):
+    calls = _answers(monkeypatch, (status, {}), (status, {}))
+    waits, sleep = _waits()
+    assert post_text(_U1, "hi", sleep=sleep) == (
+        False,
+        f"Slack answered {status} (after one retry)",
+    )
+    assert len(calls) == 2  # exactly one retry, never a second
+    assert waits == [notify.RETRY_DEFAULT_WAIT_S]
+
+
+def test_a_retry_after_past_the_cap_is_honored_by_not_retrying(monkeypatch):
+    calls = _answers(monkeypatch, (429, {"Retry-After": "60"}))
+    waits, sleep = _waits()
+    assert post_text(_U1, "hi", sleep=sleep) == (False, "Slack answered 429")
+    assert len(calls) == 1 and waits == []
+
+
+def test_a_retry_after_that_is_not_a_number_waits_the_default(monkeypatch):
+    _answers(monkeypatch, (429, {"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}), (200, {}))
+    waits, sleep = _waits()
+    assert post_text(_U1, "hi", sleep=sleep)[0] is True
+    assert waits == [notify.RETRY_DEFAULT_WAIT_S]
+
+
+@pytest.mark.parametrize("status", [400, 403, 404, 410])
+def test_another_4xx_is_not_retried(monkeypatch, status):
+    calls = _answers(monkeypatch, (status, {}))
+    waits, sleep = _waits()
+    assert post_text(_U1, "hi", sleep=sleep) == (False, f"Slack answered {status}")
+    assert len(calls) == 1 and waits == []
+
+
+@pytest.mark.parametrize(
+    "exc", [httpx.ReadTimeout("slow"), httpx.ConnectError("refused")], ids=["timeout", "connect"]
+)
+def test_a_timeout_or_connect_failure_is_not_retried(monkeypatch, exc):
+    calls = _answers(monkeypatch, exc)
+    waits, sleep = _waits()
+    delivered, detail = post_text(_U1, "hi", sleep=sleep)
+    assert delivered is False and detail == f"could not reach Slack ({type(exc).__name__})"
+    assert len(calls) == 1 and waits == []
+
+
+def test_a_failed_retry_never_raises(monkeypatch):
+    _answers(monkeypatch, (503, {}), httpx.ConnectError("refused"))
+    waits, sleep = _waits()
+    assert post_text(_U1, "hi", sleep=sleep) == (False, "could not reach Slack (ConnectError)")
+
+
+def test_the_cap_bounds_the_wait():
+    assert (
+        notify.RETRY_AFTER_CAP_S <= 5.0 and notify.RETRY_DEFAULT_WAIT_S <= notify.RETRY_AFTER_CAP_S
+    )

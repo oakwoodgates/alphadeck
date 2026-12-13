@@ -720,7 +720,7 @@ def extract_scoring_facts(
                 c.estimate_source = "llm_proposed"
                 c.note = (
                     f"LLM-PROPOSED purity (UNVERIFIED — confirm or override): {prop.reason} "
-                    f"[on-thesis segment: {prop.segment}]. Grounded in the located segment passage."
+                    f"[on-thesis segment: {prop.segment}]. Model estimate from the located segment passage; not checked against the figures."
                 )
     return result
 

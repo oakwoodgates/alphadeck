@@ -270,7 +270,7 @@ A setting reaches the stack only when compose passes it; otherwise the default i
 |---|---|---|
 | `discovery_hit_cap`, `discovery_broad_hit_cap` | `domain/settings.py` | yes |
 | `discovery_max_workers`, `discovery_degraded_ratio` | `domain/settings.py` | no |
-| `llm_keyword_*`, `llm_tier_rec_*`, `llm_decompose_*`, `llm_research_*` | `domain/settings.py` | no |
+| `llm_keyword_*`, `llm_tier_rec_*`, `llm_decompose_*`, `llm_research_*` (model, max tokens, timeout; research also searches and cache TTL) | `domain/settings.py` | yes |
 | `draft_job_running_ttl_s`, `draft_job_finished_ttl_s` | `domain/settings.py` | no |
 | `draft_jobs_max_running` | `domain/settings.py` | yes |
 | `allowance_chain_draft_per_day`, `allowance_term_run_per_day` | `domain/settings.py` ([AUTH](AUTH.md) "User-triggered fetches") | yes |
