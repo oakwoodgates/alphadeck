@@ -60,10 +60,13 @@ basis on another split's listed day is exempt; other days near a second split st
 post-split count with no basis, filed before the split's first session, from a pre-split one, so the writers stop
 it (`platform_values/basis.py`, the live split list, in review included). The machine (`machine.settle`, which
 every reader of a plan sees) stores the listed date; holds the count (`count-basis-unread`) while that date is
-after today or when no listed split is near, and (`count-basis-open`) with no acceptance and no basis before a split.
+after today or when no listed split is near, and (`count-basis-open`) a count with no basis before a split when it
+has no acceptance, when the split is not yet in force, or when the split was already listed at the filing's
+acceptance (its first version recorded by then; unknown counts as listed), in force or not.
 A held plan reads as flagged. A filing on file is never re-saved: one stored with no basis gets a
 `count-basis-open` flag for a Fix (its cap may meanwhile be off by the ratio). The steward: Approve of a held candidate is refused
-(`no_basis`), and so is any count with no basis while a split is not yet in force, acceptance or not.
+(`no_basis`), and so is any count with no basis while a split is not yet in force, acceptance or not, or one whose
+acceptance came after the split was listed (`split_listed_at_acceptance`, the machine's rule too).
 `ads_ratio_read_on`: the ratio's filing date; a later split by the count's date withholds the ratio.
 A count dated past the last close (the price tape behind) with a live split between withholds the cap too
 (`basis_unsettled`): a split not rejected or revoked, its first session after the close and on or before the count's
@@ -153,8 +156,10 @@ the extractor's parse into a value. It takes an already-fetched `ExtractionResul
 | an exception | nothing; the caller records a failed attempt |
 
 `already_on_file` counts every stored version of the filing, set-aside ones too, so an undone approve is never
-re-applied. A strictly newer filing replaces a verified value unless the company is pinned. A candidate identical
-to the newest one is not written again. Only the extractor's own parse is read: a fact with an `estimate_source` is
+re-applied. The filing is matched by its accession as well as its URL (`domain/filing_refs.py`), so a Fix citing it
+under another URL form is the same filing. A strictly newer filing replaces a verified value unless the company is pinned. A candidate identical
+to the newest one is not written again, nor one identical to a candidate a standing decision closes (approve,
+correct or dismiss): a dismissed reading never re-queues. Once that decision is undone, the reading queues again. Only the extractor's own parse is read: a fact with an `estimate_source` is
 ignored and the module imports nothing from `llm` (invariant 3;
 `tests/platform_values/test_machine.py::test_the_writer_imports_no_model_code`). Callers: background extraction
 and the steward's Extract now, through `platform_values.extraction.extract_one`, with the request lock wait

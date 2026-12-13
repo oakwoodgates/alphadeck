@@ -172,6 +172,40 @@ def test_the_same_filing_again_writes_nothing(db):
     }
 
 
+FILING_URL = "https://www.sec.gov/Archives/edgar/data/7/000000000726000002/q2.htm"
+FIX_URL = "https://www.sec.gov/Archives/edgar/data/0000000007/0000000007-26-000002/"
+
+
+@pytest.mark.parametrize(
+    ("stored", "read"),
+    [(FIX_URL, FILING_URL), (FILING_URL, FIX_URL)],
+    ids=["fix-first", "machine-first"],
+)
+def test_a_filing_on_file_under_another_url_form_is_not_applied_again(db, stored, read):
+    """The steward's Fix cites the filing by its index URL; the machine reads the same filing's document URL (or the
+    reverse). The same accession is the same filing: nothing is written, and the steward's value stays shown.
+    """
+    sid = _company(db)
+    fid = ingest_shares_outstanding(
+        db,
+        sid,
+        shares=10_000_000,
+        source="ratified",
+        source_ref=stored,
+        event_date=D1,
+        ratified_by=STEWARD,
+        tenant_id=DATA_TENANT_ID,
+    )
+    db.commit()
+    before = _counts(db, sid)
+    result = ExtractionResult(facts=[_shares(ref=read)])
+    out = _record(db, sid, result, fact_types=("shares_outstanding",))["shares_outstanding"]
+    assert (out.applied, out.reason, out.written) == (False, "already_on_file", False)
+    assert _counts(db, sid) == before
+    assert state.read_state(db, sid, "shares_outstanding").value["id"] == fid
+    db.rollback()
+
+
 @pytest.mark.parametrize("d", [D1, D2], ids=["older", "equal"])
 def test_an_older_or_equal_filing_is_not_applied(db, d):
     sid = _company(db)
@@ -1358,6 +1392,31 @@ def test_a_count_on_file_with_no_basis_is_never_written_again_but_flagged_once(d
     assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
 
 
+def test_a_no_basis_count_on_file_under_another_url_form_is_flagged_once(db):
+    """The same filing stored under its index URL with no basis, read again by its document URL naming the split's
+    basis: never written again, and the steward is asked for a Fix, as for the same URL."""
+    sid = _company(db, "BASU")
+    _list_split(db, sid, ANNOUNCED, status="announced")
+    ingest_shares_outstanding(
+        db,
+        sid,
+        shares=30_000_000.0,
+        source="annual-cover",
+        source_ref=FIX_URL,
+        event_date=D2,
+        ratified_by="auto",
+        tenant_id=DATA_TENANT_ID,
+    )
+    db.commit()
+    before = _counts(db, sid)
+    fact = _annual_post_split(NAMED).model_copy(update={"source_ref": FILING_URL})
+    out = _record(db, sid, ExtractionResult(facts=[fact]), today=AFTER)["shares_outstanding"]
+    assert (out.applied, out.reason, out.written) == (False, "flagged", True)
+    assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
+    (cand,) = _candidates(db, sid, "shares_outstanding")
+    assert "count-basis-open" in cand["flags"]
+
+
 def test_a_stewards_value_of_the_same_date_from_another_filing_stays_shown(db):
     """The review's case: the machine's own no-basis count of this filing, and a steward's value of the same date
     from ANOTHER filing, shown. The machine runs after the split: nothing is written, so the steward's value is
@@ -1409,3 +1468,51 @@ def test_a_stored_basis_is_never_restated_by_the_machine(db):
     assert (out.applied, out.reason) == (False, "already_on_file")
     assert _counts(db, sid)["fact_shares_outstanding"] == before["fact_shares_outstanding"]
     assert _candidates(db, sid, "shares_outstanding") == []  # already on file, nothing to say
+
+
+# --- a decided reading never comes back ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("decide", ["dismiss", "correct"])
+def test_a_decided_reading_is_not_queued_again_until_its_decision_is_undone(db, decide):
+    """The steward closes the flagged reading (dismiss, or a Fix that closes it); a "nothing" read comes between; the
+    same reading again appends NOTHING (the table's rows, not the read). Undo the decision (WB#1): the same reading
+    queues again, once."""
+    from platform_values import steward
+
+    sid = _company(db, "DSMX")
+    only_shares = {"fact_types": ("shares_outstanding",)}
+    reading = ExtractionResult(facts=[_shares(tier=Tier.FLAG, flags=["dual-class"])])
+    first = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (first.reason, first.written) == ("flagged", True)
+    db.rollback()
+    if decide == "dismiss":
+        did = steward.dismiss(db, first.candidate_id, by=STEWARD, reason="dual class", wait_s=0)
+    else:
+        did = steward.correct(
+            db,
+            sid,
+            "shares_outstanding",
+            {"shares": 29_000_000},
+            source_ref=Q2_REF,
+            event_date=D2,
+            by=STEWARD,
+            candidate_id=first.candidate_id,
+            wait_s=0,
+            cache_dir=Path("does-not-exist"),
+        )
+    nothing = _record(
+        db, sid, ExtractionResult(facts=[], empty_reason="cover-not-located"), **only_shares
+    )["shares_outstanding"]
+    assert (nothing.reason, nothing.written) == ("nothing_found", True)
+    before = _counts(db, sid)
+    again = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (again.written, again.candidate_id) == (False, first.candidate_id)
+    assert _counts(db, sid) == before
+    db.rollback()
+    steward.undo(db, did.decision_id, by=STEWARD, wait_s=0)
+    before = _counts(db, sid)
+    requeued = _record(db, sid, reading, **only_shares)["shares_outstanding"]
+    assert (requeued.reason, requeued.written) == ("flagged", True)
+    assert requeued.candidate_id != first.candidate_id
+    assert _counts(db, sid)["extraction_candidate"] == before["extraction_candidate"] + 1

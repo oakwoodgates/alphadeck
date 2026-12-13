@@ -28,7 +28,9 @@ returns; already fetched — no network here) and, for EACH value type, does exa
 
 A candidate is not a value: it lives outside every fact table, so no meter, as-of read, signal, call or mirror can
 read it (``tests/db/test_v2_schema.py``). A candidate that repeats the company's NEWEST candidate for that type
-(same outcome, reason, filing, date, flags and values) is skipped, so re-clicking get-data adds no rows.
+(same outcome, reason, filing, date, flags and values) is skipped, so re-clicking get-data adds no rows; so is one
+that repeats a candidate a standing steward decision closes (approve, correct, dismiss), so a dismissed reading never
+re-queues after other readings came between; an undone decision closes nothing, and its reading queues again.
 
 THE MODEL NEVER SOURCES A NUMBER (invariant #3): only the extractor's own parse is read. A fact carrying an
 ``estimate_source`` (a model's proposal; today only purity has one) is ignored as if absent, and this module
@@ -67,6 +69,7 @@ from db.write_lock import acquire_company_lock
 from domain import ads
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.extraction import ExtractedFact, ExtractionResult, Tier
+from domain.filing_refs import filing_on_file
 from domain.market_time import market_today
 from domain.platform_values import (
     FACT_TYPES,
@@ -327,10 +330,23 @@ def _same_candidate(stored: Mapping[str, Any], cols: Mapping[str, Any]) -> bool:
 def _record_candidate(
     conn: psycopg.Connection, security_id: UUID, fact_type: FactType, cols: dict
 ) -> tuple[UUID, bool]:
-    """Append the candidate unless it repeats the company's newest one for this type. ``(id, written)``."""
+    """Append the candidate unless it repeats the company's newest one for this type, or repeats one a person has
+    DECIDED (a standing approve, correct or dismiss): a dismissed reading never comes back, even after other readings
+    came between. An undone decision decides nothing, so its reading queues again (WB#1). ``(id, written)``: the
+    repeated candidate's id when nothing is written."""
     newest = repo.latest_candidate(conn, security_id, fact_type)
     if newest is not None and _same_candidate(newest, cols):
         return newest["id"], False
+    decided = next(
+        (
+            c
+            for c in repo.decided_candidates_for(conn, security_id, fact_type)
+            if _same_candidate(c, cols)
+        ),
+        None,
+    )
+    if decided is not None:
+        return decided["id"], False
     outcome = cols.pop("outcome")
     cid = repo.append_candidate(
         conn, security_id=security_id, fact_type=fact_type, outcome=outcome, **cols
@@ -405,7 +421,13 @@ def settle(p: _Planned, splits: Sequence[ListedSplit], today: date) -> _Planned:
     - a reader's basis no live split is near (either side) is not a split the list knows: none is stored, held
       (``count-basis-unread``);
     - a count with no filing acceptance and no basis while a live split falls after its date and on or before today
-      is held: ``count_scale`` would scale it from its own date, unwithheld (``count-basis-open``).
+      is held: ``count_scale`` would scale it from its own date, unwithheld (``count-basis-open``);
+    - a count WITH a filing acceptance and no basis while a live split, in force or not, falls after its date and was
+      already on the split list when the filing was accepted (``basis.split_listed_at_acceptance``) is held: the filer
+      may state it post-split, and ``count_scale`` withholds only a filing accepted after the split's first session
+      (``count-basis-open``);
+    - any count with no basis while a live split not yet in force falls after its date (``basis.split_ahead``, the
+      rule the steward's writes are refused by) is held (``count-basis-open``).
 
     Held (``_hold``): the plan reads as a flagged reading at once, so the verify kit and the audit see the hold the
     writer acts on; ``held`` keeps the kind it had, and ``_decide_and_write`` writes an AUTO reading's hold only where
@@ -461,6 +483,30 @@ def settle(p: _Planned, splits: Sequence[ListedSplit], today: date) -> _Planned:
                 f" No filing on file dates this count, and a split listed on {open_.effective_date.isoformat()} "
                 "falls after its date: which share basis the count is on is open, so it waits for the steward's Fix.",
             )
+    listed = basis.split_listed_at_acceptance(values, f.event_date, splits, p.filing_accepted)
+    if listed is not None and f.count_basis_date is None:
+        return _hold(
+            p,
+            f,
+            basis.COUNT_BASIS_OPEN,
+            f" A split listed on {listed.effective_date.isoformat()} falls after this count's date and was already "
+            "on the split list when its filing was accepted, and the count names no share basis: it may be pre- or "
+            "post-split, so it waits for the steward's Fix.",
+        )
+    ahead = (
+        basis.split_ahead(values, f.event_date, splits, today)
+        if f.count_basis_date is None
+        else None
+    )
+    if ahead is not None:
+        return _hold(
+            p,
+            f,
+            basis.COUNT_BASIS_OPEN,
+            f" A split listed on {ahead.effective_date.isoformat()} is not in force yet and falls after this count's "
+            "date, and the count names no share basis: it may be pre- or post-split, so it waits for the steward's "
+            "Fix.",
+        )
     return p
 
 
@@ -539,7 +585,12 @@ def _on_file_without_basis(conn: psycopg.Connection, security_id: UUID, f: Extra
     """
     if f.fact_type != "shares_outstanding" or f.count_basis_date is None:
         return False
-    rows = repo.share_versions_of_filing(conn, security_id, f.source_ref)
+    refs = [
+        r
+        for r in repo.stored_source_refs(conn, security_id, f.fact_type)
+        if filing_on_file(f.source_ref, [r])
+    ]  # the filing under every URL form it is stored with (``machine_action`` matches it the same way)
+    rows = [row for r in refs for row in repo.share_versions_of_filing(conn, security_id, r)]
     return (
         bool(rows)
         and all(not r["set_aside"] and r["count_basis_date"] is None for r in rows)
