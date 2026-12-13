@@ -57,12 +57,12 @@ from uuid import UUID
 import psycopg
 
 from db.bitemporal import append_fact
-from db.session import DEFAULT_TENANT_ID, connect, database_url
+from db.session import DEFAULT_TENANT_ID, connect, database_url, mask_password
 from domain.insider_instrument import OTHER_SECURITY, is_other_security
 from ingest.edgar.form4 import parse_form4
 from pipeline.backfill_aff10b5_1 import cached_form_doc
 from pipeline.repair_adr_insider_misattribution import _require_security_scoped_natural_key
-from pipeline.repair_insider_ownership import _redact, _same_txn
+from pipeline.repair_insider_ownership import _same_txn
 from pipeline.run_lock import EXIT_ALREADY_RUNNING, PassAlreadyRunning, acquire_repair_lock
 from repositories import data_repair_repo
 from signals.insider_conviction import _is_foreign_ordinary
@@ -285,7 +285,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--tenant", default=str(DEFAULT_TENANT_ID))
     args = p.parse_args(argv)
     tenant = UUID(args.tenant)
-    print(f"{TOOL} · target {_redact(database_url())} · cache {args.cache_dir}")
+    print(f"{TOOL} · target {mask_password(database_url())} · cache {args.cache_dir}")
     try:
         lock = acquire_repair_lock(holder=TOOL) if args.apply else None
     except PassAlreadyRunning as exc:

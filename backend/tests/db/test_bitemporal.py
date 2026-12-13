@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 import psycopg
 import pytest
 
-from db.bitemporal import append_fact, as_of, as_of_thesis, fact_exists, fact_exists_thesis
+from db.bitemporal import append_fact, as_of, as_of_thesis, fact_exists
 from db.session import DEFAULT_TENANT_ID
 
 
@@ -464,33 +464,3 @@ def test_fact_exists_refuses_an_unknown_table_or_a_non_identity_column(db, secur
         )
     with pytest.raises(ValueError, match="at least one natural-key column"):
         fact_exists(db, "fact_catalyst", security_id=security_id, tenant_id=DEFAULT_TENANT_ID)
-
-
-def test_fact_exists_thesis_is_thesis_scoped(db):
-    """The THESIS-scoped sibling — a counting thesis catalyst lives on the card, so it keys off ``thesis_id``."""
-    tid = _make_thesis_row(db)
-    eid = uuid.uuid4()
-    assert not fact_exists_thesis(
-        db, "fact_thesis_catalyst", thesis_id=tid, tenant_id=DEFAULT_TENANT_ID, entry_id=eid
-    )
-    append_fact(
-        db,
-        "fact_thesis_catalyst",
-        _thesis_catalyst(
-            tid,
-            entry_id=eid,
-            valid_from=date(2026, 1, 15),
-            recorded_at=datetime(2026, 1, 20, tzinfo=timezone.utc),
-        ),
-    )
-    db.commit()
-    assert fact_exists_thesis(
-        db, "fact_thesis_catalyst", thesis_id=tid, tenant_id=DEFAULT_TENANT_ID, entry_id=eid
-    )
-    assert not fact_exists_thesis(
-        db,
-        "fact_thesis_catalyst",
-        thesis_id=uuid.uuid4(),
-        tenant_id=DEFAULT_TENANT_ID,
-        entry_id=eid,
-    )

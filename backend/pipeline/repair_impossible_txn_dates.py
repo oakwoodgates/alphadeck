@@ -59,12 +59,12 @@ import argparse
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date
-from urllib.parse import urlsplit
 from uuid import UUID
 
 import psycopg
 from psycopg.rows import dict_row
 
+from db.session import host_and_db
 from ingest.edgar.form4 import implausible_txn_date
 from pipeline.dedup_identical_versions import require_database_url
 from pipeline.run_lock import repair_lock_or_exit
@@ -152,12 +152,6 @@ def delete_rows(conn: psycopg.Connection, rows: list[ImpossibleRow]) -> int:
         return cur.rowcount
 
 
-def _redact(url: str) -> str:
-    """host:port/dbname only — NEVER the credentials."""
-    parts = urlsplit(url)
-    return f"{parts.hostname}:{parts.port}{parts.path}"
-
-
 def _class_of(row: ImpossibleRow) -> str:
     """Which of the rule's two anchors rejected this row — the summary's bucket. Derived from the DATE
     against the epoch, never by parsing the reason string (the message is human copy; the classification
@@ -191,7 +185,7 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
 
     url = require_database_url()
-    print(f"target DB : {_redact(url)}")
+    print(f"target DB : {host_and_db(url)}")
 
     # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
     lock = (

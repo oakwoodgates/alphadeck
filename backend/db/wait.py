@@ -3,8 +3,10 @@
 The image's boot command runs this before ``db.migrate``. After a Docker VM restart every container
 starts in the same second (restart policies ignore ``depends_on``) and Postgres needs ~30 s before it
 accepts connections, so a single ``connect()`` in migrate would exit 1 and ride Docker's growing
-restart backoff. Only ``psycopg.OperationalError`` is retried (refused, "starting up", host not
-resolvable yet); anything else is a real fault and propagates at once.
+restart backoff. Every ``psycopg.OperationalError`` is retried for the whole wait: the startup faults
+(refused, "starting up", host not resolvable yet) and also the ones waiting cannot fix, such as a wrong
+password or a missing database, which psycopg raises as the same class. Any other exception is a real
+fault and propagates at once.
 
 Exit 0 = ready, 1 = still not ready at the bound (deliberately NOT fail-open: migrate would fail
 anyway, and the restart policy stays the backstop). The bound is ``ALPHADECK_DB_WAIT_S`` (whole

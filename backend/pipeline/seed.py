@@ -34,7 +34,7 @@ So every fixture append here is now guarded by the table's NATURAL KEY (``db.bit
 - prices -> ``stored_bars`` (append only a fixture bar whose ``d`` is not stored yet — per-date, so a
   bar the store is genuinely missing is still filled in);
 - Form 4 -> ``existing_accessions`` (the same guard the per-thesis ingest already uses);
-- ``source_ref`` / ``accession``-keyed facts -> ``fact_exists`` / ``fact_exists_thesis``.
+- ``source_ref`` / ``accession``-keyed facts -> ``fact_exists``.
 
 The guards live HERE, on the seed's own call sites, deliberately: the shared ``ingest_*`` writers stay
 unguarded so a genuine RESTATEMENT through the cron / the Workbench still appends a new version. This

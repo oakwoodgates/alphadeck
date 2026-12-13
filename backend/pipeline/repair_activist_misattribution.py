@@ -35,13 +35,12 @@ the auto-derived test DB only.
 from __future__ import annotations
 
 import argparse
-import re
 from dataclasses import dataclass, field
 
 import psycopg
 from psycopg.rows import dict_row
 
-from db.session import DEFAULT_TENANT_ID, database_url
+from db.session import DEFAULT_TENANT_ID, database_url, mask_password
 from pipeline.run_lock import repair_lock_or_exit
 from repositories import data_repair_repo
 from signals.activist_stake import _norm_cik  # the SAME normalization _is_misattributed uses
@@ -72,11 +71,6 @@ class RepairResult:
     filings_targeted: int = 0  # distinct (security, accession) self-filed logical facts
     rows_deleted: int = 0  # ALL versions across the targeted filings
     groups: list[dict] = field(default_factory=list)
-
-
-def _redact(url: str) -> str:
-    """The DSN with its password masked — printed on every run so the target is explicit."""
-    return re.sub(r"://([^:/@]+):[^@]+@", r"://\1:***@", url)
 
 
 def _count(conn: psycopg.Connection, tenant_id) -> int:
@@ -176,7 +170,7 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
 
     url = args.database_url or database_url()
-    print(f"target DB : {_redact(url)}")
+    print(f"target DB : {mask_password(url)}")
     # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
     lock = (
         repair_lock_or_exit(holder="repair_activist_misattribution", conninfo=url)

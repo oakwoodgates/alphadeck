@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 import os
+import re
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import psycopg
@@ -18,6 +20,21 @@ DEFAULT_TENANT_ID = UUID("00000000-0000-0000-0000-000000000001")
 
 def database_url() -> str:
     return os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
+
+
+# Two ways a CLI names its target database on its first printed line. They print DIFFERENT text, so each CLI
+# keeps the one it always printed.
+def mask_password(url: str) -> str:
+    """``url`` with its userinfo password masked (``user:***@``) and everything else kept: user, host, port,
+    database and query. A URL with no ``user:password@`` is returned unchanged; a password carried in the
+    query (``?password=``) is NOT masked, so prefer ``host_and_db`` for a new tool."""
+    return re.sub(r"://([^:/@]+):[^@]+@", r"://\1:***@", url)
+
+
+def host_and_db(url: str) -> str:
+    """``host:port/dbname`` only: never the user, the password or the query."""
+    parts = urlsplit(url)
+    return f"{parts.hostname}:{parts.port}{parts.path}"
 
 
 def connect() -> psycopg.Connection:
