@@ -194,7 +194,7 @@ deduplicated; else the env `SLACK_WEBHOOK_URL` only when the workspace holds an 
 log. A plain user's workspace never reaches the env channel. After each armed-call push (loud or quiet) and each
 digest POST to a user's own webhook returns, the pass records it as that user's last delivery (`user_meta`'s
 `slack_last_*`, migration 0239; shown on the Settings page, [AUTH](AUTH.md) "The Settings page"): every enabled user
-who saved that URL, in its own short commit on the pass connection, and only when that connection is idle, so it
+who saved that URL in that workspace, in its own short commit on the pass connection, and only when that connection is idle, so it
 never runs inside a thesis's record transaction or holds a lock during a POST. A failure to record is logged and
 never costs the push or the pass. Not recorded: the env channel (not the user's webhook), the SPAC radar's
 announced page, and the health, crash and editions pages. Health and crash pages always use the env notifier

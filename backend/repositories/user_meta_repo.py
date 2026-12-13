@@ -117,7 +117,7 @@ def record_slack_delivery(
     updated. The caller commits, in its own short transaction AFTER the POST returned."""
     if kind not in SLACK_KINDS:
         raise ValueError(f"not a Slack delivery kind: {kind!r}")
-    if not _DETAIL_RE.match(detail):
+    if not _DETAIL_RE.fullmatch(detail):  # fullmatch: ``$`` alone also accepts a trailing newline
         raise ValueError("a Slack delivery detail is a status class only")
     if not user_ids:
         return 0

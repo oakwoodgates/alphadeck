@@ -549,7 +549,29 @@ def test_the_record_refuses_anything_but_a_status_class(anon):
         user_meta_repo.record_slack_delivery(
             anon, [uid], FAKE_URL, kind="health", delivered=True, detail="http_200"
         )
+    with pytest.raises(ValueError):  # a trailing newline is not a status class either
+        user_meta_repo.record_slack_delivery(
+            anon, [uid], FAKE_URL, kind="test", delivered=False, detail="timeout\n"
+        )
     anon.rollback()
+
+
+def test_a_delivery_to_a_webhook_since_replaced_is_not_recorded(anon):
+    """A post still in flight to the OLD webhook when the user saves a new one (the nightly posting while
+    Settings is open) must not write onto the new webhook's record: the attempt was not to it."""
+    _client(anon, "pr@example.test")
+    uid = _uid(anon, "pr@example.test")
+    user_meta_repo.set_slack_webhook(anon, uid, FAKE_URL)
+    user_meta_repo.set_slack_webhook(anon, uid, OTHER_SLACK_URL)
+    anon.commit()
+    before = _raw_delivery(anon, uid)
+    n = user_meta_repo.record_slack_delivery(
+        anon, [uid], FAKE_URL, kind="digest", delivered=False, detail="http_404"
+    )
+    anon.commit()
+    assert n == 0
+    assert _raw_delivery(anon, uid) == before
+    assert before["slack_last_attempt_at"] is None
 
 
 def test_replacing_or_removing_the_webhook_clears_the_record(anon, monkeypatch):
