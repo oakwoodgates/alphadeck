@@ -273,8 +273,10 @@ def find_user_by_id(
     """The CURRENT ``app_user`` row for ``user_id``, or None. ``for_update`` locks the row until the caller's
     transaction ends, so a decision made on it (``PUT /account/profile``: is the email a change?) still holds when
     the same transaction writes. Never decide on the gate's ``CurrentUser``: it was read, and committed, before the
-    route ran."""
-    sql = "SELECT * FROM app_user WHERE id = %s" + (" FOR UPDATE" if for_update else "")
+    route ran. The lock is ``FOR NO KEY UPDATE``: it conflicts with itself and with any UPDATE of the row (so two
+    profile writes still queue), but not with the ``FOR KEY SHARE`` a foreign-key insert takes, so a sign-in for
+    the same user is not blocked while a password check holds the row."""
+    sql = "SELECT * FROM app_user WHERE id = %s" + (" FOR NO KEY UPDATE" if for_update else "")
     with conn.cursor() as cur:
         cur.execute(sql, (user_id,))
         return cur.fetchone()
