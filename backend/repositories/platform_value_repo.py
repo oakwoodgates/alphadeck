@@ -281,6 +281,17 @@ def decision(conn: psycopg.Connection, decision_id: UUID) -> dict | None:
     )
 
 
+def decisions_by_id(conn: psycopg.Connection, decision_ids: Iterable[UUID]) -> dict[UUID, dict]:
+    """The BATCH twin of ``decision``: ``{decision id: the decision with its undone flag}`` (data tenant) for the ids
+    that exist, in ONE query (the same row shape)."""
+    rows = _all(
+        conn,
+        f"{_DECISION_SELECT} WHERE d.id = ANY(%s) AND d.tenant_id = %s",  # noqa: S608 — a module constant
+        (list(dict.fromkeys(decision_ids)), DATA_TENANT_ID),
+    )
+    return {r["id"]: r for r in rows}
+
+
 def decisions_for(
     conn: psycopg.Connection, security_id: UUID, fact_type: FactType, *, limit: int = 50
 ) -> list[dict]:
