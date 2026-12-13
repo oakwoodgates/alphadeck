@@ -90,18 +90,27 @@ key. Why: readers once kept the first row of a date tie, so the alphabetically f
 ## The four states
 
 `platform_values.state.read_states(conn, security_ids, fact_type)` reads, in the data tenant and exactly as the
-meters do (record clock, today's market date), the picked value, the newest candidate per company, its standing
-decision and the newest pin event. `domain.platform_values.derive_state` gives the state:
+meters do (record clock, today's market date), the picked value, the newest candidate per company, the flag that
+waits, their standing decisions and the newest pin event. `domain.platform_values.derive_state` gives the state:
 
-| Picked value | Newest candidate | State |
+| Picked value | Candidates | State |
 |---|---|---|
 | set by the machine | any | `from_filing` |
 | set by the steward or carried | any | `verified` |
-| a value | an undecided flag dated after it | the value's state, plus `pending` |
+| a value | a waiting flag dated after it | the value's state, plus `pending` |
+| none | a waiting flag | `awaiting_steward` |
 | none | none | `no_value`, reason `not-extracted` |
-| none | a "nothing" candidate | `no_value`, the candidate's reason |
-| none | an undecided flag | `awaiting_steward` |
-| none | a dismissed flag | `no_value`, reason `dismissed` |
+| none | newest is a "nothing" candidate | `no_value`, the candidate's reason |
+| none | newest is a dismissed flag | `no_value`, reason `dismissed` |
+
+**The flag that waits** (`domain.platform_values.open_flag`): the newest flag candidate, while no standing approve,
+correct or dismiss closes it (an undone decision does not count). A newer flag supersedes an older one. A newer
+"nothing" does not: a rescan, a retry or an Extract now that found nothing never takes a flag off the steward's
+queue. The one exception is a "nothing" whose reason is a determined state of the company, not a failed read
+(`SETTLED_NOTHING_REASONS`: only `cash-generative`), written after the flag and dated on or after the flag's own
+date (`settles`): a settled read of an older period, or one with no date, closes nothing. Every other reason, and
+any reason not named yet, leaves the flag waiting. The queue's rows (`platform_value_repo.awaiting`) apply the same rule in SQL, so the queue lists
+exactly what the state says waits (`tests/platform_values/test_state.py`).
 
 A candidate is never a fact: it is in no as-of read and no replay mirror
 (`tests/db/test_v2_schema.py::test_a_candidate_is_not_a_fact`), and `DerivedState.meter_value` returns only the
@@ -109,8 +118,8 @@ picked value, so a value awaiting the steward never reaches a meter.
 
 `read_states` runs a fixed number of queries for any set; `read_state` is `read_states` for one company
 (`tests/platform_values/test_state_batched.py`). Never loop over `read_state`. `read_company` adds stored versions
-(with `set_aside`), recent candidates, decisions and the pin event. Only the newest candidate per company and type
-is read (Known limits). A count withheld on the Stale companies tab reads `withheld`: no `meter_value`.
+(with `set_aside`), recent candidates, decisions and the pin event. Per company and type, `read_states` reads the
+newest candidate, the newest flag and the newest settled "nothing" that may close it (Known limits). A count withheld on the Stale companies tab reads `withheld`: no `meter_value`.
 
 ## Who writes
 
@@ -369,7 +378,8 @@ Display only: the call path never imports it.
 
 - `pipeline/dedup_identical_versions.py` deletes duplicate versions in every tenant and follows none of the repair
   rules; the writer guard lists it so a new writer still fails and calls its V2 rules a follow-up.
-- An older candidate reopened by an undo waits in no queue.
+- Any older undecided flag waits in no queue once a newer flag exists, whether that newer flag is decided or not:
+  only the newest flag is read.
 - A company fixed by a same-day annual tie is not retaken by the nightly until a new periodic filing (its attempt
   is `done`); the steward presses Extract now.
 - The user's read is current only.

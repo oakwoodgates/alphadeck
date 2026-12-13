@@ -203,7 +203,7 @@ def stale_companies(
     conn: psycopg.Connection, *, asof: date | None = None, limit_days: int | None = None
 ) -> list[StaleCompany]:
     """Every company whose picked share count is past the age limit, or that shows no count while its newest
-    candidate carries ``no-current-sec-count``, with its reasons and decisions (``StaleCompany``), in id order. A
+    flag candidate carries ``no-current-sec-count``, with its reasons and decisions (``StaleCompany``), in id order. A
     fixed number of queries whatever the count: the two population reads, the two value states
     (``platform_values.state.read_states``), the rows, their history, the stored filings and the names. Read-only.
     """

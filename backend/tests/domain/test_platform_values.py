@@ -24,6 +24,7 @@ from domain.extraction import ExtractedFact, Tier
 from domain.platform_values import (
     ANNUAL_ONLY_FLAGS,
     FACT_TYPES,
+    SETTLED_NOTHING_REASONS,
     STATEMENTS_AGREE_FLAG,
     TABLE_OF,
     ValueState,
@@ -31,6 +32,7 @@ from domain.platform_values import (
     correction_wins,
     derive_state,
     machine_action,
+    open_flag,
     pick_current,
     ratifier_kind,
 )
@@ -284,6 +286,92 @@ def test_awaiting_never_reaches_a_meter():
 
 def test_the_pin_rides_along():
     assert derive_state(picked=P_AUTO, candidate=None, candidate_decision=None, pinned=True).pinned
+
+
+# --- the flag that waits (a newer empty read never hides it) ---------------------------------------------------
+
+
+def _at(c: dict, hours: int, rid: int) -> dict:
+    return {**c, "recorded_at": T0 + timedelta(hours=hours), "id": UUID(int=rid)}
+
+
+OPEN = _at(flag(date(2026, 9, 30)), 0, 10)
+
+
+def test_the_settled_reasons_are_cash_generative_only():
+    """A reason is settled only when it is a determined state of the company; a failed read never closes a flag."""
+    assert SETTLED_NOTHING_REASONS == frozenset({"cash-generative"})
+
+
+def _cg(hours: int, rid: int, on: date | None = date(2026, 9, 30)) -> dict:
+    """A settled "nothing" (``cash-generative``) written ``hours`` after the flag, for the period ending ``on``."""
+    return {**_at(nothing("cash-generative"), hours, rid), "event_date": on}
+
+
+@pytest.mark.parametrize(
+    ("flag_decision", "settled", "waits"),
+    [
+        (None, None, True),  # an undecided flag waits
+        ("dismiss", None, False),
+        ("approve", None, False),
+        ("correct", None, False),
+        (None, _cg(1, 11), False),  # a settled "nothing" after it, same period: closes it
+        (None, _cg(1, 11, date(2026, 12, 31)), False),  # a newer period: closes it
+        (None, _cg(1, 11, date(2026, 6, 30)), True),  # an OLDER period, written later: does not
+        (None, _cg(1, 11, None), True),  # no date: does not
+        (None, _cg(-1, 11), True),  # written before the flag: does not
+        (None, _cg(0, 9), True),  # a write tie goes to the greater id: the flag
+        (None, _cg(0, 11), False),
+        (
+            None,
+            {**_cg(1, 11), "reason": "cover-not-located"},
+            True,
+        ),  # a failed read never closes it
+    ],
+)
+def test_open_flag(flag_decision, settled, waits):
+    got = open_flag(newest_flag=OPEN, flag_decision=flag_decision, newest_settled=settled)
+    assert got is (OPEN if waits else None)
+
+
+def test_no_flag_means_nothing_waits():
+    assert open_flag(newest_flag=None, flag_decision=None, newest_settled=None) is None
+
+
+@pytest.mark.parametrize("reason", ["cover-not-located", "statements-not-located", "no-candidate"])
+def test_a_flag_under_a_newer_failed_read_still_waits(reason):
+    """The newest candidate is the failed read; the flag under it still waits: awaiting with no value, pending beside
+    an older value (and its date rule holds)."""
+    newest = _at(nothing(reason), 1, 11)
+    alone = derive_state(
+        picked=None, candidate=newest, candidate_decision=None, pinned=False, waiting=OPEN
+    )
+    assert (alone.state, alone.awaiting, alone.reason) == (ValueState.AWAITING_STEWARD, OPEN, None)
+    beside = derive_state(
+        picked=P_AUTO, candidate=newest, candidate_decision=None, pinned=False, waiting=OPEN
+    )
+    assert (beside.state, beside.pending) == (ValueState.FROM_FILING, OPEN)
+    older = _at(flag(date(2026, 3, 31)), 0, 10)
+    under = derive_state(
+        picked=P_AUTO, candidate=newest, candidate_decision=None, pinned=False, waiting=older
+    )
+    assert under.pending is None  # a flag older than the value shown is not pending
+
+
+def test_with_no_flag_waiting_the_newest_candidate_says_why():
+    """No flag waits (decided, or a settled "nothing" closed it): the newest candidate's reason shows."""
+    got = derive_state(
+        picked=None,
+        candidate=_at(nothing("cover-not-located"), 1, 11),
+        candidate_decision=None,
+        pinned=False,
+        waiting=None,
+    )
+    assert (got.state, got.reason, got.awaiting) == (
+        ValueState.NO_VALUE,
+        "cover-not-located",
+        None,
+    )
 
 
 # --- the correction rule (Q4, D1 a) --------------------------------------------------------------------------

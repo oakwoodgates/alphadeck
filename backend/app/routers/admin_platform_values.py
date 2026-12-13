@@ -95,7 +95,7 @@ from platform_values.steward import (
 )
 from repositories import platform_extraction_repo as extraction_repo
 from repositories import platform_value_repo as repo
-from repositories import split_repo
+from repositories import split_repo, value_flag_repo
 from securities import master
 
 _log = logging.getLogger("alphadeck.platform_values")
@@ -407,7 +407,9 @@ class PlatformUserFlagOut(BaseModel):
     - ``origin`` ``user`` (a plain user's flag) or ``audit`` (a finding of the share-count audit, which no user
       reads).
     - ``value_type`` ``shares_outstanding`` / ``cash_burn``; ``note`` the user's words, or the audit's findings,
-      plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it).
+      plain text as stored; ``opened_at`` when it was raised (for a reopen row: when the steward reopened it);
+      ``first_opened_at`` when the ORIGINAL flag at the root of its reopen chain was raised (``opened_at`` on a
+      flag that reopens nothing): a ``fixed`` close names a decision recorded at or after it.
     - ``current_when_flagged``: what the server recorded as current when it was raised: ``value`` (``seen_value``,
       the stored version, ``set_aside`` if an undo has since set it aside), ``withheld`` (a share count the steward
       had withheld from users on the Stale companies tab: ``seen_value`` is that count, which the user did not see),
@@ -429,6 +431,7 @@ class PlatformUserFlagOut(BaseModel):
     user_email: str | None = None
     note: str | None = None
     opened_at: datetime
+    first_opened_at: datetime
     current_when_flagged: Literal["value", "withheld", "awaiting", "none"]
     seen_value: PlatformVersionOut | None = None
     seen_candidate: PlatformCandidateOut | None = None
@@ -1134,6 +1137,7 @@ def _flags_out(
         closed_limit=closed_limit,
         closed_offset=closed_offset,
     )
+    roots = value_flag_repo.first_opened_at(conn, [r["id"] for r in (*cf.open, *cf.closed)])
     versions: dict[UUID, Mapping[str, Any]] = {}
     candidates: dict[UUID, Mapping[str, Any]] = {}
     decisions: dict[UUID, Mapping[str, Any]] = {}
@@ -1166,6 +1170,7 @@ def _flags_out(
             user_email=row.get("user_email"),
             note=row.get("note"),
             opened_at=row["opened_at"],
+            first_opened_at=roots.get(row["id"], row["opened_at"]),
             current_when_flagged=flags.seen_word(dict(row)),
             seen_value=(
                 PlatformVersionOut(
@@ -1318,8 +1323,9 @@ def list_awaiting(
     limit: int = Query(200, ge=1, le=AWAITING_LIMIT_MAX),
     conn: psycopg.Connection = Depends(get_conn),
 ) -> PlatformAwaitingOut:
-    """The flagged candidates waiting for the steward, newest first: a company-and-type whose newest candidate is
-    an undecided flag, with no value shown (``awaiting_steward``) or dated after the value shown (``value``).
+    """The flagged candidates waiting for the steward, newest first: a company-and-type whose newest FLAG candidate
+    is undecided (a newer "nothing" from a failed read does not hide it; a settled one for a period at least as new
+    does), with no value shown (``awaiting_steward``) or dated after the value shown (``value``).
     Decided candidates and flags older than the value shown are not listed, nor a value-less ``no-current-sec-count``
     share-count candidate of a company decided on the Stale companies tab (while that decision applies). ``total``
     counts all. Read-only.
@@ -2066,13 +2072,14 @@ def close_flag(
     user: CurrentUser = Depends(require_super_admin),
 ) -> CompanyValuesOut:
     """CLOSE an open flag from a user, or an open audit finding, stamped with your email. ``fixed``: name the
-    approve or correct that fixed it (``decision_id``: this company's, this value's, not undone; checked under the
-    company write lock, so an undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says
-    why. On a user's flag the user reads the outcome and the note; on an audit finding the note is for the record,
-    and the next audit lists it with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``.
-    Answers the company's new state. **404** unknown flag; **409** already closed (or withdrawn), a decision that
-    is not a standing approve or correct of this company's value, or the company is busy; **422** ``kept`` with a
-    blank note or a decision, ``fixed`` with no decision, a note over 2,000 characters."""
+    approve or correct that fixed it (``decision_id``: this company's, this value's, not undone, recorded at or after
+    the flag was opened, and not the decision of the value the flag saw; checked under the company write lock, so an
+    undo cannot slip in between); ``kept``: the value stands, and ``note`` (required) says why. On a user's flag the
+    user reads the outcome and the note; on an audit finding the note is for the record, and the next audit lists it
+    with the value it kept. No Slack message. Undo with ``POST .../flags/{id}/reopen``. Answers the company's new
+    state. **404** unknown flag; **409** already closed (or withdrawn), a decision that is not a standing approve or
+    correct of this company's value made for this flag, or the company is busy; **422** ``kept`` with a blank note
+    or a decision, ``fixed`` with no decision, a note over 2,000 characters."""
     wait_s = get_settings().ingest_lock_request_wait_s
     return _flag_act(
         conn,

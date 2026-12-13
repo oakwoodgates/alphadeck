@@ -255,6 +255,25 @@ def reopened_as(conn: psycopg.Connection, flag_ids: Iterable[UUID]) -> dict[UUID
     return {r["reopens"]: r["id"] for r in rows}
 
 
+def first_opened_at(conn: psycopg.Connection, flag_ids: Iterable[UUID]) -> dict[UUID, Any]:
+    """``{flag id: the opened_at of the ORIGINAL flag at the root of its reopens chain}`` (a flag that reopens
+    nothing is its own root); one statement. A reopen is a new row, but it is the same report: the fix a ``fixed``
+    close names is judged against when the user first raised it (``platform_values.flags``)."""
+    ids = list(dict.fromkeys(flag_ids))
+    if not ids:
+        return {}
+    rows = _all(
+        conn,
+        "WITH RECURSIVE chain AS ("
+        "  SELECT id AS flag_id, reopens, opened_at FROM value_flag WHERE id = ANY(%s)"
+        "  UNION ALL"
+        "  SELECT c.flag_id, p.reopens, p.opened_at FROM chain c JOIN value_flag p ON p.id = c.reopens"
+        ") SELECT flag_id, opened_at FROM chain WHERE reopens IS NULL",
+        (ids,),
+    )
+    return {r["flag_id"]: r["opened_at"] for r in rows}
+
+
 def open_counts(conn: psycopg.Connection, security_ids: Iterable[UUID] | None = None) -> list[dict]:
     """One row per company and ORIGIN with an open flag (``security_id``, ``origin``, ``n``, ``shares``,
     ``cash_burn``, ``oldest``, and the oldest per value: ``oldest_shares``, ``oldest_cash_burn``, and
@@ -329,6 +348,7 @@ __all__ = [
     "company_closed_count",
     "company_open",
     "count_mine",
+    "first_opened_at",
     "flag",
     "for_user",
     "insert",

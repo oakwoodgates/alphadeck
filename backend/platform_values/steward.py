@@ -1073,16 +1073,20 @@ def _is_stale(
     conn: psycopg.Connection, security_id: UUID, picked: Mapping[str, Any] | None
 ) -> bool:
     """Is the company stale now: its picked share count past the age limit, or no count picked while its newest
-    candidate carries ``no-current-sec-count``?"""
+    FLAG candidate carries ``no-current-sec-count`` (a newer "nothing" does not hide it)? The Stale tab lists by the
+    same read (``stale_company_repo.no_current_count_companies``), so every company it lists can be decided.
+    """
     from domain.config import DEFAULT_EXTRACTOR_CONFIG
     from ingest.edgar.share_age import NO_CURRENT_SEC_COUNT, past_age_limit
+    from repositories import stale_company_repo as stale_repo
 
     if picked is not None:
         return past_age_limit(
             picked["valid_from"], _today(), DEFAULT_EXTRACTOR_CONFIG.shares_max_age_days
         )
-    cand = repo.latest_candidate(conn, security_id, "shares_outstanding")
-    return cand is not None and NO_CURRENT_SEC_COUNT in (cand.get("flags") or ())
+    return security_id in stale_repo.no_current_count_companies(
+        conn, NO_CURRENT_SEC_COUNT, [security_id]
+    )
 
 
 def stale_decide(

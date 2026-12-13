@@ -35,6 +35,7 @@ from domain.platform_values import (
     FactType,
     ValueState,
     derive_state,
+    open_flag,
     pick_current,
 )
 from domain.scopes import DATA_TENANT_ID
@@ -83,8 +84,9 @@ def read_states(
     """The state of one value type for a SET of companies, ``{security_id: DerivedState}`` (one entry per id, an
     unknown id reads ``no_value`` / ``not-extracted``), in a FIXED number of queries whatever the set's size: one
     point-in-time view over the whole set (the meters' accessor, prefetched in one read), the newest candidate per
-    company, their standing decisions and the newest pin event per company; then ``pick_current`` and
-    ``derive_state`` per company, exactly as for one (``tests/platform_values/test_state_batched.py``). Read-only.
+    company, its newest flag and newest settled "nothing" (``open_flag``'s inputs), the standing decisions of both
+    candidates and the newest pin event per company; then ``pick_current``, ``open_flag`` and ``derive_state`` per
+    company, exactly as for one (``tests/platform_values/test_state_batched.py``). Read-only.
     """
     from signals.base import PointInTimeData  # the concrete live view (the meters' own accessor)
 
@@ -97,7 +99,13 @@ def read_states(
         pit.shares_outstanding_facts if fact_type == "shares_outstanding" else pit.cash_burn_facts
     )
     cands = repo.latest_candidates(conn, ids, fact_type)
-    standing = repo.standing_decisions_for_candidates(conn, [c["id"] for c in cands.values()])
+    # the flag that waits may be older than the newest candidate: a newer empty read never hides it (``open_flag``)
+    flags = repo.flag_and_settled_candidates(conn, ids, fact_type)
+    standing = repo.standing_decisions_for_candidates(
+        conn,
+        [c["id"] for c in cands.values()]
+        + [f["flag"]["id"] for f in flags.values() if "flag" in f],
+    )
     pins = repo.latest_pins(conn, ids, fact_type)
     # a share count the steward withheld on the Stale companies tab (one more query, share counts only): the one
     # rule every share-count reader shares (``stale.withhold_rows`` + ``stale.withholds``)
@@ -108,11 +116,19 @@ def read_states(
         decision = standing.get(cand["id"]) if cand is not None else None
         pin = pins.get(sid)
         picked = pick_current(facts(sid), not_after=day)
+        mine = flags.get(sid, {})
+        flag = mine.get("flag")
+        flag_decision = standing.get(flag["id"]) if flag is not None else None
         st = derive_state(
             picked=picked,
             candidate=cand,
             candidate_decision=decision["action"] if decision is not None else None,
             pinned=pin is not None and pin["action"] == "pin",
+            waiting=open_flag(
+                newest_flag=flag,
+                flag_decision=flag_decision["action"] if flag_decision is not None else None,
+                newest_settled=mine.get("settled"),
+            ),
         )
         if stale.withholds(held.get(sid), picked):
             st = replace(st, withheld=True)
@@ -128,8 +144,8 @@ def read_state(
     asof: date | None = None,
 ) -> DerivedState:
     """The state of one platform value now (``asof`` defaults to today's market date): the picked value (what the
-    meters show; never a value dated after ``asof``), the newest candidate and its standing decision, the pin —
-    through ``derive_state``. ``read_states`` for one company, so there is one way to read a state. Read-only.
+    meters show; never a value dated after ``asof``), the newest candidate and its standing decision, the flag that
+    waits (``open_flag``), the pin — through ``derive_state``. ``read_states`` for one company, so there is one way to read a state. Read-only.
     """
     return read_states(conn, [security_id], fact_type, asof=asof)[security_id]
 
@@ -191,7 +207,7 @@ def read_company(
 
 @dataclass(frozen=True)
 class AwaitingItem:
-    """One company-and-type with a flagged candidate the steward has not decided: either no value is shown
+    """One company-and-type with an open flag (``open_flag``) the steward has not decided: either no value is shown
     (``state.state`` is ``awaiting_steward``) or the candidate is newer than the value shown (``state.pending``).
     """
 
@@ -207,8 +223,10 @@ def awaiting(
     conn: psycopg.Connection, *, limit: int | None = 200, asof: date | None = None
 ) -> list[AwaitingItem]:
     """The steward's queue, newest candidate first, at most ``limit`` (None = all): every company-and-type whose
-    newest candidate is an undecided flag that the state says still waits (awaiting, or pending beside an older
-    value). A flag older than the value shown is not listed, and neither is a value-less ``no-current-sec-count``
+    open flag (``domain.platform_values.open_flag``: the newest flag no decision closes; a newer empty read does not
+    hide it) the state says still waits (awaiting, or pending beside an older value). The raw rows
+    (``platform_value_repo.awaiting``) and the state apply the same rule, so a state that says a flag waits is
+    listed. A flag older than the value shown is not listed, and neither is a value-less ``no-current-sec-count``
     share-count candidate of a company DECIDED on the Stale companies tab while that decision applies
     (``platform_values.stale``: staleness has one home there). The states come from ``read_states``, one batch per
     value type, and the stale-company rows from one read made even when there is none, so the number of queries does
