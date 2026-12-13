@@ -144,12 +144,15 @@ def ending_filings(
 
 
 def no_current_count_companies(conn: psycopg.Connection, flag: str) -> list[UUID]:
-    """The companies whose NEWEST share-count candidate carries ``flag`` (the extractor's ``no-current-sec-count``):
-    the caller reads their states and keeps those with no count shown. One query."""
+    """The companies whose NEWEST share-count FLAG candidate carries ``flag`` (the extractor's
+    ``no-current-sec-count``): the caller reads their states and keeps those with no count shown. A newer "nothing"
+    (a failed read) does not hide it, the state's rule (``domain.platform_values.open_flag``). One query.
+    """
     rows = _all(
         conn,
         "SELECT security_id FROM (SELECT DISTINCT ON (security_id) security_id, flags "
         "FROM extraction_candidate WHERE tenant_id = %s AND fact_type = 'shares_outstanding' "
+        "AND outcome = 'flag' "
         "ORDER BY security_id, recorded_at DESC, id DESC) c WHERE %s = ANY(c.flags) ORDER BY security_id",
         (DATA_TENANT_ID, flag),
     )

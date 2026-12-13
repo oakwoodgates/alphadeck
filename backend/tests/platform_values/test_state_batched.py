@@ -25,7 +25,12 @@ import psycopg
 import pytest
 
 from db.bitemporal import append_fact
-from domain.platform_values import ValueState, derive_state, pick_current
+from domain.platform_values import (
+    SETTLED_NOTHING_REASONS,
+    ValueState,
+    derive_state,
+    pick_current,
+)
 from domain.scopes import DATA_TENANT_ID
 from ingest.cash_burn import ingest_cash_burn
 from ingest.shares import ingest_shares_outstanding
@@ -162,8 +167,8 @@ def _build(db, fact_type: str) -> dict[str, UUID]:
     # a dismiss, then its undo: awaiting again
     sid_d = co("undone_dismiss")
     dismiss = _decide(db, sid_d, ft, "dismiss", candidate_id=_flag(db, sid_d, ft, D2), reason="x")
-    # a reopened OLDER candidate: c1 dismissed, c2 (newer) dismissed, then c1's dismiss undone. The state reads
-    # only the newest candidate (c2, dismissed), so c1 is open but waits nowhere (W4 plan correction 7).
+    # a reopened OLDER candidate: c1 dismissed, c2 (newer) dismissed, then c1's dismiss undone. The newer flag c2
+    # supersedes c1 (``open_flag``), so c1 is open but waits nowhere (W4 plan correction 7).
     sid_r = co("reopened_older")
     old_dismiss = _decide(
         db, sid_r, ft, "dismiss", candidate_id=_flag(db, sid_r, ft, D1, ref=REF1), reason="x"
@@ -171,7 +176,14 @@ def _build(db, fact_type: str) -> dict[str, UUID]:
     # pinned, then unpinned
     sid_u = co("unpinned")
     repo.append_pin(db, security_id=sid_u, fact_type=ft, action="pin", decided_by=STEWARD)
+    # a flag, then a newer "nothing" from a failed read (the flag still waits) or a settled one (it closes the flag)
+    sid_f = co("flag_then_failed")
+    _flag(db, sid_f, ft, D2)
+    sid_s = co("flag_then_settled")
+    _flag(db, sid_s, ft, D2)
     db.commit()
+    for who, why in ((sid_f, "statements-not-located"), (sid_s, "cash-generative")):
+        repo.append_candidate(db, security_id=who, fact_type=ft, outcome="nothing", reason=why)
     _decide(db, sid, ft, "undo", revokes=approve)
     _decide(db, sid_d, ft, "undo", revokes=dismiss)
     _decide(db, sid_r, ft, "dismiss", candidate_id=_flag(db, sid_r, ft, D2), reason="y")
@@ -187,11 +199,22 @@ def _reference(db, sid: UUID, fact_type: str):
     picked = pick_current(state.winners(db, sid, fact_type, asof=ASOF), not_after=ASOF)
     cand = repo.latest_candidate(db, sid, fact_type)
     standing = repo.standing_decision_for_candidate(db, cand["id"]) if cand else None
+    # the flag that waits, from EVERY candidate (newest first), one standing-decision read each: the newest flag,
+    # unless a decision closes it or a settled "nothing" came after it
+    every = repo.candidates_for(db, sid, fact_type, limit=1000)
+    flag = next((c for c in every if c["outcome"] == "flag"), None)
+    flag_standing = repo.standing_decision_for_candidate(db, flag["id"]) if flag else None
+    settled_after = flag is not None and any(
+        c["outcome"] == "nothing" and c["reason"] in SETTLED_NOTHING_REASONS
+        for c in every[: every.index(flag)]
+    )
+    waiting = None if flag is None or flag_standing is not None or settled_after else flag
     return derive_state(
         picked=picked,
         candidate=cand,
         candidate_decision=standing["action"] if standing else None,
         pinned=repo.is_pinned(db, sid, fact_type),
+        waiting=waiting,
     )
 
 
@@ -223,6 +246,11 @@ def test_the_batch_equals_the_per_company_read_in_every_state(db, fact_type):
         "dismissed",
     )
     assert by["pinned"].pinned and not by["unpinned"].pinned
+    assert by["flag_then_failed"].state is ValueState.AWAITING_STEWARD
+    assert (by["flag_then_settled"].state, by["flag_then_settled"].reason) == (
+        ValueState.NO_VALUE,
+        "cash-generative",
+    )
 
 
 def test_an_unknown_id_reads_not_extracted_and_an_empty_set_reads_nothing(db):

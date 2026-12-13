@@ -19,7 +19,8 @@ annual ones, within the age cap, is applied by the machine like an AUTO value.
 
 THE STATE (``derive_state``): no value yet (with the reason) / from the filing / awaiting the steward / verified,
 plus a newer candidate awaiting the steward beside a shown value (``pending``). A candidate is NEVER the value:
-``DerivedState.meter_value`` is the picked fact or None, so "awaiting the steward" can never reach a meter.
+``DerivedState.meter_value`` is the picked fact or None, so "awaiting the steward" can never reach a meter. The flag
+that waits is ``open_flag``'s: the newest flag while no decision closes it, and a newer empty read never hides it.
 
 Display only: neither table feeds a signal or the call (``signals/base.py``'s detector protocol has no accessor
 for them), so nothing here can move a call, a verdict or a grade.
@@ -77,6 +78,13 @@ NOT_SHOWN = (
 
 # The decision actions that close a candidate while they stand (``platform_value_decision.action``).
 CLOSING_ACTIONS: frozenset[str] = frozenset({"approve", "correct", "dismiss"})
+
+# The "nothing" reasons that are a DETERMINED state of the company, not a failed read: a newer "nothing" with one of
+# these closes an older open flag (``open_flag``). Only ``cash-generative`` (the operating cash flow's sign was read:
+# no runway applies). Every other reason says a read failed or found no filing (``no-annual-filing``,
+# ``cover-not-located``, ``no-candidate``, ``financials-in-exhibit``, ``exhibit-ambiguous``,
+# ``statements-not-located``, ``purity-not-covered``, and any reason not named yet): it never hides a flag.
+SETTLED_NOTHING_REASONS: frozenset[str] = frozenset({"cash-generative"})
 
 
 def is_steward_email(ratified_by: str | None) -> bool:
@@ -166,12 +174,45 @@ class DerivedState:
         return None
 
 
+def write_key(row: Mapping[str, Any]) -> tuple:
+    """A candidate's write order: ``(recorded_at, id)``, the store's total order (the id as its canonical text,
+    which orders UUIDs the way Postgres does)."""
+    return (row["recorded_at"], str(row["id"]))
+
+
+def open_flag(
+    *,
+    newest_flag: Mapping[str, Any] | None,
+    flag_decision: str | None,
+    newest_settled: Mapping[str, Any] | None,
+) -> Mapping[str, Any] | None:
+    """THE FLAG THAT WAITS for the steward (company and type), or None. A newer empty read never hides a flag.
+
+    ``newest_flag`` = the newest ``flag`` candidate (``write_key``): a newer flag supersedes an older one, decided or
+    not; ``flag_decision`` = the action of its STANDING decision, or None (never decided, or its decision undone);
+    ``newest_settled`` = the newest "nothing" candidate whose reason is a determined state
+    (``SETTLED_NOTHING_REASONS``), or None. The flag waits while no standing decision closes it and no settled
+    "nothing" was written after it; a "nothing" from a failed read (a rescan, a retry, Extract now that found
+    nothing) never closes it. ``platform_value_repo.awaiting`` is the same rule in SQL."""
+    if newest_flag is None or flag_decision in CLOSING_ACTIONS:
+        return None
+    if newest_settled is not None and write_key(newest_settled) > write_key(newest_flag):
+        return None
+    return newest_flag
+
+
+_FROM_NEWEST: Any = (
+    object()
+)  # ``derive_state``'s default: the waiting flag is the newest candidate's own
+
+
 def derive_state(
     *,
     picked: Mapping[str, Any] | None,
     candidate: Mapping[str, Any] | None,
     candidate_decision: str | None,
     pinned: bool,
+    waiting: Mapping[str, Any] | None = _FROM_NEWEST,
 ) -> DerivedState:
     """The state of one value (the W2 plan's Q1 table).
 
@@ -179,34 +220,39 @@ def derive_state(
     the NEWEST candidate for the company and type (``outcome`` / ``reason`` / ``event_date``), or None;
     ``candidate_decision`` = the action of the STANDING decision that names it (``approve`` / ``correct`` /
     ``dismiss``), or None when it is undecided (never decided, or its decision was undone); ``pinned`` = the
-    newest pin event is ``pin``.
+    newest pin event is ``pin``; ``waiting`` = the flag that waits (``open_flag``), which may be OLDER than
+    ``candidate`` when a newer "nothing" is a failed read. Left out, it is ``candidate`` when that is an undecided
+    flag (a caller that holds only the newest candidate); the state read (``platform_values.state``) always passes it.
 
     - a value: ``from_filing`` (``auto`` / NULL) or ``verified`` (``operator`` = carried, an email = steward); plus
-      ``pending`` = the candidate when it is an undecided flag dated after the value's ``valid_from``;
+      ``pending`` = the waiting flag when it is dated after the value's ``valid_from``;
+    - no value, a waiting flag: ``awaiting_steward`` (whatever "nothing" came after it);
     - no value, no candidate: ``no_value`` / ``not-extracted``;
     - no value, a "nothing" candidate: ``no_value`` / its own reason;
-    - no value, an undecided flag: ``awaiting_steward``;
     - no value, a dismissed flag: ``no_value`` / ``dismissed``."""
-    undecided_flag = (
-        candidate is not None
-        and candidate.get("outcome") == "flag"
-        and candidate_decision not in CLOSING_ACTIONS
-    )
+    if waiting is _FROM_NEWEST:
+        waiting = (
+            candidate
+            if candidate is not None
+            and candidate.get("outcome") == "flag"
+            and candidate_decision not in CLOSING_ACTIONS
+            else None
+        )
     if picked is not None:
         kind = ratifier_kind(picked.get("ratified_by"))
         pending = None
-        if undecided_flag and candidate.get("event_date") is not None:
-            if candidate["event_date"] > picked["valid_from"]:
-                pending = candidate
+        if waiting is not None and waiting.get("event_date") is not None:
+            if waiting["event_date"] > picked["valid_from"]:
+                pending = waiting
         state = ValueState.FROM_FILING if kind == "machine" else ValueState.VERIFIED
         return DerivedState(state, None, kind, picked, None, pending, pinned)
+    if waiting is not None:
+        return DerivedState(ValueState.AWAITING_STEWARD, None, None, None, waiting, None, pinned)
     if candidate is None:
         return DerivedState(ValueState.NO_VALUE, NOT_EXTRACTED, None, None, None, None, pinned)
     if candidate.get("outcome") == "nothing":
         reason = candidate.get("reason") or NOT_EXTRACTED
         return DerivedState(ValueState.NO_VALUE, reason, None, None, None, None, pinned)
-    if undecided_flag:
-        return DerivedState(ValueState.AWAITING_STEWARD, None, None, None, candidate, None, pinned)
     reason = DISMISSED if candidate_decision == "dismiss" else NOT_SHOWN
     return DerivedState(ValueState.NO_VALUE, reason, None, None, None, None, pinned)
 
@@ -367,6 +413,9 @@ __all__ = [
     "DISMISSED",
     "NOT_SHOWN",
     "CLOSING_ACTIONS",
+    "SETTLED_NOTHING_REASONS",
+    "write_key",
+    "open_flag",
     "is_steward_email",
     "ratifier_kind",
     "pick_key",

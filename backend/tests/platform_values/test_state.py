@@ -358,6 +358,96 @@ def test_the_awaiting_list_holds_open_flags_newest_first(db):
     assert [i.ticker for i in state.awaiting(db, limit=1)] == ["PEND"]
 
 
+def _nothing(db, sid: UUID, reason: str, fact_type: str = "shares_outstanding") -> UUID:
+    return repo.append_candidate(
+        db, security_id=sid, fact_type=fact_type, outcome="nothing", reason=reason
+    )
+
+
+def test_a_newer_empty_read_never_hides_an_open_flag_and_the_queue_agrees_with_the_state(db):
+    """The flag that waits is the newest flag no decision closes (``domain.platform_values.open_flag``); a newer
+    "nothing" from a failed read does not hide it, a settled one (``cash-generative``) does. The queue
+    (``state.awaiting``, over ``platform_value_repo.awaiting``) lists exactly what the state says waits, for every
+    case: never a state that says "awaiting" for an item the queue does not list. Each step is its own
+    transaction, so a later row is recorded after an earlier one."""
+    shares, cash = "shares_outstanding", "cash_burn"
+    co = {
+        label: _company(db, label)
+        for label in ("FAILED", "SETTLED", "DISMISS", "TWOFLAGS", "OLDER", "PENDNOTH")
+    }
+    first = {
+        "FAILED": _flag(db, co["FAILED"], D2),
+        "SETTLED": _flag(db, co["SETTLED"], D2, fact_type=cash),
+        "DISMISS": _flag(db, co["DISMISS"], D2),
+        "TWOFLAGS": _flag(db, co["TWOFLAGS"], D1, ref=OLD_REF),
+        "OLDER": _flag(db, co["OLDER"], D1, ref=OLD_REF),
+        "PENDNOTH": _flag(db, co["PENDNOTH"], D2),
+    }
+    _shares(db, co["OLDER"], NEW_REF, D2, 10_000_000)  # the flag is older than the value shown
+    _shares(db, co["PENDNOTH"], OLD_REF, D1, 10_000_000)  # the flag is newer than the value shown
+    repo.append_decision(
+        db,
+        security_id=co["DISMISS"],
+        fact_type=shares,
+        action="dismiss",
+        candidate_id=first["DISMISS"],
+        reason="the other class",
+        decided_by=STEWARD,
+    )
+    db.commit()
+    _nothing(db, co["FAILED"], "cover-not-located")
+    _nothing(db, co["SETTLED"], "cash-generative", fact_type=cash)
+    _nothing(db, co["DISMISS"], "cover-not-located")
+    newer = _flag(db, co["TWOFLAGS"], D2)
+    _nothing(db, co["OLDER"], "cover-not-located")
+    _nothing(db, co["PENDNOTH"], "statements-not-located")
+    db.commit()
+
+    queue = {(i.security_id, i.fact_type): i for i in state.awaiting(db, limit=None)}
+    raw = {(r["security_id"], r["fact_type"]): r["id"] for r in repo.awaiting(db, limit=None)}
+    states = {
+        ft: state.read_states(db, list(co.values()), ft)
+        for ft in ("shares_outstanding", "cash_burn")
+    }
+    # the queue and the state agree on every company and value: what the state says waits is listed, and only that
+    for ft, by_sid in states.items():
+        for sid, st in by_sid.items():
+            waits = st.awaiting or st.pending
+            listed = queue.get((sid, ft))
+            assert (listed.candidate["id"] if listed else None) == (
+                waits["id"] if waits else None
+            ), (sid, ft)
+            if waits is not None:
+                assert raw[(sid, ft)] == waits["id"]
+
+    def st(label: str, ft: str = shares):
+        return states[ft][co[label]]
+
+    # a flag then a failed read: still awaiting, listed
+    assert (st("FAILED").state, st("FAILED").awaiting["id"]) == (
+        ValueState.AWAITING_STEWARD,
+        first["FAILED"],
+    )
+    # a flag then a settled "nothing": the company's state closes it
+    assert (st("SETTLED", cash).state, st("SETTLED", cash).reason) == (
+        ValueState.NO_VALUE,
+        "cash-generative",
+    )
+    assert (co["SETTLED"], cash) not in queue
+    # a dismissed flag then a failed read: the decision stands, the read's reason shows
+    assert (st("DISMISS").state, st("DISMISS").reason) == (ValueState.NO_VALUE, "cover-not-located")
+    assert (co["DISMISS"], shares) not in queue
+    # a flag, then a newer flag: the newer one waits
+    assert st("TWOFLAGS").awaiting["id"] == newer
+    assert queue[(co["TWOFLAGS"], shares)].candidate["id"] == newer
+    # a flag older than the value shown: not pending, not listed, whatever came after it
+    assert (st("OLDER").state, st("OLDER").pending) == (ValueState.FROM_FILING, None)
+    assert (co["OLDER"], shares) not in queue
+    # a newer flag beside a value, then a failed read: still pending, listed
+    assert st("PENDNOTH").pending["id"] == first["PENDNOTH"]
+    assert queue[(co["PENDNOTH"], shares)].state.state is ValueState.FROM_FILING
+
+
 # --- the repository's write guard ----------------------------------------------------------------------------
 
 

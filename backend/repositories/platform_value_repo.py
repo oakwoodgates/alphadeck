@@ -32,7 +32,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from db.set_aside import active_ids_sql
-from domain.platform_values import CLOSING_ACTIONS, TABLE_OF, FactType
+from domain.platform_values import CLOSING_ACTIONS, SETTLED_NOTHING_REASONS, TABLE_OF, FactType
 from domain.scopes import DATA_TENANT_ID, require_write_tenant
 
 # The candidate columns a writer may set (``extraction_candidate``, 0200). ``id`` / ``tenant_id`` /
@@ -97,7 +97,8 @@ def candidate(conn: psycopg.Connection, candidate_id: UUID) -> dict | None:
 def latest_candidate(
     conn: psycopg.Connection, security_id: UUID, fact_type: FactType
 ) -> dict | None:
-    """The NEWEST candidate for (company, type) by ``recorded_at``, then ``id`` — the one the state reads."""
+    """The NEWEST candidate for (company, type) by ``recorded_at``, then ``id``: the machine's repeat test and the
+    state's ``candidate`` (the flag that waits may be older: ``flag_and_settled_candidates``)."""
     return _one(
         conn,
         "SELECT * FROM extraction_candidate WHERE tenant_id = %s AND security_id = %s AND fact_type = %s "
@@ -119,6 +120,33 @@ def latest_candidates(
         (DATA_TENANT_ID, fact_type, list(dict.fromkeys(security_ids))),
     )
     return {r["security_id"]: r for r in rows}
+
+
+def flag_and_settled_candidates(
+    conn: psycopg.Connection, security_ids: Iterable[UUID], fact_type: FactType
+) -> dict[UUID, dict[str, dict]]:
+    """``{security_id: {"flag": its newest flag candidate, "settled": its newest "nothing" candidate whose reason is a
+    determined state (``SETTLED_NOTHING_REASONS``)}}``, each key present only when such a row exists, in ONE query
+    (the same order as ``latest_candidates``). The inputs of ``domain.platform_values.open_flag``.
+    """
+    rows = _all(
+        conn,
+        "SELECT DISTINCT ON (security_id, kind) * FROM ("
+        "  SELECT c.*, CASE WHEN c.outcome = 'flag' THEN 'flag' ELSE 'settled' END AS kind"
+        "  FROM extraction_candidate c WHERE c.tenant_id = %s AND c.fact_type = %s AND c.security_id = ANY(%s)"
+        "  AND (c.outcome = 'flag' OR (c.outcome = 'nothing' AND c.reason = ANY(%s)))"
+        ") k ORDER BY security_id, kind, recorded_at DESC, id DESC",
+        (
+            DATA_TENANT_ID,
+            fact_type,
+            list(dict.fromkeys(security_ids)),
+            sorted(SETTLED_NOTHING_REASONS),
+        ),
+    )
+    out: dict[UUID, dict[str, dict]] = {}
+    for r in rows:
+        out.setdefault(r["security_id"], {})[r.pop("kind")] = r
+    return out
 
 
 def candidates_for(
@@ -174,21 +202,33 @@ def append_candidate(
 
 
 def awaiting(conn: psycopg.Connection, *, limit: int | None = 200) -> list[dict]:
-    """Every company-and-type whose NEWEST candidate is a ``flag`` no standing decision closes, newest first, with
-    the company's ``ticker`` and ``name`` (``limit`` None = all). Raw: whether it is still awaiting beside a shown value (a newer date)
-    is the state's call (``platform_values.state.awaiting``)."""
+    """Every company-and-type with an OPEN flag (``domain.platform_values.open_flag``'s rule, in SQL): its newest
+    ``flag`` candidate, when no standing decision closes it and no "nothing" with a settled reason
+    (``SETTLED_NOTHING_REASONS``) was written after it; a newer "nothing" from a failed read does not hide it. Newest
+    first, with the company's ``ticker`` and ``name`` (``limit`` None = all). Raw: whether it is still awaiting beside
+    a shown value (a newer date) is the state's call (``platform_values.state.awaiting``)."""
     closing = sorted(CLOSING_ACTIONS)
     return _all(
         conn,
         "SELECT c.*, m.ticker, m.name FROM ("
-        "  SELECT DISTINCT ON (security_id, fact_type) * FROM extraction_candidate WHERE tenant_id = %(t)s"
+        "  SELECT DISTINCT ON (security_id, fact_type) * FROM extraction_candidate"
+        "  WHERE tenant_id = %(t)s AND outcome = 'flag'"
         "  ORDER BY security_id, fact_type, recorded_at DESC, id DESC"
         ") c JOIN security_master m ON m.id = c.security_id "
-        "WHERE c.outcome = 'flag' AND NOT EXISTS ("
+        "WHERE NOT EXISTS ("
         "  SELECT 1 FROM platform_value_decision d WHERE d.candidate_id = c.id AND d.action = ANY(%(closing)s)"
         "  AND NOT EXISTS (SELECT 1 FROM platform_value_decision u WHERE u.revokes = d.id)"
+        ") AND NOT EXISTS ("
+        "  SELECT 1 FROM extraction_candidate n WHERE n.tenant_id = %(t)s AND n.security_id = c.security_id"
+        "  AND n.fact_type = c.fact_type AND n.outcome = 'nothing' AND n.reason = ANY(%(settled)s)"
+        "  AND (n.recorded_at, n.id) > (c.recorded_at, c.id)"
         ") ORDER BY c.recorded_at DESC, c.id DESC LIMIT %(limit)s",
-        {"t": DATA_TENANT_ID, "closing": closing, "limit": limit},
+        {
+            "t": DATA_TENANT_ID,
+            "closing": closing,
+            "settled": sorted(SETTLED_NOTHING_REASONS),
+            "limit": limit,
+        },
     )
 
 
@@ -502,6 +542,7 @@ __all__ = [
     "candidate",
     "latest_candidate",
     "latest_candidates",
+    "flag_and_settled_candidates",
     "candidates_for",
     "append_candidate",
     "awaiting",
