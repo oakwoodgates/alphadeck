@@ -66,6 +66,10 @@ def root_log():
         n: (lg.level, lg.disabled, lg.propagate, list(lg.handlers), list(lg.filters))
         for n, lg in ((n, logging.getLogger(n)) for n in names)
     }
+    # the plain record factory: the premise test needs the unguarded state, whatever an earlier test (or an
+    # ``app.main`` import) in this worker installed
+    saved_factory = logging.getLogRecordFactory()
+    logging.setLogRecordFactory(logging.LogRecord)
     buf = io.StringIO()
     handler = logging.StreamHandler(buf)
     handler.setFormatter(logging.Formatter("%(name)s %(levelname)s: %(message)s"))
@@ -77,6 +81,7 @@ def root_log():
         lg.setLevel(logging.NOTSET)
         lg.disabled, lg.propagate, lg.handlers, lg.filters = False, True, [], []
     yield buf
+    logging.setLogRecordFactory(saved_factory)
     root.handlers = saved_root[1]
     root.setLevel(saved_root[0])
     logging.disable(saved_root[2])
@@ -178,3 +183,110 @@ def test_main_wires_both_guards(monkeypatch, root_log):
     page.main(["--asof", "2026-11-30", "--reason", "x"])
     assert logging.getLogger("httpx").level == logging.WARNING
     assert logging.getLogger("httpcore").level == logging.WARNING
+
+
+# --- the running backend: uvicorn configures its own loggers before app.main installs the belt -----------------
+
+_FAKE_HOOK = "https://hooks.slack.com/services/T000/B000/XXXX"
+
+
+@pytest.fixture
+def uvicorn_logging():
+    """Logging configured exactly as ``uvicorn`` does before it imports ``app.main`` (its ``LOGGING_CONFIG``: its
+    own three loggers with their own handlers, NOTHING on the root), with every touched piece restored after.
+    """
+    import logging.config
+
+    from uvicorn.config import LOGGING_CONFIG
+
+    root = logging.getLogger()
+    names = ("uvicorn", "uvicorn.error", "uvicorn.access")
+    saved = {
+        n: (lg.level, lg.disabled, lg.propagate, list(lg.handlers), list(lg.filters))
+        for n, lg in ((n, logging.getLogger(n)) for n in names)
+    }
+    saved_root = (root.level, list(root.handlers), logging.root.manager.disable)
+    saved_factory = logging.getLogRecordFactory()
+    logging.setLogRecordFactory(
+        logging.LogRecord
+    )  # the unguarded state, as before app.main is imported
+    root.setLevel(logging.WARNING)
+    logging.disable(logging.NOTSET)
+
+    def configure():
+        # called in the test body: pytest's own capture handlers sit on the root by then, so clear them; the
+        # streams resolve to the CURRENT (captured) stdout/stderr
+        root.handlers = []
+        logging.config.dictConfig(LOGGING_CONFIG)
+
+    yield configure
+    logging.setLogRecordFactory(saved_factory)
+    for n, (lvl, dis, prop, hs, fs) in saved.items():
+        lg = logging.getLogger(n)
+        lg.setLevel(lvl)
+        lg.disabled, lg.propagate, lg.handlers, lg.filters = dis, prop, hs, fs
+    root.handlers = saved_root[1]
+    root.setLevel(saved_root[0])
+    logging.disable(saved_root[2])
+
+
+def test_the_backend_redacts_a_module_loggers_line_under_uvicorns_logging(uvicorn_logging, capsys):
+    """The order the running backend has: uvicorn's logging first, then ``app.main``'s ``install_redaction()`` at
+    import. A module logger's warning has no root handler and reaches stderr through ``logging.lastResort``; it is
+    redacted all the same."""
+    uvicorn_logging()
+    assert logging.getLogger().handlers == []  # the premise: nothing on the root to filter
+    install_redaction()
+    logging.getLogger("pipeline.daily").warning("posting to %s failed", _FAKE_HOOK)
+    err = capsys.readouterr().err
+    assert "posting to" in err and REDACTED in err
+    assert "T000/B000/XXXX" not in err
+
+
+def test_the_backend_redacts_uvicorns_error_and_access_lines(uvicorn_logging, capsys):
+    """uvicorn's own loggers (their own handlers, no propagation): the error line and the access line are both
+    redacted, and the access formatter still gets its positional arguments (the line is emitted, not lost).
+    """
+    uvicorn_logging()
+    install_redaction()
+    logging.getLogger("uvicorn.error").error("Exception in ASGI application: %s", _FAKE_HOOK)
+    logging.getLogger("uvicorn.access").info(
+        '%s - "%s %s HTTP/%s" %d', "127.0.0.1:5000", "GET", f"/x?u={_FAKE_HOOK}", "1.1", 200
+    )
+    out = capsys.readouterr()
+    assert "Exception in ASGI application" in out.err and REDACTED in out.err
+    assert "127.0.0.1:5000" in out.out and "200" in out.out and REDACTED in out.out
+    assert "T000/B000/XXXX" not in out.err + out.out
+    assert (
+        "Logging error" not in out.err
+    )  # the access formatter did not choke on the cleaned arguments
+
+
+def test_a_handler_added_after_the_install_is_redacted_too(uvicorn_logging):
+    uvicorn_logging()
+    install_redaction()
+    buf = io.StringIO()
+    logging.getLogger().addHandler(logging.StreamHandler(buf))  # configured AFTER the install
+    try:
+        raise RuntimeError(f"Server error for url '{_FAKE_HOOK}'")
+    except RuntimeError:
+        logging.getLogger("notify").warning("delivery failed", exc_info=True)
+    text = buf.getvalue()
+    assert "delivery failed" in text and REDACTED in text and "T000/B000/XXXX" not in text
+
+
+def test_an_object_argument_holding_a_url_is_redacted(uvicorn_logging, capsys):
+    """httpx passes the request URL as an ``httpx.URL`` object, not a str: it is redacted as its text."""
+    uvicorn_logging()
+    install_redaction()
+    logging.getLogger("httpx").warning("HTTP Request: %s %s", "POST", httpx.URL(_FAKE_HOOK))
+    err = capsys.readouterr().err
+    assert "HTTP Request: POST" in err and REDACTED in err and "T000/B000/XXXX" not in err
+
+
+def test_the_record_factory_is_wrapped_once(uvicorn_logging):
+    uvicorn_logging()
+    install_redaction()
+    first = logging.getLogRecordFactory()
+    install_redaction()
+    assert logging.getLogRecordFactory() is first
