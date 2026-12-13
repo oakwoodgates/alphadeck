@@ -115,7 +115,8 @@ def test_dedup_by_ticker_then_name():
 
 def test_the_last_parenthetical_before_the_separator_is_the_ticker():
     e, _ = _one("- Acme Bio (ADR) (ACMY) — x")
-    assert (e.name, e.ticker) == ("Acme Bio (ADR)", "ACMY")
+    # the type label beside the ticker is dropped from the name too, so the name can match the master's
+    assert (e.name, e.ticker) == ("Acme Bio", "ACMY")
 
 
 @pytest.mark.parametrize("sym", ["NA", "USA", "IPO", "ADR", "ETF", "NONE"])
