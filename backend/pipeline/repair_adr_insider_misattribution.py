@@ -49,7 +49,6 @@ the auto-derived test DB only.
 from __future__ import annotations
 
 import argparse
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -57,7 +56,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from db.bitemporal import append_fact
-from db.session import DEFAULT_TENANT_ID, database_url
+from db.session import DEFAULT_TENANT_ID, database_url, mask_password
 from ingest.edgar.form4 import parse_form4
 from pipeline.backfill_aff10b5_1 import cached_form_doc
 from pipeline.run_lock import repair_lock_or_exit
@@ -106,11 +105,6 @@ class RepairResult:
         0  # target rows left NULL (uncached / unparseable / no title / seq gap)
     )
     by_security: list[dict] = field(default_factory=list)  # {ticker, security_id, rows}
-
-
-def _redact(url: str) -> str:
-    """The DSN with its password masked — printed on every run so the target is explicit."""
-    return re.sub(r"://([^:/@]+):[^@]+@", r"://\1:***@", url)
 
 
 def _count(conn: psycopg.Connection, tenant_id) -> int:
@@ -319,7 +313,7 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
 
     url = args.database_url or database_url()
-    print(f"target DB : {_redact(url)}")
+    print(f"target DB : {mask_password(url)}")
     print(f"cache dir : {args.cache_dir}")
     # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
     lock = (

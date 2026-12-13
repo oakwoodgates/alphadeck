@@ -78,7 +78,6 @@ import argparse
 import os
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from urllib.parse import urlsplit
 from uuid import UUID
 
 import psycopg
@@ -87,7 +86,7 @@ from psycopg.rows import dict_row
 
 from db.bitemporal import _FACT_IDENTITY
 from db.clock import db_now
-from db.session import DEFAULT_TENANT_ID
+from db.session import DEFAULT_TENANT_ID, host_and_db
 from domain.scopes import WORKSPACE_ANY
 from pipeline.call_for_thesis import call_for_thesis
 from pipeline.run_lock import repair_lock_or_exit
@@ -539,13 +538,6 @@ def require_database_url() -> str:
     return url
 
 
-def _redact(url: str) -> str:
-    """host:port/dbname only — NEVER the credentials — printed as the first line of every run so the
-    operator can see exactly which database is about to be touched."""
-    parts = urlsplit(url)
-    return f"{parts.hostname}:{parts.port}{parts.path}"
-
-
 def _validate_tables(names: list[str]) -> list[str]:
     unknown = [n for n in names if n not in _FACT_IDENTITY]
     if unknown:
@@ -588,7 +580,7 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
 
     url = require_database_url()
-    print(f"target DB : {_redact(url)}")
+    print(f"target DB : {host_and_db(url)}")
     tables = _validate_tables(args.tables.split(",")) if args.tables else sorted(_FACT_IDENTITY)
 
     # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock): its window

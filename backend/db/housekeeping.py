@@ -22,7 +22,7 @@ vanishes"), and ``app_user``.
 
 One transaction, in that order (a client's consents go before it); one printed line with the count per table.
 ``--dry-run`` runs the same deletes and rolls them back, so its counts are exact. The cron sidecar runs it after
-each nightly pass, right after the change-log prune, bounded by ``timeout`` and fail-open
+each nightly pass, before the change-log prune and the dashboards' warm-up, bounded by ``timeout`` and fail-open
 (``scripts/daily_cron.sh`` ``prune_expired``).
 """
 

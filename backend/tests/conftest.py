@@ -17,7 +17,7 @@ def pytest_configure(config):
     Fires at session startup (the configure phase, before collection imports any test module). Resolving
     the name (``test_db_url``) applies the fail-closed guard: a name that doesn't start with
     ``alphadeck_test`` raises HERE — before ``os.environ`` is touched — so a forgotten or stale
-    ``DATABASE_URL`` can never truncate the demo. Then it overrides ``DATABASE_URL`` (which BOTH the ``db``
+    ``DATABASE_URL`` can never truncate prod. Then it overrides ``DATABASE_URL`` (which BOTH the ``db``
     fixture AND the app-under-test read late) and creates the per-worktree DB if absent. A Postgres-down
     ``OperationalError`` is swallowed so the existing ``_migrated`` SKIP still fires (suite runs offline).
     """
@@ -118,15 +118,20 @@ def _first_night_provenance_in_tmp(tmp_path_factory):
 
 @pytest.fixture(scope="session")
 def _migrated():
-    """Apply migrations once; skip every DB-backed test if Postgres isn't reachable."""
+    """Apply migrations once; skip every DB-backed test if Postgres isn't reachable. A connection that
+    landed on anything but a test database is a hard failure, never a skip (``db.testdb.assert_test_database``).
+    """
+    from db.testdb import assert_test_database
+
     try:
         conn = connect()
     except psycopg.OperationalError as exc:
         pytest.skip(
-            f"Postgres not reachable ({exc.__class__.__name__}); "
-            "start it with `docker compose -f infra/docker-compose.yml up -d`"
+            f"Postgres is not reachable on the configured port ({exc.__class__.__name__}), so the database "
+            "tests are SKIPPED, not passed; ask the operator."
         )
     try:
+        assert_test_database(conn)  # before any migration or truncate
         apply_migrations(conn)
     finally:
         conn.close()

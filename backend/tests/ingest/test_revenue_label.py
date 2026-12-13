@@ -29,7 +29,7 @@ from datetime import date, timedelta
 import psycopg
 import pytest
 
-from db.bitemporal import KNOWABLE_FROM, KNOWABLE_SOURCE, append_fact, version_knowable_date
+from db.bitemporal import KNOWABLE_FROM, KNOWABLE_SOURCE, append_fact
 from db.clock import db_now
 from db.session import DEFAULT_TENANT_ID
 from domain.config import DEFAULT_CONFIG
@@ -445,7 +445,7 @@ def test_plan_supersedes_a_revenue_filing_held_with_another_labels_number():
     assert skipped == 0 and len(planned) == 1
     v = planned[0]
     assert (v.supersedes_value, v.supersedes) == (141_046_000.0, old_id)
-    assert version_knowable_date({"valid_from": v.point.filed}) == date(2025, 8, 1)
+    assert v.point.filed == date(2025, 8, 1)  # the planned version dates at its filing
     # re-planned over what that append leaves held: nothing more (idempotent)
     again, skipped = plan_versions(
         {key: HeldFiling(2, 96_046_000.0, uuid.uuid4())}, [_pt(96_046_000.0)]
