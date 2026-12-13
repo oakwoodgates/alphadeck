@@ -488,3 +488,26 @@ def test_fractional_and_terminated_ads_ratios_compare_and_render_exactly():
     b_term = shares("flag", 100, ads=(None, "terminated"))
     b_term["fact"]["ads_ratio_changes_on"] = "2026-02-02"
     assert v.value_text("shares_outstanding", b_term["fact"]) == "100 (ADR ended 2026-02-02)"
+
+
+def _skipped(row: dict[str, Any], reason: str = "already_on_file") -> dict[str, Any]:
+    """The same AUTO reading, but the machine would write nothing now (``would_now`` a skip)."""
+    return {**row, "would_now": {"action": "skip", "reason": reason}}
+
+
+def test_a_value_the_machine_would_not_write_is_neither_UNBASED_nor_NOTHING_TO_AUTO():
+    """``would_now`` decides "applies": a B reading already on file (a nightly between the snapshots stored it) writes
+    nothing, so it is not a value applied. UNBASED-AUTO and NOTHING-TO-AUTO stay loud only when B would apply.
+    """
+    b_apply = shares("auto", 30_000_000)
+    b_skip = _skipped(shares("auto", 30_000_000))
+    for a in (None, ent(status="error:KeyError")):
+        assert cls(a, ent(b_apply))["class"] == v.UNBASED_AUTO
+        r = cls(a, ent(b_skip))
+        assert r["class"] == v.UNCOMPARABLE and not r["loud"], a
+    # A found nothing: loud when B would apply, not when it would skip as already on file
+    assert cls(ent(nothing()), ent(b_apply))["class"] == v.NOTHING_TO_AUTO
+    r = cls(ent(nothing()), ent(b_skip))
+    assert r["class"] == v.MOVED and not r["loud"]
+    r = cls(ent(), ent(_skipped(shares("auto", 1), "older_than_on_file")))
+    assert not r["loud"] and r["class"] != v.NOTHING_TO_AUTO

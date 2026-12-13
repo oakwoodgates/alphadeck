@@ -253,7 +253,7 @@ audit's `--apply`. Flags and exit codes: `--help`.
   burn (and the currency when the answer records one). Every company and value type gets one class
   (`verify.CLASSES`). The LOUD ones are `AUTO-ON-DISMISSED`, `DIFFERS-AUTO` (a silent error), `NEWER-FILING-AUTO`,
   `LOST`, `FLAG-REMOVED`, `FLAG-TO-AUTO`, `NOTHING-TO-AUTO` and `UNBASED-AUTO` (B applies a value where A has no
-  comparable result; each checked by hand against its filing) and `AUTO-TO-AUTO-NEW`; any exits 3. The rest are
+  comparable result; both only when B's `would_now` is an apply; each checked by hand against its filing) and `AUTO-TO-AUTO-NEW`; any exits 3. The rest are
   `AUTO-TO-FLAG`, `DIFFERS-FLAG`, `MATCH` (a count only), `INPUTS-DIFFER` (a cache file both read changed),
   `MOVED`, `UNCHANGED` and `UNCOMPARABLE` (not cached, no CIK, an error, or missing from one snapshot, and B applies
   nothing). Equal code

@@ -94,12 +94,14 @@ FLAG_REMOVED = (
 FLAG_TO_AUTO = (
     "FLAG-TO-AUTO"  # A flagged it, B applies it, no steward answer proves it: check by hand
 )
-# A had no value (nothing, or no row for the type), B applies one, no steward answer proves it: check by hand. Rule
-# zero: a value applied where none was is as loud as a flag turned AUTO, never the quiet MOVED.
+# A had no value (nothing, or no row for the type), B applies one (``would_now`` says apply: a reading the machine
+# would skip as already on file writes nothing), no steward answer proves it: check by hand. Rule zero: a value
+# applied where none was is as loud as a flag turned AUTO, never the quiet MOVED.
 NOTHING_TO_AUTO = "NOTHING-TO-AUTO"
-# A has NO COMPARABLE RESULT (missing from A, not cached, no CIK, or an error in A) and B applies a value, no steward
-# answer proves it: check by hand. NOTHING-TO-AUTO's sibling: a value applied where A could not say what was there
-# is as loud as one applied where A found none, never the quiet UNCOMPARABLE (kept for a B that applies nothing).
+# A has NO COMPARABLE RESULT (missing from A, not cached, no CIK, or an error in A) and B applies a value (``would_now``
+# says apply), no steward answer proves it: check by hand. NOTHING-TO-AUTO's sibling: a value applied where A could
+# not say what was there is as loud as one applied where A found none, never the quiet UNCOMPARABLE (kept for a B
+# that applies nothing).
 UNBASED_AUTO = "UNBASED-AUTO"
 AUTO_TO_AUTO_NEW = "AUTO-TO-AUTO-NEW"  # both apply, with a different number, no answer
 AUTO_TO_FLAG = "AUTO-TO-FLAG"  # A applied, B flags (safe; listed)
@@ -824,6 +826,14 @@ def _side(entry: Mapping[str, Any] | None, ft: str) -> dict[str, Any]:
     }
 
 
+def _would_apply(row: Mapping[str, Any] | None) -> bool:
+    """Would the machine WRITE this reading now (``would_now``'s action ``apply``)? A reading it would skip (already on
+    file, older than shown) or queue writes no value, so it is not "a value applied". A row with no ``would_now`` is
+    read as applying (unknown stays loud)."""
+    wn = (row or {}).get("would_now")
+    return wn is None or wn.get("action") == "apply"
+
+
 def classify(
     ft: str,
     a: Mapping[str, Any] | None,
@@ -885,7 +895,7 @@ def classify(
     if b_fact is not None:
         out["filing"] = accession_of(b_fact.get("source_ref")) or b_fact.get("event_date")
     if a_gap is not None and not (
-        b_st == OK and (b_row or {}).get("machine_kind") == "auto" and b_has
+        b_st == OK and (b_row or {}).get("machine_kind") == "auto" and b_has and _would_apply(b_row)
     ):
         return done(UNCOMPARABLE, a_gap)  # B applies nothing either: nothing to check
     if b_st != OK:
@@ -959,12 +969,12 @@ def classify(
         return done(MATCH, f"B equals the steward's {hit[0].label} {hit[0].action} (by {hit[1]})")
     if a_kind == "flag" and b_kind == "auto":
         return done(FLAG_TO_AUTO, f"A flagged {out['a']['value']}; B applies {out['b']['value']}")
-    if b_auto and a_gap is not None:
+    if b_auto and a_gap is not None and _would_apply(b_row):
         return done(
             UNBASED_AUTO,
             f"A has no comparable result ({a_gap}); B applies {out['b']['value']}",
         )
-    if b_auto and not a_has:
+    if b_auto and not a_has and _would_apply(b_row):
         why = (a_row or {}).get("nothing_reason") or (
             "no reading" if a_row is None else "a reading with no value"
         )
