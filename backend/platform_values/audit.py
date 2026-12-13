@@ -56,8 +56,10 @@ steward's value records one). One class per value (``STEWARD_CLASSES``):
 - ``UNCONFIRMED``: no value (the extractor's reason and flags quoted), or a reading OLDER than the steward's cited
   document (the detail says the steward's document is newer than what the extractor reads). LOUD.
 - ``NEWER-IN-QUEUE``: a reading of a NEWER filing that the steward's queue already holds (the state's pending
-  candidate names that filing). Not loud; listed.
-- ``NEWER``: a newer filing's reading no pending candidate carries. LOUD.
+  candidate names that filing AND carries the reading's figures: its count, ADS divisor and share basis). Not loud;
+  listed.
+- ``NEWER``: a newer filing's reading no pending candidate carries, or one whose pending candidate of that filing
+  holds other figures (an older reading: the queue would show the steward the old number; the detail says so). LOUD.
 - ``UNCHECKED``: the extractor could not run (not cached, no CIK, an error, an ETF). Listed UNAUDITED, never
   confirmed.
 
@@ -735,6 +737,17 @@ def _filing_text(accession: str | None, day: str | None) -> str:
     return " ".join(x for x in (f"dated {day}" if day else None, accession) if x) or "undated"
 
 
+def _candidate_values(cand: Mapping[str, Any]) -> tuple | None:
+    """A share-count candidate's figures as the compare reads a reading's (``verify.fact_values``: the count, its ADS
+    divisor and its share basis), None with no count."""
+    return fact_values("shares_outstanding", {**cand, "value": cand.get("shares")})
+
+
+def _candidate_text(cand: Mapping[str, Any]) -> str:
+    basis = _day_text(cand.get("count_basis_date"))
+    return value_text("shares_outstanding", cand) + (f" on the basis of {basis}" if basis else "")
+
+
 def steward_check(
     steward: Mapping[str, Any],
     reading: Mapping[str, Any],
@@ -788,7 +801,7 @@ def steward_check(
         )
         return DIFFERS, Finding(STEWARD_CHECK, HIGH, detail), f"{DIFFERS}|{material}"
     if r_day and st_day and r_day > st_day:
-        queued = pending is not None and (
+        same_filing = pending is not None and (
             _same_filing(
                 accession_of(pending.get("source_ref")),
                 _iso(pending.get("event_date")),
@@ -797,17 +810,28 @@ def steward_check(
             )
             is not None
         )
-        if queued:
+        # the queue shows the steward the pending candidate's own figures: it stands for this reading only when they
+        # are the reading's (an OLDER reading of the same filing may hold another count, ADS ratio or basis)
+        queued_values = _candidate_values(pending) if same_filing and pending is not None else None
+        if same_filing and queued_values == got:
             detail = (
                 f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}; a candidate of "
-                "that filing awaits the steward"
+                "that filing with the same figures awaits the steward"
             )
             cls = NEWER_IN_QUEUE
             return cls, Finding(STEWARD_CHECK, INFO, detail), f"{cls}|{material}"
-        detail = (
-            f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}, and no candidate of "
-            f"that filing awaits the steward{tail}"
-        )
+        if same_filing:
+            assert pending is not None
+            detail = (
+                f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}; the candidate of "
+                f"that filing in the steward's queue reads {_candidate_text(pending)}, not today's reading, so "
+                f"the queue shows the steward another figure{tail}"
+            )
+        else:
+            detail = (
+                f"today's extractor reads {r_text}, a newer filing than the steward's {st_text}, and no candidate "
+                f"of that filing awaits the steward{tail}"
+            )
         return NEWER, Finding(STEWARD_CHECK, NORMAL, detail), f"{NEWER}|{material}"
     detail = (
         f"the steward's cited document is newer than what today's extractor reads: the steward's {st_text}; the "

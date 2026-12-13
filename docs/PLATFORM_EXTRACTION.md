@@ -266,8 +266,8 @@ audit's `--apply`. Flags and exit codes: `--help`.
   documents are not cached is listed unaudited.
 - **The steward check** re-reads every steward-set count with this checkout's extractor, as `snapshot` does, and
   matches it as `compare` does (exact count and ADS divisor). LOUD: `DIFFERS` (HIGH), `UNCONFIRMED` (no value, or
-  the steward's document is newer) and `NEWER` (no candidate waits). Listed: `CONFIRMED-FLAGGED`,
-  `NEWER-IN-QUEUE`. Quiet: `CONFIRMED`. `UNCHECKED` is unaudited. Structural findings are quiet only when confirmed.
+  the steward's document is newer) and `NEWER` (no candidate of the newer filing waits, or the one that waits reads
+  other figures). Listed: `CONFIRMED-FLAGGED`, `NEWER-IN-QUEUE` (the waiting candidate carries the reading's figures). Quiet: `CONFIRMED`. `UNCHECKED` is unaudited. Structural findings are quiet only when confirmed.
 - **`--apply --as <steward>`** (the operator's, after a backup) raises one audit finding per loud value as that
   steward, note opening `Audit: [key <hex>]`; no allowance, no Slack message, no value changed (invariant 10). It
   refuses in the nightly window and during a pass, and skips, printing why, a value with an open flag or finding,
