@@ -59,7 +59,7 @@ from uuid import UUID
 import psycopg
 
 from db.change_stamp import mark_changed
-from db.session import connect, database_url
+from db.session import connect, database_url, mask_password
 from domain.scopes import DATA_TENANT_ID
 from ingest.edgar.form4 import (
     HOLD_FORM_4,
@@ -73,7 +73,6 @@ from ingest.edgar.form4 import (
     write_hold,
 )
 from pipeline.backfill_aff10b5_1 import cached_form_doc
-from pipeline.repair_insider_ownership import _redact
 from pipeline.run_lock import repair_lock_or_exit
 from repositories import data_repair_repo
 
@@ -524,7 +523,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     if args.ticker and not wanted:
         raise SystemExit("--ticker places an un-stored filing: give it with --accessions")
-    print(f"{TOOL} · target {_redact(database_url())} · cache {args.cache_dir}")
+    print(f"{TOOL} · target {mask_password(database_url())} · cache {args.cache_dir}")
 
     # the short reads, then the connection is closed: the long scan is file reads only and takes no lock
     conn = connect()

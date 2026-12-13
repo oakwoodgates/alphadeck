@@ -38,8 +38,6 @@ from __future__ import annotations
 
 from psycopg import sql
 
-SET_ASIDE_TABLE = "fundamentals_set_aside"
-
 # THE ACTIVE PREDICATE over ``fundamentals_set_aside AS s``, stated once: a set_aside no revoke references. The
 # one revoke per set_aside (0062's partial unique index) and the same-version / never-a-revoke trigger make this
 # single NOT EXISTS exact. The repository and every read use it, so "active" cannot mean two things.
@@ -131,7 +129,6 @@ def exclusion_sql(
 
 
 __all__ = [
-    "SET_ASIDE_TABLE",
     "ACTIVE_SQL",
     "has_set_aside",
     "active_ids_sql",

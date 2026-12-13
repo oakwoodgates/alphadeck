@@ -158,7 +158,7 @@ is WSL.
 
 - `db/migrate.py` applies the files in `backend/db/migrations/` in name order and records each applied file name in
   `schema_migrations`. Never renumber or rename a migration (it would run again) and never edit an applied one. A new
-  migration is numbered after the highest file (0213, so 0214 next); 0085 to 0199 are unused, and a file there
+  migration is numbered after the highest file there (list the folder; no number is written here); 0085 to 0199 are unused, and a file there
   would sort before the 02xx migrations on a fresh database. The table-side rule is
   [TENANT_SCOPES](TENANT_SCOPES.md), "Adding a table".
 - **Restore older images before a pre-migration dump.** A dump taken before the running images' newest migrations

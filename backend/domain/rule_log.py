@@ -282,6 +282,17 @@ RULE_LOG: tuple[RuleEntry, ...] = (
             "nearby session is named with its date and never fails. No call input changes."
         ),
     ),
+    RuleEntry(
+        id="2026-12-undone-cik-adopt-leaves-insider-read",
+        date=date(2026, 12, 12),
+        label="an undone successor-CIK adopt no longer counts as the company's own issuer",
+        description=(
+            "The insider read counts a Form 4 as the company's own only when its issuer is the company's current "
+            "CIK, the prior CIK of a successor-CIK adopt that still stands, or a standing predecessor link. A CIK "
+            "the steward adopted and then undid used to stay in that set, so the Form 4s stored while the adopt "
+            "stood kept counting; they are now screened out at read, in replays and editions too."
+        ),
+    ),
 )
 
 

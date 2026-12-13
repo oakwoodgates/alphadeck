@@ -80,13 +80,13 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 from uuid import UUID
 
 import psycopg
 from psycopg.rows import dict_row
 
 from db.change_stamp import mark_changed
+from db.session import host_and_db
 from domain.config import DEFAULT_CONFIG, CallConfig
 from domain.enums import CatalystType
 from ingest import CacheMiss
@@ -339,12 +339,6 @@ def apply(conn: psycopg.Connection, plans: list[KeyPlan]) -> ApplyResult:
 # --- the report ------------------------------------------------------------------------------------------
 
 
-def _redact(url: str) -> str:
-    """host:port/dbname only — NEVER the credentials."""
-    parts = urlsplit(url)
-    return f"{parts.hostname}:{parts.port}{parts.path}"
-
-
 def _line(p: KeyPlan) -> str:
     name = p.ticker or str(p.security_id)
     stored = ", ".join(d.isoformat() for d in p.stored_dates)
@@ -405,7 +399,7 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
 
     url = require_database_url()
-    print(f"target DB : {_redact(url)}")
+    print(f"target DB : {host_and_db(url)}")
 
     # W1 — a writing run excludes the nightly pass AND every company writer (pipeline.run_lock); exit 75 if busy
     lock = repair_lock_or_exit(holder=TOOL, conninfo=url) if args.apply else None

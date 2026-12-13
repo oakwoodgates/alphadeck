@@ -138,7 +138,8 @@ public by then: ``ORDER BY public DESC, recorded_at DESC, id DESC`` among versio
 — so a pure re-parse of one filing (the same public instant) resolves to our best parse, and a correction
 counts only from its own publication. The rows a public read returns carry ``recorded_at`` = the version's
 PUBLIC instant (the axis the read was judged on — exactly what the backtest mirror stores), so a downstream
-reader of ``recorded_at`` (D3a's knowable date) reads the public clock too.
+reader of ``recorded_at`` (the version order D3a's walk sorts by, ``db.bitemporal.first_knowable_versions``)
+reads the public clock too. D3a's knowable date itself is a version's ``valid_from``, on either clock.
 
 **Monotone, so the live read is unchanged by construction.** Within one fact, a version's public instant never
 decreases as ``recorded_at`` increases (a re-version's is ``max(settle, recorded_at)``; a share count's is a
@@ -434,7 +435,6 @@ def needs_window(table: str) -> bool:
 
 # --- the split list (split plan S2) ------------------------------------------------------------------------
 
-SPLIT_TABLE = "security_split"
 # the statuses a reader applies (``domain.splits.is_applicable``): a split the operator has not settled
 # (needs_review) or has set aside (rejected / revoked) re-scales nothing
 LIVE_SPLIT_STATUSES = LIVE_STATUSES
@@ -555,9 +555,18 @@ def public_versions_sql(
     every fact ``where`` admits, each with its public instant. The ONE builder the history read
     (``db.bitemporal``) and the backtest export (``replay.export``) both run.
 
-    ``where`` must admit or drop a fact's versions TOGETHER (scope, tenant, and ``valid_from`` bounds do — on
-    the two tables whose instant reads across versions, price and insider, ``valid_from`` is part of the
-    identity), so the cross-version window sees each fact whole. Never a ``recorded_at`` filter: on the public
+    ``where`` must not change a fact's cross-version instant. Scope and tenant admit or drop a fact's versions
+    TOGETHER. So do ``valid_from`` bounds on price and insider (kinds ``settle`` and ``instant``), where
+    ``valid_from`` is part of the identity. The third kind that reads across versions, ``filing``
+    (``fact_corporate_event``, ``fact_activist_stake``; identity ``accession``), can hold one fact at two
+    ``valid_from`` dates: ``pipeline.repair_filing_dates`` appends a version carrying the acceptance at an
+    EARLIER ``valid_from``, never a later one (a later day is listed, not written), and the ingest dates
+    every version by the same rule (``ingest.edgar.acceptance.public_date``). The read's upper bound
+    (``valid_from <= asof``) is still safe there: the version that carries the acceptance has the earliest
+    ``valid_from``, so any ``asof`` that admits a version of the fact admits that one, and the window reads
+    the same instant as over the whole fact. That holds only while a newer version never moves ``valid_from``
+    later, and a LOWER bound on a ``filing`` table would break it (none is passed:
+    ``signals.horizons.BOUNDED_TABLES``). Never a ``recorded_at`` filter: on the public
     clock no version is hidden for having been ingested late. (``ceiling`` is not one either: it is the
     freeze ceiling above — the store as it stood at a cut, for an edition mirror; no history view passes it.)
 

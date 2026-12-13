@@ -114,7 +114,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -128,7 +127,7 @@ from psycopg.types.json import Json
 
 from db.bitemporal import append_fact
 from db.change_stamp import mark_changed
-from db.session import database_url
+from db.session import database_url, mask_password
 from domain.scopes import DATA_TENANT_ID
 from ingest import CacheMiss
 from ingest.edgar.acceptance import (
@@ -233,11 +232,6 @@ class VerifyResult:
     )
     mismatches: list[tuple[str, str, str, str]] = field(default_factory=list)
     # (accession, insider_name, stored, resolved) — capped at print time, full count always reported
-
-
-def _redact(url: str) -> str:
-    """The DSN with its password masked — printed on every run so the target is explicit."""
-    return re.sub(r"://([^:/@]+):[^@]+@", r"://\1:***@", url)
 
 
 def _count(conn: psycopg.Connection) -> int:
@@ -1091,7 +1085,7 @@ def main(argv: list[str] | None = None) -> None:
         p.error("--drift and --verify are separate runs")
 
     url = args.database_url or database_url()
-    print(f"target DB : {_redact(url)}")
+    print(f"target DB : {mask_password(url)}")
     print(f"mode      : {'LIVE (refill stale caches)' if args.live else 'cache-only'}")
     print(
         f"depth     : {'DEEP (filings.files[] paginated)' if args.deep else 'recent window only'}"

@@ -28,12 +28,11 @@ from uuid import UUID
 
 import psycopg
 
-from db.session import connect, database_url
+from db.session import connect, database_url, mask_password
 from domain.scopes import DATA_TENANT_ID
 from ingest.edgar.client import EdgarClient
 from ingest.edgar.filing_index import stored_accessions
 from ingest.edgar.submissions import fetch_submissions, index_filings
-from pipeline.repair_insider_ownership import _redact
 from pipeline.run_lock import repair_lock_or_exit
 from repositories import data_repair_repo
 from securities import master
@@ -177,7 +176,7 @@ def main(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
     tenant = UUID(args.tenant)
     wanted = [UUID(s) for s in args.security] if args.security else None
-    print(f"{TOOL} · target {_redact(database_url())}")
+    print(f"{TOOL} · target {mask_password(database_url())}")
 
     conn = connect()
     try:

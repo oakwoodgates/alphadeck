@@ -5,8 +5,9 @@ can see of the 4/A tables and hand it to the ONE pure resolver (``domain.insider
 Every input is gated on its OWN transaction time, exactly like the fact read it resolves: an amendment, a link
 or an operator decision counts iff ``recorded_at <= known_at`` — so a read pinned before tonight's link sees
 the original exactly as it was stored, and a replay pinned before a ratification sees the pending state the
-system actually held (#1). The CIK set (the other-issuer screen) is IDENTITY — ``security_master.cik`` plus
-the T7 CIK-change log, never as-of (the ``security_cik`` precedent: the master is identity, a CIK is stable).
+system actually held (#1). The CIK set (the other-issuer screen) is IDENTITY — the security's CIK lineage
+(``securities.cik_lineage``: ``security_master.cik``, the prior CIK of each STANDING T7 adopt and each standing
+predecessor link), never as-of (the ``security_cik`` precedent: the master is identity, a CIK is stable).
 
 **On the PUBLIC clock** (``clock="public"`` — a history view; operator decision 2026-10-21) each input is
 gated on its PUBLIC instant instead (``db.public_clock.aux_public_sql``): the 4/A record and the system's link
@@ -28,7 +29,7 @@ from psycopg import sql
 from db.public_clock import Clock, aux_public_sql, hold_select_sql, public_params
 from domain.insider_amendments import ResolutionInputs, group_inputs
 from domain.scopes import as_tenants
-from securities.cik_lineage import STANDING_LINK_SQL
+from securities.cik_lineage import STANDING_PREDECESSOR_SQL
 
 RESOLVED_TABLE = "fact_insider_txn"
 
@@ -50,8 +51,9 @@ def load_inputs(
     clock: Clock = "record",
 ) -> ResolutionInputs:
     """Every 4/A record, link and decision of ``security_ids`` recorded at/before ``known_at`` (public by
-    ``known_at`` on the public clock), plus every CIK each security has been known by, every Form 4 hold and
-    every steward decision about one. Seven small reads (the tables hold ~one row per amendment / held row). Every table read here is DATA (``domain.scopes``): ``tenant_id`` is
+    ``known_at`` on the public clock), plus each security's CIK lineage (its current CIK and its standing
+    predecessors), every Form 4 hold and every steward decision about one. Six small reads (the tables hold
+    ~one row per amendment / held row). Every table read here is DATA (``domain.scopes``): ``tenant_id`` is
     the data tenant (one id, or a list — ``tenant_id = ANY(...)``, the as-of read's shape)."""
     ids = list(dict.fromkeys(security_ids))
     if not ids:
@@ -92,12 +94,10 @@ def load_inputs(
         cur.execute(
             "SELECT id AS security_id, cik FROM security_master "
             "WHERE tenant_id = ANY(%(t)s) AND id = ANY(%(ids)s) AND cik IS NOT NULL "
-            "UNION SELECT security_id, prior_cik FROM security_cik_change "
-            "WHERE tenant_id = ANY(%(t)s) AND security_id = ANY(%(ids)s) AND prior_cik IS NOT NULL "
-            "UNION SELECT security_id, new_cik FROM security_cik_change "
-            "WHERE tenant_id = ANY(%(t)s) AND security_id = ANY(%(ids)s) AND new_cik IS NOT NULL "
-            # S31 — a confirmed predecessor link (standing only: an undone link's filings leave the read)
-            "UNION SELECT l.security_id, l.cik FROM (" + STANDING_LINK_SQL + ") l "
+            # S31 — the standing predecessors: the prior CIK of a T7 adopt and a confirmed predecessor link,
+            # each only while no undo reverses it (an undone adopt's or link's filings leave the read; the
+            # rows stay stored). Rule 2026-12-undone-cik-adopt-leaves-insider-read
+            "UNION SELECT l.security_id, l.cik FROM (" + STANDING_PREDECESSOR_SQL + ") l "
             "WHERE l.tenant_id = ANY(%(t)s) AND l.security_id = ANY(%(ids)s)",
             p,
         )

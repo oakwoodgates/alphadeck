@@ -47,6 +47,7 @@ from scoreboard.overlays import (
     episode_activist_stakes,
     episode_corporate_events,
     episode_insider_overlays,
+    episode_insider_rows,
     thesis_created_at,
     universe_floor,
 )
@@ -617,6 +618,15 @@ def get_price_window(
             through=view_day(reader.known_at),
         )
         known_at = known_at_for_asof(asof, now=now_dt)
+        # one insider read for the request: the buy and sell ledgers and the 13D holder screen share the rows
+        insider_rows = episode_insider_rows(
+            conn,
+            tenant_id=tenant,
+            security_id=security_id,
+            asof=asof,
+            known_at=known_at,
+            clock=clock,
+        )
         buys, sells = episode_insider_overlays(
             conn,
             tenant_id=tenant,
@@ -629,6 +639,7 @@ def get_price_window(
             day_lows=day_lows,
             price_scale=price_scale,
             day_highs=day_highs,
+            rows=insider_rows,
         )
         corp_events = episode_corporate_events(
             conn,
@@ -649,6 +660,7 @@ def get_price_window(
             asof=asof,
             known_at=known_at,
             clock=clock,
+            insider_rows=insider_rows,
         )
         return ScoreboardPriceWindowOut(
             thesis_id=thesis.id,
@@ -673,6 +685,7 @@ def get_price_window(
             (
                 id(PgRealizedPrices),
                 id(episode_insider_overlays),
+                id(episode_insider_rows),
                 id(episode_corporate_events),
                 id(episode_activist_stakes),
                 id(db_now),

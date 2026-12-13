@@ -47,8 +47,9 @@ Remove:
    name and opens no connection. Drop the other names that fit the pattern:
    `docker exec <container> psql -U alphadeck -d postgres -c 'DROP DATABASE "<name>"'`. A feature-named leftover
    from an old pin (`alphadeck_test_<word>`) is the operator's call. For the server on 5544 the operator can run
-   `python -m db.drop_test_dbs --dry-run`, then without the flag: it drops every idle `alphadeck_test%` database,
-   live worktrees' included (recreated on their next run), and skips any in use.
+   `python -m db.drop_test_dbs --dry-run`, then without the flag: it drops every idle database that fits the
+   pattern, live worktrees' included (recreated on their next run), skips any in use and lists any other
+   `alphadeck_test...` name as left alone.
 5. Worktrees: `git worktree remove <path>` (needs a clean tree), then `git worktree prune -v`. A permission prompt
    on it goes to the operator. On Windows a "filename too long" error can stop the file deletion while git still
    deregisters the worktree; the leftover files are harmless and can be deleted by hand.

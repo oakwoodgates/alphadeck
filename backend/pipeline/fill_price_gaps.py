@@ -118,23 +118,31 @@ def apply_one(
     now: datetime,
     allow_live: bool,
 ) -> BarsResult:
-    """The price leg for one company with the widened fill, under its write lock; the caller commits."""
+    """The price leg for one company with the widened fill, under its write lock. Commits here, while the lock
+    is still held (``db/write_lock.py``: a release before the commit reopens the race the lock closes); a
+    fault rolls this company back under the lock and is raised to the caller."""
     from db.write_lock import acquire_company_lock
 
     sec = Security(
         id=m.security_id, tenant_id=m.tenant_id, ticker=m.ticker, price_symbol=m.price_symbol
     )
     with acquire_company_lock(conn, m.security_id, wait_s=get_settings().ingest_lock_wait_s):
-        return ingest_bars_for_security(
-            conn,
-            sec,
-            tenant_id=m.tenant_id,
-            allow_live=allow_live,
-            force_refresh=False,
-            source=source,
-            now=now,
-            gap_source=gap,
-        )
+        try:
+            written = ingest_bars_for_security(
+                conn,
+                sec,
+                tenant_id=m.tenant_id,
+                allow_live=allow_live,
+                force_refresh=False,
+                source=source,
+                now=now,
+                gap_source=gap,
+            )
+            conn.commit()  # under the lock: the next holder must see these bars
+        except BaseException:
+            conn.rollback()
+            raise
+    return written
 
 
 def run(
@@ -147,8 +155,8 @@ def run(
     allow_live: bool,
     apply: bool,
 ) -> list[NamePlan]:
-    """Each company in its own transaction: planned (rolled back) or applied (committed). A fault is that
-    company's ``error``; the rest go on."""
+    """Each company in its own transaction: planned (rolled back) or applied (``apply_one`` commits it under
+    the company's lock). A fault is that company's ``error``; the rest go on."""
     out: list[NamePlan] = []
     for m in members:
         row = NamePlan(m)
@@ -161,7 +169,6 @@ def run(
                 row.written = apply_one(
                     conn, m, gap=gap, source=source, now=now, allow_live=allow_live
                 )
-                conn.commit()
             else:
                 row.plan = plan_one(conn, m, gap=gap, source=source, now=now, allow_live=allow_live)
                 conn.rollback()

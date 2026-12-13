@@ -205,14 +205,6 @@ def _same_number(v: Any) -> Any:
     return float(v) if isinstance(v, (Decimal, int, float)) and not isinstance(v, bool) else v
 
 
-def version_knowable_date(row: dict[str, Any], table: str = "fact_fundamentals") -> date:
-    """One version's own knowable date: its PUBLIC date (for ``fact_fundamentals``, ``valid_from`` = the
-    filing's acceptance date), never the instant this system recorded it. Whether the version is HELD at all
-    is the gate's question (``recorded_at <= known_at``), settled before this is ever asked (module note).
-    """
-    return row[_FIRST_KNOWABILITY[table].public_col]
-
-
 def first_knowable_versions(
     table: str,
     columns: Sequence[str],
@@ -234,7 +226,7 @@ def first_knowable_versions(
       each is new knowledge at its own date). Only each public date's latest-recorded version takes part:
       a superseded parse of a filing is not a separate filing (the per-filing collapse, below).
     - **The annotation** is the run's FIRST version: its public date (``KNOWABLE_FROM`` — the earliest in
-      the run, the order being ascending by it; ``version_knowable_date``) and its filing
+      the run, the order being ascending by it; never the instant this system recorded it) and its filing
       (``KNOWABLE_SOURCE``).
 
     ``versions`` are TUPLE rows in ``columns`` order — what both engines' cursors return natively — and only
@@ -454,8 +446,9 @@ def _public_read(
 
     A ``_FIRST_KNOWABILITY`` table first collapses each fact's versions sharing one public instant to our best
     parse (the mirror's export-time resolution), rewrites, and walks the result through the shared pure
-    ``first_knowable_versions`` — so D3a's knowable date is judged on the public clock too (its held-date term
-    reads the public instant, which for a filing-dated table is the filing day: inert)."""
+    ``first_knowable_versions`` — so D3a's walk orders and collapses a fact's versions on the public clock too.
+    The knowable date it returns is the run's first ``valid_from`` on either clock (the held-date term that
+    once read ``recorded_at`` is retired: module note)."""
     versions = public_versions_sql(table, where=where)
     ident = sql.SQL(", ").join(sql.Identifier(c) for c in partition)
     pub = sql.Identifier(PUBLIC_COL)
@@ -698,9 +691,13 @@ def as_of_many(
     (R8-A), in ONE load for the whole basket, with the floor applied to the amended rows too.
 
     ``clock="public"`` is the history read — row-for-row the scoped public ``as_of`` per id (``_public_read``).
-    Its floor rides in the SQL for every table but a first-knowability one: on the two tables the registry
-    bounds (price, insider) ``valid_from`` is part of the identity, so the floor admits or drops a fact's
-    versions together and the cross-version public instant is unchanged.
+    Its floor rides in the SQL for every table but a first-knowability one. The horizon registry floors only
+    price and insider (``signals.horizons.BOUNDED_TABLES``), and on those two ``valid_from`` is part of the
+    identity, so the floor admits or drops a fact's versions together and the cross-version public instant is
+    unchanged. The third kind whose instant reads across versions, ``filing`` (``fact_corporate_event``,
+    ``fact_activist_stake``; identity ``accession``), can hold versions at two ``valid_from`` dates after a
+    re-date, so a floor passed for one of them by hand could split a fact: nothing passes one today
+    (``db.public_clock.public_versions_sql`` says why the ``asof`` bound is safe there).
 
     ``columns`` (optional, the record clock only): a NARROW read — the same rows (the same gate, pick, floor and
     order), each carrying only ``security_id``, the table's natural-key columns and ``columns`` (``_projection``;
@@ -843,21 +840,6 @@ def fact_exists(
     """
     return _fact_exists(
         conn, table, scope_col="security_id", scope_id=security_id, tenant_id=tenant_id, key=key
-    )
-
-
-def fact_exists_thesis(
-    conn: psycopg.Connection,
-    table: str,
-    *,
-    thesis_id: UUID,
-    tenant_id: UUID | Sequence[UUID],
-    **key: Any,
-) -> bool:
-    """The THESIS-scoped form of ``fact_exists`` (e.g. ``fact_theme_conviction``, which is basket-level and
-    so is not co-located on a security). Same contract, same caveat: NOT an as-of read."""
-    return _fact_exists(
-        conn, table, scope_col="thesis_id", scope_id=thesis_id, tenant_id=tenant_id, key=key
     )
 
 
