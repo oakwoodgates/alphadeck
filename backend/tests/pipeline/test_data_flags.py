@@ -527,3 +527,42 @@ def test_read_flags_price_only_skips_the_fundamentals_the_owed_holds_and_the_sha
     assert [f for f in fast[sid].flags if _reaches_price(f)] == [
         f for f in full[sid].flags if _reaches_price(f)
     ]
+
+
+# --- the share-basis withhold says what clears it (a count past the close waits for the tape, not the steward) ---
+
+
+def _split_row(first: date, status: str = "confirmed") -> dict:
+    return {
+        "key_date": first,
+        "effective_date": first,
+        "ratio_from": Decimal(10),
+        "ratio_to": Decimal(1),
+        "status": status,
+    }
+
+
+@pytest.mark.parametrize("status", ["confirmed", "announced", "needs_review"])
+def test_a_count_past_a_split_the_tape_has_not_reached_clears_with_the_tape(status):
+    shares = {"shares": 1_000_000, "valid_from": date(2026, 9, 30)}
+    flag = df.market_cap_flag(
+        shares, date(2026, 8, 14), [_split_row(date(2026, 8, 17), status)], asof=date(2026, 10, 1)
+    )
+    assert flag is not None and flag.level == m.KNOWN_WRONG and flag.columns == ("mktcap",)
+    assert flag.reason.startswith("Market cap withheld: the last close (2026-08-14)")
+    assert flag.clears.startswith("Clears when the price tape reaches the split's first session")
+    assert "steward" not in flag.clears
+
+
+def test_a_basis_the_steward_must_settle_keeps_its_clear_text():
+    """No basis, filed after the split, the tape past it: only the steward's basis (or a newer count) clears it."""
+    shares = {
+        "shares": 1_000_000,
+        "valid_from": date(2026, 8, 1),
+        "filing_accepted": datetime(2026, 8, 20, 20, 0),
+    }
+    flag = df.market_cap_flag(
+        shares, date(2026, 8, 21), [_split_row(date(2026, 8, 17))], asof=date(2026, 8, 24)
+    )
+    assert flag is not None and "has not been settled" in flag.reason
+    assert flag.clears.startswith("Clears when the steward sets the count's share basis")
