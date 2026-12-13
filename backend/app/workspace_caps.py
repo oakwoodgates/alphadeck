@@ -56,7 +56,8 @@ class Adding(StrEnum):
     RESTORE = "restore"  # an unarchive
     FUND = "fund"  # POST /radar/funds/attach
     COMPANY = "company"  # POST /radar/spac/attach
-    TERMS = "terms"  # PUT .../terms/edit, POST .../terms
+    # the three term routes (workbench PUT .../terms/edit and POST .../terms, build PUT .../terms)
+    TERMS = "terms"
 
 
 @dataclass(frozen=True)

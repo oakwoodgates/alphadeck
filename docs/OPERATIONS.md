@@ -293,9 +293,9 @@ Not passed by compose, so the code default holds on every Docker stack: `ALPHADE
 `ALPHADECK_FUND_SHARES_STALE_DAYS`, `ALPHADECK_TAPE_CLOSED_BEFORE_DAYS`, `ALPHADECK_TAPE_CLOSED_AFTER_DAYS`,
 `ALPHADECK_FREEZE_COMPLETED_FLOOR`, `ALPHADECK_INSIDER_AMENDMENT_REVIEW_HORIZON_DAYS`; the onboarding job's
 `ALPHADECK_ONBOARD_*` dials (only `ALPHADECK_ONBOARD_EVERY_S` and `_TIMEOUT_S` reach the cron);
-`ALPHADECK_CRON_STATEMENT_TIMEOUT_S`; `ALPHADECK_SCOREBOARD_DEFAULT_EDITION`; and from `.env.example` the
-`ALPHADECK_LLM_*` model dials, the source base URLs, `ALPHADECK_EDGAR_RATE_PER_SEC`, the USASpending rate and the
-HTTP timeouts, and `OPENFIGI_API_KEY`.
+`ALPHADECK_CRON_STATEMENT_TIMEOUT_S`; `ALPHADECK_SCOREBOARD_DEFAULT_EDITION`; `ALPHADECK_SESSION_IDLE_DAYS`; and from `.env.example` the
+source base URLs (the Anthropic and OpenAI ones are passed, and so are the `ALPHADECK_LLM_*` model dials),
+`ALPHADECK_EDGAR_RATE_PER_SEC`, the USASpending rate and the HTTP timeouts, and `OPENFIGI_API_KEY`.
 
 | Knob | Owner | Passed by compose? |
 |---|---|---|

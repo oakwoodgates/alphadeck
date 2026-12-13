@@ -7,8 +7,12 @@ calls ``mount_hosted``; unset = nothing here is imported (docs/AGENT_TOOLS.md §
   ``GET /auth/me`` in-process (``httpx.ASGITransport``, no socket) with that bearer and nothing else, so a revoked
   token, a disabled user, the system token (403 at ``/auth/me``: it is not a user) and a session cookie alone are
   all 401 here. No cache: a revocation bites on the next request. A personal access token is ``client_id="pat"``
-  with its role's scopes; an OAuth access token (docs/CONNECTORS.md) carries the connected app's client id and the
-  scopes the user granted, from ``/auth/me``'s ``token`` object.
+  with its role's scopes; an OAuth access token (docs/CONNECTORS.md) carries the connected app's client id, the
+  scopes the user granted and the resource it was issued for, from ``/auth/me``'s ``token`` object.
+* **The audience is checked.** An OAuth token carries the resource STORED with it, and the SDK's
+  ``BearerAuthBackend`` refuses one that is not this endpoint's URL (a token with no stored resource included).
+  A personal access token has no resource (it is the user's own key to the whole API): it is given this
+  endpoint's, so the same check passes it.
 * **Every API read rides the caller's bearer.** ``hosted_client_for`` builds, per tool call, an ``ApiClient`` over
   the same in-process transport with the request's token; the API's gate then scopes it to the caller's own
   workspace. Nothing here names a tenant; the call closes the client when it ends (``server.track``).
@@ -165,9 +169,12 @@ class MeVerifier:
                         client_id=str(info["client_id"]),
                         scopes=sorted({str(s) for s in info["scopes"]} & role_scopes),
                         subject=str(me["id"]),
-                        resource=self.resource,
+                        # the resource stored with the token, never this endpoint's own: the SDK's backend
+                        # compares it with ``resource_server_url`` and refuses another audience (or none)
+                        resource=info.get("resource"),
                         expires_at=None,
                     )
+                # a personal access token has no audience of its own: it passes as this endpoint's
                 return AccessToken(
                     token=token,
                     client_id="pat",

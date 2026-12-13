@@ -57,7 +57,8 @@ export interface paths {
         /**
          * Me
          * @description The signed-in caller: id, email, display name, role, workspace. A bearer also gets `token`: which kind it is
-         *     and its scopes (an app connected through the OAuth sign-in names its `client_id`). `account_role` is the
+         *     and its scopes (an app connected through the OAuth sign-in names its `client_id` and the `resource` its
+         *     token was issued for). `account_role` is the
          *     account's own role beside the capped `role`. The hosted agent tools
          *     endpoint reads this to know what the caller may do.
          */
@@ -82,8 +83,9 @@ export interface paths {
         /**
          * Change Password
          * @description Change my password: the current one must match and the new one needs at least 12 characters. Every OTHER
-         *     session of mine is signed out; this one stays signed in. 503 "Sign-in is busy" when every password-check slot
-         *     stays taken.
+         *     session of mine is signed out; this one stays signed in. 400 on a wrong current password; 429 after too many
+         *     wrong current passwords for my account from this network address, until the short pause ends; 503 "Sign-in is
+         *     busy" when every password-check slot stays taken.
          */
         post: operations["change_password_auth_change_password_post"];
         delete?: never;
@@ -19432,7 +19434,8 @@ export interface components {
          * MeTokenOut
          * @description The bearer a request signed in with: `token` (a personal access token) or `oauth` (an app connected through
          *     the OAuth sign-in, with its `client_id`). `scopes` are what it may do: `read`, plus `steward` for a super admin's
-         *     token or an app the steward granted it.
+         *     token or an app the steward granted it. `resource` is the endpoint an app's token was issued for; a personal
+         *     access token has none.
          */
         MeTokenOut: {
             /**
@@ -19442,6 +19445,8 @@ export interface components {
             principal: "token" | "oauth";
             /** Client Id */
             client_id?: string | null;
+            /** Resource */
+            resource?: string | null;
             /** Scopes */
             scopes: string[];
         };

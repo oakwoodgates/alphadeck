@@ -42,10 +42,10 @@ answers 401 before any parameter is validated. It tries, in order:
 
 | Principal | Credential | What it may do |
 |---|---|---|
-| `session` | the `alphadeck_session` cookie of a live session | everything the user's role allows; the idle expiry slides forward on use |
+| `session` | the `alphadeck_session` cookie of a live session | everything the user's role allows; the server-side row's idle expiry slides forward on use, but the cookie's `max_age` is set once at sign-in and never re-issued, so the browser drops it 30 days after sign-in even for an active user |
 | `token` | `Authorization: Bearer <token>` matching an unrevoked `api_token` | a full token (stored `scopes` NULL; only the CLI's `--write` mints one): the same. A read-only token (stored `scopes`: every Settings token, the CLI's default, every token older than migration 0214) follows the `oauth` rules with its own scopes, 403 "this token can only read". Used by the MCP agent tools, the deploy script's probes and curl |
 | `oauth` | a bearer matching a live OAuth access token | read only: any method but `GET`, `HEAD` or `OPTIONS` is 403 (no token carries `write`); the role is `super_admin` only when the user is one and the token carries `steward`; never `/account/*` or `/auth/change-password` (`auth.restricted_may`, shared with a read-only token) |
-| `system` | the `ALPHADECK_SYSTEM_TOKEN` secret (constant-time compare) | `GET` under `/dashboards/`, `/clock` and `/health` only, else 403 (`auth.system_may`); the cron's dashboard warm-up uses it, and with it unset the warm-up prints one line and exits 1 |
+| `system` | the `ALPHADECK_SYSTEM_TOKEN` secret (constant-time compare) | `GET` under `/dashboards/`, `/clock` and `/health` only, else 403 (`auth.system_may`); with the `X-Alphadeck-Workspace` header it reads ANY workspace's dashboards (`deps.get_workspace`), and the token has no expiry and rotates only by changing the env value; the cron's dashboard warm-up uses it, and with it unset the warm-up prints one line and exits 1 |
 
 Else 401. The gate reads `disabled_at` and the role on every request, so disabling a user, revoking a token and a
 role change all take effect on the next request. `last_seen_at` and `last_used_at` are written at most every five
@@ -66,9 +66,17 @@ authenticates its own way; none reads workspace data without a user's token ([CO
   comes from `app/client_address.py`, [SECURITY](SECURITY.md) "The caller's address"). Past the limit the address
   gets 429 for a short pause. A success does not reset the count: otherwise an attacker holding one account could
   keep guessing between sign-ins.
+- An attempt takes its place under the limit before the password is checked and gives it back unless the check
+  fails (`throttle.FailureLockout`), so requests fired at once get no more guesses than the limit. A burst of
+  honest sign-ins from one address can see a 429 while the others are still being checked.
+- A wrong current password at `POST /auth/change-password` is counted the same way, with the same `login_*`
+  settings, per user and client address together (`auth.password_change_key`): past the limit that pair gets 429
+  for the same short pause. Per user alone, whoever holds a stolen session could keep the owner from changing
+  the password, which is how the owner ends that session. The cost: a thief who can change address gets the
+  limit again from each one.
 - Only a few argon2 checks run at once (`auth.password_check_slot`, sign-in and change-password alike); a check
-  that finds no slot in time answers 503 with `Retry-After`, and a 503 never counts as a failure. The throttle and
-  the slots are in-process (one API worker).
+  that finds no slot in time answers 503 with `Retry-After`, and a 503 never counts as a failure. The throttles
+  and the slots are in-process (one API worker).
 - A new password has at least `auth.MIN_PASSWORD_LEN` characters. Changing it signs out every other session.
 
 ### The cookie and CSRF
@@ -93,8 +101,8 @@ Every `/account` route acts on the caller's own rows (no user id in a path) and 
 | Route | Who | Notes |
 |---|---|---|
 | `POST /auth/login` | anyone | sets the cookie; the protections above |
-| `POST /auth/logout`, `GET /auth/me` | anyone signed in | `/auth/me` adds a `token` object (principal, client id, scopes) for a bearer, and `account_role`, the account's own role beside the bearer's capped `role`; the hosted `/mcp` endpoint reads it |
-| `POST /auth/change-password` | a session or a full personal token | 400 on a wrong current password |
+| `POST /auth/logout`, `GET /auth/me` | anyone signed in | `/auth/me` adds a `token` object (principal, client id, scopes, an OAuth token's resource) for a bearer, and `account_role`, the account's own role beside the bearer's capped `role`; the hosted `/mcp` endpoint reads it |
+| `POST /auth/change-password` | a session or a full personal token | 400 on a wrong current password, 429 after too many |
 | `PUT /account/profile` | the user | display name and email; 409 when another user has the email |
 | `GET`, `PUT`, `DELETE /account/notifications/slack-webhook`; `POST .../test` | the user | the URL is write-only (a webhook URL is a credential) and must be a Slack hooks URL; the test posts one line through the real path |
 | `GET /account/agents` | the user | whether the install is hosted, the connector URL, whether OAuth is mounted |
@@ -157,7 +165,7 @@ the Workbench is unusable without it. Each fetch is bounded:
   `user_action_count` for the current market day (`domain.market_time.market_today`). Past the day's allowance the
   route answers 429 naming the reset. The count is one upsert, so racing requests never pass the limit; a request
   is counted when admitted, so a fetch that then fails still spent its unit. `0` means no limit. The steward and
-  the system principal are never counted. The actions are extract, holdings, chain draft, term runs (terms and
+  the system principal are never counted. The actions are extract, holdings, chain draft, term runs (the Build Studio blueprint, terms and
   tier recommendations share one count), flags (they bound the steward's Slack messages; a refused flag spends
   nothing, a withdrawal never refunds) and new names loaded at once. That last one keeps the key
   `ALPHADECK_ALLOWANCE_PRICE_PULL_PER_DAY` so the variable name does not change, though no user route pulls prices.
@@ -182,8 +190,9 @@ the count before the request. Why: a workspace already over a cap must still rea
 re-promote; only a request that adds past a cap is refused. The refusal is a 409 naming the count and the limit,
 raised before any write, so nothing is written and no name is dropped. `workspace_caps.check` takes a
 per-workspace advisory transaction lock and the route commits in that transaction, so two racing adds cannot both
-take the last slot. Every route that adds calls it: the promote, unarchive, the fund and SPAC attaches, and the two
-term routes. Caps belong to the workspace, so the steward is not exempt.
+take the last slot. Every route that adds calls it: both promotes (`POST /workbench/theses`, `POST /build/commit-blueprint`), unarchive,
+the fund and SPAC attaches, and the three term routes (`PUT /workbench/theses/{id}/terms/edit`,
+`PUT /build/theses/{id}/terms`, and `POST /workbench/theses/{id}/terms`, checked before and after the model runs). Caps belong to the workspace, so the steward is not exempt.
 
 `backend/tests/app/test_workspace_caps.py` pins it, including two racing promotes for the last slot.
 

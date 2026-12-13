@@ -1,6 +1,6 @@
 """Dependency-inversion hook for triggering background dashboard cache warm-ups.
 
-Core application modules (auth, lifespan, mutations, admin daily job) call
+Core application modules (lifespan, the admin daily job, and the clock, scoreboard and theses routes) call
 ``request_warm(...)`` without importing ``dashboards`` or ``app.routers.dashboards``,
 preserving the Leaf Rule enforced by ``tests/dashboards/test_isolation.py``.
 ``app.routers.dashboards.warm`` registers the real handler when it is imported.
