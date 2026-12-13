@@ -101,8 +101,8 @@ Every `/account` route acts on the caller's own rows (no user id in a path) and 
 | Route | Who | Notes |
 |---|---|---|
 | `POST /auth/login` | anyone | sets the cookie; the protections above |
-| `POST /auth/logout`, `GET /auth/me` | anyone signed in | `/auth/me` adds a `token` object (principal, client id, scopes) for a bearer, and `account_role`, the account's own role beside the bearer's capped `role`; the hosted `/mcp` endpoint reads it |
-| `POST /auth/change-password` | a session or a full personal token | 400 on a wrong current password |
+| `POST /auth/logout`, `GET /auth/me` | anyone signed in | `/auth/me` adds a `token` object (principal, client id, scopes, an OAuth token's resource) for a bearer, and `account_role`, the account's own role beside the bearer's capped `role`; the hosted `/mcp` endpoint reads it |
+| `POST /auth/change-password` | a session or a full personal token | 400 on a wrong current password, 429 after too many |
 | `PUT /account/profile` | the user | display name and email; 409 when another user has the email |
 | `GET`, `PUT`, `DELETE /account/notifications/slack-webhook`; `POST .../test` | the user | the URL is write-only (a webhook URL is a credential) and must be a Slack hooks URL; the test posts one line through the real path |
 | `GET /account/agents` | the user | whether the install is hosted, the connector URL, whether OAuth is mounted |
