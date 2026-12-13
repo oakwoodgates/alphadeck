@@ -635,6 +635,32 @@ def test_produce_terms_endpoint_persists_and_is_regenerable(client, db):
     )
     r2 = client.post(f"/workbench/theses/{tid}/terms")
     assert [e["term"] for e in r2.json()["term_set"]] == ["ibogaine"]  # superseded the prior set
+    assert r2.json()["term_run"] == {"redrafted": True, "kept": 0, "reason": None}
+
+
+def test_produce_terms_failed_reroll_keeps_drafted_terms(client, db):
+    """#9: a re-roll whose model call fails keeps every stored drafted term (stored, not just answered) and the
+    reply's ``term_run`` says the model was unavailable and how many were kept."""
+    from app.deps import get_keyword_client
+
+    tid = client.post(
+        "/workbench/theses",
+        json={"name": "t", "narrative": "a theme", "ticker": None, "segments": [], "basket": []},
+    ).json()["id"]
+    app.dependency_overrides[get_keyword_client] = lambda: _FakeLLM(
+        returns={"signal": [], "broad": ["alpha widget", "beta gizmo"]}
+    )
+    client.post(f"/workbench/theses/{tid}/terms", json={"seeds": ["gamma compound"]})
+    app.dependency_overrides[get_keyword_client] = lambda: _FakeLLM(raises=TimeoutError("slow"))
+    r = client.post(f"/workbench/theses/{tid}/terms")
+    assert r.status_code == 200, r.text
+    assert r.json()["term_run"] == {"redrafted": False, "kept": 2, "reason": "model_unavailable"}
+    stored = {e["term"]: e["authored_by"] for e in client.get(f"/theses/{tid}").json()["term_set"]}
+    assert stored == {
+        "gamma compound": "operator_set",
+        "alpha widget": "system_drafted",
+        "beta gizmo": "system_drafted",
+    }
 
 
 def test_produce_terms_seeds_are_operator_signal_and_preserved_on_regenerate(client, db):

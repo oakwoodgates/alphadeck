@@ -465,6 +465,18 @@ def catalyst_counting_out(t: Thesis, rows: list[dict[str, Any]]) -> list[Catalys
     return out
 
 
+class TermRunOut(BaseModel):
+    """What a term run (``POST .../terms``) did with the model-drafted terms; response-only, never stored.
+
+    ``redrafted`` = the model answered and the drafted tier was re-rolled. Otherwise ``kept`` prior drafted
+    terms were carried over unchanged and ``reason`` says why nothing was drafted (``model_unavailable`` or
+    ``blank_narrative``), so a failed re-roll is visible instead of a shorter set (#9)."""
+
+    redrafted: bool
+    kept: int = 0
+    reason: Literal["model_unavailable", "blank_narrative"] | None = None
+
+
 class ThesisDetail(BaseModel):
     """The full thesis for the Cockpit — a wire model (no tenant_id) so generated FE types never bind
     to the domain Thesis. Sub-objects reuse the domain value types (no transform needed, like the
@@ -489,6 +501,8 @@ class ThesisDetail(BaseModel):
     # V2 W6b: the current counting state of each calendar row that has one, keyed by ``entry_id`` = the row's
     # ``id``; additive, response-only, never recorded
     catalyst_counting: list[CatalystCountingOut] = []
+    # set only by ``POST .../terms``: whether the drafted terms were re-rolled or kept (response-only)
+    term_run: TermRunOut | None = None
 
     @classmethod
     def from_thesis(cls, t: Thesis, counting: list[dict[str, Any]] | None = None) -> "ThesisDetail":

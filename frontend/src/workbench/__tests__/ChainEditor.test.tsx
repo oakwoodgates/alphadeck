@@ -1998,6 +1998,22 @@ describe("ChainEditor — term set produce + edit", () => {
     expect(h.produce).toHaveBeenCalledTimes(1);
   });
 
+  it("a term run whose model failed says the drafted terms were kept (#9); a re-roll stays quiet", () => {
+    h.produceData = { ...flatThesis, term_run: { redrafted: false, kept: 3, reason: "model_unavailable" } };
+    const { unmount } = render(<ChainEditor asof="2026-06-08" thesis={flatThesis} onDone={vi.fn()} />);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The model was unavailable, so your 3 drafted terms were kept.",
+    );
+    unmount();
+    h.produceData = { ...flatThesis, term_run: { redrafted: false, kept: 0, reason: "model_unavailable" } };
+    const second = render(<ChainEditor asof="2026-06-08" thesis={flatThesis} onDone={vi.fn()} />);
+    expect(screen.getByText("The model was unavailable, so no terms were drafted.")).toBeInTheDocument();
+    second.unmount();
+    h.produceData = { ...flatThesis, term_run: { redrafted: true, kept: 0, reason: null } };
+    render(<ChainEditor asof="2026-06-08" thesis={flatThesis} onDone={vi.fn()} />);
+    expect(screen.queryByText(/The model was unavailable/)).toBeNull();
+  });
+
   it("the term-set drawer is open by default and collapses on click (counts stay in the header)", async () => {
     const user = userEvent.setup();
     render(<ChainEditor asof="2026-06-08" thesis={thesisWithTerms} onDone={vi.fn()} />);

@@ -58,7 +58,10 @@ model recall: a discovery that cannot enumerate the universe fails.
   collision token. Why: a live draft once placed hundreds of junk names because the model put collision terms in
   SIGNAL; taking the tier off the model made PLACED the same set on every run.
 - `POST /workbench/theses/{id}/terms` produces the set. Every user-authored entry is kept verbatim, new seeds join as
-  SIGNAL, and only the `system_drafted` terms re-roll.
+  SIGNAL, and only the `system_drafted` terms re-roll. When the model drafts nothing (no key, a timeout, an error, a
+  cut-off reply), the stored `system_drafted` terms are kept verbatim instead of deleted, and the reply's `term_run`
+  says how many were kept and why; the term drawer shows that one line and stays quiet after a good re-roll
+  (`test_produce_terms_failed_reroll_keeps_drafted_terms`).
 - `PUT /workbench/theses/{id}/terms/edit` saves the user's edit with no model call; the server stamps authorship by
   diffing the stored set (`stamp_edited_term_set`). A blank or duplicate term is a 422; an empty list clears the set.
 - `POST /workbench/theses/{id}/recommend-tiers` returns a model's tier and reason per term on its own wire type and

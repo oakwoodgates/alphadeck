@@ -61,6 +61,7 @@ from app.schemas_api import (
     ScoredMemberOut,
     SecurityMatchOut,
     SetBusinessTypeRequest,
+    TermRunOut,
     ThesisDetail,
     TierRecommendation,
     TriageSessionEnvelope,
@@ -1529,8 +1530,10 @@ def produce_terms(
     RE-ROLLING only the ``system_drafted`` LLM-proposed terms. So the inspect-and-tune loop re-rolls the
     augmentation without ever dropping an operator decision (a demoted SIGNAL→BROAD term comes back BROAD, not
     re-promoted). New ``req.seeds`` are added as fresh SIGNAL. Returns the thesis so the operator can INSPECT the
-    stored SIGNAL/BROAD split. Fail-open: no key / blank narrative + no seeds → an empty set is stored (the draft
-    then 503s "term set is empty" — surfaced, never a silent recall fallback). It sources NO number (#3) — terms
+    stored SIGNAL/BROAD split. Fail-open: when the model drafts nothing (no key, a timeout, an error, a cut-off
+    reply, a blank narrative) the stored ``system_drafted`` terms are KEPT verbatim, never deleted, and the reply's
+    ``term_run`` says so (``redrafted`` false, ``kept``, ``reason``); with nothing to keep and no seeds an empty set
+    is stored (the draft then 503s "term set is empty" — surfaced, never a silent recall fallback). It sources NO number (#3) — terms
     only — and writes ONLY ``term_set`` (the narrow ``set_term_set``). Workspace caps (V2 W7c): when the operator's
     own terms and the seeds alone would raise the card past its term cap, 409 before the model runs; when the
     generated set would, 409 and nothing is stored (the ``term_run`` unit stays spent either way).
@@ -1558,11 +1561,13 @@ def produce_terms(
     # and the allowance's commits, so the rollback loses nothing, and no request sits idle in a transaction across
     # the network (the request connection's idle-in-transaction timeout, db.session.connect_request).
     conn.rollback()
-    entries = produce_term_set(
+    prior_drafted = [e for e in thesis.term_set if e.authored_by is Authorship.SYSTEM_DRAFTED]
+    entries, run = produce_term_set(
         keyword_llm,
         thesis.narrative,
         seeds=seeds,
         operator_terms=operator_terms,
+        prior_drafted=prior_drafted,
     )
     # and after it: the whole generated set is refused (nothing stored) when it would raise the card past its cap
     workspace_caps.check(
@@ -1574,10 +1579,12 @@ def produce_terms(
     )
     thesis_repo.set_term_set(conn, thesis.id, entries)
     conn.commit()
-    return ThesisDetail.from_thesis(
+    detail = ThesisDetail.from_thesis(
         thesis.model_copy(update={"term_set": entries}),
         thesis_catalyst_repo.current(conn, thesis.id),
     )
+    detail.term_run = TermRunOut(redrafted=run.redrafted, kept=run.kept, reason=run.reason)
+    return detail
 
 
 @router.put("/theses/{thesis_id}/terms/edit", response_model=ThesisDetail)
