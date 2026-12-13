@@ -30,6 +30,10 @@ Each check is a ``Finding`` with a severity (``high``, ``normal``, ``info``). Th
   from the cover by design).
 - ``stale-18m``: past the extractor's age limit on today (``share_age.past_age_limit``: more than
   ``ExtractorConfig.shares_max_age_days`` days old, the one limit the extractor's offering and the steward's queue use).
+- ``split-listed-at-acceptance`` (HIGH): a count with no share basis (``count_basis_date``) whose filing was accepted
+  when a live split after the count's date was already on the split list (``basis.split_listed_at_acceptance``, the
+  rule the machine and the steward's writes hold such a count by today). A row stored before that rule may be
+  post-split and have the split applied again; the steward Fixes the value, stating the count basis.
 - ``carried-v1``: a V1 value (``operator``) with no steward decision and no candidate of its filing behind it.
 - ``single-source-auto`` (``info``): a periodic AUTO value read from the companyfacts cover tag alone. Counted in
   the header and listed in the CSV, never in the LOUD table.
@@ -89,9 +93,9 @@ import json
 import re
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -101,6 +105,7 @@ import psycopg
 from domain import ads
 from domain.config import DEFAULT_EXTRACTOR_CONFIG, ExtractorConfig
 from domain.platform_values import ANNUAL_COVER_SOURCE, QUARTERLY_COVER_SOURCE, ratifier_kind
+from domain.splits import ListedSplit
 from ingest import CacheMiss
 from ingest.edgar import ads_ratio, cover_dates
 from ingest.edgar import annual_shares as ann
@@ -109,7 +114,7 @@ from ingest.edgar.client import CachedNotFound, InvalidBody
 from ingest.edgar.converts import clean_filing_text
 from ingest.edgar.share_age import past_age_limit
 from platform_values import machine
-from platform_values.basis import live_splits_for
+from platform_values.basis import live_splits_for, split_listed_at_acceptance
 from platform_values.extraction import error_reason, extractable
 from platform_values.state import read_states
 from platform_values.verify import (
@@ -234,6 +239,11 @@ class AuditRow:
     steward_key: str = ""
     # the closed ``kept`` audit flag that still covers this value (``kept_match``), else None
     kept: dict[str, Any] | None = None
+    # the stored share basis and filing acceptance, for ``split-listed-at-acceptance`` (with the ADS ratio's own
+    # stated change, which that rule exempts)
+    count_basis_date: date | None = None
+    filing_accepted: datetime | None = None
+    ads_ratio_changes_on: date | None = None
 
     @property
     def _flagged(self) -> list[Finding]:
@@ -509,6 +519,7 @@ def audit_value(
     today: date,
     cfg: ExtractorConfig = DEFAULT_EXTRACTOR_CONFIG,
     raw: str | None = None,
+    splits: Sequence[ListedSplit] = (),
 ) -> list[Finding]:
     """Every check over one standing value. PURE: the caller reads the cache and the database. ``text`` is the
     CLEANED filing (None: not cached); ``raw`` the same document uncleaned, for the statements recheck
@@ -623,6 +634,27 @@ def audit_value(
                 "value-not-in-passage",
                 NORMAL,
                 "the cover instruction is not found in the cited filing",
+            )
+        )
+    listed = split_listed_at_acceptance(
+        {
+            "count_basis_date": row.count_basis_date,
+            "ads_ratio_status": row.ads_ratio_status,
+            "ads_ratio_changes_on": row.ads_ratio_changes_on,
+        },
+        row.valid_from,
+        splits,
+        row.filing_accepted,
+    )
+    if listed is not None:
+        out.append(
+            Finding(
+                "split-listed-at-acceptance",
+                HIGH,
+                f"the count names no share basis, and a split listed on {listed.effective_date.isoformat()} falls "
+                f"after its date ({row.valid_from.isoformat()}) and was already on the split list when its filing "
+                f"was accepted ({_iso(row.filing_accepted)}): the count may be post-split, so the split may be applied "
+                "twice. Fix the value stating the count basis",
             )
         )
     cited = accession_of(row.source_ref)
@@ -872,6 +904,9 @@ def audit(
             ads_ratio=ads.ratio_float(v),
             ads_ratio_status=v.get("ads_ratio_status"),
             filing_accession=v.get("filing_accession"),
+            count_basis_date=v.get("count_basis_date"),
+            filing_accepted=v.get("filing_accepted"),
+            ads_ratio_changes_on=v.get("ads_ratio_changes_on"),
         )
         cik = m.get("cik")
         cik_n = int(cik) if cik and str(cik).strip().isdigit() else None
@@ -920,6 +955,7 @@ def audit(
             today=today,
             cfg=cfg,
             raw=raw,
+            splits=splits.get(sid, []),
         )
         rows.append(row)
     conn.rollback()

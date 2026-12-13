@@ -261,7 +261,8 @@ audit's `--apply`. Flags and exit codes: `--help`.
   lists what rule zero names: an unproven ADS ratio of 1, an OTC ADR's shape, one class of several or an unweighted
   class sum (rows stored before class weighting), an annual count no statement confirms (at the extractor's
   rounding rule), a count the cover does not print, a value past the extractor's age limit and an unbacked
-  V1 value (each check: `platform_values/audit.py`). A cover-tag-only AUTO is counted, not loud; a value whose
+  V1 value (each check: `platform_values/audit.py`). `split-listed-at-acceptance` (HIGH) finds a count stored with
+  no basis before the writers held one whose split was listed at its acceptance; the steward Fixes it, stating the basis. A cover-tag-only AUTO is counted, not loud; a value whose
   documents are not cached is listed unaudited.
 - **The steward check** re-reads every steward-set count with this checkout's extractor, as `snapshot` does, and
   matches it as `compare` does (exact count and ADS divisor). LOUD: `DIFFERS` (HIGH), `UNCONFIRMED` (no value, or

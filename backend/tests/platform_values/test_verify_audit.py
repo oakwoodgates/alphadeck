@@ -20,7 +20,7 @@ What is pinned:
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -674,3 +674,142 @@ def test_a_steward_value_with_only_structural_findings_is_quiet_only_when_the_ex
     assert "## LOUD (1)" in md and "## Confirmed by the extractor; structural findings (1)" in md
     reviewed_table = md.split("## Confirmed by the extractor; structural")[1].split("## Kept")[0]
     assert structural.ticker in reviewed_table and machine.ticker not in reviewed_table
+
+
+# --- a count stored with no basis while its split was already listed (``split-listed-at-acceptance``) ------------
+
+
+def _split(effective: date, first_listed_at: datetime | None):
+    from domain.splits import ListedSplit
+
+    return ListedSplit(effective, effective, 10, 1, "confirmed", first_listed_at=first_listed_at)
+
+
+def test_a_count_stored_with_no_basis_after_its_split_was_listed_is_HIGH():
+    """A row stored before the writers held such a count (``basis.split_listed_at_acceptance``): the audit raises it
+    HIGH and says what the steward does. Never on a stated basis, a split before the count's date, a split first
+    listed after the acceptance (in force since), or a count with no acceptance (``open_basis_split``'s).
+    """
+    from datetime import timezone
+
+    accepted = datetime(2026, 2, 10, 21, 0, tzinfo=timezone.utc)
+    listed_before = datetime(2026, 2, 1, 12, 0, tzinfo=timezone.utc)
+    listed_after = datetime(2026, 2, 20, 12, 0, tzinfo=timezone.utc)
+    in_force = date(2026, 3, 2)  # before the audit's today (2026-07-23): the split is in force
+
+    def check(row, splits):
+        return _checks(row, splits=splits).get("split-listed-at-acceptance")
+
+    hit = check(_row(30_000_000, filing_accepted=accepted), [_split(in_force, listed_before)])
+    assert hit is not None and hit.severity == au.HIGH
+    assert (
+        in_force.isoformat() in hit.detail and "Fix the value stating the count basis" in hit.detail
+    )
+    # the row is LOUD and HIGH (listed first)
+    row = _row(30_000_000, filing_accepted=accepted)
+    row.findings = au.audit_value(
+        row,
+        text=None,
+        companyfacts=None,
+        companyfacts_known=False,
+        annual=False,
+        has_f6=False,
+        exchange=None,
+        note=None,
+        decision=None,
+        has_candidate=False,
+        today=date(2026, 7, 23),
+        splits=[_split(in_force, listed_before)],
+    )
+    assert row.loud and row.high
+    # a split whose first listing is unknown counts as listed (a hold, never a pass)
+    assert check(_row(30_000_000, filing_accepted=accepted), [_split(in_force, None)]) is not None
+    # never on: a count that states its basis
+    assert (
+        check(
+            _row(30_000_000, filing_accepted=accepted, count_basis_date=in_force),
+            [_split(in_force, listed_before)],
+        )
+        is None
+    )
+    # an old split before the count's date
+    assert (
+        check(_row(30_000_000, filing_accepted=accepted), [_split(date(2025, 6, 2), listed_before)])
+        is None
+    )
+    # a split first listed after the acceptance and already in force
+    assert (
+        check(_row(30_000_000, filing_accepted=accepted), [_split(in_force, listed_after)]) is None
+    )
+    # no acceptance: not this rule's count
+    assert check(_row(30_000_000), [_split(in_force, listed_before)]) is None
+    # no split at all
+    assert check(_row(30_000_000, filing_accepted=accepted), []) is None
+    # the row's own stated ADS ratio change on the split's day is exempt
+    assert (
+        check(
+            _row(
+                30_000_000,
+                filing_accepted=accepted,
+                ads_ratio=2,
+                ads_ratio_status="known",
+                ads_ratio_changes_on=in_force,
+            ),
+            [_split(in_force, listed_before)],
+        )
+        is None
+    )
+
+
+def test_the_audit_reads_the_stored_basis_acceptance_and_split_list(db, tmp_path, pinned_today):
+    """On the database: a count stored with no basis, its filing accepted when its split was listed, is raised by
+    ``audit``; the same count with its basis stated is not. The acceptance is the split's own first listing (read
+    back from the split table), so the count is public on the audit's day."""
+    from repositories import split_repo
+
+    counted, in_force = pinned_today - timedelta(days=120), pinned_today - timedelta(days=30)
+    ids = {t: _company(db, t, cik) for t, cik in (("NOBASIS", 811), ("BASIS", 812))}
+    listed: dict[str, datetime] = {}
+    for t, sid in ids.items():
+        split_repo.append_version(
+            db,
+            tenant_id=DATA_TENANT_ID,
+            security_id=sid,
+            key_date=in_force,
+            values={
+                "effective_date": in_force,
+                "ratio_from": 10,
+                "ratio_to": 1,
+                "status": "confirmed",
+                "confirmed_via": "auto:sec+polygon",
+                "value_source": "sec",
+                "valid_from": in_force,
+            },
+            action=split_repo.ACTION_DETECT,
+            author=split_repo.AUTHOR_DETECT,
+        )
+        db.commit()
+        with db.cursor() as cur:
+            cur.execute(
+                "SELECT min(recorded_at) AS at FROM security_split WHERE security_id = %s", (sid,)
+            )
+            listed[t] = cur.fetchone()["at"]
+        ingest_shares_outstanding(
+            db,
+            sid,
+            shares=30_000_000,
+            source="10-q-cover",
+            source_ref=f"https://example.test/{t}",
+            event_date=counted,
+            ratified_by="auto",
+            tenant_id=DATA_TENANT_ID,
+            filing_accession=f"0000000{ids[t].int % 1000:03d}-26-000001",
+            filing_accepted=listed[t],
+            count_basis_date=counted if t == "BASIS" else None,
+        )
+        db.commit()
+    rep = au.audit(db, today=pinned_today, cache_dir=tmp_path / "cache", tickers=list(ids))
+    found = {r.ticker: {f.check: f for f in r.findings} for r in rep.rows}
+    assert set(found) == set(ids)
+    assert found["NOBASIS"]["split-listed-at-acceptance"].severity == au.HIGH
+    assert "split-listed-at-acceptance" not in found["BASIS"]
