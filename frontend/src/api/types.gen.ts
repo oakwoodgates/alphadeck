@@ -82,8 +82,9 @@ export interface paths {
         /**
          * Change Password
          * @description Change my password: the current one must match and the new one needs at least 12 characters. Every OTHER
-         *     session of mine is signed out; this one stays signed in. 503 "Sign-in is busy" when every password-check slot
-         *     stays taken.
+         *     session of mine is signed out; this one stays signed in. 400 on a wrong current password; 429 after too many
+         *     wrong current passwords for my account from this network address, until the short pause ends; 503 "Sign-in is
+         *     busy" when every password-check slot stays taken.
          */
         post: operations["change_password_auth_change_password_post"];
         delete?: never;

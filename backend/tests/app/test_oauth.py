@@ -1353,3 +1353,208 @@ def test_no_tenant_is_named_under_app_oauth(word):
         p.name for p in sorted(_APP_OAUTH.rglob("*.py")) if word in p.read_text(encoding="utf-8")
     ]
     assert offenders == []
+
+
+# --- 13. the limits under a parallel burst (app/throttle.py's reserve) ---------------------------------------
+# Each limit's place is taken BEFORE the write it guards, so requests fired at once cannot all pass the check
+# before any of them is counted. The slow step is held by a gate until the test has seen how many reached it.
+
+
+async def _burst(asgi, requests, arrived, release) -> tuple[int, list]:
+    """Send every request at once. Returns how many reached the gate before any was let through (``arrived()``),
+    and the responses. ``release()`` opens the gate once each request has reached it or been answered.
+    """
+    import httpx
+
+    done: list = []
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=asgi), base_url=ORIGIN, follow_redirects=False
+    ) as http:
+
+        async def one(req) -> None:
+            done.append(await http.request(*req[:2], **req[2]))
+
+        tasks = [asyncio.ensure_future(one(r)) for r in requests]
+        for _ in range(6000):
+            if arrived() + len(done) >= len(requests):
+                break
+            await asyncio.sleep(0.005)
+        reached = arrived()
+        release()
+        await asyncio.gather(*tasks)
+    return reached, done
+
+
+def test_a_parallel_burst_on_authorize_stores_no_more_than_the_address_limit(ow, monkeypatch):
+    import threading
+
+    monkeypatch.setenv("ALPHADECK_OAUTH_AUTHORIZE_PER_ADDRESS_HOUR", "3")
+    monkeypatch.setenv("ALPHADECK_OAUTH_AUTHORIZE_PER_HOUR", "0")  # the address limit alone
+    get_settings.cache_clear()
+    seen: list[int] = []
+    gate = threading.Event()
+
+    def held_insert(conn, **fields):
+        seen.append(1)
+        assert gate.wait(30)
+        return uuid.uuid4()
+
+    monkeypatch.setattr(store, "create_consent", held_insert)
+    params = {
+        "response_type": "code",
+        "client_id": CLAUDE_CODE,
+        "redirect_uri": "http://localhost:6000/callback",
+        "code_challenge": _pkce()[1],
+        "code_challenge_method": "S256",
+        "state": "burst",
+        "resource": MCP_URL,
+    }
+    asgi = Starlette(routes=ow.server.routes)
+    reached, replies = asyncio.run(
+        _burst(asgi, [("GET", "/authorize", {"params": params})] * 8, lambda: len(seen), gate.set)
+    )
+    assert reached == 3  # the old order let all eight reach the insert
+    stored = [r for r in replies if "/oauth/consent/" in r.headers["location"]]
+    assert len(stored) == 3
+    assert [_error(r) for r in replies if r not in stored] == ["temporarily_unavailable"] * 5
+    # the three are counted for the hour (one more from the burst's own address)
+    _, after = asyncio.run(
+        _burst(asgi, [("GET", "/authorize", {"params": params})], lambda: 0, gate.set)
+    )
+    assert _error(after[0]) == "temporarily_unavailable"
+
+
+def test_a_refused_or_failed_authorize_gives_its_place_back(ow, monkeypatch):
+    monkeypatch.setenv("ALPHADECK_OAUTH_AUTHORIZE_PER_ADDRESS_HOUR", "2")
+    monkeypatch.setenv("ALPHADECK_OAUTH_AUTHORIZE_PER_HOUR", "1")
+    get_settings.cache_clear()
+    limit = ow.server.provider.authorize_limit
+    assert "/oauth/consent/" in _authorize_query(ow).headers["location"]
+    for _ in range(4):  # the hourly total refuses these: none takes the address's second place
+        assert _error(_authorize_query(ow)) == "temporarily_unavailable"
+    assert (limit.count("testclient"), limit.held("testclient")) == (1, 0)
+
+    def broken(conn, **fields):
+        raise RuntimeError("the insert failed")
+
+    monkeypatch.setenv("ALPHADECK_OAUTH_AUTHORIZE_PER_HOUR", "0")
+    get_settings.cache_clear()
+    with monkeypatch.context() as m:
+        m.setattr(store, "create_consent", broken)
+        assert _error(_authorize_query(ow)) == "server_error"
+    assert (limit.count("testclient"), limit.held("testclient")) == (1, 0)
+    assert "/oauth/consent/" in _authorize_query(ow).headers["location"]
+
+
+def test_the_hourly_total_holds_when_requests_arrive_together(ow, monkeypatch):
+    """Eight requests on eight real connections, cap 3. Without ``store.lock_consent_cap`` every transaction
+    counts the table before any other has inserted, and all eight fit under the cap."""
+    import threading
+
+    from mcp.server.auth.provider import AuthorizationParams, AuthorizeError
+    from pydantic import AnyUrl
+
+    from app.oauth.provider import CLIENT_ADDRESS, connection_from
+    from db.session import connect
+
+    monkeypatch.setenv("ALPHADECK_OAUTH_AUTHORIZE_PER_HOUR", "3")
+    get_settings.cache_clear()
+    provider = AlphaDeckAuthProvider(connection_from(connect), public_origin=ORIGIN)
+    client = asyncio.run(provider.get_client(CLAUDE_CODE))
+    before = _count(ow.db, "oauth_consent")
+    ow.db.commit()
+    # every transaction that has counted waits here for the others, so the counts overlap whenever they can; under
+    # the lock only one transaction counts at a time, the wait times out once and the rest pass straight through
+    together = threading.Barrier(8)
+    real_count = store.count_recent_consents
+
+    def counted_together(conn, **kw):
+        n = real_count(conn, **kw)
+        try:
+            together.wait(1.0)
+        except threading.BrokenBarrierError:
+            pass
+        return n
+
+    monkeypatch.setattr(store, "count_recent_consents", counted_together)
+    outcomes: list[str] = []
+
+    async def one(i: int) -> str:
+        CLIENT_ADDRESS.set(f"203.0.113.{i}")
+        params = AuthorizationParams(
+            state=f"s{i}",
+            scopes=["read"],
+            code_challenge=_pkce()[1],
+            redirect_uri=AnyUrl("http://localhost:6000/callback"),
+            redirect_uri_provided_explicitly=True,
+            resource=MCP_URL,
+        )
+        try:
+            await provider.authorize(client, params)
+        except AuthorizeError as exc:
+            return exc.error
+        return "stored"
+
+    threads = [
+        threading.Thread(target=lambda i=i: outcomes.append(asyncio.run(one(i)))) for i in range(8)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(60)
+    assert sorted(outcomes) == ["stored"] * 3 + ["temporarily_unavailable"] * 5
+    assert _count(ow.db, "oauth_consent") - before == 3
+
+
+def test_a_parallel_burst_on_register_creates_no_more_clients_than_the_address_limit(ow):
+    from app.oauth.server import RegistrationThrottle
+
+    provider = ow.server.provider
+    server = build_oauth_routes(ORIGIN, provider, throttle=RegistrationThrottle(per_address_hour=3))
+    seen: list[int] = []
+
+    async def go():
+        gate = asyncio.Event()
+
+        async def held_register(client_info) -> None:
+            seen.append(1)
+            await gate.wait()
+
+        provider.register_client = held_register  # the handler's own provider: nothing is stored
+        body = {
+            "redirect_uris": [CLAUDE_CALLBACK],
+            "client_name": "Burst",
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+        }
+        asgi = Starlette(routes=server.routes)
+        post = ("POST", "/register", {"json": body})
+        reached, replies = await _burst(asgi, [post] * 8, lambda: len(seen), gate.set)
+        _, after = await _burst(asgi, [post], lambda: 0, gate.set)  # one more from the same address
+        return reached, replies, after[0]
+
+    try:
+        reached, replies, after = asyncio.run(go())
+    finally:
+        del provider.register_client
+    assert reached == 3  # the old order let all eight reach the handler
+    assert sorted(r.status_code for r in replies) == [201] * 3 + [429] * 5
+    assert after.status_code == 429  # the three are counted for the hour
+
+
+def test_a_refused_registration_gives_its_places_back(ow):
+    from app.oauth.server import RegistrationThrottle
+
+    throttle = RegistrationThrottle(per_address_hour=2)
+    server = build_oauth_routes(ORIGIN, ow.server.provider, throttle=throttle)
+    c = TestClient(Starlette(routes=server.routes), base_url=ORIGIN, raise_server_exceptions=False)
+    for _ in range(5):  # an http redirect URI is refused: no place is counted
+        assert (
+            c.post("/register", json={"redirect_uris": ["http://evil.test/cb"]}).status_code == 400
+        )
+    assert throttle._by_address.held("testclient") == 0 and throttle._all.held("all") == 0
+    ok = {
+        "redirect_uris": [CLAUDE_CALLBACK],
+        "grant_types": ["authorization_code", "refresh_token"],
+    }
+    assert [c.post("/register", json=ok).status_code for _ in range(3)] == [201, 201, 429]

@@ -220,6 +220,16 @@ def create_consent(
     return cid
 
 
+def lock_consent_cap(conn: psycopg.Connection) -> None:
+    """Take the transaction's turn at the hourly cap on new sign-in requests: a transaction-level advisory lock,
+    held until the caller commits or rolls back. ``/authorize`` takes it before ``count_recent_consents`` and
+    ``create_consent``, so concurrent requests count and insert one at a time and the cap holds (without it each
+    transaction counts the rows committed so far, and all of them fit under the cap at once). A lock rather than
+    one ``INSERT ... SELECT ... WHERE count < cap``: that statement's count is a snapshot too."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ("oauth_consent:cap",))
+
+
 def count_recent_consents(
     conn: psycopg.Connection, *, within: timedelta = timedelta(hours=1)
 ) -> int:

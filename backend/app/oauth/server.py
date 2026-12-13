@@ -19,7 +19,8 @@
 * ``/register`` exists only when ``ALPHADECK_OAUTH_DYNAMIC_REGISTRATION`` is true (OFF by default, security PR 5:
   the SDK then creates no route and the metadata names no ``registration_endpoint``). When on, it runs behind the
   same 64 KB body cap and ``_RegistrationThrottle``: at most 20 registrations per client address per hour and 200
-  per day overall (429 beyond; in-process, like the login throttle). The redirect rules (https or loopback, at most
+  per day overall (429 beyond; in-process, like the login throttle; a place is reserved before the handler runs
+  and counted on its 201, so a parallel burst cannot pass either limit). The redirect rules (https or loopback, at most
   10, each at most ``URL_MAX``) are the provider's (``invalid_redirect_uri``). A client that registered while it
   was on keeps working after it is turned off: nothing checks how a client registered.
 
@@ -47,7 +48,7 @@ from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.client_address import client_address
-from app.throttle import SlidingWindow
+from app.throttle import Reservation, SlidingWindow
 from domain.settings import get_settings
 
 from . import store
@@ -247,12 +248,17 @@ class RegistrationThrottle:
         )
         self._all = SlidingWindow(limit=self.per_day, window_s=86400, clock=self.clock)
 
-    def allowed(self, address: str) -> bool:
-        return self._by_address.allowed(address) and self._all.allowed("all")
-
-    def record(self, address: str) -> None:
-        self._by_address.record(address)
-        self._all.record("all")
+    def reserve(self, address: str) -> tuple[Reservation, Reservation] | None:
+        """One place under each limit (the address's hour, the day's total), or None when either is reached.
+        The caller commits both on a registration and releases both otherwise."""
+        by_address = self._by_address.reserve(address)
+        if by_address is None:
+            return None
+        overall = self._all.reserve("all")
+        if overall is None:
+            by_address.release()
+            return None
+        return by_address, overall
 
     def reset(self) -> None:
         self._by_address.reset()
@@ -269,7 +275,8 @@ class _RegistrationThrottle:
             await self.app(scope, receive, send)
             return
         address = client_address(scope)
-        if not self.throttle.allowed(address):
+        places = self.throttle.reserve(address)  # before the handler runs, never after it
+        if places is None:
             await _send_json(
                 send,
                 429,
@@ -283,9 +290,16 @@ class _RegistrationThrottle:
                 status["code"] = message["status"]
             await send(message)
 
-        await self.app(scope, receive, watch)
-        if status.get("code") == 201:
-            self.throttle.record(address)
+        try:
+            await self.app(scope, receive, watch)
+            if status.get("code") == 201:
+                for place in places:
+                    place.commit()
+        finally:
+            for (
+                place
+            ) in places:  # anything but a 201 gives both places back (a no-op once committed)
+                place.release()
 
 
 @dataclass
