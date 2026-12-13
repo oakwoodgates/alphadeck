@@ -38,7 +38,9 @@ case "$1" in
       *" ps -q backend "*)  echo "be-ctr" ;;
       *) echo "fake docker: unexpected compose: $*" >&2; exit 64 ;;
     esac ;;
-  inspect) echo "${FAKE_PG_PROJECT}" ;;
+  inspect)
+    [ -z "${FAKE_INSPECT_FAIL-}" ] || { echo "Error: No such object" >&2; exit 1; }
+    echo "${FAKE_PG_PROJECT}" ;;
   exec)
     shift
     if [ "$1" = "-i" ]; then shift; cat > /dev/null; fi
@@ -215,13 +217,18 @@ def test_the_dry_run_names_the_clear(stage, stack):
         ("alphadeck", "alphadeck_dev", "target database 'alphadeck' is not alphadeck_<name>"),
         ("alphadeck_dev", "alphadeck", "target project 'alphadeck' is not alphadeck_<name>"),
         ("", "alphadeck_dev", "target database '' is not alphadeck_<name>"),
+        # a value with a newline: a line-by-line grep passed it, a whole-string match refuses it
+        # (passed as a literal backslash-n and expanded inside bash: a Windows argv does not carry a newline whole)
+        ("alphadeck_dev\\nalphadeck", "alphadeck_dev", "is not alphadeck_<name>"),
+        ("alphadeck_dev", "alphadeck_dev\\nalphadeck", "is not alphadeck_<name>"),
     ],
 )
 def test_the_helper_refuses_prods_names_before_any_docker_call(stage, db, project, says):
     root = stage.root
     snippet = (
         'say() { echo "--> $*"; }; fail() { echo "FAIL: $*" >&2; exit 1; }; '
-        'source scripts/clear-webhooks.sh; clear_restored_webhooks pg-ctr "$1" "$2"'
+        'printf -v db "%b" "$1"; printf -v project "%b" "$2"; '
+        'source scripts/clear-webhooks.sh; clear_restored_webhooks pg-ctr "$db" "$project"'
     )
     shims_log = root.parent / "shim.log"
     if shims_log.exists():
@@ -257,3 +264,26 @@ def test_the_helper_refuses_prods_names_before_any_docker_call(stage, db, projec
     assert says in proc.stdout
     logged = shims_log.read_text(encoding="utf-8") if shims_log.exists() else ""
     assert "docker" not in logged
+
+
+@needs_bash
+@pytest.mark.parametrize(
+    "fake, says",
+    [
+        (
+            {"FAKE_INSPECT_FAIL": "1"},
+            "cannot read the Compose project of container pg-ctr - refusing",
+        ),
+        (
+            {"FAKE_PG_PROJECT": ""},
+            "container pg-ctr belongs to project '<none>', not 'alphadeck_dev'",
+        ),
+    ],
+    ids=["inspect-fails", "inspect-prints-nothing"],
+)
+def test_an_unreadable_project_label_is_refused(stage, fake, says):
+    env = {"FAKE_PG_PROJECT": "alphadeck_dev", **fake}
+    r = stage("refresh-dev.sh", **env)
+    assert r.code == 1, r.out
+    assert says in r.out
+    assert r.updates() == [] and "OK: " not in r.out

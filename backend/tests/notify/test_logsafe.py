@@ -364,3 +364,21 @@ def test_one_argument_whose_str_raises_does_not_stop_the_others(uvicorn_logging,
     scrub(record)
     assert REDACTED in str(record.args if record.args else record.msg)
     assert "T000/B000/XXXX" not in str(record.args if record.args else record.msg)
+
+
+@pytest.mark.parametrize("module", ["pipeline.daily", "editions.run"])
+def test_the_cron_entry_points_install_the_redaction(root_log, module, capsys):
+    """The nightly's processes that send pushes and pages (``scripts/daily_cron.sh`` runs both): their ``main``
+    installs the belt before anything else (``--help`` exits right after it)."""
+    import importlib
+
+    mod = importlib.import_module(module)
+    assert not getattr(logging.getLogRecordFactory(), "_alphadeck_redacts_webhooks", False)
+    with pytest.raises(SystemExit):
+        mod.main(["--help"])
+    capsys.readouterr()
+    assert getattr(logging.getLogRecordFactory(), "_alphadeck_redacts_webhooks", False)
+    assert logging.getLogger("httpx").level == logging.WARNING
+    logging.getLogger("pipeline.daily").warning("posting to %s", _FAKE_HOOK)
+    out = root_log.getvalue()
+    assert REDACTED in out and "T000/B000/XXXX" not in out

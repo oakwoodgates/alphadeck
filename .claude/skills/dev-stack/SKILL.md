@@ -19,9 +19,9 @@ and reloads; its frontend is built.
   `docker compose up` is prod.
 - Prod is read only through its dumps (`refresh-dev.sh`). Never `down -v` or `DROP DATABASE alphadeck` on prod.
 - A restored dump carries every prod user's Slack webhook; `refresh-dev.sh` sets them all to NULL after the migrate
-  and prints the count. A dump restored by hand (the PowerShell steps below) needs the same statement before Run
-  daily now or any `pipeline.daily` on dev. Keep `SLACK_WEBHOOK_URL` and `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL` out of
-  `.env.dev`.
+  and prints the count. A dump restored by hand (the PowerShell steps in step 3) runs the clear statement there.
+- Keep `SLACK_WEBHOOK_URL` and `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL` out of `.env.dev` AND unset in the shell that
+  runs `$D`: Compose takes a variable from the shell environment ahead of `--env-file`.
 
 ## Steps
 
@@ -36,7 +36,10 @@ With `D="docker compose -f docker-compose.yml -f docker-compose.dev.yml -p alpha
    `docker exec $pg`:
    `psql -U alphadeck -d postgres -c "DROP DATABASE IF EXISTS alphadeck_dev WITH (FORCE)"`, then
    `CREATE DATABASE alphadeck_dev`, then `Get-Content <dump> | docker exec -i $pg psql -U alphadeck -d
-   alphadeck_dev` (a pipe; `-f - < file` is bash only), then `python -m db.migrate` in the dev backend.
+   alphadeck_dev` (a pipe; `-f - < file` is bash only), then `python -m db.migrate` in the dev backend, then the
+   webhook clear (the statement `scripts/clear-webhooks.sh` runs; check that `$pg` is dev's container first):
+   `psql -U alphadeck -d alphadeck_dev -v ON_ERROR_STOP=1 -c "UPDATE user_meta SET slack_webhook_url = NULL,
+   updated_at = now() WHERE slack_webhook_url IS NOT NULL"`.
 4. A first user on a new checkout: `$D exec backend python -m pipeline.users create --email <you> --display-name
    <name> --super-admin --founding`; the founding workspace holds the demo cards.
 5. Report: app `http://localhost:8081`; API `http://localhost:8001`.

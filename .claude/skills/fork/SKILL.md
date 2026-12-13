@@ -20,8 +20,10 @@ sig hold slots 0 to 2, so forks use 3 to 9.
 - The fork has no SEC User-Agent by design: `/health` reads degraded and live pulls are skipped. Setting one is the
   operator's decision.
 - A restored fork would hold every prod user's Slack webhook; `refresh-fork.sh` (run by `init` and
-  `refresh --reset`) sets them all to NULL after the migrate and prints the count. Keep `SLACK_WEBHOOK_URL` and
-  `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL` out of `.env.fork`.
+  `refresh --reset`) sets them all to NULL after the migrate and prints the count. A dump restored by hand runs the
+  statement in the `dev-stack` skill's step 3 against the fork's database. Keep `SLACK_WEBHOOK_URL` and
+  `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL` out of `.env.fork` and unset in the shell (Compose takes the shell's value
+  ahead of `--env-file`).
 - `refresh --reset` drops the fork's database: its own cards, decisions and calls are gone.
 
 ## Steps

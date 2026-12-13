@@ -20,9 +20,10 @@ clear_restored_webhooks() {
   local pg="$1" db="$2" project="$3" pguser="${4:-alphadeck}"
   local name_re='^alphadeck_[a-z0-9_]+$'
   [ -n "$pg" ] || fail "clear webhooks: no Postgres container given"
-  echo "$db" | grep -Eq "$name_re" \
+  # whole-string matches ([[ =~ ]]): `echo | grep` matches line by line, so a value with a newline would pass
+  [[ $db =~ $name_re ]] \
     || fail "clear webhooks: target database '$db' is not alphadeck_<name> (prod's is 'alphadeck') - refusing"
-  echo "$project" | grep -Eq "$name_re" \
+  [[ $project =~ $name_re ]] \
     || fail "clear webhooks: target project '$project' is not alphadeck_<name> (prod's is 'alphadeck') - refusing"
   local label
   label="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "$pg" | tr -d '\r[:space:]')" \
@@ -34,7 +35,7 @@ clear_restored_webhooks() {
   cleared="$(docker exec "$pg" psql -U "$pguser" -d "$db" -v ON_ERROR_STOP=1 -tAc \
     "WITH c AS (UPDATE user_meta SET slack_webhook_url = NULL, updated_at = now() WHERE slack_webhook_url IS NOT NULL RETURNING 1) SELECT count(*) FROM c" \
     | tr -d '\r[:space:]')" || fail "clearing the restored Slack webhooks in $db failed - the stack still holds them"
-  echo "$cleared" | grep -Eq '^[0-9]+$' \
+  [[ $cleared =~ ^[0-9]+$ ]] \
     || fail "clearing the restored Slack webhooks in $db printed '$cleared', not a count"
   say "cleared $cleared restored Slack webhook(s) (user_meta.slack_webhook_url) in $db"
 }

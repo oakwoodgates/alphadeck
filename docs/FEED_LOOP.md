@@ -205,6 +205,9 @@ The push policy (`notify/policy.py`, pure; inverse loudness, invariant 7):
 | Armed to Armed, moves in opposite directions or neither moved | Quiet, both stated |
 | Names newly armed inside a thesis that stayed Armed | One quiet digest per workspace per pass, first-time arms before re-arms (`push_policy._EVER_ARMED_SQL`) |
 
+A push is sent only after its record commits, so a process that dies between the two, or a push that still fails
+after its one retry, loses that push: the record and the Board are the truth, the push is a courtesy.
+
 Every push lists names (the ticker, else the company name, else the security id), never a count. A push for a
 past or late night says so in its header (`TransitionEvent.timing`). The SPAC radar sends one push per
 announced company per workspace. `pipeline.backfill` imports no notifier.

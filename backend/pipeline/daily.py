@@ -89,6 +89,7 @@ from notify import (
     notifier_for_workspace,
 )
 from notify.escape import one_line
+from notify.logsafe import install_redaction, quiet_http_loggers
 from pipeline import fund_shares_ahead, onboarding, pass_timings, push_policy
 from pipeline.call_for_thesis import call_for_thesis
 from pipeline.cron_run_log import (
@@ -2616,6 +2617,9 @@ def past_asof_refusal(asof: date, *, now: datetime, run_at: time) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    # W0/S5: this process sends the pushes and pages; no log line may carry a webhook URL (`notify/logsafe.py`)
+    quiet_http_loggers()
+    install_redaction()
     p = argparse.ArgumentParser(
         description="Daily cron: refresh facts + append the call-of-record per thesis."
     )

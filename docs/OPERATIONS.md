@@ -80,9 +80,10 @@ A restored database is all of prod's, including every user's Slack webhook (`use
 prints `cleared N restored Slack webhook(s)`. There is no opt-out. The statement lives once, in
 `scripts/clear-webhooks.sh`, which refuses unless the database and project are `alphadeck_<name>` and the
 Postgres container's Compose project label is the target's, so it cannot run in prod's container. A dump restored by
-hand outside these scripts still needs the same statement. The env webhooks (`SLACK_WEBHOOK_URL`,
-`ALPHADECK_STEWARD_SLACK_WEBHOOK_URL`) reach a stack from its env file (`.env.dev`, `.env.fork`, `.env.sig`): keep
-them out of those files.
+hand outside these scripts runs the statement written out in the `dev-stack` skill's step 3, against that stack's
+database. The env webhooks (`SLACK_WEBHOOK_URL`, `ALPHADECK_STEWARD_SLACK_WEBHOOK_URL`) reach a stack's containers
+through Compose interpolation, which takes a variable from the shell environment ahead of the `--env-file`
+(`.env.dev`, `.env.fork`, `.env.sig`): keep them out of those files and unset in the shell that runs the stack.
 
 ### Forks
 
