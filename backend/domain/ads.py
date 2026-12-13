@@ -44,6 +44,13 @@ than the count's own date and up to ``BASIS_WINDOW_SESSIONS`` (5) sessions befor
 apply it again: the cap is WITHHELD (``basis_unsettled``) until the basis is the split's listed date. A basis equal
 to the count's own date says "pre-split" and is never withheld by this rule. The writers store the listed date in
 the first place (``platform_values.basis``).
+
+**A count past the close with a split between** (``close_before_split``): ``scale_after`` only scales a count down
+to a LATER close; it never scales one back. When a live split (any status but rejected or revoked: in force, announced
+ahead, or in review) has its first session after the close and on or before the count's basis day
+(``count_basis_date``, else ``valid_from``), the count is post-split and the close pre-split, so the cap is WITHHELD
+(``basis_unsettled``). It is never scaled back by inverting the split. The price tape is behind exactly here: the gap
+fill fills no bar on or after a pending split's first session.
 """
 
 from __future__ import annotations
@@ -56,7 +63,14 @@ from fractions import Fraction
 from typing import Any
 
 from domain.market_time import market_date_of
-from domain.splits import SESSION_TOLERANCE, ListedSplit, applicable, scale_after, session_distance
+from domain.splits import (
+    SESSION_TOLERANCE,
+    SET_ASIDE,
+    ListedSplit,
+    applicable,
+    scale_after,
+    session_distance,
+)
 
 # How many sessions before a listed split's first session a "post-split" basis may sit and still be read as that
 # split's legal date (``basis_before_split``). Wider than ``SESSION_TOLERANCE`` (2): a filing's legal date has been
@@ -110,6 +124,11 @@ WITHHELD_BASIS_BEFORE_SPLIT = (
     "the count is stated on the share basis of {basis}, a few sessions before the split the list carries on {d}: "
     "the filing likely names the split's legal date, so whether that split is already in the count has not been "
     "settled (set the basis to {d} when it is)"
+)
+WITHHELD_CLOSE_BEFORE_SPLIT = (
+    "the last close ({close}) is before the split the list carries on {d}, and the count is on the share basis of "
+    "{basis}, on or after it: the count is post-split and the close pre-split, so the cap is not put on one scale "
+    "until the price tape reaches the split"
 )
 
 
@@ -355,6 +374,23 @@ def basis_before_split(
     return None
 
 
+def close_before_split(
+    fact: Mapping[str, Any], splits: Sequence[ListedSplit], close_date: date
+) -> ListedSplit | None:
+    """The first live split (status not ``rejected`` or ``revoked``, in force or not) whose listed first session is
+    after ``close_date`` and on or before the count's basis day (``count_basis_date``, else ``valid_from``); else
+    None. Such a count is already on the split's basis while the close is not. No exemption for the row's own stated
+    ADS ratio change: a count past the close is withheld whichever line the split is on."""
+    day = _day(fact.get("count_basis_date")) or _day(fact.get("valid_from"))
+    if day is None or day <= close_date:
+        return None
+    between = sorted(
+        (s for s in splits if s.status not in SET_ASIDE and close_date < s.effective_date <= day),
+        key=lambda s: (s.effective_date, s.key_date),
+    )
+    return between[0] if between else None
+
+
 def count_scale(
     fact: Mapping[str, Any], splits: Sequence[ListedSplit], close_date: date
 ) -> CountScale:
@@ -363,17 +399,32 @@ def count_scale(
     WITHHELD when a split it would apply has its first session on or before the market day of the row's
     ``filing_accepted`` (the filing came after the split, so the count may already be on its basis); with a basis
     set, WITHHELD when it sits just before a split in force (``basis_before_split``). The row's own
-    stated ADS ratio change is exempt (it is the ADS's split, not the ordinary count's). A row with no date scales by
-    1, as every reader did before.
+    stated ADS ratio change is exempt from those two (it is the ADS's split, not the ordinary count's). Either way,
+    WITHHELD when a live split falls after the close and on or before the count's basis day
+    (``close_before_split``: a post-split count against a pre-split close). A row with no date scales by 1, as every
+    reader did before.
 
     WHAT THIS RULE CANNOT SEE: a row with NO basis whose filing was accepted BEFORE a split's first session (after
     its legal date, or while the split was only announced) but that states a POST-split count. Nothing stored tells
-    it from an ordinary pre-split count, so the split is applied to it, unwithheld. The writers close that door
-    instead: the machine holds such a count (``count-basis-unread`` / ``count-basis-open``, never a fact), Approve
-    refuses a held candidate whatever its acceptance, and every steward write of a count with no basis while a split
-    is not yet in force is refused (``platform_values.basis.split_ahead``)."""
+    it from an ordinary pre-split count, so the split is applied to it, unwithheld. The writers are meant to close
+    that door (``platform_values.machine``'s ``count-basis-unread`` / ``count-basis-open`` holds, Approve's refusal
+    of a held candidate, and ``platform_values.basis.split_ahead`` for a steward write of a count with no basis
+    while a split is not yet in force); which counts each writer holds is that module's rule, not this one's.
+    """
     counted = _day(fact.get("valid_from"))
     basis = _day(fact.get("count_basis_date"))
+    ahead = close_before_split(fact, splits, close_date)
+    if ahead is not None:
+        return CountScale(
+            None,
+            basis or counted,
+            "basis_unsettled",
+            WITHHELD_CLOSE_BEFORE_SPLIT.format(
+                close=close_date.isoformat(),
+                d=ahead.effective_date.isoformat(),
+                basis=(basis or counted).isoformat(),  # type: ignore[union-attr]
+            ),
+        )
     if basis is not None:
         near = basis_before_split(fact, applicable(splits, on=close_date))
         if near is not None:

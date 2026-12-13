@@ -65,6 +65,10 @@ A held plan reads as flagged. A filing on file is never re-saved: one stored wit
 `count-basis-open` flag for a Fix (its cap may meanwhile be off by the ratio). The steward: Approve of a held candidate is refused
 (`no_basis`), and so is any count with no basis while a split is not yet in force, acceptance or not.
 `ads_ratio_read_on`: the ratio's filing date; a later split by the count's date withholds the ratio.
+A count dated past the last close (the price tape behind) with a live split between withholds the cap too
+(`basis_unsettled`): a split not rejected or revoked, its first session after the close and on or before the count's
+basis day (`count_basis_date`, else the count's date). The count is post-split and the close pre-split; the reader
+never scales it back by inverting the split. It clears when the tape reaches the split.
 
 ## The one pick
 
