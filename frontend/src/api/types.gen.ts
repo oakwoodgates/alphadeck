@@ -4098,6 +4098,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Admin Issues
+         * @description The Issues tab: what is wrong now (``open``), what the issue log saw in the last ``days`` less what is open
+         *     (``recent``), and quiet ``facts`` (the newest backup, steps off or refused). READ-ONLY: it writes nothing.
+         *     A user shows as their email and a company as its ticker and CIK; never a card or thesis name. A part that
+         *     cannot be read sets ``read_error`` and the rest is returned.
+         */
+        get: operations["get_admin_issues_admin_issues_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/platform-values/theses/{thesis_id}": {
         parameters: {
             query?: never;
@@ -6930,6 +6953,81 @@ export interface components {
             price?: number | null;
             /** Usd */
             usd?: number | null;
+        };
+        /**
+         * AdminIssueFactOut
+         * @description A quiet record, never an issue: the newest backup, a step that is off or refused, step files on a stack with
+         *     no scheduler, the issue-log reports this process lost.
+         */
+        AdminIssueFactOut: {
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Subject */
+            subject?: string | null;
+            /** At */
+            at?: string | null;
+            /** Detail */
+            detail?: string | null;
+        };
+        /**
+         * AdminIssueLinkOut
+         * @description Where an item is handled or shown in full: an Admin tab's slug and, optionally, a card's anchor.
+         */
+        AdminIssueLinkOut: {
+            /** Tab */
+            tab: string;
+            /** Anchor */
+            anchor?: string | null;
+        };
+        /**
+         * AdminIssueOut
+         * @description One issue. ``subject`` is a company (ticker and CIK), a user's email, a step or a model seam, or null;
+         *     ``detail`` one bounded line; ``since`` / ``last`` the first and last time it was seen; ``count`` how many times.
+         *     Built from stored rows and files: no request limits here.
+         */
+        AdminIssueOut: {
+            /** Area */
+            area: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Subject */
+            subject?: string | null;
+            /** Detail */
+            detail?: string | null;
+            /** Since */
+            since?: string | null;
+            /** Last */
+            last?: string | null;
+            /**
+             * Count
+             * @default 1
+             */
+            count: number;
+            link?: components["schemas"]["AdminIssueLinkOut"] | null;
+        };
+        /**
+         * AdminIssuesOut
+         * @description The Issues tab: ``open`` (true now), ``recent`` (the last ``days``, less what is open), ``facts`` (quiet),
+         *     and ``read_error`` when some part could not be read (the rest is still returned).
+         */
+        AdminIssuesOut: {
+            /** Days */
+            days: number;
+            /** Open */
+            open?: components["schemas"]["AdminIssueOut"][];
+            /** Recent */
+            recent?: components["schemas"]["AdminIssueOut"][];
+            /** Facts */
+            facts?: components["schemas"]["AdminIssueFactOut"][];
+            /**
+             * Read Error
+             * @default false
+             */
+            read_error: boolean;
         };
         /**
          * AdminLateOnlyNightOut
@@ -33284,6 +33382,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LlmRoutesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_admin_issues_admin_issues_get: {
+        parameters: {
+            query?: {
+                /** @description the recent list's span in days (1 to 30) */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminIssuesOut"];
                 };
             };
             /** @description Validation Error */

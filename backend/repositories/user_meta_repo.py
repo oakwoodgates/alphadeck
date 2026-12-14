@@ -132,6 +132,45 @@ def record_slack_delivery(
         return cur.rowcount
 
 
+@dataclass(frozen=True)
+class FailedDelivery:
+    """One enabled user whose newest Slack delivery to the webhook they saved failed (the steward's read). Never
+    the URL: only who, which post and the stored status class."""
+
+    user_id: UUID
+    email: str
+    kind: str | None
+    detail: str | None
+    attempt_at: datetime | None
+    success_at: datetime | None
+
+
+def failed_deliveries(conn: psycopg.Connection) -> list[FailedDelivery]:
+    """Every ENABLED user with a webhook saved whose newest delivery attempt failed (``slack_last_delivered`` false),
+    newest attempt first, in ONE query: the Admin Issues tab's read. Returns no URL."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT u.id, u.email, m.slack_last_kind, m.slack_last_detail, m.slack_last_attempt_at, "
+            "m.slack_last_success_at "
+            "FROM user_meta m JOIN app_user u ON u.id = m.user_id "
+            "WHERE m.slack_webhook_url IS NOT NULL AND m.slack_last_delivered IS FALSE "
+            "AND u.disabled_at IS NULL "
+            "ORDER BY m.slack_last_attempt_at DESC NULLS LAST, u.id"
+        )
+        rows = cur.fetchall()
+    return [
+        FailedDelivery(
+            user_id=r["id"],
+            email=r["email"],
+            kind=r["slack_last_kind"],
+            detail=r["slack_last_detail"],
+            attempt_at=r["slack_last_attempt_at"],
+            success_at=r["slack_last_success_at"],
+        )
+        for r in rows
+    ]
+
+
 def webhooks_by_workspace(conn: psycopg.Connection) -> dict[UUID, WorkspaceDestinations]:
     """Every ``kind='workspace'`` tenant -> its destinations, in ONE query (the nightly's pass-start read).
 

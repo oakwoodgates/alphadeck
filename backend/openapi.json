@@ -8676,6 +8676,54 @@
         }
       }
     },
+    "/admin/issues": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Admin Issues",
+        "description": "The Issues tab: what is wrong now (``open``), what the issue log saw in the last ``days`` less what is open\n(``recent``), and quiet ``facts`` (the newest backup, steps off or refused). READ-ONLY: it writes nothing.\nA user shows as their email and a company as its ticker and CIK; never a card or thesis name. A part that\ncannot be read sets ``read_error`` and the rest is returned.",
+        "operationId": "get_admin_issues_admin_issues_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 30,
+              "minimum": 1,
+              "description": "the recent list's span in days (1 to 30)",
+              "default": 7,
+              "title": "Days"
+            },
+            "description": "the recent list's span in days (1 to 30)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminIssuesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/platform-values/theses/{thesis_id}": {
       "get": {
         "tags": [
@@ -15152,6 +15200,209 @@
         "type": "object",
         "title": "AdminInsiderTxnOut",
         "description": "One Table I row \u2014 an amendment's as filed, or a stored original's."
+      },
+      "AdminIssueFactOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "label"
+        ],
+        "title": "AdminIssueFactOut",
+        "description": "A quiet record, never an issue: the newest backup, a step that is off or refused, step files on a stack with\nno scheduler, the issue-log reports this process lost."
+      },
+      "AdminIssueLinkOut": {
+        "properties": {
+          "tab": {
+            "type": "string",
+            "title": "Tab"
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tab"
+        ],
+        "title": "AdminIssueLinkOut",
+        "description": "Where an item is handled or shown in full: an Admin tab's slug and, optionally, a card's anchor."
+      },
+      "AdminIssueOut": {
+        "properties": {
+          "area": {
+            "type": "string",
+            "title": "Area"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 1
+          },
+          "link": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminIssueLinkOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "area",
+          "kind",
+          "label"
+        ],
+        "title": "AdminIssueOut",
+        "description": "One issue. ``subject`` is a company (ticker and CIK), a user's email, a step or a model seam, or null;\n``detail`` one bounded line; ``since`` / ``last`` the first and last time it was seen; ``count`` how many times.\nBuilt from stored rows and files: no request limits here."
+      },
+      "AdminIssuesOut": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/AdminIssueOut"
+            },
+            "type": "array",
+            "title": "Open"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/AdminIssueOut"
+            },
+            "type": "array",
+            "title": "Recent"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/AdminIssueFactOut"
+            },
+            "type": "array",
+            "title": "Facts"
+          },
+          "read_error": {
+            "type": "boolean",
+            "title": "Read Error",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "days"
+        ],
+        "title": "AdminIssuesOut",
+        "description": "The Issues tab: ``open`` (true now), ``recent`` (the last ``days``, less what is open), ``facts`` (quiet),\nand ``read_error`` when some part could not be read (the rest is still returned)."
       },
       "AdminLateOnlyNightOut": {
         "properties": {

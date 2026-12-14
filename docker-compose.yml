@@ -314,6 +314,10 @@ services:
       # days old or less (the nightly scan reads it; the backend's Run now runs the same pass). Fallback = the
       # Settings default (pinned by test).
       ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS: ${ALPHADECK_PREDECESSOR_LINK_RELEVANCE_DAYS:-1461}
+      # The cron's onboarding interval (its ONBOARD_EVERY_S, from the same host variable), under the name
+      # Settings.onboard_every_s reads: the Admin Issues tab judges the onboarding step's age on it. Fallback = the
+      # Settings default and the cron's (pinned by test).
+      ALPHADECK_ONBOARD_EVERY_S: ${ALPHADECK_ONBOARD_EVERY_S:-1800}
     depends_on:
       postgres:
         condition: service_healthy

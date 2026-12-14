@@ -1807,6 +1807,24 @@ export function useAdminStatus() {
   });
 }
 
+// The Issues tab (GET /admin/issues): what is open now, the issue log's last days, the quiet facts. READ-only.
+// Polls at 120 s, slower than the status read (60 s): the tab's label carries a quiet count of what is open, so the
+// read runs on every Admin tab, and nothing on it is owed.
+export type AdminIssuesOut = components["schemas"]["AdminIssuesOut"];
+export type AdminIssueOut = components["schemas"]["AdminIssueOut"];
+export type AdminIssueFactOut = components["schemas"]["AdminIssueFactOut"];
+export function useAdminIssues(days = 7) {
+  return useQuery({
+    queryKey: ["admin-issues", days] as const,
+    refetchInterval: 120_000,
+    queryFn: async () => {
+      const { data, error } = await api.GET("/admin/issues", { params: { query: { days } } });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
 // The run history — parsed run-of-record artifacts, newest first (a pure file read server-side).
 export function useAdminRuns(limit = 20) {
   return useQuery({

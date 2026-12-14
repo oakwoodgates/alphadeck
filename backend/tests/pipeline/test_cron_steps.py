@@ -180,8 +180,10 @@ def test_a_deeply_nested_file_is_skipped_not_raised(tmp_path):
     "step, ago, is_stale",
     [
         ("backup", timedelta(days=3, hours=23), False),  # a long weekend passes
-        ("backup", timedelta(days=4, minutes=1), True),
-        ("signin_prune", timedelta(days=5), True),
+        # a Thursday-night to Monday-night closure is exactly 4 days, and a late wake adds hours: still fresh
+        ("backup", timedelta(days=4, hours=12), False),
+        ("backup", timedelta(days=5, minutes=1), True),
+        ("signin_prune", timedelta(days=6), True),
         ("master_refresh", timedelta(days=8, hours=23), False),
         ("vendor_share_check", timedelta(days=9, minutes=1), True),
         ("onboarding", timedelta(hours=1, minutes=59), False),  # 3 x 1800 s is under the 2 h floor
@@ -205,6 +207,49 @@ def test_an_off_step_is_never_stale_and_a_longer_interval_widens_onboarding():
 def test_a_step_with_no_readable_time_is_stale():
     st = cron_steps.StepStatus(step="backup", rc=0, at=None, seconds=0)
     assert cron_steps.stale([st], _NOW) == [st]
+
+
+def test_a_failed_boot_backup_is_superseded_by_a_LATER_good_nightly_backup():
+    boot = _at("backup_boot", timedelta(days=2), rc=1)
+    later = _at("backup", timedelta(days=1))
+    assert cron_steps.superseded([boot, later]) == {"backup_boot"}
+    assert cron_steps.open_failures([boot, later]) == []
+    # an EARLIER good nightly backup does not supersede it
+    earlier = _at("backup", timedelta(days=3))
+    assert cron_steps.open_failures([boot, earlier]) == [boot]
+    # a failed nightly backup supersedes nothing
+    bad = _at("backup", timedelta(hours=1), rc=1)
+    assert cron_steps.open_failures([boot, bad]) == [boot, bad]
+    # and the kill switch's off line is not a good backup
+    off = _at("backup", timedelta(hours=1), state="off")
+    assert cron_steps.open_failures([boot, off]) == [boot]
+
+
+def test_a_failed_failure_page_is_never_open_and_is_recent_for_seven_days():
+    page = _at("failure_page", timedelta(days=6, hours=23), rc=1)
+    assert cron_steps.open_failures([page]) == []
+    assert cron_steps.failed_alert([page], _NOW) == page
+    assert (
+        cron_steps.failed_alert([_at("failure_page", timedelta(days=7, hours=1), rc=1)], _NOW)
+        is None
+    )
+    assert (
+        cron_steps.failed_alert([_at("failure_page", timedelta(hours=1))], _NOW) is None
+    )  # delivered
+    assert cron_steps.failed_alert([], _NOW) is None
+
+
+def test_an_onboarding_timeout_stays_a_failure():
+    """The script logs onboarding's 124 as a run that was stopped, not as a refusal (its own batch budget,
+    ``onboard_batch_budget_s``, ends a run well inside ``ONBOARD_TIMEOUT_S``, so reaching the timeout is a hang):
+    ``124) echo "onboard-cron: run TIMED OUT after ... and was stopped (its names resume next run)"``.
+    """
+    script = (Path(__file__).resolve().parents[2] / "scripts" / "daily_cron.sh").read_text(
+        encoding="utf-8"
+    )
+    assert '124) echo "onboard-cron: run TIMED OUT after' in script
+    assert "onboarding" not in cron_steps.REFUSAL_CODES
+    assert cron_steps.failing([_st("onboarding", 124)]) == [_st("onboarding", 124)]
 
 
 def test_every_cadence_class_has_a_threshold_rule():
