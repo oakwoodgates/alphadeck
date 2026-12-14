@@ -10,7 +10,7 @@ itself, so the next freeze is noticed by the platform, not by eye.
 
 BOUNDS (a file is not a fact — the `draft_run_log.py` discipline):
 
-- **Write-only, no DB.** This module WRITES a file and opens no connection; it cannot touch a spine row. It is
+- **Writes a file, opens no connection.** Many modules READ its artifacts (the catch-up guard, the baselines, Admin), but this one never opens a database connection; it cannot touch a spine row. It is
   called by `pipeline.daily.run_daily_pass` from the already-collected results.
 - **Fail-open, logged.** A run-log write that fails (disk full, permissions) is a logged exception and `None`,
   NEVER a failed cron. The record is best-effort; the ingest + call-of-record it records are not.

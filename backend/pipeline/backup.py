@@ -7,8 +7,9 @@ issues NO app SQL — ``pg_dump`` (a read-only subprocess) is the ONLY DB touch,
 It imports nothing from ``calls/`` / ``repositories/`` / ``pipeline.daily`` or any spine-write path;
 ``db.session.database_url`` is a pure ``os.environ.get`` (a config-string read, not a connection).
 
-RESTORE is CLI-only — deliberately NOT automated here and NEVER a button. A restore is destructive
-(drop-schema + reload) and belongs in human hands. The exact sequence (the one used on 2026-07-21)::
+RESTORE is CLI-only — deliberately NOT automated here and NEVER a button. A restore replays into an EMPTY
+database only (the dump carries no DROP statements) and belongs in human hands (docs/CRON_SIDECAR.md). The exact
+sequence (the one used on 2026-07-21)::
 
     docker exec -i alphadeck-postgres-1 psql -U alphadeck -d alphadeck < ./data/backups/<file>
 
@@ -767,10 +768,10 @@ def prune_dry_run_lines(
 
 
 def main(argv: list[str] | None = None) -> None:
-    """``python -m pipeline.backup [--label X | --if-older-than-h H | --prune-dry-run] [--dir D]`` — the
-    nightly + ad-hoc snapshot CLI (the cron sidecar invokes it fail-open: age-gated on boot, ungated after
-    each weekday wake). ``--prune-dry-run`` dumps nothing and removes nothing: it prints what the next prune
-    would delete (Q16). Restore stays a deliberate CLI act, documented in the module docstring.
+    """``python -m pipeline.backup [--label X | --if-older-than-h H | --prune-dry-run | --newest]
+    [--dir D]`` — the nightly + ad-hoc snapshot CLI (the cron sidecar invokes it fail-open: age-gated on boot, ungated after
+    each wake whose target is a session or whose catch-up covered one). ``--prune-dry-run`` dumps nothing and
+    removes nothing: it prints what the next prune would delete (Q16). Restore stays a deliberate CLI act, documented in the module docstring.
     """
     p = argparse.ArgumentParser(
         description="Create a pg_dump snapshot of the database (the operator DB-snapshot / nightly backup)."
