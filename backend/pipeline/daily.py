@@ -74,6 +74,7 @@ from uuid import UUID
 
 import psycopg
 
+from db import ops_issue
 from db.session import connect, name_session, set_statement_timeout
 from domain.config import DEFAULT_CONFIG, config_hash
 from domain.feed_kinds import FEED_KINDS, StaleFeedLabel, feed_kind
@@ -693,6 +694,8 @@ class _WorkspaceNotifiers:
                     d.urls,
                     has_super_admin=d.has_super_admin,
                     recorder=_delivery_recorder(conn, d.users_by_url),
+                    # the env channel's failed post reaches the steward's issue log; a user's own URL drops the hook
+                    on_failure=ops_issue.operator_slack_failed,
                 )
                 for wid, d in destinations.items()
             }
@@ -1595,7 +1598,7 @@ def run_daily_pass(
     # an EXPLICIT notifier answers for every push (a test seam); None = the per-workspace destinations. The OPS
     # notifier (the health / crash pages, the run fingerprint) is always the env one when none is passed.
     thesis_notifier = notifier
-    notifier = notifier or get_notifier()
+    notifier = notifier or get_notifier(on_failure=ops_issue.operator_slack_failed)
     lock = run_lock
     resolved_asof = asof
     started_at: datetime | None = None

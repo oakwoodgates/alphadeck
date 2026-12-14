@@ -92,7 +92,7 @@ def _offline_pass(monkeypatch, tmp_path, *, ingest=None):
     )
     monkeypatch.setattr(cron_run_log, "_DEFAULT_CRON_RUNS", tmp_path)
     # the CLI resolves its own notifier — never a real Slack push from a test
-    monkeypatch.setattr(daily, "get_notifier", lambda: _Recorder())
+    monkeypatch.setattr(daily, "get_notifier", lambda **_kw: _Recorder())
 
 
 def _artifacts(tmp_path) -> list[Path]:
