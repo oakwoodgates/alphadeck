@@ -764,6 +764,8 @@ def test_the_default_status_reply_is_the_verdict_and_the_counts():
     assert len(run["problems"]) == 3 and run["problems_total"] == 4
     assert run["audit"] == {"checks": 2, "failed": 1, "failed_checks": ["benchmark_tape"]}
     assert run["healthy"] is True and run["code_sha"] == "abc1234"
+    assert run["fundamentals_refresh"] == {"new": 1, "known": 1, "thesis_errors": 0}
+    assert [p["leg"] for p in run["passenger_failures"]] == ["fund_radar"]
     assert reply["unfinished_run"] is None
     assert reply["backend_sha"] == reply["cron_sha"] == "abc1234"
     assert reply["last_backup"]["name"].startswith("alphadeck_")
@@ -1944,3 +1946,11 @@ def test_a_steward_decided_split_carries_needs_attention_as_the_api_states_it():
     rows = ok(FakeApi(splits=body), "get_splits", section="confirmed")["confirmed"]
     assert rows[0]["needs_attention"] == [said]
     assert all("needs_attention" not in r for r in rows[1:])
+
+
+def test_the_run_keys_are_fields_of_the_admin_run_row():
+    """Drift guard: every key the status view copies off a run row is a field of the API's run row."""
+    from agent_tools.views.admin import status as admin_status
+    from app.schemas_api import AdminRunOut
+
+    assert set(admin_status.RUN_KEYS) <= set(AdminRunOut.model_fields)

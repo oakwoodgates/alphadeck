@@ -41,8 +41,8 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 | g | The self-audit | `pipeline/self_audit.py` | A failed check pages; the pass goes on |
 | h | Artifact finalized as `finished` | `cron_run_log.write_cron_run_log` | Fail-open |
 | i | The health page | `assess_health` | Fail-open |
-| j | Passenger legs: shell sweep, SPAC radar, fund radar | `radar/shell_sweep.py`, `radar/spac.py`, `radar/funds.py` | Fail-open |
-| k | Platform-value extraction | `pipeline/nightly_extraction.py` | Fail-open; its block is added to the finished artifact |
+| j | Passenger legs: shell sweep, SPAC radar, fund radar | `radar/shell_sweep.py`, `radar/spac.py`, `radar/funds.py` | Fail-open; failures go on the artifact (`passenger_failures`) |
+| k | Platform-value extraction | `pipeline/nightly_extraction.py` | Fail-open; its block is added to the finished artifact, and an error block counts in `passenger_failures` |
 | l | Massive.com share counts for the steward's share-count queue, then the filing search, last | `pipeline/vendor_share_evidence.py` | Fail-open; one quiet report line each |
 
 Legs a, j, k and l run on a live pass only. Each fail-open leg uses its own connection, so its fault cannot
@@ -70,7 +70,7 @@ For each thesis in `thesis_repo.list_all` (every workspace; archived theses are 
 | Step | What | Rule |
 |---|---|---|
 | 1 | Refresh facts: `ingest_thesis` with a recurring EDGAR client and `force_refresh`, walking only the companies no earlier thesis walked cleanly this pass | [INGEST](INGEST.md); [Walk each company once](#walk-each-company-once). A thesis-level raise is captured on the thesis |
-| 1b | Refresh its members' fundamentals (filing-gated `companyfacts`), pulling the due documents on a pool first | Live passes only; [The fundamentals prefetch](#the-fundamentals-prefetch). A fault lands on `fundamentals_error`, never `error`, so it never withholds the call |
+| 1b | Refresh its members' fundamentals (filing-gated `companyfacts`), pulling the due documents on a pool first | Live passes only; [The fundamentals prefetch](#the-fundamentals-prefetch). A fault lands on `fundamentals_error`, never `error`, so it never withholds the call; failures: [FEED_MONITORS](FEED_MONITORS.md), "The run artifact" |
 | 2 | Assemble the call without writing: `call_for_thesis(record=False)` at the as-of, `known_at` now | The same assembler every read uses (invariant 13) |
 | 3 | Detect a transition | The state or verdict differs from the latest call of record at or before this as-of. The event is built here; its enrichment read sits in a savepoint |
 | 4 | Record with `record_if_changed` | Gated ([Recording the call](#recording-the-call)); committed per thesis |

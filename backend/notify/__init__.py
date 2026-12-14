@@ -278,6 +278,32 @@ def split_called_off_bit(labels: Sequence[str]) -> str:
     )
 
 
+def fundamentals_bit(
+    companies: Sequence[str],
+    list_budget: int | None = None,
+    thesis_errors: int = 0,
+    missing: Sequence[str] = (),
+) -> str:
+    """The words for the fundamentals refresh's page item: the companies failing two passes running (labels) and
+    the theses whose whole step newly raised (a count only, never a name). Shared by the page
+    (``HealthEvent.render``) and the Admin run row (``app/routers/admin.py::_problems``), each adding its own
+    benign marker, so the two cannot drift."""
+    parts = []
+    if companies:
+        parts.append(
+            f"{len(companies)} company(ies) failing the fundamentals refresh two passes running: "
+            f"{listed(companies, list_budget)}"
+        )
+    if thesis_errors:
+        parts.append(f"{thesis_errors} thesis fundamentals step(s) newly failed")
+    if missing:
+        parts.append(
+            f"{len(missing)} company(ies) with companyfacts newly missing (a 404 after a clean refresh): "
+            f"{listed(missing, list_budget)}"
+        )
+    return "; ".join(parts) + " — fundamentals stay as last refreshed, the call still recorded"
+
+
 @dataclass(frozen=True)
 class HealthEvent:
     """The cron's RUN-LEVEL health, emitted once per run — but ONLY when something is notable (R4). A silent
@@ -379,6 +405,15 @@ class HealthEvent:
     # known row, and never makes the Admin verdict unhealthy.
     insider_holds_new: tuple[str, ...] = ()
     insider_holds_more: int = 0
+    # the nightly fundamentals refresh (``pipeline/fundamentals_failures.py``): the companies whose refresh has now
+    # failed on TWO evaluated passes running (each its ticker or security id; a one-night blip never pages, a
+    # chronic failure pages once), and the count of theses whose whole refresh step newly raised (a count, never a
+    # thesis name). A passenger's fault (the call still recorded; the stored fundamentals stay as last refreshed):
+    # benign-class, saved on the artifact so the Admin history re-derives the same page.
+    fundamentals_failed_new: tuple[str, ...] = ()
+    fundamentals_thesis_errors_new: int = 0
+    # companies whose companyfacts newly 404 after a clean refresh (an outage 404, a changed CIK): labels, once
+    fundamentals_missing_new: tuple[str, ...] = ()
 
     @property
     def withheld(self) -> int:
@@ -461,6 +496,19 @@ class HealthEvent:
                 f"{len(self.name_errors_new)} name(s) NEWLY failing to ingest: "
                 f"{listed(self.name_errors_new, list_budget)} — the thesis still recorded, not a cron error"
             )
+        # a passenger's fault: the company's stored fundamentals stay as last refreshed, the call recorded
+        if (
+            self.fundamentals_failed_new
+            or self.fundamentals_thesis_errors_new
+            or self.fundamentals_missing_new
+        ):
+            words = fundamentals_bit(
+                self.fundamentals_failed_new,
+                list_budget,
+                self.fundamentals_thesis_errors_new,
+                self.fundamentals_missing_new,
+            )
+            bits.append(f"{words}, not a cron error")
         if self.withheld_no_live:
             bits.append(
                 f"{self.withheld_no_live} call(s) withheld — no-live (a cache-only run, not an error)"

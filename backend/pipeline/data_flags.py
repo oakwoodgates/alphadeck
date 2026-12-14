@@ -38,6 +38,10 @@ kinds (and the one quiet marker) from the monitors that already exist — it add
   current CIK's and each confirmed predecessor's cached companyfacts; no request), on the LIVE view only: the same
   pure judge the fundamentals ingest applies (``ingest.edgar.lineage_facts.share_basis``), so the flag says exactly
   which predecessor's share counts the stored history held out.
+- ``fundamentals_refresh_failed`` — ``pipeline.fundamentals_failures.last_failures`` over the run artifacts
+  ``run_reads`` already reads (``artifact_reads``): the newest live pass that walked the company decides. On the
+  LIVE view only, like ``fundamentals_not_current`` (the artifacts are tonight's record), and skipped under
+  ``price_only`` (it reaches no price cell).
 - the ``short_price_history`` marker — ``domain.data_flags.short_history_note`` over the view's tape.
 
 Nothing here writes, and nothing on the call path imports it (``tests/domain/test_data_flags.py``).
@@ -62,6 +66,7 @@ from domain.data_flags import (
     BAR,
     FEED_STOPPED,
     FUNDAMENTALS_LAG,
+    FUNDAMENTALS_REFRESH_FAILED,
     IN_DOUBT,
     INSIDER,
     INSIDER_DAYS,
@@ -117,6 +122,7 @@ from domain.splits import (
 )
 from ingest.edgar.lineage_facts import DIFFERS, ShareBasis
 from ingest.prices.split_normalize import VENDOR_NOISE
+from pipeline.fundamentals_failures import RefreshFailure, last_failures
 from pipeline.fundamentals_lag import FundamentalsLag, read_lag
 from pipeline.predecessor_basis import read_bases
 from pipeline.split_basis import (
@@ -365,12 +371,23 @@ def first_night_corrections(
     return out
 
 
-def run_reads() -> tuple[dict[UUID, StopReading], dict[tuple[str, date], Correction]]:
-    """``(readings, corrections)`` for ``read_flags``: the nightly's readings the flags borrow on TODAY's view
-    (read from the run artifacts on disk, the same carry-forward the Admin price-feed panel renders) and the
-    "history corrected" record (the repair tool's provenance + the price leg's first-night application).
-    Fail-open: no artifacts -> neither. ONE definition for every caller of ``read_flags`` that serves a view
-    (the ``/data-flags`` routes, the dashboards' ``price_flags``)."""
+@dataclass(frozen=True)
+class ArtifactReads:
+    """Everything ``read_flags`` borrows from the run artifacts on disk, from ONE read of them (``artifact_reads``):
+    the stopped-feed readings, the "history corrected" record and the fundamentals refresh failures.
+    """
+
+    readings: dict[UUID, StopReading]
+    corrections: dict[tuple[str, date], Correction]
+    refresh_failures: dict[UUID, RefreshFailure]
+
+
+def artifact_reads() -> ArtifactReads:
+    """The nightly's readings the flags borrow on TODAY's view (read from the run artifacts on disk, the same
+    carry-forward the Admin price-feed panel renders), the "history corrected" record (the repair tool's
+    provenance + the price leg's first-night application) and the companies whose fundamentals refresh failed on
+    the newest pass that walked them (``fundamentals_failures.last_failures``). Fail-open: no artifacts -> none.
+    """
     # lazy: the run-artifact module is the nightly's writer; keep this reader's import graph unchanged
     from pipeline.cron_run_log import carried_inventory, list_run_logs
 
@@ -378,7 +395,16 @@ def run_reads() -> tuple[dict[UUID, StopReading], dict[tuple[str, date], Correct
     inv = carried_inventory(logs, evaluated_key="tape_evaluated")
     readings = stop_readings(inv.as_doc() if inv else None)
     corrections = {**first_night_corrections(logs), **repair_corrections()}
-    return readings, corrections
+    return ArtifactReads(readings, corrections, last_failures(logs))
+
+
+def run_reads() -> tuple[dict[UUID, StopReading], dict[tuple[str, date], Correction]]:
+    """``(readings, corrections)`` for ``read_flags`` (``artifact_reads`` without the refresh failures): ONE
+    definition for every caller of ``read_flags`` that serves a view (the ``/data-flags`` routes read
+    ``artifact_reads`` itself for the fundamentals refresh flag; the dashboards' ``price_flags`` read this).
+    """
+    reads = artifact_reads()
+    return reads.readings, reads.corrections
 
 
 # --- the pure composition --------------------------------------------------------------------------------
@@ -824,6 +850,30 @@ def fundamentals_flag(lag: FundamentalsLag | None) -> DataFlag | None:
     )
 
 
+def refresh_failed_flag(failure: RefreshFailure | None) -> DataFlag | None:
+    """The nightly fundamentals refresh failed for the company on the newest live pass that walked it
+    (``fundamentals_failures.last_failures``): in doubt, reaching no Cockpit cell (no column reads fundamentals),
+    so the NamePanel and Admin's quiet list say it. It carries the error the pass recorded and that pass's as-of,
+    and clears when a later pass refreshes the company cleanly."""
+    if failure is None:
+        return None
+    when = f" on the {md(failure.asof)} pass" if failure.asof is not None else ""
+    error = f": {failure.error}" if failure.error else ""
+    return DataFlag(
+        kind=FUNDAMENTALS_REFRESH_FAILED,
+        level=IN_DOUBT,
+        reason=(
+            f"The nightly fundamentals refresh failed{when}{error}. The stored fundamentals stay as last "
+            "refreshed."
+        ),
+        clears=(
+            "Clears when a later nightly pass refreshes this company's fundamentals without an error, "
+            "or finds it has no companyfacts (a 404)."
+        ),
+        since=failure.asof,
+    )
+
+
 def held_rows_flag(
     owed: Sequence[Mapping[str, Any]], *, asof: date, issuer_cik: str | None = None
 ) -> DataFlag | None:
@@ -1019,6 +1069,7 @@ def member_flags(
     insider_history_flag: InsiderHistoryFlag | None = None,
     held_bases: Sequence[ShareBasis] = (),
     current_cik: str | None = None,
+    refresh_failure: RefreshFailure | None = None,
 ) -> MemberFlags:
     """Every flag and quiet marker on ONE security as of ``asof`` — pure over the view's reads.
 
@@ -1033,7 +1084,8 @@ def member_flags(
     (``owed_holds`` below); ``issuer_cik`` names their filings' EDGAR folder. ``insider_history_flag`` = the
     steward's standing insider history flag on this security (``None`` = none). ``held_bases`` = the predecessors
     whose share counts the share history holds out (``pipeline.predecessor_basis``, today's view only), and
-    ``current_cik`` the company's CIK its evidence links.
+    ``current_cik`` the company's CIK its evidence links. ``refresh_failure`` = the newest live pass that walked
+    the company failed its fundamentals refresh (``fundamentals_failures.last_failures``, today's view only).
     """
     bar_dates = _bar_dates(bars)
     flags: list[DataFlag] = []
@@ -1119,6 +1171,11 @@ def member_flags(
     if basis is not None:
         flags.append(basis)
 
+    # 10. the nightly fundamentals refresh failed on the newest pass that walked it (panel + Admin only)
+    refresh = refresh_failed_flag(refresh_failure)
+    if refresh is not None:
+        flags.append(refresh)
+
     # the quiet marker: information, not a defect (never a row mark)
     note = short_history_note(bar_dates, asof)
 
@@ -1174,6 +1231,7 @@ def read_flags(
     corrections: Mapping[tuple[str, date], Correction] | None = None,
     edgar_cache_dir: Path | None = None,
     price_only: bool = False,
+    refresh_failures: Mapping[UUID, RefreshFailure] | None = None,
 ) -> dict[UUID, MemberFlags]:
     """Every requested security's ``MemberFlags`` as of ``asof`` on the view's clock (``serve_view``): ONE
     point-in-time view over the whole scope (each fact table read in one batched query), plus — on the live
@@ -1184,6 +1242,9 @@ def read_flags(
     skips the five reads that feed flags reaching none (the fundamentals lag, the owed insider holds, the steward's
     insider history flag, the share count behind the market-cap flag, the predecessor share basis), so those flags are absent from the answer. Every price-reaching input
     (bars, splits, versions, settle check, corrections, stopped-feed reading) is read exactly as before.
+
+    ``refresh_failures`` = the fundamentals refresh failures off the run artifacts (``artifact_reads``); read on
+    the live view only and never under ``price_only`` (the flag reaches no price cell). ``None`` = none.
     """
     from signals.base import (
         PointInTimeData,
@@ -1244,6 +1305,8 @@ def read_flags(
     # a share count the steward withheld (``platform_values.stale``, one read, on the live view only: invariant 1)
     # is read as none, so the market cap's flag says nothing about a cap no screen shows
     held = withhold_rows(conn, ids, live=live and not price_only)
+    # the fundamentals refresh failures: today's record, so the live view only (a history view never borrows it)
+    failures = (refresh_failures or {}) if live and not price_only else {}
     out: dict[UUID, MemberFlags] = {}
     for sid in ids:
         shares = None
@@ -1272,6 +1335,7 @@ def read_flags(
             insider_history_flag=mixed.get(sid),
             held_bases=bases[sid][0] if sid in bases else (),
             current_cik=bases[sid][1] if sid in bases else None,
+            refresh_failure=failures.get(sid),
         )
     on_pit = _ON_PIT.get()
     if on_pit is not None:

@@ -41,12 +41,14 @@ from app.schemas_api import (
     AdminCronOut,
     AdminEditionsCutOut,
     AdminEditionsNightlyOut,
+    AdminFundamentalsRefreshOut,
     AdminLateOnlyNightOut,
     AdminMasterRefreshOut,
     AdminMissingCloseOut,
     AdminMissingClosesOut,
     AdminOAuthClientsOut,
     AdminPartialNightOut,
+    AdminPassengerFailureOut,
     AdminPlatformExtractionOut,
     AdminPriceRepairsOut,
     AdminReconstructedNightOut,
@@ -78,7 +80,7 @@ from domain.market_time import market_now, market_tz
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from domain.trading_days import why_not_a_session
-from notify import HealthEvent, split_called_off_bit
+from notify import HealthEvent, fundamentals_bit, split_called_off_bit
 from pipeline import edition_run_log, extraction_run_log
 from pipeline.backup import BackupInfo, complete_through, list_backups, run_backup
 from pipeline.backup_job import BackupRunInFlight, start_backup_job
@@ -170,6 +172,20 @@ def _problems(health: HealthEvent | None) -> list[str]:
             f"{len(health.name_errors_new)} name(s) newly failing to ingest: "
             f"{', '.join(health.name_errors_new)} — the thesis still recorded, {_BENIGN_MARK} in this run"
         )
+    # the fundamentals refresh (a passenger: the call recorded): companies failing two passes running and theses
+    # whose whole step newly raised, benign-marked; the page's own words (`fundamentals_bit`)
+    if (
+        health.fundamentals_failed_new
+        or health.fundamentals_thesis_errors_new
+        or health.fundamentals_missing_new
+    ):
+        words = fundamentals_bit(
+            health.fundamentals_failed_new,
+            None,
+            health.fundamentals_thesis_errors_new,
+            health.fundamentals_missing_new,
+        )
+        out.append(f"{words}, {_BENIGN_MARK} in this run")
     if health.withheld_no_live:
         out.append(
             f"{health.withheld_no_live} call(s) withheld — no-live "
@@ -355,6 +371,15 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
         # the RATIO FLOOR, re-judged with the coverage AND the floor this pass recorded (None on an artifact
         # written before the floor existed — that night keeps the rule it was paged under)
         edgar_coverage=EdgarCoverage.from_payload(payload),
+        # the fundamentals refresh's page item as the pass saved it (labels and a count; absent = nothing paged)
+        fundamentals_failed_new=tuple(
+            str(x) for x in (payload.get("fundamentals_failed_new") or ()) if x
+        ),
+        fundamentals_thesis_errors_new=_count_or_none(payload.get("fundamentals_thesis_errors_new"))
+        or 0,
+        fundamentals_missing_new=tuple(
+            str(x) for x in (payload.get("fundamentals_missing_new") or ()) if x
+        ),
     )
     summary = payload["summary"]
     pass_total_s, top_leg, top_leg_s = _timings_headline(payload)
@@ -391,6 +416,50 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
         pass_total_s=pass_total_s,
         top_leg=top_leg,
         top_leg_s=top_leg_s,
+        fundamentals_refresh=_fundamentals_refresh_out(payload),
+        passenger_failures=_passenger_failures_out(payload),
+    )
+
+
+def _passenger_failures_out(payload: dict) -> list[AdminPassengerFailureOut]:
+    """The passenger legs that failed on the pass (the artifact's ``passenger_failures`` block, amended after the
+    legs ran). Lenient: an absent block or a malformed row reads as nothing, never an unparseable run row.
+    """
+    block = payload.get("passenger_failures")
+    legs = block.get("legs") if isinstance(block, dict) else None
+    out: list[AdminPassengerFailureOut] = []
+    for x in legs if isinstance(legs, list) else []:
+        if not isinstance(x, dict) or not x.get("leg"):
+            continue
+        samples = x.get("samples")
+        out.append(
+            AdminPassengerFailureOut(
+                leg=str(x["leg"]),
+                raised=bool(x.get("raised")),
+                error=str(x["error"]) if x.get("error") else None,
+                errors=_count_or_none(x.get("errors")) or 0,
+                samples=[str(s) for s in samples] if isinstance(samples, list) else [],
+            )
+        )
+    return out
+
+
+def _fundamentals_refresh_out(payload: dict) -> AdminFundamentalsRefreshOut | None:
+    """The fundamentals refresh's counts off the artifact: never a ``problems`` line, never the verdict (the
+    refresh is a passenger). ``None`` when the pass did not evaluate it (``--no-live``, or written before the key).
+    """
+    if not payload.get("fundamentals_evaluated"):
+        return None
+    failures = payload.get("fundamentals_failures")
+    rows = [f for f in failures if isinstance(f, dict)] if isinstance(failures, list) else []
+    return AdminFundamentalsRefreshOut(
+        new=sum(1 for f in rows if f.get("first", True)),
+        known=sum(1 for f in rows if not f.get("first", True)),
+        thesis_errors=sum(
+            1
+            for t in (payload.get("theses") or ())
+            if isinstance(t, dict) and t.get("fundamentals_error")
+        ),
     )
 
 

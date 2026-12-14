@@ -202,7 +202,7 @@ def _read(
     view: tuple[datetime | None, Literal["record", "public"]] | None = None,
 ) -> dict[UUID, MemberFlags]:
     known_at, clock = view if view is not None else serve_view(asof)
-    readings, corrections = flags_reader.run_reads()
+    reads = flags_reader.artifact_reads()
     return flags_reader.read_flags(
         conn,
         tenant_id=tenant_id,
@@ -212,8 +212,9 @@ def _read(
         known_at=known_at,
         clock=clock,
         stale_days=get_settings().tape_stale_days,
-        readings=readings,
-        corrections=corrections,
+        readings=reads.readings,
+        corrections=reads.corrections,
+        refresh_failures=reads.refresh_failures,
     )
 
 

@@ -42,6 +42,8 @@ RUN_KEYS = (
     "healthy",
     "catch_up",
     "code_sha",
+    "fundamentals_refresh",
+    "passenger_failures",
 )
 SCALARS = (
     "splits_needs_review",
