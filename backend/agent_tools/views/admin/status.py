@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...budget import fit
+from ...budget import TrimRule, fit
 from .common import BUDGET, ResearchRequest, ViewError, head, header, paged
 
 SECTIONS = (
@@ -93,14 +93,28 @@ MISSED_SHOWN = 10
 NIGHTLY_COMPANIES_SHOWN = 5
 NIGHTLY_SCALARS = (
     "asof",
-    "passenger_failures",
     "thesis_fundamentals_errors",
     "thesis_fundamentals_errors_asof",
     "fundamentals_not_evaluated_since",
+    "late_steps_unfinished_asof",
     "cron_at_fallback",
-    "cron_at_configured",
     "non_session",
 )
+# every text the view copies from the block is cut to a fixed length (the API bounds them too; the view does not
+# trust an older backend), and the passenger legs are capped, so the default reply fits on the worst night
+NIGHTLY_LEGS_SHOWN = 8
+NIGHTLY_TEXT_CHARS = {
+    "leg": 60,
+    "sample": 120,
+    "error": 160,
+    "cron_at_configured": 40,
+    "ticker": 20,
+    "cik": 20,
+    "security_id": 40,
+    "shape": 20,
+    "run_kind": 20,
+}
+READ_ERROR_LINE = "part of this block could not be read"
 NEWLY_STALE_SHOWN = 10
 PROBLEMS_SHOWN = 3
 STALE_LINES_SHOWN = 5
@@ -158,14 +172,41 @@ def _last_run(run: dict[str, Any] | None) -> dict[str, Any] | None:
     return out
 
 
+def _cut(row: Any) -> Any:
+    """A row (or a scalar text) with every known text field cut to ``NIGHTLY_TEXT_CHARS`` on one line."""
+    if not isinstance(row, dict):
+        return row
+    out = dict(row)
+    for key, chars in NIGHTLY_TEXT_CHARS.items():
+        if isinstance(out.get(key), str):
+            out[key] = " ".join(out[key].split())[:chars]
+    return out
+
+
+def _nightly_scalars(block: dict[str, Any]) -> dict[str, Any]:
+    out = _pick(block, NIGHTLY_SCALARS)
+    out["non_session"] = _cut(out.get("non_session"))
+    out.update(_cut({"cron_at_configured": block.get("cron_at_configured")}))
+    legs = [_cut(x) for x in block.get("passenger_failures") or [] if isinstance(x, dict)]
+    head(out, "passenger_failures", legs, NIGHTLY_LEGS_SHOWN)
+    if block.get("read_error"):
+        out["read_error"] = READ_ERROR_LINE
+    return out
+
+
+def _companies(rows: Any) -> list[Any]:
+    return [_cut(r) for r in rows or [] if isinstance(r, dict)]
+
+
 def _nightly(block: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The standing "Nightly issues" block (null when nothing is true): every scalar and passenger leg, and the first
-    companies of each fundamentals flag with their totals."""
+    """The standing "Nightly issues" block (null when nothing is true): every scalar, the passenger legs (capped),
+    one plain line when part of the block could not be read, and the first companies of each fundamentals flag with
+    their totals. Texts are cut (``NIGHTLY_TEXT_CHARS``)."""
     if not isinstance(block, dict):
         return None
-    out = _pick(block, NIGHTLY_SCALARS)
-    head(out, "refresh_failed", block.get("refresh_failed"), NIGHTLY_COMPANIES_SHOWN)
-    head(out, "newly_missing", block.get("newly_missing"), NIGHTLY_COMPANIES_SHOWN)
+    out = _nightly_scalars(block)
+    head(out, "refresh_failed", _companies(block.get("refresh_failed")), NIGHTLY_COMPANIES_SHOWN)
+    head(out, "newly_missing", _companies(block.get("newly_missing")), NIGHTLY_COMPANIES_SHOWN)
     return out
 
 
@@ -183,7 +224,7 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     no_facts = payload.get("fundamentals_no_sec_facts")
     if isinstance(no_facts, dict):
         out = {"count": no_facts.get("count")}
-        head(out, "companies", no_facts.get("companies"), NIGHTLY_COMPANIES_SHOWN)
+        head(out, "companies", _companies(no_facts.get("companies")), NIGHTLY_COMPANIES_SHOWN)
         reply["fundamentals_no_sec_facts"] = out
     else:
         reply["fundamentals_no_sec_facts"] = None
@@ -240,7 +281,17 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     for key in SCALARS:
         reply[key] = payload.get(key)
     reply["sections"] = dict(SECTIONS)
-    return fit(reply, BUDGET, [])
+    # the company heads give way first on a bad night (their ``_total`` counts stay); the sections page the rest
+    trim = [
+        TrimRule(path, min_keep=0, hint=hint)
+        for path, hint in (
+            (("nightly_issues", "refresh_failed"), "section=nightly_issues"),
+            (("nightly_issues", "newly_missing"), "section=nightly_issues"),
+            (("fundamentals_no_sec_facts", "companies"), "section=no_sec_facts"),
+        )
+        if isinstance(reply.get(path[0]), dict)
+    ]
+    return fit(reply, BUDGET, trim)
 
 
 def _predecessor_owed(row: dict[str, Any]) -> bool:
@@ -378,10 +429,10 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         if not isinstance(block, dict):
             reply["present"] = False  # nothing is true now (the quiet state)
             return fit(reply, BUDGET, [])
-        reply.update(_pick(block, NIGHTLY_SCALARS))
+        reply.update(_nightly_scalars(block))
         lists = [
-            ("refresh_failed", block.get("refresh_failed") or []),
-            ("newly_missing", block.get("newly_missing") or []),
+            ("refresh_failed", _companies(block.get("refresh_failed"))),
+            ("newly_missing", _companies(block.get("newly_missing"))),
         ]
         return paged(reply, lists, req.cursor, section)
     if section == "no_sec_facts":
@@ -390,7 +441,9 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
             reply["present"] = False  # no company lacks SEC fundamentals (the quiet state)
             return fit(reply, BUDGET, [])
         reply["count"] = panel.get("count")
-        return paged(reply, [("companies", panel.get("companies") or [])], req.cursor, section)
+        return paged(
+            reply, [("companies", _companies(panel.get("companies")))], req.cursor, section
+        )
     panel = payload.get(section)
     if section not in (
         "tape",

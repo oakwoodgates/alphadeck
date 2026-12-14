@@ -43,7 +43,9 @@ kinds in ``KINDS`` (and the one quiet marker) from the monitors that already exi
   LIVE view only, like ``fundamentals_not_current`` (the artifacts are tonight's record), and skipped under
   ``price_only`` (it reaches no price cell).
 - ``fundamentals_newly_missing`` — ``pipeline.fundamentals_failures.newly_missing`` over the same artifacts: the
-  newest listing is a 404 after a clean one inside the walk. Gated exactly like ``fundamentals_refresh_failed``.
+  newest listing is a 404 after a clean one inside the walk, or, with no clean listing in the walk, the company has
+  stored ``fact_fundamentals`` rows (``repositories.fundamentals_repo.with_stored_rows``, one SELECT over the
+  candidates). Gated exactly like ``fundamentals_refresh_failed``.
 - the ``short_price_history`` marker — ``domain.data_flags.short_history_note`` over the view's tape.
 
 Nothing here writes, and nothing on the call path imports it (``tests/domain/test_data_flags.py``).
@@ -129,8 +131,8 @@ from pipeline.fundamentals_failures import (
     NewlyMissing,
     RefreshFailure,
     last_failures,
+    missing_walk,
 )
-from pipeline.fundamentals_failures import newly_missing as newly_missing_of
 from pipeline.fundamentals_lag import FundamentalsLag, read_lag
 from pipeline.predecessor_basis import read_bases
 from pipeline.split_basis import (
@@ -151,7 +153,7 @@ from pipeline.split_basis import (
 )
 from pipeline.tape_health import is_tape_stale
 from platform_values.stale import withhold_rows, withholds
-from repositories import insider_history_data_flag_repo
+from repositories import fundamentals_repo, insider_history_data_flag_repo
 from signals.split_hold import HOLD_LOOKBACK_DAYS  # the hold's own read window — one definition
 
 # How near a list row's first session must sit to a hold's step to be "the same split" (the hold's own
@@ -390,6 +392,8 @@ class ArtifactReads:
     corrections: dict[tuple[str, date], Correction]
     refresh_failures: dict[UUID, RefreshFailure]
     newly_missing: dict[UUID, NewlyMissing] = field(default_factory=dict)
+    # the 404-now companies with no clean listing in the walk: id -> the first 404 of the run (stored rows decide)
+    missing_unproven: dict[UUID, date | None] = field(default_factory=dict)
 
 
 def artifact_reads() -> ArtifactReads:
@@ -406,7 +410,8 @@ def artifact_reads() -> ArtifactReads:
     inv = carried_inventory(logs, evaluated_key="tape_evaluated")
     readings = stop_readings(inv.as_doc() if inv else None)
     corrections = {**first_night_corrections(logs), **repair_corrections()}
-    return ArtifactReads(readings, corrections, last_failures(logs), newly_missing_of(logs))
+    found, unproven = missing_walk(logs)
+    return ArtifactReads(readings, corrections, last_failures(logs), found, unproven)
 
 
 def run_reads() -> tuple[dict[UUID, StopReading], dict[tuple[str, date], Correction]]:
@@ -892,12 +897,20 @@ def newly_missing_flag(missing: NewlyMissing | None) -> DataFlag | None:
     clean, or fails (the refresh-failed flag then says it)."""
     if missing is None:
         return None
-    since = f" since the {md(missing.since)} pass" if missing.since is not None else ""
-    clean = (
-        f"; it last read clean on the {md(missing.last_clean)} pass"
-        if missing.last_clean is not None
-        else ""
-    )
+    if missing.beyond_walk:
+        since = (
+            f" on every recent pass, since at least the {md(missing.since)} pass"
+            if missing.since is not None
+            else " on every recent pass"
+        )
+        clean = "; it last read clean before the recent passes Admin reads, and fundamentals are stored for it"
+    else:
+        since = f" since the {md(missing.since)} pass" if missing.since is not None else ""
+        clean = (
+            f"; it last read clean on the {md(missing.last_clean)} pass"
+            if missing.last_clean is not None
+            else ""
+        )
     stale = (
         f" The stored fundamentals may be stale since {md(missing.last_clean)}."
         if missing.last_clean is not None
@@ -1284,6 +1297,7 @@ def read_flags(
     price_only: bool = False,
     refresh_failures: Mapping[UUID, RefreshFailure] | None = None,
     newly_missing: Mapping[UUID, NewlyMissing] | None = None,
+    missing_unproven: Mapping[UUID, date | None] | None = None,
 ) -> dict[UUID, MemberFlags]:
     """Every requested security's ``MemberFlags`` as of ``asof`` on the view's clock (``serve_view``): ONE
     point-in-time view over the whole scope (each fact table read in one batched query), plus — on the live
@@ -1297,7 +1311,9 @@ def read_flags(
 
     ``refresh_failures`` = the fundamentals refresh failures off the run artifacts (``artifact_reads``); read on
     the live view only and never under ``price_only`` (the flag reaches no price cell). ``None`` = none.
-    ``newly_missing`` = the companies whose companyfacts newly 404 (``artifact_reads``), gated the same way.
+    ``newly_missing`` = the companies whose companyfacts newly 404 (``artifact_reads``), gated the same way;
+    ``missing_unproven`` = the 404-now companies with no clean listing in the walk, flagged too when they have stored
+    fundamentals rows (one SELECT over those among ``security_ids``).
     """
     from signals.base import (
         PointInTimeData,
@@ -1360,7 +1376,17 @@ def read_flags(
     held = withhold_rows(conn, ids, live=live and not price_only)
     # the fundamentals refresh failures: today's record, so the live view only (a history view never borrows it)
     failures = (refresh_failures or {}) if live and not price_only else {}
-    missing = (newly_missing or {}) if live and not price_only else {}
+    missing: dict[UUID, NewlyMissing] = {}
+    if live and not price_only:
+        missing = dict(newly_missing or {})
+        wanted = set(ids)
+        unproven = {s: d for s, d in (missing_unproven or {}).items() if s in wanted}
+        if unproven:
+            stored = fundamentals_repo.with_stored_rows(conn, unproven, tenant_id=tenant_id)
+            for s in stored:
+                missing.setdefault(
+                    s, NewlyMissing(since=unproven[s], last_clean=None, beyond_walk=True)
+                )
     out: dict[UUID, MemberFlags] = {}
     for sid in ids:
         shares = None

@@ -726,6 +726,7 @@ def status() -> dict[str, Any]:
                 "asof": "2026-11-07",
                 "at": "2026-11-08T03:30:00Z",
                 "shape": "catch-up",
+                "run_kind": "cron",
             },
         },
         # the companies SEC has no fundamentals for: a fact, outside the issues block

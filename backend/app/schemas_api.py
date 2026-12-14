@@ -3577,7 +3577,9 @@ class AdminNightlyPassengerOut(BaseModel):
 class AdminNightlyCompanyOut(BaseModel):
     """One company a fundamentals data flag holds today: ``since`` = the as-of the flag dates from, ``error`` = the
     refresh error on one line (refresh failed), ``last_clean`` = the as-of it last read clean (newly missing).
-    ``ticker`` and ``cik`` come from the company list, else the artifact; null when neither has one.
+    ``beyond_walk`` (newly missing) = no clean read is in the recent run artifacts Admin reads, but fundamentals rows
+    are stored for the company: ``since`` is then the oldest 404 those artifacts hold ("at least since"). ``ticker``
+    and ``cik`` come from the company list, else the artifact; null when neither has one. Texts are one bounded line.
     """
 
     security_id: str
@@ -3586,15 +3588,19 @@ class AdminNightlyCompanyOut(BaseModel):
     since: date | None = None
     error: str | None = None
     last_clean: date | None = None
+    beyond_walk: bool = False
 
 
 class AdminNightlyNonSessionOut(BaseModel):
-    """The newest sidecar run that met a non-session date (``pipeline.daily`` exit 4), shown for seven days:
-    ``shape`` = ``scheduled`` / ``catch-up`` / ``retry``; ``at`` = when it ran (UTC)."""
+    """The newest catch-up or scheduled-shape run that met a non-session date (``pipeline.daily`` exit 4), shown for
+    seven days: ``shape`` = ``scheduled`` / ``catch-up`` / ``retry``; ``at`` = when it ran (UTC); ``run_kind`` =
+    ``cron`` for the sidecar, ``manual`` for a person, null on an entry written before it was recorded.
+    """
 
     asof: date | None = None
     at: datetime
     shape: str | None = None
+    run_kind: str | None = None
 
 
 class AdminNoSecFactsCompanyOut(BaseModel):
@@ -3619,14 +3625,19 @@ class AdminNightlyIssuesOut(BaseModel):
     artifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block
     null when nothing is. Never a cron verdict, never paged.
 
-    ``passenger_failures`` = the passenger legs that failed on the newest finished live pass (``asof``).
-    ``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised on the newest pass that evaluated
-    the refresh (``thesis_fundamentals_errors_asof``): a count, never a card name.
-    ``fundamentals_not_evaluated_since`` = the newest finished live pass did not evaluate the fundamentals refresh;
-    the as-of since which. ``refresh_failed`` and ``newly_missing`` = the companies the data flags
+    ``passenger_failures`` = the passenger legs that failed on the newest finished live pass whose late steps
+    finished (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished
+    live pass's late steps did not finish and its run timeout has passed.
+    ``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass
+    that evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the
+    as-of is the newest deciding pass's. A count, never a card name.
+    ``fundamentals_not_evaluated_since`` = a thesis's newest passes did not evaluate the fundamentals refresh; the
+    as-of since which. ``refresh_failed`` and ``newly_missing`` = the companies the data flags
     ``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the
-    configured ``ALPHADECK_CRON_AT`` (``cron_at_configured``) is not a valid ``HH:MM``, so the sidecar runs at 22:30.
-    ``non_session`` = the newest sidecar run on a non-session date, within the last seven days.
+    configured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid
+    ``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a
+    non-session date, within the last seven days. ``read_error`` = some part of this block could not be read: that
+    part reads as empty, the rest is shown.
     """
 
     asof: date | None = None
@@ -3639,6 +3650,8 @@ class AdminNightlyIssuesOut(BaseModel):
     cron_at_fallback: bool = False
     cron_at_configured: str | None = None
     non_session: AdminNightlyNonSessionOut | None = None
+    late_steps_unfinished_asof: date | None = None
+    read_error: bool = False
 
 
 class AdminStatusOut(BaseModel):

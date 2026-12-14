@@ -70,11 +70,11 @@ THE KINDS (``KINDS``):
   nothing). In doubt, carrying the error text and that pass's as-of; it reaches no Cockpit cell, so the NamePanel and Admin's quiet list say it. Today's view only,
   like ``fundamentals_not_current``: the artifacts are tonight's record, not a history view's.
 - ``fundamentals_newly_missing`` — SEC's companyfacts for the company returned not found (a 404) on the newest live
-  pass that walked it, after it last read clean on an earlier pass inside the same walk
-  (``pipeline/fundamentals_failures.newly_missing``): the stored fundamentals may be stale since that clean as-of.
-  In doubt; it reaches no Cockpit cell. It clears when the company next reads clean, or fails (the refresh-failed
-  flag takes over); a company that is a 404 on every listing in the walk never draws it. Once the clean listing
-  ages out of the walk (the newest 20 run artifacts) the flag drops: nothing older is read. Today's view only.
+  pass that walked it, although it had companyfacts before: an older listing in the walk (the newest 20 run
+  artifacts) read clean, or, past the walk, fundamentals rows are stored for it
+  (``pipeline/fundamentals_failures.newly_missing``): the stored fundamentals may be stale. In doubt; it reaches no
+  Cockpit cell. It clears when the company next reads clean, or fails (the refresh-failed flag takes over); a
+  company that is a 404 on every listing with no stored rows never draws it. Today's view only.
 
 A QUIET MARKER (``DataNote``) sits one step below a flag: INFORMATION about a name, not a defect in its data. It
 never marks a row, never grays a cell, and is listed apart from the flags. One kind at launch:

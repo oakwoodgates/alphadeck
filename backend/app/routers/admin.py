@@ -87,6 +87,7 @@ from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from domain.trading_days import why_not_a_session
 from notify import HealthEvent, fundamentals_bit, split_called_off_bit
+from notify.escape import one_line
 from pipeline import edition_run_log, extraction_run_log, nightly_issues
 from pipeline import fundamentals_failures as fund_failures
 from pipeline.backup import BackupInfo, complete_through, list_backups, run_backup
@@ -127,7 +128,13 @@ from pipeline.successor_cik import new_labels_of as successor_new_labels
 from pipeline.tape_crosscheck import disagree_line as crosscheck_disagree_line
 from pipeline.tape_crosscheck import quiet_line as crosscheck_quiet_line
 from pipeline.tape_crosscheck import stale_lines as crosscheck_stale_lines
-from repositories import calls_repo, editions_repo, fundamentals_set_aside_repo, insider_hold_repo
+from repositories import (
+    calls_repo,
+    editions_repo,
+    fundamentals_repo,
+    fundamentals_set_aside_repo,
+    insider_hold_repo,
+)
 from scoreboard.late import late_only_nights
 from securities import master
 
@@ -1548,19 +1555,12 @@ def get_admin_status(
     except Exception:  # noqa: BLE001 — the line is a passenger on the status read
         _log.exception("shared-facts line failed (fail-open — the status read is unaffected)")
 
-    # the standing "Nightly issues" block: what is true now, from the same artifacts (plus two SELECTs for the
-    # companies' tickers and CIKs, in a SAVEPOINT). Fail-open: a fault costs the block (null), never the status read.
-    issues = None
-    try:
-        issues = _nightly_issues_out(conn, payloads, now=now)
-    except Exception:  # noqa: BLE001 — the block is a passenger on the status read
-        _log.exception("nightly issues block failed (fail-open — the status read is unaffected)")
-    # the companies SEC has no fundamentals for: a fact, counted quietly OUTSIDE the issues block. Fail-open.
-    no_sec_facts = None
-    try:
-        no_sec_facts = _no_sec_facts_out(conn, payloads)
-    except Exception:  # noqa: BLE001 — the count is a passenger on the status read
-        _log.exception("no-SEC-facts count failed (fail-open — the status read is unaffected)")
+    # the standing "Nightly issues" block (what is true now) and, outside it, the quiet count of companies SEC has no
+    # fundamentals for: from the same artifacts plus SELECTs in SAVEPOINTs. Each part fails on its own
+    # (``read_error``); nothing here can fail the status read.
+    issues, no_sec_facts = _nightly_reads(
+        conn, payloads, now=now, timeout_s=float(settings.cron_run_timeout_s)
+    )
 
     return AdminStatusOut(
         record=AdminRecordOut(
@@ -1630,91 +1630,135 @@ def get_admin_status(
     )
 
 
+# the most characters each text in the Nightly issues block carries (one line each): the API's own bound, so an
+# old or malformed artifact or a long env value never grows the status read
+_LEG_CHARS, _SAMPLE_CHARS, _ERROR_CHARS, _CRON_AT_CHARS, _ID_CHARS = 60, 200, 300, 40, 20
+
+
 def _identities(
     conn: psycopg.Connection, ids: list[UUID]
 ) -> tuple[dict[UUID, str | None], dict[UUID, str | None]]:
-    """``(tickers, ciks)`` off the company list for ``ids`` (two SELECTs in a SAVEPOINT); empty when unreadable."""
+    """``(tickers, ciks)`` off the company list for ``ids`` (two SELECTs in a SAVEPOINT)."""
     if not ids:
         return {}, {}
-    try:
-        with conn.transaction():
-            return (
-                master.tickers_for(conn, ids, tenant_id=DATA_TENANT_ID),
-                master.ciks_for(conn, ids, tenant_id=DATA_TENANT_ID),
-            )
-    except Exception:  # noqa: BLE001 — the names are a passenger on the block
-        _log.exception("nightly issues: company list read failed (fail-open)")
-        return {}, {}
+    with conn.transaction():
+        return (
+            master.tickers_for(conn, ids, tenant_id=DATA_TENANT_ID),
+            master.ciks_for(conn, ids, tenant_id=DATA_TENANT_ID),
+        )
 
 
-def _no_sec_facts_out(conn: psycopg.Connection, payloads: list[dict]) -> AdminNoSecFactsOut | None:
-    """The quiet count of companies whose every listing in the walk is a 404 (``fundamentals_failures.no_facts``),
-    with ticker and CIK off the company list; ``None`` when there are none."""
-    ids = fund_failures.no_facts(payloads)
+def _stored(conn: psycopg.Connection, ids: list[UUID]) -> set[UUID]:
+    """The ids with stored ``fact_fundamentals`` rows (one SELECT in a SAVEPOINT)."""
     if not ids:
-        return None
-    tickers, ciks = _identities(conn, ids)
-    rows = sorted(
-        (
-            AdminNoSecFactsCompanyOut(security_id=str(s), ticker=tickers.get(s), cik=ciks.get(s))
-            for s in ids
-        ),
-        key=lambda c: (c.ticker or "", c.security_id),
-    )
-    return AdminNoSecFactsOut(count=len(rows), companies=rows)
+        return set()
+    with conn.transaction():
+        return fundamentals_repo.with_stored_rows(conn, ids, tenant_id=DATA_TENANT_ID)
 
 
-def _nightly_issues_out(
-    conn: psycopg.Connection, payloads: list[dict], *, now: datetime
-) -> AdminNightlyIssuesOut | None:
-    """The standing "Nightly issues" block (``pipeline/nightly_issues.py``): ``None`` when nothing is true."""
-    live = nightly_issues.finished_live(payloads)
-    legs = nightly_issues.passenger_issues(live)
-    errors, errors_asof = nightly_issues.thesis_errors(live)
-    not_evaluated = nightly_issues.not_evaluated_since(live)
-    failed = fund_failures.last_failures(payloads)
-    missing = fund_failures.newly_missing(payloads)
-    # the artifact's own CIK for a failing company (the failure row carries it), for a company the list lacks
-    row_cik: dict[str, str] = {}
+def _artifact_ciks(payloads: list[dict]) -> dict[str, str]:
+    """The artifact's own CIK for a failing company (the failure row carries it), for a company the list lacks."""
+    out: dict[str, str] = {}
     for doc in payloads:
         rows = doc.get(fund_failures.FAILURES_KEY) if isinstance(doc, dict) else None
         for r in rows if isinstance(rows, list) else []:
             if isinstance(r, dict) and r.get("security_id") and isinstance(r.get("cik"), str):
-                row_cik.setdefault(str(r["security_id"]), r["cik"])
-    tickers, ciks = _identities(conn, [*failed, *missing])
+                out.setdefault(str(r["security_id"]), r["cik"])
+    return out
+
+
+def _bounded(text: object, chars: int) -> str | None:
+    return one_line(text, chars) if text not in (None, "") else None
+
+
+def _nightly_reads(
+    conn: psycopg.Connection, payloads: list[dict], *, now: datetime, timeout_s: float
+) -> tuple[AdminNightlyIssuesOut | None, AdminNoSecFactsOut | None]:
+    """``(the Nightly issues block, the no-SEC-fundamentals count)`` (``pipeline/nightly_issues.py``). Each part is
+    read on its own: a part that raises reads as empty and sets ``read_error``, so a fault never reads as "nothing
+    wrong". The block is ``None`` only when nothing is true and every part was read; the count is ``None`` when
+    there are none, or when the stored-rows read failed (it cannot tell a newly missing company from one SEC never
+    had)."""
+    failed_parts: list[str] = []
+
+    def safe(what: str, fn, default):
+        try:
+            return fn()
+        except Exception:  # noqa: BLE001 — one part of a passenger block, never the status read
+            _log.exception("nightly issues: %s could not be read (fail-open)", what)
+            failed_parts.append(what)
+            return default
+
+    live = safe("runs", lambda: nightly_issues.finished_live(payloads), [])
+    legs, late = safe(
+        "passenger legs",
+        lambda: nightly_issues.passenger_issues(live, now=now, timeout_s=timeout_s),
+        ([], None),
+    )
+    errors, errors_asof = safe(
+        "thesis errors", lambda: nightly_issues.thesis_errors(live), (0, None)
+    )
+    not_evaluated = safe("evaluation", lambda: nightly_issues.not_evaluated_since(live), None)
+    failed = safe("refresh failures", lambda: fund_failures.last_failures(payloads), {})
+    found, unproven = safe("newly missing", lambda: fund_failures.missing_walk(payloads), ({}, {}))
+    stored = safe("stored fundamentals", lambda: _stored(conn, list(unproven)), None)
+    missing = dict(found)
+    for sid in stored or ():
+        missing.setdefault(
+            sid, fund_failures.NewlyMissing(since=unproven[sid], last_clean=None, beyond_walk=True)
+        )
+    no_facts = (
+        safe("no SEC fundamentals", lambda: fund_failures.no_facts(payloads, stored), [])
+        if stored is not None
+        else []
+    )
+    row_cik = safe("artifact CIKs", lambda: _artifact_ciks(payloads), {})
+    tickers, ciks = safe(
+        "company list", lambda: _identities(conn, [*failed, *missing, *no_facts]), ({}, {})
+    )
+    raw_at = get_settings().cron_run_at
+    fallback = safe("cron time", lambda: nightly_issues.run_at_falls_back(raw_at), False)
+    ns = safe(
+        "non-session record",
+        lambda: nightly_issues.recent_non_session(nightly_issues.read_non_session(), now=now),
+        None,
+    )
 
     def company(sid: UUID, ticker: str | None = None, **kw) -> AdminNightlyCompanyOut:
         return AdminNightlyCompanyOut(
             security_id=str(sid),
-            ticker=tickers.get(sid) or ticker,
-            cik=ciks.get(sid) or row_cik.get(str(sid)),
+            ticker=_bounded(tickers.get(sid) or ticker, _ID_CHARS),
+            cik=_bounded(ciks.get(sid) or row_cik.get(str(sid)), _ID_CHARS),
             **kw,
         )
 
+    def order(c) -> tuple[str, str]:
+        return (c.ticker or "", c.security_id)
+
     refresh_failed = sorted(
         (
-            company(sid, ticker=f.ticker, since=f.asof, error=f.error or None)
+            company(sid, ticker=f.ticker, since=f.asof, error=_bounded(f.error, _ERROR_CHARS))
             for sid, f in failed.items()
         ),
-        key=lambda c: (c.ticker or "", c.security_id),
+        key=order,
     )
     newly_missing = sorted(
-        (company(sid, since=m.since, last_clean=m.last_clean) for sid, m in missing.items()),
-        key=lambda c: (c.ticker or "", c.security_id),
+        (
+            company(sid, since=m.since, last_clean=m.last_clean, beyond_walk=m.beyond_walk)
+            for sid, m in missing.items()
+        ),
+        key=order,
     )
-    raw_at = get_settings().cron_run_at
-    fallback = nightly_issues.run_at_falls_back(raw_at)
-    ns = nightly_issues.recent_non_session(nightly_issues.read_non_session(), now=now)
     out = AdminNightlyIssuesOut(
         asof=nightly_issues.asof_of(live[0]) if live else None,
         passenger_failures=[
             AdminNightlyPassengerOut(
-                leg=p.leg,
+                leg=one_line(p.leg, _LEG_CHARS),
                 raised=p.raised,
                 errors=p.errors,
                 passes=p.passes,
                 since=p.since,
-                sample=p.sample,
+                sample=_bounded(p.sample, _SAMPLE_CHARS),
             )
             for p in legs
         ],
@@ -1724,14 +1768,21 @@ def _nightly_issues_out(
         refresh_failed=refresh_failed,
         newly_missing=newly_missing,
         cron_at_fallback=fallback,
-        cron_at_configured=str(raw_at) if fallback else None,
+        cron_at_configured=one_line(raw_at, _CRON_AT_CHARS) if fallback else None,
         non_session=(
-            AdminNightlyNonSessionOut(asof=ns.asof, at=ns.at, shape=ns.shape)
+            AdminNightlyNonSessionOut(
+                asof=ns.asof,
+                at=ns.at,
+                shape=_bounded(ns.shape, _LEG_CHARS),
+                run_kind=_bounded(ns.run_kind, _LEG_CHARS),
+            )
             if ns is not None
             else None
         ),
+        late_steps_unfinished_asof=late,
+        read_error=bool(failed_parts),
     )
-    if not (
+    anything = (
         out.passenger_failures
         or out.thesis_fundamentals_errors
         or out.fundamentals_not_evaluated_since
@@ -1739,9 +1790,28 @@ def _nightly_issues_out(
         or out.newly_missing
         or out.cron_at_fallback
         or out.non_session
-    ):
-        return None
-    return out
+        or out.late_steps_unfinished_asof
+        or out.read_error
+    )
+    facts = (
+        AdminNoSecFactsOut(
+            count=len(no_facts),
+            companies=sorted(
+                (
+                    AdminNoSecFactsCompanyOut(
+                        security_id=str(s),
+                        ticker=_bounded(tickers.get(s), _ID_CHARS),
+                        cik=_bounded(ciks.get(s), _ID_CHARS),
+                    )
+                    for s in no_facts
+                ),
+                key=order,
+            ),
+        )
+        if no_facts
+        else None
+    )
+    return (out if anything else None), facts
 
 
 def _master_refresh_out(

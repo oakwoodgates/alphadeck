@@ -128,3 +128,33 @@ def test_no_facts_lists_only_companies_absent_on_every_listing():
     assert ff.no_facts(docs) == [a]
     # once the clean listing ages out of the walk, the company reads as having none (nothing older is read)
     assert set(ff.no_facts(docs[:1])) == {a, b, c}
+
+
+def test_clean_then_failed_then_404_is_newly_missing():
+    a = uuid.uuid4()
+    docs: list[dict] = []
+    _run(docs, _clean(a), 0)
+    _run(docs, _fail(a), 1)
+    _run(docs, _absent(a), 2)
+    assert ff.newly_missing(docs) == {
+        a: ff.NewlyMissing(since=ASOF + timedelta(days=2), last_clean=ASOF)
+    }
+
+
+def test_past_the_walk_stored_rows_keep_it_newly_missing_and_out_of_no_facts():
+    a, b = uuid.uuid4(), uuid.uuid4()
+    docs: list[dict] = []
+    _run(docs, _absent(a) + _absent(b, "BBB"), 0)
+    _run(docs, _absent(a) + _absent(b, "BBB"), 1)
+    got = ff.newly_missing(docs, stored={a})
+    assert got == {a: ff.NewlyMissing(since=ASOF, last_clean=None, beyond_walk=True)}
+    assert ff.no_facts(docs, stored={a}) == [b]
+    assert sorted(map(str, ff.no_facts(docs))) == sorted([str(a), str(b)])
+
+
+def test_the_beyond_walk_flag_text_says_at_least_since_and_stored():
+    f = df.newly_missing_flag(
+        ff.NewlyMissing(since=date(2026, 11, 4), last_clean=None, beyond_walk=True)
+    )
+    assert f is not None and "every recent pass, since at least the 2026-11-04 pass" in f.reason
+    assert "fundamentals are stored for it" in f.reason and "may be stale" in f.reason

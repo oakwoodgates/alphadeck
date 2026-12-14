@@ -15,10 +15,15 @@ from domain.settings import get_settings
 from pipeline import nightly_issues
 
 
-def _art(run_dir: Path, n: int, asof: str, **fields) -> None:
-    """One finished live artifact, the ``n``-th (later ``n`` = newer)."""
+def _art(
+    run_dir: Path, n: int, asof: str, *, late_done: bool = True, started=None, **fields
+) -> None:
+    """One finished live artifact, the ``n``-th (later ``n`` = newer). ``late_done`` = the late steps finished (the
+    platform-extraction block every live pass adds after them is present)."""
     run_dir.mkdir(parents=True, exist_ok=True)
-    started = datetime(2099, 1, 1, 3, 30, tzinfo=timezone.utc) + timedelta(days=n)
+    started = started or datetime(2099, 1, 1, 3, 30, tzinfo=timezone.utc) + timedelta(days=n)
+    if late_done:
+        fields.setdefault("platform_extraction", {"status": "ok"})
     doc = {
         "status": "finished",
         "mode": "live",
@@ -115,11 +120,16 @@ def test_thesis_errors_are_a_count_and_an_asof_never_a_card_name(client, cron_ru
 def test_not_evaluated_says_since_which_asof_and_an_old_artifact_says_nothing(
     client, cron_runs_dir
 ):
-    _art(cron_runs_dir, 1, "2099-01-01")  # before the key: says nothing
-    _art(cron_runs_dir, 2, "2099-01-02", fundamentals_evaluated=False)
-    _art(cron_runs_dir, 3, "2099-01-03", fundamentals_evaluated=False)
+    run = [{"id": "a"}, {"id": "b"}]
+    _art(cron_runs_dir, 1, "2099-01-01", theses=run)  # before the key: says nothing
+    _art(cron_runs_dir, 2, "2099-01-02", fundamentals_evaluated=False, theses=run)
+    _art(cron_runs_dir, 3, "2099-01-03", fundamentals_evaluated=False, theses=run)
     assert _issues(client)["fundamentals_not_evaluated_since"] == "2099-01-02"
-    _art(cron_runs_dir, 4, "2099-01-04", fundamentals_evaluated=True)
+    # a retry that evaluated but skipped both theses does not clear it
+    skipped = [{"id": "a", "skipped": True}, {"id": "b", "skipped": True}]
+    _art(cron_runs_dir, 4, "2099-01-03", fundamentals_evaluated=True, theses=skipped)
+    assert _issues(client)["fundamentals_not_evaluated_since"] == "2099-01-02"
+    _art(cron_runs_dir, 5, "2099-01-04", fundamentals_evaluated=True, theses=run)
     assert _issues(client) is None
 
 
@@ -169,6 +179,10 @@ def test_a_bad_cron_time_loads_the_page_and_says_the_sidecar_falls_back(client, 
         monkeypatch.setattr(get_settings(), "cron_run_at", bad)
         got = _issues(client)
         assert got["cron_at_fallback"] is True and got["cron_at_configured"] == bad
+    # a long, multi-line value is cut to one line of at most 40 characters
+    monkeypatch.setattr(get_settings(), "cron_run_at", "x" * 5_000 + "\nsecond")
+    got = _issues(client)["cron_at_configured"]
+    assert len(got) <= 40 and "\n" not in got
     monkeypatch.setattr(get_settings(), "cron_run_at", "21:15")
     assert _issues(client) is None
 
@@ -243,3 +257,115 @@ def test_companies_with_no_sec_fundamentals_are_a_quiet_count_outside_the_block(
     ]
     # the newly missing one is an issue, not this fact
     assert [c["ticker"] for c in r["nightly_issues"]["newly_missing"]] == ["GONE"]
+
+
+def test_a_retry_that_skips_failing_theses_keeps_their_count_until_they_run_clean(
+    client, cron_runs_dir
+):
+    on_time = [
+        {"id": "a", "name": "n", "fundamentals_error": "boom"},
+        {"id": "b", "name": "n", "fundamentals_error": "boom"},
+        {"id": "c", "name": "n", "fundamentals_error": None},
+    ]
+    _art(cron_runs_dir, 1, "2099-01-01", fundamentals_evaluated=True, theses=on_time)
+    retry = [
+        {"id": "a", "name": "n", "skipped": True},
+        {"id": "b", "name": "n", "skipped": True},
+        {"id": "c", "name": "n", "fundamentals_error": None},
+    ]
+    _art(cron_runs_dir, 2, "2099-01-01", fundamentals_evaluated=True, theses=retry)
+    got = _issues(client)
+    assert got["thesis_fundamentals_errors"] == 2
+    assert got["thesis_fundamentals_errors_asof"] == "2099-01-01"
+    assert '"a"' not in json.dumps(got) and "theses" not in got
+    clean = [{"id": t, "name": "n", "fundamentals_error": None} for t in "abc"]
+    _art(cron_runs_dir, 3, "2099-01-02", fundamentals_evaluated=True, theses=clean)
+    assert _issues(client) is None
+
+
+def test_late_steps_unfinished_past_the_run_timeout_and_quiet_inside_it(
+    client, cron_runs_dir, monkeypatch
+):
+    leg = {"leg": "fund_radar", "raised": True, "error": "boom", "errors": 0}
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(get_settings(), "cron_run_timeout_s", 3600)
+    _art(
+        cron_runs_dir,
+        1,
+        "2099-01-01",
+        started=now - timedelta(days=3),
+        passenger_failures={"legs": [leg]},
+    )
+    _art(
+        cron_runs_dir,
+        2,
+        "2099-01-02",
+        started=now - timedelta(days=2),
+        passenger_failures={"legs": [leg]},
+    )
+    # the newest pass: its late steps have not finished, ten minutes in (inside the bound): nothing said, and the
+    # leg keeps the count of the passes before it
+    _art(cron_runs_dir, 3, "2099-01-03", started=now - timedelta(minutes=10), late_done=False)
+    got = _issues(client)
+    assert got["late_steps_unfinished_asof"] is None
+    (p,) = got["passenger_failures"]
+    assert p["passes"] == 2 and got["asof"] == "2099-01-03"
+    # past the bound: the late steps did not finish
+    monkeypatch.setattr(get_settings(), "cron_run_timeout_s", 60)
+    got = _issues(client)
+    assert got["late_steps_unfinished_asof"] == "2099-01-03"
+    assert got["passenger_failures"][0]["passes"] == 2
+
+
+def test_one_part_that_cannot_be_read_marks_read_error_and_the_rest_still_shows(
+    client, cron_runs_dir, monkeypatch
+):
+    leg = {"leg": "fund_radar", "raised": True, "error": "boom", "errors": 0}
+    _art(cron_runs_dir, 1, "2099-01-01", passenger_failures={"legs": [leg]})
+
+    def _boom(*a, **k):
+        raise RuntimeError("synthetic read failure")
+
+    monkeypatch.setattr(nightly_issues, "thesis_errors", _boom)
+    got = _issues(client)
+    assert got["read_error"] is True
+    assert [p["leg"] for p in got["passenger_failures"]] == ["fund_radar"]
+    # with nothing else true, a read error alone still shows the block (never "nothing wrong")
+    (cron_runs_dir / next(iter(sorted(p.name for p in cron_runs_dir.iterdir())))).unlink()
+    got = _issues(client)
+    assert got is not None and got["read_error"] is True
+
+
+def _stored_row(db, sid: uuid.UUID) -> None:
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO fact_fundamentals (tenant_id, security_id, metric_key, period_end, value, basis, "
+            "accession, valid_from) VALUES (%s, %s, 'revenue', '2098-09-30', 1000000, 'native', "
+            "'0000000000-98-000001', '2098-11-01')",
+            (DEFAULT_TENANT_ID, sid),
+        )
+    db.commit()
+
+
+def test_a_404_on_every_listing_with_stored_rows_stays_newly_missing_not_the_quiet_fact(
+    client, db, cron_runs_dir
+):
+    kept = _security(
+        db, "KEPT", "0000000301"
+    )  # had fundamentals: its clean read is older than the walk
+    never = _security(db, "NEVR", "0000000302")  # never had any
+    _stored_row(db, kept)
+    for n in (1, 2):
+        _art(
+            cron_runs_dir,
+            n,
+            f"2099-01-0{n}",
+            fundamentals_evaluated=True,
+            fundamentals_absent=[str(kept), str(never)],
+        )
+    r = client.get("/admin/status").json()
+    (m,) = r["nightly_issues"]["newly_missing"]
+    assert m["ticker"] == "KEPT" and m["beyond_walk"] is True
+    assert m["since"] == "2099-01-01" and m["last_clean"] is None
+    facts = r["fundamentals_no_sec_facts"]
+    assert facts["count"] == 1 and facts["companies"][0]["ticker"] == "NEVR"

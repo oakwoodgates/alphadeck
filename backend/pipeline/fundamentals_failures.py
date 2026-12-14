@@ -27,14 +27,15 @@ listed as-ofs running and had not on the one before those, so a one-night blip o
 a chronic failure pages once, and a flapper pages again only after failing twice running again. A company that
 was clean and now 404s goes on a "companyfacts newly missing" item once (``missing``); it never raises the
 refresh-failed flag. It raises its own flag instead, ``fundamentals_newly_missing`` (``newly_missing``): up while
-the newest listing is a 404 and the most recent other listing in the walk was clean, so it stays visible for as long
-as that is true and the clean listing is inside the walk. A company that is a 404 on every listing in the walk
-(``no_facts``) is a fact about the company, never a flag: Admin counts it quietly.
+the newest listing is a 404 and an older listing in the walk was clean (failures between are passed over), or, with
+no clean listing in the walk, while the company has stored fundamentals rows (the caller reads them), so it stays
+visible for as long as that is true. A company that is a 404 on every listing and has no stored rows (``no_facts``)
+is a fact about the company, never a flag: Admin counts it quietly.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -188,52 +189,83 @@ def last_failures(payloads: Iterable[Mapping[str, Any]]) -> dict[UUID, RefreshFa
 
 @dataclass(frozen=True)
 class NewlyMissing:
-    """A company whose newest listing is a 404 (no companyfacts) after it last read CLEAN inside the walk:
-    ``since`` = the as-of of its first 404 after that clean listing, ``last_clean`` = the clean listing's as-of.
-    """
+    """A company whose newest listing is a 404 (no companyfacts) although it had companyfacts before: ``since`` =
+    the as-of of the first 404 of its current run of 404s, ``last_clean`` = the as-of it last read clean inside the
+    walk. ``beyond_walk`` = no clean listing is inside the walk, but stored fundamentals rows show it had
+    companyfacts before the walk's oldest pass (``since`` is then the oldest 404 of that run the walk holds, and
+    ``last_clean`` is None)."""
 
     since: date | None
     last_clean: date | None
+    beyond_walk: bool = False
 
 
-def newly_missing(payloads: Iterable[Mapping[str, Any]]) -> dict[UUID, NewlyMissing]:
-    """``security_id -> NewlyMissing`` for every security whose newest listing is ABSENT and whose most recent
-    non-absent listing inside ``payloads`` (newest first) is CLEAN (the ``fundamentals_newly_missing`` data flag's
-    rule). A newest listing that failed is the refresh-failed flag's; a company absent on every listing in the walk
-    (it never had companyfacts there) and one whose last non-absent listing failed are not listed. Past the walk
-    nothing is known: once the clean listing ages out, the company reads as absent on every listing it has.
+def missing_walk(
+    payloads: Iterable[Mapping[str, Any]],
+) -> tuple[dict[UUID, NewlyMissing], dict[UUID, date | None]]:
+    """Per security whose newest listing is ABSENT, over ``payloads`` (newest first): ``(found, unproven)``.
+    ``found`` = a CLEAN listing is older in the walk (FAILED listings between are passed over: clean, failed, 404 is
+    still newly missing). ``unproven`` = no clean listing in the walk: id -> the first 404 of its current run. Only
+    stored rows can say whether an unproven company had companyfacts before the walk (``newly_missing``).
     """
     docs = list(payloads)
-    out: dict[UUID, NewlyMissing] = {}
+    found: dict[UUID, NewlyMissing] = {}
+    unproven: dict[UUID, date | None] = {}
     for key, seen in histories(docs, depth=len(docs) + 1).items():
         if seen[0][0] != ABSENT:
             continue
-        first_absent = seen[0][2]
+        try:
+            sid = UUID(key)
+        except ValueError:
+            continue
+        first_absent, contiguous, clean = seen[0][2], True, None
         for state, _row, on in seen[1:]:
-            if state == ABSENT:
-                first_absent = on
-                continue
             if state == CLEAN:
-                try:
-                    out[UUID(key)] = NewlyMissing(since=first_absent, last_clean=on)
-                except ValueError:
-                    pass
-            break
-    return out
+                clean = on
+                break
+            if state == ABSENT and contiguous:
+                first_absent = on
+            elif state == FAILED:
+                contiguous = False
+        if clean is not None:
+            found[sid] = NewlyMissing(since=first_absent, last_clean=clean)
+        else:
+            unproven[sid] = first_absent
+    return found, unproven
 
 
-def no_facts(payloads: Iterable[Mapping[str, Any]]) -> list[UUID]:
-    """Every security whose EVERY listing inside ``payloads`` (newest first) is ABSENT: SEC has no companyfacts for
-    it as far as the walk sees. A fact about the company, not a refresh fault (Admin counts it quietly). A company
-    whose clean listing aged out of the walk lands here too: nothing older is read."""
+def newly_missing(
+    payloads: Iterable[Mapping[str, Any]], stored: Collection[UUID] = ()
+) -> dict[UUID, NewlyMissing]:
+    """``security_id -> NewlyMissing`` (the ``fundamentals_newly_missing`` data flag's rule): the newest listing is
+    ABSENT and the company had companyfacts before, either a CLEAN listing older in the walk (``missing_walk``) or,
+    past the walk, stored fundamentals rows (``stored``: the ids with ``fact_fundamentals`` rows, read by the
+    caller). A newest listing that failed is the refresh-failed flag's. A company that is a 404 on every listing
+    and has no stored rows is not listed (``no_facts``)."""
+    found, unproven = missing_walk(payloads)
+    have = set(stored)
+    for sid, since in unproven.items():
+        if sid in have:
+            found[sid] = NewlyMissing(since=since, last_clean=None, beyond_walk=True)
+    return found
+
+
+def no_facts(payloads: Iterable[Mapping[str, Any]], stored: Collection[UUID] = ()) -> list[UUID]:
+    """Every security whose EVERY listing inside ``payloads`` (newest first) is ABSENT and that has no stored
+    fundamentals rows (``stored``): SEC has no companyfacts for it, as far as anything shows. A fact about the
+    company, not a refresh fault (Admin counts it quietly). One with stored rows is newly missing instead.
+    """
     docs = list(payloads)
+    have = set(stored)
     out: list[UUID] = []
     for key, seen in histories(docs, depth=len(docs) + 1).items():
         if seen and all(state == ABSENT for state, _row, _on in seen):
             try:
-                out.append(UUID(key))
+                sid = UUID(key)
             except ValueError:
                 continue
+            if sid not in have:
+                out.append(sid)
     return out
 
 

@@ -15812,6 +15812,11 @@
               }
             ],
             "title": "Last Clean"
+          },
+          "beyond_walk": {
+            "type": "boolean",
+            "title": "Beyond Walk",
+            "default": false
           }
         },
         "type": "object",
@@ -15819,7 +15824,7 @@
           "security_id"
         ],
         "title": "AdminNightlyCompanyOut",
-        "description": "One company a fundamentals data flag holds today: ``since`` = the as-of the flag dates from, ``error`` = the\nrefresh error on one line (refresh failed), ``last_clean`` = the as-of it last read clean (newly missing).\n``ticker`` and ``cik`` come from the company list, else the artifact; null when neither has one."
+        "description": "One company a fundamentals data flag holds today: ``since`` = the as-of the flag dates from, ``error`` = the\nrefresh error on one line (refresh failed), ``last_clean`` = the as-of it last read clean (newly missing).\n``beyond_walk`` (newly missing) = no clean read is in the recent run artifacts Admin reads, but fundamentals rows\nare stored for the company: ``since`` is then the oldest 404 those artifacts hold (\"at least since\"). ``ticker``\nand ``cik`` come from the company list, else the artifact; null when neither has one. Texts are one bounded line."
       },
       "AdminNightlyIssuesOut": {
         "properties": {
@@ -15913,11 +15918,28 @@
                 "type": "null"
               }
             ]
+          },
+          "late_steps_unfinished_asof": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Late Steps Unfinished Asof"
+          },
+          "read_error": {
+            "type": "boolean",
+            "title": "Read Error",
+            "default": false
           }
         },
         "type": "object",
         "title": "AdminNightlyIssuesOut",
-        "description": "What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run\nartifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block\nnull when nothing is. Never a cron verdict, never paged.\n\n``passenger_failures`` = the passenger legs that failed on the newest finished live pass (``asof``).\n``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised on the newest pass that evaluated\nthe refresh (``thesis_fundamentals_errors_asof``): a count, never a card name.\n``fundamentals_not_evaluated_since`` = the newest finished live pass did not evaluate the fundamentals refresh;\nthe as-of since which. ``refresh_failed`` and ``newly_missing`` = the companies the data flags\n``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the\nconfigured ``ALPHADECK_CRON_AT`` (``cron_at_configured``) is not a valid ``HH:MM``, so the sidecar runs at 22:30.\n``non_session`` = the newest sidecar run on a non-session date, within the last seven days."
+        "description": "What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run\nartifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block\nnull when nothing is. Never a cron verdict, never paged.\n\n``passenger_failures`` = the passenger legs that failed on the newest finished live pass whose late steps\nfinished (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished\nlive pass's late steps did not finish and its run timeout has passed.\n``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass\nthat evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the\nas-of is the newest deciding pass's. A count, never a card name.\n``fundamentals_not_evaluated_since`` = a thesis's newest passes did not evaluate the fundamentals refresh; the\nas-of since which. ``refresh_failed`` and ``newly_missing`` = the companies the data flags\n``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the\nconfigured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid\n``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a\nnon-session date, within the last seven days. ``read_error`` = some part of this block could not be read: that\npart reads as empty, the rest is shown."
       },
       "AdminNightlyNonSessionOut": {
         "properties": {
@@ -15948,6 +15970,17 @@
               }
             ],
             "title": "Shape"
+          },
+          "run_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Kind"
           }
         },
         "type": "object",
@@ -15955,7 +15988,7 @@
           "at"
         ],
         "title": "AdminNightlyNonSessionOut",
-        "description": "The newest sidecar run that met a non-session date (``pipeline.daily`` exit 4), shown for seven days:\n``shape`` = ``scheduled`` / ``catch-up`` / ``retry``; ``at`` = when it ran (UTC)."
+        "description": "The newest catch-up or scheduled-shape run that met a non-session date (``pipeline.daily`` exit 4), shown for\nseven days: ``shape`` = ``scheduled`` / ``catch-up`` / ``retry``; ``at`` = when it ran (UTC); ``run_kind`` =\n``cron`` for the sidecar, ``manual`` for a person, null on an entry written before it was recorded."
       },
       "AdminNightlyPassengerOut": {
         "properties": {

@@ -216,6 +216,7 @@ def _read(
         corrections=reads.corrections,
         refresh_failures=reads.refresh_failures,
         newly_missing=reads.newly_missing,
+        missing_unproven=reads.missing_unproven,
     )
 
 

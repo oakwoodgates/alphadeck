@@ -1993,3 +1993,57 @@ def test_the_no_sec_facts_count_rides_the_default_reply_and_pages_in_its_section
     body["fundamentals_no_sec_facts"] = None
     assert ok(FakeApi(status=body), "get_admin_status")["fundamentals_no_sec_facts"] is None
     assert ok(FakeApi(status=body), "get_admin_status", section="no_sec_facts")["present"] is False
+
+
+def _worst_night() -> dict:
+    """The bad night: every leg failing with long samples, long company lists with long texts, a 5,000-character
+    env value and a read error (texts past the API's own bounds, as an older backend might send)."""
+    body = afx.status()
+    long = "x" * 5_000
+    body["nightly_issues"] = {
+        **body["nightly_issues"],
+        "passenger_failures": [
+            {"leg": f"leg{n}-" + long, "raised": True, "errors": 99, "passes": 20, "sample": long}
+            for n in range(30)
+        ],
+        "refresh_failed": [
+            {"security_id": uid("worst-fail", n), "ticker": f"TK{n}", "cik": long, "error": long}
+            for n in range(400)
+        ],
+        "newly_missing": [
+            {"security_id": uid("worst-miss", n), "ticker": long, "since": "2026-11-01"}
+            for n in range(400)
+        ],
+        "cron_at_fallback": True,
+        "cron_at_configured": long + "\nsecond line",
+        "non_session": {"asof": "2026-11-07", "at": "2026-11-08T03:30:00Z", "shape": long},
+        "late_steps_unfinished_asof": "2026-11-06",
+        "read_error": True,
+    }
+    body["fundamentals_no_sec_facts"] = {
+        "count": 900,
+        "companies": [
+            {"security_id": uid("worst-none", n), "ticker": long, "cik": long} for n in range(900)
+        ],
+    }
+    return body
+
+
+def test_the_worst_night_default_reply_fits_with_honest_totals():
+    reply = ok(FakeApi(status=_worst_night()), "get_admin_status")
+    issues = reply["nightly_issues"]
+    assert issues["refresh_failed_total"] == 400 and issues["newly_missing_total"] == 400
+    assert issues["passenger_failures_total"] == 30 and len(issues["passenger_failures"]) <= 8
+    assert len(issues["cron_at_configured"]) <= 40 and "\n" not in issues["cron_at_configured"]
+    assert all(len(p["sample"]) <= 120 for p in issues["passenger_failures"])
+    assert issues["read_error"] == "part of this block could not be read"
+    assert reply["fundamentals_no_sec_facts"]["companies_total"] == 900
+
+
+@pytest.mark.parametrize("section", ["nightly_issues", "no_sec_facts"])
+def test_the_worst_night_sections_page_within_the_budget(section):
+    api = FakeApi(status=_worst_night())
+    first = ok(api, "get_admin_status", section=section)
+    assert first["next_cursor"] is not None
+    second = ok(api, "get_admin_status", section=section, cursor=first["next_cursor"])
+    assert second["totals"] == first["totals"]

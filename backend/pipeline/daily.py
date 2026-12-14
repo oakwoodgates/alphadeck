@@ -3108,7 +3108,7 @@ def main(argv: list[str] | None = None) -> None:
         if why is not None:
             if args.catch_up or (args.run_kind == "cron" and args.late_ok):
                 print(
-                    f"daily-cron: {asof} is NOT a market session ({why}) — no pass; nothing written, nothing "
+                    f"daily-cron: {asof} is NOT a market session ({why}) — no pass; no run artifact, nothing "
                     f"recorded (exit {EXIT_NOT_A_SESSION})"
                 )
                 # the fact, kept beside (not inside) the run artifacts so Admin can show it; fail-open: the
@@ -3122,6 +3122,7 @@ def main(argv: list[str] | None = None) -> None:
                             catch_up=args.catch_up, retry_partial=args.retry_partial
                         ),
                         why=why,
+                        run_kind=args.run_kind,
                     )
                 except Exception:  # noqa: BLE001 — never the reason the exit code changes
                     pass

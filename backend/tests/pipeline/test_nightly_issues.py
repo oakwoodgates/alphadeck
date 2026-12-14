@@ -32,6 +32,7 @@ def test_exit_4_keeps_the_fact_beside_the_artifacts(monkeypatch, argv, shape):
     assert exc.value.code == daily.EXIT_NOT_A_SESSION
     (row,) = nightly_issues.read_non_session()
     assert row["asof"] == "2026-10-17" and row["shape"] == shape and row["why"] == "a weekend"
+    assert row["run_kind"] == "cron"
     path = nightly_issues.non_session_path()
     assert path.parent == cron_run_log._DEFAULT_CRON_RUNS.parent
     assert cron_run_log.list_run_logs() == []  # no artifact reader sees it
@@ -81,3 +82,15 @@ def test_an_unreadable_file_reads_none(tmp_path):
     assert nightly_issues.read_non_session(path) == []
     path.write_text(json.dumps({"entries": "nope"}), encoding="utf-8")
     assert nightly_issues.read_non_session(path) == []
+
+
+def test_a_hand_typed_catch_up_is_recorded_as_manual(monkeypatch):
+    monkeypatch.setattr(daily, "market_today", lambda: _SAT_NOON.date())
+    _cli(monkeypatch, _SAT_NOON)
+    with pytest.raises(SystemExit) as exc:
+        daily.main(["--catch-up", "--asof", "2026-10-17"])
+    assert exc.value.code == daily.EXIT_NOT_A_SESSION
+    (row,) = nightly_issues.read_non_session()
+    assert row["run_kind"] == "manual" and row["shape"] == "catch-up"
+    got = nightly_issues.recent_non_session([row], now=datetime.fromisoformat(row["at"]))
+    assert got is not None and got.run_kind == "manual"

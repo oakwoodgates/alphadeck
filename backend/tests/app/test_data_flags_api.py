@@ -337,3 +337,55 @@ def test_todays_view_says_sec_fundamentals_newly_missing_and_a_history_view_does
         f["kind"] == "fundamentals_newly_missing" for u in past["members"] for f in u["flags"]
     )
     assert _count(db) == before
+
+
+def test_a_404_on_every_recent_pass_with_stored_fundamentals_is_flagged_and_without_is_not(
+    client, db, cron_runs_dir, pinned_today
+):
+    """Past the artifact walk, stored ``fact_fundamentals`` rows decide: the company had companyfacts, so a 404 on
+    every recent pass is newly missing; with no stored rows it is the quiet "no SEC fundamentals" fact, no flag.
+    """
+    tid = uuid.uuid4()
+    kept, never = uuid.uuid4(), uuid.uuid4()
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO thesis (id, tenant_id, name, narrative) VALUES (%s, %s, %s, %s)",
+            (tid, DEFAULT_TENANT_ID, "stored rows test", "n"),
+        )
+        for i, (sid, tk) in enumerate(((kept, "KEPT"), (never, "NEVR"))):
+            cur.execute(
+                "INSERT INTO security_master (id, tenant_id, ticker, valid_from) VALUES (%s, %s, %s, %s)",
+                (sid, DEFAULT_TENANT_ID, tk, "2020-01-01"),
+            )
+            cur.execute(
+                "INSERT INTO basket_member (id, tenant_id, thesis_id, ordinal, ticker, role, security_id) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (uuid.uuid4(), DEFAULT_TENANT_ID, tid, i, tk, "—", sid),
+            )
+        cur.execute(
+            "INSERT INTO fact_fundamentals (tenant_id, security_id, metric_key, period_end, value, basis, "
+            "accession, valid_from) VALUES (%s, %s, 'revenue', '2020-09-30', 1000000, 'native', "
+            "'0000000000-20-000001', '2020-11-01')",
+            (DEFAULT_TENANT_ID, kept),
+        )
+    db.commit()
+    night = pinned_today - timedelta(days=1)
+    cron_runs_dir.mkdir(parents=True, exist_ok=True)
+    (cron_runs_dir / "20991231T033000Z.json").write_text(
+        json.dumps(
+            {
+                "status": "finished",
+                "mode": "live",
+                "asof": night.isoformat(),
+                "started_at": "2099-12-31T03:30:00+00:00",
+                "fundamentals_evaluated": True,
+                "fundamentals_absent": [str(kept), str(never)],
+            }
+        ),
+        encoding="utf-8",
+    )
+    r = client.get(f"/theses/{tid}/data-flags", params={"asof": str(pinned_today)})
+    assert r.status_code == 200, r.text
+    kinds = {m["ticker"]: [f["kind"] for f in m["flags"]] for m in r.json()["members"]}
+    assert "fundamentals_newly_missing" in kinds.get("KEPT", [])
+    assert "fundamentals_newly_missing" not in kinds.get("NEVR", [])
