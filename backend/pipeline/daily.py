@@ -2665,6 +2665,17 @@ def past_asof_refusal(asof: date, *, now: datetime, run_at: time) -> str | None:
     )
 
 
+def _asof_arg(raw: str) -> date:
+    """``--asof``'s parser: a real ``YYYY-MM-DD``. An empty or malformed value is an argparse error (exit 2),
+    never "today": a caller that meant a night and sent nothing must not record a different one."""
+    try:
+        return date.fromisoformat(raw.strip())
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"{raw!r} is not a date (YYYY-MM-DD); leave --asof off for today"
+        ) from None
+
+
 def main(argv: list[str] | None = None) -> None:
     # W0/S5: this process sends the pushes and pages; no log line may carry a webhook URL (`notify/logsafe.py`)
     quiet_http_loggers()
@@ -2672,7 +2683,12 @@ def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(
         description="Daily cron: refresh facts + append the call-of-record per thesis."
     )
-    p.add_argument("--asof", default=None, help="as-of date YYYY-MM-DD (default: today)")
+    p.add_argument(
+        "--asof",
+        default=None,
+        type=_asof_arg,
+        help="as-of date YYYY-MM-DD (default: today); an empty value is an error, never today",
+    )
     p.add_argument("--no-live", action="store_true", help="cache-only ingest (no network)")
     p.add_argument(
         "--catch-up",
@@ -2705,12 +2721,12 @@ def main(argv: list[str] | None = None) -> None:
         "its target night is fixed before the sleep and an overshot sleep makes it late by construction.",
     )
     args = p.parse_args(argv)
-    asof = date.fromisoformat(args.asof) if args.asof else market_today()
+    asof = args.asof if args.asof is not None else market_today()
     allow_live = not args.no_live
     # C3 — refuse a hand-typed past as-of BEFORE anything runs (no lock, no artifact, no row). Bare (no
     # --asof) is today and never older. --no-live is exempt: it withholds every call, so it cannot write
     # the scored row this refusal exists to prevent.
-    if args.asof and not (args.catch_up or args.late_ok or args.no_live):
+    if args.asof is not None and not (args.catch_up or args.late_ok or args.no_live):
         try:
             run_at = parse_run_at(get_settings().cron_run_at)
         except ValueError as exc:

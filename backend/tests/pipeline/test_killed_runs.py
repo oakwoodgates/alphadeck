@@ -445,6 +445,29 @@ def test_C3_the_rule_on_a_WEEKEND():
     )
 
 
+# --- an empty or malformed --asof is an argparse error, never today (audit 2026-12) ----------------------
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--asof", ""],
+        ["--asof", "  "],
+        ["--asof", "2026-13-01"],
+        # the sidecar's shapes with an empty target
+        ["--run-kind", "cron", "--catch-up", "--asof", ""],
+        ["--run-kind", "cron", "--late-ok", "--asof", ""],
+    ],
+)
+def test_an_EMPTY_or_MALFORMED_asof_is_exit_2_before_anything_runs(monkeypatch, capsys, argv):
+    seen = _cli(monkeypatch, _FRI_NIGHT)
+    with pytest.raises(SystemExit) as exc:
+        daily.main(argv)
+    assert exc.value.code == 2
+    assert "is not a date (YYYY-MM-DD)" in capsys.readouterr().err
+    assert seen["locked"] == 0 and "asof" not in seen  # never market_today()
+
+
 # --- C3 vs the sidecar: every `pipeline.daily` invocation in daily_cron.sh --------------------------------
 
 

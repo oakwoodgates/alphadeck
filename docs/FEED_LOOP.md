@@ -251,7 +251,7 @@ announced company per workspace. `pipeline.backfill` imports no notifier.
 |---|---|
 | 0 | The night has a call of record for at least one thesis: a quiet unchanged night, a partial night, an empty roster, a `--no-live` pass, or a `--catch-up` no-op |
 | 1 | The night has no record: the pass crashed, or every thesis was withheld or errored for a real reason. The sidecar retries on it |
-| 2 | Refused before anything ran: a past `--asof` without `--catch-up`, `--late-ok` or `--no-live`, or a malformed setting |
+| 2 | Refused before anything ran: an empty or malformed `--asof` (never read as today), a past `--asof` without `--catch-up`, `--late-ok` or `--no-live`, or a malformed setting |
 | 75 | Did not run: another process holds the call-of-record lock. Nothing written, nothing paged |
 
 Per-thesis errors print and page but never change the exit code (`_failed_to_record`).
