@@ -1,7 +1,9 @@
 """``get_admin_status``: the steward's Admin status (``GET /admin/status``, undated, read live).
 
 The default reply is the verdict and the counts: the cron verdict and its alarms, the record's edge, the newest
-finished pass and any unfinished one, the newest backup, the identity pair, the one-line jobs and the panel counts. A
+finished pass and any unfinished one, the newest backup, the identity pair, the one-line jobs, the panel counts and the
+standing "Nightly issues" block (null when nothing is true; its company lists page with ``section=nightly_issues``)
+and the quiet count of companies SEC has no fundamentals for (``section=no_sec_facts`` pages them). A
 section pages one panel's rows whole, in the API's order (a never-priced row's Form 15 evidence without its EDGAR
 links, which the Admin panel carries). Every value is copied from the API's JSON; a thesis outside the caller's
 workspace already arrives as ``workspace <8 hex> . thesis <8 hex>`` and is never resolved here. A health readout: it
@@ -12,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...budget import fit
+from ...budget import TrimRule, fit
 from .common import BUDGET, ResearchRequest, ViewError, head, header, paged
 
 SECTIONS = (
@@ -21,6 +23,8 @@ SECTIONS = (
     ("split_defects", None),
     ("missing_closes", None),
     ("master_refresh", None),
+    ("nightly_issues", None),
+    ("no_sec_facts", None),
     ("record", None),
     ("run", None),
 )
@@ -85,6 +89,33 @@ CONFLICT_KEYS = (
     "refreshes_seen",
 )
 MISSED_SHOWN = 10
+# the "Nightly issues" block: the first companies each fundamentals flag holds (the rest with section=nightly_issues)
+NIGHTLY_COMPANIES_SHOWN = 5
+NIGHTLY_SCALARS = (
+    "asof",
+    "thesis_fundamentals_errors",
+    "thesis_fundamentals_errors_asof",
+    "fundamentals_not_evaluated_since",
+    "late_steps_unfinished_asof",
+    "cron_at_fallback",
+    "non_session",
+)
+# every text the view copies from the block is cut to a fixed length (the API bounds them too; the view does not
+# trust an older backend), and the passenger legs are capped, so the default reply fits on the worst night
+NIGHTLY_LEGS_SHOWN = 8
+NIGHTLY_TEXT_CHARS = {
+    "leg": 60,
+    "sample": 120,
+    "error": 160,
+    "cron_at_configured": 40,
+    "ticker": 20,
+    "cik": 20,
+    "security_id": 40,
+    "shape": 20,
+    "run_kind": 20,
+    "decided": 20,
+}
+READ_ERROR_LINE = "part of this block could not be read"
 NEWLY_STALE_SHOWN = 10
 PROBLEMS_SHOWN = 3
 STALE_LINES_SHOWN = 5
@@ -142,6 +173,44 @@ def _last_run(run: dict[str, Any] | None) -> dict[str, Any] | None:
     return out
 
 
+def _cut(row: Any) -> Any:
+    """A row (or a scalar text) with every known text field cut to ``NIGHTLY_TEXT_CHARS`` on one line."""
+    if not isinstance(row, dict):
+        return row
+    out = dict(row)
+    for key, chars in NIGHTLY_TEXT_CHARS.items():
+        if isinstance(out.get(key), str):
+            out[key] = " ".join(out[key].split())[:chars]
+    return out
+
+
+def _nightly_scalars(block: dict[str, Any]) -> dict[str, Any]:
+    out = _pick(block, NIGHTLY_SCALARS)
+    out["non_session"] = _cut(out.get("non_session"))
+    out.update(_cut({"cron_at_configured": block.get("cron_at_configured")}))
+    legs = [_cut(x) for x in block.get("passenger_failures") or [] if isinstance(x, dict)]
+    head(out, "passenger_failures", legs, NIGHTLY_LEGS_SHOWN)
+    if block.get("read_error"):
+        out["read_error"] = READ_ERROR_LINE
+    return out
+
+
+def _companies(rows: Any) -> list[Any]:
+    return [_cut(r) for r in rows or [] if isinstance(r, dict)]
+
+
+def _nightly(block: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The standing "Nightly issues" block (null when nothing is true): every scalar, the passenger legs (capped),
+    one plain line when part of the block could not be read, and the first companies of each fundamentals flag with
+    their totals. Texts are cut (``NIGHTLY_TEXT_CHARS``)."""
+    if not isinstance(block, dict):
+        return None
+    out = _nightly_scalars(block)
+    head(out, "refresh_failed", _companies(block.get("refresh_failed")), NIGHTLY_COMPANIES_SHOWN)
+    head(out, "newly_missing", _companies(block.get("newly_missing")), NIGHTLY_COMPANIES_SHOWN)
+    return out
+
+
 def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     reply = header(req)
     reply["cron"] = payload.get("cron")
@@ -151,6 +220,15 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     reply["backend_sha"] = payload.get("backend_sha")
     reply["cron_sha"] = payload.get("cron_sha")
     reply["last_backup"] = payload.get("last_backup")
+    reply["nightly_issues"] = _nightly(payload.get("nightly_issues"))
+    # the companies SEC has no fundamentals for: a fact, outside the issues block (null when none)
+    no_facts = payload.get("fundamentals_no_sec_facts")
+    if isinstance(no_facts, dict):
+        out = {"count": no_facts.get("count")}
+        head(out, "companies", _companies(no_facts.get("companies")), NIGHTLY_COMPANIES_SHOWN)
+        reply["fundamentals_no_sec_facts"] = out
+    else:
+        reply["fundamentals_no_sec_facts"] = None
     tape = payload.get("tape")
     if tape is None:
         reply["tape"] = None
@@ -204,7 +282,17 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     for key in SCALARS:
         reply[key] = payload.get(key)
     reply["sections"] = dict(SECTIONS)
-    return fit(reply, BUDGET, [])
+    # the company heads give way first on a bad night (their ``_total`` counts stay); the sections page the rest
+    trim = [
+        TrimRule(path, min_keep=0, hint=hint)
+        for path, hint in (
+            (("nightly_issues", "refresh_failed"), "section=nightly_issues"),
+            (("nightly_issues", "newly_missing"), "section=nightly_issues"),
+            (("fundamentals_no_sec_facts", "companies"), "section=no_sec_facts"),
+        )
+        if isinstance(reply.get(path[0]), dict)
+    ]
+    return fit(reply, BUDGET, trim)
 
 
 def _predecessor_owed(row: dict[str, Any]) -> bool:
@@ -337,6 +425,26 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
         ]
         lists.append(("daytime_only_asofs", record.get("daytime_only_asofs") or []))
         return paged(reply, lists, req.cursor, section)
+    if section == "nightly_issues":
+        block = payload.get("nightly_issues")
+        if not isinstance(block, dict):
+            reply["present"] = False  # nothing is true now (the quiet state)
+            return fit(reply, BUDGET, [])
+        reply.update(_nightly_scalars(block))
+        lists = [
+            ("refresh_failed", _companies(block.get("refresh_failed"))),
+            ("newly_missing", _companies(block.get("newly_missing"))),
+        ]
+        return paged(reply, lists, req.cursor, section)
+    if section == "no_sec_facts":
+        panel = payload.get("fundamentals_no_sec_facts")
+        if not isinstance(panel, dict):
+            reply["present"] = False  # no company lacks SEC fundamentals (the quiet state)
+            return fit(reply, BUDGET, [])
+        reply["count"] = panel.get("count")
+        return paged(
+            reply, [("companies", _companies(panel.get("companies")))], req.cursor, section
+        )
     panel = payload.get(section)
     if section not in (
         "tape",

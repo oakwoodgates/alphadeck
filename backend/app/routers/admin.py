@@ -46,6 +46,12 @@ from app.schemas_api import (
     AdminMasterRefreshOut,
     AdminMissingCloseOut,
     AdminMissingClosesOut,
+    AdminNightlyCompanyOut,
+    AdminNightlyIssuesOut,
+    AdminNightlyNonSessionOut,
+    AdminNightlyPassengerOut,
+    AdminNoSecFactsCompanyOut,
+    AdminNoSecFactsOut,
     AdminOAuthClientsOut,
     AdminPartialNightOut,
     AdminPassengerFailureOut,
@@ -81,7 +87,10 @@ from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
 from domain.trading_days import why_not_a_session
 from notify import HealthEvent, fundamentals_bit, split_called_off_bit
-from pipeline import edition_run_log, extraction_run_log
+from notify.escape import one_line
+from pipeline import data_flags as flags_reader
+from pipeline import edition_run_log, extraction_run_log, nightly_issues
+from pipeline import fundamentals_failures as fund_failures
 from pipeline.backup import BackupInfo, complete_through, list_backups, run_backup
 from pipeline.backup_job import BackupRunInFlight, start_backup_job
 from pipeline.backup_job import get_job as get_backup_job
@@ -120,8 +129,14 @@ from pipeline.successor_cik import new_labels_of as successor_new_labels
 from pipeline.tape_crosscheck import disagree_line as crosscheck_disagree_line
 from pipeline.tape_crosscheck import quiet_line as crosscheck_quiet_line
 from pipeline.tape_crosscheck import stale_lines as crosscheck_stale_lines
-from repositories import calls_repo, editions_repo, fundamentals_set_aside_repo, insider_hold_repo
+from repositories import (
+    calls_repo,
+    editions_repo,
+    fundamentals_set_aside_repo,
+    insider_hold_repo,
+)
 from scoreboard.late import late_only_nights
+from securities import master
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 _log = logging.getLogger(__name__)
@@ -1104,15 +1119,15 @@ def _backup_out(info: BackupInfo) -> BackupOut:
 
 
 def _run_at() -> time:
-    """The schedule wall time off ``Settings.cron_run_at`` (env ``ALPHADECK_CRON_AT`` — the same host
-    var the sidecar runs on). A malformed value is a DEPLOY error → a loud, actionable 500."""
+    """The schedule wall time the sidecar actually runs on, off ``Settings.cron_run_at`` (env ``ALPHADECK_CRON_AT``,
+    the same host var compose hands the sidecar). A value that is not a valid ``HH:MM`` by the sidecar's rule
+    (``nightly_issues.run_at_falls_back``) is the sidecar's 22:30 fallback here too, so the page models the schedule
+    that runs and LOADS: the "Nightly issues" block names the bad value (it used to be a 500 that blanked the page).
+    """
     raw = get_settings().cron_run_at
-    try:
-        return parse_run_at(raw)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=500, detail=f"ALPHADECK_CRON_AT is malformed ({raw!r}): {exc}"
-        ) from exc
+    if nightly_issues.run_at_falls_back(raw):
+        return parse_run_at(nightly_issues.FALLBACK_RUN_AT)
+    return parse_run_at(raw)
 
 
 @router.get("/status", response_model=AdminStatusOut)
@@ -1540,6 +1555,13 @@ def get_admin_status(
     except Exception:  # noqa: BLE001 — the line is a passenger on the status read
         _log.exception("shared-facts line failed (fail-open — the status read is unaffected)")
 
+    # the standing "Nightly issues" block (what is true now) and, outside it, the quiet count of companies SEC has no
+    # fundamentals for: from the same artifacts plus SELECTs in SAVEPOINTs. Each part fails on its own
+    # (``read_error``); nothing here can fail the status read.
+    issues, no_sec_facts = _nightly_reads(
+        conn, payloads, now=now, timeout_s=float(settings.cron_run_timeout_s)
+    )
+
     return AdminStatusOut(
         record=AdminRecordOut(
             edge=edge,
@@ -1603,7 +1625,202 @@ def get_admin_status(
         data_tenant_theses=data_tenant_theses,
         platform_rows_in_workspaces=platform_rows_in_workspaces,
         oauth_clients=oauth_clients,
+        nightly_issues=issues,
+        fundamentals_no_sec_facts=no_sec_facts,
     )
+
+
+# the most characters each text in the Nightly issues block carries (one line each): the API's own bound, so an
+# old or malformed artifact or a long env value never grows the status read
+_LEG_CHARS, _SAMPLE_CHARS, _ERROR_CHARS, _CRON_AT_CHARS, _ID_CHARS = 60, 200, 300, 40, 20
+
+
+def _identities(
+    conn: psycopg.Connection, ids: list[UUID]
+) -> tuple[dict[UUID, str | None], dict[UUID, str | None]]:
+    """``(tickers, ciks)`` off the company list for ``ids`` (two SELECTs in a SAVEPOINT)."""
+    if not ids:
+        return {}, {}
+    with conn.transaction():
+        return (
+            master.tickers_for(conn, ids, tenant_id=DATA_TENANT_ID),
+            master.ciks_for(conn, ids, tenant_id=DATA_TENANT_ID),
+        )
+
+
+def _artifact_ciks(payloads: list[dict]) -> dict[str, str]:
+    """The artifact's own CIK for a failing company (the failure row carries it), for a company the list lacks."""
+    out: dict[str, str] = {}
+    for doc in payloads:
+        rows = doc.get(fund_failures.FAILURES_KEY) if isinstance(doc, dict) else None
+        for r in rows if isinstance(rows, list) else []:
+            if isinstance(r, dict) and r.get("security_id") and isinstance(r.get("cik"), str):
+                out.setdefault(str(r["security_id"]), r["cik"])
+    return out
+
+
+def _bounded(text: object, chars: int) -> str | None:
+    return one_line(text, chars) if text not in (None, "") else None
+
+
+def _nightly_reads(
+    conn: psycopg.Connection, payloads: list[dict], *, now: datetime, timeout_s: float
+) -> tuple[AdminNightlyIssuesOut | None, AdminNoSecFactsOut | None]:
+    """``(the Nightly issues block, the no-SEC-fundamentals count)`` (``pipeline/nightly_issues.py``). Each part is
+    read on its own: a part that raises reads as empty and sets ``read_error``, so a fault never reads as "nothing
+    wrong". The block is ``None`` only when nothing is true and every part was read; the count is ``None`` when
+    there are none, or when the stored-rows read failed (it cannot tell a newly missing company from one SEC never
+    had)."""
+    failed_parts: list[str] = []
+
+    def safe(what: str, fn, default):
+        try:
+            return fn()
+        except Exception:  # noqa: BLE001 — one part of a passenger block, never the status read
+            _log.exception("nightly issues: %s could not be read (fail-open)", what)
+            failed_parts.append(what)
+            return default
+
+    live = safe("runs", lambda: nightly_issues.finished_live(payloads), [])
+    legs, late = safe(
+        "passenger legs",
+        lambda: nightly_issues.passenger_issues(live, now=now, timeout_s=timeout_s),
+        ([], None),
+    )
+    errors, errors_asof = safe(
+        "thesis errors", lambda: nightly_issues.thesis_errors(live), (0, None)
+    )
+    not_evaluated = safe("evaluation", lambda: nightly_issues.not_evaluated_since(live), None)
+    failed = safe("refresh failures", lambda: fund_failures.last_failures(payloads), {})
+    found, unproven = safe("newly missing", lambda: fund_failures.missing_walk(payloads), ({}, {}))
+    # the SAME reads the data flag makes (``pipeline.data_flags``): stored rows decide past the walk, and a company
+    # the steward decided gone for good (a standing permanent Stale companies reason) moves to the quiet line
+    stored = safe(
+        "stored fundamentals",
+        lambda: flags_reader.stored_fundamentals(conn, list(unproven), tenant_id=DATA_TENANT_ID),
+        None,
+    )
+    missing = dict(found)
+    for sid in stored or ():
+        missing.setdefault(
+            sid, fund_failures.NewlyMissing(since=unproven[sid], last_clean=None, beyond_walk=True)
+        )
+    no_facts = (
+        safe("no SEC fundamentals", lambda: fund_failures.no_facts(payloads, stored), [])
+        if stored is not None
+        else []
+    )
+    # a failed decisions read keeps every flag (loud beats hidden) and sets read_error
+    decided = safe(
+        "steward decisions",
+        lambda: flags_reader.permanent_decisions(conn, [*missing, *no_facts]),
+        {},
+    )
+    moved = [s for s in missing if s in decided]
+    for sid in moved:
+        missing.pop(sid)
+    no_facts = [*no_facts, *moved]
+    row_cik = safe("artifact CIKs", lambda: _artifact_ciks(payloads), {})
+    tickers, ciks = safe(
+        "company list", lambda: _identities(conn, [*failed, *missing, *no_facts]), ({}, {})
+    )
+    raw_at = get_settings().cron_run_at
+    fallback = safe("cron time", lambda: nightly_issues.run_at_falls_back(raw_at), False)
+    ns = safe(
+        "non-session record",
+        lambda: nightly_issues.recent_non_session(nightly_issues.read_non_session(), now=now),
+        None,
+    )
+
+    def company(sid: UUID, ticker: str | None = None, **kw) -> AdminNightlyCompanyOut:
+        return AdminNightlyCompanyOut(
+            security_id=str(sid),
+            ticker=_bounded(tickers.get(sid) or ticker, _ID_CHARS),
+            cik=_bounded(ciks.get(sid) or row_cik.get(str(sid)), _ID_CHARS),
+            **kw,
+        )
+
+    def order(c) -> tuple[str, str]:
+        return (c.ticker or "", c.security_id)
+
+    refresh_failed = sorted(
+        (
+            company(sid, ticker=f.ticker, since=f.asof, error=_bounded(f.error, _ERROR_CHARS))
+            for sid, f in failed.items()
+        ),
+        key=order,
+    )
+    newly_missing = sorted(
+        (
+            company(sid, since=m.since, last_clean=m.last_clean, beyond_walk=m.beyond_walk)
+            for sid, m in missing.items()
+        ),
+        key=order,
+    )
+    out = AdminNightlyIssuesOut(
+        asof=nightly_issues.asof_of(live[0]) if live else None,
+        passenger_failures=[
+            AdminNightlyPassengerOut(
+                leg=one_line(p.leg, _LEG_CHARS),
+                raised=p.raised,
+                errors=p.errors,
+                passes=p.passes,
+                since=p.since,
+                sample=_bounded(p.sample, _SAMPLE_CHARS),
+            )
+            for p in legs
+        ],
+        thesis_fundamentals_errors=errors,
+        thesis_fundamentals_errors_asof=errors_asof if errors else None,
+        fundamentals_not_evaluated_since=not_evaluated,
+        refresh_failed=refresh_failed,
+        newly_missing=newly_missing,
+        cron_at_fallback=fallback,
+        cron_at_configured=one_line(raw_at, _CRON_AT_CHARS) if fallback else None,
+        non_session=(
+            AdminNightlyNonSessionOut(
+                asof=ns.asof,
+                at=ns.at,
+                shape=_bounded(ns.shape, _LEG_CHARS),
+                run_kind=_bounded(ns.run_kind, _LEG_CHARS),
+            )
+            if ns is not None
+            else None
+        ),
+        late_steps_unfinished_asof=late,
+        read_error=bool(failed_parts),
+    )
+    anything = (
+        out.passenger_failures
+        or out.thesis_fundamentals_errors
+        or out.fundamentals_not_evaluated_since
+        or out.refresh_failed
+        or out.newly_missing
+        or out.cron_at_fallback
+        or out.non_session
+        or out.late_steps_unfinished_asof
+        or out.read_error
+    )
+    facts = (
+        AdminNoSecFactsOut(
+            count=len(no_facts),
+            companies=sorted(
+                (
+                    AdminNoSecFactsCompanyOut(
+                        security_id=str(s),
+                        ticker=_bounded(tickers.get(s), _ID_CHARS),
+                        cik=_bounded(ciks.get(s), _ID_CHARS),
+                        decided=_bounded(decided.get(s), _ID_CHARS),
+                    )
+                    for s in no_facts
+                ),
+                key=order,
+            ),
+        )
+        if no_facts
+        else None
+    )
+    return (out if anything else None), facts
 
 
 def _master_refresh_out(

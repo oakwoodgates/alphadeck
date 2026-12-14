@@ -54,8 +54,13 @@ def paged(
             out[name].append(row)
         return out
 
+    # ``next_cursor_for`` is renamed from "_rows" to the section below, so the budget keeps room for the longer name
+    room = max(0, len(section) - len("_rows"))
     done = fit(
-        working, BUDGET, [TrimRule(("_rows",), min_keep=1, start=cursor, hint="cursor")], render
+        working,
+        BUDGET - room,
+        [TrimRule(("_rows",), min_keep=1, start=cursor, hint="cursor")],
+        render,
     )
     if done.get("next_cursor_for") == "_rows":
         done["next_cursor_for"] = section

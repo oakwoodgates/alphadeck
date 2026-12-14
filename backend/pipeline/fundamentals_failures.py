@@ -15,7 +15,8 @@ artifacts on disk (pure: no database, no network):
   ``fundamentals_thesis_errors_new`` (the theses whose whole step raised tonight and not on the previous evaluated
   pass that covered them; a count, never a name), and ``fundamentals_missing_new`` (companies clean on their
   previous listed as-of that 404 tonight, once; ids in ``fundamentals_missing_new_ids``).
-- **The data flag** ``fundamentals_refresh_failed`` (``pipeline/data_flags.py``, through ``last_failures``).
+- **The data flags** ``fundamentals_refresh_failed`` (``pipeline/data_flags.py``, through ``last_failures``) and
+  ``fundamentals_newly_missing`` (through ``newly_missing``).
 
 THE WALK: per security, over the artifacts newest first, finished live passes that evaluated the refresh only, the
 passes that LIST the security (in any of the three lists) are its history; a pass that lists it in none (it did not
@@ -24,12 +25,17 @@ listing pass: failures = flagged; clean or absent = not. The page reads the two 
 (for an as-of several passes listed, the newest decides): a company pages on the pass where it has failed on two
 listed as-ofs running and had not on the one before those, so a one-night blip or a same-night retry never pages,
 a chronic failure pages once, and a flapper pages again only after failing twice running again. A company that
-was clean and now 404s goes on a "companyfacts newly missing" item once (``missing``); it never raises the flag.
+was clean and now 404s goes on a "companyfacts newly missing" item once (``missing``); it never raises the
+refresh-failed flag. It raises its own flag instead, ``fundamentals_newly_missing`` (``newly_missing``): up while
+the newest listing is a 404 and an older listing in the walk was clean (failures between are passed over), or, with
+no clean listing in the walk, while the company has stored fundamentals rows (the caller reads them), so it stays
+visible for as long as that is true. A company that is a 404 on every listing and has no stored rows (``no_facts``)
+is a fact about the company, never a flag: Admin counts it quietly.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -178,6 +184,88 @@ def last_failures(payloads: Iterable[Mapping[str, Any]]) -> dict[UUID, RefreshFa
             )
         except ValueError:
             continue
+    return out
+
+
+@dataclass(frozen=True)
+class NewlyMissing:
+    """A company whose newest listing is a 404 (no companyfacts) although it had companyfacts before: ``since`` =
+    the as-of of the first 404 of its current run of 404s, ``last_clean`` = the as-of it last read clean inside the
+    walk. ``beyond_walk`` = no clean listing is inside the walk, but stored fundamentals rows show it had
+    companyfacts before the walk's oldest pass (``since`` is then the oldest 404 of that run the walk holds, and
+    ``last_clean`` is None)."""
+
+    since: date | None
+    last_clean: date | None
+    beyond_walk: bool = False
+
+
+def missing_walk(
+    payloads: Iterable[Mapping[str, Any]],
+) -> tuple[dict[UUID, NewlyMissing], dict[UUID, date | None]]:
+    """Per security whose newest listing is ABSENT, over ``payloads`` (newest first): ``(found, unproven)``.
+    ``found`` = a CLEAN listing is older in the walk (FAILED listings between are passed over: clean, failed, 404 is
+    still newly missing). ``unproven`` = no clean listing in the walk: id -> the first 404 of its current run. Only
+    stored rows can say whether an unproven company had companyfacts before the walk (``newly_missing``).
+    """
+    docs = list(payloads)
+    found: dict[UUID, NewlyMissing] = {}
+    unproven: dict[UUID, date | None] = {}
+    for key, seen in histories(docs, depth=len(docs) + 1).items():
+        if seen[0][0] != ABSENT:
+            continue
+        try:
+            sid = UUID(key)
+        except ValueError:
+            continue
+        first_absent, contiguous, clean = seen[0][2], True, None
+        for state, _row, on in seen[1:]:
+            if state == CLEAN:
+                clean = on
+                break
+            if state == ABSENT and contiguous:
+                first_absent = on
+            elif state == FAILED:
+                contiguous = False
+        if clean is not None:
+            found[sid] = NewlyMissing(since=first_absent, last_clean=clean)
+        else:
+            unproven[sid] = first_absent
+    return found, unproven
+
+
+def newly_missing(
+    payloads: Iterable[Mapping[str, Any]], stored: Collection[UUID] = ()
+) -> dict[UUID, NewlyMissing]:
+    """``security_id -> NewlyMissing`` (the ``fundamentals_newly_missing`` data flag's rule): the newest listing is
+    ABSENT and the company had companyfacts before, either a CLEAN listing older in the walk (``missing_walk``) or,
+    past the walk, stored fundamentals rows (``stored``: the ids with ``fact_fundamentals`` rows, read by the
+    caller). A newest listing that failed is the refresh-failed flag's. A company that is a 404 on every listing
+    and has no stored rows is not listed (``no_facts``)."""
+    found, unproven = missing_walk(payloads)
+    have = set(stored)
+    for sid, since in unproven.items():
+        if sid in have:
+            found[sid] = NewlyMissing(since=since, last_clean=None, beyond_walk=True)
+    return found
+
+
+def no_facts(payloads: Iterable[Mapping[str, Any]], stored: Collection[UUID] = ()) -> list[UUID]:
+    """Every security whose EVERY listing inside ``payloads`` (newest first) is ABSENT and that has no stored
+    fundamentals rows (``stored``): SEC has no companyfacts for it, as far as anything shows. A fact about the
+    company, not a refresh fault (Admin counts it quietly). One with stored rows is newly missing instead.
+    """
+    docs = list(payloads)
+    have = set(stored)
+    out: list[UUID] = []
+    for key, seen in histories(docs, depth=len(docs) + 1).items():
+        if seen and all(state == ABSENT for state, _row, _on in seen):
+            try:
+                sid = UUID(key)
+            except ValueError:
+                continue
+            if sid not in have:
+                out.append(sid)
     return out
 
 
