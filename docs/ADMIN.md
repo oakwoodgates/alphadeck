@@ -254,14 +254,22 @@ The one-word verdict `cron.status`, its detail and alarms, and the last finished
 
 With a finished pass the order is `unhealthy`, `stale`, `gappy`, `running`, `healthy`; without one, `running` if the
 first pass is in flight, else `never_ran`. The status alarms (`cron.alarms`): the cron's last pass ran with an unknown
-`code_sha`; the cron's sha differs from the backend's (compared only for a cron pass that started after this backend
-did); the last live pass paged through the log notifier or had no SEC User-Agent; the newest complete dump is older
+`code_sha`; the cron's sha differs from the backend's (compared for a cron pass that started after this backend); the last live pass paged through the log notifier or had no SEC User-Agent; the newest complete dump is older
 than `backup_stale_hours` in schedule time; the newest pass did not finish within the run timeout or crashed; a
 recorded night has no run artifact. The backup and missing-artifact alarms apply only where the run history shows
 the cron. Each finished pass is re-judged by the rule it was assessed under, so an old row never changes color.
 
-A run history line (`GET /admin/runs`) ends with where the pass spent its
-time when the artifact recorded it.
+A run history line (`GET /admin/runs`) ends with where the pass spent its time.
+
+Below the last run, the **Nightly issues** block (`nightly_issues`, `pipeline/nightly_issues.py`) says what about the
+nightly pass is true now, read from the newest 20 run artifacts; each line stays while it is true, and the block is
+hidden when nothing is: passenger legs that failed on the newest finished live pass (with how many passes running);
+how many theses' whole fundamentals step failed (a count, never a card name); the refresh check not run since an
+as-of; the companies the `fundamentals_refresh_failed` and `fundamentals_newly_missing` flags hold, listed with ticker,
+CIK, since and error; an `ALPHADECK_CRON_AT` that is not a valid `HH:MM`, so the sidecar runs at 22:30 (the page
+models that fallback rather than failing); and the newest non-session no-op for seven days. Beside it, one quiet line
+(`fundamentals_no_sec_facts`) lists the companies SEC has no fundamentals for: a fact, not an alarm. Where each issue
+shows: [FEED_MONITORS](FEED_MONITORS.md), "Where the steward sees each issue".
 
 ### Run daily now
 
@@ -343,6 +351,8 @@ The feed thresholds are in [FEED_MONITORS](FEED_MONITORS.md); why "no" means the
 ## Known limits
 
 - A card archived and later restored reads as expected on the nights it sat archived (`archived_at` is one stamp).
+- The Nightly issues block reads the newest 20 run artifacts: a newly missing company whose clean read is older drops
+  from the block and its flag, and counts with the companies that have no SEC fundamentals.
 - The loud `platform_rows_in_workspaces` line names `pipeline.v2_cutover move-platform-facts`, which refuses the
   production database; on prod a non-zero count needs a repair decision instead.
 - The `--adopt` CLI and the company-list finalize write `price_symbol` without a change row, so an undo on the price
