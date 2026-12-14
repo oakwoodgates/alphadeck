@@ -11,7 +11,9 @@ from pipeline.cron_run_log import (
     is_finished,
     list_run_logs,
     mark_run_crashed,
+    missing_thesis_ids,
     night_fully_recorded,
+    previous_night_final_run,
     previous_stale_tapes,
     run_status,
     write_cron_run_log,
@@ -1018,6 +1020,42 @@ def test_the_stricter_guard_keeps_every_plain_guard_rule(tmp_path):
     doc["theses"].append("not a dict")
     path.write_text(json.dumps(doc), encoding="utf-8")
     assert _ran(damaged, _JUL17) is True and _full(damaged) is False
+
+
+def test_missing_thesis_ids_reads_the_artifact_shape(tmp_path):
+    ok, bad, wh, sk = (
+        _thesis_result(recorded=True),
+        _thesis_result(recorded=None, error="call: boom"),
+        _thesis_result(withheld_reason="total ingest failure"),
+        _thesis_result(skipped="on-time call-of-record already recorded"),
+    )
+    path = _log_for_results(tmp_path, [ok, bad, wh, sk], asof=_JUL17, at=_NIGHT_JUL17)
+    assert missing_thesis_ids(_read(path)) == {str(bad.thesis_id), str(wh.thesis_id)}
+    assert missing_thesis_ids({"theses": "nope"}) is None
+    assert missing_thesis_ids({"theses": [{"id": "a"}]}) is None  # no `recorded`: an older shape
+
+
+def test_previous_night_final_run_is_the_latest_earlier_nights_newest_finished_live_pass(tmp_path):
+    jul16, jul20 = date(2026, 7, 16), date(2026, 7, 20)
+    assert previous_night_final_run(_JUL17, base_dir=tmp_path) is None
+    _log_for(tmp_path, asof=jul16, allow_live=True, at=_utc(2026, 7, 16, 22, 30, 1))
+    first = _log_for_results(
+        tmp_path, [_thesis_result(recorded=True)], asof=_JUL17, at=_NIGHT_JUL17
+    )
+    retry = _log_for_results(
+        tmp_path, [_thesis_result(recorded=True)], asof=_JUL17, at=_utc(2026, 7, 17, 22, 55)
+    )
+    _log_for(
+        tmp_path, asof=_JUL17, allow_live=False, at=_utc(2026, 7, 17, 23, 10)
+    )  # no-live: never
+    write_run_start(  # running: never
+        asof=_JUL17, allow_live=True, started_at=_utc(2026, 7, 17, 23, 20), base_dir=tmp_path
+    )
+    got = previous_night_final_run(jul20, base_dir=tmp_path)
+    assert got is not None and got["started_at"] == _read(retry)["started_at"]
+    assert got["started_at"] != _read(first)["started_at"]
+    # the night itself and later ones are never "previous"
+    assert previous_night_final_run(_JUL17, base_dir=tmp_path)["asof"] == jul16.isoformat()
 
 
 # --- O1: the per-name errors on the artifact + the newly-failing baseline -----------------------------

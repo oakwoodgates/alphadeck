@@ -52,8 +52,11 @@ On a session, or a wake whose catch-up covered a session:
 1. Wait for the database, then the scheduled pass (`run_pass`, bounded by `RUN_TIMEOUT_S`), with the heartbeat
    start ping before it. It always fires, even when someone ran that night by hand, and re-versions.
 2. On a non-zero exit, one retry `RETRY_DELAY_S` later as `--catch-up`; if it fails too, the shell pages. Exit 3
-   (a partial night) is recorded: the heartbeat pings, nothing pages, and one `--catch-up --retry-partial`
-   `RETRY_DELAY_S` later records the missing theses.
+   (a newly partial night; a thesis missing again from the night before exits 0) is recorded: the heartbeat
+   pings, nothing pages, and one `--catch-up --retry-partial` `RETRY_DELAY_S` later records the missing theses
+   ([FEED_LOOP](FEED_LOOP.md), "Missed and late nights", says what it re-does). Steps 4 to 8 then start that
+   much later: the delay plus the retry's run time. Exit 4 (not a session by Python's calendar) records
+   nothing: no ping, no retry, and steps 4 to 8 are skipped unless a catch-up covered a session.
 3. Catch-ups for every session strictly after the target up to the last expected night when the run finished.
 4. One database snapshot (`pipeline.backup`), unconditional.
 5. The editions nightly (`editions.run nightly --apply`, bounded by `EDITIONS_TIMEOUT_S`; owner:
@@ -99,13 +102,14 @@ is the one the morning visit reads.
 | `date` cannot compute the next run in the loop | One log line, one slice of sleep, then it computes again; never a pass with an empty as-of |
 | Database not up at boot or at `RUN_AT` | Polls a cheap connect for up to `DB_WAIT_S`, then fires anyway |
 | Pass exits non-zero (the night has no record) | One retry after `RETRY_DELAY_S`, as `--catch-up` |
-| Pass exits 3 (partial: some theses recorded, some did not) | The heartbeat pings and nothing pages. The scheduled run and the boot catch-up get one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S`; its failure or another 3 is one log line, never a page (the pass's health page named the errors). A retry or a late-wake catch-up that exits 3 pings and is not retried |
+| Pass exits 4 (not a session by Python's calendar: the shell's check fell back to Mon to Fri) | One log line; no ping, no retry, no page |
+| Pass exits 3 (newly partial: some theses recorded, some did not) | The heartbeat pings and nothing pages. The scheduled run and the boot catch-up get one `--catch-up --retry-partial --late-ok` after `RETRY_DELAY_S`; its failure or another 3 is one log line, never a page (the pass's health page named the errors). A retry or a late-wake catch-up that exits 3 pings and is not retried |
 | Pass hangs | `timeout` stops it at `RUN_TIMEOUT_S` (exit 124; 137 for a kill), which flows into the same retry |
 | Retry, boot catch-up retry, or a catch-up night fails; a backup fails | `python -m notify.page`: no database, never raises, sends through the env notifier, names a date and an exit code, never a thesis |
 | The whole box is down | Only the external heartbeat can tell |
 | A background job or post-pass step fails | One log line; the loop goes on |
 
-The heartbeat is the shell's, never the app's. After a pass exits 0 for the night that is the last expected
+The heartbeat is the shell's, never the app's. After a pass exits 0 or 3 for the night that is the last expected
 night at that moment, the shell sends one GET to `HEARTBEAT_URL`; a pass that landed an older night holds the
 ping until the newest night lands. It pings `HEARTBEAT_URL/start` before the scheduled run, and
 `HEARTBEAT_BACKUP_URL` after each successful backup. Both are optional; unset is silent. A ping URL is a
@@ -157,8 +161,9 @@ that an earlier log already holds is rotated by the operator.
   none), and only this script may: the CLI defaults to `manual`, and a
   flag is the one thing that tells the nightly record from a hand run of the same command. Never turn it into
   an env var, or a `docker exec` into this container would stamp `cron` falsely.
-- The shell reads only the exit code of `pipeline.daily`: 0 means the night has a record, 3 a partial record
-  worth one retry of the missing theses, anything else a miss worth one retry ([FEED_LOOP](FEED_LOOP.md), "CLI
+- The shell reads only the exit code of `pipeline.daily`: 0 means the night has a record, 3 a new partial
+  record worth one retry of the missing theses, 4 not a session (nothing recorded, nothing to retry), anything
+  else a miss worth one retry ([FEED_LOOP](FEED_LOOP.md), "CLI
   and exit codes"). `timeout` adds 124 for a stopped pass and 137 for a killed one.
 - A heartbeat ping means "the last expected night is recorded", never "a pass ran".
 - The background jobs own their rules (the window, the yield, their locks); the loop only fires them.

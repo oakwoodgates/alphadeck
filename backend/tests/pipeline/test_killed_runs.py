@@ -164,6 +164,9 @@ def _pin_night(monkeypatch, cutoff: datetime) -> date:
     )
     monkeypatch.setattr(daily, "get_settings", lambda: pinned)
     monkeypatch.setattr(daily, "market_tz", lambda: _UTC)
+    # the night is pinned near the real clock, which can fall on a weekend: the test treats it as a session
+    # (the non-session no-op has its own tests below)
+    monkeypatch.setattr(daily, "why_not_a_session", lambda d: None)
     return cutoff.date()
 
 
@@ -424,6 +427,42 @@ def test_a_PARTIAL_night_exits_3_and_the_retry_partial_records_only_the_missing_
     assert _count(db, asof=asof) == before + 3
 
 
+def test_an_UNCHANGED_thesis_whose_row_is_not_on_time_is_re_walked_by_the_retry_and_never_re_recorded(
+    db, monkeypatch, tmp_path
+):
+    """``recorded=False`` means a row for the as-of already exists (``record_if_changed`` always appends the
+    first row of an as-of). The retry's skip set is "has an ON-TIME row", so when that row is not on time (here
+    a daytime row: the night's RUN_AT is pinned an hour ahead) the retry walks the thesis again: re-ingest,
+    re-assemble. On an unchanged card it writes no row and sends no push (count the table)."""
+    monkeypatch.setattr(cron_run_log, "_DEFAULT_CRON_RUNS", tmp_path / "cron_runs")
+    cutoff = _db_now(db) + timedelta(
+        hours=1
+    )  # RUN_AT ahead: every row written now is a daytime row
+    asof = _pin_night(monkeypatch, cutoff)
+    tid = _thesis(db, "U", created_at=cutoff - timedelta(days=30))
+    ingested: list = []
+    _offline(monkeypatch, ingested=ingested)
+    pushed: list = []
+    monkeypatch.setattr(
+        daily, "_send_transition", lambda notifier, evt: pushed.append(evt.thesis_id)
+    )
+
+    assert daily.run_daily(db, asof=asof, allow_live=True, run_kind="manual")[0].recorded is True
+    first = daily.run_daily(
+        db, asof=asof, allow_live=True, run_kind="cron"
+    )  # the first pass's shape
+    assert first[0].recorded is False
+    before, pushes = _count(db, asof=asof), len(pushed)
+    ingested.clear()
+
+    retry = daily.run_daily(db, asof=asof, allow_live=True, run_kind="cron", catch_up=True)
+
+    assert ingested == [tid] and retry[0].skipped is None  # walked again: its row is not on time
+    assert retry[0].recorded is False
+    assert _count(db, asof=asof) == before == 1  # no second row
+    assert len(pushed) == pushes  # no push
+
+
 def _cli_results(monkeypatch, results):
     seen = _cli(monkeypatch, _FRI_NIGHT)
 
@@ -513,6 +552,67 @@ def test_retry_partial_switches_only_the_guard(monkeypatch, argv, ran_live, full
     monkeypatch.setattr(daily, "night_fully_recorded", lambda asof, **kw: fully)
     daily.main(["--run-kind", "cron", *argv, "--late-ok", "--asof", "2026-10-16"])
     assert (seen["locked"] == 1) is runs and ("asof" in seen) is runs
+
+
+# --- exit 3 only for a NEW partial night (audit 2026-12, review fix) -----------------------------------------
+
+
+def _prev(theses: list[dict]) -> dict:
+    return {"asof": "2026-10-15", "mode": "live", "status": "finished", "theses": theses}
+
+
+def _entry(tid: str, **kw) -> dict:
+    return {"id": tid, "recorded": None, "withheld_reason": None, "skipped": None, **kw}
+
+
+def test_partial_exit_code_ALL_CHRONIC_is_0():
+    prev = _prev(
+        [
+            _entry("a", recorded=True),
+            _entry("b"),
+            _entry("c", withheld_reason="total ingest failure"),
+        ]
+    )
+    assert daily.partial_exit_code({"b"}, prev) == 0
+    assert daily.partial_exit_code({"b", "c"}, prev) == 0
+
+
+def test_partial_exit_code_ONE_NEW_is_3():
+    prev = _prev([_entry("a", recorded=True), _entry("b")])
+    assert daily.partial_exit_code({"a", "b"}, prev) == 3  # a recorded last night: new
+    assert daily.partial_exit_code({"z"}, prev) == 3  # a thesis not on last night's roster
+
+
+def test_partial_exit_code_NO_PREVIOUS_artifact_is_3():
+    assert daily.partial_exit_code({"b"}, None) == 3
+
+
+def test_partial_exit_code_an_OLDER_SHAPE_previous_artifact_is_3():
+    """An artifact that cannot say which theses were missing (no theses list, or entries without ``id`` /
+    ``recorded``) is no evidence of a chronic failure."""
+    assert daily.partial_exit_code({"b"}, {"asof": "2026-10-15", "mode": "live"}) == 3
+    assert daily.partial_exit_code({"b"}, _prev([{"name": "T", "recorded": None}])) == 3
+    assert daily.partial_exit_code({"b"}, _prev([{"id": "b"}])) == 3
+
+
+def test_a_CHRONIC_partial_night_exits_0_with_one_quiet_line(monkeypatch, capsys):
+    bad = _r(recorded=None, error="call: boom")
+    _cli_results(monkeypatch, [_r(recorded=True), bad])
+    prev = _prev([_entry("x", recorded=True), _entry(str(bad.thesis_id))])
+    monkeypatch.setattr(daily, "previous_night_final_run", lambda asof, **kw: prev)
+    daily.main(["--run-kind", "cron", "--late-ok", "--asof", "2026-10-16"])  # no SystemExit
+    out = capsys.readouterr().out
+    assert "were missing on the last night (2026-10-15) too — no retry" in out
+
+
+def test_a_NEWLY_partial_night_exits_3_even_with_an_earlier_chronic_one(monkeypatch):
+    bad, new_bad = _r(recorded=None, error="call: boom"), _r(recorded=None, error="ingest: x")
+    _cli_results(monkeypatch, [_r(recorded=True), bad, new_bad])
+    prev = _prev([_entry(str(bad.thesis_id)), _entry(str(new_bad.thesis_id), recorded=True)])
+    monkeypatch.setattr(daily, "previous_night_final_run", lambda asof, **kw: prev)
+    with pytest.raises(SystemExit) as exc:
+        daily.main(["--run-kind", "cron", "--late-ok", "--asof", "2026-10-16"])
+    assert exc.value.code == 3
 
 
 # --- C3: a hand-typed past --asof is refused ---------------------------------------------------------
@@ -668,7 +768,6 @@ def test_a_HOLIDAY_asof_is_refused_even_with_late_ok(monkeypatch, capsys):
 @pytest.mark.parametrize(
     "argv",
     [
-        ["--catch-up", "--asof", "2026-10-17"],  # the sidecar's guarded catch-up
         ["--no-live", "--asof", "2026-10-17"],  # records nothing
         ["--allow-non-session", "--asof", "2026-10-17"],  # on purpose
         ["--allow-non-session"],  # bare, on purpose
@@ -679,6 +778,51 @@ def test_the_non_session_exemptions_RUN(monkeypatch, argv):
     seen = _cli(monkeypatch, _SAT_NOON)
     daily.main(argv)
     assert seen["asof"] == date(2026, 10, 17) and seen["locked"] == 1
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--run-kind", "cron", "--catch-up", "--asof", "2026-10-17"],  # a boot / late-wake catch-up
+        ["--catch-up", "--asof", "2026-10-17"],  # a hand-typed catch-up too
+        [
+            "--run-kind",
+            "cron",
+            "--catch-up",
+            "--retry-partial",
+            "--late-ok",
+            "--asof",
+            "2026-10-17",
+        ],
+        ["--run-kind", "cron", "--late-ok", "--asof", "2026-10-17"],  # the scheduled run
+    ],
+)
+def test_a_SIDECAR_invocation_on_a_non_session_is_a_loud_no_op_exit_4(monkeypatch, capsys, argv):
+    """Python's calendar is the authority: reaching here means the shell's check fell back to Mon-Fri. One
+    line, exit 4, before the lock, the catch-up guard's read and the start artifact (nothing written).
+    """
+    monkeypatch.setattr(daily, "market_today", lambda: _SAT_NOON.date())
+    seen = _cli(monkeypatch, _SAT_NOON)
+
+    def _no_read(*a, **k):
+        raise AssertionError("the catch-up guard must not be read")
+
+    monkeypatch.setattr(daily, "already_ran_live", _no_read)
+    monkeypatch.setattr(daily, "night_fully_recorded", _no_read)
+    with pytest.raises(SystemExit) as exc:
+        daily.main(argv)
+    assert exc.value.code == daily.EXIT_NOT_A_SESSION == 4
+    out = capsys.readouterr().out
+    assert "2026-10-17 is NOT a market session (a weekend)" in out and "nothing written" in out
+    assert seen["locked"] == 0 and "asof" not in seen
+
+
+def test_a_HAND_typed_late_ok_on_a_non_session_stays_exit_2(monkeypatch):
+    """Only the sidecar's own shapes are the no-op; ``--late-ok`` without ``--run-kind cron`` is a person."""
+    seen = _cli(monkeypatch, _SAT_NOON)
+    with pytest.raises(SystemExit) as exc:
+        daily.main(["--late-ok", "--asof", "2026-10-17"])
+    assert exc.value.code == 2 and seen["locked"] == 0
 
 
 def test_the_non_session_rule_reads_the_one_calendar():

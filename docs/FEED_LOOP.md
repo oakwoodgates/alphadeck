@@ -232,8 +232,10 @@ announced company per workspace. `pipeline.backfill` imports no notifier.
   the lock.
 - `--catch-up --retry-partial` is the sidecar's one follow-up to an exit 3. Its guard is stricter
   (`cron_run_log.night_fully_recorded`): a no-op only when, in the newest such pass, every thesis that was not
-  skipped has a record or a `no-live` withhold. The skip set below keeps the on-time theses from re-recording
-  or re-pushing.
+  skipped has a record or a `no-live` withhold. It skips only theses with an on-time row, so it also
+  re-ingests and re-assembles a thesis whose existing row for the night is not on time (unchanged on the first
+  pass over a daytime row), and every thesis when the first pass recorded after 06:00. An unchanged card
+  writes no row and sends no push (`record_if_changed`); a card that changed since appends one, as any pass.
 - A catch-up skips every thesis that already holds an on-time, non-reconstructed row for the night (no
   ingest, no assemble, no write) and records only the missing ones. The on-time window runs from the night's
   `RUN_AT` to EDGAR's next open, 06:00 market time on the next weekday (`night_coverage.on_time_window`). The
@@ -255,8 +257,9 @@ announced company per workspace. `pipeline.backfill` imports no notifier.
 |---|---|
 | 0 | The night has a call of record and no thesis is missing: a quiet unchanged night, an empty roster, a `--no-live` pass, or a `--catch-up` no-op |
 | 1 | The night has no record: the pass crashed, or every thesis was withheld or errored for a real reason. The sidecar retries on it |
-| 2 | Refused before anything ran: an empty or malformed `--asof` (never read as today), a past `--asof` without `--catch-up`, `--late-ok` or `--no-live`, an as-of (given or today's) that is not a market session without `--catch-up`, `--no-live` or `--allow-non-session`, or a malformed setting |
-| 3 | Partial: some thesis recorded (or was skipped on time), and some thesis that was not skipped has no record for a reason other than `--no-live` (its ingest or call step raised, or every name errored). The sidecar pings the heartbeat and runs one `--catch-up --retry-partial` |
+| 2 | Refused before anything ran: an empty or malformed `--asof` (never read as today), a past `--asof` without `--catch-up`, `--late-ok` or `--no-live`, a non-session as-of (given or today's) without `--no-live` or `--allow-non-session`, or a malformed setting |
+| 3 | A NEW partial night: some thesis recorded (or was skipped on time), some thesis not skipped has no record for a reason other than `--no-live`, and one of those was not missing on the previous night's final pass (or that pass cannot say; `partial_exit_code`). The same theses missing again exit 0. The sidecar pings and runs one `--catch-up --retry-partial` |
+| 4 | Not a session: a `--catch-up` or a scheduled `--run-kind cron --late-ok` for an as-of Python's calendar says is not a session. One line, before the lock, the guard and the artifact; nothing written. The sidecar neither pings nor retries |
 | 75 | Did not run: another process holds the call-of-record lock. Nothing written, nothing paged |
 
 Per-thesis errors print and page through the health page either way (`_failed_to_record`, `_partial_night`).

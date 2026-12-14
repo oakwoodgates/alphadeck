@@ -1641,9 +1641,9 @@ def get_admin_runs(
 def not_a_session_detail(today: date, why: str) -> str:
     """The 409 "Run daily now" answers on a day that is not a market session."""
     return (
-        f"No pass is expected today: {today} is not a market session ({why}). A missed night is recorded "
-        "by the cron's boot catch-up of the last session; for an older hole run "
-        "`python -m pipeline.backfill --asof <night>`."
+        f"No pass is expected today: {today} is not a market session ({why}). The scheduled run records "
+        "each session's night; a missed one is recovered by the cron sidecar's catch-up at its next boot, "
+        "or by `python -m pipeline.backfill --asof <night>`."
     )
 
 

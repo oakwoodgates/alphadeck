@@ -43,8 +43,10 @@ deliberate ``--no-live`` pass. **1 ONLY when the night has no record at all** (t
 thesis was withheld/errored for a real reason). The sidecar's one retry fires on that, so the code answers
 "does tonight have a record?", never "did anything go wrong" — errors are reported through the printed
 summary and the R4 health page. See ``_failed_to_record``. **3 (``EXIT_PARTIAL``) when the night has a record
-but some thesis that should have recorded did not** (``_partial_night``): the sidecar pings the heartbeat and
-fires ONE ``--catch-up --retry-partial`` for the missing theses.
+but some thesis that should have recorded did not** (``_partial_night``), and the partial night is NEW
+(``partial_exit_code``; the same theses missing on the previous night exit 0): the sidecar pings the heartbeat
+and fires ONE ``--catch-up --retry-partial`` for the missing theses. **4 (``EXIT_NOT_A_SESSION``)** when a
+sidecar invocation names an as-of that is not a session: a loud no-op, nothing written.
 **75 (C1, ``run_lock.EXIT_ALREADY_RUNNING``) when this invocation did not run at all** because another pass
 or a backfill holds the cross-process call-of-record lock: one loud line, no rows, no artifact. It is
 neither 0 (this invocation produced no record, and the holder may be a pre-``RUN_AT`` pass that does not
@@ -103,10 +105,12 @@ from pipeline.cron_run_log import (
     amend_run_timings,
     list_run_logs,
     mark_run_crashed,
+    missing_thesis_ids,
     night_fully_recorded,
     previous_called_off,
     previous_ingest_skips,
     previous_name_errors,
+    previous_night_final_run,
     previous_settle_audit_end,
     previous_split_defects,
     previous_split_reads,
@@ -2635,6 +2639,11 @@ def _failed_to_record(results: list[ThesisRunResult]) -> bool:
 # thesis that should have recorded did not. The sidecar reads it as a recorded night (the heartbeat pings) and
 # fires ONE `--catch-up --retry-partial` for the missing theses; 1 keeps its meaning (no record at all).
 EXIT_PARTIAL = 3
+# NOT A SESSION (audit 2026-12): a sidecar invocation (`--catch-up`, or the scheduled `--run-kind cron --late-ok`)
+# for an as-of Python's calendar says is not a session. Only reachable when the shell's session check fell back
+# to Mon-Fri. A loud no-op before the lock, the guard and the start artifact: nothing written, nothing recorded,
+# so the shell must not ping "night recorded", page or retry on it.
+EXIT_NOT_A_SESSION = 4
 
 
 def _partial_night(results: list[ThesisRunResult]) -> bool:
@@ -2649,6 +2658,31 @@ def _partial_night(results: list[ThesisRunResult]) -> bool:
         not r.skipped and r.recorded is None and r.withheld_reason != "no-live" for r in results
     )
     return recorded_some and missed_some
+
+
+def _missing_ids(results: list[ThesisRunResult]) -> set[str]:
+    """This pass's missing theses, in ``cron_run_log.missing_thesis_ids``'s terms (ids as strings)."""
+    return {
+        str(r.thesis_id)
+        for r in results
+        if not r.skipped and r.recorded is None and r.withheld_reason != "no-live"
+    }
+
+
+def partial_exit_code(missing_now: set[str], previous_final: dict | None) -> int:
+    """The exit of a PARTIAL pass (audit 2026-12): ``EXIT_PARTIAL`` only when the partial night is NEW. PURE.
+
+    ``previous_final`` is the final artifact of the most recent earlier night
+    (``cron_run_log.previous_night_final_run``). When every thesis missing tonight was also missing there, the
+    failure is chronic: the pass's own health page has already said so, and a retry would cost a second page
+    and a 20-minute wait every night for nothing, so it is 0. A thesis newly missing, no earlier artifact, or
+    one too old (or damaged) to say which theses were missing is 3."""
+    if previous_final is None:
+        return EXIT_PARTIAL
+    before = missing_thesis_ids(previous_final)
+    if before is None or not missing_now <= before:
+        return EXIT_PARTIAL
+    return 0
 
 
 def _catch_up_is_noop(asof: date, *, retry_partial: bool = False) -> bool:
@@ -2714,8 +2748,9 @@ def _asof_arg(raw: str) -> date:
 def non_session_refusal(asof: date) -> str | None:
     """The refusal text when ``asof`` is not a market session (a weekend or an NYSE full-day closure,
     ``domain.trading_days``), else ``None``. A call recorded for a night with no session ages every card a day
-    (Labor Day 2026 got 11 rows that way). ``main`` skips it for ``--catch-up`` / ``--no-live`` /
-    ``--allow-non-session``; the sidecar's targets are always sessions."""
+    (Labor Day 2026 got 11 rows that way). ``main`` skips it for ``--no-live`` / ``--allow-non-session``, and
+    turns it into a loud no-op (``EXIT_NOT_A_SESSION``) for the sidecar's ``--catch-up`` and scheduled run.
+    """
     why = why_not_a_session(asof)
     if why is None:
         return None
@@ -2773,8 +2808,9 @@ def main(argv: list[str] | None = None) -> None:
         "--allow-non-session",
         action="store_true",
         help="run for an as-of that is not a market session (a weekend or an NYSE holiday). Without this "
-        "(or --catch-up / --no-live) such an as-of, given or today's, is REFUSED: a call recorded for a night "
-        "with no session ages every card a day. The sidecar never passes it.",
+        "(or --no-live) such an as-of, given or today's, is REFUSED (exit 2): a call recorded for a night with "
+        "no session ages every card a day. The sidecar never passes it; its own --catch-up and scheduled "
+        "--run-kind cron --late-ok invocations exit 4 (a no-op) on such an as-of.",
     )
     p.add_argument(
         "--retry-partial",
@@ -2803,12 +2839,20 @@ def main(argv: list[str] | None = None) -> None:
         if refusal is not None:
             p.error(refusal)
     # No call is recorded for a non-session date by accident (audit 2026-12): a bare run on a Saturday, or an
-    # --asof on a holiday, is refused before anything runs. --catch-up is the sidecar's (its targets are
-    # sessions); --no-live records nothing.
-    if not (args.catch_up or args.no_live or args.allow_non_session):
-        refusal = non_session_refusal(asof)
-        if refusal is not None:
-            p.error(refusal)
+    # --asof on a holiday, is refused before anything runs (exit 2). The sidecar's own invocations (--catch-up,
+    # the scheduled --run-kind cron --late-ok) get a loud no-op instead (EXIT_NOT_A_SESSION): Python's calendar
+    # is the authority, and reaching here means the shell's check fell back to Mon-Fri. --no-live records
+    # nothing; --allow-non-session is on purpose.
+    if not (args.no_live or args.allow_non_session):
+        why = why_not_a_session(asof)
+        if why is not None:
+            if args.catch_up or (args.run_kind == "cron" and args.late_ok):
+                print(
+                    f"daily-cron: {asof} is NOT a market session ({why}) — no pass; nothing written, nothing "
+                    f"recorded (exit {EXIT_NOT_A_SESSION})"
+                )
+                raise SystemExit(EXIT_NOT_A_SESSION)
+            p.error(non_session_refusal(asof))
     notifier = get_notifier()
 
     # R6 — catch-up guard: a `--catch-up` invocation is a no-op when a LIVE pass for this asof that STARTED
@@ -2907,9 +2951,21 @@ def main(argv: list[str] | None = None) -> None:
     # 0 hid it, so 11 errored theses of 12 were never retried; 3 makes the sidecar fire ONE
     # `--catch-up --retry-partial`, which records only the missing theses.
     if _partial_night(outcome.results):
+        missing = _missing_ids(outcome.results)
+        try:
+            previous = previous_night_final_run(asof)
+        except Exception:  # noqa: BLE001 — no evidence of a chronic failure: treat the night as new
+            previous = None
+        if partial_exit_code(missing, previous) == 0:
+            print(
+                f"daily-cron: partial night {asof}: the {len(missing)} missing thesis(es) were missing on the "
+                f"last night ({previous.get('asof') if previous else '?'}) too — no retry (the health page "
+                "above names them); exit 0"
+            )
+            return
         print(
             f"daily-cron: PARTIAL night {asof} — some theses recorded, some did not; exiting {EXIT_PARTIAL} "
-            "so the sidecar retries only the missing ones"
+            "so the sidecar retries the missing ones"
         )
         raise SystemExit(EXIT_PARTIAL)
 

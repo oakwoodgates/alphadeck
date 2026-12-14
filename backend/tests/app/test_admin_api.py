@@ -579,7 +579,10 @@ def test_run_daily_409_on_a_day_that_is_not_a_session(client, monkeypatch, now, 
     assert r.status_code == 409, r.text
     detail = r.json()["detail"]
     assert detail.startswith("No pass is expected today:") and says in detail
-    assert "boot catch-up" in detail and "python -m pipeline.backfill --asof <night>" in detail
+    assert (
+        "catch-up at its next boot" in detail
+        and "python -m pipeline.backfill --asof <night>" in detail
+    )
     assert started == [] and probed == []
 
 

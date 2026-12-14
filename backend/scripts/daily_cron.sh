@@ -77,7 +77,8 @@
 #   Now the boot polls a cheap connect (`wait_for_db`, below: `db.session.database_url()`, the CLI's own
 #   DATABASE_URL path) every DB_POLL_S (5 s) through `wait_until` for at most DB_WAIT_S (default 300 s),
 #   then fires the catch-up EITHER WAY (fail-open: a DB that never comes up costs the wait, never the loop);
-#   a boot catch-up that still exits non-zero gets the scheduled run's ONE retry (G2a), RETRY_DELAY_S later.
+#   a boot catch-up that still exits non-zero gets the scheduled run's ONE retry (G2a), RETRY_DELAY_S later
+#   (except exit 3, a partial night: it gets `retry_partial` instead, and exit 4, not a session: nothing).
 #   The scheduled run polls the same way first (quiet when the DB is up: one probe, no log line). And since
 #   the boot block can now run for many minutes, every night that became expected WHILE it ran (a boot at
 #   22:20 whose block ends past 22:30) gets a `--catch-up` pass before the loop anchors — the loop would
@@ -105,11 +106,13 @@
 #   the box can report the box's own absence (a host that stays off, a sidecar that never boots). MEASURED:
 #   no heartbeat code existed, and every outage so far lasted until a human launched Docker. So the SHELL,
 #   not the app, sends a bare `curl -fsS -m 10 --retry 3` GET to HEARTBEAT_URL (`beat_if_current`) after a
-#   cron pass exits 0 for the night that is the LAST EXPECTED as-of at that instant: the scheduled run or
+#   cron pass exits 0 or 3 (a partial night has a record too) for the night that is the LAST EXPECTED as-of
+#   at that instant: the scheduled run or
 #   its retry, the boot catch-up or its retry, or a catch-up night. The ping means "the last expected night
 #   is recorded", so a pass that lands an OLDER night (target Tue finishing after Wed's RUN_AT) holds the
 #   ping until the catch-up of the newest night lands. A `--catch-up` that no-ops exits 0 because its night
-#   already recorded, so it pings too. The external service (healthchecks.io, a Mon-Fri ET schedule with a
+#   already recorded, so it pings too. Exit 4 (the as-of is not a session by Python's calendar: a loud
+#   no-op that recorded nothing) never pings. The external service (healthchecks.io, a Mon-Fri ET schedule with a
 #   ~2 h grace) alerts when the ping does not come. Just before the scheduled run the shell also pings
 #   HEARTBEAT_URL/start (healthchecks.io's convention), so a hang reads "started, never finished".
 #   HEARTBEAT_BACKUP_URL gets a ping when `pipeline.backup` exits 0 (a fresh snapshot exists, dumped now
@@ -384,6 +387,7 @@ catch_up_between() {
         beat_if_current "${_cb}"
         echo "daily-cron: catch-up ${_cb} was PARTIAL (exit 3): some theses recorded, some did not (not retried here; continuing)"
         ;;
+      4) echo "daily-cron: catch-up ${_cb} is not a market session by Python's calendar (exit 4): nothing recorded, no ping, no page (continuing)" ;;
       *)
         echo "daily-cron: catch-up ${_cb} FAILED (exit ${_cb_rc}) (continuing)"
         page "${_cb}" "the ${3:-late wake} catch-up FAILED (exit ${_cb_rc}); the night may have no call-of-record"
@@ -893,6 +897,10 @@ elif [ "${_rc}" = 3 ]; then
   # PARTIAL (audit 2026-12): the night has a record, so it pings and never pages; ONE retry of the missing theses
   beat_if_current "${_boot_target}"
   retry_partial "${_boot_target}" "boot catch-up"
+elif [ "${_rc}" = 4 ]; then
+  # NOT A SESSION by Python's calendar (the shell's check fell back to Mon-Fri): nothing recorded, so no ping,
+  # no retry, no page
+  echo "daily-cron: boot catch-up ${_boot_target} is not a market session by Python's calendar (exit 4): nothing recorded (continuing to the schedule)"
 else
   # The scheduled run's G2a retry, given to the boot too: a boot catch-up that failed used to be the end
   # of that night (the loop re-anchors to the next RUN_AT and nothing re-tries a past night). ONE retry,
@@ -909,6 +917,8 @@ else
     # the night has a record now; this was its one retry, so the missing theses wait (no page)
     beat_if_current "${_boot_target}"
     echo "daily-cron: boot catch-up retry ${_boot_target} was PARTIAL (exit 3) (no further retry; continuing to the schedule)"
+  elif [ "${_rc}" = 4 ]; then
+    echo "daily-cron: boot catch-up retry ${_boot_target} is not a market session (exit 4): nothing recorded (continuing to the schedule)"
   else
     # H3 — the boot's night failed for good: page it from here, since no pass lived to (the 10-01 shape)
     echo "daily-cron: boot catch-up retry ${_boot_target} FAILED (exit ${_rc}) (continuing to the schedule)"
@@ -969,6 +979,7 @@ fi
 
 while :; do
   now=$(date +%s)
+  _night_rc="" # the scheduled run's exit; 4 = not a session by Python's calendar (the wake then runs nothing after)
   next=$(date -d "today ${RUN_AT}" +%s)
   if [ -n "${next}" ] && [ "${next}" -le "${now}" ]; then
     next=$(date -d "tomorrow ${RUN_AT}" +%s) # today's time already passed -> wait for tomorrow's
@@ -1014,6 +1025,11 @@ while :; do
       # theses (the on-time ones are skipped). The pass's own health page already named the errors.
       beat_if_current "${target}"
       retry_partial "${target}" "scheduled run"
+    elif [ "${_rc}" = 4 ]; then
+      # NOT A SESSION by Python's calendar: the shell's check fell back to Mon-Fri (a holiday). Nothing was
+      # recorded, so no ping, no retry, no page, and no backup / editions / warm-up for this night below.
+      _night_rc=4
+      echo "daily-cron: ${target} is not a market session by Python's calendar (exit 4): nothing recorded, no retry"
     else
       # G2a — RETRY ONCE. A scheduled run that fails used to be the end of the night: the loop caught the
       # non-zero exit, logged it, and waited for tomorrow, so a transient fault (a DB restart mid-run, a
@@ -1047,6 +1063,8 @@ while :; do
         # the night has a record now; this was its one retry, so the missing theses wait (no page)
         beat_if_current "${target}"
         echo "daily-cron: retry ${target} was PARTIAL (exit 3) (no further retry; continuing to the next day)"
+      elif [ "${_rc}" = 4 ]; then
+        echo "daily-cron: retry ${target} is not a market session (exit 4): nothing recorded (continuing to the next day)"
       else
         # H3 — the night failed for good: page it from here, since no pass lived to say so
         echo "daily-cron: retry ${target} FAILED (exit ${_rc}) (continuing to the next day)"
@@ -1064,7 +1082,7 @@ while :; do
   after=$(date +%s)
   _last=$(last_expected_asof "${after}")
   catch_up_between "${target}" "${_last}"
-  if is_session "${target}" || [ -n "$(catch_up_days "${target}" "${_last}")" ]; then
+  if { is_session "${target}" && [ "${_night_rc}" != 4 ]; } || [ -n "$(catch_up_days "${target}" "${_last}")" ]; then
     # Slice 4 — a nightly DB snapshot right after the daily pass, ONCE PER WAKE (not per catch-up day),
     # fail-open (a failed backup never kills the loop). Deliberately in the SCHEDULING layer, NOT folded
     # into run_daily_pass (so the manual "Run daily now" button does not also dump). Retention

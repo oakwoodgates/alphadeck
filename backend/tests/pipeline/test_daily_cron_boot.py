@@ -275,7 +275,7 @@ def test_a_boot_night_that_fails_twice_still_pages(tmp_path):
 
 
 @needs_sh
-@pytest.mark.parametrize("rc, pings, pages", [(0, 1, 0), (3, 1, 0), (1, 0, 1)])
+@pytest.mark.parametrize("rc, pings, pages", [(0, 1, 0), (3, 1, 0), (1, 0, 1), (4, 0, 0)])
 def test_catch_up_between_reads_3_as_recorded(tmp_path, rc, pings, pages):
     """The late-wake / crossed-RUN_AT catch-up: exit 3 pings and never pages (no retry there: one per night
     would hold the loop); any other failure still pages."""
@@ -367,3 +367,32 @@ def test_the_shells_runs_directory_is_the_one_the_pass_writes():
     src = Path(cron_run_log.__file__).read_text(encoding="utf-8")
     assert '_DEFAULT_CRON_RUNS = Path(__file__).resolve().parents[2] / "data" / "cron_runs"' in src
     assert shell_default == Path(cron_run_log.__file__).resolve().parents[2] / "data" / "cron_runs"
+
+
+# --- exit 4: not a session by Python's calendar (the shell fell back to Mon-Fri) -----------------------------
+
+
+@needs_sh
+def test_a_NOT_A_SESSION_boot_pass_pings_nothing_retries_nothing_pages_nothing(tmp_path):
+    r, log = _boot(tmp_path, ["4"])
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert len(_daily(log)) == 1  # no retry
+    assert not [ln for ln in log if ln == "curl"], log  # nothing recorded: no "night recorded" ping
+    assert not [ln for ln in log if ln.startswith("page ")], log
+    assert _backups(log) == [
+        "--if-older-than-h 20"
+    ]  # the gate, as for any boot that recorded nothing
+    assert "is not a market session by Python's calendar (exit 4)" in r.stdout
+
+
+def test_the_SCHEDULED_run_on_exit_4_skips_the_ping_the_retry_and_the_wake():
+    code = [ln.strip() for ln in SCRIPT.splitlines() if not ln.strip().startswith("#")]
+    loop = code.index("while :; do", code.index('if [ "${CRON_EXIT_AFTER_BOOT:-}" = 1 ]; then'))
+    at = code.index('run_pass --run-kind cron --late-ok --asof "${target}"', loop)
+    i = code.index('elif [ "${_rc}" = 4 ]; then', at)
+    assert code[i + 1] == "_night_rc=4" and "beat_if_current" not in code[i + 2]
+    assert code[loop + 2].startswith('_night_rc=""')
+    assert (
+        'if { is_session "${target}" && [ "${_night_rc}" != 4 ]; } || '
+        '[ -n "$(catch_up_days "${target}" "${_last}")" ]; then'
+    ) in code
