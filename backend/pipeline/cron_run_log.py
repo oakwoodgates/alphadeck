@@ -53,7 +53,7 @@ from typing import TYPE_CHECKING, Any
 from domain.feed_kinds import StaleFeedLabel, feed_kind
 from ingest.skips import dedup_skips
 from pipeline.edgar_coverage import EdgarCoverage, pass_fresh
-from pipeline.fundamentals_failures import flat_error, pass_outcomes
+from pipeline.fundamentals_failures import FundamentalsPage, assess, flat_error
 from pipeline.ingest_skips import SkipDiff
 from pipeline.insider_amendment_scan import AmendmentScan
 from pipeline.insider_hold_scan import HoldScan
@@ -377,6 +377,7 @@ def build_run_payload(
     split_detect: Any = None,
     missing_closes: MissingCloses | None = None,
     tape_crosscheck: TapeCrossCheck | None = None,
+    fundamentals: FundamentalsPage | None = None,
 ) -> dict:
     """The run-of-record payload — PURE (no I/O), extracted from the artifact writer so the admin
     "run now" job can shape its poll result IDENTICALLY to a parsed artifact (one schema, two readers).
@@ -543,9 +544,10 @@ def build_run_payload(
     )
     # the ratio floor's per-thesis diagnostic: a thesis's company is fresh if ANY thesis fetched it this pass
     fresh_anywhere = pass_fresh(results)
-    # the fundamentals refresh's outcome per company, deduped across theses (a live pass only: a --no-live pass
-    # runs no refresh and evaluates nothing)
-    fund_failures, fund_clean = pass_outcomes(results) if allow_live else ([], [])
+    # the fundamentals refresh's outcome per company, deduped across theses, and what it paged: the pass computes
+    # it against the earlier artifacts (`DailyPassOutcome.fundamentals`); a direct caller without it gets tonight's
+    # lists judged against no history (nothing paged). A --no-live pass evaluates nothing.
+    fund = fundamentals if fundamentals is not None else assess(results, (), allow_live=allow_live)
     return {
         "status": RUN_STATUS_FINISHED,
         # X1 — WHAT this run does (the `pass_kind` field: nightly or onboard), beside `run_kind` (how it was
@@ -647,14 +649,11 @@ def build_run_payload(
         # feed's monitor was disabled), so the reader checks presence, never truthiness.
         "tape_stale_days": tape_stale_days,
         "fund_shares_stale_days": fund_shares_stale_days,
-        # THE FUNDAMENTALS REFRESH (step 1b, ``pipeline/fundamentals_failures.py``): `fundamentals_evaluated` =
-        # a live pass (the only kind that refreshes); `fundamentals_failures` = one row per company whose refresh
-        # failed tonight (`security_id`, `ticker`, `cik`, `error` one line and bounded); `fundamentals_clean` =
-        # the security ids whose refresh ran clean. A cached 404 (`known_absent`) and a lock-busy "not refreshed"
-        # result are in neither. The data flag `fundamentals_refresh_failed` walks these lists. Readers use `.get`.
-        "fundamentals_evaluated": allow_live,
-        "fundamentals_failures": fund_failures,
-        "fundamentals_clean": fund_clean,
+        # THE FUNDAMENTALS REFRESH (step 1b, ``pipeline/fundamentals_failures.py``, its docstring holds the rules):
+        # `fundamentals_evaluated`, the per-company `fundamentals_failures` / `fundamentals_clean` /
+        # `fundamentals_absent` (a 404: no companyfacts, never a failure), and what PAGED: `fundamentals_failed_new`
+        # (labels) and `fundamentals_thesis_errors_new` (a count). Readers use `.get`.
+        **fund.payload(),
         "summary": {
             "theses": len(results),
             "appended": recorded,
@@ -938,6 +937,7 @@ def write_cron_run_log(
     split_detect: Any = None,
     missing_closes: MissingCloses | None = None,
     tape_crosscheck: TapeCrossCheck | None = None,
+    fundamentals: FundamentalsPage | None = None,
 ) -> Path | None:
     """Dump one cron pass (``build_run_payload``, above — the payload's meaning lives there) to
     ``<base>/<utc-timestamp>.json``; return the path (or ``None`` fail-open). The whole write — payload
@@ -980,6 +980,7 @@ def write_cron_run_log(
             split_detect=split_detect,
             missing_closes=missing_closes,
             tape_crosscheck=tape_crosscheck,
+            fundamentals=fundamentals,
         )
         run_dir = base_dir or _DEFAULT_CRON_RUNS
         run_dir.mkdir(parents=True, exist_ok=True)

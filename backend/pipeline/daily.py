@@ -113,6 +113,7 @@ from pipeline.cron_run_log import (
 )
 from pipeline.detect_splits import SplitDetection, SplitDetector, check_called_off
 from pipeline.edgar_coverage import EdgarCoverage, company_sets, coverage_of
+from pipeline.fundamentals_failures import FundamentalsPage
 from pipeline.ingest_fundamentals import NameResult as FundamentalsResult
 from pipeline.ingest_fundamentals import PassMemo
 from pipeline.ingest_skips import SkipDiff, diff_skips, known_keys
@@ -448,52 +449,24 @@ def _print_fundamentals(results: list[ThesisRunResult], asof: date | None = None
             print(f"WARNING: {r.name}: fundamentals refresh failed: {r.fundamentals_error}")
 
 
-def _with_fundamentals_page(
-    health: HealthEvent | None,
-    results: list[ThesisRunResult],
-    *,
-    asof: date,
-    allow_live: bool,
-    started_at: datetime,
-) -> HealthEvent | None:
-    """The health page with ONE quiet line naming the companies NEWLY failing the fundamentals refresh tonight
-    (``pipeline/fundamentals_failures.newly_failing``: against the run artifacts already on disk, this pass's own
-    left out), so a company failing every night pages once. Added to the page AFTER ``assess_health``, never
-    through its verdict: the Admin history re-derives that verdict and must show what the pass paged, and a
-    refresh failure is a passenger's (the call still recorded). Nothing new = the page as it was (``None`` stays
-    ``None``); a page that carries only this line is a benign one, like a newly failing name's. A live pass only;
-    fail-open (a fault here leaves the page as it was)."""
-    if not allow_live:
-        return health
+def _assess_fundamentals(
+    results: list[ThesisRunResult], *, allow_live: bool, started_at: datetime
+) -> FundamentalsPage:
+    """The fundamentals refresh's outcome against the earlier run artifacts (``fundamentals_failures.assess``),
+    BEFORE this pass's artifact is written, so the artifact saves what the page says and Admin re-derives it.
+    Fail-open: a fault reads as tonight's lists with no history (nothing pages)."""
+    from pipeline import fundamentals_failures as ff
+
     try:
-        from dataclasses import replace as dataclass_replace
-
-        from pipeline import fundamentals_failures as ff
-
-        failures, _clean = ff.pass_outcomes(results)
-        if not failures:
-            return health
-        new = ff.newly_failing(
-            failures, list_run_logs(limit=20), exclude_started_at=started_at.isoformat()
+        return ff.assess(
+            results,
+            list_run_logs(limit=20),
+            allow_live=allow_live,
+            exclude_started_at=started_at.isoformat(),
         )
-        if not new:
-            return health
-        labels = tuple(ff.page_label(f) for f in new)
-        if health is not None:
-            return dataclass_replace(health, fundamentals_failed_new=labels)
-        return HealthEvent(
-            asof=asof,
-            theses=len(results),
-            withheld_no_live=0,
-            withheld_failure=0,
-            errored=0,
-            edgar_fetches=sum(r.edgar_fetches for r in results),
-            frozen=False,
-            fundamentals_failed_new=labels,
-        )
-    except Exception:  # noqa: BLE001 — the line is a passenger's; the page goes out as it was
-        _log.exception("fundamentals refresh page line failed (fail-open)")
-        return health
+    except Exception:  # noqa: BLE001 — the refresh's record is a passenger's
+        _log.exception("fundamentals refresh assessment failed (fail-open)")
+        return ff.assess(results, (), allow_live=allow_live)
 
 
 def _print_filing_index(results: list[ThesisRunResult]) -> None:
@@ -1200,6 +1173,8 @@ def assess_health(
     insider_holds_more: int = 0,
     edgar_coverage: EdgarCoverage | None = None,
     split_called_off_new: tuple[str, ...] = (),
+    fundamentals_failed_new: tuple[str, ...] = (),
+    fundamentals_thesis_errors_new: int = 0,
 ) -> HealthEvent | None:
     """R4 — the run's pageable health, or None when the run was clean (loudness marks the exception). Unhealthy
     = a FREEZE (a live run during which no EDGAR fetch COMPLETED across the theses it processed — the R1
@@ -1296,6 +1271,11 @@ def assess_health(
     date cannot be true (``pipeline/insider_hold_scan.py``: ticker, accession, code, shares — the first rows up
     to the page's cap), ``insider_holds_more`` the count of the rest. Benign-class the same way: a filer wrote
     an impossible date and the ingest held the row instead of storing it; the run did its job — it pages once.
+
+    ``fundamentals_failed_new`` are the labels of companies whose fundamentals refresh has now failed on two
+    evaluated passes running, ``fundamentals_thesis_errors_new`` the count of theses whose whole refresh step
+    newly raised (``pipeline/fundamentals_failures.assess``, saved on the artifact). Benign-class: a passenger's
+    fault, the call recorded — it pages once.
     """
     theses = len(results)
     # split withheld by its ACTUAL reason — a --no-live dev run is benign, a total failure is an alarm; a page
@@ -1335,6 +1315,8 @@ def assess_health(
         or insider_amendments_more
         or insider_holds_new
         or insider_holds_more
+        or fundamentals_failed_new
+        or fundamentals_thesis_errors_new
     ):
         return None  # healthy — no page
     return HealthEvent(
@@ -1362,6 +1344,8 @@ def assess_health(
         insider_amendments_more=insider_amendments_more,
         insider_holds_new=tuple(insider_holds_new),
         insider_holds_more=insider_holds_more,
+        fundamentals_failed_new=tuple(fundamentals_failed_new),
+        fundamentals_thesis_errors_new=fundamentals_thesis_errors_new,
     )
 
 
@@ -1455,6 +1439,9 @@ class DailyPassOutcome:
     # raw grouped day (disagreements, closes Massive.com traded that we lack, stale rows that traded tonight) —
     # computed ONCE in the pass, so the artifact, the printed report and the Admin poll agree. Never paged.
     tape_crosscheck: TapeCrossCheck = field(default_factory=TapeCrossCheck)
+    # the fundamentals refresh's per-company outcome and what it pages (``pipeline/fundamentals_failures.py``),
+    # computed ONCE against the earlier artifacts, so the artifact, the page and the Admin row agree
+    fundamentals: FundamentalsPage = field(default_factory=FundamentalsPage)
     # W6-4 — the Massive.com reference reads for the stale price rows (``pipeline/massive_evidence.py``): the
     # evidence itself rides each row (``StaleTape.massive_ref``, in the artifact); this is the reads' count for
     # the one report line. Not an artifact field.
@@ -1503,6 +1490,7 @@ class DailyPassOutcome:
             "split_detect": self.split_detect,
             "missing_closes": self.missing_closes,
             "tape_crosscheck": self.tape_crosscheck,
+            "fundamentals": self.fundamentals,
         }
 
 
@@ -2105,6 +2093,9 @@ def _run_daily_pass_locked(
     # judged against the floor in force NOW; computed once for the artifact (so the Admin history re-judges
     # it under this same floor, whatever the setting says later) and the page below.
     edgar_coverage = coverage_of(results, floor=settings.freeze_completed_floor)
+    # the fundamentals refresh against the earlier artifacts (read before this pass's artifact is finished): the
+    # per-company lists and what pages (two failing passes running; a thesis's whole step newly raising)
+    fundamentals = _assess_fundamentals(results, allow_live=allow_live, started_at=started_at)
     outcome = DailyPassOutcome(
         results=results,
         asof=asof,
@@ -2142,6 +2133,7 @@ def _run_daily_pass_locked(
         missing_closes=missing_closes,
         tape_crosscheck=tape_crosscheck,
         massive_reference=massive_reference,
+        fundamentals=fundamentals,
     )
     # R3 — the cron's run-of-record, so the next freeze is noticed by the platform, not by eye. Written
     # AFTER the run from the collected results (write-only, no DB); fail-open, so it never fails the cron.
@@ -2172,6 +2164,9 @@ def _run_daily_pass_locked(
         split_defects_new=split.new_labels,
         # F10 — the listed splits a filing NEWLY calls off page once (benign-class: display only)
         split_called_off_new=split_detector.result.called_off_new_labels,
+        # the fundamentals refresh: companies failing two passes running, theses whose step newly raised (benign)
+        fundamentals_failed_new=fundamentals.paged,
+        fundamentals_thesis_errors_new=fundamentals.thesis_errors_new,
         # T7 — the NEW successor-CIK rows page once (benign-class: a data gap the operator's Adopt repairs)
         successor_cik_new=successor.new_labels,
         # R8-A — the NEW Form 4/A amendments owed a decision page once (benign-class)
@@ -2182,10 +2177,6 @@ def _run_daily_pass_locked(
         insider_holds_more=holds.new_more,
         # the RATIO FLOOR: too few of the eligible companies got fresh SEC data pages FROZEN too
         edgar_coverage=edgar_coverage,
-    )
-    # the companies NEWLY failing the fundamentals refresh: one quiet line on this page, outside the verdict
-    health = _with_fundamentals_page(
-        health, results, asof=asof, allow_live=allow_live, started_at=started_at
     )
     if health is not None:
         timed("health_page")(notifier.notify_health)(health)

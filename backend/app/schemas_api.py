@@ -2348,11 +2348,14 @@ class AdminRunEnvOut(BaseModel):
 
 class AdminFundamentalsRefreshOut(BaseModel):
     """The nightly fundamentals refresh on one pass (the run artifact's ``fundamentals_failures`` and the theses'
-    ``fundamentals_error``): ``failed`` = companies whose refresh failed (deduped across theses; a cached 404 and
-    a lock-busy "not refreshed" are not counted), ``thesis_errors`` = theses whose whole refresh step raised.
+    ``fundamentals_error``), the name-error way: ``new`` = companies whose refresh failed on this pass and not on
+    the pass before that listed them, ``known`` = the rest of tonight's failures (deduped across theses; a 404, no
+    companyfacts, and a lock-busy "not refreshed" are not failures), ``thesis_errors`` = theses whose whole refresh
+    step raised. What paged is the run row's ``problems`` line.
     """
 
-    failed: int = 0
+    new: int = 0
+    known: int = 0
     thesis_errors: int = 0
 
 
@@ -2415,8 +2418,9 @@ class AdminRunOut(BaseModel):
     time in (``other`` = time no named leg claimed). All ``null`` on an artifact written before X5.
 
     ``fundamentals_refresh`` counts the nightly fundamentals refresh's failures on that pass (a passenger: the
-    call still recorded). Never a ``problems`` line and never part of ``healthy``; ``null`` on a pass that did
-    not evaluate the refresh (``--no-live``, or an artifact written before the count existed).
+    call still recorded); ``null`` on a pass that did not evaluate the refresh (``--no-live``, or an artifact
+    written before the count existed). What it PAGED (companies failing two passes running, theses whose step
+    newly raised) is a ``problems`` line with the benign marker, re-derived from the artifact like the others.
 
     ``passenger_failures`` lists the legs after the artifact that raised or reported item errors on that pass
     (empty on a clean pass and on an artifact written before the block existed). Never ``problems``, never the

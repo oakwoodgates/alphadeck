@@ -66,8 +66,8 @@ THE KINDS (``KINDS``):
 - ``fundamentals_refresh_failed`` — the nightly fundamentals refresh (step 1b) FAILED for the company on the newest
   live pass that walked it, so its stored fundamentals stay as last refreshed
   (``pipeline/fundamentals_failures.last_failures`` over the run artifacts: the first pass that lists the company
-  decides, failing or clean; a pass that did not walk it says nothing). In doubt, carrying the error text and that
-  pass's as-of; it reaches no Cockpit cell, so the NamePanel and Admin's quiet list say it. Today's view only,
+  decides: failing, or clean or a 404 (no companyfacts, never a failure); a pass that did not walk it says
+  nothing). In doubt, carrying the error text and that pass's as-of; it reaches no Cockpit cell, so the NamePanel and Admin's quiet list say it. Today's view only,
   like ``fundamentals_not_current``: the artifacts are tonight's record, not a history view's.
 
 A QUIET MARKER (``DataNote``) sits one step below a flag: INFORMATION about a name, not a defect in its data. It

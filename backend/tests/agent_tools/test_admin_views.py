@@ -764,7 +764,7 @@ def test_the_default_status_reply_is_the_verdict_and_the_counts():
     assert len(run["problems"]) == 3 and run["problems_total"] == 4
     assert run["audit"] == {"checks": 2, "failed": 1, "failed_checks": ["benchmark_tape"]}
     assert run["healthy"] is True and run["code_sha"] == "abc1234"
-    assert run["fundamentals_refresh"] == {"failed": 2, "thesis_errors": 0}
+    assert run["fundamentals_refresh"] == {"new": 1, "known": 1, "thesis_errors": 0}
     assert [p["leg"] for p in run["passenger_failures"]] == ["fund_radar"]
     assert reply["unfinished_run"] is None
     assert reply["backend_sha"] == reply["cron_sha"] == "abc1234"

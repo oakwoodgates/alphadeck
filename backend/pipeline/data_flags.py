@@ -866,7 +866,10 @@ def refresh_failed_flag(failure: RefreshFailure | None) -> DataFlag | None:
             f"The nightly fundamentals refresh failed{when}{error}. The stored fundamentals stay as last "
             "refreshed."
         ),
-        clears="Clears when a later nightly pass refreshes this company's fundamentals without an error.",
+        clears=(
+            "Clears when a later nightly pass refreshes this company's fundamentals without an error, "
+            "or finds it has no companyfacts (a 404)."
+        ),
         since=failure.asof,
     )
 

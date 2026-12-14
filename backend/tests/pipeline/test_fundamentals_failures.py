@@ -1,5 +1,5 @@
 """The fundamentals refresh's failures, made visible (``pipeline/fundamentals_failures.py``): the run artifact's
-fields and exclusions, the walk the data flag reads, the new-versus-known diff the health page reads, and the Admin
+fields and exclusions, the walk the data flag reads, the two-passes-running rule the health page reads, and the Admin
 run row's count. Direct-input: hand-built results and artifacts, no database."""
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ def test_the_artifact_lists_failures_with_cik_and_clean_ids_deduped_by_security(
         "T1",
         FundResult("AAA", bad, error="HTTP 500\nfrom data.sec.gov"),
         FundResult("BBB", good, appended=2),
-        FundResult("CCC", absent, error="404 cached", known_absent=True),
+        FundResult("CCC", absent, error="404 cached", known_absent=True, absent=True),
         FundResult("DDD", busy, error="not refreshed: company held by a CLI run"),
         ciks={bad: "0000000001", good: "0000000002", absent: "0000000003", busy: "0000000004"},
     )
@@ -66,17 +66,19 @@ def test_the_artifact_lists_failures_with_cik_and_clean_ids_deduped_by_security(
             "ticker": "AAA",
             "cik": "0000000001",
             "error": "HTTP 500 from data.sec.gov",
+            "first": True,
         }
     ]
-    # the cached 404 is in neither list; the busy name counts by its clean retry
+    # the 404 is absent, never a failure; the busy name counts by its clean retry
     assert sorted(doc["fundamentals_clean"]) == sorted([str(good), str(busy)])
-    assert str(absent) not in doc["fundamentals_clean"]
+    assert doc["fundamentals_absent"] == [str(absent)]
 
 
 def test_a_lock_busy_result_with_no_retry_is_in_neither_list():
     busy = uuid.uuid4()
     doc = _payload([_result("T", FundResult("DDD", busy, error="not refreshed: held"))])
     assert doc["fundamentals_failures"] == [] and doc["fundamentals_clean"] == []
+    assert doc["fundamentals_absent"] == []
 
 
 def test_the_error_text_is_one_line_and_bounded():
@@ -106,12 +108,6 @@ def test_the_lock_busy_prefix_is_the_ingest_steps_own_text():
     assert f'error=f"{ff.LOCK_BUSY_PREFIX}{{busy}}"' in src
 
 
-def test_the_refresh_step_hands_back_the_ciks_it_read():
-    """``_refresh_fundamentals`` fills ``ciks`` from the master rows it already read (no extra query)."""
-    src = inspect.getsource(daily._refresh_fundamentals)
-    assert "ciks.update({s.id: s.cik for s in secs})" in src
-
-
 # --- the walk (the data flag's rule) -----------------------------------------------------------------------
 
 
@@ -120,6 +116,7 @@ def _doc(
     *,
     failures=(),
     clean=(),
+    absent=(),
     mode="live",
     evaluated=True,
     status="finished",
@@ -135,6 +132,7 @@ def _doc(
             {"security_id": str(s), "ticker": "AAA", "cik": None, "error": e} for s, e in failures
         ],
         "fundamentals_clean": [str(s) for s in clean],
+        "fundamentals_absent": [str(s) for s in absent],
     }
 
 
@@ -147,6 +145,12 @@ def test_the_newest_pass_that_lists_a_security_decides():
     got = ff.last_failures(docs)
     assert set(got) == {b}
     assert got[b].error == "boom" and got[b].asof == date(2026, 11, 2)
+
+
+def test_a_404_decides_not_failing_so_an_earlier_flag_clears():
+    a = uuid.uuid4()
+    docs = [_doc("2026-11-04", absent=[a]), _doc("2026-11-03", failures=[(a, "HTTP 503")])]
+    assert ff.last_failures(docs) == {}
 
 
 def test_a_pass_that_never_walked_the_name_does_not_clear_it():
@@ -173,130 +177,134 @@ def test_passes_that_cannot_speak_are_skipped_and_no_listing_means_no_flag():
     assert ff.last_failures([]) == {}
 
 
-# --- the health page: new versus known ----------------------------------------------------------------------
+# --- the health page: two failing passes running ----------------------------------------------------------
 
 
-def test_only_newly_failing_companies_page():
-    known, fresh, returned = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    tonight_started = "2026-11-05T03:30:00+00:00"
-    tonight = [
-        {"security_id": str(known), "ticker": "KNW"},
-        {"security_id": str(fresh), "ticker": None},
-        {"security_id": str(returned), "ticker": "RET"},
-    ]
-    docs = [
-        # this pass's own artifact is left out of the baseline
-        _doc("2026-11-05", failures=[(known, "e"), (fresh, "e")], started=tonight_started),
-        _doc("2026-11-04", clean=[returned]),  # ran clean in between: a clear-and-return
-        _doc("2026-11-03", failures=[(known, "e"), (returned, "e")]),
-    ]
-    new = ff.newly_failing(tonight, docs, exclude_started_at=tonight_started)
-    assert [ff.page_label(f) for f in new] == [str(fresh), "RET"]
+def _fail(sid, ticker="AAA"):
+    return [_result("T", FundResult(ticker, sid, error="HTTP 503"))]
 
 
-def test_the_first_evaluated_night_pages_every_failure_once():
+def test_a_company_pages_on_its_second_failing_pass_running_only():
     a = uuid.uuid4()
-    assert ff.newly_failing([{"security_id": str(a), "ticker": "AAA"}], []) == [
-        {"security_id": str(a), "ticker": "AAA"}
+    assert ff.assess(_fail(a), [], allow_live=True).paged == ()  # a one-night blip
+    one = [_doc("2026-11-03", failures=[(a, "e")])]
+    assert ff.assess(_fail(a), one, allow_live=True).paged == ("AAA",)
+    two = [_doc("2026-11-04", failures=[(a, "e")]), *one]
+    assert ff.assess(_fail(a), two, allow_live=True).paged == ()  # chronic: paged once
+
+
+def test_a_flapper_pages_again_only_after_two_failing_passes_running_again():
+    a = uuid.uuid4()
+    after_clean = [_doc("2026-11-05", clean=[a]), _doc("2026-11-04", failures=[(a, "e")])]
+    assert ff.assess(_fail(a), after_clean, allow_live=True).paged == ()
+    again = [_doc("2026-11-06", failures=[(a, "e")]), *after_clean]
+    assert ff.assess(_fail(a), again, allow_live=True).paged == ("AAA",)
+
+
+def test_a_pass_that_did_not_walk_it_and_this_passs_own_artifact_are_read_past():
+    a = uuid.uuid4()
+    me = "2026-11-06T03:30:00+00:00"
+    docs = [
+        _doc("2026-11-06", failures=[(a, "e")], started=me),  # this pass: left out
+        _doc("2026-11-05"),  # did not walk it
+        _doc("2026-11-04", failures=[(a, "e")]),
     ]
+    page = ff.assess(_fail(a), docs, allow_live=True, exclude_started_at=me)
+    assert page.paged == ("AAA",) and page.failures[0]["first"] is False
+
+
+def test_a_thesis_step_failure_pages_as_a_count_the_first_night_only():
+    r = _result("Private card name", error="boom")
+    page = ff.assess([r], [], allow_live=True)
+    assert page.thesis_errors_new == 1
+    before = _payload([r])
+    again = _result("Private card name", error="boom")
+    again.thesis_id = r.thesis_id
+    assert ff.assess([again], [before], allow_live=True).thesis_errors_new == 0
+    cleared = _payload([_result("Private card name")])
+    cleared["theses"][0]["id"] = str(r.thesis_id)
+    assert ff.assess([again], [cleared, before], allow_live=True).thesis_errors_new == 1
+
+
+def test_the_page_words_name_companies_and_count_theses_never_a_thesis_name():
+    ev = HealthEvent(
+        asof=ASOF,
+        theses=1,
+        withheld_no_live=0,
+        withheld_failure=0,
+        errored=0,
+        edgar_fetches=5,
+        frozen=False,
+        fundamentals_failed_new=("AAA",),
+        fundamentals_thesis_errors_new=2,
+    )
+    assert "1 company(ies) failing the fundamentals refresh two passes running: AAA" in ev.label
+    assert "2 thesis fundamentals step(s) newly failed" in ev.label
+    assert "Private card name" not in ev.label
+
+
+def test_assess_health_carries_the_fundamentals_item_as_benign():
+    res = [_result("T")]
+    res[0].edgar_fetches = res[0].edgar_fetches_completed = 10
+    assert daily.assess_health(res, asof=ASOF, allow_live=True) is None
+    ev = daily.assess_health(res, asof=ASOF, allow_live=True, fundamentals_failed_new=("AAA",))
+    assert ev is not None and not (ev.frozen or ev.errored or ev.withheld)
+    assert ev.fundamentals_failed_new == ("AAA",)
+
+
+# --- the Admin run row ---------------------------------------------------------------------------------------
+
+
+def _paged_night(sid) -> dict:
+    """A healthy night but for a company failing its second pass running: the pass saved what it paged."""
+    results = _fail(sid)
+    for r in results:
+        r.edgar_fetches = r.edgar_fetches_completed = 10
+    earlier = [_doc("2026-11-01", failures=[(sid, "e")])]
+    page = ff.assess(results, earlier, allow_live=True)
+    return cron_run_log.build_run_payload(
+        results,
+        asof=ASOF,
+        allow_live=True,
+        started_at=STARTED,
+        finished_at=STARTED + timedelta(minutes=20),
+        fundamentals=page,
+    )
+
+
+def test_a_night_that_paged_only_the_fundamentals_line_is_not_a_green_row():
+    doc = _paged_night(uuid.uuid4())
+    assert doc["fundamentals_failed_new"] == ["AAA"]
+    row = _admin_run_out(doc)
+    assert row.healthy is False and row.problems != []
+    (line,) = row.problems
+    assert "two passes running: AAA" in line and "not an error" in line
+    assert (row.fundamentals_refresh.new, row.fundamentals_refresh.known) == (0, 1)
+
+
+def test_the_admin_row_counts_without_a_page_and_none_when_not_evaluated():
+    results = [
+        _result("T1", FundResult("AAA", uuid.uuid4(), error="boom")),
+        _result("T2"),
+    ]
+    for r in results:
+        r.edgar_fetches = r.edgar_fetches_completed = 10
+    row = _admin_run_out(_payload(results))
+    assert row.fundamentals_refresh is not None
+    assert (row.fundamentals_refresh.new, row.fundamentals_refresh.known) == (1, 0)
+    assert row.healthy is True and row.problems == []  # a first failure pages nothing
+
+    assert _admin_run_out(_payload(results, allow_live=False)).fundamentals_refresh is None
+    older = _payload(results)
+    for k in (ff.EVALUATED_KEY, ff.FAILURES_KEY, ff.CLEAN_KEY, ff.ABSENT_KEY):
+        older.pop(k)
+    assert _admin_run_out(older).fundamentals_refresh is None
 
 
 def _write(run_dir: Path, doc: dict) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     name = datetime.fromisoformat(doc["started_at"]).strftime("%Y%m%dT%H%M%SZ")
     (run_dir / f"{name}.json").write_text(json.dumps(doc), encoding="utf-8")
-
-
-def test_the_page_line_rides_the_health_event_once_and_never_the_verdict(tmp_path, monkeypatch):
-    """A company failing on two nights in a row pages on the first only; a page with nothing else to say is a
-    benign one carrying just this line; a night with nothing new leaves the page as it was."""
-    run_dir = tmp_path / "cron_runs"
-    monkeypatch.setattr(cron_run_log, "_DEFAULT_CRON_RUNS", run_dir)
-    sid = uuid.uuid4()
-    results = [_result("T", FundResult("AAA", sid, error="boom"))]
-
-    first = daily._with_fundamentals_page(
-        None, results, asof=ASOF, allow_live=True, started_at=STARTED
-    )
-    assert first is not None and first.fundamentals_failed_new == ("AAA",)
-    assert not (first.frozen or first.errored or first.withheld)
-    assert "1 company(ies) newly failing the fundamentals refresh: AAA" in first.label
-
-    # the first night's artifact on disk, then the second night with the same failure
-    _write(run_dir, _payload(results))
-    second_start = STARTED + timedelta(days=1)
-    again = daily._with_fundamentals_page(
-        None, results, asof=ASOF + timedelta(days=1), allow_live=True, started_at=second_start
-    )
-    assert again is None  # known: no page
-
-    # an existing page keeps everything it had and gains nothing when nothing is new
-    other = HealthEvent(
-        asof=ASOF,
-        theses=1,
-        withheld_no_live=0,
-        withheld_failure=0,
-        errored=1,
-        edgar_fetches=5,
-        frozen=False,
-    )
-    assert (
-        daily._with_fundamentals_page(
-            other, results, asof=ASOF, allow_live=True, started_at=second_start
-        )
-        is other
-    )
-    # a no-live pass never pages it
-    assert (
-        daily._with_fundamentals_page(
-            None, results, asof=ASOF, allow_live=False, started_at=second_start
-        )
-        is None
-    )
-
-
-def test_a_new_failure_joins_an_existing_page_without_changing_it(tmp_path, monkeypatch):
-    monkeypatch.setattr(cron_run_log, "_DEFAULT_CRON_RUNS", tmp_path / "cron_runs")
-    other = HealthEvent(
-        asof=ASOF,
-        theses=1,
-        withheld_no_live=0,
-        withheld_failure=0,
-        errored=1,
-        edgar_fetches=5,
-        frozen=False,
-    )
-    results = [_result("T", FundResult(None, uuid.uuid4(), error="boom"))]
-    got = daily._with_fundamentals_page(
-        other, results, asof=ASOF, allow_live=True, started_at=STARTED
-    )
-    assert got is not None and got.errored == 1 and len(got.fundamentals_failed_new) == 1
-    assert (
-        "1 thesis error(s)" in got.label and "newly failing the fundamentals refresh" in got.label
-    )
-
-
-# --- the Admin run row ---------------------------------------------------------------------------------------
-
-
-def test_the_admin_row_counts_failures_apart_from_problems_and_the_verdict():
-    results = [
-        _result("T1", FundResult("AAA", uuid.uuid4(), error="boom")),
-        _result("T2", error="step raised"),
-    ]
-    for r in results:
-        r.edgar_fetches = r.edgar_fetches_completed = 10
-    row = _admin_run_out(_payload(results))
-    assert row.fundamentals_refresh is not None
-    assert (row.fundamentals_refresh.failed, row.fundamentals_refresh.thesis_errors) == (1, 1)
-    assert row.healthy is True and row.problems == []
-
-    # a pass that did not evaluate the refresh (or an older artifact) carries no count
-    assert _admin_run_out(_payload(results, allow_live=False)).fundamentals_refresh is None
-    older = _payload(results)
-    for k in (ff.EVALUATED_KEY, ff.FAILURES_KEY, ff.CLEAN_KEY):
-        older.pop(k)
-    assert _admin_run_out(older).fundamentals_refresh is None
 
 
 # --- the data flag ------------------------------------------------------------------------------------------

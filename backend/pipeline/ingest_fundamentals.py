@@ -66,7 +66,7 @@ from db.write_lock import CompanyLockBusy, acquire_company_lock
 from domain.scopes import DATA_TENANT_ID, WORKSPACE_ANY
 from domain.security import Security
 from domain.settings import get_settings
-from ingest.edgar.client import RECURRING_CACHE_TTL_S, CachedNotFound, EdgarClient
+from ingest.edgar.client import RECURRING_CACHE_TTL_S, CachedNotFound, EdgarClient, _is_http_404
 from ingest.edgar.extract import companyfacts_url
 from ingest.edgar.lineage_facts import ShareBasis
 from ingest.fundamentals import ScreenedRow, ingest_fundamentals_for_security
@@ -89,6 +89,10 @@ class NameResult:
     skipped: int = 0
     error: str | None = None
     known_absent: bool = False
+    # the error IS a 404 (``ingest.edgar.client._is_http_404``: data.sec.gov's fresh 404 or the negative cache's
+    # ``CachedNotFound``), for this company or for a predecessor it is read with: the company has no companyfacts.
+    # Not a refresh failure (``pipeline/fundamentals_failures.py``); ``known_absent`` implies it.
+    absent: bool = False
     # the revenue rows the data-quality screen kept out of this name's series (never stored), carried so the
     # nightly prints and records WHY a filing's figure is absent (``pipeline.daily._print_fundamentals``,
     # the run artifact's per-thesis ``fundamentals_screened``) — a dropped data row is never silent (#9)
@@ -106,6 +110,9 @@ class PassMemo:
 
     securities: set[UUID] = field(default_factory=set)
     companies: dict[int, tuple[str, bool] | None] = field(default_factory=dict)
+    # the companies (CIK) whose failure this pass was a 404 (fresh or cached): a sibling or successor repeating
+    # that failure from the memo repeats it as ``absent`` too
+    absent_ciks: set[int] = field(default_factory=set)
 
 
 def ingest_fundamentals_for_securities(
@@ -143,7 +150,15 @@ def ingest_fundamentals_for_securities(
         if cik is not None and memo.companies.get(cik) is not None:
             failed = memo.companies[cik]
             # this company already failed this pass — never a second request
-            results.append(NameResult(sec.ticker, sec.id, error=failed[0], known_absent=failed[1]))
+            results.append(
+                NameResult(
+                    sec.ticker,
+                    sec.id,
+                    error=failed[0],
+                    known_absent=failed[1],
+                    absent=cik in memo.absent_ciks,
+                )
+            )
             continue
         # S31 PR 2 — a successor issuer's confirmed predecessors (``securities/cik_lineage.py``) are read with it; each
         # predecessor CIK is pulled at most once per pass too (a copy pulled this pass is read from the cache)
@@ -154,7 +169,14 @@ def ingest_fundamentals_for_securities(
         )
         if pred_failed is not None:
             p, (perr, _absent) = pred_failed
-            results.append(NameResult(sec.ticker, sec.id, error=f"predecessor CIK {p}: {perr}"))
+            results.append(
+                NameResult(
+                    sec.ticker,
+                    sec.id,
+                    error=f"predecessor CIK {p}: {perr}",
+                    absent=int(p) in memo.absent_ciks,
+                )
+            )
             continue
         # W1 — the per-company write lock (`db/write_lock.py`): the store is a read-compare-append on this
         # security's `fact_fundamentals` versions, so it runs only while this connection holds the company —
@@ -199,10 +221,15 @@ def ingest_fundamentals_for_securities(
             )
         except Exception as e:  # noqa: BLE001 — fail-visible: capture, roll back, keep going
             conn.rollback()
-            absent = isinstance(e, CachedNotFound)
+            known = isinstance(e, CachedNotFound)
+            no_facts = _is_http_404(e) or _is_http_404(e.__cause__ or e)
             if cik is not None:
-                memo.companies.setdefault(cik, (str(e), absent))
-            results.append(NameResult(sec.ticker, sec.id, error=str(e), known_absent=absent))
+                memo.companies.setdefault(cik, (str(e), known))
+                if no_facts and memo.companies[cik] == (str(e), known):
+                    memo.absent_ciks.add(cik)
+            results.append(
+                NameResult(sec.ticker, sec.id, error=str(e), known_absent=known, absent=no_facts)
+            )
     # a pull no read consumed (its security's company lock was busy, or a predecessor failed earlier in this
     # call): a later thesis retrying it must see what the serial step would — so a success is remembered as
     # pulled (the cache holds tonight's copy, read instead of pulled again), and a failure leaves no trace: its

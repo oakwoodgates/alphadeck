@@ -707,13 +707,13 @@ describe("Admin — honest loudness on the freshness widget", () => {
   });
 
   it("the run line counts fundamentals refresh failures only when there are any", () => {
-    const FUND_RUN = { ...OK_RUN, fundamentals_refresh: { failed: 2, thesis_errors: 1 } };
+    const FUND_RUN = { ...OK_RUN, fundamentals_refresh: { new: 2, known: 3, thesis_errors: 1 } };
     h.status = { ...h.status, data: { ...STATUS_CURRENT, last_run: FUND_RUN } };
     renderAdmin();
     const line = screen.getByTestId("adm-cron").textContent;
-    expect(line).toContain("2 fundamentals refresh failure(s)");
+    expect(line).toContain("fundamentals refresh failures: 2 new · 3 known");
     expect(line).toContain("1 thesis fundamentals step(s) failed");
-    const CLEAN_RUN = { ...OK_RUN, fundamentals_refresh: { failed: 0, thesis_errors: 0 } };
+    const CLEAN_RUN = { ...OK_RUN, fundamentals_refresh: { new: 0, known: 0, thesis_errors: 0 } };
     h.status = { ...h.status, data: { ...STATUS_CURRENT, last_run: CLEAN_RUN } };
     renderAdmin();
     expect(screen.getAllByTestId("adm-cron").at(-1)?.textContent).not.toContain("fundamentals");

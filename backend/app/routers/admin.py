@@ -79,7 +79,7 @@ from domain.insider_holds import page_bit as insider_holds_bit
 from domain.market_time import market_now, market_tz
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
-from notify import HealthEvent, split_called_off_bit
+from notify import HealthEvent, fundamentals_bit, split_called_off_bit
 from pipeline import edition_run_log, extraction_run_log
 from pipeline.backup import BackupInfo, complete_through, list_backups, run_backup
 from pipeline.backup_job import BackupRunInFlight, start_backup_job
@@ -170,6 +170,13 @@ def _problems(health: HealthEvent | None) -> list[str]:
         out.append(
             f"{len(health.name_errors_new)} name(s) newly failing to ingest: "
             f"{', '.join(health.name_errors_new)} — the thesis still recorded, {_BENIGN_MARK} in this run"
+        )
+    # the fundamentals refresh (a passenger: the call recorded): companies failing two passes running and theses
+    # whose whole step newly raised, benign-marked; the page's own words (`fundamentals_bit`)
+    if health.fundamentals_failed_new or health.fundamentals_thesis_errors_new:
+        out.append(
+            f"{fundamentals_bit(health.fundamentals_failed_new, None, health.fundamentals_thesis_errors_new)}, "
+            f"{_BENIGN_MARK} in this run"
         )
     if health.withheld_no_live:
         out.append(
@@ -356,6 +363,12 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
         # the RATIO FLOOR, re-judged with the coverage AND the floor this pass recorded (None on an artifact
         # written before the floor existed — that night keeps the rule it was paged under)
         edgar_coverage=EdgarCoverage.from_payload(payload),
+        # the fundamentals refresh's page item as the pass saved it (labels and a count; absent = nothing paged)
+        fundamentals_failed_new=tuple(
+            str(x) for x in (payload.get("fundamentals_failed_new") or ()) if x
+        ),
+        fundamentals_thesis_errors_new=_count_or_none(payload.get("fundamentals_thesis_errors_new"))
+        or 0,
     )
     summary = payload["summary"]
     pass_total_s, top_leg, top_leg_s = _timings_headline(payload)
@@ -427,8 +440,10 @@ def _fundamentals_refresh_out(payload: dict) -> AdminFundamentalsRefreshOut | No
     if not payload.get("fundamentals_evaluated"):
         return None
     failures = payload.get("fundamentals_failures")
+    rows = [f for f in failures if isinstance(f, dict)] if isinstance(failures, list) else []
     return AdminFundamentalsRefreshOut(
-        failed=sum(1 for f in failures if isinstance(f, dict)) if isinstance(failures, list) else 0,
+        new=sum(1 for f in rows if f.get("first", True)),
+        known=sum(1 for f in rows if not f.get("first", True)),
         thesis_errors=sum(
             1
             for t in (payload.get("theses") or ())

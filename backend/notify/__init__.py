@@ -278,6 +278,24 @@ def split_called_off_bit(labels: Sequence[str]) -> str:
     )
 
 
+def fundamentals_bit(
+    companies: Sequence[str], list_budget: int | None = None, thesis_errors: int = 0
+) -> str:
+    """The words for the fundamentals refresh's page item: the companies failing two passes running (labels) and
+    the theses whose whole step newly raised (a count only, never a name). Shared by the page
+    (``HealthEvent.render``) and the Admin run row (``app/routers/admin.py::_problems``), each adding its own
+    benign marker, so the two cannot drift."""
+    parts = []
+    if companies:
+        parts.append(
+            f"{len(companies)} company(ies) failing the fundamentals refresh two passes running: "
+            f"{listed(companies, list_budget)}"
+        )
+    if thesis_errors:
+        parts.append(f"{thesis_errors} thesis fundamentals step(s) newly failed")
+    return "; ".join(parts) + " — fundamentals stay as last refreshed, the call still recorded"
+
+
 @dataclass(frozen=True)
 class HealthEvent:
     """The cron's RUN-LEVEL health, emitted once per run — but ONLY when something is notable (R4). A silent
@@ -379,12 +397,13 @@ class HealthEvent:
     # known row, and never makes the Admin verdict unhealthy.
     insider_holds_new: tuple[str, ...] = ()
     insider_holds_more: int = 0
-    # the companies NEWLY failing the nightly fundamentals refresh (``pipeline/fundamentals_failures.py``: not
-    # failing on the artifacts before this pass), each its ticker or security id. A passenger's fault (the call
-    # still recorded; the stored fundamentals stay as last refreshed): one quiet line, once. Set by the pass AFTER
-    # ``assess_health``, never part of its verdict, so the Admin history (which re-derives the verdict) never
-    # carries it; the Admin run row counts the failures on a field of its own.
+    # the nightly fundamentals refresh (``pipeline/fundamentals_failures.py``): the companies whose refresh has now
+    # failed on TWO evaluated passes running (each its ticker or security id; a one-night blip never pages, a
+    # chronic failure pages once), and the count of theses whose whole refresh step newly raised (a count, never a
+    # thesis name). A passenger's fault (the call still recorded; the stored fundamentals stay as last refreshed):
+    # benign-class, saved on the artifact so the Admin history re-derives the same page.
     fundamentals_failed_new: tuple[str, ...] = ()
+    fundamentals_thesis_errors_new: int = 0
 
     @property
     def withheld(self) -> int:
@@ -468,11 +487,9 @@ class HealthEvent:
                 f"{listed(self.name_errors_new, list_budget)} — the thesis still recorded, not a cron error"
             )
         # a passenger's fault: the company's stored fundamentals stay as last refreshed, the call recorded
-        if self.fundamentals_failed_new:
+        if self.fundamentals_failed_new or self.fundamentals_thesis_errors_new:
             bits.append(
-                f"{len(self.fundamentals_failed_new)} company(ies) newly failing the fundamentals refresh: "
-                f"{listed(self.fundamentals_failed_new, list_budget)} — fundamentals stay as last refreshed, "
-                "the call still recorded, not a cron error"
+                f"{fundamentals_bit(self.fundamentals_failed_new, list_budget, self.fundamentals_thesis_errors_new)}, not a cron error"
             )
         if self.withheld_no_live:
             bits.append(
