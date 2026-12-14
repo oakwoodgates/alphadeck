@@ -181,13 +181,15 @@ issues is the block on Overview, Cron health ([ADMIN](ADMIN.md), "Cron health").
 | Issue | Where it stays visible |
 |---|---|
 | A passenger leg failed (raised or item errors) | Nightly issues, with passes running; the run row |
+| The late steps did not finish on the newest pass (past `cron_run_timeout_s` from its start) | Nightly issues |
 | A thesis's whole fundamentals step failed | Nightly issues (a count and the as-of); the run row |
 | The fundamentals refresh check did not run | Nightly issues, since which as-of |
 | A company's fundamentals refresh failed | `fundamentals_refresh_failed` flag; Nightly issues lists it |
 | A company's companyfacts newly 404 after a clean read | `fundamentals_newly_missing` flag; Nightly issues lists it |
 | A company has no SEC companyfacts at all | One quiet line beside Nightly issues (a fact, not an alarm) |
 | `ALPHADECK_CRON_AT` is not a valid `HH:MM` (the sidecar runs at 22:30) | Nightly issues |
-| A sidecar run met a non-session date (exit 4) | Nightly issues, seven days (`data/cron_non_session.json`) |
+| A catch-up or scheduled-shape run met a non-session date (exit 4) | Nightly issues, seven days, naming sidecar or person (`data/cron_non_session.json`) |
+| Part of the block could not be read | Nightly issues says so in one line |
 
 ## Contracts
 
@@ -208,11 +210,15 @@ company lock (a later thesis retries it) is in no list. It saves what paged: `fu
 `fundamentals_thesis_errors_new` and `fundamentals_missing_new` (with `fundamentals_missing_new_ids`). Each thesis entry carries `fundamentals_error` when its whole step raised. The
 walk: per company, over the finished live evaluated artifacts newest first, the passes that list it are its
 history (failed, clean or absent); one that lists it in none says nothing. The data flag reads the newest listing
-(failed = flagged; absent after an earlier clean listing = newly missing). The page reads the two newest distinct
-as-of dates, the newest pass deciding each; tonight's earlier passes are not history, and what one of them paged is
-not paged again. The flags are read from the newest 20 artifacts, so a company dropped from every basket keeps its
-flag until its pass leaves that window, and a newly missing company whose clean read is older reads as having no
-SEC fundamentals.
+(failed = flagged; absent after an earlier clean listing, failures between passed over = newly missing). The page
+reads the two newest distinct as-of dates, the newest pass deciding each; tonight's earlier passes are not history,
+and what one of them paged is not paged again. The flags are read from the newest 20 artifacts, so a company dropped
+from every basket keeps its flag until its pass leaves that window. A company that is a 404 on every listing there
+is newly missing when it has stored `fact_fundamentals` rows (it had companyfacts before the window) and otherwise
+counts as having no SEC fundamentals. A stored row does not record the CIK it came from, so a successor whose
+history came through a predecessor counts as having rows: a flag beats a silent stale value. The newly-missing flag
+can outlast a transient SEC 404 by up to a week: the cached 404 is re-asked on a new filing or the weekly backstop
+([DATA_SOURCES](DATA_SOURCES.md), "Cache freshness").
 
 The passenger legs after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction) add a
 `passenger_failures` block to the finished artifact when one raised or reported item errors: per leg, whether it
