@@ -281,7 +281,8 @@ def _page_crash(notifier: Notifier, asof: date | None, exc: BaseException) -> No
 class ThesisRunResult:
     """Per-thesis outcome. ``recorded``: True = a new call-of-record was appended, False = unchanged (no
     row), None = the call step failed (see ``error``). ``transition``: the state/verdict move vs the
-    PRIOR as-of's call-of-record (None = no move — the overwhelmingly common, quiet case)."""
+    latest call-of-record at or before this as-of (None = no move — the overwhelmingly common, quiet case).
+    """
 
     thesis_id: UUID
     name: str
@@ -660,7 +661,7 @@ def _push_timing(asof: date) -> NightTiming:
 
 
 class _WorkspaceNotifiers:
-    """The push destination PER WORKSPACE (docs/FEED_LOOP.md step 3): every enabled user of the workspace who set
+    """The push destination PER WORKSPACE (docs/FEED_LOOP.md, per-thesis step 5): every enabled user of the workspace who set
     a webhook (``user_meta.slack_webhook_url``, one Slack notifier over all of them); else the env
     ``SLACK_WEBHOOK_URL`` only when the workspace holds an enabled super admin; else the log notifier.
 
@@ -1220,9 +1221,10 @@ def assess_health(
     """R4 — the run's pageable health, or None when the run was clean (loudness marks the exception). Unhealthy
     = a FREEZE (a live run during which no EDGAR fetch COMPLETED across the theses it processed — the R1
     cache-never-refreshed signal, and since O5 also the every-pull-failed one — or, by the RATIO FLOOR, one in
-    which fewer than the floor of its EDGAR-eligible companies got fresh SEC data), any WITHHELD call (no-live /
-    total ingest failure), any thesis ERROR, or a failed BENCHMARK refresh. Pure over the collected results,
-    so it is unit-testable without a DB; ``main`` emits it through the notifier.
+    which fewer than the floor of its EDGAR-eligible companies got fresh SEC data), any WITHHELD call (a total ingest
+    failure is an alarm; a no-live withhold, a cache-only run, still makes the event non-None but is reported
+    as benign, not an error: ``HealthEvent.withheld_no_live``), any thesis ERROR, or a failed BENCHMARK refresh. Pure over the collected results,
+    so it is unit-testable without a DB; ``_run_daily_pass_locked`` emits it through the notifier.
 
     THE RATIO FLOOR (operator decision 2026-10-21; ``pipeline/edgar_coverage.py`` holds the exact ratio) —
     ``edgar_coverage`` is the pass's per-COMPANY freshness: of the distinct EDGAR-eligible companies (CIKs) its

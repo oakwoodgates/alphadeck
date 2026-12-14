@@ -1,7 +1,7 @@
 """The data flags' READER (split plan S3): one function per security, as of the view's day, on the view's clock.
 
-The model and its pure rules are ``domain/data_flags.py``; this module reads the view and composes the six
-kinds (and the one quiet marker) from the monitors that already exist — it adds no detector of its own:
+The model and its pure rules are ``domain/data_flags.py``; this module reads the view and composes the
+kinds in ``KINDS`` (and the one quiet marker) from the monitors that already exist — it adds no detector of its own:
 
 - ``possible_unconfirmed_split`` — the S5 split-night hold's own rule (``domain/split_hold.py``: ``hold_for``
   over the view's last bars and the split list as the view knows it — what ``signals.split_hold.find_holds``

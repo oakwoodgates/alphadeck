@@ -170,14 +170,14 @@ changed CIK); it raises no flag. The row also counts the night's failures as new
 Alarms come first on the page. The freeze verdict reads completed fetches (a 2xx body,
 `EdgarClient.live_completed`) per company across the pass, because each thesis has its own client and a
 company fetched minutes earlier is a cache hit for the next thesis. A company another writer held, or with no
-CIK, is not eligible. A pass that dies outside the per-thesis isolation sends a crash page from `main` and
-leaves its start artifact. A missing pass is the sidecar heartbeat's to catch ([CRON_SIDECAR](CRON_SIDECAR.md)).
+CIK, is not eligible. A pass that dies outside the per-thesis isolation sends a crash page (`run_daily_pass`; `main` pages
+only when taking the lock fails for another reason than a running pass) and leaves its start artifact. A missing pass is the sidecar heartbeat's to catch ([CRON_SIDECAR](CRON_SIDECAR.md)).
 
 ## Contracts
 
 ### The run artifact
 
-Each pass writes `data/cron_runs/<asof>_<started>.json` (`pipeline/cron_run_log.py`): `running` at start,
+Each pass writes `data/cron_runs/<YYYYmmddTHHMMSSZ>.json` (the start instant) (`pipeline/cron_run_log.py`): `running` at start,
 `finished` at the end, with every leg's block, the per-thesis results, `audit` and `timings`. A pass killed
 before it finishes leaves `running`, or `crashed` when the pass caught its own exception; Admin and the
 catch-up guard never read either as a finished night. The artifact is the baseline every monitor diffs
