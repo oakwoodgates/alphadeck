@@ -260,8 +260,12 @@ than `backup_stale_hours` in schedule time; the newest pass did not finish withi
 recorded night has no run artifact. The backup and missing-artifact alarms apply only where the run history shows
 the cron. Each finished pass is re-judged by the rule it was assessed under, so an old row never changes color.
 
-A run history line (`GET /admin/runs`) ends with where the pass spent its
-time when the artifact recorded it.
+A run history line (`GET /admin/runs`) ends with where the pass spent its time when the artifact recorded it.
+
+Below the last run, the **Nightly issues** block (`pipeline/nightly_issues.py`) lists what about the nightly pass is
+true now, each line while it is true (a newly missing company can stay up to a week after a transient SEC 404, until
+the cached 404 is re-asked), beside one quiet line for the companies SEC has no fundamentals for; what it holds:
+[FEED_MONITORS](FEED_MONITORS.md), "Where the steward sees each issue".
 
 ### Run daily now
 

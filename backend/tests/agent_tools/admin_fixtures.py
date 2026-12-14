@@ -684,6 +684,59 @@ def status() -> dict[str, Any]:
         },
         "data_tenant_theses": 0,
         "oauth_clients": {"static": 2, "dcr": 1},
+        # the standing "Nightly issues" block: one failing leg, one thesis-level count, six refresh failures (more
+        # than the default reply shows), one newly missing company and a non-session no-op
+        "nightly_issues": {
+            "asof": ASOF,
+            "passenger_failures": [
+                {
+                    "leg": "fund_radar",
+                    "raised": True,
+                    "errors": 0,
+                    "passes": 2,
+                    "since": "2026-11-05",
+                    "sample": "RuntimeError: synthetic",
+                }
+            ],
+            "thesis_fundamentals_errors": 1,
+            "thesis_fundamentals_errors_asof": ASOF,
+            "fundamentals_not_evaluated_since": None,
+            "refresh_failed": [
+                {
+                    "security_id": uid("nightly-fail", n),
+                    "ticker": f"TK{n:02d}",
+                    "cik": f"{n:010d}",
+                    "since": ASOF,
+                    "error": "HTTP 503",
+                }
+                for n in range(1, 7)
+            ],
+            "newly_missing": [
+                {
+                    "security_id": uid("nightly-missing", 1),
+                    "ticker": "TK09",
+                    "cik": "0000000009",
+                    "since": ASOF,
+                    "last_clean": "2026-11-05",
+                }
+            ],
+            "cron_at_fallback": False,
+            "cron_at_configured": None,
+            "non_session": {
+                "asof": "2026-11-07",
+                "at": "2026-11-08T03:30:00Z",
+                "shape": "catch-up",
+                "run_kind": "cron",
+            },
+        },
+        # the companies SEC has no fundamentals for: a fact, outside the issues block
+        "fundamentals_no_sec_facts": {
+            "count": 7,
+            "companies": [
+                {"security_id": uid("no-facts", n), "ticker": f"NF{n:02d}", "cik": None}
+                for n in range(1, 8)
+            ],
+        },
     }
     return _dump(AdminStatusOut, body)
 

@@ -42,6 +42,10 @@ kinds in ``KINDS`` (and the one quiet marker) from the monitors that already exi
   ``run_reads`` already reads (``artifact_reads``): the newest live pass that walked the company decides. On the
   LIVE view only, like ``fundamentals_not_current`` (the artifacts are tonight's record), and skipped under
   ``price_only`` (it reaches no price cell).
+- ``fundamentals_newly_missing`` — ``pipeline.fundamentals_failures.newly_missing`` over the same artifacts: the
+  newest listing is a 404 after a clean one inside the walk, or, with no clean listing in the walk, the company has
+  stored ``fact_fundamentals`` rows (``repositories.fundamentals_repo.with_stored_rows``, one SELECT over the
+  candidates). Gated exactly like ``fundamentals_refresh_failed``.
 - the ``short_price_history`` marker — ``domain.data_flags.short_history_note`` over the view's tape.
 
 Nothing here writes, and nothing on the call path imports it (``tests/domain/test_data_flags.py``).
@@ -50,11 +54,12 @@ Nothing here writes, and nothing on the call path imports it (``tests/domain/tes
 from __future__ import annotations
 
 import json
+import logging
 import math
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -66,6 +71,7 @@ from domain.data_flags import (
     BAR,
     FEED_STOPPED,
     FUNDAMENTALS_LAG,
+    FUNDAMENTALS_NEWLY_MISSING,
     FUNDAMENTALS_REFRESH_FAILED,
     IN_DOUBT,
     INSIDER,
@@ -122,7 +128,12 @@ from domain.splits import (
 )
 from ingest.edgar.lineage_facts import DIFFERS, ShareBasis
 from ingest.prices.split_normalize import VENDOR_NOISE
-from pipeline.fundamentals_failures import RefreshFailure, last_failures
+from pipeline.fundamentals_failures import (
+    NewlyMissing,
+    RefreshFailure,
+    last_failures,
+    missing_walk,
+)
 from pipeline.fundamentals_lag import FundamentalsLag, read_lag
 from pipeline.predecessor_basis import read_bases
 from pipeline.split_basis import (
@@ -142,8 +153,8 @@ from pipeline.split_basis import (
     window_days,
 )
 from pipeline.tape_health import is_tape_stale
-from platform_values.stale import withhold_rows, withholds
-from repositories import insider_history_data_flag_repo
+from platform_values.stale import is_permanent, withhold_rows, withholds
+from repositories import fundamentals_repo, insider_history_data_flag_repo, stale_company_repo
 from signals.split_hold import HOLD_LOOKBACK_DAYS  # the hold's own read window — one definition
 
 # How near a list row's first session must sit to a hold's step to be "the same split" (the hold's own
@@ -162,6 +173,8 @@ _CONFIRMED_BY = {
     VIA_POLYGON_TAPE: "Massive.com and the price tape agree",
     VIA_OPERATOR: "you confirmed it",
 }
+
+_log = logging.getLogger(__name__)
 
 
 def _num(v: Any) -> float | None:
@@ -374,19 +387,24 @@ def first_night_corrections(
 @dataclass(frozen=True)
 class ArtifactReads:
     """Everything ``read_flags`` borrows from the run artifacts on disk, from ONE read of them (``artifact_reads``):
-    the stopped-feed readings, the "history corrected" record and the fundamentals refresh failures.
+    the stopped-feed readings, the "history corrected" record, the fundamentals refresh failures and the companies
+    whose SEC fundamentals newly went missing.
     """
 
     readings: dict[UUID, StopReading]
     corrections: dict[tuple[str, date], Correction]
     refresh_failures: dict[UUID, RefreshFailure]
+    newly_missing: dict[UUID, NewlyMissing] = field(default_factory=dict)
+    # the 404-now companies with no clean listing in the walk: id -> the first 404 of the run (stored rows decide)
+    missing_unproven: dict[UUID, date | None] = field(default_factory=dict)
 
 
 def artifact_reads() -> ArtifactReads:
     """The nightly's readings the flags borrow on TODAY's view (read from the run artifacts on disk, the same
     carry-forward the Admin price-feed panel renders), the "history corrected" record (the repair tool's
-    provenance + the price leg's first-night application) and the companies whose fundamentals refresh failed on
-    the newest pass that walked them (``fundamentals_failures.last_failures``). Fail-open: no artifacts -> none.
+    provenance + the price leg's first-night application), the companies whose fundamentals refresh failed on
+    the newest pass that walked them (``fundamentals_failures.last_failures``) and the ones whose companyfacts
+    newly 404 after a clean listing (``fundamentals_failures.newly_missing``). Fail-open: no artifacts -> none.
     """
     # lazy: the run-artifact module is the nightly's writer; keep this reader's import graph unchanged
     from pipeline.cron_run_log import carried_inventory, list_run_logs
@@ -395,7 +413,8 @@ def artifact_reads() -> ArtifactReads:
     inv = carried_inventory(logs, evaluated_key="tape_evaluated")
     readings = stop_readings(inv.as_doc() if inv else None)
     corrections = {**first_night_corrections(logs), **repair_corrections()}
-    return ArtifactReads(readings, corrections, last_failures(logs))
+    found, unproven = missing_walk(logs)
+    return ArtifactReads(readings, corrections, last_failures(logs), found, unproven)
 
 
 def run_reads() -> tuple[dict[UUID, StopReading], dict[tuple[str, date], Correction]]:
@@ -874,6 +893,46 @@ def refresh_failed_flag(failure: RefreshFailure | None) -> DataFlag | None:
     )
 
 
+def newly_missing_flag(missing: NewlyMissing | None) -> DataFlag | None:
+    """SEC's companyfacts for the company returned not found (a 404) on the newest live pass that walked it, after
+    it last read clean inside the walk (``fundamentals_failures.newly_missing``): in doubt, reaching no Cockpit
+    cell. The stored fundamentals may be stale since the clean as-of. Clears when a later pass reads the company
+    clean, or fails (the refresh-failed flag then says it)."""
+    if missing is None:
+        return None
+    if missing.beyond_walk:
+        since = (
+            f" on every recent pass, since at least the {md(missing.since)} pass"
+            if missing.since is not None
+            else " on every recent pass"
+        )
+        clean = "; it last read clean before the recent passes Admin reads, and fundamentals are stored for it"
+    else:
+        since = f" since the {md(missing.since)} pass" if missing.since is not None else ""
+        clean = (
+            f"; it last read clean on the {md(missing.last_clean)} pass"
+            if missing.last_clean is not None
+            else ""
+        )
+    stale = (
+        f" The stored fundamentals may be stale since {md(missing.last_clean)}."
+        if missing.last_clean is not None
+        else " The stored fundamentals may be stale."
+    )
+    return DataFlag(
+        kind=FUNDAMENTALS_NEWLY_MISSING,
+        level=IN_DOUBT,
+        reason=(
+            f"SEC's companyfacts for this company returned not found (404){since}{clean}.{stale}"
+        ),
+        clears=(
+            "Clears when a later nightly pass reads this company's companyfacts again. If the refresh fails "
+            "instead, the fundamentals refresh failed flag takes over."
+        ),
+        since=missing.since,
+    )
+
+
 def held_rows_flag(
     owed: Sequence[Mapping[str, Any]], *, asof: date, issuer_cik: str | None = None
 ) -> DataFlag | None:
@@ -1070,6 +1129,7 @@ def member_flags(
     held_bases: Sequence[ShareBasis] = (),
     current_cik: str | None = None,
     refresh_failure: RefreshFailure | None = None,
+    newly_missing: NewlyMissing | None = None,
 ) -> MemberFlags:
     """Every flag and quiet marker on ONE security as of ``asof`` — pure over the view's reads.
 
@@ -1085,7 +1145,9 @@ def member_flags(
     steward's standing insider history flag on this security (``None`` = none). ``held_bases`` = the predecessors
     whose share counts the share history holds out (``pipeline.predecessor_basis``, today's view only), and
     ``current_cik`` the company's CIK its evidence links. ``refresh_failure`` = the newest live pass that walked
-    the company failed its fundamentals refresh (``fundamentals_failures.last_failures``, today's view only).
+    the company failed its fundamentals refresh (``fundamentals_failures.last_failures``, today's view only);
+    ``newly_missing`` = its companyfacts newly 404 after a clean listing (``fundamentals_failures.newly_missing``,
+    today's view only).
     """
     bar_dates = _bar_dates(bars)
     flags: list[DataFlag] = []
@@ -1176,6 +1238,11 @@ def member_flags(
     if refresh is not None:
         flags.append(refresh)
 
+    # 11. SEC's companyfacts newly missing after a clean listing (panel + Admin only)
+    missing = newly_missing_flag(newly_missing)
+    if missing is not None:
+        flags.append(missing)
+
     # the quiet marker: information, not a defect (never a row mark)
     note = short_history_note(bar_dates, asof)
 
@@ -1232,6 +1299,8 @@ def read_flags(
     edgar_cache_dir: Path | None = None,
     price_only: bool = False,
     refresh_failures: Mapping[UUID, RefreshFailure] | None = None,
+    newly_missing: Mapping[UUID, NewlyMissing] | None = None,
+    missing_unproven: Mapping[UUID, date | None] | None = None,
 ) -> dict[UUID, MemberFlags]:
     """Every requested security's ``MemberFlags`` as of ``asof`` on the view's clock (``serve_view``): ONE
     point-in-time view over the whole scope (each fact table read in one batched query), plus — on the live
@@ -1245,6 +1314,9 @@ def read_flags(
 
     ``refresh_failures`` = the fundamentals refresh failures off the run artifacts (``artifact_reads``); read on
     the live view only and never under ``price_only`` (the flag reaches no price cell). ``None`` = none.
+    ``newly_missing`` = the companies whose companyfacts newly 404 (``artifact_reads``), gated the same way;
+    ``missing_unproven`` = the 404-now companies with no clean listing in the walk, flagged too when they have stored
+    fundamentals rows (one SELECT over those among ``security_ids``).
     """
     from signals.base import (
         PointInTimeData,
@@ -1307,6 +1379,15 @@ def read_flags(
     held = withhold_rows(conn, ids, live=live and not price_only)
     # the fundamentals refresh failures: today's record, so the live view only (a history view never borrows it)
     failures = (refresh_failures or {}) if live and not price_only else {}
+    missing: dict[UUID, NewlyMissing] = {}
+    if live and not price_only:
+        missing = fundamentals_missing(
+            conn,
+            ids,
+            newly_missing=newly_missing or {},
+            missing_unproven=missing_unproven or {},
+            tenant_id=tenant_id,
+        )
     out: dict[UUID, MemberFlags] = {}
     for sid in ids:
         shares = None
@@ -1336,11 +1417,68 @@ def read_flags(
             held_bases=bases[sid][0] if sid in bases else (),
             current_cik=bases[sid][1] if sid in bases else None,
             refresh_failure=failures.get(sid),
+            newly_missing=missing.get(sid),
         )
     on_pit = _ON_PIT.get()
     if on_pit is not None:
         on_pit(pit, ids)
     return out
+
+
+def stored_fundamentals(conn: Any, ids: Sequence[UUID], *, tenant_id: UUID) -> set[UUID]:
+    """The ids with stored ``fact_fundamentals`` rows (``fundamentals_repo.with_stored_rows``, one SELECT in a
+    SAVEPOINT). Raises on a read error: each caller picks its own fail-open."""
+    if not ids:
+        return set()
+    with conn.transaction():
+        return fundamentals_repo.with_stored_rows(conn, ids, tenant_id=tenant_id)
+
+
+def permanent_decisions(conn: Any, ids: Sequence[UUID]) -> dict[UUID, str]:
+    """``{security_id: reason}`` for the companies whose STANDING Stale companies decision
+    (``stale_company_repo.standing``, the card's own read: the newest row no ``reopen`` names) carries a PERMANENT
+    reason (``platform_values.stale.is_permanent``: deregistered, delisted, wound down, succeeded). One query in a
+    SAVEPOINT, DATA scope (``stale_company_decision``). Raises on a read error: each caller picks its own fail-open.
+    """
+    if not ids:
+        return {}
+    with conn.transaction():
+        rows = stale_company_repo.standing(conn, ids)
+    return {sid: str(r["reason"]) for sid, r in rows.items() if is_permanent(r.get("reason"))}
+
+
+def fundamentals_missing(
+    conn: Any,
+    ids: Sequence[UUID],
+    *,
+    newly_missing: Mapping[UUID, NewlyMissing],
+    missing_unproven: Mapping[UUID, date | None],
+    tenant_id: UUID,
+) -> dict[UUID, NewlyMissing]:
+    """The ``fundamentals_newly_missing`` flag's companies among ``ids`` for ``read_flags``: the walk's own, plus the
+    unproven ones with stored fundamentals rows, minus the ones the steward decided gone for good
+    (``permanent_decisions``: those sit on Admin's quiet no-SEC-fundamentals line instead). Fail-open both ways the
+    loud side allows: a failed stored-rows read leaves the unproven companies out for this request (a flag cannot be
+    proven without it); a failed decisions read keeps every flag (loud beats hidden). Each failure is logged once.
+    """
+    wanted = set(ids)
+    missing = {s: m for s, m in newly_missing.items() if s in wanted}
+    unproven = {s: d for s, d in missing_unproven.items() if s in wanted}
+    try:
+        stored = stored_fundamentals(conn, list(unproven), tenant_id=tenant_id)
+    except Exception:  # noqa: BLE001 — a flag read, never the route
+        _log.exception(
+            "data flags: stored fundamentals read failed (fail-open: unproven not flagged)"
+        )
+        stored = set()
+    for s in stored:
+        missing.setdefault(s, NewlyMissing(since=unproven[s], last_clean=None, beyond_walk=True))
+    try:
+        decided = permanent_decisions(conn, list(missing))
+    except Exception:  # noqa: BLE001 — a flag read, never the route
+        _log.exception("data flags: steward decisions read failed (fail-open: flags kept)")
+        decided = {}
+    return {s: m for s, m in missing.items() if s not in decided}
 
 
 def owed_holds(

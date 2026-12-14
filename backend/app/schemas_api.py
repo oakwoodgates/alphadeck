@@ -3560,6 +3560,104 @@ class AdminEditionsCutOut(BaseModel):
     attention: bool = False
 
 
+class AdminNightlyPassengerOut(BaseModel):
+    """One passenger leg that failed on the newest finished live pass: ``raised`` = the whole leg raised,
+    ``errors`` = its item error count, ``passes`` = how many finished live passes running it has failed (``since``
+    = the as-of of the oldest of them), ``sample`` = the leg's error, else its first item error. Lenient: built from
+    stored artifacts."""
+
+    leg: str
+    raised: bool = False
+    errors: int = 0
+    passes: int = 1
+    since: date | None = None
+    sample: str | None = None
+
+
+class AdminNightlyCompanyOut(BaseModel):
+    """One company a fundamentals data flag holds today: ``since`` = the as-of the flag dates from, ``error`` = the
+    refresh error on one line (refresh failed), ``last_clean`` = the as-of it last read clean (newly missing).
+    ``beyond_walk`` (newly missing) = no clean read is in the recent run artifacts Admin reads, but fundamentals rows
+    are stored for the company: ``since`` is then the oldest 404 those artifacts hold ("at least since"). ``ticker``
+    and ``cik`` come from the company list, else the artifact; null when neither has one. Texts are one bounded line.
+    """
+
+    security_id: str
+    ticker: str | None = None
+    cik: str | None = None
+    since: date | None = None
+    error: str | None = None
+    last_clean: date | None = None
+    beyond_walk: bool = False
+
+
+class AdminNightlyNonSessionOut(BaseModel):
+    """The newest catch-up or scheduled-shape run that met a non-session date (``pipeline.daily`` exit 4), shown for
+    seven days: ``shape`` = ``scheduled`` / ``catch-up`` / ``retry``; ``at`` = when it ran (UTC); ``run_kind`` =
+    ``cron`` for the sidecar, ``manual`` for a person, null on an entry written before it was recorded.
+    """
+
+    asof: date | None = None
+    at: datetime
+    shape: str | None = None
+    run_kind: str | None = None
+
+
+class AdminNoSecFactsCompanyOut(BaseModel):
+    """One company with no SEC fundamentals now: ``ticker`` and ``cik`` from the company list (null when it has none).
+    ``decided`` = the permanent reason of the steward's standing Stale companies decision (``deregistered``,
+    ``delisted``, ``wound_down``, ``succeeded``), which keeps a company whose companyfacts went missing off the loud
+    block; null when none stands. One bounded line."""
+
+    security_id: str
+    ticker: str | None = None
+    cik: str | None = None
+    decided: str | None = None
+
+
+class AdminNoSecFactsOut(BaseModel):
+    """The companies whose every listing in the newest run artifacts is a 404 from SEC's companyfacts: SEC has no
+    fundamentals for them (``fundamentals_failures.no_facts``). A fact, not a fault: a quiet count, never an alarm.
+    A company whose clean listing aged out of the walk is counted here too."""
+
+    count: int = 0
+    companies: list[AdminNoSecFactsCompanyOut] = []
+
+
+class AdminNightlyIssuesOut(BaseModel):
+    """What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run
+    artifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block
+    null when nothing is. Never a cron verdict, never paged.
+
+    ``passenger_failures`` = the passenger legs that failed on the newest finished live pass whose late steps
+    finished (``asof``), each with how many such passes running. ``late_steps_unfinished_asof`` = the newest finished
+    live pass's late steps did not finish and its run timeout has passed.
+    ``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised, each judged on the newest pass
+    that evaluated the refresh and ran that thesis (a catch-up's skipped theses keep their earlier verdict); the
+    as-of is the newest deciding pass's. A count, never a card name.
+    ``fundamentals_not_evaluated_since`` = a thesis's newest passes did not evaluate the fundamentals refresh; the
+    as-of since which. ``refresh_failed`` and ``newly_missing`` = the companies the data flags
+    ``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the
+    configured ``ALPHADECK_CRON_AT`` (``cron_at_configured``, one line of at most 40 characters) is not a valid
+    ``HH:MM``, so the sidecar runs at 22:30. ``non_session`` = the newest catch-up or scheduled-shape run on a
+    non-session date, within the last seven days. ``read_error`` = some part of this block could not be read: that
+    part reads as empty, the rest is shown.
+    """
+
+    asof: date | None = None
+    passenger_failures: list[AdminNightlyPassengerOut] = []
+    thesis_fundamentals_errors: int = 0
+    thesis_fundamentals_errors_asof: date | None = None
+    fundamentals_not_evaluated_since: date | None = None
+    refresh_failed: list[AdminNightlyCompanyOut] = []
+    newly_missing: list[AdminNightlyCompanyOut] = []
+    cron_at_fallback: bool = False
+    cron_at_configured: str | None = None
+    non_session: AdminNightlyNonSessionOut | None = None
+    late_steps_unfinished_asof: date | None = None
+    read_error: bool = False
+
+
 class AdminStatusOut(BaseModel):
     """The admin page's one-GET summary: record freshness + the newest run + the cron verdict + the
     newest DB snapshot + the feed-freshness panel. READ-ONLY — the endpoint owns no tables and writes
@@ -3623,6 +3721,11 @@ class AdminStatusOut(BaseModel):
     ``oauth_clients`` (migration 0080) counts the registered OAuth clients, static and self-registered; ``null``
     when the count could not be read. Read-only, never a cron verdict.
 
+    ``nightly_issues`` is the standing "Nightly issues" block (``AdminNightlyIssuesOut``): what about the nightly
+    pass is true now, each item up while it is true; ``null`` when nothing is. Never a cron verdict.
+    ``fundamentals_no_sec_facts`` is the quiet count of companies SEC has no fundamentals for (a fact, outside that
+    block); ``null`` when there are none.
+
     A thesis NAME belongs to its workspace: wherever this status names a thesis outside the caller's own
     workspace (the feed-freshness panel, the late-only nights) it reads ``workspace <8 hex> · thesis <8 hex>``;
     tickers and security ids stay.
@@ -3649,6 +3752,8 @@ class AdminStatusOut(BaseModel):
     data_tenant_theses: int = 0
     platform_rows_in_workspaces: int = 0
     oauth_clients: AdminOAuthClientsOut | None = None
+    nightly_issues: AdminNightlyIssuesOut | None = None
+    fundamentals_no_sec_facts: AdminNoSecFactsOut | None = None
 
 
 class AdminRunsOut(BaseModel):

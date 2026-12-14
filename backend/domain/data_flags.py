@@ -69,6 +69,12 @@ THE KINDS (``KINDS``):
   decides: failing, or clean or a 404 (no companyfacts, never a failure); a pass that did not walk it says
   nothing). In doubt, carrying the error text and that pass's as-of; it reaches no Cockpit cell, so the NamePanel and Admin's quiet list say it. Today's view only,
   like ``fundamentals_not_current``: the artifacts are tonight's record, not a history view's.
+- ``fundamentals_newly_missing`` — SEC's companyfacts for the company returned not found (a 404) on the newest live
+  pass that walked it, although it had companyfacts before: an older listing in the walk (the newest 20 run
+  artifacts) read clean, or, past the walk, fundamentals rows are stored for it
+  (``pipeline/fundamentals_failures.newly_missing``): the stored fundamentals may be stale. In doubt; it reaches no
+  Cockpit cell. It clears when the company next reads clean, or fails (the refresh-failed flag takes over); a
+  company that is a 404 on every listing with no stored rows never draws it. Today's view only.
 
 A QUIET MARKER (``DataNote``) sits one step below a flag: INFORMATION about a name, not a defect in its data. It
 never marks a row, never grays a cell, and is listed apart from the flags. One kind at launch:
@@ -104,6 +110,7 @@ INSIDER_HOLD_OWED = "insider_row_held"
 INSIDER_HISTORY_MIXED = _INSIDER_HISTORY_KIND  # "insider_history_mixed"
 PREDECESSOR_SHARE_BASIS = "predecessor_share_basis"
 FUNDAMENTALS_REFRESH_FAILED = "fundamentals_refresh_failed"
+FUNDAMENTALS_NEWLY_MISSING = "fundamentals_newly_missing"
 KINDS = (
     SPLIT_HOLD,
     SPLIT_REVIEW,
@@ -115,6 +122,7 @@ KINDS = (
     INSIDER_HISTORY_MIXED,
     PREDECESSOR_SHARE_BASIS,
     FUNDAMENTALS_REFRESH_FAILED,
+    FUNDAMENTALS_NEWLY_MISSING,
 )
 
 KIND_LABEL = {
@@ -128,6 +136,7 @@ KIND_LABEL = {
     INSIDER_HISTORY_MIXED: _INSIDER_HISTORY_LABEL,
     PREDECESSOR_SHARE_BASIS: "predecessor share counts held out",
     FUNDAMENTALS_REFRESH_FAILED: "fundamentals refresh failed",
+    FUNDAMENTALS_NEWLY_MISSING: "SEC fundamentals newly missing",
 }
 
 # --- quiet markers (information, not a defect — never a row mark) -----------------------------------------

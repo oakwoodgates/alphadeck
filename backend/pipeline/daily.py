@@ -46,7 +46,8 @@ summary and the R4 health page. See ``_failed_to_record``. **3 (``EXIT_PARTIAL``
 but some thesis that should have recorded did not** (``_partial_night``), and the partial night is NEW
 (``partial_exit_code``; the same theses missing on the previous night exit 0): the sidecar pings the heartbeat
 and fires ONE ``--catch-up --retry-partial`` for the missing theses. **4 (``EXIT_NOT_A_SESSION``)** when a
-sidecar invocation names an as-of that is not a session: a loud no-op, nothing written.
+sidecar invocation names an as-of that is not a session: a loud no-op, no record and no run artifact (the
+fact goes to ``cron_non_session.json`` beside the artifacts, fail-open, for Admin: ``pipeline/nightly_issues.py``).
 **75 (C1, ``run_lock.EXIT_ALREADY_RUNNING``) when this invocation did not run at all** because another pass
 or a backfill holds the cross-process call-of-record lock: one loud line, no rows, no artifact. It is
 neither 0 (this invocation produced no record, and the holder may be a pre-``RUN_AT`` pass that does not
@@ -2899,8 +2900,9 @@ def _failed_to_record(results: list[ThesisRunResult]) -> bool:
 EXIT_PARTIAL = 3
 # NOT A SESSION (audit 2026-12): a sidecar invocation (`--catch-up`, or the scheduled `--run-kind cron --late-ok`)
 # for an as-of Python's calendar says is not a session. Only reachable when the shell's session check fell back
-# to Mon-Fri. A loud no-op before the lock, the guard and the start artifact: nothing written, nothing recorded,
-# so the shell must not ping "night recorded", page or retry on it.
+# to Mon-Fri. A loud no-op before the lock, the guard and the start artifact: no artifact, nothing recorded,
+# so the shell must not ping "night recorded", page or retry on it. Admin shows the fact for a week
+# (``nightly_issues.record_non_session``, a small file beside the artifacts, fail-open).
 EXIT_NOT_A_SESSION = 4
 
 
@@ -3106,9 +3108,24 @@ def main(argv: list[str] | None = None) -> None:
         if why is not None:
             if args.catch_up or (args.run_kind == "cron" and args.late_ok):
                 print(
-                    f"daily-cron: {asof} is NOT a market session ({why}) — no pass; nothing written, nothing "
+                    f"daily-cron: {asof} is NOT a market session ({why}) — no pass; no run artifact, nothing "
                     f"recorded (exit {EXIT_NOT_A_SESSION})"
                 )
+                # the fact, kept beside (not inside) the run artifacts so Admin can show it; fail-open: the
+                # exit code is the same whatever happens here
+                try:
+                    from pipeline import nightly_issues
+
+                    nightly_issues.record_non_session(
+                        asof,
+                        shape=nightly_issues.argv_shape(
+                            catch_up=args.catch_up, retry_partial=args.retry_partial
+                        ),
+                        why=why,
+                        run_kind=args.run_kind,
+                    )
+                except Exception:  # noqa: BLE001 — never the reason the exit code changes
+                    pass
                 raise SystemExit(EXIT_NOT_A_SESSION)
             p.error(non_session_refusal(asof))
     notifier = get_notifier()

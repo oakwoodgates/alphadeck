@@ -706,6 +706,31 @@ describe("Admin — honest loudness on the freshness widget", () => {
     expect(screen.getAllByTestId("adm-cron").at(-1)?.textContent).not.toContain("whole pass");
   });
 
+  it("the Nightly issues block sits on the Cron health card, and nothing shows when it is null", () => {
+    h.status = { ...h.status, data: STATUS_CURRENT };
+    renderAdmin();
+    expect(screen.queryByTestId("adm-nightly-issues")).toBeNull();
+    expect(screen.queryByTestId("adm-no-sec-facts")).toBeNull();
+    const issues = {
+      asof: "2026-07-17",
+      passenger_failures: [],
+      thesis_fundamentals_errors: 0,
+      refresh_failed: [],
+      newly_missing: [],
+      cron_at_fallback: true,
+      cron_at_configured: "7:30",
+    };
+    const facts = { count: 1, companies: [{ security_id: "s9", ticker: "NOFX" }] };
+    h.status = {
+      ...h.status,
+      data: { ...STATUS_CURRENT, nightly_issues: issues, fundamentals_no_sec_facts: facts },
+    };
+    renderAdmin();
+    const card = screen.getAllByTestId("adm-cron").at(-1)!;
+    expect(card.querySelector('[data-testid="adm-nightly-issues"]')).toHaveTextContent("22:30 fallback");
+    expect(card.querySelector('[data-testid="adm-no-sec-facts"]')).toHaveTextContent("1 company has");
+  });
+
   it("the run line counts fundamentals refresh failures only when there are any", () => {
     const FUND_RUN = { ...OK_RUN, fundamentals_refresh: { new: 2, known: 3, thesis_errors: 1 } };
     h.status = { ...h.status, data: { ...STATUS_CURRENT, last_run: FUND_RUN } };

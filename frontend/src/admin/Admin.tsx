@@ -25,6 +25,7 @@ import { errText } from "../workbench/format";
 import { InsiderAmendments } from "./InsiderAmendments";
 import { InsiderHistoryFlags } from "./InsiderHistoryFlags";
 import { InsiderHolds } from "./InsiderHolds";
+import { NightlyIssuesBlock, NoSecFactsLine } from "./NightlyIssues";
 import { ModelRouting } from "./ModelRouting";
 import { Onboarding } from "./Onboarding";
 import { CompanyListConflicts } from "./CompanyListConflicts";
@@ -1024,6 +1025,11 @@ export function Admin({ header, tab, onSelectTab }: Props) {
                     {!status.last_run.healthy && <Problems problems={status.last_run.problems} />}
                   </div>
                 )}
+                {/* the standing Nightly issues: what about the nightly pass is true NOW, each line up while it is
+                    true; hidden entirely when nothing is (WB#3). An older backend omits the field. */}
+                <NightlyIssuesBlock issues={status.nightly_issues} />
+                {/* the companies SEC has no fundamentals for: a fact, quiet and collapsed, outside the block */}
+                <NoSecFactsLine facts={status.fundamentals_no_sec_facts} />
               </section>
             )}
 

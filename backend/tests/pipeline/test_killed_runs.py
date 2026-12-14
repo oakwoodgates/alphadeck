@@ -799,7 +799,7 @@ def test_the_non_session_exemptions_RUN(monkeypatch, argv):
 )
 def test_a_SIDECAR_invocation_on_a_non_session_is_a_loud_no_op_exit_4(monkeypatch, capsys, argv):
     """Python's calendar is the authority: reaching here means the shell's check fell back to Mon-Fri. One
-    line, exit 4, before the lock, the catch-up guard's read and the start artifact (nothing written).
+    line, exit 4, before the lock, the catch-up guard's read and the start artifact (no run artifact, nothing recorded).
     """
     monkeypatch.setattr(daily, "market_today", lambda: _SAT_NOON.date())
     seen = _cli(monkeypatch, _SAT_NOON)
@@ -813,7 +813,10 @@ def test_a_SIDECAR_invocation_on_a_non_session_is_a_loud_no_op_exit_4(monkeypatc
         daily.main(argv)
     assert exc.value.code == daily.EXIT_NOT_A_SESSION == 4
     out = capsys.readouterr().out
-    assert "2026-10-17 is NOT a market session (a weekend)" in out and "nothing written" in out
+    assert (
+        "2026-10-17 is NOT a market session (a weekend)" in out
+        and "no run artifact, nothing recorded" in out
+    )
     assert seen["locked"] == 0 and "asof" not in seen
 
 
