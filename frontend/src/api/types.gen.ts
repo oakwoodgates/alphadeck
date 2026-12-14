@@ -2157,7 +2157,9 @@ export interface paths {
          *     connection (it outlives this request). **Bounded like the sidecar's pass:** it runs in a child process
          *     for at most the run timeout (``ALPHADECK_CRON_RUN_TIMEOUT_S``, default 5400 s — the one value the
          *     sidecar's ``RUN_TIMEOUT_S`` uses); past it the process is stopped, the run lock is released with it,
-         *     its run artifact is marked ``crashed`` and the poll fails with the timeout.
+         *     its run artifact is marked ``crashed`` and the poll fails with the timeout. **409** too on a day that is
+         *     not a market session (a weekend or an NYSE holiday): no pass is expected, and one would record a call for
+         *     a night with no new bars.
          */
         post: operations["start_run_daily_admin_run_daily_post"];
         delete?: never;

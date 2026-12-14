@@ -61,11 +61,12 @@ import argparse
 import logging
 import os
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from functools import partial
+from itertools import islice
 from pathlib import Path
 from time import perf_counter
 from uuid import UUID
@@ -457,8 +458,25 @@ def _print_fundamentals(results: list[ThesisRunResult], asof: date | None = None
             print(f"WARNING: {r.name}: fundamentals refresh failed: {r.fundamentals_error}")
 
 
+# How many of the newest run artifacts the fundamentals assessment and the passenger repeat line read back.
+_RECENT_RUNS = 20
+
+
+def _newest_runs(runs: Iterable[dict] | None) -> list[dict]:
+    """The newest ``_RECENT_RUNS`` parsed artifacts: from the pass's shared view (``cron_run_log.RunLogs``, so no
+    file is parsed twice) when one is handed in, else one bounded read."""
+    if runs is None:
+        return list_run_logs(limit=_RECENT_RUNS)
+    return list(islice(runs, _RECENT_RUNS))
+
+
 def _assess_fundamentals(
-    results: list[ThesisRunResult], *, allow_live: bool, asof: date, started_at: datetime
+    results: list[ThesisRunResult],
+    *,
+    allow_live: bool,
+    asof: date,
+    started_at: datetime,
+    runs: Iterable[dict] | None = None,
 ) -> FundamentalsPage:
     """The fundamentals refresh's outcome against the earlier run artifacts (``fundamentals_failures.assess``),
     BEFORE this pass's artifact is written, so the artifact saves what the page says and Admin re-derives it.
@@ -469,7 +487,7 @@ def _assess_fundamentals(
     try:
         return ff.assess(
             results,
-            list_run_logs(limit=20),
+            _newest_runs(runs),
             allow_live=allow_live,
             asof=asof,
             exclude_started_at=started_at.isoformat(),
@@ -2130,7 +2148,7 @@ def _run_daily_pass_locked(
     # the fundamentals refresh against the earlier artifacts (read before this pass's artifact is finished): the
     # per-company lists and what pages (two failing passes running; a thesis's whole step newly raising)
     fundamentals = _assess_fundamentals(
-        results, allow_live=allow_live, asof=asof, started_at=started_at
+        results, allow_live=allow_live, asof=asof, started_at=started_at, runs=runs
     )
     outcome = DailyPassOutcome(
         results=results,
@@ -2313,7 +2331,7 @@ def _run_daily_pass_locked(
     if extraction_failed is not None:
         _note_passenger(passengers, "platform_extraction", raised=extraction_failed)
     # the passengers' failures: on the finished artifact, and one plain line when a leg raised two passes running
-    _record_passengers(outcome, passengers)
+    _record_passengers(outcome, passengers, runs=runs)
     # MASSIVE.COM'S SHARE COUNT FOR THE STEWARD'S QUEUE (`pipeline/vendor_share_evidence.py`), AFTER the extraction
     # step, so a company whose share-count candidate that step flagged tonight (committed on its own connections)
     # is in the queue this read sees and gets its second-source reading the same night. Steward evidence only: it
@@ -2397,14 +2415,16 @@ def _note_passenger(
     )
 
 
-def _previous_live_runs(started_at: datetime, n: int = 2) -> list[dict]:
+def _previous_live_runs(
+    started_at: datetime, n: int = 2, *, runs: Iterable[dict] | None = None
+) -> list[dict]:
     """The newest ``n`` FINISHED live artifacts other than this pass's (any run kind), newest first. A file read
     only."""
     from pipeline.cron_run_log import is_finished
 
     me = started_at.isoformat()
     out: list[dict] = []
-    for doc in list_run_logs(limit=20):
+    for doc in _newest_runs(runs):
         if len(out) >= n:
             break
         if doc.get("started_at") == me:
@@ -2444,7 +2464,9 @@ def _repeat_legs(raised: list[str], previous: list[dict]) -> list[str]:
     return out
 
 
-def _record_passengers(outcome: DailyPassOutcome, passengers: list[dict]) -> None:
+def _record_passengers(
+    outcome: DailyPassOutcome, passengers: list[dict], *, runs: Iterable[dict] | None = None
+) -> None:
     """The passenger legs' failures, made durable: a non-empty list goes on THIS pass's finished artifact as the
     ``passenger_failures`` block (``amend_run_block``: leg, whether it failed whole, its item error count, the first
     few texts). No page on a first failure (a passenger's fault is the steward's to read on Admin). A leg that
@@ -2455,7 +2477,11 @@ def _record_passengers(outcome: DailyPassOutcome, passengers: list[dict]) -> Non
         return
     try:
         raised = [p["leg"] for p in passengers if p["raised"]]
-        repeat = _repeat_legs(raised, _previous_live_runs(outcome.started_at)) if raised else []
+        repeat = (
+            _repeat_legs(raised, _previous_live_runs(outcome.started_at, runs=runs))
+            if raised
+            else []
+        )
         for p in passengers:
             if p["leg"] in repeat:
                 p["repeat_paged"] = True
