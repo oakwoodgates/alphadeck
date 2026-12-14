@@ -1107,8 +1107,9 @@ def _run_daily_loop(
             conn.rollback()
             # `recorded` is set before the commit: a commit that raised rolled the row back, so the result
             # must not say it was recorded (None = the call step failed, the field's documented meaning). A
-            # raise AFTER the commit (the digest read) leaves the committed row's answer standing.
-            if not committed:
+            # raise AFTER the commit (the digest read) leaves the committed row's answer standing. Only True
+            # is reset: False wrote nothing, so the night's identical earlier row still stands.
+            if not committed and res.recorded is True:
                 res.recorded = None
             res.error = (f"{res.error}; " if res.error else "") + f"call: {e}"
         # THE PUSH FOLLOWS THE RECORD. A move is pushed only once its call-of-record is committed: a record that

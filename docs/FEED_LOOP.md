@@ -341,7 +341,7 @@ and on a day that is not a market session: no pass is expected, so the detail po
 - `python -m pipeline.run` appends a `calls` row unconditionally (`call_for_thesis(record=True)`), outside the
   call-of-record lock, with `run_kind` `manual` and no `reconstructed` mark. Whether it should write at all is
   open.
-- `latest_for_thesis` includes reconstructed rows, so a catch-up of a night that already holds a reconstructed
+- The prior read (`calls_repo.latest_at_or_before`) includes reconstructed rows, so a catch-up of a night that already holds a reconstructed
   row compares its transition against that row.
 
 ## Related
