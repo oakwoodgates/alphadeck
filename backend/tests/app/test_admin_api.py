@@ -66,6 +66,15 @@ def _pin(monkeypatch, now: datetime) -> None:
     monkeypatch.setattr(admin, "_now", lambda: now)
 
 
+# Friday 2026-07-17, 14:00 ET: a market session. "Run daily now" refuses on a day with no session (409), so a
+# run-daily test pins the router's clock to this one and passes on any weekday or weekend.
+_SESSION_AFTERNOON = datetime(2026, 7, 17, 18, 0, tzinfo=timezone.utc)
+
+
+def _on_a_session(monkeypatch) -> None:
+    _pin(monkeypatch, _SESSION_AFTERNOON)
+
+
 def _thesis(db, name):
     tid = uuid.uuid4()
     with db.cursor() as cur:
@@ -432,6 +441,7 @@ def test_run_daily_202_poll_done_shows_in_history_and_reclick_is_idempotent(
     idempotency gate: a re-click runs the full pass again and appends ZERO calls rows — asserted by
     COUNTING the table (the read dedups, so a duplicate would hide behind it)."""
     _no_network(monkeypatch)
+    _on_a_session(monkeypatch)
     tid = _thesis(db, "T")
 
     kicked = client.post("/admin/run-daily")
@@ -468,6 +478,7 @@ def test_run_daily_202_poll_done_shows_in_history_and_reclick_is_idempotent(
 def test_run_daily_409_while_a_run_is_in_flight(client, monkeypatch):
     """The concurrent-run guard: while a job holds the single slot, a second kick-off is 409 — a
     double-click can never stack a second live pass."""
+    _on_a_session(monkeypatch)
     monkeypatch.setattr(daily_job, "_DEFAULT_EXECUTOR", lambda job, run: None)  # stays running
     assert client.post("/admin/run-daily").status_code == 202
     second = client.post("/admin/run-daily")
@@ -483,6 +494,7 @@ def test_run_daily_failure_is_a_visible_failed_job(client, monkeypatch):
         raise RuntimeError("db exploded")
 
     monkeypatch.setattr(admin, "run_admin_pass", boom)
+    _on_a_session(monkeypatch)
     job_id = client.post("/admin/run-daily").json()["job_id"]
     body = client.get(f"/admin/run-daily/jobs/{job_id}").json()
     assert body["status"] == "failed" and body["result"] is None
@@ -509,6 +521,7 @@ def test_run_daily_job_runs_the_BOUNDED_pass_with_the_ONE_run_timeout(client, mo
         )
 
     monkeypatch.setattr(bounded_pass, "run_bounded", _runner)
+    _on_a_session(monkeypatch)
     job_id = client.post("/admin/run-daily").json()["job_id"]
     body = client.get(f"/admin/run-daily/jobs/{job_id}").json()
 
@@ -529,6 +542,7 @@ def test_a_TIMED_OUT_admin_pass_is_a_visible_failed_job_that_SAYS_so(client, mon
         )
 
     monkeypatch.setattr(admin, "run_admin_pass", _timed_out)
+    _on_a_session(monkeypatch)
     job_id = client.post("/admin/run-daily").json()["job_id"]
     body = client.get(f"/admin/run-daily/jobs/{job_id}").json()
     assert body["status"] == "failed" and "ran past the run timeout (5400 s)" in body["error"]
@@ -539,6 +553,44 @@ def test_poll_unknown_job_is_404(client):
     r = client.get("/admin/run-daily/jobs/no-such-job")
     assert r.status_code == 404
     assert "not found" in r.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "now, says",
+    [
+        (
+            datetime(2026, 7, 18, 15, 0, tzinfo=timezone.utc),
+            "2026-07-18 is not a market session (a weekend)",
+        ),
+        (
+            datetime(2026, 11, 26, 15, 0, tzinfo=timezone.utc),
+            "2026-11-26 is not a market session (a market holiday (Thanksgiving Day))",
+        ),
+    ],
+)
+def test_run_daily_409_on_a_day_that_is_not_a_session(client, monkeypatch, now, says):
+    """No pass is expected on a weekend or an NYSE holiday: the click is a 409 that says so and points at
+    the boot catch-up and ``pipeline.backfill``; no lock probe, no job, no pass."""
+    started, probed = [], []
+    monkeypatch.setattr(admin, "start_daily_job", lambda run: started.append(run) or "x")
+    monkeypatch.setattr(admin, "probe_pass_lock", lambda: probed.append(1))
+    _pin(monkeypatch, now)
+    r = client.post("/admin/run-daily")
+    assert r.status_code == 409, r.text
+    detail = r.json()["detail"]
+    assert detail.startswith("No pass is expected today:") and says in detail
+    assert "boot catch-up" in detail and "python -m pipeline.backfill --asof <night>" in detail
+    assert started == [] and probed == []
+
+
+def test_run_daily_runs_on_a_session_half_day(client, monkeypatch):
+    """The half-day after Thanksgiving is a session: the click starts the job."""
+    started = []
+    monkeypatch.setattr(admin, "start_daily_job", lambda run: started.append(run) or "x")
+    monkeypatch.setattr(admin, "probe_pass_lock", lambda: None)
+    _pin(monkeypatch, datetime(2026, 11, 27, 15, 0, tzinfo=timezone.utc))
+    r = client.post("/admin/run-daily")
+    assert r.status_code == 202 and len(started) == 1
 
 
 # --- G5a: the price-tape freshness panel + the verdict it must NOT change -----------------------------
@@ -1480,6 +1532,7 @@ def test_run_daily_409_when_ANOTHER_PROCESS_holds_the_run_lock(client, db, monke
     job is started, so the in-process slot stays free."""
     started = []
     monkeypatch.setattr(admin, "start_daily_job", lambda run: started.append(run) or "x")
+    _on_a_session(monkeypatch)
     proc = _spawn_lock_holder("cron")
     try:
         r = client.post("/admin/run-daily")
@@ -1500,6 +1553,7 @@ def test_run_daily_503_when_the_lock_cannot_be_checked(client, monkeypatch):
         raise ConnectionRefusedError("connection refused")
 
     monkeypatch.setattr(admin, "probe_pass_lock", _down)
+    _on_a_session(monkeypatch)
     r = client.post("/admin/run-daily")
     assert r.status_code == 503 and "cannot be reached" in r.json()["detail"]
 

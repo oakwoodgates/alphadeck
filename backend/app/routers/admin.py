@@ -77,6 +77,7 @@ from domain.insider_holds import page_bit as insider_holds_bit
 from domain.market_time import market_now, market_tz
 from domain.scopes import DATA_TENANT_ID
 from domain.settings import get_settings
+from domain.trading_days import why_not_a_session
 from notify import HealthEvent, split_called_off_bit
 from pipeline import edition_run_log, extraction_run_log
 from pipeline.backup import BackupInfo, complete_through, list_backups, run_backup
@@ -1637,6 +1638,15 @@ def get_admin_runs(
     return AdminRunsOut(runs=runs)
 
 
+def not_a_session_detail(today: date, why: str) -> str:
+    """The 409 "Run daily now" answers on a day that is not a market session."""
+    return (
+        f"No pass is expected today: {today} is not a market session ({why}). A missed night is recorded "
+        "by the cron's boot catch-up of the last session; for an older hole run "
+        "`python -m pipeline.backfill --asof <night>`."
+    )
+
+
 # The fixed 503 when the run lock cannot be probed (security hardening PR 2: never the connection text alone).
 RUN_LOCK_UNREACHABLE = "The daily-run lock could not be checked because the database cannot be reached. Try again in a moment."
 
@@ -1658,7 +1668,13 @@ def start_run_daily(request: Request) -> AdminRunJobRef:
     connection (it outlives this request). **Bounded like the sidecar's pass:** it runs in a child process
     for at most the run timeout (``ALPHADECK_CRON_RUN_TIMEOUT_S``, default 5400 s — the one value the
     sidecar's ``RUN_TIMEOUT_S`` uses); past it the process is stopped, the run lock is released with it,
-    its run artifact is marked ``crashed`` and the poll fails with the timeout."""
+    its run artifact is marked ``crashed`` and the poll fails with the timeout. **409** too on a day that is
+    not a market session (a weekend or an NYSE holiday): no pass is expected, and one would record a call for
+    a night with no new bars."""
+    today = _now().date()
+    why = why_not_a_session(today)
+    if why is not None:
+        raise HTTPException(status_code=409, detail=not_a_session_detail(today, why))
     try:
         holder = probe_pass_lock()
     except Exception as exc:  # noqa: BLE001 — an unreachable DB is a visible 503, never a 500

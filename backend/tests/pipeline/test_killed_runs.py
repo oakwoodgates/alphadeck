@@ -468,6 +468,68 @@ def test_an_EMPTY_or_MALFORMED_asof_is_exit_2_before_anything_runs(monkeypatch, 
     assert seen["locked"] == 0 and "asof" not in seen  # never market_today()
 
 
+# --- a call is never recorded for a non-session date by accident (audit 2026-12) -------------------------
+
+_SAT_NOON = datetime(2026, 10, 17, 12, 0, tzinfo=_NY)  # last expected = Fri 10-16
+_THANKSGIVING_NEXT_DAY = datetime(2026, 11, 27, 9, 0, tzinfo=_NY)  # last expected = Wed 11-25
+
+
+def test_a_BARE_run_on_a_weekend_is_refused_naming_the_date(monkeypatch, capsys):
+    monkeypatch.setattr(daily, "market_today", lambda: _SAT_NOON.date())
+    seen = _cli(monkeypatch, _SAT_NOON)
+    with pytest.raises(SystemExit) as exc:
+        daily.main([])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "--asof 2026-10-17 is not a market session (a weekend)" in err
+    assert "--allow-non-session" in err
+    assert seen["locked"] == 0 and "asof" not in seen
+
+
+def test_a_HOLIDAY_asof_is_refused_even_with_late_ok(monkeypatch, capsys):
+    seen = _cli(monkeypatch, _THANKSGIVING_NEXT_DAY)
+    with pytest.raises(SystemExit) as exc:
+        daily.main(["--late-ok", "--asof", "2026-11-26"])
+    assert exc.value.code == 2
+    assert "--asof 2026-11-26 is not a market session (a market holiday (Thanksgiving Day))" in (
+        capsys.readouterr().err
+    )
+    assert seen["locked"] == 0
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--catch-up", "--asof", "2026-10-17"],  # the sidecar's guarded catch-up
+        ["--no-live", "--asof", "2026-10-17"],  # records nothing
+        ["--allow-non-session", "--asof", "2026-10-17"],  # on purpose
+        ["--allow-non-session"],  # bare, on purpose
+    ],
+)
+def test_the_non_session_exemptions_RUN(monkeypatch, argv):
+    monkeypatch.setattr(daily, "market_today", lambda: _SAT_NOON.date())
+    seen = _cli(monkeypatch, _SAT_NOON)
+    daily.main(argv)
+    assert seen["asof"] == date(2026, 10, 17) and seen["locked"] == 1
+
+
+def test_the_non_session_rule_reads_the_one_calendar():
+    assert daily.non_session_refusal(date(2026, 11, 27)) is None  # the half-day is a session
+    assert daily.non_session_refusal(date(2026, 10, 16)) is None
+    assert "(a market holiday (Labor Day))" in daily.non_session_refusal(date(2026, 9, 7))
+    assert "(a weekend)" in daily.non_session_refusal(date(2026, 10, 18))
+
+
+def test_the_fixed_dates_the_CLI_tests_run_are_sessions():
+    """Every as-of the CLI tests here and in test_daily / test_run_lock pass without an exemption is a
+    session, so the non-session refusal never decides them."""
+    from domain.trading_days import is_scheduled_day
+
+    for d in ("2026-06-10", "2026-07-17", "2026-09-08", "2026-09-09", "2026-10-12", "2026-10-15"):
+        assert is_scheduled_day(date.fromisoformat(d)), d
+    assert is_scheduled_day(_FRI_NIGHT.date())
+
+
 # --- C3 vs the sidecar: every `pipeline.daily` invocation in daily_cron.sh --------------------------------
 
 

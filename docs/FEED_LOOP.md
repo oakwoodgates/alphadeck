@@ -244,14 +244,14 @@ announced company per workspace. `pipeline.backfill` imports no notifier.
 
 ### CLI and exit codes
 
-`python -m pipeline.daily` takes `--asof`, `--no-live`, `--catch-up`, `--late-ok` and `--run-kind`; see
-`--help`.
+`python -m pipeline.daily` takes `--asof`, `--no-live`, `--catch-up`, `--late-ok`, `--allow-non-session` and
+`--run-kind`; see `--help`.
 
 | Exit | Meaning |
 |---|---|
 | 0 | The night has a call of record for at least one thesis: a quiet unchanged night, a partial night, an empty roster, a `--no-live` pass, or a `--catch-up` no-op |
 | 1 | The night has no record: the pass crashed, or every thesis was withheld or errored for a real reason. The sidecar retries on it |
-| 2 | Refused before anything ran: an empty or malformed `--asof` (never read as today), a past `--asof` without `--catch-up`, `--late-ok` or `--no-live`, or a malformed setting |
+| 2 | Refused before anything ran: an empty or malformed `--asof` (never read as today), a past `--asof` without `--catch-up`, `--late-ok` or `--no-live`, an as-of (given or today's) that is not a market session without `--catch-up`, `--no-live` or `--allow-non-session`, or a malformed setting |
 | 75 | Did not run: another process holds the call-of-record lock. Nothing written, nothing paged |
 
 Per-thesis errors print and page but never change the exit code (`_failed_to_record`).
@@ -303,7 +303,9 @@ Tests count the table, never the read, because the bitemporal read hides a dupli
 | `PUT /account/notifications/slack-webhook` (the caller's own webhook) | Any signed-in user | `require_user` on the account router; `tests/app/test_auth_gate.py` |
 
 "Run daily now" runs the same `run_daily_pass` in a child process bounded by `Settings.cron_run_timeout_s`. It
-answers 409 while another process holds the call-of-record lock or another "Run daily now" job is running.
+answers 409 while another process holds the call-of-record lock or another "Run daily now" job is running,
+and on a day that is not a market session: no pass is expected, so the detail points to the boot catch-up and
+`pipeline.backfill`.
 
 ## Settings
 

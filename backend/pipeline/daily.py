@@ -75,7 +75,7 @@ from domain.market_time import market_now, market_today, market_tz
 from domain.scopes import DATA_TENANT_ID, WORKSPACE_ANY, assert_data_tenant
 from domain.settings import Settings, get_settings
 from domain.thesis import Thesis
-from domain.trading_days import is_first_session_of_week
+from domain.trading_days import is_first_session_of_week, why_not_a_session
 from ingest.edgar.client import RECURRING_CACHE_TTL_S, EdgarClient
 from ingest.edgar.filing_index import SKIP_REASONS as FILING_INDEX_SKIP_REASONS
 from ingest.edgar.form25 import delisted_class_is_other
@@ -2676,6 +2676,20 @@ def _asof_arg(raw: str) -> date:
         ) from None
 
 
+def non_session_refusal(asof: date) -> str | None:
+    """The refusal text when ``asof`` is not a market session (a weekend or an NYSE full-day closure,
+    ``domain.trading_days``), else ``None``. A call recorded for a night with no session ages every card a day
+    (Labor Day 2026 got 11 rows that way). ``main`` skips it for ``--catch-up`` / ``--no-live`` /
+    ``--allow-non-session``; the sidecar's targets are always sessions."""
+    why = why_not_a_session(asof)
+    if why is None:
+        return None
+    return (
+        f"--asof {asof} is not a market session ({why}): no pass is expected for it, and a pass would record "
+        "a call-of-record for a night with no new bars. Pass --allow-non-session to run it on purpose."
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     # W0/S5: this process sends the pushes and pages; no log line may carry a webhook URL (`notify/logsafe.py`)
     quiet_http_loggers()
@@ -2720,6 +2734,13 @@ def main(argv: list[str] | None = None) -> None:
         "(public clock, marked reconstructed). The sidecar's scheduled run passes this flag, because "
         "its target night is fixed before the sleep and an overshot sleep makes it late by construction.",
     )
+    p.add_argument(
+        "--allow-non-session",
+        action="store_true",
+        help="run for an as-of that is not a market session (a weekend or an NYSE holiday). Without this "
+        "(or --catch-up / --no-live) such an as-of, given or today's, is REFUSED: a call recorded for a night "
+        "with no session ages every card a day. The sidecar never passes it.",
+    )
     args = p.parse_args(argv)
     asof = args.asof if args.asof is not None else market_today()
     allow_live = not args.no_live
@@ -2732,6 +2753,13 @@ def main(argv: list[str] | None = None) -> None:
         except ValueError as exc:
             p.error(f"ALPHADECK_CRON_AT is malformed: {exc}")
         refusal = past_asof_refusal(asof, now=market_now(), run_at=run_at)
+        if refusal is not None:
+            p.error(refusal)
+    # No call is recorded for a non-session date by accident (audit 2026-12): a bare run on a Saturday, or an
+    # --asof on a holiday, is refused before anything runs. --catch-up is the sidecar's (its targets are
+    # sessions); --no-live records nothing.
+    if not (args.catch_up or args.no_live or args.allow_non_session):
+        refusal = non_session_refusal(asof)
         if refusal is not None:
             p.error(refusal)
     notifier = get_notifier()
