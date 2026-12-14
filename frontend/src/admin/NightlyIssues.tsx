@@ -14,7 +14,9 @@ export function nightlyIssuesEmpty(issues: AdminNightlyIssuesOut | null | undefi
     (issues.refresh_failed ?? []).length === 0 &&
     (issues.newly_missing ?? []).length === 0 &&
     !issues.cron_at_fallback &&
-    issues.non_session == null
+    issues.non_session == null &&
+    issues.late_steps_unfinished_asof == null &&
+    !issues.read_error
   );
 }
 
@@ -74,13 +76,26 @@ export function NightlyIssuesBlock({ issues }: { issues: AdminNightlyIssuesOut |
             sidecar runs at its 22:30 fallback. Fix the setting and redeploy the cron.
           </li>
         )}
-        {issues.non_session != null && (
-          <li data-testid="adm-ni-non-session">
-            A {issues.non_session.shape ?? "sidecar"} run for {issues.non_session.asof ?? "a date"} did nothing:
-            it is not a market session. A sidecar run on a non-session date means the shell&apos;s calendar check
-            fell back to Mon-Fri.
+        {issues.late_steps_unfinished_asof != null && (
+          <li data-testid="adm-ni-late-steps">
+            The late steps did not finish on the newest pass ({issues.late_steps_unfinished_asof}): the passenger legs
+            after the run record were stopped or never ran
           </li>
         )}
+        {issues.non_session != null &&
+          (issues.non_session.run_kind === "cron" ? (
+            <li data-testid="adm-ni-non-session">
+              A sidecar {issues.non_session.shape ?? "run"} for {issues.non_session.asof ?? "a date"} did nothing: it
+              is not a market session. A sidecar run on a non-session date means the shell&apos;s calendar check fell
+              back to Mon-Fri.
+            </li>
+          ) : (
+            <li data-testid="adm-ni-non-session">
+              A {issues.non_session.shape ?? "run"} for {issues.non_session.asof ?? "a date"} did nothing: it is not a
+              market session (no run artifact, nothing recorded).
+            </li>
+          ))}
+        {issues.read_error && <li data-testid="adm-ni-read-error">Part of this block could not be read.</li>}
       </ul>
       {failed.length > 0 && (
         <details className="adm-quietlist" data-testid="adm-ni-refresh-failed">
@@ -103,7 +118,9 @@ export function NightlyIssuesBlock({ issues }: { issues: AdminNightlyIssuesOut |
           <CompanyRows
             rows={missing}
             detail={(c) =>
-              `404 since the ${c.since ?? "newest"} pass${c.last_clean ? `, last read clean ${c.last_clean}` : ""}`
+              c.beyond_walk
+                ? `404 on every recent pass, at least since the ${c.since ?? "oldest"} pass; fundamentals are stored`
+                : `404 since the ${c.since ?? "newest"} pass${c.last_clean ? `, last read clean ${c.last_clean}` : ""}`
             }
           />
         </details>

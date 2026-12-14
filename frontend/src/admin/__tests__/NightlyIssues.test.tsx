@@ -36,7 +36,9 @@ const FULL: AdminNightlyIssuesOut = {
   ],
   cron_at_fallback: true,
   cron_at_configured: "25:99",
-  non_session: { asof: "2026-11-07", at: "2026-11-08T03:30:00Z", shape: "catch-up" },
+  non_session: { asof: "2026-11-07", at: "2026-11-08T03:30:00Z", shape: "catch-up", run_kind: "cron" },
+  late_steps_unfinished_asof: "2026-11-06",
+  read_error: true,
 };
 
 describe("NightlyIssuesBlock", () => {
@@ -67,7 +69,7 @@ describe("NightlyIssuesBlock", () => {
       'ALPHADECK_CRON_AT is "25:99", not a valid HH:MM, so the cron sidecar runs at its 22:30 fallback',
     );
     expect(screen.getByTestId("adm-ni-non-session")).toHaveTextContent(
-      "A catch-up run for 2026-11-07 did nothing: it is not a market session. A sidecar run on a non-session " +
+      "A sidecar catch-up for 2026-11-07 did nothing: it is not a market session. A sidecar run on a non-session " +
         "date means the shell's calendar check fell back to Mon-Fri.",
     );
     expect(screen.getByTestId("adm-ni-refresh-failed")).toHaveTextContent(
@@ -76,6 +78,10 @@ describe("NightlyIssuesBlock", () => {
     expect(screen.getByTestId("adm-ni-refresh-failed")).toHaveTextContent(
       "TKA · CIK 0000000001 · since the 2026-11-06 pass: HTTP 503",
     );
+    expect(screen.getByTestId("adm-ni-late-steps")).toHaveTextContent(
+      "The late steps did not finish on the newest pass (2026-11-06)",
+    );
+    expect(screen.getByTestId("adm-ni-read-error")).toHaveTextContent("Part of this block could not be read.");
     // a company with no ticker is listed by its id, never dropped
     expect(screen.getByTestId("adm-ni-newly-missing")).toHaveTextContent(
       "s2 · 404 since the 2026-11-06 pass, last read clean 2026-11-05",
@@ -98,6 +104,35 @@ describe("NightlyIssuesBlock", () => {
     const { container } = render(<NightlyIssuesBlock issues={leaky} />);
     expect(container.textContent).not.toContain("Private Card Alpha");
     expect(screen.getByTestId("adm-ni-thesis-errors")).toHaveTextContent("2 whole theses");
+  });
+});
+
+describe("NightlyIssuesBlock wording", () => {
+  it("words a hand-run non-session no-op neutrally, never as the sidecar's calendar", () => {
+    render(
+      <NightlyIssuesBlock
+        issues={{ ...EMPTY, non_session: { asof: "2026-11-07", at: "2026-11-08T03:30:00Z", shape: "catch-up", run_kind: "manual" } }}
+      />,
+    );
+    const line = screen.getByTestId("adm-ni-non-session");
+    expect(line).toHaveTextContent("A catch-up for 2026-11-07 did nothing: it is not a market session");
+    expect(line).not.toHaveTextContent("sidecar");
+  });
+
+  it("shows a read error alone, and a newly missing company past the recent passes", () => {
+    const { rerender } = render(<NightlyIssuesBlock issues={{ ...EMPTY, read_error: true }} />);
+    expect(screen.getByTestId("adm-ni-read-error")).toBeInTheDocument();
+    rerender(
+      <NightlyIssuesBlock
+        issues={{
+          ...EMPTY,
+          newly_missing: [{ security_id: "s3", ticker: "OLD", since: "2026-10-01", beyond_walk: true }],
+        }}
+      />,
+    );
+    expect(screen.getByTestId("adm-ni-newly-missing")).toHaveTextContent(
+      "OLD · 404 on every recent pass, at least since the 2026-10-01 pass; fundamentals are stored",
+    );
   });
 });
 
