@@ -233,6 +233,11 @@ BACKUP_MAX_AGE_H="${BACKUP_MAX_AGE_H:-20}"
 # file NAME there, to tell a boot that recorded a night from a no-op one (the boot snapshot below). A script
 # default like DB_POLL_S (not in compose); the shell tests point it at a temporary directory.
 CRON_RUNS_DIR="${CRON_RUNS_DIR:-$(dirname "$0")/../../data/cron_runs}"
+# The scheduled jobs' STATUS FILES (the steward's issue log, docs/OPERATIONS.md "Issue log"): one
+# `<step>.json` per step, rewritten after every run of it (`note_step`, below), beside the run artifacts
+# (`data/cron_steps`; read by `pipeline/cron_steps.py`). Files, not database rows: a step that failed because
+# Postgres was down could not report into Postgres, and a killed process writes nothing itself.
+STEPS_DIR="${STEPS_DIR:-$(dirname "${CRON_RUNS_DIR}")/cron_steps}"
 # H2 — the external heartbeat's ping URLs. Both optional: unset or empty is a silent no-op (no ping, no log
 # line), which is the state until the operator creates the heartbeat account.
 HEARTBEAT_URL="${HEARTBEAT_URL:-}"
@@ -425,6 +430,37 @@ newest_run_artifact() {
   LC_ALL=C ls -1 "${CRON_RUNS_DIR}" 2>/dev/null | grep '\.json$' | tail -n 1
 }
 
+# note_step STEP RC [SECONDS] -> the step's status file, "$STEPS_DIR/STEP.json":
+# `{"step": "STEP", "rc": RC, "at": "<UTC ISO time>", "seconds": SECONDS}`, written on success too (rc 0), so a
+# reader tells "ran fine at 22:41" from "never ran". STEP is a fixed lowercase identifier; RC is the exit status as
+# this script saw it (124 / 137 for a timeout). Atomic (a temp file in the same directory, then `mv`), printf only.
+# NEVER changes the caller's flow: every command is guarded, nothing is printed, it always returns 0.
+note_step() {
+  {
+    case "${2:-}" in '' | *[!0-9]*) return 0 ;; esac
+    _ns_s="${3:-0}"
+    case "${_ns_s}" in '' | *[!0-9]*) _ns_s=0 ;; esac
+    _ns_at=$(date -u +%Y-%m-%dT%H:%M:%SZ) || _ns_at=""
+    mkdir -p "${STEPS_DIR}" || return 0
+    _ns_tmp=$(mktemp "${STEPS_DIR}/.${1}.XXXXXX") || return 0
+    if printf '{"step": "%s", "rc": %s, "at": "%s", "seconds": %s}\n' "$1" "$2" "${_ns_at}" "${_ns_s}" > "${_ns_tmp}"; then
+      mv -f "${_ns_tmp}" "${STEPS_DIR}/${1}.json" || rm -f "${_ns_tmp}"
+    else
+      rm -f "${_ns_tmp}"
+    fi
+  } >/dev/null 2>&1
+  return 0
+}
+
+# elapsed_since EPOCH -> the whole seconds since EPOCH (`note_step`'s SECONDS); 0 when either clock read is not a
+# number, so the arithmetic can never fail.
+elapsed_since() {
+  _es_now=$(date +%s 2>/dev/null)
+  case "${1:-}" in '' | *[!0-9]*) echo 0; return 0 ;; esac
+  case "${_es_now}" in '' | *[!0-9]*) echo 0; return 0 ;; esac
+  echo $(( _es_now - $1 ))
+}
+
 # --- the waits (the helpers that read the ambient clock) -------------------------------------------------
 
 # wait_until EPOCH -> returns once the WALL clock (`date +%s`) is >= EPOCH. Sleeps in slices of at most
@@ -509,8 +545,11 @@ run_pass() {
 # line, never a stalled loop (the external heartbeat is the backstop for that case).
 page() {
   echo "daily-cron: PAGING — ${1}: ${2}"
-  timeout -k 10 120 python -m notify.page --asof "$1" --reason "$2" \
-    || echo "daily-cron: the failure page did not run cleanly (exit $?) (continuing)"
+  _pg_t0=$(date +%s)
+  timeout -k 10 120 python -m notify.page --asof "$1" --reason "$2"
+  _pg_rc=$?
+  note_step failure_page "${_pg_rc}" "$(elapsed_since "${_pg_t0}")"
+  [ "${_pg_rc}" = 0 ] || echo "daily-cron: the failure page did not run cleanly (exit ${_pg_rc}) (continuing)"
 }
 
 # ping_url URL WHAT -> ONE best-effort GET (H2): `curl -fsS -m 10 --retry 3`, so at most about 50 s even
@@ -555,13 +594,16 @@ beat_start() {
 snapshot() {
   _sn_gate=""
   [ "${3:-}" = gated ] && _sn_gate="--if-older-than-h ${BACKUP_MAX_AGE_H}"
+  _sn_t0=$(date +%s)
   # _sn_gate is split on purpose: empty, or the flag plus its (guarded, numeric) value
   if python -m pipeline.backup ${_sn_gate}; then
+    note_step backup 0 "$(elapsed_since "${_sn_t0}")"
     if [ -n "${HEARTBEAT_BACKUP_URL}" ]; then
       ping_url "${HEARTBEAT_BACKUP_URL}" "backup fresh"
     fi
   else
     _sn_rc=$?
+    note_step backup "${_sn_rc}" "$(elapsed_since "${_sn_t0}")"
     echo "daily-cron: ${2} backup FAILED (exit ${_sn_rc}) (continuing)"
     # W0/S6: name the newest COMPLETE snapshot (labeled or not) so the page says what the operator still has
     _sn_newest=$(timeout 60 python -m pipeline.backup --newest 2>/dev/null | tail -n 1)
@@ -584,8 +626,10 @@ editions_nightly() {
     echo "daily-cron: EDITIONS_NIGHTLY=0 — the editions nightly page job is OFF"
     return 0
   fi
+  _en_rc_t0=$(date +%s)
   timeout -k 60 "${EDITIONS_TIMEOUT_S}" python -m editions.run nightly --apply
   _en_rc=$?
+  note_step editions_nightly "${_en_rc}" "$(elapsed_since "${_en_rc_t0}")"
   case "${_en_rc}" in
     0) ;;
     75) echo "daily-cron: editions nightly REFUSED for ${1} (a pass or another editions job holds its lock) (continuing)" ;;
@@ -612,8 +656,10 @@ warm_dashboards() {
     echo "daily-cron: ALPHADECK_WARM_DASHBOARDS=0 — the dashboard cache warm-up is OFF"
     return 0
   fi
+  _wd_rc_t0=$(date +%s)
   timeout -k 30 "${WARM_DASHBOARDS_TIMEOUT_S}" python -m pipeline.warm_dashboards --night "$1"
   _wd_rc=$?
+  note_step warm_dashboards "${_wd_rc}" "$(elapsed_since "${_wd_rc_t0}")"
   case "${_wd_rc}" in
     0) ;;
     124) echo "daily-cron: dashboard warm-up TIMED OUT after ${WARM_DASHBOARDS_TIMEOUT_S}s for night $1 (continuing; the first visit computes cold)" ;;
@@ -630,8 +676,10 @@ warm_dashboards() {
 # never inside `pipeline.daily`: nothing about dashboards may cost the call-of-record. Bounded by `timeout` (300 s),
 # FAIL-OPEN and ALWAYS returns 0: the CLI prints its one line; a failure or a timeout is one log line here.
 prune_change_log() {
+  _pc_rc_t0=$(date +%s)
   timeout -k 10 300 python -m db.change_stamp --prune
   _pc_rc=$?
+  note_step change_log_prune "${_pc_rc}" "$(elapsed_since "${_pc_rc_t0}")"
   case "${_pc_rc}" in
     0) ;;
     124) echo "daily-cron: change log prune TIMED OUT after 300s (continuing; the next night prunes)" ;;
@@ -647,8 +695,10 @@ prune_change_log() {
 # so it runs in this scheduling layer, just before `prune_change_log` and the warm-up. Bounded by `timeout` (300 s), FAIL-OPEN and ALWAYS returns 0:
 # the CLI prints its one line of counts; a failure or a timeout is one log line here.
 prune_expired() {
+  _pe_rc_t0=$(date +%s)
   timeout -k 10 300 python -m db.housekeeping --prune
   _pe_rc=$?
+  note_step signin_prune "${_pe_rc}" "$(elapsed_since "${_pe_rc_t0}")"
   case "${_pe_rc}" in
     0) ;;
     124) echo "daily-cron: sign-in housekeeping TIMED OUT after 300s (continuing; the next night prunes)" ;;
@@ -675,8 +725,10 @@ prune_expired() {
 onboard_loop() {
   echo "onboard-cron: every ${ONBOARD_EVERY_S}s after the previous run ends, outside the nightly window — each run bounded at ${ONBOARD_TIMEOUT_S}s"
   while :; do
+    _ob_rc_t0=$(date +%s)
     timeout -k 60 "${ONBOARD_TIMEOUT_S}" python -m pipeline.onboarding --run-kind cron
     _ob_rc=$?
+    note_step onboarding "${_ob_rc}" "$(elapsed_since "${_ob_rc_t0}")"
     case "${_ob_rc}" in
       0) ;;
       124) echo "onboard-cron: run TIMED OUT after ${ONBOARD_TIMEOUT_S}s and was stopped (its names resume next run)" ;;
@@ -712,8 +764,10 @@ next_weekly_epoch() {
 # returning its exit status (75 = refused). One log line on anything but success; the job prints its own quiet
 # "company-list: Company list · refreshed ..." line (and, loud, any conflict).
 master_refresh_run() {
+  _mr_rc_t0=$(date +%s)
   timeout -k 60 "${MASTER_REFRESH_TIMEOUT_S}" python -m pipeline.populate_master --live --apply --run-kind cron "$@"
   _mr_rc=$?
+  note_step master_refresh "${_mr_rc}" "$(elapsed_since "${_mr_rc_t0}")"
   case "${_mr_rc}" in
     0) ;;
     75) echo "master-refresh: REFUSED (the nightly window, another refresh or a running pass) — nothing written" ;;
@@ -758,8 +812,10 @@ master_refresh_loop() {
 # returning its exit status (75 = refused or stopped). One log line on anything but success; the job prints its
 # own summary line (and one line per failed term-month).
 term_mentions_run() {
+  _tm_rc_t0=$(date +%s)
   timeout -k 60 "${TERM_MENTIONS_TIMEOUT_S}" python -m pipeline.term_mentions --weekly --apply --run-kind cron "$@"
   _tm_rc=$?
+  note_step term_mentions "${_tm_rc}" "$(elapsed_since "${_tm_rc_t0}")"
   case "${_tm_rc}" in
     0) ;;
     75) echo "term-mentions: REFUSED or STOPPED (the nightly window, another run or a running pass) — the terms already written are kept" ;;
@@ -807,8 +863,10 @@ term_mentions_loop() {
 # stopped rather than go on against a vendor that is down; the nightly window), and every reading stored before the stop is kept
 # (one commit per company). Never a page: this is steward evidence, not an alarm.
 vendor_share_check_run() {
+  _vs_rc_t0=$(date +%s)
   timeout -k 60 "${VENDOR_SHARE_CHECK_TIMEOUT_S}" python -m pipeline.vendor_share_check --apply
   _vs_rc=$?
+  note_step vendor_share_check "${_vs_rc}" "$(elapsed_since "${_vs_rc_t0}")"
   case "${_vs_rc}" in
     0) ;;
     1) echo "vendor-share-check: stopped early (exit 1: three vendor reads failed in a row, or the run itself did) — the readings already stored are kept; the next week reads the rest" ;;

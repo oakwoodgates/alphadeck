@@ -573,6 +573,14 @@ def report_now(
             pass
 
 
+def operator_slack_failed(phrase: str) -> None:
+    """The operator channel's failure hook (``notify.FailureHook``): count one failed post to the env Slack
+    webhook. ``phrase`` is the fixed "HTTP 404" or an exception class name, never a label. Wired only where the
+    notifier for normal operation is built (never for a user's own webhook, never for ``notify.page``). Never
+    raises."""
+    report("operator_slack_failed", message=phrase)
+
+
 def flush(timeout_s: float = ATEXIT_FLUSH_S) -> bool:
     """Drain the queue for at most ``timeout_s``; True when nothing is left. Never raises."""
     try:

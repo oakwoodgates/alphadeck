@@ -55,8 +55,11 @@ THE RELEASE IS AN EVENT: ``CompanyLock.release()`` moves the company's change st
 migration 0081) before it unlocks, so the dashboards' cache drops that company's pieces (docs/DASHBOARDS.md
 rule 7). The stamp never raises, never blocks the unlock and never ends a caller's open transaction.
 
-LAYERING: this module imports only psycopg and ``db.change_stamp`` (itself psycopg-only), so ``ingest/*`` and
-``pipeline/*`` writers can both take it.
+A failed stamp is also counted in the steward's issue log (``db.ops_issue``, kind ``change_stamp_failed``, one
+report per company): ``report`` only enqueues, so it never joins or disturbs the caller's transaction.
+
+LAYERING: this module imports only psycopg, ``db.change_stamp`` and ``db.ops_issue`` (both psycopg-only), so
+``ingest/*`` and ``pipeline/*`` writers can both take it.
 """
 
 from __future__ import annotations
@@ -70,6 +73,7 @@ import psycopg
 from psycopg.pq import TransactionStatus
 from psycopg.rows import dict_row
 
+from db import ops_issue
 from db.change_stamp import mark_changed
 
 _log = logging.getLogger("alphadeck.write_lock")
@@ -182,13 +186,15 @@ def _stamp_company(conn: psycopg.Connection, security_id: UUID) -> None:
     try:
         with conn.transaction():
             mark_changed(conn, [security_id])
-    except Exception:  # noqa: BLE001 — a stamp never blocks the unlock or fails the writer
+    except Exception as exc:  # noqa: BLE001 — a stamp never blocks the unlock or fails the writer
         _log.warning(
             "company lock: change stamp failed for %s — dashboards may show this company stale until "
             "the next pass",
             security_id,
             exc_info=True,
         )
+        # only enqueues (never raises, never touches ``conn``): the steward sees it on the issue log
+        ops_issue.report("change_stamp_failed", security_id=security_id, message=type(exc).__name__)
 
 
 def _is_idle(conn: psycopg.Connection) -> bool:

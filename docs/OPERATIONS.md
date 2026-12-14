@@ -261,6 +261,17 @@ local socket, never through `DATABASE_URL` or the app's login.
   That one is a courtesy filter, not a boundary.
 - **Results can hold a private workspace.** Never paste them into a PR, a commit or a tracked doc.
 
+### Issue log
+
+A failure the platform catches and does not raise is counted in the steward's issue log (`ops_issue`,
+`backend/db/ops_issue.py`) beside its log line: a failed or cut-off model call (`model_call_failed`,
+`model_call_truncated`, by seam), a failed post to the operator's Slack webhook (`operator_slack_failed`, from the
+editions jobs today) and a failed change stamp (`change_stamp_failed`, per company). The cron sidecar's scheduled
+steps write status files instead, since a job that failed because Postgres was down could not report into it:
+`data/cron_steps/<step>.json` with the step, its exit status, the UTC time and the seconds, rewritten on every run
+(`note_step` in `scripts/daily_cron.sh`; read by `pipeline/cron_steps.py`). The Admin page that shows both is not
+built yet; `python -m db.ops_issue list` prints the rows.
+
 ### Safety rules
 
 - Never `docker compose down -v` or `DROP DATABASE alphadeck` against prod (the restore is the one exception), and

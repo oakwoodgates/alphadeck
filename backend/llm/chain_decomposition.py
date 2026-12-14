@@ -39,6 +39,7 @@ from typing import Any, Literal
 
 from domain.settings import get_settings
 from llm.client import LLMUnavailable
+from llm.issues import note_failure
 from llm.prompt_loader import load_prompt
 from llm.providers.base import LLMTruncated, ToolSpec, error_summary
 
@@ -145,6 +146,7 @@ def decompose_narrative(
     try:
         out = client.draft_structured(system=system, user=user, tool=DECOMPOSE_TOOL)
     except LLMTruncated as exc:
+        note_failure("decompose", exc)
         # KEEP the partial (the reconciler still owns completeness: a name the cut-off layout misses goes to
         # 'Discovered'), and MARK it so the draft report says the organize was cut off (#9).
         _log.warning(
@@ -156,6 +158,7 @@ def decompose_narrative(
     except (
         Exception
     ) as exc:  # noqa: BLE001 — no key / live disabled / timeout / SDK error -> fail-open
+        note_failure("decompose", exc)
         # LOUD (#9): a swallowed failure here yields an EMPTY chain — every discovered name falls to the
         # 'Discovered' catch-all with no visible cause (a timeout on a broad organize looked exactly like "the
         # narrative has no chain"). Log it so the operator/dev can see WHY, never a silent all-Discovered.
@@ -318,7 +321,8 @@ def _narrate_one_batch(
     )
     try:
         out = client.draft_structured(system=system, user=user, tool=NARRATE_TOOL)
-    except LLMTruncated:
+    except LLMTruncated as exc:
+        note_failure("decompose", exc)
         # a cut-off batch is a FAILED batch, as before (its names keep empty prose; the M-of-N fill shows it)
         _log.warning(
             "narrate: batch %d-%d of %d was CUT OFF at the token limit — those names keep empty prose",
@@ -330,6 +334,7 @@ def _narrate_one_batch(
     except (
         Exception
     ) as exc:  # noqa: BLE001 — no key / timeout / SDK error -> fail open, but LOUD (#9)
+        note_failure("decompose", exc)
         _log.warning(
             "narrate: batch %d-%d of %d FAILED (%s) — those names keep empty prose",
             start,
@@ -420,11 +425,15 @@ def research_tail_sweep(client: Any, narrative: str, found_names: list[str]) -> 
     except (
         LLMTruncated
     ) as exc:  # cut off: keep what arrived (the parser reads it), but on the record (#9)
+        note_failure("research", exc)
         _log.warning(
             "tail-sweep was CUT OFF at the token limit (keeping the partial text; names may be missing)"
         )
         text = exc.partial if isinstance(exc.partial, str) and exc.partial.strip() else None
         return TailSweep(text, "truncated")
-    except Exception:  # noqa: BLE001 — timeout / SDK / transport -> fail-open, but ON THE RECORD
+    except (
+        Exception
+    ) as exc:  # noqa: BLE001 — timeout / SDK / transport -> fail-open, but ON THE RECORD
+        note_failure("research", exc)
         _log.warning("tail-sweep failed (fail-open; the draft proceeds on EDGAR context alone)")
         return TailSweep(None, "failed")

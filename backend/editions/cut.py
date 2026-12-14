@@ -64,6 +64,7 @@ from uuid import UUID
 
 import psycopg
 
+from db import ops_issue
 from db.session import DEFAULT_TENANT_ID
 from domain.call import CallCard
 from domain.config import DEFAULT_CONFIG
@@ -958,7 +959,11 @@ def _guard(lock_probe) -> None:
 def _announce(res: CutResult, notifier: Notifier | None, *, asof: date) -> None:
     """One quiet Slack line for a cut; an UNEXPLAINED change pages through ``notify_health`` instead.
     Fail-open: a notifier that raises never undoes the cut (the artifact says so)."""
-    sink = notifier if notifier is not None else get_notifier()
+    sink = (
+        notifier
+        if notifier is not None
+        else get_notifier(on_failure=ops_issue.operator_slack_failed)
+    )
     assert res.edition is not None and res.new is not None and res.new_number is not None
     nights = res.new.counts.get("n_company_nights_changed", 0)
     try:

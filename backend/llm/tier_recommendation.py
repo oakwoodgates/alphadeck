@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from llm.issues import note_failure
 from llm.keyword_gen import _clean
 from llm.prompt_loader import load_prompt
 from llm.providers.base import ToolSpec
@@ -80,7 +81,10 @@ def recommend_tiers(client: Any, narrative: str, terms: list[str]) -> list[dict[
     user = f"Narrative:\n{narrative.strip()}\n\nTerms:\n" + "\n".join(f"- {t}" for t in clean)
     try:
         out = client.draft_structured(system=system, user=user, tool=TIER_REC_TOOL)
-    except Exception:  # noqa: BLE001 — no key / live disabled / timeout / SDK error -> fail-open
+    except (
+        Exception
+    ) as exc:  # noqa: BLE001 — no key / live disabled / timeout / SDK error -> fail-open
+        note_failure("tier_rec", exc)
         return []
     if not isinstance(out, dict):
         return []
