@@ -200,7 +200,9 @@ def test_every_kind_has_a_label_and_the_refresh_kind_is_listed():
     assert set(m.KIND_LABEL) == set(m.KINDS)
     assert len(set(m.KINDS)) == len(m.KINDS)
     assert m.FUNDAMENTALS_REFRESH_FAILED == "fundamentals_refresh_failed"
-    assert m.KINDS[-1] == m.FUNDAMENTALS_REFRESH_FAILED
+    assert (
+        m.KINDS[-2] == m.FUNDAMENTALS_REFRESH_FAILED and m.KINDS[-1] == m.FUNDAMENTALS_NEWLY_MISSING
+    )
     assert m.KIND_LABEL[m.FUNDAMENTALS_REFRESH_FAILED] == "fundamentals refresh failed"
     flag = m.DataFlag(kind=m.FUNDAMENTALS_REFRESH_FAILED, level=m.IN_DOUBT, reason="r", clears="c")
     assert flag.label == "fundamentals refresh failed" and not flag.columns

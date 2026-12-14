@@ -269,3 +269,71 @@ def test_a_view_before_the_split_and_the_stop_flags_nothing(client, db):
     assert r.status_code == 200, r.text
     # MVNC's split is not public yet and SKYT still traded: neither name has a flag or a split row
     assert r.json()["members"] == []
+
+
+def test_todays_view_says_sec_fundamentals_newly_missing_and_a_history_view_does_not(
+    client, db, cron_runs_dir, pinned_today
+):
+    """The ``fundamentals_newly_missing`` flag, end to end: an earlier live pass read the company clean, the
+    newest one met a 404. Today's view carries it (in doubt, no cell, the stale-since sentence); a history view
+    never borrows tonight's record; the read writes nothing."""
+    tid, sid = uuid.uuid4(), uuid.uuid4()
+    days = [pinned_today - timedelta(days=i) for i in range(30)]
+    with db.cursor() as cur:
+        cur.execute(
+            "INSERT INTO thesis (id, tenant_id, name, narrative) VALUES (%s, %s, %s, %s)",
+            (tid, DEFAULT_TENANT_ID, "missing test", "n"),
+        )
+        cur.execute(
+            "INSERT INTO security_master (id, tenant_id, ticker, valid_from) VALUES (%s, %s, %s, %s)",
+            (sid, DEFAULT_TENANT_ID, "GONE", "2020-01-01"),
+        )
+        cur.execute(
+            "INSERT INTO basket_member (id, tenant_id, thesis_id, ordinal, ticker, role, security_id) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (uuid.uuid4(), DEFAULT_TENANT_ID, tid, 0, "GONE", "—", sid),
+        )
+        cur.executemany(
+            "INSERT INTO fact_price_eod (tenant_id, security_id, d, close, volume, valid_from) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            [(DEFAULT_TENANT_ID, sid, d, 10.0, 100_000, d) for d in days if is_scheduled_day(d)],
+        )
+    db.commit()
+    night = pinned_today - timedelta(days=1)
+    before_night = pinned_today - timedelta(days=2)
+    cron_runs_dir.mkdir(parents=True, exist_ok=True)
+    for name, started, on, key in (
+        ("20991230T033000Z", "2099-12-30T03:30:00+00:00", before_night, "fundamentals_clean"),
+        ("20991231T033000Z", "2099-12-31T03:30:00+00:00", night, "fundamentals_absent"),
+    ):
+        (cron_runs_dir / f"{name}.json").write_text(
+            json.dumps(
+                {
+                    "status": "finished",
+                    "mode": "live",
+                    "asof": on.isoformat(),
+                    "started_at": started,
+                    "fundamentals_evaluated": True,
+                    "fundamentals_failures": [],
+                    key: [str(sid)],
+                }
+            ),
+            encoding="utf-8",
+        )
+    before = _count(db)
+
+    r = client.get(f"/theses/{tid}/data-flags", params={"asof": str(pinned_today)})
+    assert r.status_code == 200, r.text
+    (mm,) = r.json()["members"]
+    (flag,) = [f for f in mm["flags"] if f["kind"] == "fundamentals_newly_missing"]
+    assert flag["level"] == "in_doubt" and flag["columns"] == []
+    assert flag["since"] == night.isoformat()
+    assert f"may be stale since {before_night.isoformat()}" in flag["reason"]
+    assert flag["label"] == "SEC fundamentals newly missing"
+
+    before_the_night = market_time.current_night() - timedelta(days=1)
+    past = client.get(f"/theses/{tid}/data-flags", params={"asof": str(before_the_night)}).json()
+    assert not any(
+        f["kind"] == "fundamentals_newly_missing" for u in past["members"] for f in u["flags"]
+    )
+    assert _count(db) == before

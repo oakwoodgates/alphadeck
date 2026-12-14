@@ -15,7 +15,8 @@ artifacts on disk (pure: no database, no network):
   ``fundamentals_thesis_errors_new`` (the theses whose whole step raised tonight and not on the previous evaluated
   pass that covered them; a count, never a name), and ``fundamentals_missing_new`` (companies clean on their
   previous listed as-of that 404 tonight, once; ids in ``fundamentals_missing_new_ids``).
-- **The data flag** ``fundamentals_refresh_failed`` (``pipeline/data_flags.py``, through ``last_failures``).
+- **The data flags** ``fundamentals_refresh_failed`` (``pipeline/data_flags.py``, through ``last_failures``) and
+  ``fundamentals_newly_missing`` (through ``newly_missing``).
 
 THE WALK: per security, over the artifacts newest first, finished live passes that evaluated the refresh only, the
 passes that LIST the security (in any of the three lists) are its history; a pass that lists it in none (it did not
@@ -24,7 +25,11 @@ listing pass: failures = flagged; clean or absent = not. The page reads the two 
 (for an as-of several passes listed, the newest decides): a company pages on the pass where it has failed on two
 listed as-ofs running and had not on the one before those, so a one-night blip or a same-night retry never pages,
 a chronic failure pages once, and a flapper pages again only after failing twice running again. A company that
-was clean and now 404s goes on a "companyfacts newly missing" item once (``missing``); it never raises the flag.
+was clean and now 404s goes on a "companyfacts newly missing" item once (``missing``); it never raises the
+refresh-failed flag. It raises its own flag instead, ``fundamentals_newly_missing`` (``newly_missing``): up while
+the newest listing is a 404 and the most recent other listing in the walk was clean, so it stays visible for as long
+as that is true and the clean listing is inside the walk. A company that is a 404 on every listing in the walk
+is a fact about the company, never a flag.
 """
 
 from __future__ import annotations
@@ -178,6 +183,42 @@ def last_failures(payloads: Iterable[Mapping[str, Any]]) -> dict[UUID, RefreshFa
             )
         except ValueError:
             continue
+    return out
+
+
+@dataclass(frozen=True)
+class NewlyMissing:
+    """A company whose newest listing is a 404 (no companyfacts) after it last read CLEAN inside the walk:
+    ``since`` = the as-of of its first 404 after that clean listing, ``last_clean`` = the clean listing's as-of.
+    """
+
+    since: date | None
+    last_clean: date | None
+
+
+def newly_missing(payloads: Iterable[Mapping[str, Any]]) -> dict[UUID, NewlyMissing]:
+    """``security_id -> NewlyMissing`` for every security whose newest listing is ABSENT and whose most recent
+    non-absent listing inside ``payloads`` (newest first) is CLEAN (the ``fundamentals_newly_missing`` data flag's
+    rule). A newest listing that failed is the refresh-failed flag's; a company absent on every listing in the walk
+    (it never had companyfacts there) and one whose last non-absent listing failed are not listed. Past the walk
+    nothing is known: once the clean listing ages out, the company reads as absent on every listing it has.
+    """
+    docs = list(payloads)
+    out: dict[UUID, NewlyMissing] = {}
+    for key, seen in histories(docs, depth=len(docs) + 1).items():
+        if seen[0][0] != ABSENT:
+            continue
+        first_absent = seen[0][2]
+        for state, _row, on in seen[1:]:
+            if state == ABSENT:
+                first_absent = on
+                continue
+            if state == CLEAN:
+                try:
+                    out[UUID(key)] = NewlyMissing(since=first_absent, last_clean=on)
+                except ValueError:
+                    pass
+            break
     return out
 
 
