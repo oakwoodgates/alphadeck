@@ -41,8 +41,8 @@ model runs on this path (invariant 3): every fact is a filing or a price bar.
 | g | The self-audit | `pipeline/self_audit.py` | A failed check pages; the pass goes on |
 | h | Artifact finalized as `finished` | `cron_run_log.write_cron_run_log` | Fail-open |
 | i | The health page | `assess_health` | Fail-open |
-| j | Passenger legs: shell sweep, SPAC radar, fund radar | `radar/shell_sweep.py`, `radar/spac.py`, `radar/funds.py` | Fail-open |
-| k | Platform-value extraction | `pipeline/nightly_extraction.py` | Fail-open; its block is added to the finished artifact |
+| j | Passenger legs: shell sweep, SPAC radar, fund radar | `radar/shell_sweep.py`, `radar/spac.py`, `radar/funds.py` | Fail-open; a leg that raises or reports item errors is added to the finished artifact as `passenger_failures` |
+| k | Platform-value extraction | `pipeline/nightly_extraction.py` | Fail-open; its block is added to the finished artifact, and a raise is a `passenger_failures` entry |
 | l | Massive.com share counts for the steward's share-count queue, then the filing search, last | `pipeline/vendor_share_evidence.py` | Fail-open; one quiet report line each |
 
 Legs a, j, k and l run on a live pass only. Each fail-open leg uses its own connection, so its fault cannot

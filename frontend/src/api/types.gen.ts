@@ -7306,6 +7306,33 @@ export interface components {
             late: number;
         };
         /**
+         * AdminPassengerFailureOut
+         * @description One passenger leg after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction)
+         *     that failed on a pass (the artifact's ``passenger_failures`` block): ``raised`` = the whole leg raised (its
+         *     one-line ``error``), ``errors`` = its per-item error count, ``samples`` = the first few item error texts.
+         */
+        AdminPassengerFailureOut: {
+            /** Leg */
+            leg: string;
+            /**
+             * Raised
+             * @default false
+             */
+            raised: boolean;
+            /** Error */
+            error?: string | null;
+            /**
+             * Errors
+             * @default 0
+             */
+            errors: number;
+            /**
+             * Samples
+             * @default []
+             */
+            samples: string[];
+        };
+        /**
          * AdminPlatformExtractionOut
          * @description Background extraction of the shared share counts and cash/burn (V2 W3), as ONE plain-English line: the
          *     newer of the nightly pass's ``platform_extraction`` block (``data/cron_runs``) and the newest backfill,
@@ -8073,6 +8100,10 @@ export interface components {
          *     ``fundamentals_refresh`` counts the nightly fundamentals refresh's failures on that pass (a passenger: the
          *     call still recorded). Never a ``problems`` line and never part of ``healthy``; ``null`` on a pass that did
          *     not evaluate the refresh (``--no-live``, or an artifact written before the count existed).
+         *
+         *     ``passenger_failures`` lists the legs after the artifact that raised or reported item errors on that pass
+         *     (empty on a clean pass and on an artifact written before the block existed). Never ``problems``, never the
+         *     verdict: the call record is unaffected.
          */
         AdminRunOut: {
             /** Ran At */
@@ -8157,6 +8188,11 @@ export interface components {
             /** Top Leg S */
             top_leg_s?: number | null;
             fundamentals_refresh?: components["schemas"]["AdminFundamentalsRefreshOut"] | null;
+            /**
+             * Passenger Failures
+             * @default []
+             */
+            passenger_failures: components["schemas"]["AdminPassengerFailureOut"][];
         };
         /**
          * AdminRunsOut

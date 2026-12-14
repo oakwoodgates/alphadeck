@@ -2356,6 +2356,19 @@ class AdminFundamentalsRefreshOut(BaseModel):
     thesis_errors: int = 0
 
 
+class AdminPassengerFailureOut(BaseModel):
+    """One passenger leg after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction)
+    that failed on a pass (the artifact's ``passenger_failures`` block): ``raised`` = the whole leg raised (its
+    one-line ``error``), ``errors`` = its per-item error count, ``samples`` = the first few item error texts.
+    """
+
+    leg: str
+    raised: bool = False
+    error: str | None = None
+    errors: int = 0
+    samples: list[str] = []
+
+
 class AdminRunOut(BaseModel):
     """One daily pass, as the run-of-record artifact recorded it (``pipeline/cron_run_log.py`` — the
     field names are the ARTIFACT's, not inventions): counts + outcomes only, value-free. ``healthy`` /
@@ -2404,6 +2417,10 @@ class AdminRunOut(BaseModel):
     ``fundamentals_refresh`` counts the nightly fundamentals refresh's failures on that pass (a passenger: the
     call still recorded). Never a ``problems`` line and never part of ``healthy``; ``null`` on a pass that did
     not evaluate the refresh (``--no-live``, or an artifact written before the count existed).
+
+    ``passenger_failures`` lists the legs after the artifact that raised or reported item errors on that pass
+    (empty on a clean pass and on an artifact written before the block existed). Never ``problems``, never the
+    verdict: the call record is unaffected.
     """
 
     ran_at: str
@@ -2436,6 +2453,7 @@ class AdminRunOut(BaseModel):
     top_leg: str | None = None
     top_leg_s: float | None = None
     fundamentals_refresh: AdminFundamentalsRefreshOut | None = None
+    passenger_failures: list[AdminPassengerFailureOut] = []
 
 
 class AdminPartialNightOut(BaseModel):

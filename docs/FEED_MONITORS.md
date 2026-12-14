@@ -190,6 +190,12 @@ flag. The walk the page and the data flag read: per company, over the finished l
 first, the first pass that lists it decides (failures = failing, clean = not); a pass that lists it in neither
 says nothing.
 
+The passenger legs after the artifact (the shell sweep, the SPAC radar, the fund radar, platform extraction) add a
+`passenger_failures` block to the finished artifact when one raised or reported item errors: per leg, whether it
+raised (with the one-line error), its item error count and the first few item errors. The Admin run row shows it
+on its own field, never as a `problems` line. A first failure never pages; a leg that raised on the previous
+finished live pass too sends one plain line to the env webhook.
+
 ## Who can do what
 
 | Route, control or CLI | Who | Enforced by |

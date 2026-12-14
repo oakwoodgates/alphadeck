@@ -43,6 +43,7 @@ RUN_KEYS = (
     "catch_up",
     "code_sha",
     "fundamentals_refresh",
+    "passenger_failures",
 )
 SCALARS = (
     "splits_needs_review",

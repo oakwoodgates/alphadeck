@@ -2201,6 +2201,8 @@ def _run_daily_pass_locked(
     # first session rather than Monday because a Monday holiday has no pass since F5 (the Tuesday after
     # it carries the week's re-enrich). Skipped on --no-live
     # (the recording-gate philosophy; `python -m pipeline.spac_sweep --live` is the manual path).
+    # Each leg below that raises, or reports per-item errors, is recorded in `passengers` for the artifact.
+    passengers: list[dict] = []
     if allow_live:
         try:
             from radar.shell_sweep import run_shell_sweep
@@ -2215,8 +2217,10 @@ def _run_daily_pass_locked(
             print(f"shell sweep: {sw.summary}")
             for err in sw.errors:
                 print(f"  shell sweep ERROR: {err}")
+            _note_passenger(passengers, "shell_sweep", errors=sw.errors)
         except Exception as e:  # noqa: BLE001 — the sweep is a passenger, never the driver
             print(f"WARNING: shell sweep leg failed: {e}")
+            _note_passenger(passengers, "shell_sweep", raised=e)
     # The SPAC Radar's universe-level leg (docs/FEED_LOOP.md, passenger legs) — deliberately
     # OUTSIDE run_daily: its own connection + EdgarClient, so it can never pollute the per-thesis
     # edgar_fetches freeze counters or the recording gate. Fail-open: a radar fault never fails the
@@ -2247,8 +2251,10 @@ def _run_daily_pass_locked(
             print(f"SPAC radar: {rr.summary}")
             for err in rr.errors:
                 print(f"  SPAC radar ERROR: {err}")
+            _note_passenger(passengers, "spac_radar", errors=rr.errors)
         except Exception as e:  # noqa: BLE001 — the radar is a passenger, never the driver
             print(f"WARNING: SPAC radar leg failed: {e}")
+            _note_passenger(passengers, "spac_radar", raised=e)
     # The fund launch radar (docs/FUND_RADAR.md) — one more passenger leg, the SPAC radar's shape: own connection
     # + own recurring-TTL EdgarClient, lazy import, `allow_live` only (a cache-only run cannot scan new
     # indexes; `python -m pipeline.fund_radar` is the manual path), fail-open (printed loud, never raised).
@@ -2267,13 +2273,19 @@ def _run_daily_pass_locked(
             print(f"fund radar: {fr.summary}")
             for err in fr.errors:
                 print(f"  fund radar ERROR: {err}")
+            _note_passenger(passengers, "fund_radar", errors=fr.errors)
         except Exception as e:  # noqa: BLE001 — the radar is a passenger, never the driver
             print(f"WARNING: fund radar leg failed: {e}")
+            _note_passenger(passengers, "fund_radar", raised=e)
     # V2 W3c — THE PLATFORM-EXTRACTION STEP, after everything above (approved B2 (a)): every thesis's call of
     # record was written and committed in `run_daily` above, the artifact is finished, the health page sent, the
     # passenger legs done.
     # Nothing it writes is read by the call path; it never raises; its block is added to the finished artifact.
-    _platform_extraction_leg(outcome=outcome, allow_live=allow_live)
+    extraction_raised = _platform_extraction_leg(outcome=outcome, allow_live=allow_live)
+    if extraction_raised is not None:
+        _note_passenger(passengers, "platform_extraction", raised=extraction_raised)
+    # the passengers' failures: on the finished artifact, and one plain line when a leg raised two passes running
+    _record_passengers(outcome, passengers)
     # MASSIVE.COM'S SHARE COUNT FOR THE STEWARD'S QUEUE (`pipeline/vendor_share_evidence.py`), AFTER the extraction
     # step, so a company whose share-count candidate that step flagged tonight (committed on its own connections)
     # is in the queue this read sees and gets its second-source reading the same night. Steward evidence only: it
@@ -2289,12 +2301,13 @@ def _run_daily_pass_locked(
     return outcome
 
 
-def _platform_extraction_leg(*, outcome: DailyPassOutcome, allow_live: bool) -> None:
+def _platform_extraction_leg(*, outcome: DailyPassOutcome, allow_live: bool) -> Exception | None:
     """V2 W3c — keep the shared share counts and cash/burn current (``pipeline/nightly_extraction.py``): its own
     connections (``_pass_connect``), its own recurring SEC client, a budget clipped to what is left of the pass's
     limit, FAIL-OPEN against every ``Exception`` (a fault is a ``status: error`` block, never a failed pass or a
     different exit status). A ``--no-live`` pass skips it (``skipped: no-live``). The block rides the outcome and
     is added to THIS pass's finished artifact (``amend_run_block``); one quiet line is printed (loud on attention).
+    Returns the exception when the step itself raised (the caller records it as a passenger failure), else None.
     """
     try:
         from pipeline import nightly_extraction as leg
@@ -2314,6 +2327,106 @@ def _platform_extraction_leg(*, outcome: DailyPassOutcome, allow_live: bool) -> 
         print(f"WARNING: {line}" if block.get("attention") else line)
     except Exception as e:  # noqa: BLE001 — the step is a passenger, never the driver
         print(f"WARNING: platform extraction step failed: {e}")
+        return e
+    return None
+
+
+# The passenger legs' failures on the finished artifact (``_record_passengers``): the top-level key, how many
+# item error texts each leg keeps, and how long each text may be (one line).
+PASSENGER_BLOCK_KEY = "passenger_failures"
+PASSENGER_SAMPLES = 3
+PASSENGER_TEXT_CHARS = 200
+
+
+def _note_passenger(
+    out: list[dict],
+    leg: str,
+    *,
+    errors: Collection[object] = (),
+    raised: BaseException | None = None,
+) -> None:
+    """Add one passenger leg's failure to ``out``: the leg raised (``raised``), or it finished with per-item
+    errors (``errors``). A leg that finished with none adds nothing (loud only when there is something).
+    """
+    texts = [one_line(e, PASSENGER_TEXT_CHARS) for e in (errors or ())]
+    if raised is None and not texts:
+        return
+    out.append(
+        {
+            "leg": leg,
+            "raised": raised is not None,
+            "error": (
+                one_line(f"{type(raised).__name__}: {raised}", PASSENGER_TEXT_CHARS)
+                if raised is not None
+                else None
+            ),
+            "errors": len(texts),
+            "samples": texts[:PASSENGER_SAMPLES],
+        }
+    )
+
+
+def _previous_live_run(started_at: datetime) -> dict | None:
+    """The newest FINISHED live artifact other than this pass's (any run kind), or None. A file read only."""
+    from pipeline.cron_run_log import is_finished
+
+    me = started_at.isoformat()
+    for doc in list_run_logs(limit=20):
+        if doc.get("started_at") == me:
+            continue
+        if is_finished(doc) and doc.get("mode") == "live":
+            return doc
+    return None
+
+
+def _raised_legs(doc: Mapping | None) -> set[str]:
+    """The passenger legs that RAISED on one artifact (its ``passenger_failures`` block; none when absent)."""
+    block = (doc or {}).get(PASSENGER_BLOCK_KEY)
+    legs = block.get("legs") if isinstance(block, Mapping) else None
+    return {
+        str(x.get("leg"))
+        for x in (legs if isinstance(legs, list) else [])
+        if isinstance(x, Mapping) and x.get("raised")
+    }
+
+
+def _record_passengers(outcome: DailyPassOutcome, passengers: list[dict]) -> None:
+    """The passenger legs' failures, made durable: a non-empty list goes on THIS pass's finished artifact as the
+    ``passenger_failures`` block (``amend_run_block``: leg, whether it raised, its item error count, the first few
+    texts). No page on a first failure (a passenger's fault is the steward's to read on Admin); a leg that RAISED
+    on the previous finished live pass too gets ONE plain line through the env (ops) webhook
+    (``notify.post_text``), logged either way. Fail-open: nothing here can fail the pass."""
+    if not passengers:
+        return
+    try:
+        if outcome.log_path is not None:
+            amend_run_block(
+                outcome.log_path,
+                started_at=outcome.started_at,
+                key=PASSENGER_BLOCK_KEY,
+                block={"legs": passengers},
+            )
+        raised = [p["leg"] for p in passengers if p["raised"]]
+        if not raised:
+            return
+        before = _raised_legs(_previous_live_run(outcome.started_at))
+        repeat = [leg for leg in raised if leg in before]
+        if not repeat:
+            return
+        text = (
+            f"cron {outcome.asof}: passenger leg(s) failed on two passes running: "
+            f"{', '.join(repeat)} (the call record is unaffected; details in the run artifact)"
+        )
+        _log.warning("%s", text)
+        url = get_settings().slack_webhook_url
+        if url:
+            import notify
+
+            delivered, detail = notify.post_text(url, text)
+            if not delivered:
+                _log.warning("passenger repeat line not delivered: %s (fail-open)", detail)
+    except Exception:  # noqa: BLE001 — a passenger's record never fails the pass
+        _log.exception("passenger failure record failed (fail-open)")
 
 
 def print_lock_waits(results: list[ThesisRunResult]) -> None:

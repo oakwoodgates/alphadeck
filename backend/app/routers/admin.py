@@ -48,6 +48,7 @@ from app.schemas_api import (
     AdminMissingClosesOut,
     AdminOAuthClientsOut,
     AdminPartialNightOut,
+    AdminPassengerFailureOut,
     AdminPlatformExtractionOut,
     AdminPriceRepairsOut,
     AdminReconstructedNightOut,
@@ -392,7 +393,31 @@ def _admin_run_out(payload: dict) -> AdminRunOut:
         top_leg=top_leg,
         top_leg_s=top_leg_s,
         fundamentals_refresh=_fundamentals_refresh_out(payload),
+        passenger_failures=_passenger_failures_out(payload),
     )
+
+
+def _passenger_failures_out(payload: dict) -> list[AdminPassengerFailureOut]:
+    """The passenger legs that failed on the pass (the artifact's ``passenger_failures`` block, amended after the
+    legs ran). Lenient: an absent block or a malformed row reads as nothing, never an unparseable run row.
+    """
+    block = payload.get("passenger_failures")
+    legs = block.get("legs") if isinstance(block, dict) else None
+    out: list[AdminPassengerFailureOut] = []
+    for x in legs if isinstance(legs, list) else []:
+        if not isinstance(x, dict) or not x.get("leg"):
+            continue
+        samples = x.get("samples")
+        out.append(
+            AdminPassengerFailureOut(
+                leg=str(x["leg"]),
+                raised=bool(x.get("raised")),
+                error=str(x["error"]) if x.get("error") else None,
+                errors=_count_or_none(x.get("errors")) or 0,
+                samples=[str(s) for s in samples] if isinstance(samples, list) else [],
+            )
+        )
+    return out
 
 
 def _fundamentals_refresh_out(payload: dict) -> AdminFundamentalsRefreshOut | None:

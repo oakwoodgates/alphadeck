@@ -719,6 +719,24 @@ describe("Admin — honest loudness on the freshness widget", () => {
     expect(screen.getAllByTestId("adm-cron").at(-1)?.textContent).not.toContain("fundamentals");
   });
 
+  it("the run line names failed passenger legs only when there are any", () => {
+    const PASS_RUN = {
+      ...OK_RUN,
+      passenger_failures: [
+        { leg: "spac_radar", raised: true, error: "E: x", errors: 0, samples: [] },
+        { leg: "fund_radar", raised: false, error: null, errors: 3, samples: ["a"] },
+      ],
+    };
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, last_run: PASS_RUN } };
+    renderAdmin();
+    expect(screen.getByTestId("adm-cron").textContent).toContain(
+      "passenger leg(s) failed: spac_radar (raised), fund_radar (3 item errors)",
+    );
+    h.status = { ...h.status, data: { ...STATUS_CURRENT, last_run: OK_RUN } };
+    renderAdmin();
+    expect(screen.getAllByTestId("adm-cron").at(-1)?.textContent).not.toContain("passenger");
+  });
+
   it("a GAPPY record is loud: gappy styling + the missed nights listed, and the cron chip says so", () => {
     h.status = { ...h.status, data: STATUS_GAPPY };
     renderAdmin();
