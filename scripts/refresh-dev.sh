@@ -87,6 +87,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "  step (restore): docker exec -i <dev pg> psql -U $PGUSER -d $DEV_DB -f - < <dump>"
   echo "  step (migrate): docker exec <dev backend> python -m db.migrate   (dev branch may be ahead of the dump)"
   echo "  step (webhooks): set every user_meta.slack_webhook_url to NULL in $DEV_DB (prod's real webhooks; no opt-out)"
+  echo "  step (issue log): delete every copied ops_issue row in $DEV_DB (prod's issue history)"
   [ "$WITH_CACHE" -eq 1 ] && echo "  step (cache)  : copy volume $PROD_APPDATA_VOL -> $DEV_APPDATA_VOL (read-only from prod)"
   echo "  prod writes   : NONE (prod is only ever pg_dump-read)"
   echo "OK: dry-run plan printed (no changes made)"

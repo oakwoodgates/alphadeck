@@ -116,6 +116,29 @@ def _first_night_provenance_in_tmp(tmp_path_factory):
         ingest_security.PROVENANCE_DIR = orig
 
 
+@pytest.fixture(autouse=True)
+def ops_issue_sink(request):
+    """The steward's issue log (``db/ops_issue.py``) records into memory for every test: no test writes through a
+    second connection or a background thread, none waits on one, and a test that counts every public table sees
+    no ``ops_issue`` row it did not make. Yields the sink, so a test can assert what was reported
+    (``ops_issue_sink.reports``).
+
+    A test marked ``@pytest.mark.ops_issue_db`` gets a fresh REAL ``DatabaseSink`` instead (the issue log's own
+    writer tests, on this worktree's test database); it is flushed and its writer thread stopped before the swap
+    back."""
+    from db import ops_issue
+
+    real = request.node.get_closest_marker("ops_issue_db") is not None
+    sink = ops_issue.DatabaseSink() if real else ops_issue.MemorySink()
+    previous = ops_issue.set_sink(sink)
+    try:
+        yield sink
+    finally:
+        ops_issue.set_sink(previous)
+        if real:
+            sink.stop(5.0)
+
+
 @pytest.fixture(scope="session")
 def _migrated():
     """Apply migrations once; skip every DB-backed test if Postgres isn't reachable. A connection that
@@ -146,10 +169,11 @@ def db(_migrated):
         # `edition` (0063) references no thesis, so it is named — its event/entry/page/cause rows cascade;
         # `data_repair` (0065, the repair journal) references only the tenant, so it is named too, and so is
         # `security_change` (0081, the dashboards' change log: no foreign key to the master by design), and
-        # `company_list_conflict_ack` (0227: it names a conflict by key, not a master row)
+        # `company_list_conflict_ack` (0227: it names a conflict by key, not a master row), and `ops_issue` (0240,
+        # the steward's issue log: its rows need not name a company or a user)
         cur.execute(
             "TRUNCATE thesis, fact_insider_txn, fact_price_eod, security_master, edition, "
-            "data_repair, security_change, company_list_conflict_ack CASCADE"
+            "data_repair, security_change, company_list_conflict_ack, ops_issue CASCADE"
         )
     conn.commit()
     from app import call_cache

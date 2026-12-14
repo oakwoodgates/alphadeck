@@ -1,5 +1,5 @@
-"""The nightly prune of expired sign-in rows (security PR 5, docs/AUTH.md §Housekeeping): ``python -m db.housekeeping
---prune [--dry-run]``.
+"""The nightly prune of expired sign-in rows and old issue-log rows (security PR 5, docs/AUTH.md §Housekeeping):
+``python -m db.housekeeping --prune [--dry-run]``.
 
 Nothing else ever deletes from the sign-in tables, so the rows an unauthenticated caller can make (a pending sign-in
 request, a self-registered client) and the ones every sign-in leaves behind (sessions, codes, tokens) would pile up
@@ -15,7 +15,9 @@ for ever. The rules (plan D5 and D6), each a number of days past the row's expir
   grant (live or revoked) and no remaining consent. Only unauthenticated callers make those. A built-in or
   steward-added (``static``) client is never deleted;
 - ``user_session``: expired, or revoked, more than ``prune_session_days`` (7) ago (no screen shows them);
-- ``user_action_count`` (the daily allowance counts): market days more than ``prune_allowance_days`` (7) ago.
+- ``user_action_count`` (the daily allowance counts): market days more than ``prune_allowance_days`` (7) ago;
+- ``ops_issue`` (the steward's issue log, ``db/ops_issue.py``): rows last seen more than
+  ``ops_issue.DEFAULT_KEEP_DAYS`` (30) days ago.
 
 Never deleted: ``oauth_grant`` and ``api_token`` (Settings shows revoked ones grayed: "pruning hides, it never
 vanishes"), and ``app_user``.
@@ -33,6 +35,7 @@ from datetime import date, timedelta
 
 import psycopg
 
+from db import ops_issue
 from domain import market_time
 from domain.settings import get_settings
 
@@ -44,7 +47,7 @@ def _delete(conn: psycopg.Connection, sql: str, *params: object) -> int:
 
 
 def prune(conn: psycopg.Connection, *, today: date | None = None) -> dict[str, int]:
-    """Delete the expired sign-in rows in the caller's transaction (the caller commits or rolls back); returns
+    """Delete the expired sign-in rows and the old issue-log rows in the caller's transaction (the caller commits or rolls back); returns
     the count deleted per table, in the order deleted."""
     s = get_settings()
     oauth = timedelta(days=s.prune_oauth_days)
@@ -79,6 +82,7 @@ def prune(conn: psycopg.Connection, *, today: date | None = None) -> dict[str, i
     out["user_action_count"] = _delete(
         conn, "DELETE FROM user_action_count WHERE market_day < %s", market_day
     )
+    out["ops_issue"] = ops_issue.prune(conn)
     return out
 
 
@@ -89,7 +93,8 @@ def _line(counts: dict[str, int]) -> str:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         description="Delete expired sign-in rows (sessions, OAuth codes, tokens, stale requests, unused "
-        "self-registered clients, old allowance counts)."
+        "self-registered clients, old allowance counts) and issue-log rows older than "
+        f"{ops_issue.DEFAULT_KEEP_DAYS} days (the issue log's own constant)."
     )
     p.add_argument("--prune", action="store_true", help="delete the rows past each cut")
     p.add_argument(
