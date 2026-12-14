@@ -2377,8 +2377,9 @@ def _report(
         facts = sum(
             x.form4_appended + x.price_bars_appended + x.fund_shares_appended for x in r.ingested
         )
-        skipped = sum(x.form4_skipped for x in r.ingested)
-        sk = f" · {skipped} form4 skipped" if skipped else ""  # loudness marks the exception
+        # its own name: `skipped` above is the list of catch-up-skipped theses the closing lines read
+        form4_skipped = sum(x.form4_skipped for x in r.ingested)
+        sk = f" · {form4_skipped} form4 skipped" if form4_skipped else ""  # loud only when nonzero
         # P1 — TRANSACTIONS the sanity bound refused (a filer's impossible date: a leading-zero year, or a
         # year after the accession's own filing year) and this pass newly HELD (`insider_txn_hold`, 0082 —
         # never stored as a fact). Loud only when nonzero, like every other exception count on this line. It
