@@ -89,7 +89,7 @@ from .views.ticker import view_ticker
 from .window import NightlyState
 
 NAME = "alphadeck"
-VERSION = "2.30.0"
+VERSION = "2.31.0"
 DEFAULT_BACKEND = "http://127.0.0.1:8001"
 path_seg = segment  # a tool parameter named ``segment`` shadows the path-segment encoder inside its handler
 log = logging.getLogger("agent_tools")
@@ -1494,8 +1494,9 @@ def build_server(
         "the identity pair (backend_sha, cron_sha), the feed-freshness counts, the split-basis and "
         "price-repair counts, the one-line jobs (editions, missing closes, master refresh with its conflict "
         "counts and first rows) and the panel's counts (splits needing review, fundamentals set aside, "
-        "data-tenant theses, OAuth clients). section=tape, price_repairs, split_defects, missing_closes, "
-        "master_refresh (the company-list conflicts), record or run reads one panel in full. A health "
+        "data-tenant theses, OAuth clients) and the standing Nightly issues block (null when nothing is "
+        "true). section=tape, price_repairs, split_defects, missing_closes, master_refresh (the company-list "
+        "conflicts), nightly_issues, record or run reads one panel in full. A health "
         "readout, never a call input. Steward scope.",
         scope=STEWARD,
     )
@@ -1504,7 +1505,8 @@ def build_server(
             str | None,
             Field(
                 description=(
-                    "tape, price_repairs, split_defects, missing_closes, master_refresh, record or run."
+                    "tape, price_repairs, split_defects, missing_closes, master_refresh, nightly_issues, "
+                    "record or run."
                 ),
                 max_length=40,
             ),

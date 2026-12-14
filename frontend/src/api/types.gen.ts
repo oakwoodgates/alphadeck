@@ -7268,6 +7268,123 @@ export interface components {
             accession: string;
         };
         /**
+         * AdminNightlyCompanyOut
+         * @description One company a fundamentals data flag holds today: ``since`` = the as-of the flag dates from, ``error`` = the
+         *     refresh error on one line (refresh failed), ``last_clean`` = the as-of it last read clean (newly missing).
+         *     ``ticker`` and ``cik`` come from the company list, else the artifact; null when neither has one.
+         */
+        AdminNightlyCompanyOut: {
+            /** Security Id */
+            security_id: string;
+            /** Ticker */
+            ticker?: string | null;
+            /** Cik */
+            cik?: string | null;
+            /** Since */
+            since?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Last Clean */
+            last_clean?: string | null;
+        };
+        /**
+         * AdminNightlyIssuesOut
+         * @description What about the nightly pass is true NOW (``pipeline/nightly_issues.py``), derived on read from the newest run
+         *     artifacts, the Settings and the non-session record; every field empty or null when fine, and the whole block
+         *     null when nothing is. Never a cron verdict, never paged.
+         *
+         *     ``passenger_failures`` = the passenger legs that failed on the newest finished live pass (``asof``).
+         *     ``thesis_fundamentals_errors`` = how many theses' whole fundamentals step raised on the newest pass that evaluated
+         *     the refresh (``thesis_fundamentals_errors_asof``): a count, never a card name.
+         *     ``fundamentals_not_evaluated_since`` = the newest finished live pass did not evaluate the fundamentals refresh;
+         *     the as-of since which. ``refresh_failed`` and ``newly_missing`` = the companies the data flags
+         *     ``fundamentals_refresh_failed`` and ``fundamentals_newly_missing`` hold today. ``cron_at_fallback`` = the
+         *     configured ``ALPHADECK_CRON_AT`` (``cron_at_configured``) is not a valid ``HH:MM``, so the sidecar runs at 22:30.
+         *     ``non_session`` = the newest sidecar run on a non-session date, within the last seven days.
+         */
+        AdminNightlyIssuesOut: {
+            /** Asof */
+            asof?: string | null;
+            /**
+             * Passenger Failures
+             * @default []
+             */
+            passenger_failures: components["schemas"]["AdminNightlyPassengerOut"][];
+            /**
+             * Thesis Fundamentals Errors
+             * @default 0
+             */
+            thesis_fundamentals_errors: number;
+            /** Thesis Fundamentals Errors Asof */
+            thesis_fundamentals_errors_asof?: string | null;
+            /** Fundamentals Not Evaluated Since */
+            fundamentals_not_evaluated_since?: string | null;
+            /**
+             * Refresh Failed
+             * @default []
+             */
+            refresh_failed: components["schemas"]["AdminNightlyCompanyOut"][];
+            /**
+             * Newly Missing
+             * @default []
+             */
+            newly_missing: components["schemas"]["AdminNightlyCompanyOut"][];
+            /**
+             * Cron At Fallback
+             * @default false
+             */
+            cron_at_fallback: boolean;
+            /** Cron At Configured */
+            cron_at_configured?: string | null;
+            non_session?: components["schemas"]["AdminNightlyNonSessionOut"] | null;
+        };
+        /**
+         * AdminNightlyNonSessionOut
+         * @description The newest sidecar run that met a non-session date (``pipeline.daily`` exit 4), shown for seven days:
+         *     ``shape`` = ``scheduled`` / ``catch-up`` / ``retry``; ``at`` = when it ran (UTC).
+         */
+        AdminNightlyNonSessionOut: {
+            /** Asof */
+            asof?: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Shape */
+            shape?: string | null;
+        };
+        /**
+         * AdminNightlyPassengerOut
+         * @description One passenger leg that failed on the newest finished live pass: ``raised`` = the whole leg raised,
+         *     ``errors`` = its item error count, ``passes`` = how many finished live passes running it has failed (``since``
+         *     = the as-of of the oldest of them), ``sample`` = the leg's error, else its first item error. Lenient: built from
+         *     stored artifacts.
+         */
+        AdminNightlyPassengerOut: {
+            /** Leg */
+            leg: string;
+            /**
+             * Raised
+             * @default false
+             */
+            raised: boolean;
+            /**
+             * Errors
+             * @default 0
+             */
+            errors: number;
+            /**
+             * Passes
+             * @default 1
+             */
+            passes: number;
+            /** Since */
+            since?: string | null;
+            /** Sample */
+            sample?: string | null;
+        };
+        /**
          * AdminOAuthClientsOut
          * @description How many OAuth clients are registered: the `static` ones Alpha Deck ships with and the `dcr` ones that
          *     registered themselves.
@@ -9150,6 +9267,9 @@ export interface components {
          *     ``oauth_clients`` (migration 0080) counts the registered OAuth clients, static and self-registered; ``null``
          *     when the count could not be read. Read-only, never a cron verdict.
          *
+         *     ``nightly_issues`` is the standing "Nightly issues" block (``AdminNightlyIssuesOut``): what about the nightly
+         *     pass is true now, each item up while it is true; ``null`` when nothing is. Never a cron verdict.
+         *
          *     A thesis NAME belongs to its workspace: wherever this status names a thesis outside the caller's own
          *     workspace (the feed-freshness panel, the late-only nights) it reads ``workspace <8 hex> · thesis <8 hex>``;
          *     tickers and security ids stay.
@@ -9189,6 +9309,7 @@ export interface components {
              */
             platform_rows_in_workspaces: number;
             oauth_clients?: components["schemas"]["AdminOAuthClientsOut"] | null;
+            nightly_issues?: components["schemas"]["AdminNightlyIssuesOut"] | null;
         };
         /**
          * AdminSuccessorCandidateOut

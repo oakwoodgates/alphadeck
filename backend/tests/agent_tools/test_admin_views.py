@@ -1020,7 +1020,7 @@ def test_a_panel_the_api_has_not_produced_yet_reads_as_not_present():
         (
             {"section": "bogus"},
             "Unknown section 'bogus'; `get_admin_status` has: tape, price_repairs, split_defects, "
-            "missing_closes, master_refresh, record, run.",
+            "missing_closes, master_refresh, nightly_issues, record, run.",
         ),
     ],
 )
@@ -1954,3 +1954,27 @@ def test_the_run_keys_are_fields_of_the_admin_run_row():
     from app.schemas_api import AdminRunOut
 
     assert set(admin_status.RUN_KEYS) <= set(AdminRunOut.model_fields)
+
+
+def test_the_nightly_issues_block_rides_the_default_reply_with_its_first_companies():
+    issues = ok(FakeApi(), "get_admin_status")["nightly_issues"]
+    assert issues["asof"] == "2026-11-06"
+    (leg,) = issues["passenger_failures"]
+    assert (leg["leg"], leg["raised"], leg["passes"]) == ("fund_radar", True, 2)
+    assert issues["thesis_fundamentals_errors"] == 1
+    assert len(issues["refresh_failed"]) == 5 and issues["refresh_failed_total"] == 6
+    assert [c["ticker"] for c in issues["newly_missing"]] == ["TK09"]
+    assert issues["cron_at_fallback"] is False and issues["non_session"]["shape"] == "catch-up"
+    # a count of theses only: no thesis id or name rides the block
+    assert "thesis" not in json.dumps(issues["passenger_failures"]).lower()
+
+
+def test_the_nightly_issues_section_pages_every_company_and_a_null_block_reads_absent():
+    reply = ok(FakeApi(), "get_admin_status", section="nightly_issues")
+    assert reply["totals"] == {"refresh_failed": 6, "newly_missing": 1}
+    assert reply["thesis_fundamentals_errors"] == 1
+    body = afx.status()
+    body["nightly_issues"] = None
+    assert ok(FakeApi(status=body), "get_admin_status")["nightly_issues"] is None
+    quiet = ok(FakeApi(status=body), "get_admin_status", section="nightly_issues")
+    assert quiet["present"] is False

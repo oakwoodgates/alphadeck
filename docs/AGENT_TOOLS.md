@@ -304,7 +304,8 @@ when `ALPHADECK_PUBLIC_ORIGIN` is set. Each user reads only their own workspace.
 An MCP client keeps the tool schemas it loaded when it connected. After a tool changes (a new argument, a renamed
 field, a new tool), reconnect the server in the client (in Claude Code, `/mcp` then reconnect, or a new session).
 The advertised version (`server.VERSION`, pinned in `test_server.py`) changes with the contract: a tool or prompt
-added or removed, or a description whose meaning changes, bumps the MINOR. 2.30.0: `get_discovery`'s report carries `organize_truncated` (the organize call was cut off at the
+added or removed, or a description whose meaning changes, bumps the MINOR. 2.31.0: `get_admin_status` carries the
+standing `nightly_issues` block, paged in full with `section=nightly_issues` ([ADMIN](ADMIN.md)). 2.30.0: `get_discovery`'s report carries `organize_truncated` (the organize call was cut off at the
 token limit; every name is kept, the missed ones under Discovered), and its `tail_sweep` may read `truncated` or
 `busy` ([DISCOVERY](DISCOVERY.md)). 2.29.0: a `get_admin_status`
 predecessor row carries `latest_exit_filing` and `reporting_after_exit`; an exit form the company kept reporting

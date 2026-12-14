@@ -1,7 +1,8 @@
 """``get_admin_status``: the steward's Admin status (``GET /admin/status``, undated, read live).
 
 The default reply is the verdict and the counts: the cron verdict and its alarms, the record's edge, the newest
-finished pass and any unfinished one, the newest backup, the identity pair, the one-line jobs and the panel counts. A
+finished pass and any unfinished one, the newest backup, the identity pair, the one-line jobs, the panel counts and the
+standing "Nightly issues" block (null when nothing is true; its company lists page with ``section=nightly_issues``). A
 section pages one panel's rows whole, in the API's order (a never-priced row's Form 15 evidence without its EDGAR
 links, which the Admin panel carries). Every value is copied from the API's JSON; a thesis outside the caller's
 workspace already arrives as ``workspace <8 hex> . thesis <8 hex>`` and is never resolved here. A health readout: it
@@ -21,6 +22,7 @@ SECTIONS = (
     ("split_defects", None),
     ("missing_closes", None),
     ("master_refresh", None),
+    ("nightly_issues", None),
     ("record", None),
     ("run", None),
 )
@@ -85,6 +87,18 @@ CONFLICT_KEYS = (
     "refreshes_seen",
 )
 MISSED_SHOWN = 10
+# the "Nightly issues" block: the first companies each fundamentals flag holds (the rest with section=nightly_issues)
+NIGHTLY_COMPANIES_SHOWN = 5
+NIGHTLY_SCALARS = (
+    "asof",
+    "passenger_failures",
+    "thesis_fundamentals_errors",
+    "thesis_fundamentals_errors_asof",
+    "fundamentals_not_evaluated_since",
+    "cron_at_fallback",
+    "cron_at_configured",
+    "non_session",
+)
 NEWLY_STALE_SHOWN = 10
 PROBLEMS_SHOWN = 3
 STALE_LINES_SHOWN = 5
@@ -142,6 +156,17 @@ def _last_run(run: dict[str, Any] | None) -> dict[str, Any] | None:
     return out
 
 
+def _nightly(block: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The standing "Nightly issues" block (null when nothing is true): every scalar and passenger leg, and the first
+    companies of each fundamentals flag with their totals."""
+    if not isinstance(block, dict):
+        return None
+    out = _pick(block, NIGHTLY_SCALARS)
+    head(out, "refresh_failed", block.get("refresh_failed"), NIGHTLY_COMPANIES_SHOWN)
+    head(out, "newly_missing", block.get("newly_missing"), NIGHTLY_COMPANIES_SHOWN)
+    return out
+
+
 def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     reply = header(req)
     reply["cron"] = payload.get("cron")
@@ -151,6 +176,7 @@ def _default(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
     reply["backend_sha"] = payload.get("backend_sha")
     reply["cron_sha"] = payload.get("cron_sha")
     reply["last_backup"] = payload.get("last_backup")
+    reply["nightly_issues"] = _nightly(payload.get("nightly_issues"))
     tape = payload.get("tape")
     if tape is None:
         reply["tape"] = None
@@ -336,6 +362,17 @@ def view(payload: dict[str, Any], req: ResearchRequest) -> dict[str, Any]:
             for k in ("partial_nights", "reconstructed_nights", "late_only_nights")
         ]
         lists.append(("daytime_only_asofs", record.get("daytime_only_asofs") or []))
+        return paged(reply, lists, req.cursor, section)
+    if section == "nightly_issues":
+        block = payload.get("nightly_issues")
+        if not isinstance(block, dict):
+            reply["present"] = False  # nothing is true now (the quiet state)
+            return fit(reply, BUDGET, [])
+        reply.update(_pick(block, NIGHTLY_SCALARS))
+        lists = [
+            ("refresh_failed", block.get("refresh_failed") or []),
+            ("newly_missing", block.get("newly_missing") or []),
+        ]
         return paged(reply, lists, req.cursor, section)
     panel = payload.get(section)
     if section not in (
